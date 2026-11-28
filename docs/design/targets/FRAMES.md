@@ -209,7 +209,12 @@ kept beside the sites (`gpuDraws(ir).refused`).
 ## Depth, passes and post effects (G10)
 
 `depth: true` gives the pass a depth buffer, cleared to the far plane, and
-the draws test against it. A pass `into` a `texture(…)` draws off screen,
+the draws test against it. A draw whose colour has an alpha (four Float64s)
+is see-through: it is tested against the depth but writes none, so what
+is drawn after it and behind it still shows through (G26). A draw with
+three writes it. Draw the opaque things first and the see-through ones
+after, as engines keep a transparent queue after the opaque one; among
+see-through draws the written order is the order they blend in. A pass `into` a `texture(…)` draws off screen,
 at the texture's own size. A later pass's fragment reads it with
 `sampled(t, across) : Texel`, where `t` is the same `Target` value captured
 by the function, and `across` is a record of two Float64s from 0 to 1, from
