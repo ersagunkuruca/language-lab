@@ -669,6 +669,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           }
           // The fuel is this module's own (C137c21).
           if (e.fn === "fuel.get") return fuel ? "fuel" : "Infinity";
+          // A step of a page's budget where a function that may not finish
+          // was put in place (inline-small.ts inlineCalls, C372).
+          if (e.fn === "step.taken") return f.piece ? "0" : fuel ? "(fuel === Infinity && R.step(), 0)" : "(R.step(), 0)";
           // One of an answer's values (core-rt.ts pick), read where it is used.
           { const m = /^pick:(\d+)$/.exec(e.fn); if (m && xs.length === 1) return `(${xs[0]})[${m[1]}]`; }
           // derivative(f) of a function chosen at run time (I245): f's maker
