@@ -120,6 +120,23 @@ export function inlineCalls(ir: CoreIR, divergent: (i: number) => boolean): numb
     return kids(e).every(plain);
   };
   const can = ir.funcs.map((g, i) => !keptCall(g.def) && !g.inner && !g.partial && !g.spends && !g.budgeted && !g.multi && !g.piece && !g.value && g.bail === undefined && !divergent(i) && !reach[i].has(i) && plain(g.body));
+  // Two functions calling each other last, one called only by the other
+  // (C372: the hail bench's `lived` calling `logged` calling `lived`):
+  // that one put in place, so the other calls itself last and is a loop.
+  // As printed, each call kept a frame, and with it every round's values:
+  // a tick's hail, and through its stones' old version every version
+  // after it, 20 MB a tick. Called last only, from its one caller, and
+  // calling into its cycle only that caller, last. One that may not
+  // finish takes its step where it was put (`step.taken`), so a page's
+  // budget counts as before.
+  const tailOnly = (e: SExpr, j: number, to: number): boolean => {
+    if ((e.k === "call" || e.k === "closure") && reach[e.fn]?.has(j) && !(e.k === "call" && e.fn === to && e.tail && !e.cps)) return false;
+    return kids(e).every((k) => tailOnly(k, j, to));
+  };
+  // One with no answer at times (partial) only into one that may have
+  // none too, at a call no attempt is around (a no answer of its goes on
+  // to the caller's caller, as it did).
+  const cycled = ir.funcs.map((g, i) => !keptCall(g.def) && !g.inner && !g.spends && !g.budgeted && !g.multi && !g.piece && !g.value && g.bail === undefined && reach[i].has(i) && plain(g.body));
   // Tail calls inside a body put where its call wasn't one aren't any more.
   const untail = (e: SExpr): SExpr => { const r = mapKids(e, untail); return (r.k === "call" || r.k === "apply") && r.tail ? { ...r, tail: false } : r; };
   let changed = 0;
@@ -133,16 +150,23 @@ export function inlineCalls(ir: CoreIR, divergent: (i: number) => boolean): numb
     ir.funcs.forEach((f, i) => { at = i; count(f.body); });
     const before = changed;
     ir.funcs.forEach((f, fi) => {
-      if (![...callees[fi]].some((j) => j !== fi && can[j] && sites.get(j) === 1)) return;
+      const tried = new Set<SExpr>();
+      const under = (e: SExpr, inside: boolean): void => { if (inside && e.k === "call") tried.add(e); kids(e).forEach((k) => under(k, inside || e.k === "attempt" || e.k === "budget" || e.k === "search")); };
+      under(f.body, false);
+      const inCycle = (j: number, at?: SExpr) => j !== fi && cycled[j] && sites.get(j) === 1 && tailOnly(ir.funcs[j].body, j, fi) && (!ir.funcs[j].partial || (!!f.partial && (!at || !tried.has(at))));
+      if (![...callees[fi]].some((j) => j !== fi && ((can[j] && sites.get(j) === 1) || inCycle(j)))) return;
       if (stops(f.body)) return;
       const put = (e: SExpr): SExpr => {
         const r = mapKids(e, put);
-        if (r.k !== "call" || r.cps || r.fn === fi || !can[r.fn] || reach[r.fn].has(fi)) return r;
+        if (r.k !== "call" || r.cps || r.fn === fi) return r;
+        const cycle = r.tail && inCycle(r.fn, e);
+        if (!cycle && (!can[r.fn] || reach[r.fn].has(fi))) return r;
         const g = ir.funcs[r.fn];
         if (sites.get(r.fn) !== 1) return r;
         const at = g.locals.map((t) => f.locals.push(t) - 1);
         changed++;
-        const body = mapLocals(r.tail ? g.body : untail(g.body), (i) => at[i]);
+        let body = mapLocals(r.tail ? g.body : untail(g.body), (i) => at[i]);
+        if (cycle && divergent(r.fn)) body = { k: "let", i: f.locals.push("f64") - 1, value: { k: "rt", fn: "step.taken", args: [] }, body };
         return r.args.reduceRight<SExpr>((b, value, j) => ({ k: "let", i: at[j], value, body: b }), body);
       };
       const was = changed;
