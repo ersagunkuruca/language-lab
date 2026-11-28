@@ -6127,3 +6127,25 @@ place in JavaScript too.
 | ters compile | 4.2 s (28x) | 2.1 s (13x) |
 | ters wasi | 1.66 s (11x) | 0.70 s (4.2x) |
 | collector share (compile) | 56% | 24% |
+
+### Round stopped
+
+After C372, measured again (100 ticks, one run each, same digits everywhere):
+
+| | 1,000 discs | 5,000 discs |
+|---|---|---|
+| C | 0.18 s | 0.66 s |
+| JS by hand | 2.8x | 2.5x |
+| ters native | 2.7x | 3.3x |
+| ters wasi | 4.5x | 5.5x |
+| ters compile | 11.2x | 16.2x |
+
+Compiled JavaScript is the gap left. The collector is still about 22%,
+spread over the tick (about 100 MB of old-space churn), not one site. Two
+next stages were measured by hand on the generated code, and neither paid:
+`pushed` writing the stone in place instead of building a new record (4%),
+and `relative along` reading each stone once instead of five times (inside
+the 10% noise; V8 already merges the reads). Each buys under 10%, so the
+round stops here. The JS by hand keeps stones as typed-array columns. A
+column layout for records lists in compiled JS would be the next real
+change, a row of its own once a program needs it.
