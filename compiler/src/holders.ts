@@ -110,8 +110,10 @@ const ARRAY_OP = /^array\.(\w+)\.a\d+$/;
 // in place sees (the runtime marks the buffer shared when it's made).
 const READS = new Set(["length", "lengthb", "get", "getb", "at", "atb", "first", "items", "has", "peek", "rest", "drop", "slice", "t:has", "t:size", "t:at", "t:atb", "t:atv", "t:entries", "t:keys"]);
 // The runtime's maps on the threads (core-js.ts map.worth, map.pure, and
-// c.ts's par:*) read the array they're given and make a new one.
-const READS_RT = /^(map\.(worth|pure)$|par:)/;
+// c.ts's par:*) read the array they're given and make a new one; its keep,
+// all, any and first there only read theirs (C371: the hail's touches
+// kept by a function that reads the stones).
+const READS_RT = /^((map|keep|all|any|first)\.(worth|pure)$|par:)/;
 // Making a new one.
 const MAKES = new Set(["empty", "of", "ofItems", "from", "range", "rangeF", "concat", "stridedProducts", "stridedProductsDual", "t:empty"]);
 // Giving back the one given first, changed.
@@ -144,7 +146,10 @@ export interface Holders {
 // takes: functions whose first input is to be counted as given away, not
 // read (owned-arrays.ts's maps, asking whether each map could write into
 // the array it was given).
-export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number>()): Holders {
+// kept: a definition with no inputs is worked out once and kept, whatever
+// it gives (C371): what is written in place then is safe with the printer
+// keeping such a definition's array (core-js.ts `cached`).
+export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number>(), kept = false): Holders {
   const { funcs } = ir;
   // Functions only called directly: their parameters come from their
   // calls. Others (roots, closures' code, the runtime's) get anything.
@@ -314,12 +319,30 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
           if (e.rec.k === "local") { const k = `${e.rec.i}.${e.i}`; if (plain(e.t.cases[e.c]?.fields[e.i]?.t)) return; if (s.gone.has(e.rec.i) || took(s, e.rec.i, e.i)) offF(k); if (!read) takes(s, e.rec.i, e.i); return; }
           return walk(e.rec, s, false);
         }
-        case "if": case "case": {
+        // An attempt's body, then what it gives on an answer or what it
+        // does otherwise, which are two paths as an if's arms are (C371:
+        // `keep`'s loop pushes an item it keeps onto the array it is
+        // making, else hands the array on as it is). What the body gave
+        // away is gone on both.
+        case "if": case "case": case "attempt": {
           // A match only looks at its value; its arms take its fields.
-          walk(e.k === "if" ? e.cond : e.scrut, s, e.k === "if" || e.scrut.k === "local");
-          const arms = e.k === "if" ? [e.then, e.else] : e.arms.filter((a): a is SExpr => !!a);
+          // A body that is a push or a replace of a local, which fails only
+          // where an input does, before the local is given: it is given on
+          // the answer's path alone (`append`'s fold: `first(push(r, at(b,
+          // i)), r)`).
+          let kept = -1;
+          if (e.k === "attempt") {
+            const b = e.body, o = b.k === "rt" ? op(b) : null, x = b.k === "rt" ? b.args[0] : undefined;
+            if (b.k === "rt" && o !== null && PASSES.has(o) && x?.k === "local" && !b.args.slice(1).some((y) => uses(y, x.i))) {
+              kept = x.i;
+              twice(b.args);
+              inputs(b.args.slice(1).map((a): [SExpr, boolean] => [a, false]), s);
+            } else walk(e.body, s, false);
+          } else walk(e.k === "if" ? e.cond : e.scrut, s, e.k === "if" || e.scrut.k === "local");
+          const arms = e.k === "attempt" ? [e.ok, e.otherwise] : e.k === "if" ? [e.then, e.else] : e.arms.filter((a): a is SExpr => !!a);
           const start = s.log.length, ends: number[] = [];
-          for (const a of arms) {
+          for (const [j, a] of arms.entries()) {
+            if (kept >= 0 && j === 0 && !plain(g.locals[kept])) give(kept, s);
             walk(a, s, false);
             for (let j = start; j < s.log.length; j += 2) { const i = s.log[j], f = s.log[j + 1]; ends.push(i, f); if (f < 0) s.gone.delete(i); else s.took.get(i)?.delete(f); }
             s.log.length = start;
@@ -386,6 +409,10 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
         case "case": e.arms.forEach((a) => a && gives(a, m)); return gives(e.scrut, by(e.s));
         case "if": gives(e.cond, 0); gives(e.then, m); gives(e.else, m); return;
         case "op": for (const a of e.args) gives(a, 0); return;
+        // A closure only called: what it captured is only read, unless its
+        // code gives it away (as walk reads it; C371: `touches of`'s flat
+        // map over the stones' positions, its function capturing them).
+        case "closure": e.caps.forEach((c, k) => gives(c, m === 0 && !capGiven[e.fn]?.has(k) ? 0 : 2)); return;
         case "apply": gives(e.fn, 0); for (const a of e.args) gives(a, 2); return;
         case "cap": if (m && !plain(ir.shapes[e.shape]?.caps[e.i]) && !capGiven[self].has(e.i)) { capGiven[self].add(e.i); spread = true; } return;
         case "rt": { const o = op(e), r = (o !== null && READS.has(o)) || READS_RT.test(e.fn); e.args.forEach((a) => gives(a, r ? 0 : 2)); return; }
@@ -448,6 +475,9 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
           return av(self, e.body, env, at);
         }
         case "if": av(self, e.cond, env, at); return meet(av(self, e.then, env, at), av(self, e.else, env, at));
+        // An attempt's answer, in its local, then what it gives on an
+        // answer or otherwise (C371).
+        case "attempt": env[e.res] = av(self, e.body, env, at); return meet(av(self, e.ok, env, at), av(self, e.otherwise, env, at));
         case "case": {
           env[e.s] = av(self, e.scrut, env, at);
           return e.arms.reduce<AV>((m, a) => (a ? meet(m, av(self, a, env, at)) : m), "T");
@@ -499,7 +529,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
           // it gives an array or a table of a type something writes in place
           // (core-js.ts and wasm.ts `written`; wasm.ts keeps no table):
           // made again at each call.
-          return funcs[e.fn]?.params.length || (funcs[e.fn] && (isArray(funcs[e.fn].result) || isTable(funcs[e.fn].result))) ? results[e.fn] : "S";
+          return funcs[e.fn]?.params.length || (!kept && funcs[e.fn] && (isArray(funcs[e.fn].result) || isTable(funcs[e.fn].result))) ? results[e.fn] : "S";
         }
         case "apply": {
           av(self, e.fn, env, at);
