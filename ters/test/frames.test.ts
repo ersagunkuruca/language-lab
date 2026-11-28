@@ -14,7 +14,7 @@ import { B } from "../src/prelude.ts";
 import { FRAME_OPS, FRAME_V } from "../src/lang/std.ts";
 import { NUMBER } from "../src/lang/types.ts";
 import { evaluatorCall } from "../src/lang/html.ts";
-import { cssColour, rasterize, type Image } from "../src/lang/raster.ts";
+import { cssColour, pickedAt, rasterize, type Image } from "../src/lang/raster.ts";
 import { merge, type Id } from "../src/model.ts";
 
 // A program with a corner (x, y), a clip-space point and a colour of its
@@ -208,4 +208,38 @@ test("the flock page's lists are arrays, with an image in its frame", async () =
   const main = p.own.defs.find((d) => p.pres.names[d] === "main")!;
   const c = withLibraryRepresentations(p.code, info, p.pres.names, main, p.own.defs);
   assert.ok(c.chosen.some((x) => x.startsWith("List as array of List")), c.chosen.join(", "));
+});
+
+// G21b (SCENE-VIEW.md): a pick is the frame drawn again at one pixel,
+// keeping which instance of which draw the pixel shows.
+test("a pixel picks the instance it shows: by place, by depth, and nothing where nothing is drawn", () => {
+  const { frame } = program((k, t) => {
+    // Half the square's width each: shifted right by 1, the right half; by −1, the left.
+    const vertex = k.fn(["shift", "c"], (s, c) => k.call(FRAME_V.placed, t.point(k.call(B.add, k.call(B.div, t.cx(c), k.lit(2)), k.call(B.div, s, k.lit(2))), t.cy(c), k.lit(0.5)), k.lit(0)));
+    const main = k.def("main");
+    k.define(main, k.thunk(() => k.call(FRAME_V.frame, k.list(t.pass("#000", false,
+      k.call(FRAME_OPS.draw, t.square(), k.list(k.lit(1), k.lit(-1)), vertex, k.fn(["_"], () => t.colour(k.lit(1), k.lit(0), k.lit(0)))))))));
+    return { main };
+  });
+  const f = frame();
+  const at = (x: number, y: number) => { const p = pickedAt(f, 8, 4, x, y, evaluatorCall); return p && [p.pass, p.draw, p.instance, p.item]; };
+  assert.deepEqual(at(6, 1), [0, 0, 0, 1], "the right half is the first instance, shifted by 1");
+  assert.deepEqual(at(1, 2), [0, 0, 1, -1], "the left half is the second");
+  assert.equal(at(8, 0), null, "off the canvas");
+  // The pick agrees with the picture: every red pixel picks something.
+  const img = rasterize(f, 8, 4, evaluatorCall);
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 8; x++) assert.equal(at(x, y) !== null, px(img, x, y)[0] === 255, `pixel ${x}, ${y}`);
+
+  const two = (depth: boolean) => program((k, t) => {
+    const place = (z: number) => k.fn(["_", "c"], (_, c) => k.call(FRAME_V.placed, t.point(k.call(B.div, t.cx(c), k.lit(2)), k.call(B.div, t.cy(c), k.lit(2)), k.lit(z)), k.lit(0)));
+    const paint = k.fn(["_"], () => t.colour(k.lit(1), k.lit(1), k.lit(1)));
+    const main = k.def("main");
+    k.define(main, k.thunk(() => k.call(FRAME_V.frame, k.list(t.pass("#000", depth,
+      k.call(FRAME_OPS.draw, t.square(), k.list(k.unitValue), place(0.2), paint),
+      k.call(FRAME_OPS.draw, t.square(), k.list(k.unitValue), place(0.6), paint))))));
+    return { main };
+  }).frame();
+  assert.equal(pickedAt(two(true), 4, 4, 2, 2, evaluatorCall)?.draw, 0, "with depth, the nearer draw");
+  assert.equal(pickedAt(two(false), 4, 4, 2, 2, evaluatorCall)?.draw, 1, "without, the one drawn last");
+  assert.equal(pickedAt(two(true), 4, 4, 0, 0, evaluatorCall), null, "the clear colour picks nothing");
 });
