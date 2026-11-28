@@ -222,7 +222,7 @@ export class GpuFrames {
       vertex: { module, entryPoint: "lab_vs", ...this.placesOf(site, kept) },
       fragment: { module, entryPoint: "lab_fs", targets: [{ format, blend: { color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" }, alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" } } }] },
       primitive: { topology: "triangle-list" },
-      ...(depth ? { depthStencil: { format: "depth24plus" as GPUTextureFormat, depthWriteEnabled: true, depthCompare: "less" as GPUCompareFunction } } : {}),
+      ...(depth ? { depthStencil: { format: "depth24plus" as GPUTextureFormat, depthWriteEnabled: site.colour !== 4, depthCompare: "less" as GPUCompareFunction } } : {}),
     });
     this.pipelines.set(key, p);
     return p;
