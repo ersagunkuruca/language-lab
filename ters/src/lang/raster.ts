@@ -5,7 +5,10 @@
 // from 0 to 1, near to far; w for perspective), and each triangle is filled
 // pixel by pixel, at pixel centres: what the vertex functions carried is
 // put between the corners in perspective, and the fragment function gives
-// the pixel's colour. A pass with depth keeps the nearest pixel. This is
+// the pixel's colour. A pass with depth keeps the nearest pixel; a draw
+// whose colour has an alpha is see-through: tested against the depth, but
+// writing none, so what is drawn after it and behind it still shows
+// (G26, as engines draw their transparent queue). This is
 // the triangle setup of every rasterizer (Pineda's edge functions, 1988),
 // with WebGPU's conventions, so the two draw the same frame.
 //
@@ -201,6 +204,6 @@ function triangle(a: Placed, b: Placed, c: Placed, width: number, height: number
     if (hit) { if (alpha > 0) hit(); if (depth) depth[at] = z; continue; }
     for (let i = 0; i < 3; i++) colour[at * 4 + i] = alpha * (k[i] ?? 0) + (1 - alpha) * colour[at * 4 + i];
     colour[at * 4 + 3] = alpha + (1 - alpha) * colour[at * 4 + 3];
-    if (depth) depth[at] = z;
+    if (depth && k.length < 4) depth[at] = z;
   }
 }

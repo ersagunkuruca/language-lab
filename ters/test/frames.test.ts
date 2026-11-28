@@ -83,6 +83,27 @@ test("with depth the nearer draw shows, whichever is drawn last; without, the la
   assert.deepEqual(px(rasterize(two(false).frame(), 4, 4, evaluatorCall), 2, 2), [0, 0, 255, 255], "drawn last, the blue one");
 });
 
+test("a see-through draw (a colour with alpha) is tested against depth but writes none, so one behind it drawn later still shows (G26)", () => {
+  const { info, frame } = program((k, t) => {
+    const num = () => k.tref(NUMBER);
+    const tint = k.type("Tint", [], [["tint", [["red", num], ["green", num], ["blue", num], ["alpha", num]]]]);
+    const at = (z: number) => k.fn(["_", "c"], (_, c) => k.call(FRAME_V.placed, t.point(t.cx(c), t.cy(c), k.lit(z)), k.lit(0)));
+    const paint = (r: number, g: number, b: number) => k.fn(["_"], () => t.colour(k.lit(r), k.lit(g), k.lit(b)));
+    const glass = (r: number, g: number, b: number) => k.fn(["_"], () => k.call(tint.v.tint, k.lit(r), k.lit(g), k.lit(b), k.lit(0.5)));
+    const main = k.def("main");
+    k.define(main, k.thunk(() => k.call(FRAME_V.frame, k.list(t.pass("#000", true,
+      k.call(FRAME_OPS.draw, t.square(), k.list(k.unitValue), at(0.6), paint(1, 0, 0)),
+      k.call(FRAME_OPS.draw, t.square(), k.list(k.unitValue), at(0.2), glass(0, 0, 1)),
+      k.call(FRAME_OPS.draw, t.square(), k.list(k.unitValue), at(0.4), glass(0, 1, 0)),
+      k.call(FRAME_OPS.draw, t.square(), k.list(k.unitValue), at(0.8), glass(1, 1, 1)))))));
+    return { main };
+  });
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  // Red, half blue over it, then half green (behind the blue, which wrote
+  // no depth) over both; the white is behind the red, which did.
+  assert.deepEqual(px(rasterize(frame(), 4, 4, evaluatorCall), 2, 2), [64, 128, 64, 255]);
+});
+
 test("what the vertex carries is put between the corners: a ramp from left to right", () => {
   const { info, frame } = program((k, t) => {
     // Carried: how far across, 0 at the left edge and 1 at the right.

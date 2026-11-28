@@ -109,6 +109,22 @@ const nearFar = (depth: boolean) => program((k, t) => {
   return main;
 });
 
+// See-through (G26): a far opaque red square, then a near half-blue one
+// and a half-green one between them; the blue writes no depth, so the
+// green behind it still shows.
+const seeThrough = () => program((k, t) => {
+  const num = () => k.tref(NUMBER);
+  const tint = k.type("Tint", [], [["tint", [["red", num], ["green", num], ["blue", num], ["alpha", num]]]]);
+  const at = (z: number) => k.fn(["_", "c"], (_, c) => k.call(FRAME_V.placed, t.point(k.call(B.mul, t.cx(c), k.lit(0.75)), t.cy(c), k.lit(z)), k.lit(0)));
+  const glass = (r: number, g: number, b: number) => k.fn(["_"], () => k.call(tint.v.tint, k.lit(r), k.lit(g), k.lit(b), k.lit(0.5)));
+  const main = k.def("main");
+  k.define(main, k.thunk(() => k.call(FRAME_V.frame, k.list(t.pass("#000", true,
+    k.call(FRAME_OPS.draw, t.square(), k.list(k.lit(0)), at(0.6), k.fn(["_"], () => t.colour(k.lit(1), k.lit(0), k.lit(0)))),
+    k.call(FRAME_OPS.draw, t.square(), k.list(k.lit(0)), at(0.2), glass(0, 0, 1)),
+    k.call(FRAME_OPS.draw, t.square(), k.list(k.lit(0)), at(0.4), glass(0, 1, 0)))))));
+  return main;
+});
+
 test("a draw's two functions are one WGSL module, and the compiled draw is given its site and what they read (G9c)", () => {
   const p = ramp();
   assert.deepEqual([...p.draws.refused], []);
@@ -326,7 +342,7 @@ const RENDER = `async ({ width, height, passes }) => {
       const module = device.createShaderModule({ code: d.wgsl });
       const info = await module.getCompilationInfo();
       for (const m of info.messages) if (m.type === "error") errors.push(m.message + " at " + m.lineNum);
-      const pipeline = device.createRenderPipeline({ layout: "auto", vertex: { module, entryPoint: "lab_vs" }, fragment: { module, entryPoint: "lab_fs", targets: [{ format, blend: { color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" }, alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" } } }] }, primitive: { topology: "triangle-list" }, ...(p.depth ? { depthStencil: { format: "depth24plus", depthWriteEnabled: true, depthCompare: "less" } } : {}) });
+      const pipeline = device.createRenderPipeline({ layout: "auto", vertex: { module, entryPoint: "lab_vs" }, fragment: { module, entryPoint: "lab_fs", targets: [{ format, blend: { color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" }, alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" } } }] }, primitive: { topology: "triangle-list" }, ...(p.depth ? { depthStencil: { format: "depth24plus", depthWriteEnabled: !d.seeThrough, depthCompare: "less" } } : {}) });
       const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
         { binding: 0, resource: { buffer: buffer(d.caps, GPUBufferUsage.UNIFORM) } },
         { binding: 1, resource: { buffer: buffer(d.instances, GPUBufferUsage.STORAGE) } },
@@ -361,14 +377,14 @@ function onGpu(frame: Value, sites: Record<number, DrawSite>) {
     const draws = fromList(part(pass, 3)).map((d) => {
       const draw = d as unknown as { fields: Value[] }, site = sites[draw.fields[4] as unknown as number];
       const w = drawWords(site, draw);
-      return { wgsl: site.wgsl, ...w, textures: (site.textures ?? []).map((i) => String(part((draw.fields[5] as unknown as Value[])[i], 0))) };
+      return { wgsl: site.wgsl, seeThrough: site.colour === 4, ...w, textures: (site.textures ?? []).map((i) => String(part((draw.fields[5] as unknown as Value[])[i], 0))) };
     });
     return { into, clear: { r, g, b, a }, depth, draws };
   });
 }
 
 const exe = chromiumPath();
-test("the frame drawn on WebGPU is raster.ts's, within Float32's rounding: a ramp read from the place it was written, depth, and a pass's texture sampled", { skip: !exe && "no Chromium" }, async () => {
+test("the frame drawn on WebGPU is raster.ts's, within Float32's rounding: a ramp read from the place it was written, depth, see-through draws, and a pass's texture sampled", { skip: !exe && "no Chromium" }, async () => {
   const { chromium } = await import("../../ters/node_modules/playwright-core/index.mjs");
   const browser = await chromium.launch({ executablePath: exe, args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader"] });
   try {
@@ -379,7 +395,7 @@ test("the frame drawn on WebGPU is raster.ts's, within Float32's rounding: a ram
     await page.goto(`file://${blank}`);
     assert.ok(await page.evaluate(() => !!(navigator as { gpu?: unknown }).gpu), "Chromium has WebGPU");
     const width = 16, height = 8;
-    for (const [name, p] of [["ramp", ramp()], ["near and far, depth", nearFar(true)], ["near and far, no depth", nearFar(false)], ["only the read field", spread()], ["a fragment ignoring its input", ignored()], ["a pass's texture sampled (G10b)", sampling()]] as const) {
+    for (const [name, p] of [["ramp", ramp()], ["near and far, depth", nearFar(true)], ["near and far, no depth", nearFar(false)], ["see-through over opaque (G26)", seeThrough()], ["only the read field", spread()], ["a fragment ignoring its input", ignored()], ["a pass's texture sampled (G10b)", sampling()]] as const) {
       const want = rasterize(p.evaluated(), width, height, evaluatorCall).rgba;
       const got = await page.evaluate(`(${RENDER})(${JSON.stringify({ width, height, passes: onGpu(p.compiled(), p.draws.sites) })})`) as { errors: string[]; rgba: number[] };
       assert.deepEqual(got.errors, [], name);
