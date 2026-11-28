@@ -6115,3 +6115,15 @@ stones and the stones are changed in place.
 |---|---|---|
 | before | 5.29 s (36x) | 94.8 s (140x) |
 | after | 0.50 s (3.4x) | 2.5 s (3.7x) |
+
+### After C371
+
+holders.ts follows the stones through `attempt` and through closures handed
+to callees that only read them, so `applied` replaces and pushes them in
+place in JavaScript too.
+
+| 100 ticks, 1,000 discs | before | after |
+|---|---|---|
+| ters compile | 4.2 s (28x) | 2.1 s (13x) |
+| ters wasi | 1.66 s (11x) | 0.70 s (4.2x) |
+| collector share (compile) | 56% | 24% |

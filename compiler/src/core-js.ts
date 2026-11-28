@@ -33,7 +33,7 @@ import { intRanges } from "./int-ranges.ts";
 import { loopRecords } from "./loop-records.ts";
 import { boundedReads, countedInts, keptArraysOf, keptColumns } from "./kept-arrays.ts";
 import { ownedArrays } from "./owned-arrays.ts";
-import { ownPushes, ownedPerValue, sharedHolders } from "./holders.ts";
+import { holders, ownPushes, ownedPerValue, sharedHolders } from "./holders.ts";
 import { columns } from "./columns.ts";
 import { linearCalls } from "./linear-calls.ts";
 import { arrayOffsets } from "./array-offsets.ts";
@@ -249,7 +249,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   // is named, as holders.ts reads it (G3f).
   const written = new Set<number>(), writtenTables = new Set<number>();
   const writes = (e: SExpr): void => {
-    if (e.k === "rt") {
+    if (e.k === "rt" && !e.cached) {
       const m = /^array\.(replaceOwned|pushFrontOwned|pushOwned)\.a(\d+)$/.exec(e.fn); if (m) written.add(Number(m[2]));
       const t = /^table\.(putOwned|removeOwned)\.t(\d+)$/.exec(e.fn); if (t) writtenTables.add(Number(t[2]));
     }
@@ -1028,12 +1028,20 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
     // written in place (owned-arrays.ts, C93 s4).
     // The passes after it read one holders() (sharedHolders).
     const shared = sharedHolders(ir, ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : [])));
+    // What is written in place even were every definition with no inputs
+    // kept, worked out before the writes are renamed (C371): mnist-page's
+    // digits, an array kept as a definition, were made again at every use
+    // once anything wrote an array of their type in place (the hail's
+    // `keep` pushing onto the array it makes).
+    const valued = ir.funcs.some((g) => g.value && !g.params.length && (isArray(g.result) || isTable(g.result)));
+    const keptOwned = valued && !envSet("NO_OWN") ? holders(ir, ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : [])), new Set(), true).owned : new Set<SExpr>();
     if (!envSet("NO_OWN") && roots.length === 1) ownedArrays(ir, roots[0], true, shared);
     // And each other replace whose array has one holder, decided per value
     // (holders.ts, C327f).
     if (!envSet("NO_OWN") && !envSet("NO_HOLDERS")) ownedPerValue(ir, [], shared);
     // And puts and removes on tables nobody else holds (owned-tables.ts).
     if (!envSet("NO_OWN") && !envSet("NO_OWN_TABLES") && roots.length === 1) ownedTables(ir, roots[0], shared);
+    for (const e of shared().owned) if (e.k === "rt" && keptOwned.has(e)) e.cached = true;
     // A push onto an array a call just made, on its view (C196).
     if (!envSet("NO_PUSHES")) ownedPushes(ir, ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : [])));
     // And records rebuilt from their own fields (owned-records.ts, C93 s5).
