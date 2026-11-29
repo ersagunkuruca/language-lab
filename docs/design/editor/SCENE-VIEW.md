@@ -84,12 +84,15 @@ frame.
    against frames whose drawing frames.test already checks (overlapping
    instances with depth, a discarded fragment, a texture pass that is
    never picked).
-3. **G21c** Pick under the page. The page keeps each canvas's latest frame
-   where the editor can read it, a click picks, and what was picked shows,
-   with the draw's vertex function selected in the graph. Tried on
-   rain-page (the one page in the picker that renders) and on
-   flock-frame-page.
-4. **G21d** The path in the state, and the outline from each new frame.
+3. **G21c** Pick under the page. The page keeps each canvas's latest frame,
+   and that frame's pick, where the editor can read it, a click picks, and
+   what was picked shows. The pick is the page runtime's own raster.ts: a
+   compiled page runs with a runtime of its own, whose textures the
+   editor's copy of raster.ts can't see. Tried on rain-page, the one page
+   in the picker that renders.
+4. **G21d** The path in the state, the draw's vertex function selected in
+   the graph (the evaluator's closures name their lambda; a compiled draw's
+   site would carry its vertex's id), and the outline from each new frame.
 
 ## Credits
 

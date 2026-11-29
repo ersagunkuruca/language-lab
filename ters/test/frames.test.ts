@@ -15,6 +15,7 @@ import { FRAME_OPS, FRAME_V } from "../src/lang/std.ts";
 import { NUMBER } from "../src/lang/types.ts";
 import { evaluatorCall } from "../src/lang/html.ts";
 import { cssColour, pickedAt, rasterize, type Image } from "../src/lang/raster.ts";
+import { renderFrame, type Shown } from "../src/lang/frame-render.ts";
 import { merge, type Id } from "../src/model.ts";
 
 // A program with a corner (x, y), a clip-space point and a colour of its
@@ -263,4 +264,35 @@ test("a pixel picks the instance it shows: by place, by depth, and nothing where
   assert.equal(pickedAt(two(true), 4, 4, 2, 2, evaluatorCall)?.draw, 0, "with depth, the nearer draw");
   assert.equal(pickedAt(two(false), 4, 4, 2, 2, evaluatorCall)?.draw, 1, "without, the one drawn last");
   assert.equal(pickedAt(two(true), 4, 4, 0, 0, evaluatorCall), null, "the clear colour picks nothing");
+});
+
+// G21c: a canvas that renders keeps its latest frame and that frame's pick,
+// for the editor's Pick; a draw over a list kept on the GPU is passed by
+// and named.
+test("a rendered canvas keeps its frame's pick, and a list on the GPU is named, not read", () => {
+  const { frame } = program((k, t) => {
+    const vertex = k.fn(["_", "c"], (_, c) => k.call(FRAME_V.placed, t.point(t.cx(c), t.cy(c), k.lit(0.5)), k.lit(0)));
+    const main = k.def("main");
+    k.define(main, k.thunk(() => k.call(FRAME_V.frame, k.list(t.pass("#000", false,
+      k.call(FRAME_OPS.draw, t.square(), k.list(k.lit(7)), vertex, k.fn(["_"], () => t.colour(k.lit(1), k.lit(0), k.lit(0)))))))));
+    return { main };
+  });
+  const f = frame();
+  const canvas = {} as Parameters<typeof renderFrame>[0];
+  renderFrame(canvas, f, evaluatorCall);
+  const shown = (canvas as unknown as { tersFrame?: Shown }).tersFrame;
+  assert.ok(shown, "the canvas keeps its frame");
+  assert.equal(shown.frame, f);
+  assert.equal(shown.pick(2, 2, 4, 4, [])?.item, 7);
+  // The same draw over a list kept on the GPU (gpu-device.ts GpuItems).
+  const d = (f as unknown as { fields: Value[] }).fields[0];
+  const onGpu = JSON.parse(JSON.stringify({})) as Value;
+  (onGpu as unknown as { onGpu: true }).onGpu = true;
+  const pass = (d as unknown as { fields: Value[] }).fields[0] as unknown as { fields: Value[] };
+  const draw = ((pass.fields[3] as unknown as { fields: Value[] }).fields[0]) as unknown as { fields: Value[] };
+  const kept = { ...f as object, fields: [{ ...(d as object), fields: [{ ...pass, fields: [pass.fields[0], pass.fields[1], pass.fields[2], { ...(pass.fields[3] as object), fields: [{ ...draw, fields: [draw.fields[0], onGpu, ...draw.fields.slice(2)] }, (pass.fields[3] as unknown as { fields: Value[] }).fields[1]] }] }, (d as unknown as { fields: Value[] }).fields[1]] }] } as unknown as Value;
+  const unread: { pass: number; draw: number }[] = [];
+  assert.equal(pickedAt(kept, 4, 4, 2, 2, evaluatorCall, unread), null);
+  assert.deepEqual(unread, [{ pass: 0, draw: 0 }]);
+  assert.throws(() => rasterize(kept, 4, 4, evaluatorCall), /kept on the GPU/, "drawing it on the CPU says why");
 });

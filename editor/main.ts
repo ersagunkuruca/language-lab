@@ -2305,7 +2305,7 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
 // (E288: an ⓘ here repeated it).
 const runHead = (): HTMLElement => h("h2", {}, "Run");
 
-const { page, pageSection, pictureSection, savePage, saveLog, forgetCompiled, parkPage } = pagePanels({
+const { page, pageSection, pictureSection, savePage, saveLog, forgetCompiled, parkPage, togglePick } = pagePanels({
   doc: () => doc, prog: () => prog(), pres: () => pres(), ownDefs: () => ownDefs(), typesOf, render, renderSide, ui,
   errorsIn, holesIn, noteOf, noteView, titleOf, slug, pins: () => heldPins?.all ?? doc.signatures ?? NO_PINS, files: () => exampleFiles(),
 });
@@ -2982,6 +2982,7 @@ document.addEventListener("click", (e) => {
     }
     if (a === "t-stop") return stopRun("Stopped.");
     if (a === "page-restart") { page.for = null; ui.note = "Restarted"; return render(); }
+    if (a === "page-pick") return togglePick();
     if (a === "page-hush") { page.now?.hush?.(); ui.note = "Sound stopped"; return render(); }
     if (a === "page-tab" || a === "page-save") return savePage(a === "page-tab");
     if (a === "page-log") return saveLog();

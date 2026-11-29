@@ -54,9 +54,8 @@ the instance's fragments, and on the CPU path the words sent.
   packing, so skipped instances are never sent. It pays only where packing
   costs more than four vertex runs, which is rare for small records. It is
   built only if G14a's measurement says it pays.
-- **Occlusion (G14d)**: hierarchical Z from the last frame's depth, for a
-  pass with depth on. rain-page has none; this waits for a page with depth
-  and things hidden behind other things.
+- **Occlusion (G14d)**: hierarchical Z for a pass with depth on. Measured
+  on rain-page's fronds (G26b) and not built: see Steps.
 
 Which of none, GPU or CPU a draw uses is the compiler's choice, written in
 the program's decisions as a placement entry by the draw's call (SAVED
@@ -103,7 +102,18 @@ what is left is every corner's vertex run, the work G14b skips.
   corners in JavaScript, more work than the packing it saves (reasoned
   from the costs, not timed on the page). Reopen for a page whose
   instances are large records packed every frame.
-- **G14d**: occlusion, waiting for a page with depth.
+- **G14d** (closed measured, 11-29): rain-page has depth since G26b, its
+  fronds opaque at their depths. What occlusion could skip there was
+  counted, each firefly tested against the fronds nearer than it: 50 of
+  1,000 hidden at tick 0, 57 at tick 500, and no drop or stone ever (they
+  are on the glass, in front of everything). A firefly is a quad of a few
+  pixels, so skipping 5% of them saves far less than the Hi-Z pyramid
+  costs to build each frame. Not built. Where it would be exact if it is:
+  the depth after the opaque draws of a pass is final for the see-through
+  draws after them (they write none, G26a), so a pyramid built there and
+  tested by those draws' cull passes changes no pixel, with no last
+  frame's depth and none of its errors. Reopen for a page where most of a
+  large draw is hidden.
 
 ## What stays out
 

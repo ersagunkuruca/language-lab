@@ -26,6 +26,8 @@ import { PAGE_BASE, hasSound, NeedsSolver, pageMain, pageRuntime, savedPageFile,
 import type { Doc as PageDoc, Node_ } from "../ters/src/lang/html.ts";
 import { scriptSolves } from "../compiler/src/core-js.ts";
 import { eventsIn, isEvent, type LogEntry, type LogWindow, type PlacedSnapshot } from "../ters/src/lang/worldlog.ts";
+import type { Shown } from "../ters/src/lang/frame-render.ts";
+import { floatText } from "../ters/src/lang/std-values.ts";
 // The page's log kept as a window (I239b): a snapshot every 10 seconds, the
 // last 30 (about five minutes) kept, interpreted or compiled.
 const LOG_WINDOW = { seconds: 10, keep: 30 };
@@ -66,6 +68,22 @@ export interface PageHost {
   pins(): Pins;
   // The example's own files, as Run gives them (runPanel.ts exampleFiles).
   files(): Record<string, string>;
+}
+
+// A picked item as text (G21c): a record by its fields, the evaluator's
+// (fields) or compiled code's (f0, f1, …), a list by its items, a number as
+// Run prints one. Field names wait for the item's type (G22).
+function itemText(v: unknown, depth = 0): string {
+  if (typeof v === "number") return floatText(v);
+  if (typeof v === "bigint" || typeof v === "boolean") return String(v);
+  if (typeof v === "string") return JSON.stringify(v);
+  if (typeof v === "function") return "<function>";
+  if (v === null || typeof v !== "object") return String(v);
+  if (depth > 4) return "…";
+  if (Array.isArray(v)) return `[${v.slice(0, 20).map((x) => itemText(x, depth + 1)).join(", ")}${v.length > 20 ? ", …" : ""}]`;
+  const o = v as { fields?: unknown[] } & Record<string, unknown>;
+  const fields = Array.isArray(o.fields) ? o.fields : Object.keys(o).filter((k) => /^f\d+$/.test(k)).sort((a, b) => +a.slice(1) - +b.slice(1)).map((k) => o[k]);
+  return `(${fields.map((x) => itemText(x, depth + 1)).join(", ")})`;
 }
 
 export function pagePanels(host: PageHost) {
@@ -144,12 +162,45 @@ export function pagePanels(host: PageHost) {
     // A page with sound: stop everything it plays, whatever its own buttons say.
     hushBtn: h("button", { class: "btn", type: "button", "data-act": "page-hush", title: "Stop every sound this page is playing" }, "Stop sound") as HTMLButtonElement,
   };
+  // Pick (G21c, docs/design/editor/SCENE-VIEW.md): while on, a press on a
+  // canvas that renders goes to the pick, not to the game, and the page
+  // goes on. The frame the canvas drew last is drawn again at that pixel
+  // (raster.ts pickedAt), and what it shows is said under the page.
+  const pick = {
+    on: false,
+    btn: h("button", { class: "btn", type: "button", "data-act": "page-pick", "aria-pressed": "false", title: "Click a thing in the page's picture to see which draw and item it is; the page keeps running" }, "Pick") as HTMLButtonElement,
+    box: h("div", { class: "page-pick", role: "status" }),
+  };
+  const togglePick = (on = !pick.on) => {
+    pick.on = on;
+    pick.btn.setAttribute("aria-pressed", String(on));
+    pick.btn.classList.toggle("on", on);
+    if (!on) pick.box.replaceChildren();
+  };
+  const pickAt = (canvas: HTMLCanvasElement, e: MouseEvent) => {
+    const shown = (canvas as unknown as { tersFrame?: Shown }).tersFrame;
+    if (!shown) { pick.box.replaceChildren(h("p", { class: "hint" }, "This canvas draws no frame to pick from.")); return; }
+    const r = canvas.getBoundingClientRect();
+    const w = canvas.width || 300, ht = canvas.height || 150;
+    const x = ((e.clientX - r.left) / (r.width || 1)) * w, y = ((e.clientY - r.top) / (r.height || 1)) * ht;
+    const unread: { pass: number; draw: number }[] = [];
+    let hit;
+    try { hit = shown.pick(x, y, w, ht, unread); }
+    catch (err) { pick.box.replaceChildren(h("p", { class: "hint bad" }, `Can't pick: ${err instanceof Error ? err.message : String(err)}`)); return; }
+    const place = (p: { pass: number; draw: number }) => `pass ${p.pass + 1}, draw ${p.draw + 1}`;
+    const gpu = unread.length ? h("p", { class: "hint" }, `Not picked from, kept on the GPU: ${unread.map(place).join("; ")}.`) : "";
+    if (!hit) { pick.box.replaceChildren(h("p", { class: "hint" }, "Nothing drawn there."), gpu); return; }
+    pick.box.replaceChildren(
+      h("p", { class: "pick-head" }, h("b", {}, `Item ${(hit.instance + 1).toLocaleString("en")}`), ` of ${place(hit)}`),
+      h("pre", { class: "pick-value" }, itemText(hit.item)), gpu);
+  };
   const sized = new WeakSet<Document>();
   // Stepping through the page's log (I239e, WORLD-LOG-WINDOW.md §3).
   const stepsBox = h("div", { class: "page-steps" });
-  const pageBox = h("div", { class: "page-box" }, page.frame, page.status, stepsBox,
+  const pageBox = h("div", { class: "page-box" }, page.frame, page.status, pick.box, stepsBox,
     h("div", { class: "acts" },
       page.hushBtn,
+      pick.btn,
       h("button", { class: "btn", type: "button", "data-act": "page-restart", title: "Run main again from the start: every cell back to its first value" }, "Restart"),
       h("label", { class: "hint", title: "Outline each text, attribute or part of the page when it runs again, so you can see that only what read a changed cell does" }, page.flashBox, " Outline updates"),
       h("button", { class: "btn", type: "button", "data-act": "page-tab", title: "The page compiled to JavaScript, in a tab of its own" }, "Open in a tab"),
@@ -240,6 +291,17 @@ export function pagePanels(host: PageHost) {
           const bar = document.querySelector<HTMLElement>(".status[role=status]");
           if (bar) { bar.textContent = ui.note; bar.className = "status"; }
         };
+        // While picking, a canvas's presses go to the pick, ahead of the
+        // page's own handlers (taken in capture, before they hear them).
+        const toPick = (e: Event) => {
+          const c = pick.on ? (e.target as Element).closest?.("canvas") : null;
+          if (!c) return;
+          e.stopPropagation();
+          e.preventDefault();
+          if (e.type === "pointerdown") pickAt(c as HTMLCanvasElement, e as MouseEvent);
+        };
+        for (const t of ["pointerdown", "pointermove", "pointerup", "mousedown", "mousemove", "mouseup", "click", "touchstart", "touchmove", "touchend"]) d.addEventListener(t, toPick, { capture: true, passive: false });
+        d.addEventListener("keydown", (e) => { if (pick.on && e.key === "Escape") togglePick(false); }, { capture: true });
         d.addEventListener("click", (e) => {
           const b = (e.target as Element).closest?.("button, a, input[type=checkbox]");
           const label = b?.textContent?.trim() || b?.getAttribute("aria-label");
@@ -760,5 +822,5 @@ export function pagePanels(host: PageHost) {
   function parkPage() {
     if (page.root && page.root.ownerDocument !== page.maker) page.maker.body.append(page.maker.adoptNode(page.root));
   }
-  return { page, pageSection, pictureSection, savePage, saveLog, forgetCompiled, parkPage };
+  return { page, pageSection, pictureSection, savePage, saveLog, forgetCompiled, parkPage, togglePick };
 }
