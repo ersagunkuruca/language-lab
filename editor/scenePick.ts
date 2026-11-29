@@ -6,7 +6,7 @@
 // far: a state of many records isn't walked whole on a click.
 import type { Code, Id } from "../ters/src/model.ts";
 import { parentLookup } from "../ters/src/model.ts";
-import { CONS } from "../ters/src/lang/std-ids.ts";
+import { CONS, NIL } from "../ters/src/lang/std-ids.ts";
 
 export interface Place { cell: string; path: string[]; root: number; fields: number[] }
 
@@ -125,4 +125,52 @@ export function setAt(v: unknown, steps: At[], x: unknown): unknown | null {
   let made = inner === null ? null : withField(at, 0, inner);
   for (let k = before.length - 1; k >= 0 && made; k--) made = withField(before[k], 1, made);
   return made;
+}
+
+// A list's items however it's kept (G22d): an array or a typed array, a list
+// read from an array (`items()`), an array value (buf, n), or cells walked;
+// null for anything that isn't a list. A list kept on the GPU has none here.
+export function itemsOf(v: unknown): unknown[] | null {
+  if (v === null || typeof v !== "object") return null;
+  if (Array.isArray(v)) return v;
+  if (ArrayBuffer.isView(v)) return Array.from(v as unknown as ArrayLike<number>);
+  const o = v as { items?: () => unknown[]; buf?: { items: unknown[] }; start?: number; n?: number; tag?: unknown; onGpu?: true };
+  if (o.onGpu) return null;
+  if (typeof o.items === "function") return o.items();
+  if (o.buf && typeof o.n === "number") return o.buf.items.slice(o.start ?? 0, (o.start ?? 0) + o.n);
+  if (o.tag !== CONS && o.tag !== NIL) return null;
+  const out: unknown[] = [];
+  for (let d = v as { tag?: unknown; fields: unknown[] }; d && d.tag === CONS; d = d.fields[1] as typeof d) out.push(d.fields[0]);
+  return out;
+}
+
+// The entity list (G22d): every list in the state, nearest first, each by
+// its cell and the fields down to it, with its length. Lists aren't walked
+// into, as a pick's place isn't.
+export interface Listed { root: number; cell: string; path: string[]; fields: number[]; count: number }
+export function listsIn(roots: { name: string; value: unknown }[], fieldName: (holder: unknown, i: number) => string, most = 50): Listed[] {
+  const out: Listed[] = [], seen = new Set<unknown>();
+  let queue: { v: unknown; root: number; path: string[]; fields: number[] }[] = roots.map((r, root) => ({ v: r.value, root, path: [], fields: [] }));
+  let visited = 0;
+  while (queue.length && out.length < most) {
+    const next: typeof queue = [];
+    for (const { v, root, path, fields } of queue) {
+      if (v === null || typeof v !== "object" || seen.has(v) || ++visited > LIMIT) continue;
+      seen.add(v);
+      const items = itemsOf(v);
+      if (items) { if (out.length < most) out.push({ root, cell: roots[root].name, path, fields, count: items.length }); continue; }
+      fieldsOf(v)?.forEach((f, i) => next.push({ v: f, root, path: [...path, fieldName(v, i)], fields: [...fields, i] }));
+    }
+    queue = next;
+  }
+  return out;
+}
+
+// The part of v at these fields, or undefined.
+export function atFields(v: unknown, fields: number[]): unknown {
+  for (const i of fields) {
+    if (v === null || typeof v !== "object") return undefined;
+    v = fieldsOf(v)?.[i];
+  }
+  return v;
 }
