@@ -6149,3 +6149,111 @@ the 10% noise; V8 already merges the reads). Each buys under 10%, so the
 round stops here. The JS by hand keeps stones as typed-array columns. A
 column layout for records lists in compiled JS would be the next real
 change, a row of its own once a program needs it.
+
+## Game round 6: rain, compute and lights against WebGPU by hand (2026-11-29, G27)
+
+The round of stages 3 and 4, which had none
+([REVIEW-2026-11-29](reviews/REVIEW-2026-11-29.md) §2). The program is
+`compiler/gaps/rain`: rain-page as it was with its drops and three lamps
+(#3576), 20,000 drops slid by one map a tick and a frame of two draws,
+the glass with its lamps' glow summed over a list and every drop a small
+square. `compiler/gaps/rain.ideal-gpu.js` is the same rain as someone who
+knows WebGPU would write it: the drops in two buffers that never leave
+the GPU, a tick one compute dispatch from one into the other, a frame one
+pass with two draws, and one uniform buffer written a frame (the hand,
+how close the look is, the three lamps). After the same ticks the two
+pictures are the same pixel for pixel.
+
+`node compiler/gaps/bench-rain.ts` builds both, runs each 8 s in headless
+Chromium with WebGPU on SwiftShader (no GPU here), and counts what a
+frame asks of the GPU. The Ters page's slide is held on the GPU in its
+decisions, since SwiftShader's timing never chooses it. Per frame, at
+20,000 drops:
+
+| | by hand | Ters |
+|---|---|---|
+| ticks | 1 | 2 |
+| compute dispatches | 1 (1 a tick) | 6 (2 a tick, 2 a frame) |
+| draws | 2 | 2 |
+| bytes sent | 80 | 136 |
+| bytes read back | 0 | 24 (12 a tick) |
+| buffers made | 0 | 12 (6 a tick), 960,104 bytes |
+| waits on the GPU | 0 | 2 (1 a tick) |
+| main thread | 0.6 ms | 10 ms |
+| WGSL, lines | 51 in 2 modules | 815 in 8 |
+| frames finished a second (SwiftShader) | 2.0 | 2.1 |
+
+SwiftShader fills 20,000 blended squares on the CPU, about half a second
+a frame for either page, so its frame rate says nothing here. The Ters
+page waits for each tick, so its frames come as SwiftShader finishes
+them and each catches up two ticks; the page by hand never waits and
+submits 60 frames a second, of which SwiftShader finishes 2. What a tick and a frame cost on a GPU is G13d, Ersagun's
+run (below).
+
+Stage 4 is even on this scene. The lamps are a list of three records
+made each tick; the page sends them as a storage buffer of 40 bytes and
+the glass's fragment function loops over it, as the function by hand
+loops over its uniform array. The draws are the same two.
+
+### The gaps, ranked
+
+By what they ask of a GPU. None is timed yet.
+
+**RA1. A tick waits for the GPU (G27a).** A kept tick reads back 12
+bytes, how many drops the kernel gave back and the steps' sum (G13c3),
+and the page's handler waits for them (`mapAsync`) before the tick's
+pane exists. On a GPU a readback comes a frame or more after its submit,
+so the page can't tick faster than the readback returns, and a frame
+can't hold two ticks without two waits. By hand nothing comes back. The
+slide surely ends and runs under no budget, so its steps are never read;
+what is left is whether an item was given back. The fix to design: a
+kernel that can't give an item back reads nothing back (the slide's only
+ways are Int checks its seeds never trip, RA4), and one that can is
+checked a tick late, the tick redone on the CPU where it happened.
+
+**RA2. Six buffers made a tick, and the drops' freed by the collector
+(G27b).** Each tick makes its answers (20 bytes a drop), its steps (4
+bytes a drop) and four small buffers: 480,052 bytes at 20,000 drops, 48
+MB at 2 million. The small ones and the steps are destroyed when the
+tick is read. The answers are the next tick's drops, and are destroyed
+by a FinalizationRegistry when the JavaScript collector finds the list
+unreachable (gpu-device.ts `GpuItems`), so how much GPU memory the page
+holds is the collector's choice (Ersagun, 11-25: allocation costs are
+never left to the engine's collector). By hand two buffers are made once. The fix: a kept list's buffer
+goes back to its kernel when the next tick's list replaces it in its
+cell, and the kernel writes into the one before last.
+
+**RA3. Two dispatches and a steps buffer for a map that takes no steps
+(G27c).** The kernel writes each drop's steps (4 bytes a drop), and a
+second pass sums them into 12 bytes. Outside a budget a map that surely
+ends spends none (C179), so both are only how a given-back item is
+found. One atomic counter in the kernel would say the same with one
+dispatch and no steps buffer.
+
+**RA4. Checked Ints in the kernel (G27d).** `next seed` is
+`75 · (s + 1)` remainder 65537, less 1, run once a drop and five times
+for a new one. Each `+`, `·` and `−` checks for overflow, and the
+product's check divides. The seeds stay below 65,537, which a range for
+the field would show (typeset's profile named the same lead), and then
+the kernel can't give an item back at all (RA1). By hand the arithmetic
+is unchecked.
+
+**RA5. Culling at 1×, where every drop is on the glass.** Two
+dispatches a frame and an indirect draw to skip nothing. CULLING.md
+measured it on SwiftShader as no loss (480 to 405 ms). On a GPU it is
+G13d's to say; no row until then.
+
+**RA6. The same module compiled more than once.** 8 modules reach the
+GPU for 2 draws and 1 kernel, two of them the same text. Start-up only;
+no row.
+
+### On a GPU (G13d, Ersagun's run)
+
+`GPU=1 node compiler/gaps/bench-rain.ts 20000 200000 2000000` opens
+Chrome with its own adapter and adds a row, the Ters page as written,
+where the page itself chooses whether the slide goes to the GPU. The
+columns to read are `gpu ms` (a frame's submits until the GPU says they
+are done), `frames done a second` and `main ms`. At 2 million drops the
+Ters page makes 48 MB of buffers a tick (RA2); if it stops or the tab
+dies, that is the finding.
+
