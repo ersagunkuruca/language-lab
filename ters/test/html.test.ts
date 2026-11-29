@@ -289,3 +289,16 @@ test("a first draw past its time runs again once, and one past that too stays st
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(shown(), ["drawn", STUCK]);
 });
+
+// I392: a canvas whose picture didn't finish says so, once, where a
+// handler that stopped does: rain's frame, drawn on the CPU with no
+// WebGPU, passed the editor's second and left a blank canvas, said nowhere.
+test("a picture past its time says so once, and why (I392)", async () => {
+  const call = (f: Value, ...a: Value[]) => (f as (...a: Value[]) => Value)(...a);
+  const slow = () => { const end = performance.now() + 60; while (performance.now() < end) spendStep(); return toList([]); };
+  const page = { tag: HTML_V.element, fields: ["canvas", toList([{ tag: HTML_V.paint, fields: [slow as never] }]), toList([])] } as Data;
+  const said: string[] = [];
+  mountHtml(page, { cells: new Cells(), doc: fakeDoc(), call, within: 20, stopped: (e) => said.push(`${(e as Error).name}: ${(e as Error).message}`) });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(said, ["PictureLate: The picture took more than 0.02 s to draw, so it stopped. Open in a tab draws it with no limit."]);
+});

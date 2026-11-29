@@ -260,7 +260,20 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
     return withSteps(steps, f, () => performance.now() > end && ++timedOut > 0);
   };
   cells.around = (update) => budget(update);
-  const watch = (e: Node_, label: string, run: () => void, stuck: () => void = () => {}, made: () => Node_[] = () => [e]) => {
+  // A canvas whose picture didn't finish keeps what it drew last, and says
+  // so where a handler that stopped does (I392): rain's frame, drawn on the
+  // CPU where there's no WebGPU, passed the editor's second and left the
+  // canvas blank with nothing said. Said once a canvas.
+  const lateSaid = new WeakSet<object>();
+  const late = (e: Node_, how: "paint" | "render", byTime: boolean) => {
+    if (lateSaid.has(e)) return;
+    lateSaid.add(e);
+    const gpu = !!(globalThis.navigator as { gpu?: unknown } | undefined)?.gpu;
+    const why = byTime ? `took more than ${m.within! / 1000} s` : "ran out of steps";
+    const where = how === "render" && byTime ? (gpu ? " The frame is drawn on the CPU when WebGPU gives no adapter." : " This browser has no WebGPU, so the frame is drawn on the CPU.") : "";
+    m.stopped?.(Object.assign(new Error(`The picture ${why} to draw, so it stopped.${where} Open in a tab draws it with no limit.`), { name: "PictureLate" }));
+  };
+  const watch = (e: Node_, label: string, run: () => void, stuck: (byTime: boolean) => void = () => {}, made: () => Node_[] = () => [e]) => {
     let first = true, again: Value | undefined, tries = 0;
     const node: CellNode = cells.watch(() => {
       if (again) cells.read(again);
@@ -271,7 +284,7 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
       // before stopping changes.
       try { budget(run); } catch (e) {
         if (e instanceof OutOfSteps) {
-          stuck();
+          stuck(timedOut !== timed);
           // A first draw past its time, not its steps, runs again once the
           // page has drawn, once (I371): the work a page does once when it
           // starts (its constants, made the first time a view reads them)
@@ -437,13 +450,13 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
           // A canvas's marks (G2): painted in order, all again whenever a
           // cell the view read changes. Out of steps, it keeps what it
           // painted last.
-          watch(e, "paint", () => paintMarks(e, viewOf(m.call, a.fields[0])));
+          watch(e, "paint", () => paintMarks(e, viewOf(m.call, a.fields[0])), (byTime) => late(e, "paint", byTime));
         } else if (a.tag === HTML_V.render) {
           // A frame (G9b, FRAMES.md): drawn on the CPU here, again whenever
           // a cell its view read changes.
           if (!RENDER) throw new Error("this page was made without what renders frames");
           const render = RENDER;
-          watch(e, "render", () => render(e, viewOf(m.call, a.fields[0]), m.call));
+          watch(e, "render", () => render(e, viewOf(m.call, a.fields[0]), m.call), (byTime) => late(e, "render", byTime));
         } else if (a.tag === HTML_V.listeningWhile) {
           // Read by the listen beside it.
         } else if (a.tag === HTML_V.listen || a.tag === HTML_V.listenStereo) {
