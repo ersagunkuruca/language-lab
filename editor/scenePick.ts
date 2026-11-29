@@ -60,3 +60,19 @@ export function defHolding(code: Code, node: Id): Id | null {
   for (let at: Id | undefined = node, n = 0; at && n < 10000; at = up(at), n++) if (defs.has(at)) return at;
   return null;
 }
+
+// A mesh's rim (G21d2): the edges only one of its triangles has, so a quad
+// is outlined without its diagonal.
+type Pt = [number, number];
+export const rim = (tris: Pt[][]): [Pt, Pt][] => {
+  const key = (p: Pt) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`;
+  const edges = new Map<string, { e: [Pt, Pt]; n: number }>();
+  for (const t of tris) for (let i = 0; i < 3; i++) {
+    const a = t[i], b = t[(i + 1) % 3], ka = key(a), kb = key(b);
+    if (ka === kb) continue;
+    const k = ka < kb ? `${ka} ${kb}` : `${kb} ${ka}`;
+    const had = edges.get(k);
+    if (had) had.n++; else edges.set(k, { e: [a, b], n: 1 });
+  }
+  return [...edges.values()].filter((x) => x.n === 1).map((x) => x.e);
+};
