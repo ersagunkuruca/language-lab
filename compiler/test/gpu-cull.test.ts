@@ -47,8 +47,9 @@ function still(zoom: number, held?: (lines: string[]) => void): string {
 
 test("rain-page's drop draw has a cull pass, its glass of one instance none (G14b)", () => {
   const html = readFileSync(still(4), "utf8");
-  // The drops', the hail's (G19a), the fronds' and the fireflies' (G26b).
-  assert.equal((html.match(/fn lab_cull_main\(/g) ?? []).length, 4);
+  // The drops', the hail's (G19a), the fronds' and the fireflies' (G26b),
+  // and the fronds' in each lamp's shadow map (G15c).
+  assert.equal((html.match(/fn lab_cull_main\(/g) ?? []).length, 7);
   assert.match(html, /let lab_it = lab_ii; \/\/ drawn/);
 });
 
@@ -58,9 +59,9 @@ test("rain-page's drop draw's culling is a decisions entry, held to none it draw
   const entries: string[] = [];
   const html = readFileSync(still(4, (lines) => {
     // The drops' draw, the hail's (G19a), the fronds' and the fireflies'
-    // (G26b), each held.
+    // (G26b), the fronds' in each lamp's shadow map (G15c), each held.
     const at = lines.flatMap((l, k) => (/ place: frame of's draw culling: /.test(l) ? [k] : []));
-    assert.equal(at.length, 4, lines.join("\n"));
+    assert.equal(at.length, 7, lines.join("\n"));
     for (const k of at) {
       assert.match(lines[k], /^\S+ place: frame of's draw culling: GPU; among none, GPU; target JavaScript page$/);
       lines[k] = `held ${lines[k].replace(": GPU;", ": none;")}`;
