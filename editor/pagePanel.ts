@@ -483,6 +483,8 @@ export function pagePanels(host: PageHost) {
   // knows (C143: its stops carry the node and its definition), as Run's
   // panel offers for main (C143f).
   function sayStopped(what: string, e: unknown) {
+    // A picture that didn't finish (html.ts `late`) says it all itself.
+    if (e instanceof Error && e.name === "PictureLate") { page.status.title = "", page.status.replaceChildren(e.message); return; }
     const at = e && typeof e === "object" ? e as { node?: unknown; def?: unknown; reason?: unknown } : {};
     const why = e instanceof Error ? e.message : at.reason !== undefined ? `aborted: ${String(at.reason)}` : String(e);
     page.status.title = "", page.status.replaceChildren(`${what}: ${why}.`);
