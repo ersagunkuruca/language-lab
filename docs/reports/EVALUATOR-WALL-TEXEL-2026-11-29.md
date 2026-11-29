@@ -45,8 +45,6 @@ as they did (ters/test/search-quick.test.ts).
 |---|---|---|
 | a texel | 26.2 ms | 14.9 ms |
 | `back wall`, 160 × 120 | 481 s | 264 s |
-| `probe light` | 19 s | 11.2 s |
-| `leaf field` | 3.7 s | 1.2 s |
 | rain.test.ts (its wall at 16 × 12, #3632) | 124 s | 109 s |
 
 ## What is left
