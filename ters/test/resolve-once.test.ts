@@ -49,5 +49,5 @@ for (const example of EXAMPLES) test(`${example}: resolving on the library's own
   try { assert.deepEqual(once, run()); } finally { checkOnce(LIBRARY.code, LIBRARY.names); }
 });
 
-// The edited programs' cases are in resolve-edited.test.ts (split 2026-11-29:
+// The edited programs' cases are in resolve-once-edited.test.ts (split 2026-11-29:
 // this file took 496 of Check main's 720 s).

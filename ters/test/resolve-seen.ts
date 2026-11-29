@@ -1,4 +1,4 @@
-// What resolve-once.test and resolve-edited.test compare: a resolved
+// What resolve-once.test and resolve-once-edited.test compare: a resolved
 // program with its fresh ids replaced by what they name, and the
 // definition a node is in.
 import type { Code, Id } from "../src/model.ts";
