@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| G22a | Inspector planned (INSPECTOR.md): a picked item as a tree of named fields read again each frame, its numbers scrubbed as literals are, each move a `Cells.write` at the field's path (cell, fields, item, fields), so the game sees it next tick and nothing is saved; an entity list of the state's lists, found as a pick's place is | #3630 |
 | G21d2 | The picked instance outlined on its canvas from each new frame: the same pass, draw and place in the list, its corners placed again by the vertex function alone (raster.ts `outlineOf`), the mesh's rim stroked on a canvas over the page's that no press reaches. Tried on rain-page: a drop and the wall. G21 done | #3629 |
 | G21d1 | A pick names where its instance lives: the list found in the page's kept cells by identity, breadth first, named by the fields down to it (rain-page: `cell 1 › drops, item 5,645`), or a list the frame made; Show selects the definition of the draw's vertex function (the evaluator's lambda, or the vertex id a compiled draw's site now carries) | #3625 |
 | I392 | A canvas whose picture didn't finish says so under the page, once, and why: more than the editor's 1 s, the frame drawn on the CPU where WebGPU gives no adapter (or no WebGPU at all), and that Open in a tab draws it with no limit. Found trying G21c: rain-page's frame on the CPU since the light stages (G15–G18) passes the second, and the canvas was blank with nothing said | #3624 |
