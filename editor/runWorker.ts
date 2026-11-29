@@ -23,7 +23,7 @@ import type { Info } from "../ters/src/lang/infer.ts";
 import { FILES, NETWORK } from "../ters/src/lang/types.ts";
 import { LIBRARY } from "../ters/src/lang/library.ts";
 import { infer, setDisplayNames, setProgramPins } from "./typed.ts";
-import { compilePageProgram, compileSavedPage, type CompiledPage } from "./pageCompile.ts";
+import { compilePageInTwo, compilePageProgram, compileSavedPage, type CompiledPage } from "./pageCompile.ts";
 import type { SavedScripts } from "../ters/src/lang/page.ts";
 import { received, searchBackwards, type BackAsk, type Found } from "./backSearch.ts";
 import { stuckReading, type Reading } from "../ters/src/lang/relate.ts";
@@ -59,8 +59,9 @@ export type WarmAsk = { shipped?: Record<string, unknown>; warm: true; code: Sen
 // A page compiled the way "Open in a tab" does (page.ts corePageFile), off the
 // page's thread: the preview swaps it in when it's ready (main.ts startPage).
 // `saved`: only the page as Open in a tab gives it (pageCompile.ts
-// compileSavedPage), a page with sound's too.
-export type CompileAsk = { shipped?: Record<string, unknown>; compilePage: true; code: SentCode; names: Names; pins: Pins; held?: [Id, string][]; main: Id; saved?: true };
+// compileSavedPage), a page with sound's too. `preview`: the preview's page
+// answered first, then the page as saved (G24c), two answers.
+export type CompileAsk = { shipped?: Record<string, unknown>; compilePage: true; code: SentCode; names: Names; pins: Pins; held?: [Id, string][]; main: Id; saved?: true; preview?: true };
 // Printed from the core IR (core-js.ts corePageScript), the script
 // calling $core.startCorePage (E244).
 export type CompileSays = CompiledPage | { saved: SavedScripts } | { error: string };
@@ -312,10 +313,14 @@ function answer(e: MessageEvent<Ask>) {
     }
   }
   if ("compilePage" in e.data) {
-    const { names, pins, main, saved, held } = e.data, code = receivedCode(e.data.code);
+    const { names, pins, main, saved, held, preview } = e.data, code = receivedCode(e.data.code);
     try {
       // From the core IR, as Save page does.
-      return post(saved ? { saved: compileSavedPage(code, names, pins, main, held) } : compilePageProgram(code, names, pins, main, held));
+      if (saved) return post({ saved: compileSavedPage(code, names, pins, main, held) });
+      if (!preview) return post(compilePageProgram(code, names, pins, main, held));
+      const two = compilePageInTwo(code, names, pins, main, held);
+      post(two.page);
+      return post({ saved: two.saved() });
     } catch (err) {
       return post({ error: (err as Error).message });
     }

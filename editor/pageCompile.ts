@@ -7,7 +7,7 @@ import type { Code, Id } from "../ters/src/model.ts";
 import type { Names } from "../ters/src/presentation.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
 import { corePageScript, lowerCore, stepEverywhere } from "../compiler/src/core-js.ts";
-import { hasSound, savedScripts, type SavedScripts } from "../ters/src/lang/page.ts";
+import { hasSound, savedScripts, savedSound, type SavedScripts } from "../ters/src/lang/page.ts";
 import { setDisplayNames, setProgramPins } from "./typed.ts";
 import { checkedForRun } from "./coreMain.ts";
 
@@ -17,14 +17,21 @@ import { checkedForRun } from "./coreMain.ts";
 // coreSoundScript), which the preview puts after the worklet's runtime
 // (E285: such a page was previewed only interpreted, the looper's main
 // alone 13 s of the editor's thread).
-export type CompiledPage = { program: string; core: true; saved: SavedScripts; sound?: string };
+export type CompiledPage = { program: string; core: true; saved?: SavedScripts; sound?: string };
 
 export function compilePageProgram(code: Code, names: Names, pins: Pins, main: Id, held: [Id, string][] = []): CompiledPage {
+  const two = compilePageInTwo(code, names, pins, main, held);
+  return { ...two.page, saved: two.saved() };
+}
+// The preview's page, and the page as saved printed after it from the same
+// lowering (G24c: an edit's page swaps in without waiting for the second).
+export function compilePageInTwo(code: Code, names: Names, pins: Pins, main: Id, held: [Id, string][] = []): { page: CompiledPage; saved(): SavedScripts } {
   const { ir, names: shown } = lowered(code, names, pins, main, held);
-  const saved = savedScripts(ir, shown[main], hasSound(code));
+  const sound = hasSound(code) ? savedSound(ir, shown[main]) : undefined;
   // The preview's script steps everywhere, so its page's budget bounds it on
   // the editor's thread (E319d); Open in a tab's (`saved`) doesn't.
-  return { program: stepEverywhere(() => corePageScript(ir, shown[main], "$core", "")), core: true, saved, ...(saved.sound !== undefined ? { sound: saved.sound } : {}) };
+  const page: CompiledPage = { program: stepEverywhere(() => corePageScript(ir, shown[main], "$core", "")), core: true, ...(sound !== undefined ? { sound } : {}) };
+  return { page, saved: () => savedScripts(ir, shown[main], sound !== undefined) };
 }
 // The page as saved alone, with its audio thread's script if it has sound.
 export function compileSavedPage(code: Code, names: Names, pins: Pins, main: Id, held: [Id, string][] = []): SavedScripts {

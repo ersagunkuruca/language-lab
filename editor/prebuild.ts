@@ -72,7 +72,7 @@ export async function prebuild(manifest: Manifest, site: string): Promise<string
     try {
       const made = compilePageProgram(code, names, pins, main);
       write(prebuiltKey("page", code, { main }, pins), made);
-      write(prebuiltKey("saved", code, { main }, pins), await minifiedScripts(made.saved));
+      write(prebuiltKey("saved", code, { main }, pins), await minifiedScripts(made.saved!));
     } catch (e) { console.log(`prebuilt: ${m.program} didn't compile (${(e as Error).message})`); }
   }
   writeFileSync(dir + "index.json", JSON.stringify(keys));
