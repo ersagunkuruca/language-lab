@@ -27,6 +27,8 @@ import type { Doc as PageDoc, Node_ } from "../ters/src/lang/html.ts";
 import { scriptSolves } from "../compiler/src/core-js.ts";
 import { eventsIn, isEvent, type LogEntry, type LogWindow, type PlacedSnapshot } from "../ters/src/lang/worldlog.ts";
 import type { Shown } from "../ters/src/lang/frame-render.ts";
+import { nodeOf } from "../ters/src/lang/cells.ts";
+import { defHolding, fieldNamer, placeOf } from "./scenePick.ts";
 import { floatText } from "../ters/src/lang/std-values.ts";
 // The page's log kept as a window (I239b): a snapshot every 10 seconds, the
 // last 30 (about five minutes) kept, interpreted or compiled.
@@ -190,8 +192,16 @@ export function pagePanels(host: PageHost) {
     const place = (p: { pass: number; draw: number }) => `pass ${p.pass + 1}, draw ${p.draw + 1}`;
     const gpu = unread.length ? h("p", { class: "hint" }, `Not picked from, kept on the GPU: ${unread.map(place).join("; ")}.`) : "";
     if (!hit) { pick.box.replaceChildren(h("p", { class: "hint" }, "Nothing drawn there."), gpu); return; }
+    // Where it lives (G21d): the draw's list found in the page's cells, named
+    // by the cell and the fields down to it; else the draw's place.
+    const roots = (page.now?.kept ?? []).flatMap((k, i) => { const n = nodeOf(k.cell); return n ? [{ name: n.label && n.label !== "cell" ? n.label : `cell ${i + 1}`, value: n.value }] : []; });
+    const at = placeOf(roots, hit.list, fieldNamer(prog(), pres().names));
+    const item = `item ${(hit.instance + 1).toLocaleString("en")}`;
+    const where = at ? [at.cell, ...at.path].join(" › ") : `${place(hit)}, a list the frame made`;
+    const def = hit.vertexNode ? defHolding(prog(), hit.vertexNode) : null;
     pick.box.replaceChildren(
-      h("p", { class: "pick-head" }, h("b", {}, `Item ${(hit.instance + 1).toLocaleString("en")}`), ` of ${place(hit)}`),
+      h("p", { class: "pick-head" }, h("b", {}, at ? `${where}, ${item}` : `${item[0].toUpperCase()}${item.slice(1)} of ${where}`),
+        def ? " " : "", def ? h("button", { class: "btn mini", type: "button", "data-act": "goto-stop", "data-def": def, "data-target": hit.vertexNode!, title: "The definition that places this draw's corners" }, `Show ${pres().names[def] ?? "its vertex function"}`) : ""),
       h("pre", { class: "pick-value" }, itemText(hit.item)), gpu);
   };
   const sized = new WeakSet<Document>();
@@ -483,6 +493,8 @@ export function pagePanels(host: PageHost) {
   // knows (C143: its stops carry the node and its definition), as Run's
   // panel offers for main (C143f).
   function sayStopped(what: string, e: unknown) {
+    // A picture that didn't finish (html.ts `late`) says it all itself.
+    if (e instanceof Error && e.name === "PictureLate") { page.status.title = "", page.status.replaceChildren(e.message); return; }
     const at = e && typeof e === "object" ? e as { node?: unknown; def?: unknown; reason?: unknown } : {};
     const why = e instanceof Error ? e.message : at.reason !== undefined ? `aborted: ${String(at.reason)}` : String(e);
     page.status.title = "", page.status.replaceChildren(`${what}: ${why}.`);
@@ -705,7 +717,7 @@ export function pagePanels(host: PageHost) {
     // goes on (goOn).
     if (page.now?.steps?.at != null) return;
     type Core = { mountCorePage(...a: unknown[]): Mounted };
-    let m;
+    let m: Mounted | undefined;
     try {
       const o = { doc: page.maker, ...pageFiles(), within: UPDATE_MS, frame: (f: () => void) => requestAnimationFrame(f), ran: flashRan, stopped: (e: unknown) => sayStopped("A handler of the compiled page stopped", e), log: page.log, window: LOG_WINDOW, handFrom: (page.deferred ? page.handFrom : page.now?.kept ?? page.handFrom) ?? undefined, handWhole: page.deferred || !page.now?.kept };
       const runtime = pageRuntime(corePageRuntimes(), made.program);
@@ -720,7 +732,12 @@ export function pagePanels(host: PageHost) {
       new Function("$core", made.program)({ ...core, startCorePage: (...a: unknown[]) => { given = a; } });
       if (!given) throw new Error("the core IR's script started no page");
       const [tables, worlds, defs, name, , nodes] = given as unknown[];
-      m = core.mountCorePage(tables, worlds, defs, name, titleOf(doc()), nodes, o);
+      // Cleared before it mounts: what its first drawing says (a picture
+      // that didn't finish, I392) stays.
+      const said = { title: page.status.title, text: page.status.textContent ?? "" };
+      page.status.title = "", page.status.textContent = "";
+      try { m = core.mountCorePage(tables, worlds, defs, name, titleOf(doc()), nodes, o); }
+      catch (e) { page.status.title = said.title, page.status.textContent = said.text; throw e; }
     } catch (e) {
       m?.stop();
       compiledPages.set(code, null);
@@ -743,7 +760,6 @@ export function pagePanels(host: PageHost) {
     if (old?.parentNode) (old as ChildNode).replaceWith(page.root);
     // Nothing shown before (one too slow interpreted): put in the frame.
     else renderSoon();
-    page.status.title = "", page.status.textContent = "";
     if (m.handed < 0) page.afresh = true;
     if (page.afresh) afresh();
     drawSteps();

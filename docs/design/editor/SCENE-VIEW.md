@@ -90,9 +90,14 @@ frame.
    compiled page runs with a runtime of its own, whose textures the
    editor's copy of raster.ts can't see. Tried on rain-page, the one page
    in the picker that renders.
-4. **G21d** The path in the state, the draw's vertex function selected in
-   the graph (the evaluator's closures name their lambda; a compiled draw's
-   site would carry its vertex's id), and the outline from each new frame.
+4. **G21d1** The path in the state and the draw's vertex function. The
+   picked list is looked for in the page's kept cells by identity, breadth
+   first, so the nearest holder names it (`cell › field › field`); a list the
+   frame made has no place. The vertex function is the evaluator closure's
+   lambda, or the id a compiled draw's site now carries; Show selects its
+   definition in the graph.
+5. **G21d2** The outline of the picked instance from each new frame: its
+   place and index looked up again in the new frame's draw.
 
 ## Credits
 
