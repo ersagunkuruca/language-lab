@@ -1137,7 +1137,56 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
   };
   // A node whose one value is worked out directly, as searchNode's first case.
   const simple = (id: Id): boolean => { const k = code.nodes[id]?.kind; return k === "lit" || k === "ref" || k === "lambda"; };
+  // A part that is numbers through builtins with one value, and fields
+  // read, worked out with no continuation made (as a direct run's L281j,
+  // inside a search): its value, or SLOW where a builtin can't say (an
+  // overflow, a failure, anything but numbers), and then the search works
+  // it out as ever. rain-page's back wall traces each ray inside
+  // `first(… / …, else …)`, so every product and difference of a ray was a
+  // callSearch with a list made for its one value: 42% of a texel.
+  const quicks = new Map<Id, Direct | null>();
+  const quickOf = (id: Id): Direct | null => {
+    let q = quicks.get(id);
+    if (q !== undefined) return q;
+    quicks.set(id, null);
+    q = quickNode(id);
+    quicks.set(id, q);
+    return q;
+  };
+  const quickNode = (id: Id): Direct | null => {
+    const n = code.nodes[id];
+    if (n.kind === "lit" || n.kind === "ref" || n.kind === "lambda") return compiledOf(id);
+    if (n.kind !== "call" || isUse(n) || n.args.length < 1 || n.args.length > 2) return null;
+    const head = code.nodes[n.fn];
+    if (head.kind !== "ref") return null;
+    const target = head.target, part = code.nodes[target];
+    const a = quickOf(n.args[0]), b = n.args.length === 2 ? quickOf(n.args[1]) : null;
+    if (!a || (n.args.length === 2 && !b)) return null;
+    if (part?.kind === "field" && n.args.length === 1) {
+      const v = info.owner.get(target)!;
+      const variant = (code.nodes[(code.nodes[v] as NodeOf<"def">).body!] as NodeOf<"typedef">).variants[0];
+      const i = (code.nodes[variant] as NodeOf<"variant">).fields.indexOf(target);
+      return (env) => { if (looseScopes) return SLOW; const d = a(env); return d === SLOW ? SLOW : (d as Data).fields[i]; };
+    }
+    const b0 = part?.kind === "builtin" ? builtins[target] : undefined, f = b0 && fast.get(b0);
+    if (!f || info.divergent.has(target)) return null;
+    if (!b) return (env) => { if (looseScopes) return SLOW; const x = a(env); return x === SLOW ? SLOW : f(x); };
+    return (env) => {
+      if (looseScopes) return SLOW;
+      const x = a(env);
+      if (x === SLOW) return SLOW;
+      const y = b(env);
+      return y === SLOW ? SLOW : f(x, y);
+    };
+  };
   function searchNode(id: Id): Search {
+    const general = searchGeneral(id);
+    if (code.nodes[id].kind !== "call") return general;
+    const quick = quickOf(id);
+    if (!quick) return general;
+    return (env, k) => { const v = quick(env); return v !== SLOW ? k(v) : general(env, k); };
+  }
+  function searchGeneral(id: Id): Search {
     const n = code.nodes[id];
     switch (n.kind) {
       case "lit": case "ref": case "lambda": { const d = compiledOf(id); return (env, k) => k(d(env)); }
