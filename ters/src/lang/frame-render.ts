@@ -4,7 +4,7 @@
 
 import { fromList, META, type Data, type Value } from "./run-values.ts";
 import type { El, Mount } from "./html.ts";
-import { outlineOf, pickedAt, rasterize, type Picked } from "./raster.ts";
+import { instanceOf, outlineOf, pickedAt, rasterize, type Picked } from "./raster.ts";
 import { GpuFrames, sitedOf } from "./gpu-frame.ts";
 import { drawnOnGpu } from "./gpu-device.ts";
 import { FRAME_V } from "./std-ids.ts";
@@ -26,6 +26,8 @@ export interface Shown {
   pick: (x: number, y: number, width: number, height: number, unread: { pass: number; draw: number }[]) => ShownPick | null;
   // A picked instance's triangles in this frame, in pixels (G21d2).
   outline: (at: { pass: number; draw: number; instance: number }, width: number, height: number) => [number, number][][] | null;
+  // The instance itself, read again from this frame (G22b).
+  item: (at: { pass: number; draw: number; instance: number }) => Value | undefined;
 }
 const vertexNode = (d: Data): string | undefined => {
   const site = sitedOf(d)?.site, f = d.fields[2] as unknown;
@@ -58,7 +60,7 @@ export function renderFrame(e: El, v: Value | null, call: Mount["call"]): void {
   (e as unknown as { tersFrame?: Shown }).tersFrame = { frame, pick: (x, y, width, height, unread) => {
     const p = pickedAt(frame, width, height, x, y, call, unread);
     return p && { ...p, vertexNode: vertexNode(p.drawn) };
-  }, outline: (at, width, height) => outlineOf(frame, width, height, at, call) };
+  }, outline: (at, width, height) => outlineOf(frame, width, height, at, call), item: (at) => instanceOf(frame, at) };
   if (r.gpu === "opening") return;
   if (r.gpu && r.gpu.draw(v, sitedOf) !== false) return;
   const c = e.getContext?.("2d");

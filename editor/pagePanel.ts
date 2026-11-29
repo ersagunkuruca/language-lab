@@ -29,7 +29,7 @@ import { eventsIn, isEvent, type LogEntry, type LogWindow, type PlacedSnapshot }
 import type { Shown } from "../ters/src/lang/frame-render.ts";
 import { nodeOf } from "../ters/src/lang/cells.ts";
 import { defHolding, fieldNamer, placeOf, rim } from "./scenePick.ts";
-import { floatText } from "../ters/src/lang/std-values.ts";
+import { inspector } from "./inspector.ts";
 // The page's log kept as a window (I239b): a snapshot every 10 seconds, the
 // last 30 (about five minutes) kept, interpreted or compiled.
 const LOG_WINDOW = { seconds: 10, keep: 30 };
@@ -70,22 +70,6 @@ export interface PageHost {
   pins(): Pins;
   // The example's own files, as Run gives them (runPanel.ts exampleFiles).
   files(): Record<string, string>;
-}
-
-// A picked item as text (G21c): a record by its fields, the evaluator's
-// (fields) or compiled code's (f0, f1, …), a list by its items, a number as
-// Run prints one. Field names wait for the item's type (G22).
-function itemText(v: unknown, depth = 0): string {
-  if (typeof v === "number") return floatText(v);
-  if (typeof v === "bigint" || typeof v === "boolean") return String(v);
-  if (typeof v === "string") return JSON.stringify(v);
-  if (typeof v === "function") return "<function>";
-  if (v === null || typeof v !== "object") return String(v);
-  if (depth > 4) return "…";
-  if (Array.isArray(v)) return `[${v.slice(0, 20).map((x) => itemText(x, depth + 1)).join(", ")}${v.length > 20 ? ", …" : ""}]`;
-  const o = v as { fields?: unknown[] } & Record<string, unknown>;
-  const fields = Array.isArray(o.fields) ? o.fields : Object.keys(o).filter((k) => /^f\d+$/.test(k)).sort((a, b) => +a.slice(1) - +b.slice(1)).map((k) => o[k]);
-  return `(${fields.map((x) => itemText(x, depth + 1)).join(", ")})`;
 }
 
 export function pagePanels(host: PageHost) {
@@ -184,7 +168,7 @@ export function pagePanels(host: PageHost) {
   // outline is a canvas over the page's, which no press reaches.
   let followed: { stop: () => void } | null = null;
   const unfollow = () => { followed?.stop(); followed = null; };
-  const follow = (canvas: HTMLCanvasElement, at: { pass: number; draw: number; instance: number }) => {
+  const follow = (canvas: HTMLCanvasElement, at: { pass: number; draw: number; instance: number }, onFrame: (shown: Shown) => void) => {
     unfollow();
     const d = canvas.ownerDocument, win = d.defaultView;
     if (!win) return;
@@ -201,6 +185,7 @@ export function pagePanels(host: PageHost) {
       const shown = (canvas as unknown as { tersFrame?: Shown }).tersFrame;
       const ow = Math.max(1, Math.round(r.width * dpr)), oh = Math.max(1, Math.round(r.height * dpr));
       if (shown && (shown !== last || over.width !== ow || over.height !== oh)) {
+        if (shown !== last) { try { onFrame(shown); } catch { /* the next frame tries again */ } }
         last = shown;
         over.width = ow; over.height = oh;
         const w = canvas.width || 300, ht = canvas.height || 150;
@@ -236,7 +221,9 @@ export function pagePanels(host: PageHost) {
     const place = (p: { pass: number; draw: number }) => `pass ${p.pass + 1}, draw ${p.draw + 1}`;
     const gpu = unread.length ? h("p", { class: "hint" }, `Not picked from, kept on the GPU: ${unread.map(place).join("; ")}.`) : "";
     if (!hit) { unfollow(); pick.box.replaceChildren(h("p", { class: "hint" }, "Nothing drawn there."), gpu); return; }
-    follow(canvas, hit);
+    const ins = inspector(fieldNamer(prog(), pres().names));
+    ins.show(hit.item);
+    follow(canvas, hit, (s) => { const it = s.item(hit); if (it !== undefined) ins.show(it); });
     // Where it lives (G21d): the draw's list found in the page's cells, named
     // by the cell and the fields down to it; else the draw's place.
     const roots = (page.now?.kept ?? []).flatMap((k, i) => { const n = nodeOf(k.cell); return n ? [{ name: n.label && n.label !== "cell" ? n.label : `cell ${i + 1}`, value: n.value }] : []; });
@@ -247,7 +234,7 @@ export function pagePanels(host: PageHost) {
     pick.box.replaceChildren(
       h("p", { class: "pick-head" }, h("b", {}, at ? `${where}, ${item}` : `${item[0].toUpperCase()}${item.slice(1)} of ${where}`),
         def ? " " : "", def ? h("button", { class: "btn mini", type: "button", "data-act": "goto-stop", "data-def": def, "data-target": hit.vertexNode!, title: "The definition that places this draw's corners" }, `Show ${pres().names[def] ?? "its vertex function"}`) : ""),
-      h("pre", { class: "pick-value" }, itemText(hit.item)), gpu);
+      ins.el, gpu);
   };
   const sized = new WeakSet<Document>();
   // Stepping through the page's log (I239e, WORLD-LOG-WINDOW.md §3).
