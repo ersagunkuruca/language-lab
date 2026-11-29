@@ -301,6 +301,16 @@ body.resizing { user-select: none; }
 .field-head { display: flex; align-items: baseline; gap: 6px; }
 .file-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .run-files textarea { font: 12px var(--font-code); white-space: pre; overflow: auto; resize: vertical; }
+.run-files .file-view { margin-left: auto; display: inline-flex; gap: 8px; }
+.run-files .file-view .link { margin-left: 0; }
+.run-files .file-view .on { font-weight: 600; text-decoration: none; }
+.run-files .data-table-box { max-height: 18em; overflow: auto; border: 1px solid var(--tone); }
+.run-files .data-table { border-collapse: collapse; font: 12px var(--font-code); }
+.run-files .data-table th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 600; padding: 2px 6px; }
+.run-files .data-table th.row-n { position: sticky; left: 0; color: var(--muted); font-weight: 400; text-align: right; }
+.run-files .data-table td { padding: 0; border-top: 1px solid var(--tone); }
+.run-files .data-table input { font: inherit; border: 0; background: none; color: inherit; padding: 2px 6px; }
+.run-files .data-table input:focus { outline: 2px solid var(--accent, currentColor); outline-offset: -2px; }
 .field-head .arg-names { font: 11px var(--font-code); color: var(--faint); }
 .field-head .link { margin-left: auto; background: none; border: 0; padding: 0; font: inherit; color: var(--accent, inherit); text-decoration: underline; cursor: pointer; }
 .field-head .file-tag, .sub-head .file-tag { margin-left: auto; font: 400 11px var(--font-code); color: var(--muted); }
