@@ -62,8 +62,8 @@ frame.
   away.
 - **Outline.** The picked instance is drawn once more over the picture, in
   the editor's selection colour, for as long as it stays picked, read again
-  from each new frame by its path and index. Nothing is outlined after a
-  pick that has no path.
+  from each new frame by its pass, draw and index (G21d2), so a list the
+  frame made is outlined too.
 
 ## Not in G21
 
