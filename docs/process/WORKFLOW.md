@@ -211,7 +211,8 @@ of text; they were these cells logging every finished row).
   CI): the cheapest set that still runs every line your branch changed,
   the tests named for a changed file, the ones that broke main on
   2026-11-27 (choices, kept-items, module-decisions, map-tree, the mnist
-  tests), then every other test that ran a changed line or read a changed
+  tests) and the ones Check main's bisect found broken by an earlier
+  change to a file you changed (T19), then every other test that ran a changed line or read a changed
   file, quickest first, while the whole run fits in about ten minutes
   (Ersagun 2026-11-27). `--list --why` says which and why. Never pick files by hand, never add `--full` or `--all` "to be
   safe", and after a fix run it again rather than a bigger set: it runs

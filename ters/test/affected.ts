@@ -48,7 +48,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { availableParallelism } from "node:os";
-import { fetchMap, fullLimitFor, limitFor, printMap, readMap, recordOne, type TestMap } from "./test-map.ts";
+import { breakersOf, fetchMap, fullLimitFor, learnBreaker, limitFor, printMap, readMap, recordOne, type TestMap } from "./test-map.ts";
 import { changeFrom, cover, haveCommit, reached, reachedTests, type Change } from "./select.ts";
 import { intervalDays, isDue, streakAfter } from "./schedule.ts";
 import { bisect } from "./bisect.ts";
@@ -157,7 +157,10 @@ const LONG = 60;
 // count of calls, map-tree.test the prelude's trees, kept-items.test the
 // greenhouse's keeps, the mnist tests the native products.
 const BREAKERS = ["ters/test/choices.test.ts", "compiler/test/kept-items.test.ts", "ters/test/module-decisions.test.ts", "ters/test/map-tree.test.ts", "compiler/test/mnist.test.ts", "ters/test/mnist-page.test.ts"];
-const breakers = code.length ? BREAKERS.filter((t) => tests.includes(t)) : [];
+// And the breakers the map learned (REVIEW-2026-11-29 §1): each test file
+// Check main's bisect found broken by a commit that changed one of these
+// files runs before the merge too.
+const breakers = code.length ? [...new Set([...BREAKERS, ...breakersOf(map, code)])].filter((t) => tests.includes(t)) : [];
 // Before a merge, seconds of wall time for the tests a change reaches
 // beyond the cover, at as many files at once as there are cores.
 const BUDGET = 600;
@@ -330,7 +333,6 @@ if (recordTo) {
     return one();
   };
   await Promise.all(Array.from({ length: availableParallelism() }, one));
-  writeFileSync(recordTo, printMap(parts));
   // A file that fails where it passed when it last ran finds the commit
   // that broke it (T16d, bisect.ts), up to three a run; said in the log and
   // the run's summary. Files over two minutes are left out: halving over a
@@ -343,9 +345,13 @@ if (recordTo) {
       const c = haveCommit(top, prev.at) ? bisect(t, prev.at, at, Math.max(60, 3 * prev.seconds)) : undefined;
       const line = c ? `${t} first fails at ${c.commit.slice(0, 10)}: ${c.subject} (${c.steps} runs)` : `${t}: no one commit to blame since ${prev.at.slice(0, 10)} (it may be flaky)`;
       console.log(line);
+      // The map learns it: the code files that commit changed get t as a
+      // breaker, run before every later merge that changes them.
+      if (c) learnBreaker(parts, t, git("diff-tree", "--no-commit-id", "--name-only", "-r", c.commit).split("\n").filter(Boolean));
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${line}\n`);
     }
   }
+  writeFileSync(recordTo, printMap(parts));
   console.log(`${fast.length - failedFiles} of ${fast.length} passed`);
   process.exit(failedFiles ? 1 : 0);
 }
