@@ -41,3 +41,16 @@ test("words over numbers are a head; tabs are found; text that isn't a table sta
   assert.equal(tableOf("a,b\nc,d,e\n"), null, "rows of different lengths");
   assert.equal(tableOf("x = 1\n", "notes.txt"), null);
 });
+
+test("rows added, removed and moved touch only their own lines; sorting is the view's (G23c)", async () => {
+  const { withRow, withoutRow, withRowsSwapped, sortedRows } = await import("../../editor/dataTable.ts");
+  const text = "# name,speed\nbat,3\nowl,1.5\n";
+  const t = tableOf(text)!;
+  assert.equal(withRow(text, t, 0), "# name,speed\nbat,3\n,3\nowl,1.5\n", "after the first: its numbers kept, the rest empty");
+  assert.equal(withRow(text, t, -1), "# name,speed\n,3\nbat,3\nowl,1.5\n");
+  assert.equal(withoutRow(text, t, 0), "# name,speed\nowl,1.5\n");
+  assert.equal(withoutRow("a,b\r\nc,d", tableOf("a,b\r\nc,d")!, 1), "a,b\r\n", "the last line, with no ending of its own");
+  assert.equal(withRowsSwapped(text, t, 0, 1), "# name,speed\nowl,1.5\nbat,3\n");
+  assert.deepEqual(sortedRows(t, 1, false), [1, 0]);
+  assert.deepEqual(sortedRows(t, 0, true), [1, 0]);
+});
