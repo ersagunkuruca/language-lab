@@ -28,7 +28,7 @@ import { scriptSolves } from "../compiler/src/core-js.ts";
 import { eventsIn, isEvent, type LogEntry, type LogWindow, type PlacedSnapshot } from "../ters/src/lang/worldlog.ts";
 import type { Shown } from "../ters/src/lang/frame-render.ts";
 import { nodeOf } from "../ters/src/lang/cells.ts";
-import { defHolding, fieldNamer, placeOf, rim } from "./scenePick.ts";
+import { defHolding, fieldNamer, placeOf, rim, setAt, type At } from "./scenePick.ts";
 import { inspector } from "./inspector.ts";
 // The page's log kept as a window (I239b): a snapshot every 10 seconds, the
 // last 30 (about five minutes) kept, interpreted or compiled.
@@ -167,6 +167,8 @@ export function pagePanels(host: PageHost) {
   // same pass, draw and place in the list, its corners placed again. The
   // outline is a canvas over the page's, which no press reaches.
   let followed: { stop: () => void } | null = null;
+  // A compiled page's writes, by its kept cells (its Preview has no Cells).
+  const writers = new WeakMap<object, Pick<Cells, "write">>();
   const unfollow = () => { followed?.stop(); followed = null; };
   const follow = (canvas: HTMLCanvasElement, at: { pass: number; draw: number; instance: number }, onFrame: (shown: Shown) => void) => {
     unfollow();
@@ -221,13 +223,26 @@ export function pagePanels(host: PageHost) {
     const place = (p: { pass: number; draw: number }) => `pass ${p.pass + 1}, draw ${p.draw + 1}`;
     const gpu = unread.length ? h("p", { class: "hint" }, `Not picked from, kept on the GPU: ${unread.map(place).join("; ")}.`) : "";
     if (!hit) { unfollow(); pick.box.replaceChildren(h("p", { class: "hint" }, "Nothing drawn there."), gpu); return; }
-    const ins = inspector(fieldNamer(prog(), pres().names));
-    ins.show(hit.item);
-    follow(canvas, hit, (s) => { const it = s.item(hit); if (it !== undefined) ins.show(it); });
     // Where it lives (G21d): the draw's list found in the page's cells, named
     // by the cell and the fields down to it; else the draw's place.
-    const roots = (page.now?.kept ?? []).flatMap((k, i) => { const n = nodeOf(k.cell); return n ? [{ name: n.label && n.label !== "cell" ? n.label : `cell ${i + 1}`, value: n.value }] : []; });
+    const roots = (page.now?.kept ?? []).flatMap((k, i) => { const n = nodeOf(k.cell); return n ? [{ name: n.label && n.label !== "cell" ? n.label : `cell ${i + 1}`, value: n.value, cell: k.cell }] : []; });
     const at = placeOf(roots, hit.list, fieldNamer(prog(), pres().names));
+    // An edit writes the cell at the field's path (G22c, INSPECTOR.md): the
+    // write a page's own handler makes, so the next tick steps from it.
+    const kept = at ? roots[at.root] : undefined, now = page.now;
+    const edit = kept && at && now ? (path: number[], x: number, done: boolean) => {
+      const n = nodeOf(kept.cell), w = (now.kept && writers.get(now.kept)) ?? now.cells;
+      if (!n || !w || page.now !== now) return "The page started again: pick again.";
+      const steps: At[] = [...at.fields.map((field) => ({ field })), { item: hit.instance }, ...path.map((field) => ({ field }))];
+      const v = setAt(n.value, steps, x);
+      if (v === null) return "Can't write here: the list isn't kept as plain items.";
+      try { w.write(kept.cell, v as never, steps as never); } catch (e) { return `Can't write: ${e instanceof Error ? e.message : String(e)}`; }
+      void done;
+      return null;
+    } : undefined;
+    const ins = inspector(fieldNamer(prog(), pres().names), edit);
+    ins.show(hit.item);
+    follow(canvas, hit, (s) => { const it = s.item(hit); if (it !== undefined) ins.show(it); });
     const item = `item ${(hit.instance + 1).toLocaleString("en")}`;
     const where = at ? [at.cell, ...at.path].join(" › ") : `${place(hit)}, a list the frame made`;
     const def = hit.vertexNode ? defHolding(prog(), hit.vertexNode) : null;
@@ -784,6 +799,7 @@ export function pagePanels(host: PageHost) {
     // event steps through (I239f, page.ts showPage stepFrom).
     const mounted = m;
     page.deferred = false;
+    writers.set(m.kept, m.cells);
     page.now = { root: m.root, cells: null as never, kept: m.kept, stop: m.stop, hush: m.hush, window: undefined, stepFrom: mounted.window && (() => ({ firsts: mounted.kept.map((k) => k.first), snapshots: mounted.window!.snapshots })) };
     compiledNow.add(page.now);
     // Which page runs, for a test to wait for.
