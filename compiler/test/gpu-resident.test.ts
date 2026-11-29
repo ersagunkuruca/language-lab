@@ -12,10 +12,14 @@ import { represented, type Program } from "../../ters/cli/represented.ts";
 import { lowerCore } from "../src/core-js.ts";
 import { gpuMaps } from "../src/gpu-maps.ts";
 import { keptOnGpu, residentLists } from "../src/gpu-resident.ts";
+import { cpSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Session } from "../../ters/mcp/session.ts";
 
 const root = fileURLToPath(new URL("../../ters/examples/", import.meta.url));
-const resident = (name: string, held: ReadonlySet<string> = new Set()) => {
-  const p = loadProgram(root + name), names = p.pres.names, main = p.own.defs.find((d) => names[d] === "main")!;
+const resident = (name: string, held: ReadonlySet<string> = new Set(), at = root + name) => {
+  const p = loadProgram(at), names = p.pres.names, main = p.own.defs.find((d) => names[d] === "main")!;
   const info = infer(p.code, names, undefined, p.options);
   const given: Program = { title: name, code: p.code, own: p.own.defs, names, info, reps: representationsIn(p.code, info, names, p.own.defs), options: p.options };
   const r = represented(given, main, true), ir = lowerCore(r.code, r.info, r.names, [main]);
@@ -45,6 +49,23 @@ test("rain-page's drops stay on the GPU between ticks: only the slide's kernel a
   assert.deepEqual([cpu.fields, cpu.kept.resident.fields], [[], []]);
   // and its draw sends only the leaves the vertex reads.
   for (const d of r.draws) assert.deepEqual([cpu.kept.draws[d].instance, cpu.kept.draws[d].kept], [r.kept.draws[d].instance, undefined]);
+});
+
+// The map's answers made before a call in one expression (C368): the
+// call is sent away after the map, so the answers wait in the join
+// closure it continues with, captured, until the record is made. They
+// still go only into the field, so the drops still stay.
+test("rain-page's drops stay on the GPU when the hail is ticked after the slide, in the record's making (C368)", () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "gpu-resident-")), "rain");
+  cpSync(root + "rain-page", dir, { recursive: true });
+  const s = new Session(dir);
+  const body = /\n(\w{4})    w#\w+ = p\.wipe/.exec(s.view("ticked"))![1];
+  s.replace(body, "w = p.wipe; pane(map(p.drops, (d) => slid(d, w)), w, p.spare, p.tick + 1, hail ticked(p.hail, p.tick, w))");
+  s.save();
+  assert.doesNotMatch(s.view("ticked"), /h#\w+ = /);
+  const r = resident("rain", new Set(), dir);
+  assert.deepEqual(r.fields.map((f) => `${f.type}'s ${f.field}`), ["Pane's drops"]);
+  assert.deepEqual(r.sites, r.kernels);
 });
 
 // moths-page has a kernel too, but its lists are read on the CPU as

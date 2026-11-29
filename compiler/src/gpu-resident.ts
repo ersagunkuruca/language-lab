@@ -10,7 +10,8 @@
 //     items on the CPU taken only where the map isn't worth sending;
 //   - a draw's instances (`frame.draw`, gpu-draws.ts);
 //   - the same field of a record of the same type (a copy);
-// through lets and the definitions it is given to. And the map's answers
+// through lets, the definitions it is given to and the closures that
+// capture it (C368). And the map's answers
 // from its kernel go only into that field again (through its rest, `k`,
 // and what that calls), so they can stay there too: those sites are
 // `sites`. No value holding the record goes to anything but the page's
@@ -56,11 +57,12 @@ export function residentLists(ir: CoreIR, kernels: Record<number, GpuMap>, held:
   if (!ir.awayMaps?.length) return out;
   // Every expression with where it is, and each function's locals' uses
   // and the calls of it.
-  const all: At[] = [], uses = new Map<string, At[]>(), callsOf = new Map<number, At[]>(), asValue = new Set<number>();
+  const all: At[] = [], uses = new Map<string, At[]>(), callsOf = new Map<number, At[]>(), asValue = new Set<number>(), capUses = new Map<string, At[]>();
   const walk = (e: SExpr, up: At | null, kid: number, fn: number) => {
     const at: At = { e, up, kid, fn };
     all.push(at);
     if (e.k === "local") { const k = `${fn}:${e.i}`; uses.set(k, [...(uses.get(k) ?? []), at]); }
+    if (e.k === "cap") { const k = `${fn}:${e.i}`; capUses.set(k, [...(capUses.get(k) ?? []), at]); }
     if (e.k === "call") callsOf.set(e.fn, [...(callsOf.get(e.fn) ?? []), at]);
     if (e.k === "closure") asValue.add(e.fn);
     kids(e).forEach((c, j) => walk(c, at, j, fn));
@@ -124,6 +126,10 @@ export function residentLists(ir: CoreIR, kernels: Record<number, GpuMap>, held:
           case "budget": case "attempt": case "handle": case "released": return goes(p, answers);
           case "make": return e.t.key === r.key && a.kid === i;
           case "call": return local(e.fn, a.kid, answers);
+          // Captured (C368): where the closure's function reads it. A map
+          // sent away before a call in one expression continues with a
+          // join closure holding its answers until the record is made.
+          case "closure": return captured(e.fn, a.kid, answers);
           case "rt":
             if (!answers && e.fn === "map.worth" && a.kid === 0) return true;
             if (!answers && /builtin\.frame\.draw$/.test(e.fn) && a.kid === 1 && e.args[4]?.k === "num") { draws.add(e.args[4].v); return true; }
@@ -145,6 +151,16 @@ export function residentLists(ir: CoreIR, kernels: Record<number, GpuMap>, held:
         if (was !== undefined) return was;
         known.set(k, true);
         const ok = (uses.get(`${fn}:${i}`) ?? []).every((u) => (!answers && worthElse(u, i)) || goes(u, answers));
+        known.set(k, ok);
+        return ok;
+      };
+      // A closure's capture's reads, as a local's uses.
+      const captured = (fn: number, i: number, answers: boolean): boolean => {
+        const k = `cap ${fn}:${i}:${answers}`;
+        const was = known.get(k);
+        if (was !== undefined) return was;
+        known.set(k, true);
+        const ok = (capUses.get(`${fn}:${i}`) ?? []).every((u) => goes(u, answers));
         known.set(k, ok);
         return ok;
       };
