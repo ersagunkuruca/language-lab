@@ -633,16 +633,30 @@ export function pagePanels(host: PageHost) {
   let compiledPages = new WeakMap<Code, CompiledPage | null>(); // null: it didn't compile
   // The pages showing that are compiled ones.
   const compiledNow = new WeakSet<Preview>();
+  // One worker compiles the page's versions, kept between them (G24b,
+  // docs/design/editor/HOT-RELOAD.md): its checks and choices are kept in
+  // it, so an edit's compile reads the last one's (greenhouse 9.7 s fresh,
+  // 4.3 s kept). An edit made while it compiles waits for it, the latest
+  // only; one that has gone on for long is stopped, and a fresh worker
+  // starts. It's made again after many compiles, which free little.
   let compiling: Worker | null = null;
+  let compiles = 0, busySince = 0;
+  let next: { code: Code; main: Id } | null = null;
+  const LONG_MS = 20_000, COMPILES = 40, WARM_MS = 2000;
+  const compiler = () => {
+    if (compiling && compiles >= COMPILES && !busySince) { compiling.terminate(); compiling = null; }
+    if (!compiling) compiling = newWorker(), compiles = 0;
+    return compiling;
+  };
+  const dropCompiler = () => { compiling?.terminate(); compiling = null; busySince = 0; settle(); };
   // That compile's program, which Open in a tab waits for (savedFor),
   // settled when it ends either way.
   let inFlight: { code: Code; done: Promise<void>; settle(): void } | null = null;
   const settle = () => { const f = inFlight; inFlight = null; f?.settle(); };
   // `waiting`: nothing interpreted shows, as it drew too slowly.
   function compilePage(main: Id, waiting = false) {
-    compiling?.terminate();
-    compiling = null;
-    settle();
+    next = null;
+    if (busySince && performance.now() - busySince > LONG_MS) dropCompiler();
     asks++;
     const code = prog();
     if (!hasCoreRuntime()) return interpretAnyway("Interpreted · no compiler here");
@@ -665,6 +679,7 @@ export function pagePanels(host: PageHost) {
       compiledPages.set(code, got);
       if (got.saved) savedPages.set(code, got.saved);
       if (page.for === code) swapCompiled(code, got);
+      if (!compiling) setTimeout(() => { if (page.for === code && !compiling) compileHere(code, main, true); }, WARM_MS);
     });
   }
   let asks = 0;
@@ -775,14 +790,24 @@ export function pagePanels(host: PageHost) {
       btn("Go on from here", "The page runs again from this moment; what it was given after it is dropped", goOn),
       h("span", { class: "hint", title: "The page hears nothing till it goes on" }, `Paused · event ${at - from} of ${n - from}${last ? ` · ${last.name}` : ""}`));
   }
-  function compileHere(code: Code, main: Id) {
-    const w = (compiling = newWorker());
+  // `warm`: a shipped example's page, compiled again only so the worker
+  // has its checks when the first edit comes; what it makes is dropped.
+  function compileHere(code: Code, main: Id, warm = false) {
+    if (busySince) { if (!warm) next = { code, main }; return; }
+    const w = compiler();
+    busySince = performance.now();
+    compiles++;
     let ended = () => {};
-    inFlight = { code, done: new Promise<void>((ok) => { ended = ok; }), settle: () => ended() };
-    const done = (m: CompiledPage | { error: string }) => {
-      w.terminate();
+    if (!warm) inFlight = { code, done: new Promise<void>((ok) => { ended = ok; }), settle: () => ended() };
+    const done = (m: CompiledPage | { error: string }, failed = false) => {
       if (compiling !== w) return;
-      compiling = null;
+      busySince = 0;
+      if (failed) compiling = null, w.terminate();
+      // The edit made meanwhile, compiled next, if it's still the one shown.
+      const then = next;
+      next = null;
+      if (then) queueMicrotask(() => { if (then.code === prog() && !compiledPages.has(then.code)) compileHere(then.code, then.main); });
+      if (warm) return;
       compiledPages.set(code, "program" in m ? m : null);
       if ("program" in m) savedPages.set(code, m.saved);
       settle();
@@ -793,7 +818,7 @@ export function pagePanels(host: PageHost) {
       else interpretAnyway(`Interpreted, slowly: the page couldn't be compiled (${m.error}).`);
     };
     w.onmessage = (e: MessageEvent<CompileSays>) => done(e.data as CompiledPage | { error: string });
-    w.onerror = (e) => { e.preventDefault(); done({ error: e.message || "the compiler failed" }); };
+    w.onerror = (e) => { e.preventDefault(); done({ error: e.message || "the compiler failed" }, true); };
     const ask: CompileAsk = { ...shippedOf(), compilePage: true, code: sendCode(code), names: pres().names, pins: pins(), held: Object.entries(doc().heldReps ?? {}), main };
     w.postMessage(ask);
   }
