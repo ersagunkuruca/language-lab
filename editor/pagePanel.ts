@@ -215,7 +215,17 @@ export function pagePanels(host: PageHost) {
   };
   const pickAt = (canvas: HTMLCanvasElement, e: MouseEvent) => {
     const shown = (canvas as unknown as { tersFrame?: Shown }).tersFrame;
-    if (!shown) { unfollow(); pick.box.replaceChildren(h("p", { class: "hint" }, "This canvas draws no frame to pick from.")); return; }
+    // A painted canvas (marks on a 2D canvas, flock's, greenhouse's) keeps
+    // no frame to pick from (I393, SCENE-VIEW.md "Not in G21"): its things
+    // are chosen from the state's lists instead, opened here, when it has
+    // any.
+    if (!shown) {
+      unfollow();
+      const lists = pick.lists.querySelector("details");
+      lists?.setAttribute("open", "");
+      pick.box.replaceChildren(h("p", { class: "hint", title: "Pick finds what a frame drawn with render shows. Marks painted on a canvas keep no such frame" + (lists ? ", so choose the thing from its list in the state" : "") }, lists ? "A painted canvas can't be picked: choose from the lists in the state." : "A painted canvas can't be picked."));
+      return;
+    }
     const r = canvas.getBoundingClientRect();
     const w = canvas.width || 300, ht = canvas.height || 150;
     const x = ((e.clientX - r.left) / (r.width || 1)) * w, y = ((e.clientY - r.top) / (r.height || 1)) * ht;
