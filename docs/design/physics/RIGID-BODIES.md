@@ -134,8 +134,9 @@ What the first runs showed:
   slide then waited in the call's join closure, and the compiler, which
   keeps a list on the GPU only when the map's answers go straight into
   the record, brought the drops back from the GPU every tick, with no
-  word (gpu-resident.test caught it). `ticked` ticks the hail first now;
-  C368 is the compiler's row to follow answers through the closure.
+  word (gpu-resident.test caught it). `ticked` ticks the hail first;
+  since C368 the compiler follows the answers through the closure's
+  capture, so either order keeps the drops on the GPU.
 - The stones' draw is a third draw on the GPU.
 
 Test: rain.test, 30 stones fall, rest on the sill and deep in no other
