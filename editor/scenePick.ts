@@ -10,7 +10,7 @@ import { parentLookup } from "../ters/src/model.ts";
 export interface Place { cell: string; path: string[] }
 
 // A value's fields: the evaluator's (`fields`) or compiled code's (f0, f1, …).
-const fieldsOf = (v: object): unknown[] | null => {
+export const fieldsOf = (v: object): unknown[] | null => {
   const o = v as { fields?: unknown } & Record<string, unknown>;
   if (Array.isArray(o.fields)) return o.fields;
   if (!("f0" in o)) return null;

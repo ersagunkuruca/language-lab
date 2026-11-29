@@ -118,6 +118,14 @@ export function pickedAt(frame: Value, width: number, height: number, x: number,
 // pixels, y down, from the vertex function alone, so a new frame's outline
 // costs one instance's corners. Null where the frame has no such instance,
 // draws it into a texture, or keeps its list on the GPU.
+// The instance at a pick's place in a frame (G22b), or undefined.
+export function instanceOf(frame: Value, at: { pass: number; draw: number; instance: number }): Value | undefined {
+  const pass = items(part(frame, 0))[at.pass] as Data | undefined;
+  if (!pass || pass.tag === FRAME_V.copy) return undefined;
+  const d = items(part(pass, 3))[at.draw] as Data | undefined;
+  try { return d && items(d.fields[1])[at.instance]; } catch { return undefined; }
+}
+
 export function outlineOf(frame: Value, width: number, height: number, at: { pass: number; draw: number; instance: number }, call: Call): [number, number][][] | null {
   const pass = items(part(frame, 0))[at.pass] as Data | undefined;
   if (!pass || pass.tag === FRAME_V.copy || (part(pass, 0) as Data).tag === FRAME_V.texture) return null;

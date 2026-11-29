@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| G22b | The inspector under the page: a picked item as rows of its fields, named by its case, a record's fields under it, a one-number record read as its number, a list by its length; read again from each new frame, the rows kept and only their values changed (editor/inspector.ts, the frame's `item` at the pick's place). Tried on rain-page: a drop's x, y, speed, size and seed moving as it falls | #3634 |
 | G22a | Inspector planned (INSPECTOR.md): a picked item as a tree of named fields read again each frame, its numbers scrubbed as literals are, each move a `Cells.write` at the field's path (cell, fields, item, fields), so the game sees it next tick and nothing is saved; an entity list of the state's lists, found as a pick's place is | #3630 |
 | G21d2 | The picked instance outlined on its canvas from each new frame: the same pass, draw and place in the list, its corners placed again by the vertex function alone (raster.ts `outlineOf`), the mesh's rim stroked on a canvas over the page's that no press reaches. Tried on rain-page: a drop and the wall. G21 done | #3629 |
 | G21d1 | A pick names where its instance lives: the list found in the page's kept cells by identity, breadth first, named by the fields down to it (rain-page: `cell 1 › drops, item 5,645`), or a list the frame made; Show selects the definition of the draw's vertex function (the evaluator's lambda, or the vertex id a compiled draw's site now carries) | #3625 |
