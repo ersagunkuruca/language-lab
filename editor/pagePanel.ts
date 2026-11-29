@@ -27,6 +27,8 @@ import type { Doc as PageDoc, Node_ } from "../ters/src/lang/html.ts";
 import { scriptSolves } from "../compiler/src/core-js.ts";
 import { eventsIn, isEvent, type LogEntry, type LogWindow, type PlacedSnapshot } from "../ters/src/lang/worldlog.ts";
 import type { Shown } from "../ters/src/lang/frame-render.ts";
+import { nodeOf } from "../ters/src/lang/cells.ts";
+import { defHolding, fieldNamer, placeOf } from "./scenePick.ts";
 import { floatText } from "../ters/src/lang/std-values.ts";
 // The page's log kept as a window (I239b): a snapshot every 10 seconds, the
 // last 30 (about five minutes) kept, interpreted or compiled.
@@ -190,8 +192,16 @@ export function pagePanels(host: PageHost) {
     const place = (p: { pass: number; draw: number }) => `pass ${p.pass + 1}, draw ${p.draw + 1}`;
     const gpu = unread.length ? h("p", { class: "hint" }, `Not picked from, kept on the GPU: ${unread.map(place).join("; ")}.`) : "";
     if (!hit) { pick.box.replaceChildren(h("p", { class: "hint" }, "Nothing drawn there."), gpu); return; }
+    // Where it lives (G21d): the draw's list found in the page's cells, named
+    // by the cell and the fields down to it; else the draw's place.
+    const roots = (page.now?.kept ?? []).flatMap((k, i) => { const n = nodeOf(k.cell); return n ? [{ name: n.label && n.label !== "cell" ? n.label : `cell ${i + 1}`, value: n.value }] : []; });
+    const at = placeOf(roots, hit.list, fieldNamer(prog(), pres().names));
+    const item = `item ${(hit.instance + 1).toLocaleString("en")}`;
+    const where = at ? [at.cell, ...at.path].join(" › ") : `${place(hit)}, a list the frame made`;
+    const def = hit.vertexNode ? defHolding(prog(), hit.vertexNode) : null;
     pick.box.replaceChildren(
-      h("p", { class: "pick-head" }, h("b", {}, `Item ${(hit.instance + 1).toLocaleString("en")}`), ` of ${place(hit)}`),
+      h("p", { class: "pick-head" }, h("b", {}, at ? `${where}, ${item}` : `${item[0].toUpperCase()}${item.slice(1)} of ${where}`),
+        def ? " " : "", def ? h("button", { class: "btn mini", type: "button", "data-act": "goto-stop", "data-def": def, "data-target": hit.vertexNode!, title: "The definition that places this draw's corners" }, `Show ${pres().names[def] ?? "its vertex function"}`) : ""),
       h("pre", { class: "pick-value" }, itemText(hit.item)), gpu);
   };
   const sized = new WeakSet<Document>();

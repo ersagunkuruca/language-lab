@@ -24,6 +24,9 @@ export type Word = "f32" | "i32" | "bool";
 export interface Leaf { path: number[]; kind: Word }
 export interface Site {
   wgsl: string;
+  // The vertex function's node in the program, for the editor's Pick to
+  // show it (G21d, SCENE-VIEW.md).
+  vertex?: string;
   // The leaves of each capture, of one instance, of one corner.
   caps: Leaf[][];
   instance: Leaf[];

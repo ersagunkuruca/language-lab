@@ -2,7 +2,7 @@
 // compiled page printed a site for every draw (gpu-frame.ts), else on the
 // CPU (raster.ts). Given to html.ts (useRender) by a page that renders.
 
-import { fromList, type Data, type Value } from "./run-values.ts";
+import { fromList, META, type Data, type Value } from "./run-values.ts";
 import type { El, Mount } from "./html.ts";
 import { pickedAt, rasterize, type Picked } from "./raster.ts";
 import { GpuFrames, sitedOf } from "./gpu-frame.ts";
@@ -18,7 +18,15 @@ const rendering = new WeakMap<El, { gpu: GpuFrames | null | "opening"; latest: V
 const listed = (v: Value): Value[] => (Array.isArray(v) ? v : fromList(v));
 const fieldOf = (o: Value, i: number): Value => (o as unknown as Record<string, Value>)[`f${i}`] ?? (o as Data).fields[i];
 const allSited = (frame: Value) => listed(fieldOf(frame, 0)).every((p) => (p as Data).tag === FRAME_V.copy || listed(fieldOf(p, 3)).every((d) => sitedOf(d as Data)));
-export interface Shown { frame: Value; pick: (x: number, y: number, width: number, height: number, unread: { pass: number; draw: number }[]) => Picked | null }
+// A pick, with the node of the draw's vertex function when it's known: a
+// compiled draw's site names it, the evaluator's closure is its lambda.
+export type ShownPick = Picked & { vertexNode?: string };
+export interface Shown { frame: Value; pick: (x: number, y: number, width: number, height: number, unread: { pass: number; draw: number }[]) => ShownPick | null }
+const vertexNode = (d: Data): string | undefined => {
+  const site = sitedOf(d)?.site, f = d.fields[2] as unknown;
+  const meta = typeof f === "function" ? (f as unknown as Record<symbol, { lambda?: string } | undefined>)[META] : undefined;
+  return site?.vertex ?? meta?.lambda;
+};
 export function renderFrame(e: El, v: Value | null, call: Mount["call"]): void {
   if (v === null) return;
   let r = rendering.get(e);
@@ -42,7 +50,10 @@ export function renderFrame(e: El, v: Value | null, call: Mount["call"]): void {
   // a compiled page runs with a runtime of its own, whose textures
   // (frame-textures.ts) the editor's copy of raster.ts wouldn't see.
   const frame = v;
-  (e as unknown as { tersFrame?: Shown }).tersFrame = { frame, pick: (x, y, width, height, unread) => pickedAt(frame, width, height, x, y, call, unread) };
+  (e as unknown as { tersFrame?: Shown }).tersFrame = { frame, pick: (x, y, width, height, unread) => {
+    const p = pickedAt(frame, width, height, x, y, call, unread);
+    return p && { ...p, vertexNode: vertexNode(p.drawn) };
+  } };
   if (r.gpu === "opening") return;
   if (r.gpu && r.gpu.draw(v, sitedOf) !== false) return;
   const c = e.getContext?.("2d");

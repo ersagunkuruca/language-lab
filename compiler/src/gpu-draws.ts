@@ -489,5 +489,5 @@ ${lists.length ? `  // Every Array in the layout, read or not.\n ${readLists}\n`
 ${fuel || none ? `  if (${[fuel ? "lab_fuel < 0.0" : "", none ? "lab_none" : ""].filter(Boolean).join(" || ")}) { discard; }\n` : ""}  return vec4f(${k[0]}, ${k[1]}, ${k[2]}, ${colour === 4 ? k[3] : "1.0"});
 }${culling}${building()}
 `;
-  return { wgsl, caps: capLeaves as Leaf[][], instance, corner, colour, ...(textures.length ? { textures } : {}), ...(kept ? { kept } : {}), ...(cull ? { cull: true as const } : {}), ...(lists.length ? { lists: lists.map((cap, r) => ({ cap, leaves: listLeaves[r]! })) } : {}), ...(gridded.length ? { grids: gridded.map(([r, g]) => ({ list: r, dims: g.dims, cap: GRID_CAP, call: g.call })) } : {}) };
+  return { wgsl, caps: capLeaves as Leaf[][], instance, corner, colour, vertex, ...(textures.length ? { textures } : {}), ...(kept ? { kept } : {}), ...(cull ? { cull: true as const } : {}), ...(lists.length ? { lists: lists.map((cap, r) => ({ cap, leaves: listLeaves[r]! })) } : {}), ...(gridded.length ? { grids: gridded.map(([r, g]) => ({ list: r, dims: g.dims, cap: GRID_CAP, call: g.call })) } : {}) };
 }
