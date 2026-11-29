@@ -14,7 +14,7 @@ import { B } from "../src/prelude.ts";
 import { FRAME_OPS, FRAME_V } from "../src/lang/std.ts";
 import { NUMBER } from "../src/lang/types.ts";
 import { evaluatorCall } from "../src/lang/html.ts";
-import { cssColour, outlineOf, pickedAt, rasterize, type Image } from "../src/lang/raster.ts";
+import { cssColour, outlineOf, pickedAt, pickedOf, rasterize, type Image } from "../src/lang/raster.ts";
 import { renderFrame, type Shown } from "../src/lang/frame-render.ts";
 import { merge, type Id } from "../src/model.ts";
 
@@ -258,6 +258,12 @@ test("a pixel picks the instance it shows: by place, by depth, and nothing where
   assert.deepEqual([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)], [4, 8, 0, 4]);
   assert.equal(outlineOf(f, 8, 4, { pass: 0, draw: 0, instance: 2 }, evaluatorCall), null, "no third instance");
   assert.equal(outlineOf(f, 8, 4, { pass: 1, draw: 0, instance: 0 }, evaluatorCall), null, "no second pass");
+  // An item of the list a draw is over, picked without a click (G22d).
+  const list = pickedAt(f, 8, 4, 6, 1, evaluatorCall)!.list;
+  const chosen = pickedOf(f, list, 1)!;
+  assert.deepEqual([chosen.pass, chosen.draw, chosen.instance, chosen.item], [0, 0, 1, -1]);
+  assert.equal(pickedOf(f, list, 5), null, "past its end");
+  assert.equal(pickedOf(f, [] as never, 0), null, "a list no draw is over");
 
   const two = (depth: boolean) => program((k, t) => {
     const place = (z: number) => k.fn(["_", "c"], (_, c) => k.call(FRAME_V.placed, t.point(k.call(B.div, t.cx(c), k.lit(2)), k.call(B.div, t.cy(c), k.lit(2)), k.lit(z)), k.lit(0)));

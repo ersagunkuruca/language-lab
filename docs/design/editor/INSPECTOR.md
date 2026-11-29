@@ -63,9 +63,15 @@ step if a game needs it.
 2. **G22b** The inspector: the picked item as a tree of named fields, read
    again from each new frame.
 3. **G22c** Edits: a number field scrubs or is typed, and writes the page's
-   cell at its path.
+   cell at its path. The new state copies only the path down to the field
+   (scenePick.ts `setAt`): records as they were made, an array, or a list's
+   cells up to the item, the rest shared. A list read from an array or kept
+   as a view isn't written, and says so.
 4. **G22d** The entity list: the state's lists, their counts, their items
-   paged, and a click that picks an item.
+   paged, and a click that picks an item. The item is found again in the
+   state by its list's fields when chosen, and a canvas whose latest frame
+   draws that list (by identity, raster.ts `pickedOf`) outlines it; one no
+   frame draws is inspected without an outline.
 
 ## Credits
 

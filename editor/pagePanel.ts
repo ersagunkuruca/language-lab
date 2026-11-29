@@ -28,8 +28,8 @@ import { scriptSolves } from "../compiler/src/core-js.ts";
 import { eventsIn, isEvent, type LogEntry, type LogWindow, type PlacedSnapshot } from "../ters/src/lang/worldlog.ts";
 import type { Shown } from "../ters/src/lang/frame-render.ts";
 import { nodeOf } from "../ters/src/lang/cells.ts";
-import { defHolding, fieldNamer, placeOf, rim } from "./scenePick.ts";
-import { inspector } from "./inspector.ts";
+import { atFields, defHolding, fieldNamer, itemsOf, listsIn, placeOf, rim, setAt, type At, type Listed } from "./scenePick.ts";
+import { inspector, inspectRows } from "./inspector.ts";
 // The page's log kept as a window (I239b): a snapshot every 10 seconds, the
 // last 30 (about five minutes) kept, interpreted or compiled.
 const LOG_WINDOW = { seconds: 10, keep: 30 };
@@ -156,17 +156,22 @@ export function pagePanels(host: PageHost) {
     on: false,
     btn: h("button", { class: "btn", type: "button", "data-act": "page-pick", "aria-pressed": "false", title: "Click a thing in the page's picture to see which draw and item it is; the page keeps running" }, "Pick") as HTMLButtonElement,
     box: h("div", { class: "page-pick", role: "status" }),
+    // The entity list (G22d): the state's lists, while Pick is on.
+    lists: h("div", { class: "page-lists" }),
   };
   const togglePick = (on = !pick.on) => {
     pick.on = on;
     pick.btn.setAttribute("aria-pressed", String(on));
     pick.btn.classList.toggle("on", on);
-    if (!on) { pick.box.replaceChildren(); unfollow(); }
+    if (!on) { pick.box.replaceChildren(); pick.lists.replaceChildren(); unfollow(); }
+    else renderLists();
   };
   // The picked instance outlined on its canvas from each new frame (G21d2):
   // same pass, draw and place in the list, its corners placed again. The
   // outline is a canvas over the page's, which no press reaches.
   let followed: { stop: () => void } | null = null;
+  // A compiled page's writes, by its kept cells (its Preview has no Cells).
+  const writers = new WeakMap<object, Pick<Cells, "write">>();
   const unfollow = () => { followed?.stop(); followed = null; };
   const follow = (canvas: HTMLCanvasElement, at: { pass: number; draw: number; instance: number }, onFrame: (shown: Shown) => void) => {
     unfollow();
@@ -218,28 +223,99 @@ export function pagePanels(host: PageHost) {
     let hit;
     try { hit = shown.pick(x, y, w, ht, unread); }
     catch (err) { pick.box.replaceChildren(h("p", { class: "hint bad" }, `Can't pick: ${err instanceof Error ? err.message : String(err)}`)); return; }
-    const place = (p: { pass: number; draw: number }) => `pass ${p.pass + 1}, draw ${p.draw + 1}`;
     const gpu = unread.length ? h("p", { class: "hint" }, `Not picked from, kept on the GPU: ${unread.map(place).join("; ")}.`) : "";
     if (!hit) { unfollow(); pick.box.replaceChildren(h("p", { class: "hint" }, "Nothing drawn there."), gpu); return; }
-    const ins = inspector(fieldNamer(prog(), pres().names));
-    ins.show(hit.item);
-    follow(canvas, hit, (s) => { const it = s.item(hit); if (it !== undefined) ins.show(it); });
+    showHit(canvas, hit, gpu);
+  };
+  const place = (p: { pass: number; draw: number }) => `pass ${p.pass + 1}, draw ${p.draw + 1}`;
+  // The page's cells, named, in the order it made them: where a pick's
+  // list and the entity list's lists are looked for (G21d, G22d).
+  const rootsNow = () => (page.now?.kept ?? []).flatMap((k, i) => { const n = nodeOf(k.cell); return n ? [{ name: n.label && n.label !== "cell" ? n.label : `cell ${i + 1}`, value: n.value, cell: k.cell }] : []; });
+  type Shownable = { instance: number; item: unknown; list: unknown; pass?: number; draw?: number; vertexNode?: string };
+  const drawn = (x: Shownable): x is Shownable & { pass: number; draw: number } => x.pass !== undefined && x.draw !== undefined;
+  // What was picked, under the page: from a click on a canvas, or an item
+  // chosen in the entity list (then canvas is the one that draws it, if any).
+  const showHit = (canvas: HTMLCanvasElement | null, hit: Shownable, gpu: HTMLElement | string) => {
     // Where it lives (G21d): the draw's list found in the page's cells, named
     // by the cell and the fields down to it; else the draw's place.
-    const roots = (page.now?.kept ?? []).flatMap((k, i) => { const n = nodeOf(k.cell); return n ? [{ name: n.label && n.label !== "cell" ? n.label : `cell ${i + 1}`, value: n.value }] : []; });
+    const roots = rootsNow();
     const at = placeOf(roots, hit.list, fieldNamer(prog(), pres().names));
+    // An edit writes the cell at the field's path (G22c, INSPECTOR.md): the
+    // write a page's own handler makes, so the next tick steps from it.
+    const kept = at ? roots[at.root] : undefined, now = page.now;
+    const edit = kept && at && now ? (path: number[], x: number, done: boolean) => {
+      const n = nodeOf(kept.cell), w = (now.kept && writers.get(now.kept)) ?? now.cells;
+      if (!n || !w || page.now !== now) return "The page started again: pick again.";
+      const steps: At[] = [...at.fields.map((field) => ({ field })), { item: hit.instance }, ...path.map((field) => ({ field }))];
+      const v = setAt(n.value, steps, x);
+      if (v === null) return "Can't write here: the list isn't kept as plain items.";
+      try { w.write(kept.cell, v as never, steps as never); } catch (e) { return `Can't write: ${e instanceof Error ? e.message : String(e)}`; }
+      void done;
+      return null;
+    } : undefined;
+    const ins = inspector(fieldNamer(prog(), pres().names), edit);
+    ins.show(hit.item);
+    if (canvas && drawn(hit)) follow(canvas, hit, (s) => { const it = s.item(hit); if (it !== undefined) ins.show(it); });
+    else unfollow();
     const item = `item ${(hit.instance + 1).toLocaleString("en")}`;
-    const where = at ? [at.cell, ...at.path].join(" › ") : `${place(hit)}, a list the frame made`;
+    const where = at ? [at.cell, ...at.path].join(" › ") : drawn(hit) ? `${place(hit)}, a list the frame made` : "a list";
     const def = hit.vertexNode ? defHolding(prog(), hit.vertexNode) : null;
     pick.box.replaceChildren(
       h("p", { class: "pick-head" }, h("b", {}, at ? `${where}, ${item}` : `${item[0].toUpperCase()}${item.slice(1)} of ${where}`),
         def ? " " : "", def ? h("button", { class: "btn mini", type: "button", "data-act": "goto-stop", "data-def": def, "data-target": hit.vertexNode!, title: "The definition that places this draw's corners" }, `Show ${pres().names[def] ?? "its vertex function"}`) : ""),
-      ins.el, gpu);
+      ins.el, drawn(hit) ? "" : h("p", { class: "hint" }, "Not drawn in the latest frame."), gpu);
+  };
+  // The entity list (G22d, INSPECTOR.md): each list in the state with its
+  // length; opened, its items a hundred at a time; an item chosen is picked
+  // as a click on it would be, outlined where a canvas draws its list.
+  const PAGE = 100;
+  const itemsBox = h("div", { class: "pick-items" });
+  const renderLists = () => {
+    const ls = listsIn(rootsNow(), fieldNamer(prog(), pres().names));
+    itemsBox.replaceChildren();
+    if (!ls.length) { pick.lists.replaceChildren(); return; }
+    pick.lists.replaceChildren(h("details", { class: "pick-lists" },
+      h("summary", {}, `Lists in the state (${ls.length})`),
+      ...ls.map((l) => {
+        const b = h("button", { class: "btn mini", type: "button", title: "Show its items" }, [l.cell, ...l.path].join(" › "));
+        b.addEventListener("click", () => openList(l, 0));
+        return h("div", { class: "pick-list-row" }, b, h("span", { class: "hint" }, l.count.toLocaleString("en")));
+      }),
+      itemsBox));
+  };
+  const listNow = (l: Listed) => { const r = rootsNow()[l.root]; return r && r.name === l.cell ? atFields(r.value, l.fields) : undefined; };
+  const openList = (l: Listed, from: number) => {
+    const xs = itemsOf(listNow(l));
+    if (!xs) { itemsBox.replaceChildren(h("p", { class: "hint" }, "That list is gone: open Lists again.")); return; }
+    const names = fieldNamer(prog(), pres().names), to = Math.min(xs.length, from + PAGE);
+    const nav = (label: string, at: number) => { const b = h("button", { class: "btn mini", type: "button" }, label); b.addEventListener("click", () => openList(l, at)); return b; };
+    const rows = [];
+    for (let i = from; i < to; i++) {
+      const brief = inspectRows(xs[i], names).filter((r) => r.kind === "number" || r.kind === "other").slice(0, 3).map((r) => (r.name ? `${r.name} ${r.text}` : r.text)).join(", ");
+      const b = h("button", { class: "pick-item", type: "button", title: "Pick this item" }, h("b", {}, `item ${(i + 1).toLocaleString("en")}`), " ", brief);
+      b.addEventListener("click", () => chooseItem(l, i));
+      rows.push(b);
+    }
+    itemsBox.replaceChildren(
+      h("p", { class: "pick-items-head" }, h("b", {}, [l.cell, ...l.path].join(" › ")), ` items ${(from + 1).toLocaleString("en")}–${to.toLocaleString("en")} of ${xs.length.toLocaleString("en")} `,
+        from > 0 ? nav("Previous", Math.max(0, from - PAGE)) : "", from > 0 && to < xs.length ? " " : "", to < xs.length ? nav("Next", to) : ""),
+      ...rows);
+  };
+  const chooseItem = (l: Listed, i: number) => {
+    const list = listNow(l), xs = itemsOf(list);
+    if (!xs || i >= xs.length) { openList(l, 0); return; }
+    const d = page.frame.contentDocument;
+    for (const c of Array.from(d?.querySelectorAll("canvas") ?? [])) {
+      const shown = (c as unknown as { tersFrame?: Shown }).tersFrame;
+      const hit = shown?.pickItem(list as never, i);
+      if (hit) { showHit(c as HTMLCanvasElement, hit, ""); return; }
+    }
+    showHit(null, { instance: i, item: xs[i], list }, "");
   };
   const sized = new WeakSet<Document>();
   // Stepping through the page's log (I239e, WORLD-LOG-WINDOW.md §3).
   const stepsBox = h("div", { class: "page-steps" });
-  const pageBox = h("div", { class: "page-box" }, page.frame, page.status, pick.box, stepsBox,
+  const pageBox = h("div", { class: "page-box" }, page.frame, page.status, pick.box, pick.lists, stepsBox,
     h("div", { class: "acts" },
       page.hushBtn,
       pick.btn,
@@ -784,6 +860,7 @@ export function pagePanels(host: PageHost) {
     // event steps through (I239f, page.ts showPage stepFrom).
     const mounted = m;
     page.deferred = false;
+    writers.set(m.kept, m.cells);
     page.now = { root: m.root, cells: null as never, kept: m.kept, stop: m.stop, hush: m.hush, window: undefined, stepFrom: mounted.window && (() => ({ firsts: mounted.kept.map((k) => k.first), snapshots: mounted.window!.snapshots })) };
     compiledNow.add(page.now);
     // Which page runs, for a test to wait for.
