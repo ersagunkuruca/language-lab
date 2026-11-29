@@ -4,7 +4,7 @@
 
 import { fromList, type Data, type Value } from "./run-values.ts";
 import type { El, Mount } from "./html.ts";
-import { rasterize } from "./raster.ts";
+import { pickedAt, rasterize, type Picked } from "./raster.ts";
 import { GpuFrames, sitedOf } from "./gpu-frame.ts";
 import { drawnOnGpu } from "./gpu-device.ts";
 import { FRAME_V } from "./std-ids.ts";
@@ -18,6 +18,7 @@ const rendering = new WeakMap<El, { gpu: GpuFrames | null | "opening"; latest: V
 const listed = (v: Value): Value[] => (Array.isArray(v) ? v : fromList(v));
 const fieldOf = (o: Value, i: number): Value => (o as unknown as Record<string, Value>)[`f${i}`] ?? (o as Data).fields[i];
 const allSited = (frame: Value) => listed(fieldOf(frame, 0)).every((p) => (p as Data).tag === FRAME_V.copy || listed(fieldOf(p, 3)).every((d) => sitedOf(d as Data)));
+export interface Shown { frame: Value; pick: (x: number, y: number, width: number, height: number, unread: { pass: number; draw: number }[]) => Picked | null }
 export function renderFrame(e: El, v: Value | null, call: Mount["call"]): void {
   if (v === null) return;
   let r = rendering.get(e);
@@ -36,6 +37,12 @@ export function renderFrame(e: El, v: Value | null, call: Mount["call"]): void {
     }
   }
   r.latest = v;
+  // The latest frame, and its pick, on the canvas for the editor's Pick to
+  // draw again at a pixel (G21c, SCENE-VIEW.md). The pick is this module's:
+  // a compiled page runs with a runtime of its own, whose textures
+  // (frame-textures.ts) the editor's copy of raster.ts wouldn't see.
+  const frame = v;
+  (e as unknown as { tersFrame?: Shown }).tersFrame = { frame, pick: (x, y, width, height, unread) => pickedAt(frame, width, height, x, y, call, unread) };
   if (r.gpu === "opening") return;
   if (r.gpu && r.gpu.draw(v, sitedOf) !== false) return;
   const c = e.getContext?.("2d");
