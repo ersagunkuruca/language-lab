@@ -15,6 +15,7 @@ import { LIBRARY } from "../ters/src/lang/library.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
 import type * as T from "./typed.ts";
 import { h } from "./dom.ts";
+import { tableOf, withCell, type Table } from "./dataTable.ts";
 import { newWorker } from "./runViews.ts";
 import type { KeepShippedAsk, RunAsk, RunSays, WarmAsk } from "./runWorker.ts";
 import { shippedFor } from "./checkStore.ts";
@@ -108,16 +109,42 @@ export function runPanel(host: RunHost) {
     if (!names.length) return null;
     const open = ui.openFile?.[doc().program] ?? names[0];
     const text = kept[open] ?? shipped[open] ?? "";
-    const ta = h("textarea", { id: "t-file", rows: "8", spellcheck: "false", wrap: "off", "aria-label": open }) as HTMLTextAreaElement;
-    ta.value = text;
-    ta.addEventListener("input", () => { try { localStorage.setItem(prefix + open, ta.value); } catch { /* no storage */ } });
-    ta.addEventListener("change", render);
+    const save = (t: string) => { try { localStorage.setItem(prefix + open, t); } catch { /* no storage */ } };
+    // A file of records shows as a table (G23b), unless asked for as text.
+    const table = tableOf(text, open), asText = !table || !!ui.fileText?.[`${doc().program}:${open}`];
+    let body: HTMLElement;
+    if (asText) {
+      const ta = h("textarea", { id: "t-file", rows: "8", spellcheck: "false", wrap: "off", "aria-label": open }) as HTMLTextAreaElement;
+      ta.value = text;
+      ta.addEventListener("input", () => save(ta.value));
+      ta.addEventListener("change", render);
+      body = ta;
+    } else body = dataTable(text, table!, open, save);
+    const view = table ? h("span", { class: "file-view" },
+      ...(["table", "text"] as const).map((v) => h("button", { class: `link${(v === "text") === asText ? " on" : ""}`, type: "button", "data-act": "t-file-view", "data-file": open, "data-view": v, "aria-pressed": String((v === "text") === asText), title: v === "table" ? "Its records as rows, a cell each" : "As it is written" }, v === "table" ? "Table" : "Text"))) : null;
     const changed = open in shipped && open in kept && kept[open] !== shipped[open];
     return h("div", { class: "field run-files" },
       h("span", { class: "field-head", title: "What the run reads and writes. Changes stay in this browser." }, "Files",
-        changed ? h("button", { class: "link", type: "button", "data-act": "t-file-reset", "data-file": open, title: `Back to ${open} as the example has it` }, "Reset") : null),
+        changed ? h("button", { class: "link", type: "button", "data-act": "t-file-reset", "data-file": open, title: `Back to ${open} as the example has it` }, "Reset") : null, view),
       h("div", { class: "file-chips" }, ...names.map((n) => h("button", { class: `chip-btn${n === open ? " on" : ""}`, type: "button", "data-act": "t-file-open", "data-file": n, "aria-pressed": String(n === open) }, n))),
-      ta);
+      body);
+  }
+  // A table file's records as rows of cells, each typed in place (G23b,
+  // DATA-TABLES.md). A changed cell rewrites only its own line.
+  const ROWS_SHOWN = 500;
+  function dataTable(text: string, t: Table, name: string, save: (t: string) => void): HTMLElement {
+    let now = text;
+    // Each column as wide as its longest cell, within reason.
+    const widths = Array.from({ length: t.columns }, (_, c) => Math.min(24, Math.max(4, (t.head?.[c] ?? "").length, ...t.rows.slice(0, ROWS_SHOWN).map((r) => r.cells[c].length))));
+    const head = h("tr", {}, h("th", { class: "row-n" }, ""), ...Array.from({ length: t.columns }, (_, c) => h("th", {}, t.head?.[c] ?? String(c + 1))));
+    const rows = t.rows.slice(0, ROWS_SHOWN).map((r, i) => h("tr", {}, h("th", { class: "row-n" }, String(i + 1)), ...r.cells.map((cell, c) => {
+      const input = h("input", { type: "text", value: cell, size: String(widths[c]), spellcheck: "false", "aria-label": `${t.head?.[c] ?? `column ${c + 1}`}, row ${i + 1}` }) as HTMLInputElement;
+      input.addEventListener("change", () => { now = withCell(now, t, i, c, input.value); t.rows[i].cells[c] = input.value; save(now); });
+      return h("td", {}, input);
+    })));
+    return h("div", { class: "data-table-box" },
+      h("table", { class: "data-table", "aria-label": name }, h("thead", {}, head), h("tbody", {}, ...rows)),
+      t.rows.length > ROWS_SHOWN ? h("p", { class: "hint" }, `The first ${ROWS_SHOWN} of ${t.rows.length.toLocaleString("en")} rows; Text shows them all.`) : null);
   }
   function resetFile(name: string) {
     try { localStorage.removeItem(`lab:${titleOf(doc())}:${name}`); } catch { /* no storage */ }
