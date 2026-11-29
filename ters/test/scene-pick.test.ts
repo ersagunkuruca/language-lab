@@ -1,0 +1,50 @@
+// Where a picked instance lives (G21d, editor/scenePick.ts): its list found
+// in the state by identity, named by the fields down to it; a list the
+// frame made has no place; a draw's vertex function names its definition.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { loadProgram } from "../src/lang/load.ts";
+import { children } from "../src/model.ts";
+import { defHolding, fieldNamer, placeOf } from "../../editor/scenePick.ts";
+
+const byPlace = (_: unknown, i: number) => `f${i}`;
+
+test("a list in the state is named by the fields down to it, the nearest holder first", () => {
+  const drops = [1, 2, 3];
+  const state = { fields: [0, { fields: ["x", drops] }] };
+  assert.deepEqual(placeOf([{ name: "now", value: state }], drops, byPlace), { cell: "now", path: ["f1", "f1"] });
+  // Compiled records hold fields as f0, f1, ….
+  const compiled = { f0: 7, f1: drops };
+  assert.deepEqual(placeOf([{ name: "a", value: state }, { name: "b", value: compiled }], drops, byPlace), { cell: "b", path: ["f1"] });
+  // Held as is by a cell.
+  assert.deepEqual(placeOf([{ name: "c", value: drops }], drops, byPlace), { cell: "c", path: [] });
+});
+
+test("a list the frame made, or one inside another list, has no place", () => {
+  const drops = [1, 2];
+  assert.equal(placeOf([{ name: "now", value: { fields: [[1, 2]] } }], drops, byPlace), null);
+  assert.equal(placeOf([{ name: "now", value: { fields: [[drops]] } }], drops, byPlace), null);
+  assert.equal(placeOf([{ name: "now", value: { fields: [drops] } }], 5, byPlace), null);
+  // A state that holds itself is walked once.
+  const loop: { fields: unknown[] } = { fields: [] };
+  loop.fields.push(loop);
+  assert.equal(placeOf([{ name: "now", value: loop }], drops, byPlace), null);
+});
+
+test("fields are named from their case, a vertex function from its definition", () => {
+  const p = loadProgram(join(import.meta.dirname, "../examples/flock-frame-page"));
+  const variant = Object.entries(p.code.nodes).find(([, n]) => n?.kind === "variant" && n.fields.length > 0 && n.fields.every((f) => p.pres.names[f]));
+  assert.ok(variant);
+  const [tag, n] = variant as [string, { fields: string[] }];
+  const name = fieldNamer(p.code, p.pres.names);
+  assert.equal(name({ tag, fields: [] }, 0), p.pres.names[n.fields[0]]);
+  assert.equal(name({ f0: 1 }, 2), "field 3");
+  const def = p.own.defs[0];
+  let inner = def;
+  for (let i = 0; i < 3; i++) { const c = children(p.code.nodes[inner]!); if (c.length) inner = c[c.length - 1]; }
+  assert.notEqual(inner, def);
+  assert.equal(defHolding(p.code, inner), def);
+  assert.equal(defHolding(p.code, "no such node"), null);
+});

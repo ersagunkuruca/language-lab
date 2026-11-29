@@ -103,7 +103,9 @@ export function rasterize(frame: Value, width: number, height: number, call: Cal
 // shows nothing, so picks nothing. A pass into a texture is drawn as ever
 // (a later fragment may read it) and never picked. x and y are the pixel's
 // column and row, from the top left.
-export interface Picked { pass: number; draw: number; instance: number; item: Value }
+// `list`: the draw's instances, as the frame held them (G21d: found again in
+// the page's state by identity); `drawn`: the draw itself.
+export interface Picked { pass: number; draw: number; instance: number; item: Value; list: Value; drawn: Data }
 interface Pick { x: number; y: number; hit: Picked | null; pass: number; draw: number; unread: { pass: number; draw: number }[] }
 export function pickedAt(frame: Value, width: number, height: number, x: number, y: number, call: Call, unread: { pass: number; draw: number }[] = []): Picked | null {
   if (!(x >= 0 && x < width && y >= 0 && y < height)) return null;
@@ -164,7 +166,7 @@ function drawOne(d: Data, width: number, height: number, call: Call, colour: Flo
   try { listed = items(instances); } catch (e) { if (!pick) throw e; pick.unread.push({ pass: pick.pass, draw: pick.draw }); return; }
   for (const it of listed) {
     at++;
-    const hit = pick ? () => { pick.hit = { pass: pick.pass, draw: pick.draw, instance: at, item: it }; } : null;
+    const hit = pick ? () => { pick.hit = { pass: pick.pass, draw: pick.draw, instance: at, item: it, list: instances, drawn: d }; } : null;
     // Each corner placed once for this instance.
     const placed: (Placed | null)[] = corners.map((c) => {
       const pl = answer(call, vertex, it, c);
