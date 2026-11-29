@@ -48,7 +48,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { availableParallelism } from "node:os";
-import { breakersOf, fetchMap, fullLimitFor, learnBreaker, limitFor, printMap, readMap, recordOne, type TestMap } from "./test-map.ts";
+import { breakersOf, fetchMap, fullLimitFor, learnBreaker, limitFor, LONGEST_FULL_SECONDS, LONGEST_SECONDS, printMap, readMap, recordOne, type TestMap } from "./test-map.ts";
 import { changeFrom, cover, haveCommit, reached, reachedTests, type Change } from "./select.ts";
 import { intervalDays, isDue, streakAfter } from "./schedule.ts";
 import { bisect } from "./bisect.ts";
@@ -323,12 +323,22 @@ if (recordTo) {
     // Under a full sweep, from the file's last full run (the nightly-times'
     // before one), not its last run's slice.
     const full = env.SWEEP === "all", lastFull = prev?.full ?? times[t];
-    const { entry, output } = await recordOne(top, t, at, env, !(t in bundles), full ? fullLimitFor(lastFull) : limitFor(prev?.seconds));
+    const limit = full ? fullLimitFor(lastFull) : limitFor(prev?.seconds);
+    const { entry, output } = await recordOne(top, t, at, env, !(t in bundles), limit);
     if (entry.full === undefined && prev?.full !== undefined) entry.full = prev.full;
     const edited = !!prev && prev.at !== at && (!haveCommit(top, prev.at) || git("diff", "--name-only", prev.at, at, "--", t) !== "");
     entry.streak = streakAfter(prev, entry.passed, edited);
     parts.tests[t] = entry;
     console.log(`  ${entry.passed ? "ok" : "FAILED"}  ${entry.seconds} s  ${t}`);
+    // Past half of the most it may ever take (REVIEW-2026-11-29 §1:
+    // rain.test passed at 631 of 720 s, then a row added ten seconds and it
+    // was stopped): said in the run's summary while there is room to act.
+    const most = full ? LONGEST_FULL_SECONDS : LONGEST_SECONDS;
+    if (entry.passed && entry.seconds > most / 2) {
+      const line = `${t} took ${entry.seconds} s, past half of the ${most} s a file may take: make it faster before it is stopped`;
+      console.log(`  near its limit: ${line}`);
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${line}\n`);
+    }
     if (!entry.passed) { failedFiles++; console.log(output.split("\n").map((l) => `    ${l}`).join("\n")); }
     return one();
   };

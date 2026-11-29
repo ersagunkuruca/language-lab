@@ -55,3 +55,17 @@ test("an outline is a mesh's rim: a quad without its diagonal", () => {
   assert.deepEqual(edges, ["0,0 0,4", "0,0 4,0", "0,4 4,4", "4,0 4,4"]);
   assert.equal(rim([[[1, 1], [1, 1], [2, 2]]]).length, 0, "a triangle with no area has no rim");
 });
+
+test("the inspector's rows: a record's fields named and under it, a one-number record read as its number, a list by its length", async () => {
+  const { inspectRows } = await import("../../editor/inspector.ts");
+  const names = (_: unknown, i: number) => ["at", "speed", "trail"][i] ?? `field ${i + 1}`;
+  const item = { fields: [{ fields: [1.5, 2] }, { fields: [3] }, [1, 2, 3]] };
+  assert.deepEqual(inspectRows(item, names).map((r) => [r.depth, r.name, r.kind, r.text, r.path.join(".")]), [
+    [0, "at", "record", "", "0"],
+    [1, "at", "number", "1.5", "0.0"],
+    [1, "speed", "number", "2", "0.1"],
+    [0, "speed", "number", "3", "1.0"],
+    [0, "trail", "list", "3 items", "2"],
+  ]);
+  assert.deepEqual(inspectRows(0.25, names).map((r) => r.text), ["0.25"]);
+});
