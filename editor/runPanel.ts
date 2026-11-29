@@ -15,6 +15,9 @@ import { LIBRARY } from "../ters/src/lang/library.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
 import type * as T from "./typed.ts";
 import { h } from "./dom.ts";
+import { numberColumns, sortedRows, tableOf, withCell, withRow, withRowsSwapped, withoutRow, type Table } from "./dataTable.ts";
+import { scrubOn } from "./scrubOn.ts";
+import { floatText } from "../ters/src/lang/std-values.ts";
 import { newWorker } from "./runViews.ts";
 import type { KeepShippedAsk, RunAsk, RunSays, WarmAsk } from "./runWorker.ts";
 import { shippedFor } from "./checkStore.ts";
@@ -108,16 +111,81 @@ export function runPanel(host: RunHost) {
     if (!names.length) return null;
     const open = ui.openFile?.[doc().program] ?? names[0];
     const text = kept[open] ?? shipped[open] ?? "";
-    const ta = h("textarea", { id: "t-file", rows: "8", spellcheck: "false", wrap: "off", "aria-label": open }) as HTMLTextAreaElement;
-    ta.value = text;
-    ta.addEventListener("input", () => { try { localStorage.setItem(prefix + open, ta.value); } catch { /* no storage */ } });
-    ta.addEventListener("change", render);
+    const save = (t: string) => { try { localStorage.setItem(prefix + open, t); } catch { /* no storage */ } };
+    // A file of records shows as a table (G23b), unless asked for as text.
+    const table = tableOf(text, open), asText = !table || !!ui.fileText?.[`${doc().program}:${open}`];
+    let body: HTMLElement;
+    if (asText) {
+      const ta = h("textarea", { id: "t-file", rows: "8", spellcheck: "false", wrap: "off", "aria-label": open }) as HTMLTextAreaElement;
+      ta.value = text;
+      ta.addEventListener("input", () => save(ta.value));
+      ta.addEventListener("change", render);
+      body = ta;
+    } else body = dataTable(text, table!, open, save);
+    const view = table ? h("span", { class: "file-view" },
+      ...(["table", "text"] as const).map((v) => h("button", { class: `link${(v === "text") === asText ? " on" : ""}`, type: "button", "data-act": "t-file-view", "data-file": open, "data-view": v, "aria-pressed": String((v === "text") === asText), title: v === "table" ? "Its records as rows, a cell each" : "As it is written" }, v === "table" ? "Table" : "Text"))) : null;
     const changed = open in shipped && open in kept && kept[open] !== shipped[open];
     return h("div", { class: "field run-files" },
       h("span", { class: "field-head", title: "What the run reads and writes. Changes stay in this browser." }, "Files",
-        changed ? h("button", { class: "link", type: "button", "data-act": "t-file-reset", "data-file": open, title: `Back to ${open} as the example has it` }, "Reset") : null),
+        changed ? h("button", { class: "link", type: "button", "data-act": "t-file-reset", "data-file": open, title: `Back to ${open} as the example has it` }, "Reset") : null, view),
       h("div", { class: "file-chips" }, ...names.map((n) => h("button", { class: `chip-btn${n === open ? " on" : ""}`, type: "button", "data-act": "t-file-open", "data-file": n, "aria-pressed": String(n === open) }, n))),
-      ta);
+      body);
+  }
+  // A table file's records as rows of cells, each typed in place (G23b,
+  // DATA-TABLES.md). A changed cell rewrites only its own line. A number
+  // column's cells drag sideways (G23c); rows are added, removed and moved;
+  // a head pressed sorts the view, never the file.
+  const ROWS_SHOWN = 500;
+  const sorts = new Map<string, { column: number; down: boolean }>();
+  function dataTable(text: string, t: Table, name: string, save: (t: string) => void): HTMLElement {
+    let now = text;
+    const key = `${doc().program}:${name}`, sort = sorts.get(key);
+    const redo = (next: string) => { save(next); render(); };
+    const numbers = numberColumns(t);
+    // Each column as wide as its longest cell, within reason.
+    const widths = Array.from({ length: t.columns }, (_, c) => Math.min(24, Math.max(4, (t.head?.[c] ?? "").length, ...t.rows.slice(0, ROWS_SHOWN).map((r) => r.cells[c].length))));
+    const head = h("tr", {}, h("th", { class: "row-n" }, ""), ...Array.from({ length: t.columns }, (_, c) => {
+      const label = t.head?.[c] ?? String(c + 1), on = sort?.column === c;
+      const b = h("button", { class: "sort", type: "button", title: "Sort the rows shown by this column; the file keeps its order", "aria-sort": on ? (sort!.down ? "descending" : "ascending") : undefined }, label, on ? (sort!.down ? " ↓" : " ↑") : "");
+      b.addEventListener("click", () => {
+        if (!on) sorts.set(key, { column: c, down: false });
+        else if (!sort!.down) sorts.set(key, { column: c, down: true });
+        else sorts.delete(key);
+        render();
+      });
+      return h("th", { class: numbers[c] ? "num" : undefined }, b);
+    }), h("th", {}, ""));
+    const order = sort ? sortedRows(t, sort.column, sort.down) : t.rows.map((_, i) => i);
+    const act = (label: string, title: string, run: () => void, disabled = false) => {
+      const b = h("button", { class: "row-act", type: "button", title, "aria-label": title, disabled }, label);
+      b.addEventListener("click", run);
+      return b;
+    };
+    const rows = order.slice(0, ROWS_SHOWN).map((i, at) => {
+      const r = t.rows[i];
+      return h("tr", {}, h("th", { class: "row-n" }, String(i + 1)), ...r.cells.map((cell, c) => {
+        const input = h("input", { type: "text", value: cell, size: String(widths[c]), spellcheck: "false", "aria-label": `${t.head?.[c] ?? `column ${c + 1}`}, row ${i + 1}` }) as HTMLInputElement;
+        const write = (v: string) => { now = withCell(now, t, i, c, v); t.rows[i].cells[c] = v; save(now); };
+        input.addEventListener("change", () => write(input.value));
+        if (numbers[c]) {
+          input.title = "Drag sideways to change it; click to type";
+          scrubOn(input, {
+            skip: () => input.ownerDocument.activeElement === input,
+            start: () => (Number.isFinite(Number(input.value)) ? Number(input.value) : undefined),
+            put: (x, done) => { input.value = floatText(x); if (done) write(input.value); },
+            click: () => { input.focus(); input.select(); },
+          });
+        }
+        return h("td", { class: numbers[c] ? "num" : undefined }, input);
+      }), h("td", { class: "row-acts" },
+        act("↑", "Move this row up", () => redo(withRowsSwapped(now, t, i, i - 1)), !!sort || i === 0),
+        act("↓", "Move this row down", () => redo(withRowsSwapped(now, t, i, i + 1)), !!sort || i === t.rows.length - 1),
+        act("+", "Add a row below this one", () => redo(withRow(now, t, i))),
+        act("×", "Remove this row", () => redo(withoutRow(now, t, i)), t.rows.length < 2)));
+    });
+    return h("div", { class: "data-table-box" },
+      h("table", { class: "data-table", "aria-label": name }, h("thead", {}, head), h("tbody", {}, ...rows)),
+      t.rows.length > ROWS_SHOWN ? h("p", { class: "hint" }, `The first ${ROWS_SHOWN} of ${t.rows.length.toLocaleString("en")} rows; Text shows them all.`) : null);
   }
   function resetFile(name: string) {
     try { localStorage.removeItem(`lab:${titleOf(doc())}:${name}`); } catch { /* no storage */ }

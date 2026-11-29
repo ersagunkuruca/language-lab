@@ -204,6 +204,8 @@ export interface UI {
   args?: Record<string, string>;
   // The file open in Run's Files, by program (E274).
   openFile?: Record<string, string>;
+  // Files shown as text though they read as a table, by "program:file" (G23b).
+  fileText?: Record<string, boolean>;
   // Values on the wires shown a step at a time (E232d): only the first
   // `at` nodes the run worked out, in the order it worked them out.
   step?: { def: Id; at: number } | null;
@@ -2965,6 +2967,7 @@ document.addEventListener("click", (e) => {
     if (a === "t-replay-to" && typesOf() && ui.output?.def === ui.def && ui.output.answers) return runTyped(ui.output.answers, Number(act.dataset.at));
     if (a === "t-file-open") { ui.openFile = { ...ui.openFile, [doc.program]: act.dataset.file! }; return render(); }
     if (a === "t-file-reset") { resetFile(act.dataset.file!); return render(); }
+    if (a === "t-file-view") { ui.fileText = { ...ui.fileText, [`${doc.program}:${act.dataset.file}`]: act.dataset.view === "text" }; return render(); }
     if (a === "t-args-reset") { const { [doc.program]: _, ...rest } = ui.args ?? {}; ui.args = rest; return render(); }
     if (a === "t-run" && typesOf()) {
       // A program opened from a file asks first (E229), once.

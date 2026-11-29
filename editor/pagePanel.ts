@@ -163,7 +163,7 @@ export function pagePanels(host: PageHost) {
     pick.on = on;
     pick.btn.setAttribute("aria-pressed", String(on));
     pick.btn.classList.toggle("on", on);
-    if (!on) { pick.box.replaceChildren(); pick.lists.replaceChildren(); unfollow(); }
+    if (!on) { pick.box.replaceChildren(); pick.lists.replaceChildren(); unfollow(); picked = null; }
     else renderLists();
   };
   // The picked instance outlined on its canvas from each new frame (G21d2):
@@ -215,7 +215,17 @@ export function pagePanels(host: PageHost) {
   };
   const pickAt = (canvas: HTMLCanvasElement, e: MouseEvent) => {
     const shown = (canvas as unknown as { tersFrame?: Shown }).tersFrame;
-    if (!shown) { unfollow(); pick.box.replaceChildren(h("p", { class: "hint" }, "This canvas draws no frame to pick from.")); return; }
+    // A painted canvas (marks on a 2D canvas, flock's, greenhouse's) keeps
+    // no frame to pick from (I393, SCENE-VIEW.md "Not in G21"): its things
+    // are chosen from the state's lists instead, opened here, when it has
+    // any.
+    if (!shown) {
+      unfollow();
+      const lists = pick.lists.querySelector("details");
+      lists?.setAttribute("open", "");
+      pick.box.replaceChildren(h("p", { class: "hint", title: "Pick finds what a frame drawn with render shows. Marks painted on a canvas keep no such frame" + (lists ? ", so choose the thing from its list in the state" : "") }, lists ? "A painted canvas can't be picked: choose from the lists in the state." : "A painted canvas can't be picked."));
+      return;
+    }
     const r = canvas.getBoundingClientRect();
     const w = canvas.width || 300, ht = canvas.height || 150;
     const x = ((e.clientX - r.left) / (r.width || 1)) * w, y = ((e.clientY - r.top) / (r.height || 1)) * ht;
@@ -253,6 +263,7 @@ export function pagePanels(host: PageHost) {
       void done;
       return null;
     } : undefined;
+    picked = at ? { l: { root: at.root, cell: at.cell, path: at.path, fields: at.fields, count: 0 }, i: hit.instance } : null;
     const ins = inspector(fieldNamer(prog(), pres().names), edit);
     ins.show(hit.item);
     if (canvas && drawn(hit)) follow(canvas, hit, (s) => { const it = s.item(hit); if (it !== undefined) ins.show(it); });
@@ -301,16 +312,36 @@ export function pagePanels(host: PageHost) {
         from > 0 ? nav("Previous", Math.max(0, from - PAGE)) : "", from > 0 && to < xs.length ? " " : "", to < xs.length ? nav("Next", to) : ""),
       ...rows);
   };
-  const chooseItem = (l: Listed, i: number) => {
+  // `drawnOnly`: only where a canvas's latest frame draws it, else false.
+  const chooseItem = (l: Listed, i: number, drawnOnly = false): boolean => {
     const list = listNow(l), xs = itemsOf(list);
-    if (!xs || i >= xs.length) { openList(l, 0); return; }
+    if (!xs || i >= xs.length) { if (!drawnOnly) openList(l, 0); return false; }
     const d = page.frame.contentDocument;
     for (const c of Array.from(d?.querySelectorAll("canvas") ?? [])) {
       const shown = (c as unknown as { tersFrame?: Shown }).tersFrame;
       const hit = shown?.pickItem(list as never, i);
-      if (hit) { showHit(c as HTMLCanvasElement, hit, ""); return; }
+      if (hit) { showHit(c as HTMLCanvasElement, hit, ""); return true; }
     }
+    if (drawnOnly) return false;
     showHit(null, { instance: i, item: xs[i], list }, "");
+    return true;
+  };
+  // What's picked, by its place in the state: found again when the edited
+  // version's page takes over (G24e), from its first frame that draws it.
+  let picked: { l: Listed; i: number } | null = null;
+  const repick = () => {
+    const was = picked, now = page.now;
+    if (!pick.on || !was) return;
+    renderLists();
+    const win = page.frame.contentWindow;
+    let tries = 0;
+    const again = () => {
+      if (!pick.on || picked !== was || page.now !== now) return;
+      if (chooseItem(was.l, was.i, true)) return;
+      if (++tries < 60 && win) { win.requestAnimationFrame(again); return; }
+      if (!chooseItem(was.l, was.i)) { unfollow(); picked = null; pick.box.replaceChildren(h("p", { class: "hint" }, "What was picked is gone from the new version's state.")); }
+    };
+    again();
   };
   const sized = new WeakSet<Document>();
   // Stepping through the page's log (I239e, WORLD-LOG-WINDOW.md §3).
@@ -633,16 +664,47 @@ export function pagePanels(host: PageHost) {
   let compiledPages = new WeakMap<Code, CompiledPage | null>(); // null: it didn't compile
   // The pages showing that are compiled ones.
   const compiledNow = new WeakSet<Preview>();
+  // One worker compiles the page's versions, kept between them (G24b,
+  // docs/design/editor/HOT-RELOAD.md): its checks and choices are kept in
+  // it, so an edit's compile reads the last one's (greenhouse 9.7 s fresh,
+  // 4.3 s kept). An edit made while it compiles waits for it, the latest
+  // only; one that has gone on for long is stopped, and a fresh worker
+  // starts. It's made again after many compiles, which free little. It
+  // answers in the order asked, the page as saved too (savedFor).
   let compiling: Worker | null = null;
+  let compiles = 0, busySince = 0;
+  let next: { code: Code; main: Id } | null = null;
+  // What waits for each answer still to come; null to one that was stopped.
+  let answers: ((m: CompileSays | null) => void)[] = [];
+  const LONG_MS = 20_000, COMPILES = 40, WARM_MS = 2000;
+  function askCompiler(ask: CompileAsk, ...then: ((m: CompileSays | null) => void)[]) {
+    if (compiling && compiles >= COMPILES && !answers.length) { compiling.terminate(); compiling = null; }
+    if (!compiling) {
+      const w = (compiling = newWorker());
+      compiles = 0;
+      w.onmessage = (e: MessageEvent<CompileSays>) => { if (compiling === w) answers.shift()?.(e.data); };
+      w.onerror = (e) => { e.preventDefault(); if (compiling === w) dropCompiler({ error: e.message || "the compiler failed" }); };
+    }
+    compiles++;
+    answers.push(...then);
+    compiling.postMessage(ask);
+  }
+  function dropCompiler(say: CompileSays | null = null) {
+    compiling?.terminate();
+    compiling = null;
+    busySince = 0;
+    const was = answers;
+    answers = [];
+    was.forEach((f, i) => f(i ? null : say));
+  }
   // That compile's program, which Open in a tab waits for (savedFor),
   // settled when it ends either way.
   let inFlight: { code: Code; done: Promise<void>; settle(): void } | null = null;
   const settle = () => { const f = inFlight; inFlight = null; f?.settle(); };
   // `waiting`: nothing interpreted shows, as it drew too slowly.
   function compilePage(main: Id, waiting = false) {
-    compiling?.terminate();
-    compiling = null;
-    settle();
+    next = null;
+    if (busySince && performance.now() - busySince > LONG_MS) dropCompiler();
     asks++;
     const code = prog();
     if (!hasCoreRuntime()) return interpretAnyway("Interpreted · no compiler here");
@@ -665,6 +727,7 @@ export function pagePanels(host: PageHost) {
       compiledPages.set(code, got);
       if (got.saved) savedPages.set(code, got.saved);
       if (page.for === code) swapCompiled(code, got);
+      setTimeout(() => { if (page.for === code && !busySince) compileHere(code, main, true); }, WARM_MS);
     });
   }
   let asks = 0;
@@ -775,27 +838,38 @@ export function pagePanels(host: PageHost) {
       btn("Go on from here", "The page runs again from this moment; what it was given after it is dropped", goOn),
       h("span", { class: "hint", title: "The page hears nothing till it goes on" }, `Paused · event ${at - from} of ${n - from}${last ? ` · ${last.name}` : ""}`));
   }
-  function compileHere(code: Code, main: Id) {
-    const w = (compiling = newWorker());
+  // `warm`: a shipped example's page, compiled again only so the worker
+  // has its checks when the first edit comes; what it makes is dropped.
+  // The page as saved comes after the page (G24c), so the page swaps in
+  // without waiting for it.
+  function compileHere(code: Code, main: Id, warm = false) {
+    if (busySince) { if (!warm) next = { code, main }; return; }
+    busySince = performance.now();
     let ended = () => {};
-    inFlight = { code, done: new Promise<void>((ok) => { ended = ok; }), settle: () => ended() };
-    const done = (m: CompiledPage | { error: string }) => {
-      w.terminate();
-      if (compiling !== w) return;
-      compiling = null;
+    const mine = warm ? null : (inFlight = { code, done: new Promise<void>((ok) => { ended = ok; }), settle: () => ended() });
+    const ends = () => { if (mine && inFlight === mine) settle(); else if (mine) ended(); };
+    const done = (m: CompileSays | null) => {
+      busySince = 0;
+      // The edit made meanwhile, compiled next, if it's still the one shown.
+      const then = next;
+      next = null;
+      if (then) queueMicrotask(() => { if (then.code === prog() && !compiledPages.has(then.code)) compileHere(then.code, then.main); });
+      if (warm || m === null || "saved" in m) return void (m === null && ends());
       compiledPages.set(code, "program" in m ? m : null);
-      if ("program" in m) savedPages.set(code, m.saved);
-      settle();
+      if (!("program" in m)) ends();
       if (page.for !== code) return;
       if ("program" in m) swapCompiled(code, m);
       else if (notDeferred(m.error)) return;
       else if (page.now) page.status.title = "", page.status.textContent = "Interpreted · couldn't compile", page.status.title = m.error;
       else interpretAnyway(`Interpreted, slowly: the page couldn't be compiled (${m.error}).`);
     };
-    w.onmessage = (e: MessageEvent<CompileSays>) => done(e.data as CompiledPage | { error: string });
-    w.onerror = (e) => { e.preventDefault(); done({ error: e.message || "the compiler failed" }); };
-    const ask: CompileAsk = { ...shippedOf(), compilePage: true, code: sendCode(code), names: pres().names, pins: pins(), held: Object.entries(doc().heldReps ?? {}), main };
-    w.postMessage(ask);
+    const saved = (m: CompileSays | null) => {
+      if (!warm && m && "saved" in m && m.saved) savedPages.set(code, m.saved);
+      ends();
+    };
+    const ask: CompileAsk = { ...shippedOf(), compilePage: true, preview: true, code: sendCode(code), names: pres().names, pins: pins(), held: Object.entries(doc().heldReps ?? {}), main };
+    // A compile that failed answers once: the second isn't waited for.
+    askCompiler(ask, (m) => { done(m); if (m && "error" in m && answers[0] === saved) answers.shift(); }, saved);
   }
   // The program printed from the core IR (E244) runs on a fresh copy of its
   // runtime (cli/web.ts corePageRuntime), evaluated here, so the page's
@@ -872,6 +946,7 @@ export function pagePanels(host: PageHost) {
     if (m.handed < 0) page.afresh = true;
     if (page.afresh) afresh();
     drawSteps();
+    repick();
   }
 
   // The page compiled, saved or opened in a tab: printed from the core IR
@@ -891,11 +966,8 @@ export function pagePanels(host: PageHost) {
     // The preview's compile of this same code, under way: its page.
     if (inFlight?.code === code) return inFlight.done.then(() => savedFor(code, main));
     return shipped<SavedScripts>(prebuiltKey("saved", code, { main }, pins())).then((got) => got ?? new Promise<SavedScripts>((ok, fail) => {
-      const w = newWorker();
-      w.onmessage = (e: MessageEvent<CompileSays>) => { w.terminate(); if ("saved" in e.data) ok(e.data.saved); else fail(new Error("error" in e.data ? e.data.error : "the compiler gave no page")); };
-      w.onerror = (e) => { e.preventDefault(); w.terminate(); fail(new Error(e.message || "the compiler failed")); };
       const ask: CompileAsk = { ...shippedOf(), compilePage: true, saved: true, code: sendCode(code), names: pres().names, pins: pins(), held: Object.entries(doc().heldReps ?? {}), main };
-      w.postMessage(ask);
+      askCompiler(ask, (m) => (m && "saved" in m && m.saved ? ok(m.saved) : fail(new Error(m && "error" in m ? m.error : "the compile was stopped for a newer edit"))));
     })).then((made) => { savedPages.set(code, made); return made; });
   }
 

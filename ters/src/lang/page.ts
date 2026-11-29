@@ -405,8 +405,10 @@ const TITLE_SLOT = "\u0000the page's title\u0000", WORKLET_SLOT = "\u0000the pag
 // minifies those of its examples further (editor/prebuild.ts).
 export function savedScripts(ir: CoreIR, name: string, sound: boolean): SavedScripts {
   const script = unindented(corePageScript(ir, name, "$core", TITLE_SLOT, sound ? WORKLET_SLOT : undefined, undefined, true));
-  return sound ? { script, sound: unindented(coreSoundScript(ir, name, "$core")) } : { script };
+  return sound ? { script, sound: savedSound(ir, name) } : { script };
 }
+// A page with sound's audio thread script, as saved and as previewed.
+export const savedSound = (ir: CoreIR, name: string) => unindented(coreSoundScript(ir, name, "$core"));
 const unindented = (js: string) => js.replace(/^[ \t]+/gm, "");
 // A slot filled in, as printed or as a minifier writes it ("\0" for
 // "\u0000", editor/prebuild.ts).

@@ -61,7 +61,11 @@ scrub.
    edited in place, and only the changed line written back.
 3. **G23c** Number columns scrub, and rows are added, removed and moved.
    Sorting changes only the view.
-4. **G23d** A page's files in the same table under the page.
+4. **G23d** A page's files in the same table under the page. Closed as
+   covered: a page's files are Run's (one store, `lab:<title>:`,
+   pageFiles.ts), so Run's Files beside the page already shows them as a
+   table, and a page reads its folder when it asks, so it sees an edit at
+   its next read. No page example ships a table file to try it on.
 
 ## Credits
 
