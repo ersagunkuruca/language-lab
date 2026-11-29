@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fromRanges, fullLimitFor, limitFor, recordOne, toRanges } from "./test-map.ts";
+import { BREAKERS_KEPT, breakersOf, fromRanges, fullLimitFor, learnBreaker, limitFor, mergeMaps, printMap, recordOne, toRanges, type TestMap } from "./test-map.ts";
 
 test("ranges read back as the lines written", () => {
   assert.equal(toRanges([7, 1, 2, 3, 9, 10]), "1-3,7,9-10");
@@ -103,4 +103,25 @@ test("under a full sweep a file's limit is twice its last full run, up to 40 min
   assert.equal(fullLimitFor(100), 480);
   assert.equal(fullLimitFor(700), 1400);
   assert.equal(fullLimitFor(1449.9), 2400);
+});
+
+test("the map learns a breaker for each code file the blamed commit changed, and keeps it through merges (REVIEW-2026-11-29 §1)", () => {
+  const part: TestMap = { tests: {} };
+  // #3585 changed infer.ts, signatures.ts, a doc and a test; modules.test broke.
+  learnBreaker(part, "ters/test/modules.test.ts", ["ters/src/lang/infer.ts", "ters/src/lang/signatures.ts", "docs/language/LANGUAGE.md", "ters/test/mcp.test.ts"]);
+  assert.deepEqual(part.breakers, { "ters/src/lang/infer.ts": ["ters/test/modules.test.ts"], "ters/src/lang/signatures.ts": ["ters/test/modules.test.ts"] });
+  // The map already had one for infer.ts: the new one goes in front, and a
+  // repeat moves to the front rather than coming twice.
+  const old: TestMap = { tests: {}, breakers: { "ters/src/lang/infer.ts": ["ters/test/choices.test.ts", "ters/test/modules.test.ts"] } };
+  const merged = mergeMaps(old, part);
+  assert.deepEqual(merged.breakers!["ters/src/lang/infer.ts"], ["ters/test/modules.test.ts", "ters/test/choices.test.ts"]);
+  // Printed and read back the same; a map without breakers prints as before.
+  assert.deepEqual(JSON.parse(printMap(merged)), merged);
+  assert.equal(printMap({ tests: {} }), `{"tests": {\n\n}}\n`);
+  // What a change runs first, and only so many kept a file.
+  assert.deepEqual(breakersOf(merged, ["ters/src/lang/signatures.ts", "ters/src/lang/run.ts"]), ["ters/test/modules.test.ts"]);
+  assert.deepEqual(breakersOf(undefined, ["ters/src/lang/infer.ts"]), []);
+  for (let i = 0; i < 10; i++) learnBreaker(merged, `ters/test/t${i}.test.ts`, ["ters/src/lang/infer.ts"]);
+  assert.equal(merged.breakers!["ters/src/lang/infer.ts"].length, BREAKERS_KEPT);
+  assert.equal(merged.breakers!["ters/src/lang/infer.ts"][0], "ters/test/t9.test.ts");
 });
