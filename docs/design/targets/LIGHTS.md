@@ -83,10 +83,30 @@ some number of items (measured in G15b, as `CULL_FROM` was).
 ## Shadows (G15c)
 
 A shadow map needs depth and something between the light and what it
-lights. rain-page is flat: a pane of glass in front of a dark picture. So
-G15c waits for a page with depth, as occlusion culling (G14d) does.
-Shadows are then a pass drawing depth from the light (FRAMES.md passes and
-targets, G10 and G11) and a fragment sampling it.
+lights. rain-page has both since G26b: fronds hang behind the glass at
+their depths, and the three lamps hang just in front of the back wall
+(`lamp depth`, 0.9), behind them.
+
+Built (G15c) with no new language: each lamp's map is an ordinary pass
+into a texture (FRAMES.md G10, G11) with depth on, drawing the fronds as
+the lamp sees them. A frond's corner is carried along the lamp's line onto
+the glass's plane (`seen from`), and its depth is how far it is from the
+lamp, 0 at the lamp and 1 at the glass; the colour written is that depth,
+so the map keeps the nearest frond's (the clear colour, white, is 1:
+nothing in the way). `lit from(map, lamp, x, y, far)` is Williams's test:
+the place carried onto the glass the same way, lit when its own depth is
+no farther than what the map keeps there, with a bias of 0.01. The
+fronds' colour adds each lamp's light through them where it is lit; the
+drops' shine from each lamp is kept only where it is. The three maps are
+passes before the picture, 192 × 144, redrawn each frame as the fronds
+sway, and every draw of the frame is on the GPU (eight sites). The test
+(rain.test): a map keeps fronds, and the picture with the maps kept empty
+is lighter in many places.
+
+Left out: filtering the test (percentage-closer filtering, Reeves,
+Salesin and Cook 1987), so shadows are hard-edged; the sampler reads
+between texels, which softens an edge by a texel. Shadows of the
+fireflies, which are lights themselves, and of the hail.
 
 ## Example and measure
 
@@ -150,7 +170,7 @@ Ersagun measures on a real GPU later, as with G13d.
   `… way: glass colour's items within reach: grid; among every item,
   grid; target JavaScript page`. Held to `every item`, the draw has no
   grid (gpu-draws.ts holdEveryItem), and `ters check` says so.
-- **G15c**: shadow maps, waiting for a page with depth.
+- **G15c** (done): shadow maps, one a lamp, on rain-page's fronds and drops.
 
 ## What stays out
 
