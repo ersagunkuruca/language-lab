@@ -707,7 +707,7 @@ export function pagePanels(host: PageHost) {
     // goes on (goOn).
     if (page.now?.steps?.at != null) return;
     type Core = { mountCorePage(...a: unknown[]): Mounted };
-    let m;
+    let m: Mounted | undefined;
     try {
       const o = { doc: page.maker, ...pageFiles(), within: UPDATE_MS, frame: (f: () => void) => requestAnimationFrame(f), ran: flashRan, stopped: (e: unknown) => sayStopped("A handler of the compiled page stopped", e), log: page.log, window: LOG_WINDOW, handFrom: (page.deferred ? page.handFrom : page.now?.kept ?? page.handFrom) ?? undefined, handWhole: page.deferred || !page.now?.kept };
       const runtime = pageRuntime(corePageRuntimes(), made.program);
@@ -722,7 +722,12 @@ export function pagePanels(host: PageHost) {
       new Function("$core", made.program)({ ...core, startCorePage: (...a: unknown[]) => { given = a; } });
       if (!given) throw new Error("the core IR's script started no page");
       const [tables, worlds, defs, name, , nodes] = given as unknown[];
-      m = core.mountCorePage(tables, worlds, defs, name, titleOf(doc()), nodes, o);
+      // Cleared before it mounts: what its first drawing says (a picture
+      // that didn't finish, I392) stays.
+      const said = { title: page.status.title, text: page.status.textContent ?? "" };
+      page.status.title = "", page.status.textContent = "";
+      try { m = core.mountCorePage(tables, worlds, defs, name, titleOf(doc()), nodes, o); }
+      catch (e) { page.status.title = said.title, page.status.textContent = said.text; throw e; }
     } catch (e) {
       m?.stop();
       compiledPages.set(code, null);
@@ -745,7 +750,6 @@ export function pagePanels(host: PageHost) {
     if (old?.parentNode) (old as ChildNode).replaceWith(page.root);
     // Nothing shown before (one too slow interpreted): put in the frame.
     else renderSoon();
-    page.status.title = "", page.status.textContent = "";
     if (m.handed < 0) page.afresh = true;
     if (page.afresh) afresh();
     drawSteps();
