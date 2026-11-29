@@ -11,6 +11,8 @@ import { loadProgram } from "../src/lang/load.ts";
 import { makeRunner, type Value } from "../src/lang/run.ts";
 import { evaluatorCall } from "../src/lang/html.ts";
 import { rasterize } from "../src/lang/raster.ts";
+import { FRAME_V } from "../src/lang/std.ts";
+import { listOf } from "../src/lang/std-values.ts";
 
 const p = loadProgram(join(import.meta.dirname, "../examples/rain-page"));
 const info = infer(p.code, p.pres.names, undefined, p.options);
@@ -193,4 +195,26 @@ test("rain: a stone shot at the sill ten times as fast as hail falls stops on it
     // And it rests there, not thrown back up by the overlap pushed out.
     assert.ok(num(last.fields[2]) < 0.07 && Math.abs(num(last.fields[5])) < 0.03, `a ${chip ? "chip" : "disc"} at ${num(last.fields[2])}`);
   }
+});
+
+test("rain: fronds hang at their depths with the fireflies among them, one pass with depth (G26b)", () => {
+  const k = r.value(named("start pane"));
+  const fronds = items(call("fronds at", 0));
+  assert.equal(fronds.length, 36);
+  // How far behind the glass: fronds from 0.2 to 0.95, fireflies 0.3 to 0.9.
+  for (const f of fronds) assert.ok(num(f.fields[1]) >= 0.2 && num(f.fields[1]) <= 0.95);
+  const flies = items(call("flies at", 0));
+  for (const f of flies) assert.ok(num(f.fields[2]) >= 0.3 && num(f.fields[2]) <= 0.9);
+  // Fireflies on both sides of fronds' depths, so some hide behind one.
+  assert.ok(flies.some((f) => num(f.fields[2]) < 0.4) && flies.some((f) => num(f.fields[2]) > 0.8));
+  const frame = call("frame of", k, 1.0) as Rec;
+  const pass = items(frame.fields[0]).find((p) => (p as unknown as { tag: string }).tag === FRAME_V.pass)!;
+  assert.equal(items(pass.fields[3]).length, 5, "glass, fronds, fireflies, drops, hail");
+  // With the pass's depth, the nearer frond shows where two cross; the
+  // same frame without it paints them in the list's order instead.
+  const flat = { ...frame, fields: [listOf(items(frame.fields[0]).map((p) => (p === pass ? { ...pass, fields: [pass.fields[0], pass.fields[1], false, pass.fields[3]] } : p)))] };
+  const a = rasterize(frame as unknown as Value, 32, 24, evaluatorCall).rgba, b = rasterize(flat as unknown as Value, 32, 24, evaluatorCall).rgba;
+  let differ = 0;
+  for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) differ++;
+  assert.ok(differ > 0, "depth changes what shows");
 });

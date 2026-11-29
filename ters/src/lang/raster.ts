@@ -82,10 +82,33 @@ const answer = (call: Call, f: Value, ...xs: Value[]): Value | undefined => {
 // a texture of its own size, which a later pass's fragment reads with
 // `sampled` (frame-textures.ts, G10).
 export function rasterize(frame: Value, width: number, height: number, call: Call): Image {
+  return drawn(frame, width, height, call, null);
+}
+
+// What a pixel shows, picked (G21b, docs/design/editor/SCENE-VIEW.md): the
+// frame drawn once more, only at that pixel, keeping which instance of
+// which draw the pixel's colour came from, so a pick never disagrees with
+// the picture. Depth, a fragment with no answer and the vertex functions'
+// own placing count as they do when drawing; a fragment whose alpha is 0
+// shows nothing, so picks nothing. A pass into a texture is drawn as ever
+// (a later fragment may read it) and never picked. x and y are the pixel's
+// column and row, from the top left.
+export interface Picked { pass: number; draw: number; instance: number; item: Value }
+interface Pick { x: number; y: number; hit: Picked | null; pass: number; draw: number }
+export function pickedAt(frame: Value, width: number, height: number, x: number, y: number, call: Call): Picked | null {
+  if (!(x >= 0 && x < width && y >= 0 && y < height)) return null;
+  const pick: Pick = { x: Math.floor(x), y: Math.floor(y), hit: null, pass: 0, draw: 0 };
+  drawn(frame, width, height, call, pick);
+  return pick.hit;
+}
+
+function drawn(frame: Value, width: number, height: number, call: Call, pick: Pick | null): Image {
   const screen = { width, height, colour: new Float64Array(width * height * 4) };
   const textures = new Map<string, Texture>();
   withTextures(textures, () => {
+    let passAt = -1;
     for (const pass of items(part(frame, 0))) {
+      passAt++;
       if ((pass as Data).tag === FRAME_V.copy) { const [name, t] = copied(pass); textures.set(name, t); continue; }
       const into = part(pass, 0) as Data;
       const t = into.tag === FRAME_V.texture ? { width: Math.max(1, Number(part(into, 1))), height: Math.max(1, Number(part(into, 2))) } : null;
@@ -94,11 +117,15 @@ export function rasterize(frame: Value, width: number, height: number, call: Cal
       for (let p = 0; p < target.width * target.height; p++) target.colour.set([r, g, b, a], p * 4);
       const tested = (part(pass, 2) as Data).tag === TRUE || (part(pass, 2) as unknown) === true;
       const depth = tested ? new Float64Array(target.width * target.height).fill(1) : null;
-      for (const d of items(part(pass, 3))) drawOne(d as Data, target.width, target.height, call, target.colour, depth);
+      items(part(pass, 3)).forEach((d, k) => {
+        if (pick) { pick.pass = passAt; pick.draw = k; }
+        drawOne(d as Data, target.width, target.height, call, target.colour, depth, t ? null : pick);
+      });
       // Kept as a texture is stored: each part from 0 to 1.
       if (t) { for (let i = 0; i < target.colour.length; i++) target.colour[i] = Math.min(1, Math.max(0, target.colour[i])); textures.set(String(part(into, 0)), target); }
     }
   });
+  if (pick) return { width, height, rgba: new Uint8ClampedArray(0) };
   const rgba = new Uint8ClampedArray(width * height * 4);
   for (let i = 0; i < screen.colour.length; i++) rgba[i] = Math.round(Math.min(1, Math.max(0, screen.colour[i])) * 255);
   return { width, height, rgba };
@@ -118,10 +145,13 @@ export function copied(pass: Value): [string, Texture] {
 
 interface Placed { x: number; y: number; z: number; w: number; carried: Value; leaves: number[] }
 
-function drawOne(d: Data, width: number, height: number, call: Call, colour: Float64Array, depth: Float64Array | null): void {
+function drawOne(d: Data, width: number, height: number, call: Call, colour: Float64Array, depth: Float64Array | null, pick: Pick | null): void {
   const [mesh, instances, vertex, fragment] = d.fields;
   const corners = items(part(mesh, 0)), tris = items(part(mesh, 1)).map(Number);
+  let at = -1;
   for (const it of items(instances)) {
+    at++;
+    const hit = pick ? () => { pick.hit = { pass: pick.pass, draw: pick.draw, instance: at, item: it }; } : null;
     // Each corner placed once for this instance.
     const placed: (Placed | null)[] = corners.map((c) => {
       const pl = answer(call, vertex, it, c);
@@ -133,19 +163,24 @@ function drawOne(d: Data, width: number, height: number, call: Call, colour: Flo
     });
     for (let t = 0; t + 2 < tris.length; t += 3) {
       const [a, b, c] = [placed[tris[t]], placed[tris[t + 1]], placed[tris[t + 2]]];
-      if (a && b && c && a.w > 0 && b.w > 0 && c.w > 0) triangle(a, b, c, width, height, call, fragment, colour, depth);
+      if (a && b && c && a.w > 0 && b.w > 0 && c.w > 0) triangle(a, b, c, width, height, call, fragment, colour, depth, pick, hit);
     }
   }
 }
 
-function triangle(a: Placed, b: Placed, c: Placed, width: number, height: number, call: Call, fragment: Value, colour: Float64Array, depth: Float64Array | null): void {
+function triangle(a: Placed, b: Placed, c: Placed, width: number, height: number, call: Call, fragment: Value, colour: Float64Array, depth: Float64Array | null, pick: Pick | null = null, hit: (() => void) | null = null): void {
   // In pixels, y down, with z and 1/w kept for depth and perspective.
   const screen = (p: Placed) => ({ x: (p.x / p.w + 1) / 2 * width, y: (1 - p.y / p.w) / 2 * height, z: p.z / p.w, q: 1 / p.w });
   const A = screen(a), B = screen(b), C = screen(c);
   const area = (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x);
   if (area === 0 || !Number.isFinite(area)) return;
-  const x0 = Math.max(0, Math.floor(Math.min(A.x, B.x, C.x))), x1 = Math.min(width - 1, Math.ceil(Math.max(A.x, B.x, C.x)));
-  const y0 = Math.max(0, Math.floor(Math.min(A.y, B.y, C.y))), y1 = Math.min(height - 1, Math.ceil(Math.max(A.y, B.y, C.y)));
+  let x0 = Math.max(0, Math.floor(Math.min(A.x, B.x, C.x))), x1 = Math.min(width - 1, Math.ceil(Math.max(A.x, B.x, C.x)));
+  let y0 = Math.max(0, Math.floor(Math.min(A.y, B.y, C.y))), y1 = Math.min(height - 1, Math.ceil(Math.max(A.y, B.y, C.y)));
+  if (pick) {
+    // Only the picked pixel, and no fragment asked where the box misses it.
+    if (pick.x < x0 || pick.x > x1 || pick.y < y0 || pick.y > y1) return;
+    x0 = x1 = pick.x; y0 = y1 = pick.y;
+  }
   const n = a.leaves.length;
   const leaves = new Array<number>(n);
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -166,6 +201,7 @@ function triangle(a: Placed, b: Placed, c: Placed, width: number, height: number
     if (shade === undefined) continue;
     const k = floats(shade);
     const alpha = k.length >= 4 ? Math.min(1, Math.max(0, k[3])) : 1;
+    if (hit) { if (alpha > 0) hit(); if (depth) depth[at] = z; continue; }
     for (let i = 0; i < 3; i++) colour[at * 4 + i] = alpha * (k[i] ?? 0) + (1 - alpha) * colour[at * 4 + i];
     colour[at * 4 + 3] = alpha + (1 - alpha) * colour[at * 4 + 3];
     if (depth && k.length < 4) depth[at] = z;
