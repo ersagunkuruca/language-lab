@@ -13,6 +13,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSy
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Session } from "../../ters/mcp/session.ts";
+import { drawsIn } from "./frame-draws.ts";
 
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 const dir = mkdtempSync(join(tmpdir(), "lightmap-"));
@@ -52,12 +53,12 @@ test("rain-page's back wall is baked to a file its page carries, the compiler's 
   assert.deepEqual(baked.decisions.filter((l) => / way: probe light's answer: /.test(l)).map((l) => l.replace(/^\S+ /, "")), ["way: probe light's answer: baked to a file; among at start, baked to a file; target JavaScript page"]);
   assert.match(readFileSync(baked.html, "utf8"), /baked\/[0-9a-f]{24}\.bin/);
   assert.doesNotMatch(readFileSync(traced.html, "utf8"), /baked\/[0-9a-f]{24}\.bin/);
-  // Every draw stays on the GPU, the glass, the fronds, the fireflies
-  // (G26b), the drops and the hail (G19a), and the fronds in each lamp's
-  // shadow map (G15c): the fireflies' within reach is
-  // one loop over a list kept as written (library-reps.ts), not an array
-  // of List.
-  for (const p of [baked.html, traced.html]) assert.equal((readFileSync(p, "utf8").match(/@fragment/g) ?? []).length, 8);
+  // Every draw stays on the GPU, however many the frame has (the glass,
+  // the fronds, the fireflies, the drops, the hail, the fronds in each
+  // lamp's shadow map, so far): the fireflies' within reach is one loop
+  // over a list kept as written (library-reps.ts), not an array of List.
+  const draws = drawsIn(join(import.meta.dirname, "../../ters/examples/rain-page"), "frame of");
+  for (const p of [baked.html, traced.html]) assert.equal((readFileSync(p, "utf8").match(/@fragment/g) ?? []).length, draws);
 });
 
 // The fireflies' soft shadows (G18c, G18d, PROBES.md): the glass marches

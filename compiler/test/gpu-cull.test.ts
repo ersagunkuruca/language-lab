@@ -11,6 +11,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSy
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Session } from "../../ters/mcp/session.ts";
+import { drawsIn } from "./frame-draws.ts";
 
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 const dir = mkdtempSync(join(tmpdir(), "gpu-cull-"));
@@ -22,6 +23,7 @@ const chromiumPath = (): string | undefined => {
   return d ? ["chrome-linux64", "chrome-linux"].map((x) => join(root, d, x, "chrome")).find((x) => existsSync(x)) : undefined;
 };
 const exe = chromiumPath();
+const rainPage = join(import.meta.dirname, "../../ters/examples/rain-page");
 
 // rain-page's first glass at a zoom, drawn once: no ticks, so both
 // pages draw the same drops.
@@ -47,9 +49,10 @@ function still(zoom: number, held?: (lines: string[]) => void): string {
 
 test("rain-page's drop draw has a cull pass, its glass of one instance none (G14b)", () => {
   const html = readFileSync(still(4), "utf8");
-  // The drops', the hail's (G19a), the fronds' and the fireflies' (G26b),
-  // and the fronds' in each lamp's shadow map (G15c).
-  assert.equal((html.match(/fn lab_cull_main\(/g) ?? []).length, 7);
+  // Every draw of many instances, all but the glass's one: the drops', the
+  // hail's (G19a), the fronds' and the fireflies' (G26b), the fronds' in
+  // each lamp's shadow map (G15c), and any a later row adds.
+  assert.equal((html.match(/fn lab_cull_main\(/g) ?? []).length, drawsIn(rainPage, "frame of") - 1);
   assert.match(html, /let lab_it = lab_ii; \/\/ drawn/);
 });
 
@@ -58,10 +61,9 @@ test("rain-page's drop draw has a cull pass, its glass of one instance none (G14
 test("rain-page's drop draw's culling is a decisions entry, held to none it draws every drop (G14b2)", () => {
   const entries: string[] = [];
   const html = readFileSync(still(4, (lines) => {
-    // The drops' draw, the hail's (G19a), the fronds' and the fireflies'
-    // (G26b), the fronds' in each lamp's shadow map (G15c), each held.
+    // Each culled draw (all but the glass's), each held.
     const at = lines.flatMap((l, k) => (/ place: frame of's draw culling: /.test(l) ? [k] : []));
-    assert.equal(at.length, 7, lines.join("\n"));
+    assert.equal(at.length, drawsIn(rainPage, "frame of") - 1, lines.join("\n"));
     for (const k of at) {
       assert.match(lines[k], /^\S+ place: frame of's draw culling: GPU; among none, GPU; target JavaScript page$/);
       lines[k] = `held ${lines[k].replace(": GPU;", ": none;")}`;
