@@ -66,8 +66,10 @@ after the swap.
    greenhouse as above: 3.0-4.0 s to the new page, from 9.8-10.1 s. Two
    edits 1.5 s apart: the second's page in 6.6 s, after the first's
    compile.
-3. **G24c** The page as saved (Open in a tab, Save page) printed only when
-   asked for, not with every edit's compile.
+3. **G24c** The page swaps in before the page as saved (Open in a tab,
+   Save page) is printed: the worker answers twice, the page first, and
+   Open in a tab asks the same kept worker. Greenhouse: 2.8-3.0 s to the
+   new page, and Open in a tab right after an edit in 0.2 s.
 4. **G24d** A cell whose first value changed shape (a field added to a
    record, a list's items) keeps what still fits, field by field and item
    by item, instead of starting from its new first value.
