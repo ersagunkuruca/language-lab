@@ -27,6 +27,7 @@
 import type { Value } from "./run-values.ts";
 import { ArrayView, arrayOf, itemsIn, replaceIn } from "./array-view.ts";
 import { CONS, NIL } from "./std-ids.ts";
+import { DirectMap, held, Keyed, PairMap, Table } from "./table.ts";
 
 const CLEAN = 0, CHECK = 1, DIRTY = 2;
 
@@ -1241,15 +1242,20 @@ export class Cells {
 // order, so a cell of the first that changed since it was made is written
 // to the second's cell at the same place. Only when both were made with
 // the same value (so the two engines hold it the same way) and the value
-// is plain data: a function or a cell inside can't be carried across.
-// Returns how many were carried.
+// is plain data, its Maps and arrays too: a function the page made since
+// it started (a closure over what it did) or a cell inside can't be
+// carried across. A function it made at the start, and holds still, is
+// the new page's at the same place (G24d, carriedBy). Returns how many
+// were carried.
 //
 // `whole` (E279a): the two pages are two versions of a program, the
 // second the first edited, so a cell's place says which it is only when
 // both made as many cells. When they didn't (an edit added or took away
 // a cell), nothing is carried and it returns -1: the page starts afresh.
 // A cell made with another value than before (the edit changed it) starts
-// from its new one, as above.
+// from its new one, as above; one holding what can't be carried starts the
+// whole page afresh (-1), not that cell alone, which would leave the
+// others out of step with it.
 type Kept = NonNullable<Cells["kept"]>;
 export function handOver(a: Kept, b: Kept, to: Pick<Cells, "write" | "batch">, whole = false): number {
   if (whole && a.length !== b.length) return -1;
@@ -1258,11 +1264,16 @@ export function handOver(a: Kept, b: Kept, to: Pick<Cells, "write" | "batch">, w
     const n = nodeOf(a[i].cell);
     if (!n || n.disposed) continue;
     const now = n.value as Value;
+    if (now === a[i].first) continue;
     // The two engines may hold lists two ways (C354: the compiled page's
     // as arrays): what's carried is made the other's way.
     const way = listsWay(a[i].first, b[i].first);
-    if (way === null) { if (plainSame(a[i].first, b[i].first) && plainSame(now, now) && !plainSame(now, a[i].first)) moves.push([b[i].cell, now]); continue; }
-    if (plainSame(reshaped(a[i].first, b[i].first, way), b[i].first) && plainSame(now, now) && !plainSame(now, a[i].first)) moves.push([b[i].cell, reshaped(now, b[i].first, way) as Value]);
+    const from = way === null ? a[i].first : reshaped(a[i].first, b[i].first, way);
+    const at = paired(from, b[i].first);
+    if (!at) continue;
+    const v = carriedBy(way === null ? now : reshaped(now, b[i].first, way), at, b[i].first);
+    if (v === NOT) { if (whole) return -1; continue; }
+    if (v !== b[i].first) moves.push([b[i].cell, v as Value]);
   }
   to.batch(() => { for (const [c, v] of moves) to.write(c, v); });
   return moves.length;
@@ -1345,3 +1356,136 @@ function plainSame(a: unknown, b: unknown): boolean {
   }
   return true;
 }
+
+// A Map or set as compiled code holds it (table.ts Table), and an entry's
+// key kept beside its value (table.ts Keyed), told by their fields: each
+// compiled page runs on a copy of its own runtime (G24d, HOT-RELOAD.md),
+// so one of the last version's isn't an instance of this copy's class.
+const isTable = (x: unknown): x is Table => typeof x === "object" && x !== null && "cur" in x && "next" in x && "shared" in x;
+const isKeyed = (v: unknown): v is { key: unknown; value: unknown } => typeof v === "object" && v !== null && !("tag" in v) && "key" in v && "value" in v && Object.keys(v).length === 2;
+const isArrayView = (x: unknown): x is ArrayView => typeof x === "object" && x !== null && "buf" in x && "start" in x && "n" in x;
+// A table's entries, keys and values as put, in its own order.
+function tableEntries(t: Table): [unknown, unknown][] {
+  const out: [unknown, unknown][] = [];
+  for (const [k, v] of t.m.entries()) out.push(isKeyed(v) ? [v.key, v.value] : [k, v]);
+  return out;
+}
+type Inner = "map" | "direct" | "pair";
+const innerOf = (m: object): Inner => (m instanceof Map ? "map" : "a" in m && "b" in m ? "direct" : "pair");
+// The places of two first values, the last version's and the new one's,
+// walked side by side (G24d): what the last one made at a place, the new
+// one made at the same place. Null when they differ but for functions (the
+// edit changed a first value: that cell starts from its new one), as
+// plainSame. A function pairs with a function, which the edit may have
+// changed: the new one's is the one carried.
+function paired(a: unknown, b: unknown): Map<object, unknown> | null {
+  const at = new Map<object, unknown>(), todo: unknown[] = [a, b];
+  while (todo.length) {
+    const y = todo.pop(), x = todo.pop();
+    if (typeof x === "function") { if (typeof y !== "function") return null; at.set(x, y); continue; }
+    if (typeof x !== "object" || x === null) { if (!(Object.is(x, y) || x === y)) return null; continue; }
+    if (typeof y !== "object" || y === null) return null;
+    if (at.has(x)) continue;
+    at.set(x, y);
+    if (isTable(x)) {
+      if (!isTable(y)) return null;
+      const ex = tableEntries(x), ey = tableEntries(y);
+      if (ex.length !== ey.length) return null;
+      for (let i = ex.length - 1; i >= 0; i--) todo.push(ex[i][1], ey[i][1], ex[i][0], ey[i][0]);
+      continue;
+    }
+    if (isArrayView(x)) {
+      if (!isArrayView(y) || x.n !== y.n) return null;
+      for (let i = x.n - 1; i >= 0; i--) todo.push(x.buf.items[x.start + i], y.buf.items[y.start + i]);
+      continue;
+    }
+    if (Array.isArray(x)) {
+      if (!Array.isArray(y) || x.length !== y.length) return null;
+      for (let i = x.length - 1; i >= 0; i--) todo.push(x[i], y[i]);
+      continue;
+    }
+    const d = x as { tag?: unknown; fields?: unknown[] }, e = y as { tag?: unknown; fields?: unknown[] };
+    if (typeof d.tag !== "string" || d.tag !== e.tag || !Array.isArray(d.fields) || !Array.isArray(e.fields) || d.fields.length !== e.fields.length) return null;
+    for (let i = d.fields.length - 1; i >= 0; i--) todo.push(d.fields[i], e.fields[i]);
+  }
+  return at;
+}
+const NOT: unique symbol = Symbol("not carried");
+// What the last version's page holds now, carried to the new version
+// (G24d): what it made at the start and still holds is the new version's
+// own (`at`, paired), so its functions are the edited ones; the rest is
+// made again, its tables and arrays of this copy of the runtime, held as
+// the new version holds the one at their place. NOT when it holds a
+// function it made since (a closure over what it did) or another thing
+// that isn't plain data: that can't be carried.
+function carriedBy(v: unknown, at: Map<object, unknown>, like: unknown): unknown {
+  const made = new Map<object, unknown>();
+  let failed = false;
+  const go = (x: unknown, g: unknown): unknown => {
+    if (failed) return x;
+    if (typeof x === "function") { if (at.has(x)) return at.get(x); failed = true; return x; }
+    if (typeof x !== "object" || x === null) return x;
+    if (at.has(x)) return at.get(x);
+    const was = made.get(x);
+    if (was !== undefined) return was;
+    let out: unknown;
+    if (isTable(x)) {
+      const gm = isTable(g) ? g.m : null;
+      const inner = innerOf(gm ?? x.m);
+      const gv = gm ? tableEntries(g as Table)[0]?.[1] : undefined;
+      const m = inner === "map" ? new Map<unknown, unknown>() : inner === "direct" ? new DirectMap() : new PairMap();
+      for (const [k0, v0] of tableEntries(x)) {
+        const k = go(k0, undefined), val = go(v0, gv);
+        if (inner === "direct") m.set(k, val);
+        else if (inner === "pair") m.set(k, new Keyed(k, val));
+        else { const h = held(k); m.set(h, h === k ? val : new Keyed(k, val)); }
+      }
+      out = new Table(m as Map<unknown, unknown>);
+    } else if (isArrayView(x)) {
+      const gi = isArrayView(g) && g.n ? g.buf.items[g.start] : undefined;
+      out = arrayOf(Array.from(itemsIn(x as ArrayView), (y) => go(y, gi)));
+    } else if (Array.isArray(x)) {
+      const gs = Array.isArray(g) ? g : [];
+      let copy: unknown[] | null = null;
+      x.forEach((y, i) => { const z = go(y, gs[i]); if (z !== y) (copy ??= x.slice())[i] = z; });
+      out = copy ?? x;
+    } else if (typeof (x as { tag?: unknown }).tag !== "string" || !Array.isArray((x as { fields?: unknown }).fields)) {
+      failed = true;
+      return x;
+    } else if ((x as { tag?: unknown }).tag === CONS) {
+      // A list of cons cells, walked along, not by recursion: a long one
+      // would overflow the stack.
+      const cells: object[] = [];
+      for (let c: unknown = x; typeof c === "object" && c !== null && !at.has(c) && !made.has(c) && (c as { tag?: unknown }).tag === CONS; c = tailOf(c)) cells.push(c as object);
+      const gh = typeof g === "object" && g !== null && (g as { tag?: unknown }).tag === CONS ? headOf(g) : undefined;
+      let rest = go(tailOf(cells[cells.length - 1]), g);
+      for (let i = cells.length - 1; i >= 0; i--) {
+        const c = cells[i], h = headOf(c), nh = go(h, gh);
+        rest = nh === h && rest === tailOf(c) ? c : withCell(c, nh, rest);
+        made.set(c, rest);
+      }
+      out = rest;
+    } else {
+      // A record: its own fields (compiled code's f0, f1, ..., or the
+      // evaluator's `fields`), its class kept.
+      const o = x as Record<string, unknown>, gr = (typeof g === "object" && g !== null ? g : {}) as Record<string, unknown>;
+      let copy: Record<string, unknown> | null = null;
+      for (const k of Object.keys(o)) { const z = go(o[k], gr[k]); if (z !== o[k]) (copy ??= Object.assign(Object.create(Object.getPrototypeOf(o)), o))[k] = z; }
+      out = copy ?? x;
+    }
+    made.set(x, out);
+    return out;
+  };
+  const out = go(v, like);
+  return failed ? NOT : out;
+}
+// A cons cell's head and tail, compiled (f0, f1) or the evaluator's.
+const headOf = (c: unknown) => { const o = c as { f0?: unknown; fields?: unknown[] }; return Object.hasOwn(o, "f0") ? o.f0 : o.fields![0]; };
+const tailOf = (c: unknown) => { const o = c as { f1?: unknown; fields?: unknown[] }; return Object.hasOwn(o, "f1") ? o.f1 : o.fields![1]; };
+function withCell(c: object, head: unknown, tail: unknown): object {
+  const o = Object.assign(Object.create(Object.getPrototypeOf(c)), c) as Record<string, unknown>;
+  if (Object.hasOwn(o, "f0")) { o.f0 = head; o.f1 = tail; } else o.fields = [head, tail];
+  return o;
+}
+
+

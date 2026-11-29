@@ -281,3 +281,76 @@ test("a cell holding a long list is carried to the edited page", () => {
   assert.deepEqual(carried(first, list(300000) as Value, now), { value: now });
   assert.equal(carried(first, list(300000, 1) as Value, now), null);
 });
+
+// G24d: an edited page's compiled version runs on a copy of its own
+// runtime, so the last version's Maps and arrays are another copy's
+// classes: they're carried, made again of this copy's, as the new version
+// holds them.
+test("handOver carries Maps and arrays made by another copy of the runtime", async () => {
+  const here = await import("../src/lang/table.ts");
+  const copy = "?another-copy";
+  const there = (await import(`../src/lang/table.ts${copy}`)) as typeof here;
+  const { arrayOf, itemsIn, ArrayView } = await import("../src/lang/array-view.ts");
+  const thereArrays = (await import(`../src/lang/array-view.ts${copy}`)) as typeof import("../src/lang/array-view.ts");
+  assert.notEqual(here.Table, there.Table);
+  const world = (things: unknown, ticks: number, drops: unknown) => ({ tag: "w", fields: [things, ticks, drops] }) as unknown as Value;
+  const direct = (t: typeof here, entries: [number, unknown][]) => new t.Table(new t.DirectMap(entries) as unknown as Map<unknown, unknown>);
+  const keyed = (t: typeof here, entries: [Value, unknown][]) => { const m = new Map(); for (const [k, v] of entries) m.set(t.held(k), new t.Keyed(k, v)); return new t.Table(m); };
+  const pt = (x: number, y: number) => ({ tag: "p", fields: [x, y] }) as unknown as Value;
+  const from = new Cells(equal), to = new Cells(equal);
+  from.kept = []; to.kept = [];
+  const a = from.cell(world(direct(there, []), 0, keyed(there, [])));
+  const b = to.cell(world(direct(here, []), 0, keyed(here, [])));
+  from.write(a, world(direct(there, [[1, pt(1, 2)], [3, thereArrays.arrayOf([pt(5, 6)])]]), 40, keyed(there, [[pt(0, 1), "a"]])));
+  assert.equal(handOver(from.kept, to.kept, to), 1);
+  const got = to.peek(b) as unknown as { fields: [InstanceType<typeof here.Table>, number, InstanceType<typeof here.Table>] };
+  assert.equal(got.fields[1], 40);
+  assert.ok(got.fields[0] instanceof here.Table && got.fields[0].m instanceof here.DirectMap, "made of this copy's table, held as the new version holds it");
+  assert.deepEqual(got.fields[0].m.get(1), pt(1, 2));
+  const items = got.fields[0].m.get(3);
+  assert.ok(items instanceof ArrayView, "an array inside made of this copy's too");
+  assert.deepEqual(itemsIn(items as InstanceType<typeof ArrayView>), [pt(5, 6)]);
+  const k = got.fields[2].m.get(here.held(pt(0, 1)));
+  assert.ok(k instanceof here.Keyed && k.value === "a");
+  assert.equal(here.tableRead(got.fields[2], pt(0, 1), null), "a");
+  // A first value the edit changed isn't carried (as before).
+  const c = from.cell(world(direct(there, [[1, 1]]), 0, keyed(there, [])));
+  const d = to.cell(world(direct(here, [[1, 2]]), 0, keyed(here, [])));
+  from.write(c, world(direct(there, [[1, 5]]), 3, keyed(there, [])));
+  handOver([from.kept[1]], [to.kept[1]], to);
+  assert.equal((to.peek(d) as unknown as { fields: unknown[] }).fields[1], 0);
+  void arrayOf;
+});
+
+const { CONS: CONS_ID, NIL: NIL_ID } = await import("../src/lang/std-ids.ts");
+// G24d: a function the page made at the start and still holds (a record
+// of functions an item is given, greenhouse's) is the new version's at the
+// same place, so it runs the edited code; one made since can't be carried.
+test("handOver gives the new version's functions where the last one's first value held them", () => {
+  const kind = (f: unknown) => ({ tag: "k", fields: [f] }) as unknown as Value;
+  const item = (k: Value, x: number) => ({ tag: "i", fields: [k, x] }) as unknown as Value;
+  const pool = (...xs: Value[]) => ({ tag: "pool", fields: [xs.reduceRight((l: unknown, x) => ({ tag: CONS_ID, fields: [x, l] }), { tag: NIL_ID, fields: [] }), xs.length] }) as unknown as Value;
+  const oldF = (x: number) => x + 1, newF = (x: number) => x + 2;
+  const oldK = kind(oldF), newK = kind(newF);
+  const from = new Cells(equal), to = new Cells(equal);
+  from.kept = []; to.kept = [];
+  const a = from.cell(pool(item(oldK, 0))), b = to.cell(pool(item(newK, 0)));
+  // An item spawned since, sharing the kind made at the start.
+  from.write(a, pool(item(oldK, 5), item(oldK, 7)));
+  assert.equal(handOver(from.kept, to.kept, to, true), 1);
+  type R = { fields: unknown[] };
+  const got = to.peek(b) as unknown as R;
+  const first = ((got.fields[0] as R).fields[0]) as { fields: [R, number] };
+  assert.equal(first.fields[1], 5);
+  assert.equal(first.fields[0].fields[0], newF, "the kind's function is the new version's");
+  const second = (((got.fields[0] as R).fields[1] as R).fields[0]) as { fields: [R, number] };
+  assert.equal(second.fields[1], 7);
+  assert.equal(second.fields[0].fields[0], newF, "an item made since, sharing it, too");
+  // A closure made since: the page starts afresh.
+  const c = new Cells(equal), d = new Cells(equal);
+  c.kept = []; d.kept = [];
+  const e = c.cell(kind(oldF));
+  d.cell(kind(newF));
+  c.write(e, kind((x: number) => x * 3));
+  assert.equal(handOver(c.kept, d.kept, d, true), -1);
+});

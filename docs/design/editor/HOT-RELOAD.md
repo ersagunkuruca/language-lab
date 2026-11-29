@@ -51,8 +51,11 @@ had a worker of its own, made for it and stopped after it, so every
 edit's compile was a fresh one: none of the checks, choices or lowering
 kept from the last compile was there.
 
-The state was kept: no "Restarted", and the pool's lists were the same
-after the swap.
+No "Restarted" was said, but the state wasn't kept: played for a while,
+dawn 1:16 away, the edited version showed it 1:29 away, its night begun
+again. Greenhouse's state holds a Map (its pool) and a record of
+functions each moth is given, and `handOver` carried only plain data, so
+it left that cell at its first value and said nothing (G24d).
 
 ## Steps
 
@@ -70,11 +73,21 @@ after the swap.
    Save page) is printed: the worker answers twice, the page first, and
    Open in a tab asks the same kept worker. Greenhouse: 2.8-3.0 s to the
    new page, and Open in a tab right after an edit in 0.2 s.
-4. **G24d** A cell whose first value changed shape (a field added to a
-   record, a list's items) keeps what still fits, field by field and item
-   by item, instead of starting from its new first value.
+4. **G24d** A compiled game's state carried. A page's compiled version
+   runs on a copy of its own runtime, so the last version's Maps (table.ts
+   Table), arrays and entries are another copy's classes: they're made
+   again of this copy's, held as the new version's first value holds the
+   one at their place. A function the last version made at the start and
+   holds still pairs with the new first value's at the same place, so the
+   page runs the edited code; one it made since (a closure over what was
+   done) can't be carried, and the page starts afresh, saying so, not with
+   that cell alone at its start. Greenhouse, played and edited: dawn 1:16
+   away before, 1:10 after the swap.
 5. **G24e** The pick and the inspector (G21, G22) found again after the
    swap, by the same place.
+6. **G24f** A cell whose first value changed shape (a field added to a
+   record) keeps what still fits, field by field, instead of starting
+   from its new first value.
 
 ## Credits
 
