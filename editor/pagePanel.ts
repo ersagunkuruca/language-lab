@@ -163,7 +163,7 @@ export function pagePanels(host: PageHost) {
     pick.on = on;
     pick.btn.setAttribute("aria-pressed", String(on));
     pick.btn.classList.toggle("on", on);
-    if (!on) { pick.box.replaceChildren(); pick.lists.replaceChildren(); unfollow(); }
+    if (!on) { pick.box.replaceChildren(); pick.lists.replaceChildren(); unfollow(); picked = null; }
     else renderLists();
   };
   // The picked instance outlined on its canvas from each new frame (G21d2):
@@ -263,6 +263,7 @@ export function pagePanels(host: PageHost) {
       void done;
       return null;
     } : undefined;
+    picked = at ? { l: { root: at.root, cell: at.cell, path: at.path, fields: at.fields, count: 0 }, i: hit.instance } : null;
     const ins = inspector(fieldNamer(prog(), pres().names), edit);
     ins.show(hit.item);
     if (canvas && drawn(hit)) follow(canvas, hit, (s) => { const it = s.item(hit); if (it !== undefined) ins.show(it); });
@@ -311,16 +312,36 @@ export function pagePanels(host: PageHost) {
         from > 0 ? nav("Previous", Math.max(0, from - PAGE)) : "", from > 0 && to < xs.length ? " " : "", to < xs.length ? nav("Next", to) : ""),
       ...rows);
   };
-  const chooseItem = (l: Listed, i: number) => {
+  // `drawnOnly`: only where a canvas's latest frame draws it, else false.
+  const chooseItem = (l: Listed, i: number, drawnOnly = false): boolean => {
     const list = listNow(l), xs = itemsOf(list);
-    if (!xs || i >= xs.length) { openList(l, 0); return; }
+    if (!xs || i >= xs.length) { if (!drawnOnly) openList(l, 0); return false; }
     const d = page.frame.contentDocument;
     for (const c of Array.from(d?.querySelectorAll("canvas") ?? [])) {
       const shown = (c as unknown as { tersFrame?: Shown }).tersFrame;
       const hit = shown?.pickItem(list as never, i);
-      if (hit) { showHit(c as HTMLCanvasElement, hit, ""); return; }
+      if (hit) { showHit(c as HTMLCanvasElement, hit, ""); return true; }
     }
+    if (drawnOnly) return false;
     showHit(null, { instance: i, item: xs[i], list }, "");
+    return true;
+  };
+  // What's picked, by its place in the state: found again when the edited
+  // version's page takes over (G24e), from its first frame that draws it.
+  let picked: { l: Listed; i: number } | null = null;
+  const repick = () => {
+    const was = picked, now = page.now;
+    if (!pick.on || !was) return;
+    renderLists();
+    const win = page.frame.contentWindow;
+    let tries = 0;
+    const again = () => {
+      if (!pick.on || picked !== was || page.now !== now) return;
+      if (chooseItem(was.l, was.i, true)) return;
+      if (++tries < 60 && win) { win.requestAnimationFrame(again); return; }
+      if (!chooseItem(was.l, was.i)) { unfollow(); picked = null; pick.box.replaceChildren(h("p", { class: "hint" }, "What was picked is gone from the new version's state.")); }
+    };
+    again();
   };
   const sized = new WeakSet<Document>();
   // Stepping through the page's log (I239e, WORLD-LOG-WINDOW.md §3).
@@ -925,6 +946,7 @@ export function pagePanels(host: PageHost) {
     if (m.handed < 0) page.afresh = true;
     if (page.afresh) afresh();
     drawSteps();
+    repick();
   }
 
   // The page compiled, saved or opened in a tab: printed from the core IR
