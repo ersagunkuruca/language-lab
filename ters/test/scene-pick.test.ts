@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { loadProgram } from "../src/lang/load.ts";
 import { children } from "../src/model.ts";
-import { defHolding, fieldNamer, placeOf } from "../../editor/scenePick.ts";
+import { defHolding, fieldNamer, placeOf, rim } from "../../editor/scenePick.ts";
 
 const byPlace = (_: unknown, i: number) => `f${i}`;
 
@@ -47,4 +47,11 @@ test("fields are named from their case, a vertex function from its definition", 
   assert.notEqual(inner, def);
   assert.equal(defHolding(p.code, inner), def);
   assert.equal(defHolding(p.code, "no such node"), null);
+});
+
+test("an outline is a mesh's rim: a quad without its diagonal", () => {
+  const quad: [number, number][][] = [[[0, 0], [4, 0], [4, 4]], [[0, 0], [4, 4], [0, 4]]];
+  const edges = rim(quad).map(([a, b]) => [a, b].map((p) => p.join(",")).sort().join(" ")).sort();
+  assert.deepEqual(edges, ["0,0 0,4", "0,0 4,0", "0,4 4,4", "4,0 4,4"]);
+  assert.equal(rim([[[1, 1], [1, 1], [2, 2]]]).length, 0, "a triangle with no area has no rim");
 });

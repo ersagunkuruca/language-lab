@@ -62,8 +62,8 @@ frame.
   away.
 - **Outline.** The picked instance is drawn once more over the picture, in
   the editor's selection colour, for as long as it stays picked, read again
-  from each new frame by its path and index. Nothing is outlined after a
-  pick that has no path.
+  from each new frame by its pass, draw and index (G21d2), so a list the
+  frame made is outlined too.
 
 ## Not in G21
 
@@ -96,8 +96,11 @@ frame.
    frame made has no place. The vertex function is the evaluator closure's
    lambda, or the id a compiled draw's site now carries; Show selects its
    definition in the graph.
-5. **G21d2** The outline of the picked instance from each new frame: its
-   place and index looked up again in the new frame's draw.
+5. **G21d2** The outline of the picked instance from each new frame: the
+   same pass, draw and place in the list, its corners placed again by the
+   vertex function alone (raster.ts `outlineOf`, no fragment asked). The
+   mesh's rim, the edges only one triangle has, is stroked on a canvas over
+   the page's that no press reaches.
 
 ## Credits
 

@@ -28,7 +28,7 @@ import { scriptSolves } from "../compiler/src/core-js.ts";
 import { eventsIn, isEvent, type LogEntry, type LogWindow, type PlacedSnapshot } from "../ters/src/lang/worldlog.ts";
 import type { Shown } from "../ters/src/lang/frame-render.ts";
 import { nodeOf } from "../ters/src/lang/cells.ts";
-import { defHolding, fieldNamer, placeOf } from "./scenePick.ts";
+import { defHolding, fieldNamer, placeOf, rim } from "./scenePick.ts";
 import { floatText } from "../ters/src/lang/std-values.ts";
 // The page's log kept as a window (I239b): a snapshot every 10 seconds, the
 // last 30 (about five minutes) kept, interpreted or compiled.
@@ -177,11 +177,55 @@ export function pagePanels(host: PageHost) {
     pick.on = on;
     pick.btn.setAttribute("aria-pressed", String(on));
     pick.btn.classList.toggle("on", on);
-    if (!on) pick.box.replaceChildren();
+    if (!on) { pick.box.replaceChildren(); unfollow(); }
+  };
+  // The picked instance outlined on its canvas from each new frame (G21d2):
+  // same pass, draw and place in the list, its corners placed again. The
+  // outline is a canvas over the page's, which no press reaches.
+  let followed: { stop: () => void } | null = null;
+  const unfollow = () => { followed?.stop(); followed = null; };
+  const follow = (canvas: HTMLCanvasElement, at: { pass: number; draw: number; instance: number }) => {
+    unfollow();
+    const d = canvas.ownerDocument, win = d.defaultView;
+    if (!win) return;
+    const over = d.createElement("canvas");
+    over.className = "ters-pick-outline";
+    over.setAttribute("aria-hidden", "true");
+    over.style.cssText = "position:fixed;pointer-events:none;z-index:2147483647;margin:0;border:0;padding:0";
+    d.body.append(over);
+    let last: Shown | undefined, raf = 0;
+    const tick = () => {
+      if (!canvas.isConnected) { unfollow(); return; }
+      const r = canvas.getBoundingClientRect(), dpr = win.devicePixelRatio || 1;
+      Object.assign(over.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+      const shown = (canvas as unknown as { tersFrame?: Shown }).tersFrame;
+      const ow = Math.max(1, Math.round(r.width * dpr)), oh = Math.max(1, Math.round(r.height * dpr));
+      if (shown && (shown !== last || over.width !== ow || over.height !== oh)) {
+        last = shown;
+        over.width = ow; over.height = oh;
+        const w = canvas.width || 300, ht = canvas.height || 150;
+        let tris: [number, number][][] | null = null;
+        try { tris = shown.outline(at, w, ht); } catch { tris = null; }
+        const c = over.getContext("2d");
+        if (c) {
+          c.clearRect(0, 0, ow, oh);
+          c.setTransform(ow / w, 0, 0, oh / ht, 0, 0);
+          c.beginPath();
+          for (const [a, b] of rim(tris ?? [])) { c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); }
+          c.setTransform(1, 0, 0, 1, 0, 0);
+          c.lineJoin = "round";
+          c.lineWidth = 3 * dpr; c.strokeStyle = "rgba(0,0,0,0.7)"; c.stroke();
+          c.lineWidth = 1.5 * dpr; c.strokeStyle = "#ffd400"; c.stroke();
+        }
+      }
+      raf = win.requestAnimationFrame(tick);
+    };
+    followed = { stop: () => { win.cancelAnimationFrame(raf); over.remove(); } };
+    tick();
   };
   const pickAt = (canvas: HTMLCanvasElement, e: MouseEvent) => {
     const shown = (canvas as unknown as { tersFrame?: Shown }).tersFrame;
-    if (!shown) { pick.box.replaceChildren(h("p", { class: "hint" }, "This canvas draws no frame to pick from.")); return; }
+    if (!shown) { unfollow(); pick.box.replaceChildren(h("p", { class: "hint" }, "This canvas draws no frame to pick from.")); return; }
     const r = canvas.getBoundingClientRect();
     const w = canvas.width || 300, ht = canvas.height || 150;
     const x = ((e.clientX - r.left) / (r.width || 1)) * w, y = ((e.clientY - r.top) / (r.height || 1)) * ht;
@@ -191,7 +235,8 @@ export function pagePanels(host: PageHost) {
     catch (err) { pick.box.replaceChildren(h("p", { class: "hint bad" }, `Can't pick: ${err instanceof Error ? err.message : String(err)}`)); return; }
     const place = (p: { pass: number; draw: number }) => `pass ${p.pass + 1}, draw ${p.draw + 1}`;
     const gpu = unread.length ? h("p", { class: "hint" }, `Not picked from, kept on the GPU: ${unread.map(place).join("; ")}.`) : "";
-    if (!hit) { pick.box.replaceChildren(h("p", { class: "hint" }, "Nothing drawn there."), gpu); return; }
+    if (!hit) { unfollow(); pick.box.replaceChildren(h("p", { class: "hint" }, "Nothing drawn there."), gpu); return; }
+    follow(canvas, hit);
     // Where it lives (G21d): the draw's list found in the page's cells, named
     // by the cell and the fields down to it; else the draw's place.
     const roots = (page.now?.kept ?? []).flatMap((k, i) => { const n = nodeOf(k.cell); return n ? [{ name: n.label && n.label !== "cell" ? n.label : `cell ${i + 1}`, value: n.value }] : []; });

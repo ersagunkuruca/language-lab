@@ -114,6 +114,33 @@ export function pickedAt(frame: Value, width: number, height: number, x: number,
   return pick.hit;
 }
 
+// The picked instance's outline in a frame (G21d2): its triangles in
+// pixels, y down, from the vertex function alone, so a new frame's outline
+// costs one instance's corners. Null where the frame has no such instance,
+// draws it into a texture, or keeps its list on the GPU.
+export function outlineOf(frame: Value, width: number, height: number, at: { pass: number; draw: number; instance: number }, call: Call): [number, number][][] | null {
+  const pass = items(part(frame, 0))[at.pass] as Data | undefined;
+  if (!pass || pass.tag === FRAME_V.copy || (part(pass, 0) as Data).tag === FRAME_V.texture) return null;
+  const d = items(part(pass, 3))[at.draw] as Data | undefined;
+  if (!d) return null;
+  const [mesh, instances, vertex] = d.fields;
+  let it: Value | undefined;
+  try { it = items(instances)[at.instance]; } catch { return null; }
+  if (it === undefined) return null;
+  const placed = items(part(mesh, 0)).map((c) => {
+    const pl = answer(call, vertex, it, c);
+    if (pl === undefined) return null;
+    const pos = floats(part(pl, 0)), w = pos.length >= 4 ? pos[3] : 1;
+    return w > 0 ? [(pos[0] / w + 1) / 2 * width, (1 - pos[1] / w) / 2 * height] as [number, number] : null;
+  });
+  const tris = items(part(mesh, 1)).map(Number), out: [number, number][][] = [];
+  for (let t = 0; t + 2 < tris.length; t += 3) {
+    const tri = [placed[tris[t]], placed[tris[t + 1]], placed[tris[t + 2]]];
+    if (tri.every((p) => p && Number.isFinite(p[0]) && Number.isFinite(p[1]))) out.push(tri as [number, number][]);
+  }
+  return out;
+}
+
 function drawn(frame: Value, width: number, height: number, call: Call, pick: Pick | null): Image {
   const screen = { width, height, colour: new Float64Array(width * height * 4) };
   const textures = new Map<string, Texture>();

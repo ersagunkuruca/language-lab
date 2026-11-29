@@ -14,7 +14,7 @@ import { B } from "../src/prelude.ts";
 import { FRAME_OPS, FRAME_V } from "../src/lang/std.ts";
 import { NUMBER } from "../src/lang/types.ts";
 import { evaluatorCall } from "../src/lang/html.ts";
-import { cssColour, pickedAt, rasterize, type Image } from "../src/lang/raster.ts";
+import { cssColour, outlineOf, pickedAt, rasterize, type Image } from "../src/lang/raster.ts";
 import { renderFrame, type Shown } from "../src/lang/frame-render.ts";
 import { merge, type Id } from "../src/model.ts";
 
@@ -251,6 +251,13 @@ test("a pixel picks the instance it shows: by place, by depth, and nothing where
   // The pick agrees with the picture: every red pixel picks something.
   const img = rasterize(f, 8, 4, evaluatorCall);
   for (let y = 0; y < 4; y++) for (let x = 0; x < 8; x++) assert.equal(at(x, y) !== null, px(img, x, y)[0] === 255, `pixel ${x}, ${y}`);
+  // Its outline (G21d2): the instance's triangles in pixels, the right half.
+  const tris = outlineOf(f, 8, 4, { pass: 0, draw: 0, instance: 0 }, evaluatorCall)!;
+  assert.ok(tris.length >= 2);
+  const xs = tris.flat().map((p) => p[0]), ys = tris.flat().map((p) => p[1]);
+  assert.deepEqual([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)], [4, 8, 0, 4]);
+  assert.equal(outlineOf(f, 8, 4, { pass: 0, draw: 0, instance: 2 }, evaluatorCall), null, "no third instance");
+  assert.equal(outlineOf(f, 8, 4, { pass: 1, draw: 0, instance: 0 }, evaluatorCall), null, "no second pass");
 
   const two = (depth: boolean) => program((k, t) => {
     const place = (z: number) => k.fn(["_", "c"], (_, c) => k.call(FRAME_V.placed, t.point(k.call(B.div, t.cx(c), k.lit(2)), k.call(B.div, t.cy(c), k.lit(2)), k.lit(z)), k.lit(0)));
