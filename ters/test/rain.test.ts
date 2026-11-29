@@ -208,7 +208,7 @@ test("rain: fronds hang at their depths with the fireflies among them, one pass 
   // Fireflies on both sides of fronds' depths, so some hide behind one.
   assert.ok(flies.some((f) => num(f.fields[2]) < 0.4) && flies.some((f) => num(f.fields[2]) > 0.8));
   const frame = call("frame of", k, 1.0) as Rec;
-  const pass = items(frame.fields[0]).find((p) => (p as unknown as { tag: string }).tag === FRAME_V.pass)!;
+  const pass = items(frame.fields[0]).find((p) => (p as unknown as { tag: string }).tag === FRAME_V.pass && (p.fields[0] as unknown as { tag: string }).tag === FRAME_V.screen)!;
   assert.equal(items(pass.fields[3]).length, 5, "glass, fronds, fireflies, drops, hail");
   // With the pass's depth, the nearer frond shows where two cross; the
   // same frame without it paints them in the list's order instead.
@@ -217,4 +217,25 @@ test("rain: fronds hang at their depths with the fireflies among them, one pass 
   let differ = 0;
   for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) differ++;
   assert.ok(differ > 0, "depth changes what shows");
+});
+
+test("rain: each lamp's shadow map darkens the fronds a nearer frond hides from it (G15c)", () => {
+  const frame = call("frame of", r.value(named("start pane")), 1.0) as Rec;
+  const passes = items(frame.fields[0]).filter((p) => (p as unknown as { tag: string }).tag === FRAME_V.pass);
+  // Three shadow maps, one a lamp, then the picture.
+  const into = passes.map((p) => p.fields[0] as unknown as { tag: string; fields: Value[] });
+  assert.deepEqual(into.map((t) => (t.tag === FRAME_V.texture ? String(t.fields[0]) : "screen")), ["shadow one", "shadow two", "shadow three", "screen"]);
+  // A shadow map keeps the fronds' depth from its lamp: some texels nearer than the glass.
+  const one = rasterize({ ...frame, fields: [listOf([passes[0]])] } as unknown as Value, 48, 36, evaluatorCall).rgba;
+  let near = 0;
+  for (let i = 0; i < one.length; i += 4) if (one[i] < 250) near++;
+  assert.ok(near > 20, `${near} texels with a frond`);
+  // With the maps kept empty (no frond in the way of any lamp) the fronds
+  // and drops are lit more: the shadows darken many pixels (a few come out
+  // lighter, where a drop in shadow lets more of what is behind it through).
+  const empty = { ...frame, fields: [listOf(items(frame.fields[0]).map((p) => (passes.slice(0, 3).includes(p) ? { ...p, fields: [p.fields[0], p.fields[1], p.fields[2], listOf([])] } : p)))] };
+  const a = rasterize(frame as unknown as Value, 32, 24, evaluatorCall).rgba, b = rasterize(empty as unknown as Value, 32, 24, evaluatorCall).rgba;
+  let darker = 0, lighter = 0;
+  for (let i = 0; i < a.length; i += 4) { const da = a[i] + a[i + 1] + a[i + 2], db = b[i] + b[i + 1] + b[i + 2]; if (da < db) darker++; if (da > db) lighter++; }
+  assert.ok(darker > 50 && darker > 5 * lighter, `${darker} darker, ${lighter} lighter in shadow`);
 });
