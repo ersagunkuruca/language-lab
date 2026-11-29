@@ -15,6 +15,14 @@ import { FRAME_V } from "../src/lang/std.ts";
 import { listOf } from "../src/lang/std-values.ts";
 
 const p = loadProgram(join(import.meta.dirname, "../examples/rain-page"));
+// The back wall's lightmap traced at 16 by 12 texels, not 160 by 120: the
+// evaluator takes about 25 ms a texel, so the whole wall was 8 of this
+// file's 10 minutes (and past Check main's 12 on a runner). No test here
+// reads the wall's own texels.
+for (const [n, v] of [["wall width", 16], ["wall height", 12]] as const) {
+  const d = p.own.defs.find((d) => p.pres.names[d] === n)!;
+  (p.code.nodes[(p.code.nodes[d] as { body: string }).body] as { value: number }).value = v;
+}
 const info = infer(p.code, p.pres.names, undefined, p.options);
 const named = (n: string) => p.own.defs.find((d) => p.pres.names[d] === n)!;
 const r = makeRunner(p.code, info, { print: () => {} });
