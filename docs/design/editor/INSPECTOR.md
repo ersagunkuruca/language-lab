@@ -68,7 +68,10 @@ step if a game needs it.
    cells up to the item, the rest shared. A list read from an array or kept
    as a view isn't written, and says so.
 4. **G22d** The entity list: the state's lists, their counts, their items
-   paged, and a click that picks an item.
+   paged, and a click that picks an item. The item is found again in the
+   state by its list's fields when chosen, and a canvas whose latest frame
+   draws that list (by identity, raster.ts `pickedOf`) outlines it; one no
+   frame draws is inspected without an outline.
 
 ## Credits
 

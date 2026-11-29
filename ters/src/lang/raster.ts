@@ -118,6 +118,25 @@ export function pickedAt(frame: Value, width: number, height: number, x: number,
 // pixels, y down, from the vertex function alone, so a new frame's outline
 // costs one instance's corners. Null where the frame has no such instance,
 // draws it into a texture, or keeps its list on the GPU.
+// The draw of a frame over this list, by identity (G22d): an item chosen
+// from the state's list is picked as a click on it would be.
+export function pickedOf(frame: Value, list: Value, instance: number): Picked | null {
+  const passes = items(part(frame, 0));
+  for (let p = 0; p < passes.length; p++) {
+    const pass = passes[p] as Data;
+    if (pass.tag === FRAME_V.copy || (part(pass, 0) as Data).tag === FRAME_V.texture) continue;
+    const ds = items(part(pass, 3));
+    for (let k = 0; k < ds.length; k++) {
+      const d = ds[k] as Data;
+      if (d.fields[1] !== list) continue;
+      let it: Value | undefined;
+      try { it = items(list)[instance]; } catch { return null; }
+      return it === undefined ? null : { pass: p, draw: k, instance, item: it, list, drawn: d };
+    }
+  }
+  return null;
+}
+
 // The instance at a pick's place in a frame (G22b), or undefined.
 export function instanceOf(frame: Value, at: { pass: number; draw: number; instance: number }): Value | undefined {
   const pass = items(part(frame, 0))[at.pass] as Data | undefined;

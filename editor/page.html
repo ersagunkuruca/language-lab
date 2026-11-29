@@ -388,6 +388,14 @@ select { width: 100%; padding: 5px 8px; border: 0; border-radius: 8px; backgroun
 .page-pick .ins-value.scrub { cursor: ew-resize; border-bottom: 1px dotted var(--muted); }
 .page-pick .pick-input { font: inherit; width: 12em; padding: 0 2px; }
 .page-pick .pick-fields .hint:empty { display: none; }
+.page-lists:empty { display: none; }
+.page-lists { margin-top: 6px; }
+.page-lists summary { cursor: pointer; }
+.page-lists .pick-list-row { display: flex; gap: 8px; align-items: baseline; margin: 2px 0; }
+.page-lists .pick-items { max-height: 16em; overflow: auto; margin-top: 4px; }
+.page-lists .pick-items-head { margin: 4px 0; }
+.page-lists .pick-item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 1px 4px; font: 12px/1.5 var(--font-code); color: inherit; cursor: pointer; }
+.page-lists .pick-item:hover, .page-lists .pick-item:focus-visible { background: var(--tone); }
 .page-box .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .page-box .acts label { display: inline-flex; align-items: center; gap: 4px; margin: 0; white-space: nowrap; }
 .html-part-box { margin: 8px 0; }

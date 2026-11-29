@@ -100,3 +100,17 @@ test("a field of an item is written by copying down its path only (G22c)", async
   assert.equal(setAt(state, [{ field: 1 }, { item: 5 }], 1), null);
   assert.equal(setAt({ fields: [{ buf: [], n: 0 }] }, [{ field: 0 }, { item: 0 }], 1), null);
 });
+
+test("the entity list: every list in the state, nearest first, with its length and the fields down to it (G22d)", async () => {
+  const { listsIn, itemsOf, atFields } = await import("../../editor/scenePick.ts");
+  const { toList } = await import("../src/lang/run-values.ts");
+  const drops = toList([{ fields: [1] }, { fields: [2] }] as never[]), lamps = [{ fields: [3] }];
+  const state = { fields: [lamps, { fields: [drops, new Float32Array(4)] }] };
+  const ls = listsIn([{ name: "now", value: state }, { name: "zoom", value: 2 }], byPlace);
+  assert.deepEqual(ls.map((l) => [l.cell, l.path.join("."), l.count]), [["now", "f0", 1], ["now", "f1.f0", 2], ["now", "f1.f1", 4]]);
+  assert.equal(atFields(state, ls[1].fields), drops);
+  assert.deepEqual(itemsOf(drops), [{ fields: [1] }, { fields: [2] }]);
+  assert.equal(itemsOf({ fields: [1] }), null, "a record isn't a list");
+  assert.equal(itemsOf({ onGpu: true }), null, "a list on the GPU has no items here");
+  assert.equal(listsIn([{ name: "now", value: state }], byPlace, 2).length, 2, "at most so many");
+});
