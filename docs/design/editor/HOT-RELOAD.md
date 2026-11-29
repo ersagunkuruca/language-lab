@@ -84,7 +84,11 @@ it left that cell at its first value and said nothing (G24d).
    that cell alone at its start. Greenhouse, played and edited: dawn 1:16
    away before, 1:10 after the swap.
 5. **G24e** The pick and the inspector (G21, G22) found again after the
-   swap, by the same place.
+   swap, by the same place: the same list in the state and the same item,
+   outlined from the new version's first frame that draws it, the
+   inspector writing to the new version's cell. Greenhouse: item 2 of its
+   pool picked, walk speed edited, item 2 shown again and a field typed
+   into it.
 6. **G24f** A cell whose first value changed shape (a field added to a
    record) keeps what still fits, field by field, instead of starting
    from its new first value.
