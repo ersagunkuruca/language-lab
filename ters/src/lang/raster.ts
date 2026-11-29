@@ -29,7 +29,17 @@ const part = (o: Value, i: number): Value => {
   return r[`f${i}`] ?? (o as Data).fields[i];
 };
 // The items of a list, the evaluator's or compiled code's, or an array.
-const items = (v: Value): Value[] => (Array.isArray(v) ? v : fromList(v));
+// A list's items: an array as it is, a list over one (bytes.ts ItemsList)
+// or an array value (array-view.ts ArrayView) read out, told apart by
+// shape as gpu-frame.ts's are; any other list walked.
+const items = (v: Value): Value[] => {
+  if (Array.isArray(v)) return v;
+  const o = v as unknown as { items?: () => Value[]; buf?: { items: Value[] }; start?: number; n?: number; onGpu?: true };
+  if (o.onGpu) throw new Error("a list kept on the GPU has no items on the CPU");
+  if (typeof o.items === "function") return o.items();
+  if (o.buf && typeof o.n === "number") return o.buf.items.slice(o.start!, o.start! + o.n);
+  return fromList(v);
+};
 // The Float64s of a record of Float64s (a Vec3, a Colour), in order.
 function floats(v: Value, out: number[] = []): number[] {
   if (typeof v === "number") { out.push(v); return out; }
@@ -91,10 +101,10 @@ export function rasterize(frame: Value, width: number, height: number, call: Cal
 // (a later fragment may read it) and never picked. x and y are the pixel's
 // column and row, from the top left.
 export interface Picked { pass: number; draw: number; instance: number; item: Value }
-interface Pick { x: number; y: number; hit: Picked | null; pass: number; draw: number }
-export function pickedAt(frame: Value, width: number, height: number, x: number, y: number, call: Call): Picked | null {
+interface Pick { x: number; y: number; hit: Picked | null; pass: number; draw: number; unread: { pass: number; draw: number }[] }
+export function pickedAt(frame: Value, width: number, height: number, x: number, y: number, call: Call, unread: { pass: number; draw: number }[] = []): Picked | null {
   if (!(x >= 0 && x < width && y >= 0 && y < height)) return null;
-  const pick: Pick = { x: Math.floor(x), y: Math.floor(y), hit: null, pass: 0, draw: 0 };
+  const pick: Pick = { x: Math.floor(x), y: Math.floor(y), hit: null, pass: 0, draw: 0, unread };
   drawn(frame, width, height, call, pick);
   return pick.hit;
 }
@@ -145,8 +155,11 @@ interface Placed { x: number; y: number; z: number; w: number; carried: Value; l
 function drawOne(d: Data, width: number, height: number, call: Call, colour: Float64Array, depth: Float64Array | null, pick: Pick | null): void {
   const [mesh, instances, vertex, fragment] = d.fields;
   const corners = items(part(mesh, 0)), tris = items(part(mesh, 1)).map(Number);
-  let at = -1;
-  for (const it of items(instances)) {
+  let at = -1, listed: Value[];
+  // A list kept on the GPU (G13b) has no items here: a pick passes it by,
+  // naming the draw (SCENE-VIEW.md).
+  try { listed = items(instances); } catch (e) { if (!pick) throw e; pick.unread.push({ pass: pick.pass, draw: pick.draw }); return; }
+  for (const it of listed) {
     at++;
     const hit = pick ? () => { pick.hit = { pass: pick.pass, draw: pick.draw, instance: at, item: it }; } : null;
     // Each corner placed once for this instance.
