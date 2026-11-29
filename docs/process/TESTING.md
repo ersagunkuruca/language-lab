@@ -459,6 +459,13 @@ each made the full run cheaper or moved it, and none made selection finer:
 - **T16d A red finds its culprit.** A file that fails in CI is bisected
   between its last pass and now, by itself, and the run names the commit
   (and PR) that broke it. That makes catching a break a day late cheap.
+  Since T19 (2026-11-29) the map also learns from it: the test file
+  becomes a breaker of each code file that commit changed (`breakers` in
+  map.json, the newest six a file), and before a merge of a change to one
+  of them it runs first, whatever its time. This is prioritizing by
+  failure history (Elbaum, Malishevsky and Rothermel, IEEE TSE 2002).
+  And a file that passes in more than half of the longest a file may take
+  is named in the run's summary (T20), before it is stopped there.
 - **T16e The rule.** WORKFLOW.md says one command before a merge, and
   trusting it; no hand-picked sets, no full rerun after a fix.
 

@@ -46,7 +46,30 @@ export interface Entry {
   dirs: string[];
   trees: string[];
 }
-export interface TestMap { tests: Record<string, Entry> }
+// `breakers`: for a source file, the test files Check main's bisect found
+// broken by a commit that changed it (T16d), newest first, up to
+// BREAKERS_KEPT. Before a merge of a change to the file they run first,
+// whatever their time (affected.ts): prioritizing by failure history, as in
+// Elbaum, Malishevsky and Rothermel, "Test Case Prioritization: A Family of
+// Empirical Studies" (IEEE TSE, 2002). REVIEW-2026-11-29 §1: the 11-27
+// breakers list was kept by hand.
+export interface TestMap { tests: Record<string, Entry>; breakers?: Record<string, string[]> }
+
+export const BREAKERS_KEPT = 6;
+
+// The test files a commit changing `files` broke, added in front of what
+// each code file already had (not test files themselves: a test edited is
+// run anyway).
+export function learnBreaker(map: TestMap, test: string, files: string[]): void {
+  for (const f of files) {
+    if (!CODE.test(f) || /\.test\.(ts|js)$/.test(f)) continue;
+    const was = map.breakers?.[f] ?? [];
+    (map.breakers ??= {})[f] = [test, ...was.filter((t) => t !== test)].slice(0, BREAKERS_KEPT);
+  }
+}
+
+// The learned breakers of the files a change touches.
+export const breakersOf = (map: TestMap | undefined, files: string[]): string[] => [...new Set(files.flatMap((f) => map?.breakers?.[f] ?? []))];
 
 const CODE = /\.(ts|js|mjs|cjs)$/;
 
@@ -200,11 +223,20 @@ export function fetchMap(top: string): TestMap {
 export function mergeMaps(...maps: TestMap[]): TestMap {
   const tests: Record<string, Entry> = {};
   for (const m of maps) for (const [t, e] of Object.entries(m.tests)) if (!tests[t] || tests[t].ran < e.ran) tests[t] = e;
-  return { tests };
+  // Breakers: the later map's newest first, then the earlier's.
+  let breakers: Record<string, string[]> | undefined;
+  for (const m of maps) for (const [f, ts] of Object.entries(m.breakers ?? {})) {
+    breakers ??= {};
+    breakers[f] = [...new Set([...ts, ...(breakers[f] ?? [])])].slice(0, BREAKERS_KEPT);
+  }
+  return breakers ? { tests, breakers } : { tests };
 }
 
 // One line a test, sorted, so the map's history diffs by test.
 export function printMap(map: TestMap): string {
   const names = Object.keys(map.tests).sort();
-  return `{"tests": {\n${names.map((n) => `${JSON.stringify(n)}: ${JSON.stringify(map.tests[n])}`).join(",\n")}\n}}\n`;
+  const tests = `{"tests": {\n${names.map((n) => `${JSON.stringify(n)}: ${JSON.stringify(map.tests[n])}`).join(",\n")}\n}`;
+  const files = Object.keys(map.breakers ?? {}).sort();
+  if (!files.length) return `${tests}}\n`;
+  return `${tests},\n"breakers": {\n${files.map((f) => `${JSON.stringify(f)}: ${JSON.stringify(map.breakers![f])}`).join(",\n")}\n}}\n`;
 }
