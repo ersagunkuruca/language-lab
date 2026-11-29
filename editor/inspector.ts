@@ -5,7 +5,7 @@
 import { h } from "./dom.ts";
 import { fieldsOf } from "./scenePick.ts";
 import { floatText } from "../ters/src/lang/std-values.ts";
-import { scrubbed, scrubStep } from "./scrub.ts";
+import { scrubOn } from "./scrubOn.ts";
 
 export interface Row { name: string; path: number[]; depth: number; kind: "number" | "record" | "list" | "other"; text: string; value?: number }
 
@@ -84,42 +84,13 @@ export function inspector(fieldName: (holder: unknown, i: number) => string, edi
   };
   const scrubbable = (span: HTMLElement, i: number) => {
     span.tabIndex = 0;
-    span.classList.add("scrub");
     span.title = "Drag sideways to change it in the running page; click to type it";
     span.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); typeIn(i); } });
-    span.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
-      const r = rows[i];
-      if (r.value === undefined) return;
-      e.preventDefault();
-      span.setPointerCapture?.(e.pointerId);
-      let from = r.value, x0 = e.clientX, at = r.value, dragged = false;
-      let step = scrubStep(from, false, e);
-      busy = i;
-      const move = (m: PointerEvent) => {
-        const st = scrubStep(from, false, m);
-        // Shift or Alt pressed mid-drag goes on from where it is.
-        if (st.rate !== step.rate || st.int !== step.int) { from = at; x0 = m.clientX; step = st; }
-        if (!dragged && Math.abs(m.clientX - x0) < 3) return;
-        dragged = true;
-        at = scrubbed(from, m.clientX - x0, step.rate, step.int);
-        span.textContent = floatText(at);
-        put(r, at, false);
-      };
-      const stop = (keep: boolean) => {
-        span.removeEventListener("pointermove", move);
-        span.removeEventListener("pointerup", up);
-        window.removeEventListener("keydown", esc, true);
-        busy = null;
-        if (!dragged) { typeIn(i); return; }
-        if (!keep) { at = r.value!; span.textContent = floatText(at); }
-        put(r, at, true);
-      };
-      const up = () => stop(true);
-      const esc = (k: KeyboardEvent) => { if (k.key === "Escape") { k.preventDefault(); k.stopPropagation(); dragged = true; stop(false); } };
-      span.addEventListener("pointermove", move);
-      span.addEventListener("pointerup", up);
-      window.addEventListener("keydown", esc, true);
+    scrubOn(span, {
+      start: () => rows[i].value,
+      put: (x, done) => { span.textContent = floatText(x); put(rows[i], x, done); },
+      click: () => typeIn(i),
+      busy: (on) => { busy = on ? i : null; },
     });
   };
   const show = (item: unknown) => {

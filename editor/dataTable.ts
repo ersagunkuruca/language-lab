@@ -85,6 +85,41 @@ export function withCell(text: string, t: Table, row: number, column: number, va
   return withLine(text, r.line, joinCells(cells, t.sep));
 }
 
+// The file with a record added after row `after` (-1: before the first),
+// its cells empty but for the numbers of the row it follows, which a new
+// record most often starts from.
+export function withRow(text: string, t: Table, after: number): string {
+  const like = t.rows[Math.max(0, after)];
+  const cells = like.cells.map((c) => (isNumber(c) ? c : ""));
+  const parts = text.split(/(\r?\n)/), eol = parts[1] ?? "\n";
+  const at = after < 0 ? like.line : t.rows[after].line + 1;
+  parts.splice(at * 2, 0, joinCells(cells, t.sep), eol);
+  return parts.join("");
+}
+
+// The file without a record's line.
+export function withoutRow(text: string, t: Table, row: number): string {
+  const parts = text.split(/(\r?\n)/), at = t.rows[row].line * 2;
+  parts.splice(at, at + 1 < parts.length ? 2 : 1);
+  return parts.join("");
+}
+
+// The file with two records' lines swapped: a row moved up or down.
+export function withRowsSwapped(text: string, t: Table, a: number, b: number): string {
+  const parts = text.split(/(\r?\n)/), la = t.rows[a].line * 2, lb = t.rows[b].line * 2;
+  [parts[la], parts[lb]] = [parts[lb], parts[la]];
+  return parts.join("");
+}
+
+// The rows' order when the view is sorted by a column: numbers as numbers,
+// the rest as text. The file keeps its own order.
+export function sortedRows(t: Table, column: number, down: boolean): number[] {
+  const num = numberColumns(t)[column];
+  const key = (i: number) => t.rows[i].cells[column];
+  const order = t.rows.map((_, i) => i).sort((a, b) => (num ? Number(key(a)) - Number(key(b)) : key(a).localeCompare(key(b))) || a - b);
+  return down ? order.reverse() : order;
+}
+
 function withLine(text: string, line: number, to: string): string {
   // Lines found with their endings, so each keeps its own.
   const parts = text.split(/(\r?\n)/);
