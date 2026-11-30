@@ -12,7 +12,9 @@
 // - ticks: the slide's runs (two a frame at most);
 // - dispatches, draws: compute dispatches and draw calls;
 // - sent, back: bytes written to buffers, and bytes read back;
-// - made: buffers made, and their bytes;
+// - made: buffers made, and their bytes; left alive: how many of those
+//   bytes were not destroyed by the frame's end (0 for a page whose
+//   buffers are made once);
 // - waits: times the page waits on the GPU for an answer (mapAsync);
 // - main: main-thread milliseconds, from a CPU profile (idle left out);
 // - gpu: milliseconds from a frame's submits to the GPU saying their work
@@ -45,11 +47,13 @@ const dir = mkdtempSync(join(tmpdir(), "bench-rain-"));
 // device once a canvas presents, so without a GPU the canvas is a texture
 // of the page's device (as compiler/test/gpu-maps.test.ts does).
 const COUNT = `((asTexture) => {
-  const c = (globalThis.__rain = { frames: 0, dispatches: 0, draws: 0, sent: 0, back: 0, made: 0, madeBytes: 0, waits: 0, submits: 0, gpuMs: 0, done: 0, wgsl: [] });
+  const c = (globalThis.__rain = { frames: 0, dispatches: 0, draws: 0, sent: 0, back: 0, made: 0, madeBytes: 0, live: 0, waits: 0, submits: 0, gpuMs: 0, done: 0, wgsl: [] });
   if (!globalThis.GPUQueue) return;
   const wrap = (proto, name, f) => { const was = proto[name]; proto[name] = function (...a) { f.apply(this, a); return was.apply(this, a); }; };
   wrap(GPUQueue.prototype, "writeBuffer", (b, off, data, dOff, size) => { c.sent += size !== undefined ? size * (data.BYTES_PER_ELEMENT ?? 1) : data.byteLength - (dOff ?? 0) * (data.BYTES_PER_ELEMENT ?? 1); });
-  wrap(GPUDevice.prototype, "createBuffer", (d) => { c.made++; c.madeBytes += d.size; });
+  const sizes = new WeakMap(), make = GPUDevice.prototype.createBuffer, destroy = GPUBuffer.prototype.destroy;
+  GPUDevice.prototype.createBuffer = function (d) { const b = make.call(this, d); c.made++; c.madeBytes += d.size; c.live += d.size; sizes.set(b, d.size); return b; };
+  GPUBuffer.prototype.destroy = function () { if (sizes.has(this)) { c.live -= sizes.get(this); sizes.delete(this); } return destroy.call(this); };
   wrap(GPUDevice.prototype, "createShaderModule", (d) => c.wgsl.push(d.code));
   wrap(GPUCommandEncoder.prototype, "beginRenderPass", () => c.frames++);
   wrap(GPUComputePassEncoder.prototype, "dispatchWorkgroups", () => c.dispatches++);
@@ -97,7 +101,7 @@ async function idealPage(n: number): Promise<string> {
   return f;
 }
 
-type Counts = Record<"frames" | "dispatches" | "draws" | "sent" | "back" | "made" | "madeBytes" | "waits" | "submits" | "gpuMs" | "done", number>;
+type Counts = Record<"frames" | "dispatches" | "draws" | "sent" | "back" | "made" | "madeBytes" | "live" | "waits" | "submits" | "gpuMs" | "done", number>;
 interface Measured { per: Counts; main: number; fps: number; ticks: number; wgsl: number; modules: number; adapter: string }
 // `ticksBy`: what counts a tick: the page by hand dispatches once a tick,
 // the Ters page waits once a tick for its steps' sum.
@@ -143,14 +147,14 @@ async function measure(page: string, ticksBy: "dispatches" | "waits"): Promise<M
 }
 
 const whole = (x: number) => Math.round(x).toLocaleString("en");
-const row = (way: string, m: Measured) => `| ${way} | ${m.ticks.toFixed(2)} | ${m.per.dispatches.toFixed(2)} | ${m.per.draws.toFixed(0)} | ${whole(m.per.sent)} | ${whole(m.per.back)} | ${m.per.made.toFixed(1)}, ${whole(m.per.madeBytes)} | ${m.per.waits.toFixed(2)} | ${m.main.toFixed(2)} | ${m.wgsl} in ${m.modules} | ${m.per.gpuMs.toFixed(1)} | ${m.fps.toFixed(1)} |`;
+const row = (way: string, m: Measured) => `| ${way} | ${m.ticks.toFixed(2)} | ${m.per.dispatches.toFixed(2)} | ${m.per.draws.toFixed(0)} | ${whole(m.per.sent)} | ${whole(m.per.back)} | ${m.per.made.toFixed(1)}, ${whole(m.per.madeBytes)} | ${whole(m.per.live)} | ${m.per.waits.toFixed(2)} | ${m.main.toFixed(2)} | ${m.wgsl} in ${m.modules} | ${m.per.gpuMs.toFixed(1)} | ${m.fps.toFixed(1)} |`;
 let said = false;
 for (const n of sizes) {
   const ideal = await measure(await idealPage(n), "dispatches");
   if (!said) {
     said = true;
     console.log(`adapter: ${ideal.adapter || "unnamed"}\n`);
-    console.log(`| drops, way | ticks | dispatches | draws | bytes sent | bytes back | buffers made, bytes | waits | main ms | WGSL lines | gpu ms | frames done a second |\n|---|---|---|---|---|---|---|---|---|---|---|---|`);
+    console.log(`| drops, way | ticks | dispatches | draws | bytes sent | bytes back | buffers made, bytes | left alive, bytes | waits | main ms | WGSL lines | gpu ms | frames done a second |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|`);
   }
   console.log(row(`${whole(n)}, by hand`, ideal));
   console.log(row(`${whole(n)}, Ters, slide held on the GPU`, await measure(tersPage(n, true), "waits")));
