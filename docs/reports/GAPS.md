@@ -6257,3 +6257,15 @@ are done), `frames done a second` and `main ms`. At 2 million drops the
 Ters page makes 48 MB of buffers a tick (RA2); if it stops or the tab
 dies, that is the finding.
 
+### After the round (2026-11-30)
+
+RA2 measured, and it is a bug, not a cost: I394, in place of G27b. The
+bench now counts the buffer bytes a frame leaves alive (made and not
+destroyed). By hand 0; the Ters page 800,000 at 20,000 drops, each
+tick's 400,000 bytes of drops. Left running, 383 ticks in 80 s held
+153.7 MB of buffers and destroyed none: a kept list is a small object,
+so nothing presses the collector to find it, and its finalizer never
+runs. At 60 ticks a second on a GPU that is 24 MB a second. For G13d
+this means the Ters rows may stop within minutes at 200,000 drops; run
+20,000 first.
+
