@@ -746,8 +746,8 @@ function verdictOf(place: string, code: Code, info: Info): { checked: number; pr
 // steps twice (machine: 2.5 s of each 2.6). Kept per code, check and names,
 // for the same roots and host.
 const preparedKept = new WeakMap<Code, WeakMap<Info, { names: Names; key: string; out: { code: Code; info: Info; names: Names } }[]>>();
-function prepared(code: Code, info: Info, names: Names, roots: Id[], host: boolean, reach: boolean): { code: Code; info: Info; names: Names } {
-  const key = `${host}:${reach}:${roots.join(",")}`;
+function prepared(code: Code, info: Info, names: Names, roots: Id[], host: boolean, reach: boolean, floats: boolean): { code: Code; info: Info; names: Names } {
+  const key = `${host}:${reach}:${floats}:${roots.join(",")}`;
   let byInfo = preparedKept.get(code);
   if (!byInfo) preparedKept.set(code, (byInfo = new WeakMap()));
   const kept = byInfo.get(info) ?? [];
@@ -756,11 +756,11 @@ function prepared(code: Code, info: Info, names: Names, roots: Id[], host: boole
   const given = { code, info, names };
   // An edit of a number takes the last answer with the new value put in
   // (literals-again.ts): these steps read numbers only through the check.
-  const out = overLiterals(`prepared ${key}`, given, () => preparedIn(code, info, names, roots, host, reach));
+  const out = overLiterals(`prepared ${key}`, given, () => preparedIn(code, info, names, roots, host, reach, floats));
   byInfo.set(given.info, [...kept.slice(-3), { names: given.names, key, out }]);
   return out;
 }
-function preparedIn(code: Code, info: Info, names: Names, roots: Id[], host: boolean, reach: boolean): { code: Code; info: Info; names: Names } {
+function preparedIn(code: Code, info: Info, names: Names, roots: Id[], host: boolean, reach: boolean, floats: boolean): { code: Code; info: Info; names: Names } {
   // The passes below rewrite a checked program and check it again; none
   // changes a unit, so units aren't checked again (I261, as core-js.ts).
   info = { ...info, options: { ...info.options, units: false } };
@@ -778,7 +778,9 @@ function preparedIn(code: Code, info: Info, names: Names, roots: Id[], host: boo
   if (reach) code = reachedImplementing(code, roots, info);
   // The generic + resolved to each type's own operation first
   // (ters/src/lang/arith.ts): nothing here sees a generic one.
-  ({ code, info, names } = resolveArithmetic(code, info, names));
+  // In a shader a decimal nothing settles is a Float64, since a GPU has
+  // no exact fractions: being drawn there is what settles it (L299).
+  ({ code, info, names } = resolveArithmetic(code, info, names, undefined, undefined, floats));
   // An array made from a mapped range is filled where it is made, with no
   // list between (fill-arrays.ts, L271c).
   ({ code, info, names } = withFilledArrays(code, info, names));
@@ -818,7 +820,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   const asGiven = info;
   // The steps every lowering of these roots takes alike, done once for
   // both of Build targets' answers (I315).
-  ({ code, info, names } = prepared(code, info, names, roots, !!opts.host, !opts.reached));
+  ({ code, info, names } = prepared(code, info, names, roots, !!opts.host, !opts.reached, !!opts.shader && !opts.data));
   code = steadied(code);
   // The checks after a pass below: with the definitions known to end
   // (L250 `ends`), which a check without them gave Diverge again (C256:
