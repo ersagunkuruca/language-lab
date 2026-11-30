@@ -76,9 +76,10 @@ test("exact answers, in lowest terms; no answer at a zero bottom", async () => {
   const { evaluated: e } = await both();
   assert.deepEqual(e.total, ["5/6"]);
   assert.deepEqual(e.tenths.map((b) => (b as { tag: string }).tag), ["std.bool.true"]);
-  assert.deepEqual(e.lowest, ["-3/4"]);
-  assert.deepEqual(e.product, ["-3/2"]);
-  assert.deepEqual(e.difference, ["-5/2"]);
+  // (A fraction whose digits end shows as them, L299: −3/4 is −0.75.)
+  assert.deepEqual(e.lowest, ["-0.75"]);
+  assert.deepEqual(e.product, ["-1.5"]);
+  assert.deepEqual(e.difference, ["-2.5"]);
   assert.deepEqual(e.doubled, ["5/3"]);
   assert.deepEqual(e.least, ["1/3"]);
   assert.deepEqual(e.quotient, ["2"]);
@@ -139,14 +140,14 @@ test("literals at Rational and Complex: exact, in lowest terms, checked, and pri
   for (const d of [sum, lowest, cx, dec, decOver]) assert.deepEqual(errs(d), [], names[d]);
   assert.match(errs(bad).join("; "), /isn't a fraction/);
   const r = makeRunner(code, info, { print: () => {} });
-  assert.equal(r.value(sum), "3/2");
-  assert.equal(r.value(lowest), "3/4");
-  assert.equal(r.value(dec), "1/4");
-  assert.equal(r.value(decOver), "3/4");
+  assert.equal(r.value(sum), "1.5");
+  assert.equal(r.value(lowest), "0.75");
+  assert.equal(r.value(dec), "0.25");
+  assert.equal(r.value(decOver), "0.75");
   assert.equal(r.value(cx), "0 + 2.5i");
   const clean = { ...info, errors: info.errors.filter((e) => !subtree(code, bad).includes(e.id)) };
   const defs = compiledDefs(code, clean, names, ["sum of literals", "lowest literal", "complex literal"]);
-  assert.deepEqual([defs["sum of literals"](), defs["lowest literal"](), defs["complex literal"]()], ["3/2", "3/4", "0 + 2.5i"]);
+  assert.deepEqual([defs["sum of literals"](), defs["lowest literal"](), defs["complex literal"]()], ["1.5", "0.75", "0 + 2.5i"]);
   // Drawn as written: 1/2, not "1/2".
   const pres = { names, comments: {}, hints: {}, style: { view: "blocks", notation: {} } } as unknown as Parameters<typeof renderBlocks>[1];
   assert.match(renderBlocks(code, pres, info, sum), /1\/2/);
