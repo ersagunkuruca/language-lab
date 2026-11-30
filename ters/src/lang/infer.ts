@@ -1484,7 +1484,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       case "lit": {
         // A plain number literal is some Number, whichever its use needs
         // (WHAT-NUMBER-MEANS.md; Haskell's fromInteger and fromRational):
-        // arith.ts writes it at that type, and Float64 when nothing says.
+        // arith.ts writes it at that type; when nothing says, a whole one
+        // is an Int and one with a fraction part an exact fraction (L299).
         // One with a fraction part isn't an Int, nor is one with a unit
         // (2 s, L252): units are checked on the other Numbers.
         if (!n.of && typeof n.value === "number") {

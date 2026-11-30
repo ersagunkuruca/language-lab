@@ -599,8 +599,34 @@ export function buildNumbers(pre: Module): Module {
   const negF = k.def("negate fraction");
   k.define(negF, k.fn(["a"], (a) => ratio(a, (p, q) => k.call(RV, k.call(INT_OPS.neg, p), q))));
   const divF = two("divide fractions", (p, q, r, t) => k.if(k.call(S.equal, r, k.int(0)), k.call(S.fail), reduced(i.mul(p, t), i.mul(q, r))));
+  // A fraction shows as its digits when they end (3/10 is 0.3, L299), and
+  // as top/bottom when they don't (1/3). They end when the bottom is made
+  // of 2s and 5s: each step takes what the bottom shares with 10 out of it
+  // and puts the rest of the 10 on the top, one place a step.
+  const showDecimal = k.def("show decimal");
+  const going = (p: Id, q: Id, zeros: Id) => k.call(PAIR_V, p, k.call(PAIR_V, q, zeros));
+  // A bottom of d digits is under 2 to the 4d, so 4d steps are enough.
+  k.define(showDecimal, k.fn(["top", "bottom"], (top, bottom) => k.match(k.fold(k.call(INT_OPS.range, i.mul(k.int(4), k.call(TEXT_OPS.length, k.call(INT_OPS.show, bottom)))), [
+    { variant: NIL, names: [], body: () => going(top, bottom, k.lit("")) },
+    { variant: CONS, names: ["step", "steps"], results: [null, "so far"], body: (_, [, sofar]) => k.match(sofar!, [
+      { variant: PAIR_V, names: ["p", "left"], body: ([p, left]) => k.match(left, [
+        { variant: PAIR_V, names: ["q", "zeros"], body: ([q, zeros]) => k.if(k.call(S.equal, q, k.int(1)), sofar!,
+          pair(k.call(INT_OPS.lowestTerms, k.int(10), q), (m, rest) => going(i.mul(p, m), rest, k.call(S.concat, zeros, k.lit("0"))))) },
+      ]) },
+    ]) },
+  ]), [{ variant: PAIR_V, names: ["p", "left"], body: ([p, left]) => k.match(left, [
+    { variant: PAIR_V, names: ["q", "zeros"], body: ([q, zeros]) => k.if(k.call(S.equal, q, k.int(1)),
+      k.let("digits", k.call(INT_OPS.show, p), (ds) => k.let("count", k.call(TEXT_OPS.length, ds), (c) => k.let("places", k.call(TEXT_OPS.length, zeros), (n) =>
+        k.if(k.call(INT_OPS.less, n, c),
+          k.call(S.concat, k.call(TEXT_OPS.slice, ds, k.int(0), i.sub(c, n)), k.call(S.concat, k.lit("."), k.call(TEXT_OPS.slice, ds, i.sub(c, n), c))),
+          k.call(S.concat, k.lit("0."), k.call(S.concat, k.call(TEXT_OPS.slice, zeros, k.int(0), i.sub(n, c)), ds)))))),
+      k.lit("")) },
+  ]) }])));
   const showF = k.def("show fraction");
-  k.define(showF, k.fn(["a"], (a) => ratio(a, (p, q) => k.if(k.call(S.equal, q, k.int(1)), k.call(INT_OPS.show, p), k.call(S.concat, k.call(INT_OPS.show, p), k.call(S.concat, k.lit("/"), k.call(INT_OPS.show, q)))))));
+  k.define(showF, k.fn(["a"], (a) => ratio(a, (p, q) => k.if(k.call(S.equal, q, k.int(1)), k.call(INT_OPS.show, p),
+    k.let("digits", k.call(showDecimal, k.call(INT_OPS.abs, p), q), (ds) =>
+      k.if(k.call(S.equal, k.call(TEXT_OPS.length, ds), k.int(0)), k.call(S.concat, k.call(INT_OPS.show, p), k.call(S.concat, k.lit("/"), k.call(INT_OPS.show, q))),
+        k.if(k.call(INT_OPS.less, p, k.int(0)), k.call(S.concat, k.lit("-"), ds), ds)))))));
   // Rational into Algebraic and Real, and back from Algebraic (L207f1):
   // through their builtins' top and bottom, so no builtin names Rational.
   const ratAlg = k.def("as algebraic");
@@ -870,7 +896,7 @@ export function buildNumbers(pre: Module): Module {
   k.define(asF64, k.fn(["x"], (x) => k.if(TRUE, x, k.at(NUMBER, 0))));
   const offered = [RT.def, embedIR, embedRF, fraction, whole, toNum, ratAlg, ratReal, algRat, TC.def, embedC, asC, unitI, conjC, modulus, angle, polar, expC, csqrt, clog, cpow, casin, cacos, complexTable, T.def, embedD, asD, slopeAt, dualTable, ...mats.map((m) => m.def), MX.def, LU.def, matrixOfRows, rowsOf, rowCount, columnCount, matrixEntry, transposed, identityMatrix, matrixScaled, matrixSum, matrixProduct, matrixTimesVector, solved, factored, solvedWith, determinant, inverted, leastSquares, FX.def, asFixed, fixedF, sqrtX, F32.def, asG, gF, sqrtG, NT.def, natural, integer, addN, mulN, IT.def, asF64];
   const laws = [lawFromPolar, lawPolar];
-  const helpers = [addF, subF, mulF, negF, lessF, divF, showF, rationalLiteral, addC, subC, mulC, negC, divC, showC, addD, subD, mulD, negD, divD, sinD, cosD, tanD, expD, logD, unpolarD, showD, ...matTables, addParts, subParts, negParts, ...matProducts, listDot, eliminated, backSubstituted, determinantOf, addX, subX, mulX, lessX, negX, divX, showX, zeroI, succI, matchI, foldI, naturalI, integerI, ...natReps, fractionDigits, showSteps, cordic, sinCos, sinX, cosX, tanX, expX, bits, logX, vector, unpolarX, asinX, acosX, polarX, fixedLiteral, natLiteral, natLiteralI, intFrom, intMinus, ...float32Helpers];
+  const helpers = [addF, subF, mulF, negF, lessF, divF, showF, showDecimal, rationalLiteral, addC, subC, mulC, negC, divC, showC, addD, subD, mulD, negD, divD, sinD, cosD, tanD, expD, logD, unpolarD, showD, ...matTables, addParts, subParts, negParts, ...matProducts, listDot, eliminated, backSubstituted, determinantOf, addX, subX, mulX, lessX, negX, divX, showX, zeroI, succI, matchI, foldI, naturalI, integerI, ...natReps, fractionDigits, showSteps, cordic, sinCos, sinX, cosX, tanX, expX, bits, logX, vector, unpolarX, asinX, acosX, polarX, fixedLiteral, natLiteral, natLiteralI, intFrom, intMinus, ...float32Helpers];
   const comments: Record<Id, string> = {
     [RT.def]: "An exact fraction, top/bottom, always in lowest terms. The same + − · < work on it. Make one with fraction(1, 3) or as fraction(n); its constructor ratio is private to the library, which keeps the rule.",
     [embedIR]: "Int in Rational: n as the fraction n/1, the one map that keeps + − · and <.",
@@ -882,7 +908,8 @@ export function buildNumbers(pre: Module): Module {
     [ratReal]: "A fraction as a Real, exactly.",
     [algRat]: "The fraction an Algebraic number is, when it is one: algebraic as fraction(√2 · √2) is 2. No answer (Choice) for √2.",
     [divF]: "a ÷ b for fractions, exactly; no answer when b is 0. Not offered: the one divide works on every number but Int; kept so programs saved before still open.",
-    [showF]: "A fraction as 3/4, or 3 when it is whole. Not offered: the one show shows every number; kept so programs saved before still open.",
+    [showF]: "A fraction as its digits when they end (0.75, or 3 when it is whole), and as top/bottom when they don't (1/3). Not offered: the one show shows every number; kept so programs saved before still open.",
+    [showDecimal]: "A helper of show fraction: the digits of top/bottom, or no text when they never end. Not offered.",
     [addF]: "What + is at Rational. Not offered on its own: + is.",
     [subF]: "What − is at Rational. Not offered on its own: − is.",
     [mulF]: "What · is at Rational. Not offered on its own: · is.",

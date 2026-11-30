@@ -23,6 +23,11 @@
 //   filling triangles, and say little.
 // And once: the WGSL each page gives the GPU, in lines.
 //
+// FIRST=1 also prints each page's first seconds, for a stall when it
+// starts: frames more than 50 ms apart, long tasks, pipelines asked for
+// and made, big buffers sent, and the first waits on the GPU with how
+// long each took.
+//
 // On a GPU: `GPU=1 node compiler/gaps/bench-rain.ts 20000 200000 2000000`
 // (CHROMIUM=/path/to/chrome for another browser than the installed
 // Chrome). Chrome opens with its own adapter and the pages draw to their
@@ -47,10 +52,20 @@ const dir = mkdtempSync(join(tmpdir(), "bench-rain-"));
 // device once a canvas presents, so without a GPU the canvas is a texture
 // of the page's device (as compiler/test/gpu-maps.test.ts does).
 const COUNT = `((asTexture) => {
-  const c = (globalThis.__rain = { frames: 0, dispatches: 0, draws: 0, sent: 0, back: 0, made: 0, madeBytes: 0, live: 0, waits: 0, submits: 0, gpuMs: 0, done: 0, wgsl: [] });
+  const c = (globalThis.__rain = { frames: 0, dispatches: 0, draws: 0, sent: 0, back: 0, made: 0, madeBytes: 0, live: 0, waits: 0, submits: 0, gpuMs: 0, done: 0, wgsl: [], first: [] });
+  const t0 = performance.now(), say = (s) => { if (performance.now() - t0 < 6000) c.first.push(\`\${(performance.now() - t0).toFixed(0).padStart(5)} ms  \${s}\`); };
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) say(\`long task, \${e.duration.toFixed(0)} ms\`); }).observe({ type: "longtask", buffered: true }); } catch {}
+  let last;
+  const frame = (t) => { if (last !== undefined && t - last > 50) say(\`frame \${(t - last).toFixed(0)} ms after the last\`); last = t; requestAnimationFrame(frame); };
+  requestAnimationFrame(frame);
   if (!globalThis.GPUQueue) return;
+  const asked = (kind) => { const was = GPUDevice.prototype[kind]; GPUDevice.prototype[kind] = function (...a) { const t = performance.now(), r = was.apply(this, a); say(\`\${kind}\`); if (r && r.then) r.then(() => say(\`\${kind} done, \${(performance.now() - t).toFixed(0)} ms\`), () => {}); else if (performance.now() - t > 5) say(\`\${kind} took \${(performance.now() - t).toFixed(0)} ms\`); return r; }; };
+  for (const k of ["createComputePipeline", "createComputePipelineAsync", "createRenderPipeline", "createRenderPipelineAsync"]) asked(k);
+  const mapped = GPUBuffer.prototype.mapAsync;
+  let waited = 0;
+  GPUBuffer.prototype.mapAsync = function (...a) { const t = performance.now(), r = mapped.apply(this, a); if (waited++ < 8) r.then(() => say(\`wait done, \${(performance.now() - t).toFixed(0)} ms\`), () => {}); return r; };
   const wrap = (proto, name, f) => { const was = proto[name]; proto[name] = function (...a) { f.apply(this, a); return was.apply(this, a); }; };
-  wrap(GPUQueue.prototype, "writeBuffer", (b, off, data, dOff, size) => { c.sent += size !== undefined ? size * (data.BYTES_PER_ELEMENT ?? 1) : data.byteLength - (dOff ?? 0) * (data.BYTES_PER_ELEMENT ?? 1); });
+  wrap(GPUQueue.prototype, "writeBuffer", (b, off, data, dOff, size) => { if (data.byteLength > 100000) say(\`sent \${data.byteLength} bytes\`); c.sent += size !== undefined ? size * (data.BYTES_PER_ELEMENT ?? 1) : data.byteLength - (dOff ?? 0) * (data.BYTES_PER_ELEMENT ?? 1); });
   const sizes = new WeakMap(), make = GPUDevice.prototype.createBuffer, destroy = GPUBuffer.prototype.destroy;
   GPUDevice.prototype.createBuffer = function (d) { const b = make.call(this, d); c.made++; c.madeBytes += d.size; c.live += d.size; sizes.set(b, d.size); return b; };
   GPUBuffer.prototype.destroy = function () { if (sizes.has(this)) { c.live -= sizes.get(this); sizes.delete(this); } return destroy.call(this); };
@@ -102,7 +117,7 @@ async function idealPage(n: number): Promise<string> {
 }
 
 type Counts = Record<"frames" | "dispatches" | "draws" | "sent" | "back" | "made" | "madeBytes" | "live" | "waits" | "submits" | "gpuMs" | "done", number>;
-interface Measured { per: Counts; main: number; fps: number; ticks: number; wgsl: number; modules: number; adapter: string }
+interface Measured { per: Counts; main: number; fps: number; ticks: number; wgsl: number; modules: number; adapter: string; first: string[] }
 // `ticksBy`: what counts a tick: the page by hand dispatches once a tick,
 // the Ters page waits once a tick for its steps' sum.
 async function measure(page: string, ticksBy: "dispatches" | "waits"): Promise<Measured> {
@@ -119,7 +134,7 @@ async function measure(page: string, ticksBy: "dispatches" | "waits"): Promise<M
     await p.addInitScript(COUNT);
     await p.goto(`file://${page}`);
     await p.waitForTimeout(3000);
-    const counts = () => p.evaluate(() => { const { wgsl, ...c } = (globalThis as unknown as { __rain: Counts & { wgsl: string[] } }).__rain; return c; });
+    const counts = () => p.evaluate(() => { const { wgsl, first, ...c } = (globalThis as unknown as { __rain: Counts & { wgsl: string[]; first: string[] } }).__rain; return c; });
     const cdp = await p.context().newCDPSession(p);
     await cdp.send("Profiler.enable");
     await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
@@ -135,20 +150,22 @@ async function measure(page: string, ticksBy: "dispatches" | "waits"): Promise<M
     let busy = 0;
     profile.samples.forEach((s, i) => { if (name.get(s) !== "(idle)") busy += profile.timeDeltas[i] / 1000; });
     const per = Object.fromEntries(Object.keys(after).map((k) => [k, (after[k as keyof Counts] - before[k as keyof Counts]) / frames])) as Counts;
-    const wgsl = await p.evaluate(() => (globalThis as unknown as { __rain: { wgsl: string[] } }).__rain.wgsl);
+    const { wgsl, first } = await p.evaluate(() => (globalThis as unknown as { __rain: { wgsl: string[]; first: string[] } }).__rain);
     const adapter = await p.evaluate(async () => { const a = await (navigator as unknown as { gpu: { requestAdapter(): Promise<{ info?: { vendor?: string; architecture?: string; description?: string } } | null> } }).gpu.requestAdapter(); return [a?.info?.vendor, a?.info?.architecture, a?.info?.description].filter(Boolean).join(" "); });
     const done = after.done - before.done;
     // Frames whose work the GPU finished: a page that never waits can
     // submit frames faster than they are done.
     const finished = done / ((after.submits - before.submits) / frames);
     per.gpuMs = done ? (after.gpuMs - before.gpuMs) / done * (after.submits - before.submits) / frames : NaN;
-    return { per, main: busy / frames, fps: finished / seconds, ticks: per[ticksBy], wgsl: wgsl.join("\n").split("\n").filter((l) => l.trim()).length, modules: wgsl.length, adapter };
+    return { per, main: busy / frames, fps: finished / seconds, ticks: per[ticksBy], wgsl: wgsl.join("\n").split("\n").filter((l) => l.trim()).length, modules: wgsl.length, adapter, first };
   } finally { await browser.close(); }
 }
 
 const whole = (x: number) => Math.round(x).toLocaleString("en");
 const row = (way: string, m: Measured) => `| ${way} | ${m.ticks.toFixed(2)} | ${m.per.dispatches.toFixed(2)} | ${m.per.draws.toFixed(0)} | ${whole(m.per.sent)} | ${whole(m.per.back)} | ${m.per.made.toFixed(1)}, ${whole(m.per.madeBytes)} | ${whole(m.per.live)} | ${m.per.waits.toFixed(2)} | ${m.main.toFixed(2)} | ${m.wgsl} in ${m.modules} | ${m.per.gpuMs.toFixed(1)} | ${m.fps.toFixed(1)} |`;
 let said = false;
+const firsts: string[] = [];
+const shown = (way: string, m: Measured) => { firsts.push(`\n${way}, its first seconds:\n${m.first.join("\n") || "(nothing)"}`); return row(way, m); };
 for (const n of sizes) {
   const ideal = await measure(await idealPage(n), "dispatches");
   if (!said) {
@@ -156,7 +173,8 @@ for (const n of sizes) {
     console.log(`adapter: ${ideal.adapter || "unnamed"}\n`);
     console.log(`| drops, way | ticks | dispatches | draws | bytes sent | bytes back | buffers made, bytes | left alive, bytes | waits | main ms | WGSL lines | gpu ms | frames done a second |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|`);
   }
-  console.log(row(`${whole(n)}, by hand`, ideal));
-  console.log(row(`${whole(n)}, Ters, slide held on the GPU`, await measure(tersPage(n, true), "waits")));
-  if (onGpu) console.log(row(`${whole(n)}, Ters as written`, await measure(tersPage(n, false), "waits")));
+  console.log(shown(`${whole(n)}, by hand`, ideal));
+  console.log(shown(`${whole(n)}, Ters, slide held on the GPU`, await measure(tersPage(n, true), "waits")));
+  if (onGpu) console.log(shown(`${whole(n)}, Ters as written`, await measure(tersPage(n, false), "waits")));
 }
+if (process.env.FIRST) console.log(firsts.join("\n"));
