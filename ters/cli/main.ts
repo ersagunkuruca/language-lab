@@ -870,7 +870,7 @@ switch (command) {
       const lowered = lowerCore(q.code, q.info, q.names, [root]);
       const why = lowered.refused.get(root);
       if (why) fail(`${p.names[main] ?? "main"} isn't compiled through the core IR: it ${why}`);
-      const here = (f: string) => resolve(import.meta.dirname, f);
+      const here = (f: string) => resolve(import.meta.dirname, f).replaceAll("\\", "/");
       // Its hosts/js.js, bundled in or imported from beside the program (C137d5).
       const host = pageHost ? { file: inCheckout ? pathToFileURL(pageHost).href : pageHost, ops: hostOpsOf(p.code, p.names) } : undefined;
       map = coreMap(lowered, !!host);
