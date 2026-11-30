@@ -153,3 +153,25 @@ test("a page's bakes and weighings are read back from the store (G16d2)", () => 
   const asWritten = makeRunner(code, info, { print: () => {}, names }).value(main);
   assert.equal((compiledDefs(paid.code, paid.info, names, ["shown"], { print: () => {}, world } as never) as unknown as Record<string, () => unknown>).shown(), asWritten);
 });
+
+// A big answer computed faster than its file could be carried isn't
+// encoded at all: its encoder lists every byte (rain's start pane at 2
+// million drops needed 8 GB). Weighed by its bytes, not kept or baked.
+test("a page doesn't encode a big answer whose file can't pay (G13d)", () => {
+  const k = new Lang(LIBRARY.code);
+  const Spot = k.type("Spot", [], [["spot", [["x", () => k.tref(NUMBER)], ["n", () => k.tref(INT)]]]]);
+  const spots = k.def("many spots"), main = k.def("shown");
+  k.define(spots, k.call(lib("map"), k.call(INT_OPS.range, k.int(200000)), k.fn(["i"], (i) => k.call(Spot.v.spot, k.call(INT_OPS.toNumber, i), i))));
+  k.define(main, k.call(SHOW_ANY, k.call(lib("length"), k.x(spots))));
+  const code = base(k.code), names = baseNames(k.names);
+  const info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  let made = 0, timed = 0;
+  const store = { file: () => undefined, keepFile: () => { made++; }, weighed: () => undefined, keepWeighed: () => { timed++; } };
+  const page = bakedPage(code, info, names, main, checkOptions, new Map(), store);
+  const [w] = page.weighed;
+  // 4 for the list's length, 8 a spot's Number and 4 its Int.
+  assert.equal(w.bytes, 4 + 200000 * 12);
+  assert.ok(w.carryMs >= 0.9 * w.computeMs, JSON.stringify(w));
+  assert.deepEqual([w.baked, w.decodeMs, made, timed, Object.keys(page.files).length], [false, 0, 0, 0, 0]);
+});
