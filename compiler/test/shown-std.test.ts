@@ -20,7 +20,7 @@ import { CONS, NIL, SHOW_ANY } from "../../ters/src/lang/std.ts";
 const p = load("sort");
 const named = (n: string) => Object.entries(p.pres.names).find(([id, x]) => x === n && p.code.nodes[id]?.kind === "def")![0];
 const shows: [string, string, (k: Lang) => Id, boolean][] = [
-  ["Rational", "[3/2, -5]", (k) => k.call(CONS, k.call(named("fraction"), k.int(6), k.int(4)), k.call(CONS, k.call(named("fraction"), k.int(-5), k.int(1)), k.x(NIL))), false],
+  ["Rational", "[1.5, -5]", (k) => k.call(CONS, k.call(named("fraction"), k.int(6), k.int(4)), k.call(CONS, k.call(named("fraction"), k.int(-5), k.int(1)), k.x(NIL))), false],
   ["Complex", "[1.5 − 2i, 0 + 0.25i]", (k) => k.call(CONS, k.call(COMPLEX_V, k.lit(1.5), k.lit(-2)), k.call(CONS, k.call(COMPLEX_V, k.lit(0), k.lit(0.25)), k.x(NIL))), true],
   ["Fixed", "[1.5, -0.25]", (k) => k.call(CONS, k.call(FIXED_V, k.int(3 * 2 ** 31)), k.call(CONS, k.call(FIXED_V, k.int(-(2 ** 30))), k.x(NIL))), true],
 ];

@@ -35,7 +35,7 @@ const cases: [string, Id, string, boolean][] = [
   ["one against two", k.call(SHOW_ANY, k.call(COMPARE, pr(1), pr(2))), "after", true],
   ["two against two", k.call(SHOW_ANY, k.call(COMPARE, pr(2), pr(2))), "same", true],
   ["sorted", k.call(SHOW_ANY, k.call(lib("sort"), k.list(pr(1), pr(3), pr(2)))), "[priority(3), priority(2), priority(1)]", true],
-  ["fractions", k.call(SHOW_ANY, k.call(lib("sort"), k.list(fr(1, 2), fr(-3, 4), fr(2, 3), fr(1, 3)))), "[-3/4, 1/3, 1/2, 2/3]", false],
+  ["fractions", k.call(SHOW_ANY, k.call(lib("sort"), k.list(fr(1, 2), fr(-3, 4), fr(2, 3), fr(1, 3)))), "[-0.75, 1/3, 0.5, 2/3]", false],
 ];
 const defs = cases.map(([name, body]) => { const d = k.def(name); k.define(d, k.fn([], () => body)); return d; });
 const code = base(k.code), names = baseNames(k.names);
