@@ -101,17 +101,6 @@ Credit: Haskell's numeric literals and defaulting (Haskell 2010 report
   `inc(x) = x + 1` on its own is `(Int) -> Int`, and `inc(2.5)` uses a
   Float64 copy of it. A record of Float64s stays one. Tests that meant
   Float64 for a bare whole literal now write it at Float64.
-- Since L299 (Ersagun, 2026-11-30: "I type a number I expect that to be
-  exactly that number until stated otherwise") a number type nothing
-  fixes that a literal with a fraction part gave is Rational, an exact
-  fraction, where Rational has everything the uses need; else Float64 as
-  before. `0.1 + 0.2 = 0.3` is true, `inc(2.5)` uses a Rational copy, and
-  a fraction whose digits end shows as them (0.3), one whose digits don't
-  as top/bottom (1/3). A use that needs a Float64 (`sqrt`, a field that
-  is one) settles the literal as before, and `as float64(0.1)` says it.
-  In a shader an open decimal is a Float64, since a GPU has no exact
-  fractions (scalar.ts gives arith.ts `floats`). Run backwards, the
-  bounds don't follow exact fractions yet (L299b).
 - In the editor, typing `3` where an Int goes gives an Int literal.
 - A GPU program's entry point that is generic over numbers (a plain
   literal makes `halfway(a) = mix(a, 10, 0.5)` one) is lowered at

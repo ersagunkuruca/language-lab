@@ -41,8 +41,8 @@ test("linear functions composed: one product, the evaluator's answers; Ints and 
   def("two", () => k.thunk(() => k.call(turn, k.call(shear, at()))));
   def("three", () => k.thunk(() => k.call(lift, k.call(turn, k.call(shear, at())))));
   def("through a number", () => k.thunk(() => k.call(spread, k.call(dot, at()))));
-  def("numbers", () => k.thunk(() => k.call(thrice, k.call(twice, k.at(NUMBER, 0.1)))));
-  def("ints", () => k.thunk(() => k.call(thrice, k.call(twice, k.int(3)))));
+  def("numbers", () => k.thunk(() => k.call(thrice, k.call(twice, k.lit(0.1, NUMBER)))));
+  def("ints", () => k.thunk(() => k.call(thrice, k.call(twice, k.lit(3, INT)))));
   const exports = ["two", "three", "through a number", "numbers", "ints"];
 
   const code = base(k.code), names = { ...baseNames(), ...k.names };

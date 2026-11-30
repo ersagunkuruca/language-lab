@@ -62,8 +62,7 @@ test("compare: numbers by value, text by code point, cases in declared order, th
   assert.ok(errs(p.defs.functions).length > 0);
   const r = makeRunner(p.code, p.info, { print: () => {}, names: p.names });
   const v = (d: Id) => r.value(d);
-  // Numbers exactly (the Float64 sum 0.30000000000000004, written out, is
-  // after 0.3), −0 the
+  // Float64s exactly (0.1 + 0.2 is after 0.3, though equal to it), −0 the
   // same as 0. No NaN to place: every Float64 is finite (L125a).
   assert.deepEqual(items(v(p.defs.numbers)), ["before", "same", "after", "after", "same"]);
   assert.deepEqual(items(v(p.defs.texts)), ["before", "after", "before"]);
