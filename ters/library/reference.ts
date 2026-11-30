@@ -28,7 +28,7 @@ const of = (...ms: Module[]) => (...names: string[]): Id[] => names.map((name) =
 const prelude = of(PRELUDE, NUMBERS), vectors = of(VECTORS), html = of(HTML_MODULE), steady = of(STEADY), cases = of(CASES), signals = of(SIGNALS), tunings = of(TUNINGS), sounds = of(SOUNDS);
 // Rational's, Fixed's and Float32's `as float64`, the one name (L156), in
 // that order. (All in the numbers module, L207e, L207f4 and L286.)
-const [ratioAsFloat, fixedAsFloat, float32AsFloat, numberAsFloat] = NUMBERS.exports.filter((e) => LIBRARY.names[e] === "as float64");
+const [ratioAsFloat, fixedAsFloat, float32AsFloat] = NUMBERS.exports.filter((e) => LIBRARY.names[e] === "as float64");
 const b = (...ops: string[]) => ops.map((op) => `builtin.${op}`);
 const t = (...names: string[]) => names.map((name) => `std.${name}`);
 
@@ -38,7 +38,7 @@ export const SECTIONS: Section[] = [
     ids: [...b("arith.add", "arith.sub", "arith.mul", "arith.neg", "arith.less", "arith.abs"), ...t("arithmetic", "ordered", "literal"), ...b("byItsWays"), ...prelude("at most", "more than", "at least", "smaller", "larger"),
       ...t("trig"), ...["sin", "cos", "tan", "exp", "log"].map((op) => `std.trig.trig.${op}`),
       ...t("division"), DIVIDE,
-      ...b("div", "sqrt", "pow", "atan2", "abs", "floor", "mod", "float32", "show", "range"), ...prelude("show decimals", "near"), numberAsFloat,
+      ...b("div", "sqrt", "pow", "atan2", "abs", "floor", "mod", "float32", "show", "range"), ...prelude("show decimals", "near"),
       ...b("int.quotient", "int.remainder", "int.power", "int.lowestTerms", "int.read", "int.toNumber", "int.wholePart", "int.abs", "int.shiftDown", "int.show", "int.range"), ...prelude("whole of", "divided or", "as int"), ...prelude("range from"),
       ...prelude("Rational", "fraction", "as fraction"), ratioAsFloat,
       ...prelude("Complex", "as complex", "i", "complex conjugate", "modulus", "angle of", "from polar", "complex exp", "complex sqrt", "complex log", "complex power", "complex asin", "complex acos", "table product", "complex table", "clifford table", "clifford algebra", "clifford product", "clifford reverse", "clifford versor inverse", "clifford sandwich", "clifford reflect", "clifford project", "clifford exp", "clifford outer", "clifford inner", "clifford grade", "clifford dual", "clifford undual", "clifford regressive", "clifford part", "clifford with part"), ...t("tableEntry"), ...t("algebra"),
