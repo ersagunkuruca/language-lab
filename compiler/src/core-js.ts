@@ -1397,7 +1397,7 @@ export function coreModule(ir: CoreIR, name: string, runtime: string, world: str
     ...(hosts ? [`import $hostAnswers from ${JSON.stringify(hosts.file)};`] : []),
     // With TERS_LOG set, the world's answers are logged to that file
     // (L186's log, C172a), for \`ters run --replay\` to give the evaluator.
-    `import { logged, logText, MAIN_LOG_CAP } from ${JSON.stringify(world.replace(/[^/]*$/, "worldlog.ts"))};`,
+    `import { logged, logText, MAIN_LOG_CAP } from ${JSON.stringify(world.replace(/[^/\\]*$/, "worldlog.ts"))};`,
     `import { writeFileSync as $writeLog } from "node:fs";`,
     "const $logTo = process.env.TERS_LOG, $logged = $logTo ? logged(nodeWorld(), [], { cap: MAIN_LOG_CAP }) : null;",
     "if ($logged) process.on(\"exit\", () => $writeLog($logTo, logText($logged.log)));",
@@ -1641,7 +1641,7 @@ export function hostOpsOf(code: Code, names: Record<Id, string>): HostOps {
 // the solver is in it.
 // And plan-rt.js, for one whose solves' plans are printed (C167a).
 const solverFor = (code: string, beside: string, js: string) => {
-  const at = (f: string) => JSON.stringify(beside.replace(/[^/]*$/, f));
+  const at = (f: string) => JSON.stringify(beside.replace(/[^/\\]*$/, f));
   const plans = !/R\.planned\(\(\{/.test(js) ? [] : beside.startsWith("$") ? [`${beside}.usePlans(${beside}.plans);`] : [`import { usePlans } from ${at("core-rt.ts")};`, `import { plans } from ${at("plan-rt.js")};`, "usePlans(plans);"];
   if (code === "undefined") return plans;
   if (beside.startsWith("$")) return [...plans, `${beside}.useSolver(${beside}.solver);`];
@@ -1653,7 +1653,7 @@ const solverFor = (code: string, beside: string, js: string) => {
 const floatsFor = (js: string, beside: string): string[] => {
   if (!js.includes("R.moded(")) return [];
   if (beside.startsWith("$")) return [`${beside}.useFloats(${beside}.floats);`];
-  const at = (f: string) => JSON.stringify(beside.replace(/[^/]*$/, f));
+  const at = (f: string) => JSON.stringify(beside.replace(/[^/\\]*$/, f));
   return [`import { useFloats as $useFloats } from ${at("core-rt.ts")};`, `import { floats as $floats } from ${at("core-floats.ts")};`, "$useFloats($floats);"];
 };
 // The builtins a printed script calls, given to its runtime (C251b,
@@ -1667,12 +1667,12 @@ const builtinsFor = (js: string, beside: string): string[] => {
   const ids = [...new Set(js.match(/builtin\.[A-Za-z0-9.]+/g) ?? [])].sort();
   const one = ids.filter((id) => STD_IMPL[id]), many = ids.filter((id) => STD_MANY[id]);
   if (!one.length && !many.length) return [];
-  const lang = (f: string) => JSON.stringify(beside.replace(/[^/]*$/, `../../ters/src/lang/${f}`));
+  const lang = (f: string) => JSON.stringify(beside.replace(/[^/\\]*$/, `../../ters/src/lang/${f}`));
   const name = (id: string) => id.slice("builtin.".length).replace(/\./g, "$");
   const imports = (ids: Id[], from: string, at: number) => ids.length ? [`import { ${ids.map((id, i) => `${name(id)} as $b${at + i}`).join(", ")} } from ${lang(from)};`] : [];
   const table = (ids: Id[], at: number) => `{ ${ids.map((id, i) => `${JSON.stringify(id)}: $b${at + i}`).join(", ")} }`;
   return [
-    `import { useBuiltins as $useBuiltins } from ${JSON.stringify(beside.replace(/[^/]*$/, "core-rt.ts"))};`,
+    `import { useBuiltins as $useBuiltins } from ${JSON.stringify(beside.replace(/[^/\\]*$/, "core-rt.ts"))};`,
     ...imports(one, "std-run.ts", 0),
     ...imports(many, "std-run-many.ts", one.length),
     `$useBuiltins(${table(one, 0)}, ${table(many, one.length)});`,
@@ -1688,7 +1688,7 @@ const branchesFor = (js: string, worlds: string[], beside: string): string[] => 
   const names = new Set(BRANCH_NAMES);
   const used = worlds.some((w) => BRANCH_WORLDS.includes(w)) || [...js.matchAll(/R\.rt\("([^"]*)"/g)].some((m) => names.has(m[1]));
   if (!used) return [];
-  const at = (f: string) => JSON.stringify(beside.replace(/[^/]*$/, f));
+  const at = (f: string) => JSON.stringify(beside.replace(/[^/\\]*$/, f));
   return [`import { useBranches as $useBranches } from ${at("core-rt.ts")};`, `import { branches as $branches } from ${at("core-branches.ts")};`, "$useBranches($branches);"];
 };
 
@@ -1747,8 +1747,8 @@ export function corePageScript(ir: CoreIR, name: string, page: string, title: st
     ...branchesFor(js, worlds, page),
     // What plays its sound, where it has one (C251c).
     // What renders its frames, where it renders one.
-    ...(page.startsWith("$") || !js.includes(JSON.stringify(HTML_V.render)) ? [] : [using("useRender", page), `import { renderFrame as $renderFrame } from ${JSON.stringify(page.replace(/[^/]*$/, "../../ters/src/lang/frame-render.ts"))};`, "useRender($renderFrame);"]),
-    ...(worklet === undefined || page.startsWith("$") ? [] : [`import { useSound as $useSound } from ${JSON.stringify(page)};`, `import { recordingWorld as $recordingWorld, soundPlayer as $soundPlayer } from ${JSON.stringify(page.replace(/[^/]*$/, "../../ters/src/lang/audio-page.ts"))};`, "$useSound({ recordingWorld: $recordingWorld, soundPlayer: $soundPlayer });"]),
+    ...(page.startsWith("$") || !js.includes(JSON.stringify(HTML_V.render)) ? [] : [using("useRender", page), `import { renderFrame as $renderFrame } from ${JSON.stringify(page.replace(/[^/\\]*$/, "../../ters/src/lang/frame-render.ts"))};`, "useRender($renderFrame);"]),
+    ...(worklet === undefined || page.startsWith("$") ? [] : [`import { useSound as $useSound } from ${JSON.stringify(page)};`, `import { recordingWorld as $recordingWorld, soundPlayer as $soundPlayer } from ${JSON.stringify(page.replace(/[^/\\]*$/, "../../ters/src/lang/audio-page.ts"))};`, "$useSound({ recordingWorld: $recordingWorld, soundPlayer: $soundPlayer });"]),
     ...(hosts ? [`import $hostAnswers from ${JSON.stringify(hosts.file)};`] : []),
     `startCorePage(${JSON.stringify(tableSpecs(ir))}, ${JSON.stringify(worlds)}, (R) => {`,
     js,

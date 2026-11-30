@@ -48,7 +48,7 @@ import { intCases, usesIntCases } from "./int-cases.ts";
 import { packsWritten, usesPacking } from "./packs.ts";
 import { sharedFields, usesSharedFields } from "./shared-fields.ts";
 import { useDirections } from "./directions.ts";
-import { LIBRARY, RATIONAL_TYPE } from "./library.ts";
+import { LIBRARY } from "./library.ts";
 
 const num: Type = { t: "con", id: NUMBER, args: [] };
 const pure: Row = { effs: [], tail: null };
@@ -119,9 +119,9 @@ function textParts(text: string): [bigint, bigint] | null {
 // variables at Float64 (relate.ts, I227: a generic function run backwards
 // from a Float64 its default, Int, can't hold), given as `wanted` (the
 // definition itself when that is its default).
-export function resolveArithmetic(code: Code, info: Info, names: Names = {}, costOf: BuiltinCost = NEUTRAL, want?: { def: Id; float: number[] }, floats = false): { code: Code; info: Info; names: Names; wanted?: Id } {
+export function resolveArithmetic(code: Code, info: Info, names: Names = {}, costOf: BuiltinCost = NEUTRAL, want?: { def: Id; float: number[] }): { code: Code; info: Info; names: Names; wanted?: Id } {
   const on = want ? code : onLibrary(code);
-  const r = scanningOnLayer(on, () => resolving(on, info, names, costOf, want ? null : seedFor(on, info, names, costOf), false, want, floats)) as { code: Code; info: Info; names: Names; wanted?: Id };
+  const r = scanningOnLayer(on, () => resolving(on, info, names, costOf, want ? null : seedFor(on, info, names, costOf), false, want)) as { code: Code; info: Info; names: Names; wanted?: Id };
   return r.code === on && on !== code ? { ...r, code } : r;
 }
 
@@ -261,7 +261,7 @@ function sameUpToVariables(a: Type, b: Type): boolean {
   return same(a, b);
 }
 type Snapshot = Omit<Seed, "layer" | "check">;
-function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, seed: Seed | null, snapshot = false, want?: { def: Id; float: number[] }, floats = false): { code: Code; info: Info; names: Names; wanted?: Id } | (Snapshot & { layer: true }) {
+function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, seed: Seed | null, snapshot = false, want?: { def: Id; float: number[] }): { code: Code; info: Info; names: Names; wanted?: Id } | (Snapshot & { layer: true }) {
   const given = { code, info };
   // A relation's own directions first (directions.ts), so the evaluator and
   // the compiler run a solve the way the checker typed it.
@@ -323,9 +323,7 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
   const fitsAt = (v: number, t: Type) => [...(s.needs.get(v)?.keys() ?? [])].every((i) => !!implementationOf(info, i, t));
   const intFits = (v: number) => fitsAt(v, int);
   // A variable only Int can stand for (one needing Bits, L193) is Int.
-  const exact: Type = { t: "con", id: RATIONAL_TYPE, args: [] };
-  const otherwise = (v: number): Type => ((s.whole.has(v) && !s.fractional.has(v) && !s.numbers.has(v) && s.arith.has(v)) || !fitsAt(v, num)) && intFits(v) ? int
-    : !floats && s.fractional.has(v) && !s.numbers.has(v) && fitsAt(v, exact) ? exact : num;
+  const otherwise = (v: number): Type => ((s.whole.has(v) && !s.fractional.has(v) && !s.numbers.has(v) && s.arith.has(v)) || !fitsAt(v, num)) && intFits(v) ? int : num;
   // A type with the definition's variables replaced, and every number-type
   // variable left open made its default.
   // (A part with nothing to close is the one given, as `open` below.)
