@@ -109,6 +109,41 @@ ordinary one, sent up again by the next kernel or draw that takes it. The
 - **G13d**: rain-page measured: CPU time a tick and bytes moved, against a
   hand-written WebGPU rain.
 
+## Who holds a kept list (I394, 2026-11-30)
+
+A kept tick's answers are a new list, and the one before used to be freed
+only when the JavaScript collector found it unreachable. The list is a small
+object, so it never did: rain at 20,000 drops held 154 MB after 80 s. Now
+the runtime frees it by who holds it, not by age.
+
+- **Only cells hold one between events.** gpu-resident.ts already keeps a
+  list on the GPU only where a value holding its record goes to the page's
+  cells, to the field again, or to definitions. It now also asks that a
+  function capturing such a value is only called or continued with (a
+  map's rest), never kept in a value: a button's handler holding an old
+  pane would keep its list on the CPU. So when no handler runs, a list is
+  held by cells or by nothing.
+- **Cells count.** Each write of a cell, and each cell made, counts the
+  kept lists in the old value and the new (gpu-device.ts `cellHolds`),
+  looking through records only: a list's cells and other cases' values
+  can't hold one. A value too big to look through, or a function in a
+  cell, and nothing goes back from then on (the collector frees them, as
+  before).
+- **Freed when no handler runs.** At the end of the cells' flush, with no
+  handler running (a GPU wait keeps its batch open), every list made since
+  or let go by its last cell, and held by none now, goes back
+  (`cellsQuiet`). A handler that slid the drops twice frees the middle
+  list; one taken back frees what it made. An attempt taken back writes
+  its cells back, so the counts come back too.
+- **Back to the kernel.** A list's buffer, and the run's small ones (its
+  items sent up, steps, the job, the captures, the sum and the readback),
+  wait by site, size and use, two of a kind at most (branches-rt.ts
+  `bufferOf`, `returned`). The next tick writes into the buffer of the
+  list before last. A freed list's `items()` refuse.
+
+Rain-page's test (gpu-maps.test.ts, G13b) makes no buffer after its
+fourth tick; it made six a tick before.
+
 ## What stays out
 
 - **Async reads in views.** A view that reads a list holds it on the CPU.

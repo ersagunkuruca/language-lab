@@ -22,11 +22,16 @@
 // `isInt`, which says an input's type has settled to Int, such a literal
 // counts or bounds that input as an Int literal does (I199): it is at the
 // input's type.
+//
+// `as int(x)` is x, said to be an Int (L296, the prelude's cast): a guard,
+// a bound and a step are read through it, and a literal inside it is an
+// Int literal, so `k ≤ as int(0)` guarding `down(k − 1)` counts.
 
 import type { Code, Id, Node, NodeOf } from "../model.ts";
 import { isCall, isUse, useKids } from "../model.ts";
 import { ARITH, FALSE, INT_OPS, S, TRUE } from "./std.ts";
 import { INT } from "./types.ts";
+import { PRELUDE_DEFS } from "./prelude-ids.ts";
 
 const LESS = new Set<Id>([INT_OPS.less, ARITH.less]);
 const UP = new Set<Id>([INT_OPS.add, ARITH.add]);
@@ -56,13 +61,18 @@ function kids(n: Node): Id[] {
 // The calls of `self` in its own body whose inputs count towards a bound,
 // as `${call}:${input}`.
 export function countedCalls(code: Code, self: Id, lam: NodeOf<"lambda">, isInt?: (param: Id) => boolean): Set<string> {
-  const nodes = code.nodes;
-  const inputOf = (id: Id) => { const n = nodes[id]; if (n?.kind !== "ref") return undefined; const i = lam.params.indexOf(n.target); return i < 0 ? undefined : i; };
+  const all = code.nodes, asInt = PRELUDE_DEFS["as int"];
+  // What as int was given, and whether the node was inside one.
+  const cast = (n: Node | undefined): Node | undefined => { if (!isCall(n) || isUse(n) || n.args.length !== 1) return undefined; const f = all[n.fn]; return f?.kind === "ref" && f.target === asInt ? all[n.args[0]] : undefined; };
+  const through = (id: Id): Node | undefined => { let n = all[id]; for (let inner = cast(n); inner; inner = cast(n)) n = inner; return n; };
+  const nodes = all;
+  const said = (id: Id) => !!cast(all[id]);
+  const inputOf = (id: Id) => { const n = through(id); if (n?.kind !== "ref") return undefined; const i = lam.params.indexOf(n.target); return i < 0 ? undefined : i; };
   const intInput = (j: number | undefined) => j !== undefined && !!isInt?.(lam.params[j]);
   // The bound an input on the other side (`other`) is compared with.
   const boundOf = (id: Id, other: number | undefined): string | null => {
-    const n = nodes[id];
-    if (isIntLit(n, intInput(other))) return `lit ${(n as NodeOf<"lit">).value}`;
+    const n = through(id);
+    if (isIntLit(n, said(id) || intInput(other))) return `lit ${(n as NodeOf<"lit">).value}`;
     const i = inputOf(id);
     return i === undefined ? null : `input ${i}`;
   };
@@ -102,7 +112,7 @@ export function countedCalls(code: Code, self: Id, lam: NodeOf<"lambda">, isInt?
       const call: SelfCall = { call: id, unchanged: new Set(), counts: [] };
       n.args.forEach((a, j) => {
         if (inputOf(a) === j) { call.unchanged.add(j); return; }
-        const m = nodes[a];
+        const m = through(a);
         if (!isCall(m)) return;
         const op = nodes[m.fn];
         if (op?.kind !== "ref") return;
@@ -110,7 +120,7 @@ export function countedCalls(code: Code, self: Id, lam: NodeOf<"lambda">, isInt?
         if (!up && !down) return;
         // x + c or c + x; x − c
         const [x, c] = up && inputOf(m.args[0]) === undefined ? [m.args[1], m.args[0]] : [m.args[0], m.args[1]];
-        if (inputOf(x) !== j || !isPositiveInt(nodes[c], intInput(j))) return;
+        if (inputOf(x) !== j || !isPositiveInt(through(c), said(c) || intInput(j))) return;
         const g = guards.find((g) => g.input === j && g.up === up);
         if (g) call.counts.push({ input: j, up, bound: g.bound });
       });

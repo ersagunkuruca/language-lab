@@ -1,5 +1,16 @@
 # L296: a count the checker can read, four ways (2026-11-29)
 
+**Decided 2026-11-30 (Ersagun): none of the four as written.** No type is
+spelled on a literal. A literal is any number until its place settles it
+or a cast does, and a cast is a function: `as int(0)`, `as int(k)`,
+worked out before the program runs where it is given a literal. It is C's
+content (the literal is at Int) without a spelling of its own, and it
+settles an input with no literal near it too, which was B's reason. Built
+as the prelude's `as int`, which the counting check reads through
+(counting.ts, ters/test/as-int.test.ts). The same day: a decimal nothing
+settles is to be an exact fraction, not a Float64 (a row of its own).
+The rest of this note is kept as written.
+
 For Ersagun to choose from. Nothing here is built. It follows the gap
 [CHOMSKY-2026-11-27](CHOMSKY-2026-11-27.md) found (L293f), the pin
 written in text that was built and reverted on 11-28 (#3585, #3603), and

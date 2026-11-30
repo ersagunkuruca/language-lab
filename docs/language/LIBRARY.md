@@ -56,6 +56,7 @@ There are six kinds of number. Int is a whole number of any size. Float64 is a f
 - **range** : `(Int) -> List Int`. The Ints 0, 1, … up to n − 1, as a list.
 - **whole of** : `(Float64) -> Int`. The whole number at or below x, as an Int: whole of(2.7) is 2, whole of(-0.5) is -1. Always an answer, since a Float64 is finite (whole part is the same as a Choice).
 - **divided or** : `(Float64, Float64, Float64) -> Float64`. a / b, or otherwise when b is 0: divided or(waited, patients, 0) is the mean, or 0 with no patients.
+- **as int** : `(Int) -> Int`. A number as an Int (every whole number, with no largest): as int(k) says k is an Int, and as int(0) is the Int 0, settled before the program runs. It gives the number back as it is; a number that isn't whole can't be given to it.
 - **range from** : `(Int, Int) -> List Int`. The Ints from start up to end, end left out: range from(2, 5) is [2, 3, 4]. Empty when end is not after start.
 - **Rational** (type) (numbers module). An exact fraction, top/bottom, always in lowest terms. The same + − · < work on it. Make one with fraction(1, 3) or as fraction(n); its constructor ratio is private to the library, which keeps the rule.
 - **fraction** : `(Int, Int) -[Choice]-> Rational` (numbers module). top/bottom, exactly, in lowest terms (Euclid's algorithm, textbook); no answer when bottom is 0.

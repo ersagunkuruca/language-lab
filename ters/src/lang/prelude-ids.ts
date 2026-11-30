@@ -44,6 +44,8 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "empty tree": "@lk05v4r73jribg05qiim03a90j",
  // Items added to a set's tree: a page's view adds only new items (memo-calls.ts addedMemoFuncs, C354d).
  "set tree added all": "@61omkgl1l6udn9v1n09ad1bvhr",
+ // The cast to Int, which the counting check reads through (counting.ts, L296).
+ "as int": "@abqlat6k981or4fqubgh003t47",
  // At most so many items, for a count written as a number (represent.ts freshUses, C234).
  "take": "@3ejt3neud5q32mrols3nn7tu58",
  // Appends onto what a loop carries, an array's own (C234).

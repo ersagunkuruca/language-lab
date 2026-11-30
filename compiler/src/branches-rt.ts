@@ -1040,7 +1040,7 @@ let gpuMapsRun = 0;
 // For a test: how many maps ran on the GPU.
 export const pageMapsOnGpu = () => gpuMapsRun;
 export function pageGpu(sites: Record<number, GpuMap>): void { gpuSites = sites; }
-type Gpu = { dev: GPUDeviceLike; pipes: Map<number, Promise<unknown>> };
+type Gpu = { dev: GPUDeviceLike; pipes: Map<number, Promise<unknown>>; spare: Map<string, GpuBuf[]> };
 // What of WebGPU this uses, typed loosely (the compiler has no DOM types).
 type GPUDeviceLike = { pushErrorScope(f: string): void; popErrorScope(): Promise<unknown>; createBuffer(d: object): GpuBuf; createShaderModule(d: object): unknown; createComputePipelineAsync(d: object): Promise<{ getBindGroupLayout(i: number): unknown }>; createBindGroup(d: object): unknown; createCommandEncoder(): { beginComputePass(): { setPipeline(p: unknown): void; setBindGroup(i: number, g: unknown): void; dispatchWorkgroups(x: number, y: number): void; end(): void }; copyBufferToBuffer(a: GpuBuf, ao: number, b: GpuBuf, bo: number, n: number): void; finish(): unknown }; queue: { writeBuffer(b: GpuBuf, o: number, d: ArrayBufferView): void; submit(c: unknown[]): void } };
 type GpuBuf = { mapAsync(m: number): Promise<void>; getMappedRange(): ArrayBuffer; unmap(): void; destroy(): void };
@@ -1048,8 +1048,30 @@ let gpu: Promise<Gpu | null> | undefined;
 // The page's one device, its frames' too (gpu-device.ts, G13).
 const gpuOf = (): Promise<Gpu | null> => (gpu ??= (async () => {
   const dev = await pageDevice<GPUDeviceLike>();
-  return dev ? { dev, pipes: new Map() } : null;
+  return dev ? { dev, pipes: new Map(), spare: new Map() } : null;
 })());
+// The buffers a site's runs use, made once (G27b): each run takes what it
+// needs from what waits, of its size and use, and gives it back when done;
+// a kept list's when no cell holds it (gpu-device.ts GpuItems). At most
+// two of a kind wait; another is destroyed.
+const kinds = new WeakMap<GpuBuf, string>();
+let gpuBuffersMade = 0;
+// For a test: how many buffers the maps made.
+export const pageGpuBuffersMade = () => gpuBuffersMade;
+function bufferOf(g: Gpu, site: number, size: number, usage: number): GpuBuf {
+  const kind = `${site} ${size} ${usage}`, b = g.spare.get(kind)?.pop();
+  if (b) return b;
+  const made = g.dev.createBuffer({ size, usage });
+  gpuBuffersMade++;
+  kinds.set(made, kind);
+  return made;
+}
+function returned(g: Gpu, b: GpuBuf): void {
+  const kind = kinds.get(b), waiting = kind === undefined ? undefined : g.spare.get(kind) ?? [];
+  if (!waiting || waiting.length >= 2) { b.destroy(); return; }
+  waiting.push(b);
+  g.spare.set(kind!, waiting);
+}
 // WebGPU's usage flags, as numbers (GPUBufferUsage, GPUMapMode).
 const STORAGE = 0x80, COPY_SRC = 0x4, COPY_DST = 0x8, UNIFORM = 0x40, MAP_READ = 0x1;
 // A kernel's steps summed (G13c3): how many items it gave back (a step of
@@ -1184,14 +1206,14 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
     const summer = stay ? await g.pipes.get(-1)! as { getBindGroupLayout(i: number): unknown } : null;
     let ins: GpuBuf;
     if (held) ins = held.buffer as GpuBuf;
-    else { const w = (given as { words: Int32Array | Uint32Array }).words; ins = dev.createBuffer({ size: Math.max(4, w.byteLength), usage: STORAGE | COPY_DST }); dev.queue.writeBuffer(ins, 0, w); }
-    const outs = dev.createBuffer({ size: outBytes, usage: STORAGE | COPY_SRC }), steps = dev.createBuffer({ size: bytes, usage: STORAGE | COPY_SRC });
-    const capped = dev.createBuffer({ size: caps.byteLength, usage: STORAGE | COPY_DST });
+    else { const w = (given as { words: Int32Array | Uint32Array }).words; ins = bufferOf(g, site, Math.max(4, w.byteLength), STORAGE | COPY_DST); dev.queue.writeBuffer(ins, 0, w); }
+    const outs = bufferOf(g, site, outBytes, STORAGE | COPY_SRC), steps = bufferOf(g, site, bytes, STORAGE | COPY_SRC);
+    const capped = bufferOf(g, site, caps.byteLength, STORAGE | COPY_DST);
     dev.queue.writeBuffer(capped, 0, caps);
     // Kept on the GPU, only the steps' sum comes back, then the steps and
     // answers only where an item was given back.
-    const job = dev.createBuffer({ size: 16, usage: UNIFORM | COPY_DST }), back = dev.createBuffer({ size: stay ? 12 : outBytes + bytes, usage: MAP_READ | COPY_DST });
-    const sum = stay ? dev.createBuffer({ size: 12, usage: STORAGE | COPY_SRC }) : null;
+    const job = bufferOf(g, site, 16, UNIFORM | COPY_DST), back = bufferOf(g, site, stay ? 12 : outBytes + bytes, MAP_READ | COPY_DST);
+    const sum = stay ? bufferOf(g, site, 12, STORAGE | COPY_SRC) : null;
     const head = new ArrayBuffer(16);
     new Float32Array(head, 0, 1)[0] = budget; new Uint32Array(head, 4, 1)[0] = n;
     // The kernel writes every item's steps, −1 for one given back, so
@@ -1217,7 +1239,7 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
     await back.mapAsync(MAP_READ);
     const all = back.getMappedRange().slice(0);
     back.unmap();
-    for (const b of mine) b.destroy();
+    for (const b of mine) returned(g, b);
     let gave = false;
     if (stay) {
       const [given, lo, hi] = new Uint32Array(all, 0, 3);
@@ -1225,19 +1247,18 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
       total = hi * 4294967296 + lo;
       if (gave) spent = new Float32Array(await bufferWords(steps, bytes), 0, n);
     } else spent = new Float32Array(all, outBytes, n);
-    steps.destroy();
+    returned(g, steps);
     ran = true;
-    if (!stay) { out = new Int32Array(all, 0, n * k); if (held) items = await held.items(); return; }
+    if (!stay) { returned(g, outs); out = new Int32Array(all, 0, n * k); if (held) items = await held.items(); return; }
     // Kept: the answers as a list on the GPU, made of the first item's
     // kind when read back.
     const first = held ? null : items![0];
-    stayed = new GpuItems(outs, n, k, async () => readItems(outs, n, k, m.words!.out, first ?? (await held!.items())[0]));
-    if (!gave) return;
+    if (!gave) { stayed = new GpuItems(outs, n, k, async () => readItems(outs, n, k, m.words!.out, first ?? (await held!.items())[0]), (b) => returned(g, b as GpuBuf)); return; }
     // An item given back: the answers and the items come back, and every
     // answer is put together here, as without a list kept.
     out = new Int32Array(await bufferWords(outs, outBytes));
+    returned(g, outs);
     if (held) items = await held.items();
-    stayed = undefined;
   })().catch(() => undefined);
   const finish = (): unknown => {
     // No GPU after all: in turn, and never again here.
