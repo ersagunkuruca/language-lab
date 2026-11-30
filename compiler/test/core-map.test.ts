@@ -95,3 +95,16 @@ test("a saved page's script carries no node ids; the preview's keeps its stops' 
   assert.deepEqual(idsIn(corePageScript(ir, p.pres.names[main], "$core", "dice", undefined, undefined, true)), []);
   assert.ok(idsIn(corePageScript(ir, p.pres.names[main], "$core", "dice")).length > 0);
 });
+
+// On Windows a page's runtime is a path with backslashes: the imports
+// beside it keep its folder (bench-rain's build-web found "core-rt.ts"
+// alone, 11-30).
+test("a page's imports beside its runtime keep a Windows path's folder", async () => {
+  const { corePageScript } = await import("../src/core-js.ts");
+  const p = load("dice"), main = p.named("main");
+  const ir = lowerCore(p.code, p.info, p.pres.names, [main]);
+  const page = "C:\\lab\\compiler\\src\\core-page.ts";
+  const from = [...corePageScript(ir, p.pres.names[main], page, "dice", undefined, undefined, true).matchAll(/ from (".*?");/g)].map((m) => JSON.parse(m[1]) as string);
+  assert.ok(from.length > 1, from.join(" "));
+  for (const f of from) assert.ok(f.startsWith("C:\\lab\\compiler\\src\\"), f);
+});

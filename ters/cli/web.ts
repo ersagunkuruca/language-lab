@@ -14,7 +14,9 @@ import { corePageScript, coreSoundScript, hostOpsOf, lowerCore, scriptSolves } f
 const here = import.meta.dirname;
 const esbuild = () => import("esbuild").catch(() => { throw new Error("a page needs esbuild to bundle it (npm install in ters/)"); });
 
-const at = (path: string) => JSON.stringify(join(here, path));
+// With forward slashes, as on Windows too: the page's imports beside one
+// are worked out by replacing its last part after a `/` (core-js.ts).
+const at = (path: string) => JSON.stringify(join(here, path).replaceAll("\\", "/"));
 // A page with sound (AUDIO.md, A2) also carries its program bundled for the
 // audio thread (core-sound.ts), which runs main again there.
 const hasSound = (code: Code) => nodesOfKindIn(code.nodes, "ref").some((n) => n.kind === "ref" && (n.target === HTML_V.listen || n.target === HTML_V.listenStereo));
