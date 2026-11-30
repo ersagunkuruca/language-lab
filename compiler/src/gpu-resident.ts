@@ -17,6 +17,10 @@
 // `sites`. No value holding the record goes to anything but the page's
 // cells (which hold it, and compare a list on the GPU as itself) or the
 // definitions it is given to; and no function sent away captures one.
+// A function capturing one is only called, or continued with (a map's
+// rest), never kept in a value: so between a page's events only its cells
+// hold the list, and its buffer goes back to the kernel when they let go
+// (G27b, gpu-device.ts).
 //
 // Walked in the lowered core IR, where the maps' and draws' sites are.
 
@@ -98,6 +102,33 @@ export function residentLists(ir: CoreIR, kernels: Record<number, GpuMap>, held:
   const siteOf = (e: SExpr) => (e.k === "world" && e.op === "mapAway" && e.args[3]?.k === "num" ? e.args[3].v : -1);
   const words = (s: number) => kernels[s]?.result === "words";
 
+  // Whether a function's value at `a` is only called: applied, or a page
+  // map's rest, through lets, ifs, the definitions it is given to and the
+  // closures that capture it, never kept in a value.
+  const calledKnown = new Map<string, boolean>();
+  const once = (k: string, uses: At[]): boolean => {
+    const was = calledKnown.get(k);
+    if (was !== undefined) return was;
+    calledKnown.set(k, true);
+    const ok = uses.every(called);
+    calledKnown.set(k, ok);
+    return ok;
+  };
+  const called = (a: At): boolean => {
+    const p = a.up;
+    if (!p) return !asValue.has(a.fn) && (callsOf.get(a.fn) ?? []).every(called);
+    const e = p.e;
+    switch (e.k) {
+      case "let": return a.kid === 1 ? called(p) : once(`${a.fn}:${e.i}`, uses.get(`${a.fn}:${e.i}`) ?? []);
+      case "if": case "case": return a.kid !== 0 && called(p);
+      case "budget": case "attempt": case "handle": case "released": return called(p);
+      case "call": return once(`${e.fn}:${a.kid}`, uses.get(`${e.fn}:${a.kid}`) ?? []);
+      case "apply": return a.kid === 0;
+      case "closure": return called(p) && once(`cap ${e.fn}:${a.kid}`, capUses.get(`${e.fn}:${a.kid}`) ?? []);
+      case "world": return e.op === "mapAway" && a.kid === e.args.length - 1;
+      default: return false;
+    }
+  };
   for (const r of ir.records) {
     const variant = ir.code.nodes[r.variant];
     r.fields.forEach((f, i) => {
@@ -179,7 +210,7 @@ export function residentLists(ir: CoreIR, kernels: Record<number, GpuMap>, held:
         if (e.k === "closure") { for (let c: At = p; c.up; c = c.up) if (c.up.e.k === "world" && c.up.e.op === "mapAway" && c.kid === 1) return true; }
         return false;
       });
-      if (leaks) return;
+      if (leaks || all.some((a) => a.up?.e.k === "closure" && contains(typeOf(a.e, a.fn) ?? "f64", r.key) && !called(a.up))) return;
       // The maps whose answers go back into the field.
       for (const s of sites) {
         const w = all.find((a) => siteOf(a.e) === s)!.e as Extract<SExpr, { k: "world" }>;

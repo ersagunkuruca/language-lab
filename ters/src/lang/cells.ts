@@ -28,6 +28,7 @@ import type { Value } from "./run-values.ts";
 import { ArrayView, arrayOf, itemsIn, replaceIn } from "./array-view.ts";
 import { CONS, NIL } from "./std-ids.ts";
 import { DirectMap, held, Keyed, PairMap, Table } from "./table.ts";
+import { cellHolds, cellsQuiet } from "./gpu-device.ts";
 
 const CLEAN = 0, CHECK = 1, DIRTY = 2;
 
@@ -542,6 +543,7 @@ export class Cells {
   cell(initial: Value, label = "cell", lists?: Lists): Value {
     const n = this.node(null, this.plain ? initial : this.plainOf(initial), label), c = this.wrap(n), place = this.made++;
     if (lists?.views && longList(n.value as Value, lists.views)) taped(n, lists);
+    cellHolds(undefined, n.value);
     this.order.set(n, place);
     this.onCell?.(c, place);
     this.kept?.push({ cell: c, first: n.value as Value });
@@ -628,7 +630,8 @@ export class Cells {
     if (!n) throw new Error("write needs a cell");
     if (n.compute) throw new Error("a formula can't be written: write the cells it reads");
     if (this.plain) {
-      if (this.journal) { const old = n.value as Value; this.journal.undo.push(() => { n.value = old; }); }
+      if (this.journal) { const old = n.value as Value; this.journal.undo.push(() => { cellHolds(n.value, old); n.value = old; }); }
+      cellHolds(n.value, v);
       n.value = v;
       if (this.onWrite) this.onWrite(this.order.get(n)!, v);
       return;
@@ -646,6 +649,8 @@ export class Cells {
     if (apart ? apart.every((p) => !p.sure && this.same(p.a, p.b)) : this.same(n.value as Value, v)) return;
     const was = at === undefined ? n.value as Value : undefined;
     if (this.journal) { const old = n.value as Value; this.journal.undo.push(() => this.write(c, old)); }
+    // A list kept on the GPU it held or holds now (gpu-device.ts, G27b).
+    cellHolds(n.value, v);
     n.value = v;
     if (this.onWrite) this.onWrite(this.order.get(n)!, v);
     this.wake(n, at, what, was, v, looked ? apart : undefined);
@@ -1137,6 +1142,9 @@ export class Cells {
       const n = this.queue.shift()!;
       if (!n.disposed) this.around(() => this.update(n));
     }
+    // No handler runs: a list kept on the GPU no cell holds goes back to
+    // its kernel (gpu-device.ts, G27b).
+    cellsQuiet();
   }
 
   // Bring a formula or watcher up to date: a "check" one asks its sources
