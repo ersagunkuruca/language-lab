@@ -48,7 +48,7 @@ import { intCases, usesIntCases } from "./int-cases.ts";
 import { packsWritten, usesPacking } from "./packs.ts";
 import { sharedFields, usesSharedFields } from "./shared-fields.ts";
 import { useDirections } from "./directions.ts";
-import { LIBRARY } from "./library.ts";
+import { LIBRARY, RATIONAL_TYPE } from "./library.ts";
 
 const num: Type = { t: "con", id: NUMBER, args: [] };
 const pure: Row = { effs: [], tail: null };
@@ -323,7 +323,9 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
   const fitsAt = (v: number, t: Type) => [...(s.needs.get(v)?.keys() ?? [])].every((i) => !!implementationOf(info, i, t));
   const intFits = (v: number) => fitsAt(v, int);
   // A variable only Int can stand for (one needing Bits, L193) is Int.
-  const otherwise = (v: number): Type => ((s.whole.has(v) && !s.fractional.has(v) && !s.numbers.has(v) && s.arith.has(v)) || !fitsAt(v, num)) && intFits(v) ? int : num;
+  const exact: Type = { t: "con", id: RATIONAL_TYPE, args: [] };
+  const otherwise = (v: number): Type => ((s.whole.has(v) && !s.fractional.has(v) && !s.numbers.has(v) && s.arith.has(v)) || !fitsAt(v, num)) && intFits(v) ? int
+    : s.fractional.has(v) && !s.numbers.has(v) && fitsAt(v, exact) ? exact : num;
   // A type with the definition's variables replaced, and every number-type
   // variable left open made its default.
   // (A part with nothing to close is the one given, as `open` below.)
