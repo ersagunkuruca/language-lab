@@ -22,7 +22,7 @@ import type { Info } from "../../ters/src/lang/infer.ts";
 import { infer } from "../../ters/src/lang/infer.ts";
 import { Lang } from "../../ters/src/lang/dsl.ts";
 import { LIBRARY, FLOAT32_TYPE } from "../../ters/src/lang/library.ts";
-import { BOOL, CONS, INT_OPS, IO, LIST, NONE, SOME } from "../../ters/src/lang/std-ids.ts";
+import { BOOL, INT_OPS, IO, LIST, NONE, SOME } from "../../ters/src/lang/std-ids.ts";
 import { INT, NUMBER, type Type } from "../../ters/src/lang/types.ts";
 import { compiledDefs, compiledMain } from "./core-js.ts";
 
@@ -194,21 +194,6 @@ export function bake(code: Code, info: Info, names: Record<Id, string>, def: Id,
   return { def, key, file, ms };
 }
 
-// The bytes a value's file holds at least (its encoder's: 8 a Float64, 4
-// another leaf and a list's length), read from the value compiled code
-// made: a list an array, a list's items, or its cells.
-export function bytesOf(v: unknown, l: Layout): number {
-  if (l.k === "f64") return 8;
-  if (l.k !== "record" && l.k !== "list") return 4;
-  const o = v as { f0?: unknown; fields?: unknown[]; tag?: unknown; items?: () => unknown[] } | null;
-  if (l.k === "record") return l.fields.reduce((n, f, i) => n + bytesOf((o as Record<string, unknown> | null)?.[`f${i}`] ?? o?.fields?.[i], f), 0);
-  let n = 4;
-  if (Array.isArray(v)) { for (const x of v) n += bytesOf(x, l.item); return n; }
-  if (typeof o?.items === "function") { for (const x of o.items()) n += bytesOf(x, l.item); return n; }
-  for (let c = o as { f0?: unknown; f1?: unknown; fields?: unknown[]; tag?: unknown } | null; c && c.tag === CONS; c = (c.f1 ?? c.fields?.[1]) as typeof c) n += bytesOf(c.f0 ?? c.fields?.[0], l.item);
-  return n;
-}
-
 // The definition's body rewritten into its decoder, the body as written
 // where there are no bytes.
 export function withDecoder(code: Code, info: Info, b: Baked): Code {
@@ -233,8 +218,6 @@ export function withDecoder(code: Code, info: Info, b: Baked): Code {
 // Node. rain-page's `start pane` doesn't pay: 20,000 records read back
 // cost what making them from their seeds does (BAKING.md).
 export const CARRY_MS_PER_KB = 0.036;
-// A file this big is weighed by its bytes first (bakedPage).
-export const BIG_BAKE = 1 << 20;
 // A definition's way held in the decisions file (G16d): computed as
 // written, or baked however small its work.
 export type BakeWay = "at start" | "baked to a file";
@@ -250,32 +233,17 @@ export function bakedPage(code: Code, info: Info, names: Record<Id, string>, mai
     const l = t && layoutOf(code, info, info.subst.zonk(t));
     return !!l && holdsList(l);
   });
-  const run = (c: Code, i: Info, name: string, world: object | undefined): { ms: number; value: unknown } => {
+  const timed = (c: Code, i: Info, name: string, world: object | undefined): number => {
     const f = (compiledDefs(c, i, names, [name], { print: () => {}, world } as never) as Record<string, unknown>)[name];
     const t0 = performance.now();
-    const value = typeof f === "function" ? (f as () => unknown)() : undefined;
-    return { ms: performance.now() - t0, value };
+    if (typeof f === "function") (f as () => unknown)();
+    return performance.now() - t0;
   };
-  const timed = (c: Code, i: Info, name: string, world: object | undefined): number => run(c, i, name, world).ms;
   let out = code;
   const files: Record<string, Uint8Array> = {}, weighed: Weighed[] = [];
   for (const d of candidates) {
     const way = held.get(d);
     if (way === "at start") { weighed.push({ def: d, name: names[d], computeMs: 0, decodeMs: 0, carryMs: 0, bytes: 0, baked: false, held: way }); continue; }
-    // A big one whose file alone takes longer to carry than computing it
-    // does can't pay, and isn't encoded: its encoder makes a list of every
-    // byte (rain's start pane at 2 million drops: 40 MB, 8 GB to encode).
-    // A small one is cheap to encode, and its weighing is kept.
-    if (!way) {
-      const t = info.schemes.get(d)?.type ?? info.typeOf.get(d), l = t && layoutOf(code, info, info.subst.zonk(t));
-      const key = l && bakeKey(code, d, l);
-      if (l && key && !store?.file(key) && !store?.weighed(key)) {
-        let made: { ms: number; value: unknown };
-        try { made = run(code, info, names[d], undefined); } catch { continue; }
-        const bytes = bytesOf(made.value, l), carryMs = (bytes * 4) / 3 / 1024 * CARRY_MS_PER_KB;
-        if (bytes >= BIG_BAKE && carryMs >= 0.9 * made.ms) { weighed.push({ def: d, name: names[d], computeMs: made.ms, decodeMs: 0, carryMs, bytes, baked: false }); continue; }
-      }
-    }
     const b = bake(code, info, names, d, store);
     if (typeof b === "string") continue;
     const file = `baked/${b.key}.bin`, carryMs = (b.file.length * 4) / 3 / 1024 * CARRY_MS_PER_KB;
