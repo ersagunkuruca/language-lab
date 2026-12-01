@@ -248,6 +248,12 @@ test("a product of factors run backwards to 0 has each factor's root", () => {
     k.define(k.def("four"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.mul, k.call(B.mul, less(x, 1), less(x, -2)), less(x, 3)), less(x, -4))), k.lit(0)));
     // Eleven equations: past six they sleep, and were never seen together (L301).
     k.define(k.def("five"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.mul, k.call(B.mul, k.call(B.mul, less(x, 1), less(x, -2)), less(x, 3)), less(x, -4)), less(x, 5))), k.lit(0)));
+    // Each factor is solved alone (L303): the scan of the whole product
+    // reaches a thousand either way, and can't tell two roots between its
+    // points from none.
+    k.define(k.def("far"), all(k.fn(["x"], (x) => k.call(B.mul, less(x, 1000), less(x, -2000))), k.lit(0)));
+    k.define(k.def("near"), all(k.fn(["x"], (x) => k.call(B.mul, less(x, 0.001), less(x, 0.002))), k.lit(0)));
+    k.define(k.def("rooted"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.sqrt, x), less(x, 4))), k.lit(0)));
     k.define(k.def("sum"), all(k.fn(["x"], (x) => k.call(B.add, k.call(B.mul, x, x), x)), k.lit(12)));
   }, LIBRARY.code);
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
@@ -256,6 +262,9 @@ test("a product of factors run backwards to 0 has each factor's root", () => {
   assert.deepEqual(run("three"), [-1, 0, 1]);
   assert.deepEqual(run("four"), [-4, -2, 1, 3]);
   assert.deepEqual(run("five"), [-4, -2, 1, 3, 5]);
+  assert.deepEqual(run("far"), [-2000, 1000]);
+  assert.deepEqual(run("near"), [0.001, 0.002]);
+  assert.deepEqual(run("rooted"), [0, 4]);
   assert.deepEqual(run("sum"), [-4, 3]);
 });
 
