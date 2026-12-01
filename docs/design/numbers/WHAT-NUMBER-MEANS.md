@@ -120,6 +120,10 @@ Credit: Haskell's numeric literals and defaulting (Haskell 2010 report
   Rounding is exact on them too (L299h): `floor`, `whole part` and
   `show decimals` are an interface, Rounding, that Float64 and Rational
   implement, so `floor((0.7 + 0.1) · 10)` is 8.
+  A whole power is exact too (L299l, Ersagun 2026-12-01: in the base's
+  own type): `power` is an interface, Power, that Int, Float64, Float32
+  and Rational implement, so `power(0.1, 2)` is 0.01 and `power(2, 100)`
+  an Int.
 - In the editor, typing `3` where an Int goes gives an Int literal.
 - A GPU program's entry point that is generic over numbers (a plain
   literal makes `halfway(a) = mix(a, 10, 0.5)` one) is lowered at

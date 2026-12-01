@@ -29,7 +29,7 @@
 
 import { children, parentLookup, type Code, type Id, type NodeOf, isUse, isCall } from "../model.ts";
 import { B } from "../prelude.ts";
-import { ARITH, ARRAY_OPS, CONS, DIVIDE, FALSE, INT_OPS, NIL, S, TRIG_OPS, TRUE } from "./std.ts";
+import { ARITH, ARRAY_OPS, CONS, DIVIDE, WHOLE_POWER, FALSE, INT_OPS, NIL, S, TRIG_OPS, TRUE } from "./std.ts";
 import { fractionCase, originalOf, PRELUDE_DEFS } from "./prelude-ids.ts";
 
 // A list's length, as written and as a stored list's rows do it; and the
@@ -61,6 +61,9 @@ export const PARTIAL: Record<Id, (s: (i: number) => Signs, lit: (i: number) => n
   [INT_OPS.quotient]: (s) => !(s(1) & ZERO),
   [INT_OPS.remainder]: (s) => !(s(1) & ZERO),
   [INT_OPS.power]: (s) => !(s(1) & NEG),
+  // The one power (Power's), whatever the type: to an exponent known not
+  // negative every number has it (L299l).
+  [WHOLE_POWER]: (s) => !(s(1) & NEG),
   [B.sqrt]: (s) => !(s(0) & NEG),
   [B.log]: (s) => s(0) === POS || !(s(0) & ~POS),
   // 0 to a negative power, or a negative one to a fractional power.
@@ -319,7 +322,7 @@ export function signAnalysis(code: Code) {
     // Trig's exp too, in a definition generic in its number (tobler speed).
     if (f === B.exp || f === TRIG_OPS.exp) return POS;
     if (f === B.log && numLit(n.args[0], env) !== null && numLit(n.args[0], env)! > 0) { const v = Math.log(numLit(n.args[0], env)!); return v > 0 ? POS : v < 0 ? NEG : ZERO; }
-    if (f === B.pow) return a(0) === POS ? POS : ANY;
+    if (f === B.pow || f === WHOLE_POWER) return a(0) === POS ? POS : ANY;
     if (f === S.abs || f === INT_OPS.abs || f === ARITH.abs) { const s = a(0); return (s & NONZERO ? POS : 0) | (s & ZERO); }
     if (f === INT_OPS.toNumber) return a(0);
     // A sum of squares, total(zip parts(·, x, x)), is never negative.
