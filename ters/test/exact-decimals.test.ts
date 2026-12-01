@@ -198,3 +198,17 @@ test("1 / 10 + 2 / 10 = 3 / 10 typed is true", () => {
     ["sqrt(4) / 3", "0.666666667 : Float64"],
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
+
+// L316: a fraction's < took an unknown fraction apart to compare it, and
+// its other equations then had no unknown to solve for.
+test("a fraction's equation with a branch on the unknown runs backwards", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["all(inverse((x) => abs(x) + x, 0.5))", "[0.25]"],
+    ["all(inverse((x) => (if x < 0 then 0 − x else x) + x, 0.5))", "[0.25]"],
+    ["all(inverse((x) => (if x < 0 then x · 3 else x) + x, 0.5))", "[0.25]"],
+    ["all(inverse((x) => abs(x), 0.5))", "[0.5, -0.5]"],
+    ["all(inverse((x) => (if x < 0.3 then 2 · x else 3 · x), 0.5))", "[0.25]"],
+  ]) assert.match(did("eval", { text }), new RegExp(`^= ${value.replace(/[[\].]/g, "\\$&")} : List`), text);
+  assert.equal(did("eval", { text: "0.25 < 0.5" }), "= true : Bool");
+});
