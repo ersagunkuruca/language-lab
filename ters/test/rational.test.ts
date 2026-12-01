@@ -169,6 +169,16 @@ test("fractions run backwards exactly: any two sides give the third", async () =
     { d: fn("half less", (a) => k.call(ARITH.sub, q("1/2"), a)), out: [1, 6], want: ["1/3"] },
     { d: fn("negated", (a) => k.call(ARITH.add, k.call(ARITH.neg, a), q("1/4"))), out: [1, 2], want: ["-0.25"] },
     { d: fn("by three quarters", (a) => k.call(lib("divide fractions"), a, q("3/4"))), out: [2, 1], want: ["1.5"] },
+    // The unknown met more than once is a polynomial's root, those that
+    // are fractions, smallest first (L299j): 1/2 has no such root.
+    { d: fn("squared", (a) => k.call(ARITH.mul, k.call(ARITH.mul, a, a), q(1))), out: [9, 4], want: ["-1.5", "1.5"] },
+    { d: fn("squared to one", (a) => k.call(ARITH.mul, k.call(ARITH.mul, a, a), q(1))), out: [1, 1], want: ["-1", "1"] },
+    { d: fn("squared to nothing", (a) => k.call(ARITH.mul, k.call(ARITH.mul, a, a), q(1))), out: [0, 1], want: ["0"] },
+    { d: fn("squared to a half", (a) => k.call(ARITH.mul, k.call(ARITH.mul, a, a), q(1))), out: [1, 2], want: [] },
+    { d: fn("square less itself", (a) => k.call(ARITH.sub, k.call(ARITH.mul, a, a), k.call(ARITH.mul, a, q(1)))), out: [3, 4], want: ["-0.5", "1.5"] },
+    { d: fn("cubed", (a) => k.call(ARITH.mul, k.call(ARITH.mul, k.call(ARITH.mul, a, a), a), q(1))), out: [1, 8], want: ["0.5"] },
+    { d: fn("one more, squared", (a) => k.call(ARITH.mul, k.call(ARITH.add, a, q(1)), k.call(ARITH.add, a, q(1)))), out: [9, 4], want: ["-2.5", "0.5"] },
+    { d: fn("twice the square", (a) => k.call(ARITH.mul, k.call(ARITH.mul, q(2), a), a)), out: [1, 2], want: ["-0.5", "0.5"] },
     // 0 · x is 0 for every x, and never 1.
     { d: fn("nothing", (a) => k.call(ARITH.mul, q(0), a)), out: [1, 1], want: [] },
   ];

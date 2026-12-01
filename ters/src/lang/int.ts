@@ -107,7 +107,9 @@ export function divides(a: Int, b: Int): Int[] | null {
 export function squareRoots(a: Int): Int[] {
   const n = big(a);
   if (n < 0n) return [];
-  if (n < 2n) return [norm(n)];
+  if (n === 0n) return [0];
+  // 1 has two, as every square but 0 (it gave only 1: x · x = 1 lost −1).
+  if (n === 1n) return [1, -1];
   let x = n, y = (x + 1n) / 2n;
   while (y < x) [x, y] = [y, (y + n / y) / 2n];
   return x * x === n ? [norm(x), norm(-x)] : [];
