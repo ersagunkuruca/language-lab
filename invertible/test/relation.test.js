@@ -178,3 +178,29 @@ test('atan2 is a primitive with inverses on its ray and derivatives', () => {
   assert.equal(solve(rel, { t: 3 * Math.PI / 4, x: 2 }).solutions.length, 0);
   assert.ok(Math.abs(solve(rel, { t: Math.PI / 6, y: 1 }).canonical.x - Math.sqrt(3)) < 1e-9);
 });
+
+// exp(x) · (x − 2) is exactly 0 below about −745, where exp runs out of
+// digits: the scan took each grid point there for a root.
+test('a stretch where the residual is exactly 0 is not a list of roots', async () => {
+  const { call, num, v } = await import('../src/expr.js');
+  const rel = relation({ name: 'here', ports: ['x'], eqs: [{ lhs: num(0), rhs: call('mul', call('exp', v('x')), call('sub', v('x'), num(2))) }] });
+  assert.deepEqual(solve(rel, {}).solutions.map((s) => s.values.x), [2]);
+});
+
+// A root where the residual touches 0 without crossing it was found as the
+// least |f|, good to eight digits only: x⁴ − 2x² = −1 gave ±0.99999998.
+test('scanned roots come closest to zero first, r before -r', async () => {
+  const { call, num, v } = await import('../src/expr.js');
+  const x = v('x'), m = (a, b) => call('mul', a, b);
+  const roots = solve(relation({ name: 'here', ports: ['x'], eqs: [{ lhs: num(0), rhs: call('sub', m(m(x, x), x), x) }] }), {}).solutions.map((s) => s.values.x);
+  assert.deepEqual(roots, [0, 1, -1]);
+});
+
+test('a double root is found to full precision', async () => {
+  const { call, num, v } = await import('../src/expr.js');
+  const x = v('x'), m = (a, b) => call('mul', a, b);
+  const roots = (eq) => solve(relation({ name: 'here', ports: ['x'], eqs: [eq] }), {}).solutions.map((s) => s.values.x).sort((a, b) => a - b);
+  assert.deepEqual(roots({ lhs: num(-1), rhs: call('sub', m(m(m(x, x), x), x), m(m(num(2), x), x)) }), [-1, 1]);
+  assert.deepEqual(roots({ lhs: num(2), rhs: call('add', call('div', num(1), x), x) }), [1]);
+  assert.deepEqual(roots({ lhs: num(-2.25), rhs: call('sub', m(x, x), m(num(3), x)) }), [1.5]);
+});

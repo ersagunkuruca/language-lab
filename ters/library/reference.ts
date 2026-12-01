@@ -14,7 +14,7 @@ import { infer } from "../src/lang/infer.ts";
 import { CASES, HTML_MODULE, LIBRARY, NUMBERS, PRELUDE, SIGNALS, SOUNDS, STEADY, TUNINGS, VECTORS } from "../src/lang/library.ts";
 import { checkOptions } from "../src/lang/load.ts";
 import type { Module } from "../src/lang/modules.ts";
-import { DIVIDE, SIGS, std } from "../src/lang/std.ts";
+import { DIVIDE, ROUNDING_OPS, WHOLE_POWER, SIGS, std } from "../src/lang/std.ts";
 import { schemeArith, schemeNeeds, showType, Subst, type Type } from "../src/lang/types.ts";
 
 // A module's definition by its name, so the sections below can list them.
@@ -28,16 +28,18 @@ const of = (...ms: Module[]) => (...names: string[]): Id[] => names.map((name) =
 const prelude = of(PRELUDE, NUMBERS), vectors = of(VECTORS), html = of(HTML_MODULE), steady = of(STEADY), cases = of(CASES), signals = of(SIGNALS), tunings = of(TUNINGS), sounds = of(SOUNDS);
 // Rational's, Fixed's and Float32's `as float64`, the one name (L156), in
 // that order. (All in the numbers module, L207e, L207f4 and L286.)
-const [ratioAsFloat, fixedAsFloat, float32AsFloat, numberAsFloat] = NUMBERS.exports.filter((e) => LIBRARY.names[e] === "as float64");
+const [ratioAsFloat, fixedAsFloat, numberAsFloat, float32AsFloat] = NUMBERS.exports.filter((e) => LIBRARY.names[e] === "as float64");
 const b = (...ops: string[]) => ops.map((op) => `builtin.${op}`);
 const t = (...names: string[]) => names.map((name) => `std.${name}`);
 
 interface Section { title: string; intro: string; ids: Id[] }
 export const SECTIONS: Section[] = [
-  { title: "Numbers", intro: "There are six kinds of number. Int is a whole number of any size. Float64 is a floating-point number, like most languages' (0.1 + 0.2 isn't exactly 0.3). Rational is an exact fraction. Algebraic is an exact root of a polynomial, like √2, so √2 · √2 is exactly 2. Complex is re + im·i. Fixed counts steps of 2⁻³², the same bits on every machine. Float32 is the 32-bit float a GPU computes in, each step rounded to it, so it gives the same answer on the CPU and on a GPU. Word8, Word16, Word32 and Word64 wrap around at 2⁸, 2¹⁶, 2³² and 2⁶⁴, for hashes, generators and bytes, with bits and, or, xor and shifts (Bits, which Int has too). Mat2, Mat3 and Mat4 are small matrices, with · the matrix product. One + − · < works on all of them, and one divide on all but Int (whose quotient and remainder are another operation), and the checker works out which kind you mean. Together they are the Numbers, and a type says \"where a is a Number\" when any of them will do. A plain literal is some Number too: 3 is an Int where an Int is needed and a Float64 where a Float64 is, 0.5 can be anything but an Int. One that nothing fixes is an Int when it is whole and a Float64 when it isn't, so 2 + 3 alone is exact. Values never mix by themselves: as float64 turns an Int into a Float64, whole part goes back, and as fraction and as complex turn into the others. The versions \"at Float64\" and \"at Int\" are what the one + turns into once the kind is known, so the palette offers the one +. A type of your own joins the one + − · −x with a definition of type Arithmetic T, and the one < with one of type Ordered T.",
+  { title: "Numbers", intro: "There are six kinds of number. Int is a whole number of any size. Float64 is a floating-point number, like most languages' (0.1 + 0.2 isn't exactly 0.3). Rational is an exact fraction. Algebraic is an exact root of a polynomial, like √2, so √2 · √2 is exactly 2. Complex is re + im·i. Fixed counts steps of 2⁻³², the same bits on every machine. Float32 is the 32-bit float a GPU computes in, each step rounded to it, so it gives the same answer on the CPU and on a GPU. Word8, Word16, Word32 and Word64 wrap around at 2⁸, 2¹⁶, 2³² and 2⁶⁴, for hashes, generators and bytes, with bits and, or, xor and shifts (Bits, which Int has too). Mat2, Mat3 and Mat4 are small matrices, with · the matrix product. One + − · < works on all of them, and one divide on all but Int (whose quotient and remainder are another operation), and the checker works out which kind you mean. Together they are the Numbers, and a type says \"where a is a Number\" when any of them will do. A plain literal is some Number too: 3 is an Int where an Int is needed and a Float64 where a Float64 is, 0.5 can be anything but an Int. One that nothing fixes is an Int when it is whole and an exact fraction when it isn't, so 2 + 3 and 0.1 + 0.2 alone are exact (0.1 + 0.2 = 0.3); as float64 of one says Float64, and a number with a unit, 2 s, is a Float64. Values never mix by themselves: as float64 turns an Int into a Float64, whole part goes back, and as fraction and as complex turn into the others. The versions \"at Float64\" and \"at Int\" are what the one + turns into once the kind is known, so the palette offers the one +. A type of your own joins the one + − · −x with a definition of type Arithmetic T, and the one < with one of type Ordered T.",
     ids: [...b("arith.add", "arith.sub", "arith.mul", "arith.neg", "arith.less", "arith.abs"), ...t("arithmetic", "ordered", "literal"), ...b("byItsWays"), ...prelude("at most", "more than", "at least", "smaller", "larger"),
       ...t("trig"), ...["sin", "cos", "tan", "exp", "log"].map((op) => `std.trig.trig.${op}`),
       ...t("division"), DIVIDE,
+      ...t("rounding"), ROUNDING_OPS.floor, ROUNDING_OPS.wholePart, ROUNDING_OPS.showDecimals,
+      ...t("power"), WHOLE_POWER,
       ...b("div", "sqrt", "pow", "atan2", "abs", "floor", "mod", "float32", "show", "range"), ...prelude("show decimals", "near"), numberAsFloat,
       ...b("int.quotient", "int.remainder", "int.power", "int.lowestTerms", "int.read", "int.toNumber", "int.wholePart", "int.abs", "int.shiftDown", "int.show", "int.range"), ...prelude("whole of", "divided or", "as int"), ...prelude("range from"),
       ...prelude("Rational", "fraction", "as fraction"), ratioAsFloat,

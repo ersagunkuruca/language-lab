@@ -101,6 +101,29 @@ Credit: Haskell's numeric literals and defaulting (Haskell 2010 report
   `inc(x) = x + 1` on its own is `(Int) -> Int`, and `inc(2.5)` uses a
   Float64 copy of it. A record of Float64s stays one. Tests that meant
   Float64 for a bare whole literal now write it at Float64.
+- Since L299 (Ersagun, 2026-11-30: "I type a number I expect that to be
+  exactly that number until stated otherwise") a number type nothing
+  fixes that a literal with a fraction part gave is Rational, an exact
+  fraction, where Rational has everything the uses need; else Float64 as
+  before. `0.1 + 0.2 = 0.3` is true, `inc(2.5)` uses a Rational copy, and
+  a fraction whose digits end shows as them (0.3), one whose digits don't
+  as top/bottom (1/3). A number with a unit (`9.81 m/s²`) stays a
+  Float64, as units were decided (L252). A use that needs a Float64 (`sqrt`, a field that
+  is one) settles the literal as before, and `as float64(0.1)` says it.
+  In a shader an open decimal is a Float64, since a GPU has no exact
+  fractions (scalar.ts gives arith.ts `floats`). Run backwards, a number
+  given at a fraction is exact and the bounds follow fractions (L299b).
+  A number written with more digits than a Float64 holds keeps them
+  (L299f): the literal carries its digits as written beside its value
+  (model.ts `digits`), and at an Int or a fraction it is those digits, so
+  `12345678901234567890 + 0.5` is 12345678901234567890.5.
+  Rounding is exact on them too (L299h): `floor`, `whole part` and
+  `show decimals` are an interface, Rounding, that Float64 and Rational
+  implement, so `floor((0.7 + 0.1) · 10)` is 8.
+  A whole power is exact too (L299l, Ersagun 2026-12-01: in the base's
+  own type): `power` is an interface, Power, that Int, Float64, Float32
+  and Rational implement, so `power(0.1, 2)` is 0.01 and `power(2, 100)`
+  an Int.
 - In the editor, typing `3` where an Int goes gives an Int literal.
 - A GPU program's entry point that is generic over numbers (a plain
   literal makes `halfway(a) = mix(a, 10, 0.5)` one) is lowered at

@@ -14,7 +14,7 @@ import { CheckCache } from "../ters/src/lang/check-cache.ts";
 import { groupStore } from "./checkStore.ts";
 import { isCall, isPublished, isUse, isBound, useTarget, type Call, type Use } from "../ters/src/model.ts";
 import { answerKeys } from "../ters/src/lang/ports.ts";
-import { LIBRARY, NUMBERS, PRELUDE, TREES } from "../ters/src/lang/library.ts";
+import { LIBRARY, NUMBERS, PRELUDE, RATIONAL_TYPE, TREES } from "../ters/src/lang/library.ts";
 import { B } from "../ters/src/prelude.ts";
 import { pinsOf, showPin, type Pins } from "../ters/src/lang/signatures.ts";
 import { dropLoose, setLoose, wireIn } from "./drafts.ts";
@@ -23,11 +23,11 @@ import { partNamed } from "../ters/src/lang/results.ts";
 import { portLabel } from "../ters/src/lang/equations.ts";
 import { planSolve } from "../ters/src/lang/solve.ts";
 import { solveMode } from "../ters/src/lang/modes.ts";
-import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SIGS, TRUE, TUPLE_MAX } from "../ters/src/lang/std.ts";
+import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SHOW_ANY, SIGS, TRUE, TUPLE_MAX } from "../ters/src/lang/std.ts";
 import { tuplePart, tupleVariant } from "../ters/src/lang/std-values.ts";
 import { INT, NUMBER, STRING, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
 import { parseUnit, type Unit } from "../ters/src/units.ts";
-import { ratioParts, read as readInt } from "../ters/src/lang/int.ts";
+import { keptDigits, ratioParts, read as readInt } from "../ters/src/lang/int.ts";
 import { DEF_VALUE, type Value } from "../ters/src/lang/run.ts";
 import { parseValue } from "../ters/src/lang/values.ts";
 import { choose, representationsIn } from "../ters/src/lang/represent.ts";
@@ -811,8 +811,30 @@ function leaveOpen(info: Info, t: Typed): Typed {
   // Float64's, as a way to read / where Float64's doesn't fit (Rational,
   // Fixed, Float32: I354): first, it would read an open a / b at a type of
   // its own, and lose the units Float64's carries. Typed as divide(a, b)
-  // it stays first, the generic one.
-  const later = (op: Id) => +(!!t.glyph && op === DIVIDE);
+  // it stays first, the generic one. Between written numbers, one with a
+  // fraction part, it is first too: they're exact (L299), so 0.6 / 0.2 is
+  // 3 and 0.5 / 3 is 1/6, where whole numbers alone stay Float64's (L299e).
+  // An op of them counts when it is open or every number type's (Rounding's
+  // floor, Division's divide), not Float64's own (sqrt).
+  const everyType = (op: Id) => !op.startsWith("builtin.") || op.startsWith("builtin.arith.");
+  // A name nothing has settled (a parameter, or one typed in this text, with
+  // no type yet) is open: what it is is up to its uses, which may give it
+  // 0.1, so x / 3 is Division's too (L299k).
+  const openName = (x: Typed): boolean => "ref" in x && (open(x) || !info.typeOf.has(x.ref));
+  const written = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && !x.unit && !x.float : "op" in x ? open(x) || (everyType(x.op) && x.args.every(written)) : openName(x);
+  // Whole numbers alone, (1 + 2) / 4, stay Float64's.
+  const wholeOnly = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && Number.isInteger(x.value) : "op" in x && x.args.every(wholeOnly);
+  const fraction = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && !Number.isInteger(x.value) : "op" in x && x.args.some(fraction);
+  // Of them, one that may hold a fraction: a decimal, an open name, or what
+  // an open op (first(…), a solve) gives of more than whole numbers.
+  const exact = args.every(written) && args.some((a) => fraction(a) || openName(a) || ("op" in a && open(a) && !wholeOnly(a)));
+  // So is show of them: show for any value shows a number at its own type,
+  // every digit of 0.12345678901, where Float64's shows nine (L299i).
+  // And a meaning of the same name taking a Rational where they go is the
+  // one meant: as float64(0.5 / 3) is the fraction's, not Float32's, which
+  // would work it out at Float32 (L299m).
+  const exactAt = (op: Id) => exact && args.some((a, i) => fraction(a) && paramAt(op, i).p?.t === "con" && (paramAt(op, i).p as { id: Id }).id === RATIONAL_TYPE);
+  const later = (op: Id) => (exact && op === SHOW_ANY ? -1 : exactAt(op) ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact ? -1 : 1);
   const ranked = t.alts.map((op, k) => ({ op, k, n: settles(op), x: exotic(op), lib: +fromLibrary(op), f: later(op) })).sort((a, b) => a.f - b.f || a.lib - b.lib || a.x - b.x || a.n - b.n || a.k - b.k).map((x) => x.op);
   const alts = ranked.flatMap((op) => twinned(op) ? [op.replace(/^builtin\./, "builtin.int."), op] : op.startsWith("builtin.int.") && t.alts!.includes(op.replace(/^builtin\.int\./, "builtin.")) && twinned(op.replace(/^builtin\.int\./, "builtin.")) ? [] : [op]);
   // When every meaning settles an open input, each at a type of its own
@@ -1084,18 +1106,14 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // A value naming a definition (`[styles, …]`, `some(save name)`) is
   // read as the code it is, a reference: as a value it pointed at
   // nothing (E187).
-  // A whole number written with a point, 1500.0, is a Float64 (E192):
-  // the point is what says it isn't any number.
-  if (!("error" in r) && typeof r.value === "number" && Number.isInteger(r.value) && /^-?\d*\.\d*(e[+-]?\d+)?$|^-?\d+e[+-]?\d+$/i.test(t)) return { value: r.value, float: true };
-  // A value with such a number inside, [1.0, 2.0], is read part by part,
-  // so each keeps its point (E195).
-  const pointed = !("error" in r) && typeof r.value !== "number" && /(^|[^\w.])-?\d+\.0*(?![\d.])|(^|[^\w.])-?\d+e[+-]?\d+/i.test(t.replace(/"(?:[^"\\]|\\.)*"/g, '""'));
+  // A number is the number written, 1500.0 and 1e3 too, until something
+  // says otherwise (L296, L299d): as float64(1500) says it's a Float64.
   // The library's case named as a definition of the program's own is that
   // definition's call: shown(p) of a program's own `shown` isn't std's
   // Shown case (I248). (A case of the program's own stays the case.)
   const own = (id: Id) => !fromLibrary(id) && !/^(std|builtin)\./.test(id);
   const shadowed = (v: unknown): boolean => !!v && typeof v === "object" && "tag" in v && ((!own((v as { tag: Id }).tag) && ((id) => !!id && code.nodes[id]?.kind === "def" && own(id))(scope.get(names[(v as { tag: Id }).tag] ?? ""))) as boolean || ((v as { fields?: unknown[] }).fields ?? []).some(shadowed));
-  if (!("error" in r) && !namesDef(r.value) && !pointed && !shadowed(r.value)) return { value: r.value };
+  if (!("error" in r) && !namesDef(r.value) && !shadowed(r.value)) return { value: r.value };
   // What the text prints, read back (E178): a □ left to fill later, a
   // step name = value; rest, and a list of anything.
   if (t === "□") return { hole: true };
@@ -1325,6 +1343,12 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (alts.length && args.length > 1 && args.every((a) => !("error" in a)) && alts.every((id) => one(id) === 1)) {
       return { op: alts[0], args: [{ op: S.listOf, args: args as Typed[] }], alts };
     }
+    // as float64(0.5), the library's, of a number written: that number as
+    // a Float64, as the text prints one (L299d). Read as the call, the
+    // decimal fits Float32's as float64 too, which was read first
+    // (0.100000001).
+    const written = args.length === 1 && "value" in args[0] && typeof args[0].value === "number" && !args[0].unit ? args[0].value : null;
+    if (call[1] === "as float64" && written !== null && alts.length && fromLibrary(alts[0])) return { value: written, float: true };
     if (alts.length && args.every((a) => !("error" in a))) return { op: alts[0], args: args as Typed[], alts };
     // What's wrong, not where (BACKLOG I115): the name, or what's wrong
     // inside its inputs.
@@ -1629,12 +1653,23 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
     const [d] = typedDigits.splice(i, 1);
     return v < 0 ? `-${d}` : d;
   };
+  // Every number typed, as written, for one whose digits a Float64 doesn't
+  // hold to keep them (L299f, L299g): 123456789.123456789 is that number
+  // where its type is exact. Each value takes the first left that reads as it.
+  const typedNumbers = [...text.replace(/"(?:[^"\\]|\\.)*"/g, '""').matchAll(/(?<![\p{L}\p{N}_.'])(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?![\p{L}\p{N}_'])/giu)].map((m) => m[0]);
+  const keptOf = (v: number): { digits: string } | Record<never, never> => {
+    const i = typedNumbers.findIndex((d) => Number(d) === Math.abs(v) && keptDigits(d) !== undefined);
+    if (i < 0) return {};
+    const [d] = typedNumbers.splice(i, 1);
+    return { digits: v < 0 ? `-${d}` : d };
+  };
   const open = new Map<Id, { n: number; digits?: string } | { p: number; q: number }>();
   const isWhole = (t: Typed) => ("value" in t && typeof t.value === "number" && Number.isInteger(t.value) ? t.value : null);
   const build = (v: Value, place?: Id): Id => {
     const id = place ?? freshId();
     if (fit && typeof v === "number" && Number.isInteger(v)) { open.set(id, { n: v, digits: digitsOf(v) }); nodes[id] = { id, kind: "hole" }; }
-    else if (typeof v === "number" || typeof v === "string") nodes[id] = { id, kind: "lit", value: nfc(v) };
+    else if (typeof v === "number") nodes[id] = { id, kind: "lit", value: v, ...keptOf(v) };
+    else if (typeof v === "string") nodes[id] = { id, kind: "lit", value: nfc(v) };
     else if (typeof v === "object" && "tag" in v && v.tag === CONS) {
       // A list value written out is one `list of` call (L181, E241).
       const items: Value[] = [];
@@ -1725,7 +1760,8 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
       const lit = (v: number | string, at = of) => { const x = freshId(); nodes[x] = { id: x, kind: "lit", value: v, ...(at ? { of: at } : {}) }; return x; };
       if ("n" in w) {
         const n = of && w.digits !== undefined ? readInt(w.digits)[0] ?? w.n : w.n;
-        nodes[id] = { id, kind: "lit", value: typeof n === "number" ? n : String(n), ...(of ? { of } : {}) };
+        const kept = !of && w.digits !== undefined ? keptDigits(w.digits) : undefined;
+        nodes[id] = { id, kind: "lit", value: typeof n === "number" ? n : String(n), ...(of ? { of } : {}), ...(kept !== undefined ? { digits: kept } : {}) };
       } else if (spelled) nodes[id] = { id, kind: "lit", value: `${w.p}/${w.q}`, of };
       else call(B.div, [lit(w.p, undefined), lit(w.q, undefined)], id);
     }
@@ -1994,7 +2030,10 @@ export function setLit(code: Code, names: Names, info: Info, id: Id, raw: string
   }
   const v = typeof old.value === "number" ? Number(raw) : nfc(raw);
   if (typeof v === "number" && !Number.isFinite(v)) return { ok: false, reason: "this is a number; that isn't one" };
-  return guardTyped(info, replace(code, id, () => ({ ...old, kind: "lit", value: v })), names, id, "Changed a literal.");
+  // A plain number keeps the digits typed where a Float64 doesn't hold them (L299g).
+  const { digits: _, ...rest } = old;
+  const kept = typeof v === "number" && old.of === undefined ? keptDigits(raw) : undefined;
+  return guardTyped(info, replace(code, id, () => ({ ...rest, kind: "lit", value: v, ...(kept !== undefined ? { digits: kept } : {}) })), names, id, "Changed a literal.");
 }
 
 // Binders visible at `id`: lambda params, let names, arm bindings.

@@ -34,7 +34,7 @@ import { TOGETHER } from "./together.ts";
 import { LITERAL, OPTIONAL, FILE_OPS, KEPT_FILES, JSON_OPS, RELEASE_V, ARITH, ARITH_FIELD, BOOL, CELL_OPS, EMBEDDING, EMBEDDING_V, LIST, DIVISION, FIELDS, JOBS, PAIR, S, SET, SIGS, SMART, TRUE, TUPLE_MAX } from "./std.ts";
 import { tupleType } from "./std-values.ts";
 import { countedCalls } from "./counting.ts";
-import { ratioParts } from "./int.ts";
+import { ratioParts, writtenWhole } from "./int.ts";
 import { fieldPath, fieldPaths, placePath, readPaths } from "./records.ts";
 import { leftToWays, pickWays, waysIn, type Ways } from "./ways.ts";
 import { fresh, rigid, RIGID, type Pins } from "./signatures.ts";
@@ -270,7 +270,7 @@ export const bodiesTyped = (layer: Info) => typedBodies(layer).size > 0;
 // (bodyFacts, once every body is typed), and joined into a check of the
 // library that may not have typed them (joinBodyFacts): arith.ts keeps the
 // library's resolving across runs, its types naming those variables.
-export type BodyFacts = Pick<Subst, "types" | "rows" | "plain" | "numbers" | "arith" | "fractional" | "whole" | "literal" | "needs" | "noWorld" | "subs" | "effectsAt">;
+export type BodyFacts = Pick<Subst, "types" | "rows" | "plain" | "numbers" | "arith" | "fractional" | "whole" | "decimal" | "literal" | "needs" | "noWorld" | "subs" | "effectsAt">;
 const facts = new WeakMap<Info, { of: () => BodyFacts; join: (f: BodyFacts) => void }>();
 export const bodyFacts = (layer: Info): BodyFacts | undefined => facts.get(layer)?.of();
 export function joinBodyFacts(layer: Info, f: BodyFacts) { facts.get(layer)?.join(f); }
@@ -342,7 +342,7 @@ function libraryLater(lib: Code, skeleton: Info, bodies: (d: Id) => boolean, che
   };
   typedOf.set(later, typed);
   facts.set(later, {
-    of: () => ({ types: joined.types, rows: joined.rows, plain: joined.plain, numbers: joined.numbers, arith: joined.arith, fractional: joined.fractional, whole: joined.whole, literal: joined.literal, needs: joined.needs, noWorld: joined.noWorld, subs: joined.subs, effectsAt: joined.effectsAt }),
+    of: () => ({ types: joined.types, rows: joined.rows, plain: joined.plain, numbers: joined.numbers, arith: joined.arith, fractional: joined.fractional, whole: joined.whole, decimal: joined.decimal, literal: joined.literal, needs: joined.needs, noWorld: joined.noWorld, subs: joined.subs, effectsAt: joined.effectsAt }),
     join: (f) => { if (typed.size < pinned().length) skeleton.subst.join(Object.assign(new Subst(), f), false); },
   });
   return later;
@@ -601,9 +601,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   };
   // Adds to each use's row what its type's implementation does, for the
   // uses whose type is known; true if a row took something.
-  function usesDo(last = false): boolean {
+  function usesDo(last = false, at?: Id[]): boolean {
     let changed = false;
     s.effectsAt = s.effectsAt.filter((e) => {
+      if (at && !at.includes(e.at)) return true;
       const t = s.zonk(e.t);
       if (freeVars(t, s).vars.size) return true;
       const effs = doneBy(e.iface, e.field, t, last);
@@ -1314,6 +1315,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     if (fractional.length) sc.fractional = fractional;
     const whole = [...fv.vars].filter((v) => s.whole.has(v));
     if (whole.length) sc.whole = whole;
+    const decimal = [...fv.vars].filter((v) => s.decimal.has(v));
+    if (decimal.length) sc.decimal = decimal;
     const noWorld = [...fv.rows].filter((r) => s.noWorld.has(r));
     if (noWorld.length) sc.noWorld = noWorld;
     const needs = [...fv.vars].flatMap((v) => [...(s.needs.get(v)?.keys() ?? [])].map((i) => [v, i] as [number, Id]));
@@ -1484,14 +1487,19 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       case "lit": {
         // A plain number literal is some Number, whichever its use needs
         // (WHAT-NUMBER-MEANS.md; Haskell's fromInteger and fromRational):
-        // arith.ts writes it at that type, and Float64 when nothing says.
+        // arith.ts writes it at that type; when nothing says, a whole one
+        // is an Int and one with a fraction part an exact fraction (L299).
         // One with a fraction part isn't an Int, nor is one with a unit
         // (2 s, L252): units are checked on the other Numbers.
         if (!n.of && typeof n.value === "number") {
           const v = s.fresh(false, false, "arith") as { t: "var"; v: number };
           s.literal.add(v.v);
-          if (!Number.isInteger(n.value) || (n.unit && Object.keys(n.unit).length)) s.fractional.add(v.v);
+          // (Whole as it was written, L299f: 12345678901234567890.5 isn't,
+          // though the Float64 nearest it is.)
+          const whole = writtenWhole(n.value, n.digits);
+          if (!whole || (n.unit && Object.keys(n.unit).length)) s.fractional.add(v.v);
           else s.whole.add(v.v);
+          if (!whole && !(n.unit && Object.keys(n.unit).length)) s.decimal.add(v.v);
           t = v;
         } else t = n.of ? { t: "con", id: n.of, args: [] } : str;
         // A literal at Algebraic is a whole number or top/bottom. arith.ts
@@ -1651,17 +1659,30 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         if (fr.t === "fn" && given?.kind === "ref" && PARTIAL[given.target]) {
           signs ??= signAnalysis(code);
           const r = s.resolveRow(fr.eff);
-          if (r.effs.includes(CHOICE) && signs.answered(id)) { fr = { ...fr, eff: { ...r, effs: r.effs.filter((e) => e !== CHOICE) } }; info.answered!.add(id); }
+          // An interface's operation (Division's divide) takes its Choice
+          // once its type is known (Subst.effectsAt): answered here, it
+          // never does.
+          const later = s.effectsAt.findIndex((e) => e.at === given.id);
+          if ((r.effs.includes(CHOICE) || later >= 0) && signs.answered(id)) {
+            if (later >= 0) s.effectsAt.splice(later, 1);
+            fr = { ...fr, eff: { ...r, effs: r.effs.filter((e) => e !== CHOICE) } };
+            info.answered!.add(id);
+          }
         }
         // A definition whose only Choice is such a builtin's, called with
         // inputs that answer it (period(1, 9.81)), has none here (L125b).
         else if (fr.t === "fn" && given?.kind === "ref" && code.nodes[given.target]?.kind === "def" && info.schemes.has(given.target)) {
           const r = s.resolveRow(fr.eff);
-          if (r.effs.includes(CHOICE)) {
+          // Its divides at a type it is given (over(x, y) = divide(x, y),
+          // its row's "a's Division") are a Choice once that type is known:
+          // answered here by these inputs, they bring none either (L299k:
+          // over(1, 4) at a Float64 said unhandled Choice, where x / d ran).
+          const later = s.effectsAt.some((e) => e.at === given.id && e.iface === DIVISION);
+          if (r.effs.includes(CHOICE) || later) {
             signs ??= signAnalysis(code);
             const searches = (f: Id): boolean => {
               const sc = info.schemes.get(f);
-              if (sc) return sc.type.t === "fn" && s.resolveRow(sc.type.eff).effs.includes(CHOICE);
+              if (sc) return sc.type.t === "fn" && (s.resolveRow(sc.type.eff).effs.includes(CHOICE) || !!sc.effectsAt?.length);
               const k = code.nodes[f]?.kind;
               if (k === "def") return true;
               if (k === "variant" || k === "field") return false;
@@ -1670,7 +1691,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
               if (!builtinSearches.has(f)) { const sig = SIGS[f]?.(new Subst()); builtinSearches.set(f, !sig || (sig.t === "fn" && sig.eff.effs.includes(CHOICE))); }
               return builtinSearches.get(f)!;
             };
-            if (signs.totalCall(id, searches)) { fr = { ...fr, eff: { ...r, effs: r.effs.filter((e) => e !== CHOICE) } }; info.answered!.add(id); }
+            if (signs.totalCall(id, searches)) {
+              if (later) s.effectsAt = s.effectsAt.filter((e) => !(e.at === given.id && e.iface === DIVISION));
+              fr = { ...fr, eff: { ...r, effs: r.effs.filter((e) => e !== CHOICE) } }; info.answered!.add(id);
+            }
           }
         }
         // One value given for several inputs (PORTS-2026-11-01.md §1, L128):
@@ -1729,6 +1753,12 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             catch (e) { if (!(e instanceof TypeError) || e.constructor !== TypeError || back || fr.t !== "fn" || fr.params.length !== params.length || !liftLate(n, fr, params)) throw e; s.unify(fr, { t: "fn", params, ret, eff: here }); }
           } finally { s.tupleOf = null; }
           if (s.reshaped > reshapedBefore) reshape(n, f, args, s.reshaped - reshapedBefore);
+          // A definition handed over as a value, its type settled by what
+          // takes it (gradient(g), g's divide now a Float64's): what it does
+          // goes in its row here. Left to the end, the row had by then
+          // become the one a search around this call lets through, and
+          // first(gradient(g)(p), else …) said unhandled Choice (L299k).
+          if (s.effectsAt.length && s.effectsAt.some((e) => n.args.includes(e.at))) usesDo(false, n.args);
         } catch (e) {
           // A search given an Optional (I260, round 16's M1): first(largest
           // of(hs), else 0.0 m) was "first needs Optional a here, and a
@@ -2414,7 +2444,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     const n = code.nodes[id] as NodeOf<"lit">;
     const t0 = info.typeOf.get(n.id), t = t0 && s.zonk(t0);
     // A natural number is written as one: a whole number from 0 (L249b).
-    if (t?.t === "con" && WHOLE_LITERALS.has(t.id) && !(Number.isInteger(n.value) && (n.value as number) >= 0 && !(n.unit && Object.keys(n.unit).length))) {
+    if (t?.t === "con" && WHOLE_LITERALS.has(t.id) && !(writtenWhole(n.value as number, n.digits) && (n.value as number) >= 0 && !(n.unit && Object.keys(n.unit).length))) {
       err(n.id, `${show(t)} is a whole number from 0: ${n.value} isn't one`);
       continue;
     }
@@ -3094,7 +3124,7 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
     return t.t !== "con" || !!implementationOf(info, w.iface, t);
   });
   const fits = (t: Type, asCall: boolean): Subst | null => {
-    const s = subst.trial();
+    const s = subst.trial(true);
     const from = s.wanted.length;
     try {
       if (!asCall) { s.unify(h.expected, t); return implemented(s, from) ? s : null; }
@@ -3432,7 +3462,7 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
   for (const b of h.scope) {
     if (subst.resolve(b.type).t !== "var") continue;
     for (const arity of [1, 2, 3]) {
-      const s = subst.trial();
+      const s = subst.trial(true);
       const t: Type = { t: "fn", params: Array.from({ length: arity }, () => s.fresh()), ret: s.fresh(), eff: s.freshRow() };
       try { s.unify(b.type, t); s.unify(h.expected, t.ret); s.unifyRow(t.eff, h.row); } catch (e) { if (e instanceof TypeError) continue; throw e; }
       const call: Filling = { kind: "call", target: b.id, arity, type: s.zonk(t) };
@@ -3486,7 +3516,7 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
   // Where any type goes (a new value, say), a function is one too: of one
   // input or two, so a local helper can be started there (BACKLOG E128).
   else if (ex.t === "var") for (const arity of [1, 2]) {
-    const s = subst.trial();
+    const s = subst.trial(true);
     const t: Type = { t: "fn", params: Array.from({ length: arity }, () => s.fresh()), ret: s.fresh(), eff: s.freshRow() };
     try { s.unify(h.expected, t); } catch (e) { if (e instanceof TypeError) continue; throw e; }
     const f: Filling = { kind: "lambda", arity };
@@ -3537,7 +3567,7 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
       // a variable down.
       for (const type of splittable) {
         const td = code.nodes[(code.nodes[type] as NodeOf<"def">).body!] as NodeOf<"typedef">;
-        const s = subst.trial();
+        const s = subst.trial(true);
         try { s.unify(bt, { t: "con", id: type, args: td.params.map(() => s.fresh()) }); } catch (e) { if (e instanceof TypeError) continue; throw e; }
         for (const kind of recursiveType(code, type) ? ["match", "fold"] as const : ["match"] as const) {
           const f: Filling = { kind, on: b.id, type };
@@ -3546,7 +3576,7 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
       }
       // Or by its values, as a Text or an Int (E225).
       for (const type of [STRING, INT]) {
-        const s = subst.trial();
+        const s = subst.trial(true);
         try { s.unify(bt, { t: "con", id: type, args: [] }); } catch (e) { if (e instanceof TypeError) continue; throw e; }
         const f: Filling = { kind: "values", on: b.id, type };
         if (safe(s, f, false)) out.push(f);
@@ -3643,7 +3673,7 @@ function groupKey(s: Subst, types: Type[]): string {
       // What a variable may stand for is part of the key: a filling that
       // asks for a Number with < where another asks for nothing fails where
       // the other passes (the calculus palette sweep, after E103c).
-      const marks = `${s.plain.has(t.v) ? "p" : ""}${s.numbers.has(t.v) ? "n" : ""}${s.arith.get(t.v) ?? ""}${s.fractional.has(t.v) ? "f" : ""}${s.whole.has(t.v) ? "w" : ""}${[...(s.needs.get(t.v)?.keys() ?? [])].join("+")}`;
+      const marks = `${s.plain.has(t.v) ? "p" : ""}${s.numbers.has(t.v) ? "n" : ""}${s.arith.get(t.v) ?? ""}${s.fractional.has(t.v) ? "f" : ""}${s.whole.has(t.v) ? "w" : ""}${s.decimal.has(t.v) ? "d" : ""}${[...(s.needs.get(t.v)?.keys() ?? [])].join("+")}`;
       return `${marks}v${vars.get(t.v)}`;
     }
     if (t.t === "con") return `${t.id}(${t.args.map(go).join(",")})`;

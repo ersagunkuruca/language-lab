@@ -115,6 +115,8 @@ function rules(op: string, port: (k: string) => string, why: string, node: Id): 
 // Trig's operations' ids (std.ts TRIG_V), named here so units.ts doesn't
 // load the library.
 const TRIG_FIELD = "std.trig.trig.";
+const DIVIDE_FIELD = "std.division.division.divide";
+const POWER_FIELD = "std.power.power.power";
 const unitOf = (n: Node | undefined): Unit | undefined => (n as { unit?: Unit } | undefined)?.unit;
 // A constraint from a field's type names the unit, for the message.
 const FIELD = "field's unit ";
@@ -348,6 +350,12 @@ function collect(code: Code, defId: Id, prefix: string, bindings: Map<Id, string
         // Trig's operations, sin(x) at any type with Trig, are its
         // builtins' at Float64, units and all (L257).
         if (callee.kind === "field" && fn.target.startsWith(TRIG_FIELD)) { out.push(...rules(fn.target.slice(TRIG_FIELD.length), port, id, id)); return; }
+        // The one ÷, divide(x, y) at any type with Division, is Float64's /
+        // in units too: m divided by s is m/s (L299k).
+        if (callee.kind === "field" && fn.target === DIVIDE_FIELD) { out.push(...rules("div", port, id, id)); return; }
+        // The one power, at any type with Power, is Float64's pow in units
+        // (L299l).
+        if (callee.kind === "field" && fn.target === POWER_FIELD) { out.push(...rules("pow", port, id, id)); return; }
         // A case made with a field whose type has a unit: the value given
         // has it. A field read: what it gives has it (L252).
         if (callee.kind === "variant") {

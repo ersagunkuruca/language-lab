@@ -63,7 +63,7 @@ import { bool, close, DEF_VALUE, fromList, makeRunner, resolvedAlready, resolved
 import { NUMERIC, relationFor } from "./equations.ts";
 import { analyzer, type Choice, type Exec, type Fn, type Mode, type Plan } from "./modes.ts";
 import { seededGenerator } from "./random.ts";
-import { needsResolving, preludeDef, resolveArithmetic } from "./arith.ts";
+import { decimal, needsResolving, preludeDef, resolveArithmetic } from "./arith.ts";
 import { fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
 import { ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, PAIR_V } from "./std.ts";
@@ -74,10 +74,10 @@ import { realRoots, type Algebraic } from "./algebraic.ts";
 import { lowest, type Q as Frac } from "./poly.ts";
 import { CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, IO, NIL, NONE, RANDOM_OP, S, SET, SHOW_ANY, CASE_NAME, SIGS, SOME, stdNames, TEXT_OPS, TRUE } from "./std.ts";
 import { STD_IMPL, STD_MANY } from "./std-impl.ts";
-import { add as intAdd, divides, intLit, show as intShow, lowestTerms, mul as intMul, neg as intNeg, squareRoots, sub as intSub, type Int } from "./int.ts";
+import { add as intAdd, divides, intLit, show as intShow, lowestTerms, mul as intMul, neg as intNeg, norm, ratioParts, squareRoots, sub as intSub, type Int } from "./int.ts";
 import { fieldIndex, fieldPath, setPath } from "./records.ts";
-import { CHOICE, DIVERGE, INT, type Type } from "./types.ts";
-import { around, resultBounds, within, type Iv } from "./bounds.ts";
+import { CHOICE, DIVERGE, INT, NUMBER, type Type } from "./types.ts";
+import { around, aroundFraction, resultBounds, within, type Fractions, type Iv } from "./bounds.ts";
 import { Subst } from "./types.ts";
 import { filled } from "./ports.ts";
 
@@ -138,9 +138,11 @@ function fromLeaf(x: unknown): Term {
 // at: an Algebraic constant, exactly (v is near it).
 interface Expr { k: "num" | "var" | "call"; v?: number; name?: string; f?: string; args?: Expr[]; at?: Algebraic }
 // whole: an Int operation's, so its unknowns take only whole answers.
+// ratio: a fraction operation's (exact too): its answers are the roots
+// that are fractions (L299j).
 // exact: an Algebraic operation's, solved exactly (exactRoots), never by
 // the numeric solver.
-interface Eq { lhs: Expr; rhs: Expr; whole?: boolean; exact?: boolean }
+interface Eq { lhs: Expr; rhs: Expr; whole?: boolean; exact?: boolean; ratio?: boolean }
 type Wait =
   | { k: "concat"; a: Term; b: Term; c: Term }
   | { k: "show"; n: Term; s: Term }
@@ -371,6 +373,7 @@ function unknownsIn(ts: Term[], s: State): number[] {
 // A few stay awake, so a small search runs as it always did, and the
 // solver can still take up to six equations together.
 const AWAKE = 6;
+const TOGETHER = 32;
 function doze(s: State): State {
   const z = s.asleep ?? { items: new Sub<Sleeper>(), watch: new Sub<Ids>(), eqs: 0, waits: 0 };
   const sleepEqs = s.eqs.length + z.eqs > AWAKE, sleepWaits = s.waits.length + z.waits > AWAKE;
@@ -501,6 +504,16 @@ const eq = (a: Term, b: Term): Goal => (s) => { const t = unify(a, b, s); return
 
 // ---------------------------------------------------------------- constraints
 
+// A fraction (the numbers module's ratio) as a constant of a fraction
+// operation's equation (L299j); null with a part still unknown.
+const isRatio = (t: Term): t is DataT => isData(t) && ratioTag !== undefined && t.tag === ratioTag;
+const ratioExpr = (t: DataT, s: State): Expr | null => {
+  const [top, bottom] = t.fields.map((f) => walk(f, s));
+  if ((typeof top !== "number" && typeof top !== "bigint") || (typeof bottom !== "number" && typeof bottom !== "bigint")) return null;
+  const at = Alg.fraction(BigInt(top), BigInt(bottom));
+  return { ...(enum_(Alg.toNumber(at)) as Expr), at };
+};
+
 // An Algebraic value as a constant of an equation.
 const algExpr = (t: Term, s: State): Expr | null => {
   const v = isData(t) && t.tag === ALGEBRAIC_V ? toValue(deep(t, s)) : undefined;
@@ -519,14 +532,16 @@ const toExpr = (t: Term, s: State): Expr | null => {
   return typeof t === "number" ? enum_(t) as Expr : typeof t === "bigint" ? enum_(Number(t)) as Expr : null;
 };
 
-function substExpr(e: Expr, s: State): Expr {
+function substExpr(e: Expr, s: State, ratio = false): Expr {
   if (e.k === "var" && e.name!.startsWith("?")) {
     const t = walk(new LVar(+e.name!.slice(1)), s);
     const a = algExpr(t, s);
     if (a) return a;
+    // A fraction with a part still unknown is unknown yet.
+    if (ratio && isRatio(t)) return ratioExpr(t, s) ?? e;
     return typeof t === "number" || typeof t === "bigint" ? enum_(Number(t)) as Expr : t instanceof LVar ? evar(`?${t.n}`) as Expr : (() => { throw new TypeMismatch(); })();
   }
-  if (e.k === "call") return { ...e, args: e.args!.map((a) => substExpr(a, s)) };
+  if (e.k === "call") return { ...e, args: e.args!.map((a) => substExpr(a, s, ratio)) };
   return e;
 }
 class TypeMismatch extends Error {}
@@ -548,7 +563,7 @@ function settle(s: State): Stream {
   if (s.asleep?.eqs && s.eqs.length + s.asleep.eqs <= AWAKE) s = wakeEqs(s);
   let eqs: Eq[];
   try {
-    eqs = s.eqs.map((e) => ({ ...e, lhs: substExpr(e.lhs, s), rhs: substExpr(e.rhs, s) }));
+    eqs = s.eqs.map((e) => ({ ...e, lhs: substExpr(e.lhs, s, e.ratio), rhs: substExpr(e.rhs, s, e.ratio) }));
   } catch (e) {
     if (e instanceof TypeMismatch) return null;
     throw e;
@@ -563,6 +578,20 @@ function settle(s: State): Stream {
   s = { ...s, eqs: open };
   const solved = solveSome(s);
   if (solved !== undefined) return solved; // null: no solution, a failure
+  // With some asleep, those awake are never the whole of a system past
+  // six: five factors' product run backwards is eleven equations of one
+  // unknown, and had no answer (L301). A few dozen are still looked at
+  // together, for the one equation they come to (solveSome's inlined) or
+  // a polynomial's roots.
+  if (s.eqs.length && s.asleep?.eqs && s.eqs.length + s.asleep.eqs <= TOGETHER) {
+    const all = wakeEqs(s);
+    try {
+      const whole = solveSome({ ...all, eqs: all.eqs.map((e) => ({ ...e, lhs: substExpr(e.lhs, all, e.ratio), rhs: substExpr(e.rhs, all, e.ratio) })) });
+      if (whole !== undefined) return whole;
+    } catch (e) {
+      if (!(e instanceof TypeMismatch)) throw e;
+    }
+  }
   for (let i = 0; i < s.waits.length; i++) {
     const g = wake(s.waits[i], s);
     // A check that passes changes nothing, so what else woke with it is
@@ -579,19 +608,67 @@ function settle(s: State): Stream {
 
 const PERIODS = 64;
 
+// 0 = a · b · …, one unknown: each factor's own roots, where the others are
+// numbers. The solver's scan of the whole product reaches a thousand either
+// way and can't tell two roots between its points from none, so
+// (x − 1000) · (x + 2000) = 0 had no answer and (x − 0.001) · (x − 0.002) = 0
+// one; a factor alone is most often undone exactly. Null when it isn't a
+// product, or a factor can't be solved alone.
+function productRoots(eq: Eq, x: string): Iterable<{ values: Record<string, number | null> }> | null {
+  const zero = (e: Expr) => e.k === "num" && e.v === 0;
+  const side = zero(eq.lhs) ? eq.rhs : zero(eq.rhs) ? eq.lhs : null;
+  if (!side) return null;
+  const factors: Expr[] = [];
+  const go = (e: Expr) => { if (e.k === "call" && e.f === "mul") e.args!.forEach(go); else if (varsOf(e).has(x)) factors.push(e); };
+  go(side);
+  if (factors.length < 2) return null;
+  const each = factors.map((f) => {
+    const rel = relation({ name: "here", ports: [x], eqs: [{ lhs: f, rhs: enum_(0) }] } as never);
+    const p = plan(rel as never, [] as never) as { freePorts: string[] };
+    return p.freePorts.length ? null : () => stream(rel as never, p as never, {} as never) as Iterable<{ values: Record<string, number | null> }>;
+  });
+  if (each.some((f) => !f)) return null;
+  return (function* () {
+    const found: number[] = [];
+    for (const roots of each) {
+      let left = Math.ceil(PERIODS / each.length);
+      for (const { values } of roots!()) {
+        const v = values[x];
+        if (v === null || v === undefined || left-- <= 0) break;
+        const all = evalExpr(side, { [x]: v });
+        if (!Number.isFinite(all) || !close(all, 0) || found.includes(v)) continue;
+        found.push(v);
+      }
+    }
+    // In the order one factor's roots come: the closest to 0 first, and of
+    // r and −r, r first.
+    for (const v of found.sort((p, q) => Math.abs(p) - Math.abs(q) || q - p)) yield { values: { [x]: v } };
+  })();
+}
+
 // Hand the solver the smallest thing it can solve: a single equation with
 // one unknown, else (for a handful of equations) the whole system, which is
 // where simultaneous equations like a + b = 10, a − b = 4 get eliminated.
 function solveSome(s: State): Stream | undefined {
   if (!s.eqs.length) return undefined;
-  const exact = s.eqs.filter((e) => e.exact);
-  if (exact.length) {
+  // Algebraic's equations, then fractions': a program's unknown is one or
+  // the other by its type.
+  for (const fractions of [false, true]) {
+    const exact = s.eqs.filter((e) => e.exact && !!e.ratio === fractions);
+    if (!exact.length) continue;
     const found = exactRoots(exact);
-    // Each real root is an answer, smallest first; the operations' own
-    // waits then work out the rest exactly and check it.
-    if (found) return disj(...found.roots.map((r) => eq(new LVar(+found.x.slice(1)), fromValue(ofAlg(r)))))({ ...s, eqs: s.eqs.filter((e) => !e.exact) });
+    if (!found) continue;
+    // Each real root is an answer, the closest to 0 first and of r and −r
+    // r first, as a Float64's and an Int's come (x · x = 4 is 2, then −2);
+    // the operations' own waits then work out the rest exactly and check
+    // it. Over fractions only a root that is one is an answer: x · x = 0.25
+    // has 0.5 and −0.5, x · x = 0.5 none.
+    const zero = Alg.fraction(0n, 1n), sized = found.roots.map((r) => ({ r, size: Alg.compare(r, zero) < 0 ? Alg.negate(r) : r, under: Alg.compare(r, zero) < 0 }));
+    const inOrder = sized.sort((p, q) => Alg.compare(p.size, q.size) || +p.under - +q.under).map((p) => p.r);
+    const roots = fractions ? inOrder.flatMap((r) => { const f = Alg.asFraction(r); return f ? [dataT(ratioTag!, [norm(f[0]), norm(f[1])])] : []; }) : inOrder.map((r) => fromValue(ofAlg(r)));
+    return disj(...roots.map((r) => eq(new LVar(+found.x.slice(1)), r)))({ ...s, eqs: s.eqs.filter((e) => !exact.includes(e)) });
   }
-  if (exact.length === s.eqs.length) return undefined;
+  if (s.eqs.every((e) => e.exact)) return undefined;
   // An equation that holds whatever its unknown is (0 = 0 · angle, at the
   // origin) says nothing about it: it's dropped, and the unknown stays free.
   const vars = (e: Eq) => [...new Set([...varsOf(e.lhs), ...varsOf(e.rhs)])];
@@ -600,7 +677,33 @@ function solveSome(s: State): Stream | undefined {
   if (empty.length) return settle({ ...s, eqs: s.eqs.filter((e) => !empty.includes(e)) });
   const numeric = s.eqs.filter((e) => !e.exact);
   const one = numeric.filter((e) => new Set([...varsOf(e.lhs), ...varsOf(e.rhs)]).size === 1);
-  const tries = [...one.map((e) => [e]), ...(numeric.length <= 6 && numeric.length > 1 ? [numeric] : [])];
+  // Each operation's output put where it is used, when that leaves one
+  // equation of one unknown: x · (x − 1) · (x + 1) = 0 is t = x − 1,
+  // u = x + 1, w = x · t and 0 = w · u. Solved as a system, the last was
+  // read as w = 0 and u's root, −1, was lost. The outputs follow from x by
+  // their own equations.
+  const inlined = ((): Eq | null => {
+    if (one.length || numeric.length < 2) return null;
+    const defs = new Map<string, Expr>(), rest: Eq[] = [];
+    for (const e of numeric) {
+      if (e.lhs.k === "var" && !defs.has(e.lhs.name!) && !varsOf(e.rhs).has(e.lhs.name!)) defs.set(e.lhs.name!, e.rhs);
+      else rest.push(e);
+    }
+    if (rest.length !== 1) return null;
+    let size = 0;
+    const into = (e: Expr, seen: string[]): Expr | null => {
+      if (++size > 4000) return null;
+      if (e.k === "var") { const d = seen.includes(e.name!) ? undefined : defs.get(e.name!); return d ? into(d, [...seen, e.name!]) : e; }
+      if (!e.args) return e;
+      const args = e.args.map((a) => into(a, seen));
+      return args.some((a) => !a) ? null : { ...e, args: args as Expr[] };
+    };
+    const lhs = into(rest[0].lhs, []), rhs = lhs && into(rest[0].rhs, []);
+    if (!lhs || !rhs) return null;
+    const eq: Eq = { lhs, rhs }, [x, ...more] = vars(eq);
+    return x && !more.length ? { ...eq, whole: numeric.some((e) => e.whole && vars(e).includes(x)) } : null;
+  })();
+  const tries = [...one.map((e) => [e]), ...(inlined ? [[inlined]] : []), ...(numeric.length <= 6 && numeric.length > 1 ? [numeric] : [])];
   for (const group of tries) {
     const ports = [...new Set(group.flatMap((e) => [...varsOf(e.lhs), ...varsOf(e.rhs)]))];
     const rel = relation({ name: "here", ports, eqs: group } as never) as { ports: string[] };
@@ -610,7 +713,7 @@ function solveSome(s: State): Stream | undefined {
     const whole = new Set(group.filter((e) => e.whole).flatMap(vars));
     const determined = p.steps.flatMap((st) => st.type === "solve" ? [st.x!] : st.type === "check" ? [] : st.xs ?? []).filter((x) => x.startsWith("?"));
     if (!determined.length) continue;
-    const sols = stream(rel as never, p as never, {} as never) as Iterable<{ values: Record<string, number | null> }>;
+    const sols = (group.length === 1 && ports.length === 1 && productRoots(group[0], ports[0])) || stream(rel as never, p as never, {} as never) as Iterable<{ values: Record<string, number | null> }>;
     const it = sols[Symbol.iterator]();
     // An answer that leaves every unknown free (0 = 2 · a · b, solved for a
     // with b unknown) pins nothing down: settling it again would be the same
@@ -673,25 +776,32 @@ function exactRoots(eqs: Eq[]): { x: string; roots: Algebraic[] } | null {
   if (!constraints.length) return null;
   let x: string | null = null;
   const seen = new Set<string>();
-  const polyOf = (e: Expr): QPoly | null => {
-    if (e.k === "num") { const f = e.at ? Alg.asFraction(e.at) : Number.isInteger(e.v) ? [BigInt(e.v!), 1n] as Frac : null; return f ? [f] : null; }
+  // Each side as one polynomial over another: a fraction's divide makes
+  // x / (x + 1) = 0.5 the roots of x − 0.5 · (x + 1). A root that makes a
+  // divisor 0 is no answer, and the divide's own wait says so after.
+  type Over = { top: QPoly; under: QPoly };
+  const whole: QPoly = [[1n, 1n]];
+  const polyOf = (e: Expr): Over | null => {
+    if (e.k === "num") { const f = e.at ? Alg.asFraction(e.at) : Number.isInteger(e.v) ? [BigInt(e.v!), 1n] as Frac : null; return f ? { top: [f], under: whole } : null; }
     if (e.k === "var") {
       const d = defs.get(e.name!);
       if (d && !seen.has(e.name!)) { seen.add(e.name!); const p = polyOf(d); seen.delete(e.name!); return p; }
       if (x !== null && x !== e.name) return null;
       x = e.name!;
-      return [[0n, 1n], [1n, 1n]];
+      return { top: [[0n, 1n], [1n, 1n]], under: whole };
     }
     const ps = e.args!.map(polyOf);
     if (ps.some((p) => !p)) return null;
-    const [a, b] = ps as QPoly[];
-    return e.f === "add" ? qp.add(a, b) : e.f === "sub" ? qp.add(a, qp.neg(b)) : e.f === "mul" ? qp.mul(a, b) : e.f === "neg" ? qp.neg(a) : null;
+    const [a, b] = ps as Over[];
+    const sum = (b: Over): Over => ({ top: qp.add(qp.mul(a.top, b.under), qp.mul(b.top, a.under)), under: qp.mul(a.under, b.under) });
+    return e.f === "add" ? sum(b) : e.f === "sub" ? sum({ top: qp.neg(b.top), under: b.under }) : e.f === "mul" ? { top: qp.mul(a.top, b.top), under: qp.mul(a.under, b.under) }
+      : e.f === "div" ? { top: qp.mul(a.top, b.under), under: qp.mul(a.under, b.top) } : e.f === "neg" ? { top: qp.neg(a.top), under: a.under } : null;
   };
   let p: QPoly | null = null;
   for (const [l, r] of constraints) {
     const a = polyOf(l), b = polyOf(r);
     if (!a || !b) return null;
-    const d = qp.add(a, qp.neg(b));
+    const d = qp.add(qp.mul(a.top, b.under), qp.neg(qp.mul(b.top, a.under)));
     while (d.length && d[d.length - 1][0] === 0n) d.pop();
     if (d.length > 1) { p = d; break; }
     if (d.length === 1) return { x: x ?? "?0", roots: [] }; // a constant that isn't 0: no answer
@@ -928,6 +1038,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // Rational's case (L207f2), so this file names no number type of the
   // library's.
   const ratio = fractionCase(code)?.variant;
+  if (ratio) ratioTag = ratio;
   // The grammar pieces (L70a), by their definitions' bodies.
   const grammarOps = new Map<Id, GrammarOp>();
   for (const name of GRAMMAR_OPS) {
@@ -1172,7 +1283,12 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
   }
 
-  const isBuiltinCall = (id: Id) => { const h = nodes[(nodes[id] as Call).fn]; return h.kind === "ref" && nodes[h.target]?.kind === "builtin"; };
+  // So does a fraction operation (fractionGoal), and with its inputs
+  // unknown it is an equation as Int's are (L299j).
+  const isBuiltinCall = (id: Id) => {
+    const h = nodes[(nodes[id] as Call).fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
+    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && fractionOps.has(t.body));
+  };
 
   // What a waiting goal needs: a call its inputs or its value, a solve
   // what it's given, a fold one level down its part or its result.
@@ -1240,6 +1356,26 @@ export function interpreter(given: Code, opts: Options = {}) {
     const args = n.args.map((a) => sl(f, a)), out = sl(f, n.id), fn = sl(f, n.fn);
     const head = nodes[n.fn];
     const applyG: Goal = (s) => apply(walk(fn, s), args, out, callee)(s);
+    // show of anything (typed text's show since L299i) is the number's own
+    // show where its input's type is a number's, so it reads back as that
+    // does: a printer run backwards is still a parser.
+    if (head.kind === "ref" && head.target === SHOW_ANY && args.length === 1) {
+      const info = (ready!.info ??= infer(code)), t = info.subst.zonk(info.typeOf.get(n.args[0]) ?? { t: "var", v: -1 });
+      const own = t.t !== "con" ? null : t.id === NUMBER ? S.show : t.id === INT ? INT_OPS.show : null;
+      if (own) return builtin(own, args, out);
+      if (t.t === "con" && ratioTag !== undefined && t.id === fractionCase(code)?.type) {
+        return (s) => {
+          const text = walk(out, s);
+          if (known(args[0], s) || typeof text !== "string") return applyG(s);
+          // The digits as a fraction, kept only where show writes it so.
+          const m = /^(-?)(\d+)(?:\.(\d+)|\/([1-9]\d*))?$/.exec(text);
+          if (!m) return null;
+          const [top, bottom] = m[4] ? [BigInt(m[1] + m[2]), BigInt(m[4])] : [BigInt(m[1] + m[2] + (m[3] ?? "")), 10n ** BigInt((m[3] ?? "").length)];
+          const [a, b] = lowestTerms(norm(top), norm(bottom)), read = dataT(ratioTag!, [a, b]);
+          return BigInt(b) > 0n && showFraction(BigInt(a), BigInt(b)) === text ? eq(args[0], read)(s) : null;
+        };
+      }
+    }
     // A function named here: its value is known before anything runs.
     if (head.kind === "ref" && nodes[head.target]?.kind !== "binder") return conj(refGoal(head.target, fn), applyG);
     return applyG;
@@ -1331,18 +1467,28 @@ export function interpreter(given: Code, opts: Options = {}) {
   // intervals its known inputs keep to (bounds.ts): `fib3(13, 21, k) = 8`,
   // where every call it makes has `a` at 13 or more. Only when the answer
   // and some input are known numbers.
+  // An exact fraction (L299b) is the doubles around it.
   const numberIn = (t: Term, s: State): Iv | null => {
     const x = walk(t, s);
-    return typeof x === "number" || typeof x === "bigint" ? around(x) : null;
+    if (typeof x === "number" || typeof x === "bigint") return around(x);
+    if (!isData(x) || x.tag !== ratio) return null;
+    const [top, bottom] = x.fields.map((p) => walk(p, s));
+    return (typeof top === "number" || typeof top === "bigint") && (typeof bottom === "number" || typeof bottom === "bigint") ? aroundFraction(top, bottom) : null;
   };
+  const literal = preludeDef("rational literal");
+  const fractions: Fractions = { ...(literal && nodes[literal] ? { literal } : {}), ops: new Map() };
+  for (const [name, op] of [["add fractions", "add"], ["subtract fractions", "sub"], ["multiply fractions", "mul"], ["negate fraction", "neg"]] as const) {
+    const d = preludeDef(name);
+    if (d && nodes[d]) fractions.ops.set(d, op);
+  }
   function outOfReach(c: Closure, args: Term[], out: Term, s: State): boolean {
-    const o = walk(out, s);
-    if (typeof o !== "number" && typeof o !== "bigint") return false;
+    const o = numberIn(out, s);
+    if (!o) return false;
     const ins = args.map((a) => numberIn(a, s));
     if (!ins.some(Boolean)) return false;
     const outside = (b: Id) => { const v = c.env.get(b); return v === undefined ? null : numberIn(v as Term, s); };
-    const b = resultBounds(code, c.lambda, ins, outside);
-    return !!b && !within(Number(o), b);
+    const b = resultBounds(code, c.lambda, ins, outside, fractions);
+    return !!b && !within((o.lo + o.hi) / 2, b);
   }
 
   // mode: the mode the plan says the function runs in, when it says.
@@ -1443,7 +1589,22 @@ export function interpreter(given: Code, opts: Options = {}) {
         },
       });
     }
-    if (f.k === "closure" && fractionOps.has(f.lambda)) return fractionGoal(fractionOps.get(f.lambda)!, args, out);
+    if (f.k === "closure" && fractionOps.has(f.lambda)) {
+      const op = fractionOps.get(f.lambda)!, g = fractionGoal(op, args, out);
+      // With an input unknown, + − · −x is also an equation, as an
+      // Algebraic's is: one side from the other two is fractionGoal's, and
+      // the unknown met more than once (x · x − x = 0.75) is a polynomial's
+      // root (L299j).
+      const eqOp = op === "add fractions" ? "add" : op === "subtract fractions" ? "sub" : op === "multiply fractions" ? "mul" : op === "divide fractions" ? "div" : op === "negate fraction" ? "neg" : null;
+      if (!eqOp) return g;
+      return (s) => {
+        if (args.every((t) => !(walk(t, s) instanceof LVar))) return g(s);
+        const expr = (t: Term) => { const x = walk(t, s); return x instanceof LVar ? evar(`?${x.n}`) as Expr : isRatio(x) ? ratioExpr(x, s) : null; };
+        const es = args.map(expr), o = expr(out);
+        if (!o || es.some((e) => !e)) return g(s);
+        return g({ ...s, eqs: [...s.eqs, { lhs: o, rhs: ecall(eqOp, ...es) as Expr, exact: true, ratio: true }] });
+      };
+    }
     if (f.k === "closure" && grammarOps.has(f.lambda)) return grammarGoal(grammarOps.get(f.lambda)!, args, out);
     if (f.k === "closure") {
       const c = f;
@@ -2088,7 +2249,9 @@ function atGivenNumbers(code: Code, fn: Id, known: Record<string, unknown>, opts
   const sc = info.schemes.get(fn), t = sc && info.subst.resolve(sc.type);
   if (!sc?.arith?.length || t?.t !== "fn") return null;
   const float = new Set<number>();
-  const at = (ty: Type | undefined, v: unknown) => { const r = ty && info.subst.resolve(ty); if (r?.t === "var" && sc.arith!.includes(r.v) && fraction(v)) float.add(r.v); };
+  // Not one a decimal gave: left open that is an exact fraction (L299),
+  // which holds the number given as it is (L299b).
+  const at = (ty: Type | undefined, v: unknown) => { const r = ty && info.subst.resolve(ty); if (r?.t === "var" && sc.arith!.includes(r.v) && !sc.decimal?.includes(r.v) && fraction(v)) float.add(r.v); };
   own.params.forEach((p, i) => at(t.params[i], known[p]));
   at(t.ret, known.out);
   if (!float.size) return null;
@@ -2119,7 +2282,32 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
     const body = d?.kind === "def" && d.body ? code.nodes[d.body] : null;
     return body?.kind === "lambda" ? { k: "closure", lambda: body.id, env: new Map() } : fromValue(v);
   };
-  const at: Record<string, Term> = Object.fromEntries(Object.entries(known).map(([k, v]) => [k, given(v)]));
+  // A number given at a port that is an exact fraction's (a decimal
+  // nothing settled, L299) is that fraction, its digits exactly: fib3(0.5,
+  // 0.5, n) = 4 asks for 4/1 (L299b).
+  const ready = prepared.get(code), fraction = ready && fractionCase(ready.code);
+  let portTypes: Map<string, Type> | undefined;
+  const typeAt = (port: string): Type | undefined => {
+    if (!portTypes) {
+      portTypes = new Map();
+      const info = ready!.info ?? infer(ready!.code);
+      const sc = info.schemes.get(fn), t = sc && info.subst.resolve(sc.type);
+      const d = ready!.code.nodes[fn], lam = d?.kind === "def" && d.body ? ready!.code.nodes[d.body] : null;
+      if (t?.t === "fn" && lam?.kind === "lambda") {
+        lam.params.forEach((p, i) => { if (t.params[i]) portTypes!.set(p, info.subst.resolve(t.params[i])); });
+        portTypes.set("out", info.subst.resolve(t.ret));
+      }
+    }
+    return portTypes.get(port);
+  };
+  const exact = (port: string, v: unknown): unknown => {
+    if (!fraction || (typeof v !== "number" && typeof v !== "bigint") || (typeof v === "number" && !Number.isFinite(v))) return v;
+    const t = typeAt(port);
+    if (t?.t !== "con" || t.id !== fraction.type) return v;
+    const parts = ratioParts(typeof v === "bigint" ? String(v) : decimal(v));
+    return parts ? { tag: fraction.variant, fields: [norm(parts[0]), norm(parts[1])] } : v;
+  };
+  const at: Record<string, Term> = Object.fromEntries(Object.entries(known).map(([k, v]) => [k, given(exact(k, v))]));
   const read: Reading | undefined = opts.stuck && typeof known.out === "string" ? { text: known.out, at: 0, expected: new Set(), found: new Map() } : undefined;
   const start: State = { sub: new Sub(), eqs: [], waits: [], next: 0, spend: opts.spend, work: opts.work, read };
   const ports = portsOf(code, fn, Object.keys(known));
@@ -2195,6 +2383,21 @@ export const powers = (t: string) => t.replace(/\^(\d+)(?![.\d])/g, (_, d: strin
 
 // With the program's names, a constructor reads by its name (rgb(…), not
 // its hash), the way showValue prints it.
+// Rational's case, once a program with fractions has been read (its id is
+// its hash, the same in every program): showTerm writes one as the
+// language's own `show` does.
+let ratioTag: Id | undefined;
+// A fraction in lowest terms as `show` writes it (numbers-source.ts show
+// fraction): its digits when they end (3/2 is 1.5), else top/bottom.
+function showFraction(top: bigint, bottom: bigint): string {
+  if (bottom === 1n) return String(top);
+  let rest = bottom, places = 0;
+  for (const p of [2n, 5n]) for (let n = 0; rest % p === 0n; rest /= p) places = Math.max(places, ++n);
+  if (rest !== 1n) return `${top}/${bottom}`;
+  const digits = String((top < 0n ? -top : top) * 10n ** BigInt(places) / bottom).padStart(places + 1, "0");
+  return `${top < 0n ? "-" : ""}${digits.slice(0, -places)}.${digits.slice(-places)}`;
+}
+
 export function showTerm(t: Term, names?: Record<string, string>): string {
   const show = (x: Term) => showTerm(x, names);
   if (t instanceof LVar) return `_${t.n}`;
@@ -2209,6 +2412,8 @@ export function showTerm(t: Term, names?: Record<string, string>): string {
       while (isData(d) && d.tag === CONS) { xs.push(show(d.fields[0])); d = d.fields[1]; }
       return isData(d) ? `[${xs.join(", ")}]` : `[${[...xs, `…${show(d)}`].join(", ")}]`;
     }
+    const whole = (x: Term): x is number | bigint => typeof x === "bigint" || (typeof x === "number" && Number.isInteger(x));
+    if (t.tag === ratioTag && t.fields.length === 2 && whole(t.fields[0]) && whole(t.fields[1]) && BigInt(t.fields[1]) > 0n) return showFraction(BigInt(t.fields[0]), BigInt(t.fields[1]));
     const name = names?.[t.tag] ?? t.tag;
     return t.fields.length ? `${name}(${t.fields.map(show).join(", ")})` : name;
   }

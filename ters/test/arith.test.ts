@@ -38,13 +38,13 @@ function program() {
     intTwice: def("int twice", () => k.call(twice, k.int(21))),
     // Past 2⁵³: Int's own +, not floating point.
     bigTwice: def("big twice", () => k.call(twice, k.int("9007199254740993"))),
-    numberTwice: def("number twice", () => k.call(twice, k.lit(1.25))),
+    numberTwice: def("number twice", () => k.call(twice, k.at(NUMBER, 1.25))),
     vecTwice: def("vec twice", () => k.call(twice, vec(1, 2, 3))),
     intSmaller: def("int smaller", () => k.call(smaller, k.int(7), k.int(3))),
-    numberSmaller: def("number smaller", () => k.call(smaller, k.lit(2.5), k.lit(4))),
+    numberSmaller: def("number smaller", () => k.call(smaller, k.at(NUMBER, 2.5), k.lit(4))),
     // (a − b) · twice(−b) at three types; a generic calling a generic.
     intSpread: def("int spread", () => k.call(spread, k.int(10), k.int(4))),
-    numberSpread: def("number spread", () => k.call(spread, k.lit(0.5), k.lit(0.25))),
+    numberSpread: def("number spread", () => k.call(spread, k.at(NUMBER, 0.5), k.at(NUMBER, 0.25))),
     vecSpread: def("vec spread", () => k.call(spread, vec(1, 2, 3), vec(3, 2, 1))),
     // The operation itself, passed as a value.
     intNegated: def("int negated", () => k.call(LIBRARY_MAP(), k.list(k.int(1), k.int(-2)), k.x(ARITH.neg))),
@@ -160,7 +160,7 @@ test("run backwards, a generic definition is its Float64 version: which x has tw
   assert.equal(answers[0].values[lam.params[0]], 3.5);
 });
 
-test("a whole literal nothing fixes is an Int, one with a fraction part a Float64 (L86b)", async () => {
+test("a whole literal nothing fixes is an Int, one with a fraction part an exact fraction (L86b, L299)", async () => {
   const { runMain } = await import("../src/lang/run.ts");
   const { SHOW_ANY } = await import("../src/lang/std.ts");
   const k = new Lang();
@@ -176,7 +176,7 @@ test("a whole literal nothing fixes is an Int, one with a fraction part a Float6
   runMain(code, info, main, { print: (s) => out.push(s), names });
   // 10^12 · 10^12 is exact: an Int never overflows.
   assert.deepEqual(out, ["5", "1000000000000000000000000", "3.5", "1.5"]);
-  // On its own inc is an Int function; inc(2.5) uses a Float64 copy.
+  // On its own inc is an Int function; inc(2.5) uses a copy at Rational.
   const r = resolveArithmetic(code, info, names);
   assert.equal(showType(r.info.subst.zonk(r.info.typeOf.get(inc)!), names), "(Int) -> Int");
 });
@@ -189,9 +189,9 @@ test("a use at Float64 of a definition whose default is Int gets a Float64 copy"
   const inc = k.def("inc");
   k.define(inc, k.fn(["x"], (x) => k.call(ARITH.add, x, k.lit(1))));
   const half = k.def("half");
-  k.define(half, k.fn(["y"], () => k.call(ARITH.mul, k.lit(0.5), k.call(inc, k.lit(0)))));
+  k.define(half, k.fn(["y"], () => k.call(ARITH.mul, k.at(NUMBER, 0.5), k.call(inc, k.lit(0)))));
   const direct = k.def("direct");
-  k.define(direct, k.thunk(() => k.call(inc, k.lit(2.5))));
+  k.define(direct, k.thunk(() => k.call(inc, k.at(NUMBER, 2.5))));
   const code = base(k.code), names = baseNames(k.names);
   const info = infer(code, names);
   assert.deepEqual(info.errors, []);

@@ -293,7 +293,9 @@ function tearRoots(s, env, ks, tol, range, maxRoots) {
     for (let n = 0; n < N; n++) {
       const [x0, x1, f0, f1] = [xs[n], xs[n + 1], fs[n], fs[n + 1]];
       if (!Number.isFinite(f0) || !Number.isFinite(f1)) continue;
-      if (f0 === 0) { accept(x0); continue; }
+      // (0 at the next point too is no root but a stretch where the
+      // residual has run out of digits: exp(x) · (x − 2) is 0 below −745)
+      if (f0 === 0) { if (f1 !== 0 && !(n > 0 && fs[n - 1] === 0)) accept(x0); continue; }
       if (f0 * f1 < 0) {
         // sign change: bisect
         let a = x0, b = x1, fa = f0;
@@ -316,12 +318,33 @@ function tearRoots(s, env, ks, tol, range, maxRoots) {
           const fc = Math.abs(f(c).r), fd = Math.abs(f(d).r);
           if (!(fc <= fd)) a = c; else b = d;
         }
+        // The least |f| is known only to about the square root of the
+        // digits (x² − 2x + 1 = 0 gave 0.999999993). The slope changes sign
+        // there and is known far better (from five points, so the step can
+        // be wide): bisect it first.
+        const lo = xs[n - 1], hi = x1, slope = (x) => { const h = 1e-3 * (1 + Math.abs(x)); return 8 * (f(x + h).r - f(x - h).r) - (f(x + 2 * h).r - f(x - 2 * h).r); };
+        let p = lo, q = hi, sp = slope(p);
+        if (Number.isFinite(sp) && sp * slope(q) < 0) {
+          for (let it = 0; it < 200 && q - p > 1e-15 * (1 + Math.abs(p)); it++) {
+            const m = (p + q) / 2, sm = slope(m);
+            if (!Number.isFinite(sm)) break;
+            if (sm === 0) { p = q = m; break; }
+            if (sp * sm < 0) q = m; else { p = m; sp = sm; }
+          }
+          // (the rounder number beside it, where that fits as well: the
+          // slope is still a few parts in 10¹¹ off)
+          const m = (p + q) / 2, r = +m.toPrecision(9);
+          accept(Math.abs(f(r).r) <= Math.abs(f(m).r) ? r : m);
+        }
         accept((a + b) / 2);
       }
     }
-    if (fs[N] === 0) accept(xs[N]);
-    // closest to zero first; periodic residuals have endless roots, keep a few
-    out.push(...roots.sort((p, q) => Math.abs(p.x) - Math.abs(q.x)).slice(0, maxRoots));
+    if (fs[N] === 0 && fs[N - 1] !== 0) accept(xs[N]);
+    // closest to zero first, and of r and −r (each found to nine digits or
+    // so) r first, as a square root's branches come; periodic residuals
+    // have endless roots, keep a few
+    const far = (p, q) => Math.abs(Math.abs(p.x) - Math.abs(q.x)) > 1e-9 * (1 + Math.abs(p.x));
+    out.push(...roots.sort((p, q) => far(p, q) ? Math.abs(p.x) - Math.abs(q.x) : q.x - p.x).slice(0, maxRoots));
   }
   return out;
 }

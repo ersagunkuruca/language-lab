@@ -746,8 +746,8 @@ function verdictOf(place: string, code: Code, info: Info): { checked: number; pr
 // steps twice (machine: 2.5 s of each 2.6). Kept per code, check and names,
 // for the same roots and host.
 const preparedKept = new WeakMap<Code, WeakMap<Info, { names: Names; key: string; out: { code: Code; info: Info; names: Names } }[]>>();
-function prepared(code: Code, info: Info, names: Names, roots: Id[], host: boolean, reach: boolean): { code: Code; info: Info; names: Names } {
-  const key = `${host}:${reach}:${roots.join(",")}`;
+function prepared(code: Code, info: Info, names: Names, roots: Id[], host: boolean, reach: boolean, floats: boolean): { code: Code; info: Info; names: Names } {
+  const key = `${host}:${reach}:${floats}:${roots.join(",")}`;
   let byInfo = preparedKept.get(code);
   if (!byInfo) preparedKept.set(code, (byInfo = new WeakMap()));
   const kept = byInfo.get(info) ?? [];
@@ -756,11 +756,11 @@ function prepared(code: Code, info: Info, names: Names, roots: Id[], host: boole
   const given = { code, info, names };
   // An edit of a number takes the last answer with the new value put in
   // (literals-again.ts): these steps read numbers only through the check.
-  const out = overLiterals(`prepared ${key}`, given, () => preparedIn(code, info, names, roots, host, reach));
+  const out = overLiterals(`prepared ${key}`, given, () => preparedIn(code, info, names, roots, host, reach, floats));
   byInfo.set(given.info, [...kept.slice(-3), { names: given.names, key, out }]);
   return out;
 }
-function preparedIn(code: Code, info: Info, names: Names, roots: Id[], host: boolean, reach: boolean): { code: Code; info: Info; names: Names } {
+function preparedIn(code: Code, info: Info, names: Names, roots: Id[], host: boolean, reach: boolean, floats: boolean): { code: Code; info: Info; names: Names } {
   // The passes below rewrite a checked program and check it again; none
   // changes a unit, so units aren't checked again (I261, as core-js.ts).
   info = { ...info, options: { ...info.options, units: false } };
@@ -778,7 +778,9 @@ function preparedIn(code: Code, info: Info, names: Names, roots: Id[], host: boo
   if (reach) code = reachedImplementing(code, roots, info);
   // The generic + resolved to each type's own operation first
   // (ters/src/lang/arith.ts): nothing here sees a generic one.
-  ({ code, info, names } = resolveArithmetic(code, info, names));
+  // In a shader a decimal nothing settles is a Float64, since a GPU has
+  // no exact fractions: being drawn there is what settles it (L299).
+  ({ code, info, names } = resolveArithmetic(code, info, names, undefined, undefined, floats));
   // An array made from a mapped range is filled where it is made, with no
   // list between (fill-arrays.ts, L271c).
   ({ code, info, names } = withFilledArrays(code, info, names));
@@ -818,7 +820,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   const asGiven = info;
   // The steps every lowering of these roots takes alike, done once for
   // both of Build targets' answers (I315).
-  ({ code, info, names } = prepared(code, info, names, roots, !!opts.host, !opts.reached));
+  ({ code, info, names } = prepared(code, info, names, roots, !!opts.host, !opts.reached, !!opts.shader && !opts.data));
   code = steadied(code);
   // The checks after a pass below: with the definitions known to end
   // (L250 `ends`), which a check without them gave Diverge again (C256:
@@ -1009,6 +1011,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // checker dropped counts too: `t > 0 and x / t` is answered because the
   // division is worked out only where t > 0 (L259).
   const acting = new Map<Id, boolean>();
+  const PARTIAL = new Set<Id>([B.div, B.sqrt, B.log, B.pow]);
   // A function argument whose type says it only computes (it may not
   // finish, as the definition it stands in for may not).
   // A lambda written there, by what its body does (pure-branches.ts, as a
@@ -1030,7 +1033,11 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     else if (isUse(n)) r = true;
     else if (isCall(n)) {
       const t = info.typeOf.get(n.fn), ft = t && info.subst.resolve(t);
-      r = !ft || ft.t !== "fn" || info.subst.resolveRow(ft.eff).effs.length > 0 || [n.fn, ...n.args].some(mayAct);
+      // A partial builtin (x / 0) may have no answer, though its type at the
+      // call says none where it was made from a generic definition the
+      // checker saw guarded (Division's divide at a Float64, L299k).
+      const head = code.nodes[n.fn];
+      r = !ft || ft.t !== "fn" || info.subst.resolveRow(ft.eff).effs.length > 0 || (head?.kind === "ref" && PARTIAL.has(head.target)) || [n.fn, ...n.args].some(mayAct);
     } else if (n.kind === "match") r = !!n.name || mayAct(n.scrutinee) || n.arms.some((a) => mayAct((code.nodes[a] as NodeOf<"arm">).body)) || (!!n.otherwise && mayAct(n.otherwise));
     else r = true;
     acting.set(id, r);

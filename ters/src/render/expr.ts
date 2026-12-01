@@ -75,3 +75,11 @@ export function lambdaText(code: Code, namer: Namer, params: Id[], body: R): R {
 // A step done for what it does, not its value: a let whose name nothing
 // reads (print this, then that). The views show it as a step, unnamed.
 export const unread = (code: Code, binder: Id, body: Id) => !subtree(code, body).some((x) => (code.nodes[x] as { target?: Id }).target === binder);
+
+// A literal as the text prints it: a Text quoted, a Float64 saying it,
+// as float64(0.5), so it reads back as one (L299d: a number alone is the
+// number written), the rest as written. "type.number" is types.ts NUMBER.
+// A plain number keeps the digits it was written with where a Float64
+// doesn't hold them (L299f, L299g).
+export const litText = (n: { value: unknown; of?: string; unit?: object; digits?: string }): string =>
+  typeof n.value === "string" ? JSON.stringify(n.value) : n.of === "type.number" && typeof n.value === "number" && !(n.unit && Object.keys(n.unit).length) ? `as float64(${String(n.value)})` : n.digits ?? String(n.value);

@@ -29,7 +29,7 @@
 
 import { children, parentLookup, type Code, type Id, type NodeOf, isUse, isCall } from "../model.ts";
 import { B } from "../prelude.ts";
-import { ARITH, ARRAY_OPS, CONS, FALSE, INT_OPS, NIL, S, TRIG_OPS, TRUE } from "./std.ts";
+import { ARITH, ARRAY_OPS, CONS, DIVIDE, WHOLE_POWER, FALSE, INT_OPS, NIL, S, TRIG_OPS, TRUE } from "./std.ts";
 import { fractionCase, originalOf, PRELUDE_DEFS } from "./prelude-ids.ts";
 
 // A list's length, as written and as a stored list's rows do it; and the
@@ -49,6 +49,11 @@ const ITEMWISE = new Set<Id>([PRELUDE_DEFS.map, PRELUDE_DEFS["array map"], PRELU
 // The builtins with no answer at some inputs, and when an input is fine.
 export const PARTIAL: Record<Id, (s: (i: number) => Signs, lit: (i: number) => number | null) => boolean> = {
   [B.div]: (s) => !(s(1) & ZERO),
+  // The one ÷ (Division's divide), whatever the type: every number's
+  // divide has an answer but by 0, so a divisor known not to be 0 needs no
+  // first, as Float64's / needs none (L299k: divide(x, 2) at a Float64
+  // said "unhandled effect: Choice" where x / 2 ran).
+  [DIVIDE]: (s) => !(s(1) & ZERO),
   [S.mod]: (s) => !(s(1) & ZERO),
   // Int's quotient and remainder by a divisor known not to be 0, and its
   // power to an exponent known not negative: remainder(n, 3) has no Choice,
@@ -56,6 +61,9 @@ export const PARTIAL: Record<Id, (s: (i: number) => Signs, lit: (i: number) => n
   [INT_OPS.quotient]: (s) => !(s(1) & ZERO),
   [INT_OPS.remainder]: (s) => !(s(1) & ZERO),
   [INT_OPS.power]: (s) => !(s(1) & NEG),
+  // The one power (Power's), whatever the type: to an exponent known not
+  // negative every number has it (L299l).
+  [WHOLE_POWER]: (s) => !(s(1) & NEG),
   [B.sqrt]: (s) => !(s(0) & NEG),
   [B.log]: (s) => s(0) === POS || !(s(0) & ~POS),
   // 0 to a negative power, or a negative one to a fractional power.
@@ -182,7 +190,7 @@ export function signAnalysis(code: Code) {
       // l.took ≥ 0.3 m/s` where l.took is positive says l.length is.
       const over = (q: Id, side: (c: number) => Signs): Signs => {
         const d = code.nodes[q];
-        if (!isCall(d) || target(d.fn) !== B.div || d.args.length !== 2 || !is(d.args[0])) return ANY;
+        if (!isCall(d) || (target(d.fn) !== B.div && target(d.fn) !== DIVIDE) || d.args.length !== 2 || !is(d.args[0])) return ANY;
         const by = of(d.args[1], env), at = side(numLit(q === x ? y : x, env)!);
         return by === POS ? at : by === NEG ? flip(at) : ANY;
       };
@@ -308,12 +316,13 @@ export function signAnalysis(code: Code) {
     if (SUB.has(f) || f === INT_OPS.sub) return same ? ZERO : plus(a(0), flip(a(1)));
     if (NEGATE.has(f)) return flip(a(0));
     if (MUL.has(f) || f === INT_OPS.mul) { const s = times(a(0), a(1)); return same ? s & NONNEG : s; }
-    if (f === B.div) return times(a(0), a(1) & NONZERO);
+    // (the one ÷ too, whatever the type: sqrt(0.5 / 2) needs no first)
+    if (f === B.div || f === DIVIDE) return times(a(0), a(1) & NONZERO);
     if (f === B.sqrt) return a(0) & POS ? (a(0) & ZERO ? NONNEG : POS) : ZERO;
     // Trig's exp too, in a definition generic in its number (tobler speed).
     if (f === B.exp || f === TRIG_OPS.exp) return POS;
     if (f === B.log && numLit(n.args[0], env) !== null && numLit(n.args[0], env)! > 0) { const v = Math.log(numLit(n.args[0], env)!); return v > 0 ? POS : v < 0 ? NEG : ZERO; }
-    if (f === B.pow) return a(0) === POS ? POS : ANY;
+    if (f === B.pow || f === WHOLE_POWER) return a(0) === POS ? POS : ANY;
     if (f === S.abs || f === INT_OPS.abs || f === ARITH.abs) { const s = a(0); return (s & NONZERO ? POS : 0) | (s & ZERO); }
     if (f === INT_OPS.toNumber) return a(0);
     // A sum of squares, total(zip parts(·, x, x)), is never negative.

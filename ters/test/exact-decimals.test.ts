@@ -1,0 +1,124 @@
+// A decimal nothing settles is an exact fraction (L299, Ersagun
+// 2026-11-30: "I type a number I expect that to be exactly that number
+// until stated otherwise"). 0.1 + 0.2 = 0.3 is true, and the sum shows as
+// 0.3. A use that needs a Float64 (sqrt, as float64) settles it as
+// before, and a shader's numbers are Float64s, since a GPU has no exact
+// fractions. Evaluated and compiled the same.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { call } from "../mcp/server.ts";
+import { loadProgram } from "../src/lang/load.ts";
+import { infer } from "../src/lang/infer.ts";
+import { compiledDefs } from "../../compiler/src/core-js.ts";
+import { lowerScalar } from "../../compiler/src/scalar.ts";
+
+const fresh = () => {
+  const dir = mkdtempSync(join(tmpdir(), "exact-decimals-"));
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  return dir;
+};
+const did = (name: string, input: Record<string, unknown>) => { const r = call(name, input); assert.ok(!r.error, `${name}: ${r.text}`); return r.text; };
+
+test("0.1 + 0.2 = 0.3: decimals nothing settles are exact, and show as their digits", () => {
+  did("open", { path: fresh() });
+  assert.equal(did("eval", { text: "0.1 + 0.2 = 0.3" }), "= true : Bool");
+  assert.equal(did("eval", { text: "show(0.1 + 0.2)" }), '= "0.3" : Text');
+  assert.equal(did("eval", { text: "show(1.5 · 2)" }), '= "3" : Text');
+  assert.equal(did("eval", { text: "show(0.05 − 1.3)" }), '= "-1.25" : Text');
+  assert.equal(did("eval", { text: "show(0.001 · 0.001)" }), '= "0.000001" : Text');
+  assert.equal(did("eval", { text: "0.5 < 0.75" }), "= true : Bool");
+  // Past what a Float64 holds: every digit kept.
+  assert.equal(did("eval", { text: "show(0.1 + 100000000000000000000)" }), '= "100000000000000000000.1" : Text');
+  // A fraction whose digits never end shows as top/bottom.
+  assert.equal(did("eval", { text: "show(first(fraction(1, 3), else as fraction(0)))" }), '= "1/3" : Text');
+  assert.equal(did("eval", { text: "show(first(fraction(1, 3), else as fraction(0)) + 0.5)" }), '= "5/6" : Text');
+});
+
+test("a use that needs a Float64 settles a decimal as one, and as float64 says so", () => {
+  did("open", { path: fresh() });
+  assert.equal(did("eval", { text: "sqrt(0.25)" }), "= 0.5 : Float64");
+  assert.equal(did("eval", { text: "0.1 + 0.2 + sqrt(4)" }), "= 2.3 : Float64");
+  assert.equal(did("eval", { text: "as float64(0.1) + as float64(0.2) = as float64(0.3)" }), "= false : Bool");
+});
+
+test("compiled code gives the evaluator's exact answers; a shader's decimals are Float64s", () => {
+  const dir = fresh();
+  did("open", { path: dir });
+  did("define", { name: "same", kind: "value" });
+  did("replace", { at: "same", find: "□", text: "0.1 + 0.2 = 0.3" });
+  did("define", { name: "shown", kind: "value" });
+  did("replace", { at: "shown", find: "□", text: "show([0.1 + 0.2, 0.5 · 0.5, 2.5 − 0.5])" });
+  did("define", { name: "tint", kind: "function", params: ["x"] });
+  did("replace", { at: "tint", find: "□", text: "x · 0.5 + 0.25" });
+  assert.equal(did("eval", { text: "shown" }), '= "[0.3, 0.25, 2]" : Text');
+  const p = loadProgram(dir), names = p.pres.names;
+  const info = infer(p.code, names, undefined, p.options);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const defs = compiledDefs(p.code, info, names, ["same", "shown"]) as Record<string, unknown>;
+  const value = (v: unknown) => (typeof v === "function" ? (v as () => unknown)() : v);
+  assert.equal(value(defs.shown), "[0.3, 0.25, 2]");
+  assert.equal(value(defs.same), true);
+  // On its own tint is a function on fractions; as a shader it is Float64's.
+  const tint = p.named("tint");
+  const lowered = lowerScalar(p.code, info, names, [tint], { records: true, shader: true });
+  assert.deepEqual([...lowered.refused.values()], []);
+  const f = lowered.funcs.find((g) => g.def === tint)!;
+  assert.deepEqual([f.params.map((x) => (typeof x === "string" ? x : "other")), f.result], [["f64"], "f64"]);
+});
+
+// / between written decimals is Division's divide, so they stay exact;
+// whole numbers alone, a Float64 and a unit keep Float64's (L299e).
+test("0.6 / 0.2 = 3: typed / between decimals divides them exactly", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["0.6 / 0.2 = 3", "true : Bool"],
+    ["0.5 / 3", "1/6 : a where a is a Number, and a has Division"],
+    ["(0.1 + 0.2) / 3", "0.1 : a where a is a Number, and a has Division"],
+    ["7 / 2", "3.5 : Float64"],
+    ["as float64(0.6) / 0.2", "3 : Float64"],
+    ["sqrt(2.0) / 0.5", "2.828427125 : Float64"],
+    ["2 s / 0.5", "4 : Float64"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+});
+
+// show of written decimals shows them at their own type, every digit, and
+// floor of them is Rounding's; a Float64 still shows nine (L299i).
+test("show(0.12345678901) typed shows every digit", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["show(0.12345678901)", '"0.12345678901"'],
+    ["show(floor((0.7 + 0.1) · 10))", '"8"'],
+    ["show(0.5 / 3)", '"1/6"'],
+    ["show(7 / 2)", '"3.5"'],
+    ["show(as float64(0.12345678901))", '"0.123456789"'],
+    ["show(sqrt(0.5))", '"0.707106781"'],
+  ]) assert.equal(did("eval", { text }), `= ${value} : Text`, text);
+});
+
+// / beside a name nothing has settled is Division's too, so what its uses
+// give it stays exact, and at a Float64 it runs as Float64's (L299k).
+test("x / 3 typed in a function divides exactly", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["first(inverse((x) => x / 3, 0.1), else 0) / 3 = 0.1", "true : Bool"],
+    ["((x) => x / 2)(as float64(0.5))", "0.25 : Float64"],
+    ["map([1, 2], (x) => x / 2)", "[0.5, 1] : List a where a is a Number, and a has Division"],
+    ["(1 + 2) / 4", "0.75 : Float64"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+});
+
+// as float64 of written decimals is the fraction's, so the fraction is
+// worked out exactly first, not at Float32 (L299m).
+test("as float64(0.5 / 3) is the fraction's Float64", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["as float64(0.5 / 3) = as float64(1) / 6", "true : Bool"],
+    ["as float64((0.1 + 0.2) · 3)", "0.9 : Float64"],
+    ["as float64(length([1]))", "1 : Float64"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+});

@@ -6,11 +6,15 @@
 // on it (run.ts runProgram, L265), so neither types library bodies the
 // program never reaches.
 
-import { dependenciesOfAll, nodesOfKind, subtreeKept, targetsUnder, type Code, type Id } from "../model.ts";
+import { dependenciesOfAll, nodesOfKind, nodesWhere, subtreeKept, targetsUnder, type Code, type Id, type Node } from "../model.ts";
 import type { Info } from "./infer.ts";
 import { implementationsOf, shownImplementations } from "./std-values.ts";
 import { interfaceOps, waysIn } from "./ways.ts";
 import { COMPARE, ORDERED, SHOW_ANY } from "./std-ids.ts";
+import { LIBRARY, RATIONAL_TYPE } from "./library.ts";
+
+// A number written with a fraction part and no type.
+const plainFraction = (n: Node) => n.kind === "lit" && n.of === undefined && typeof n.value === "number" && !Number.isInteger(n.value);
 
 // What the roots reach (reachedWithShows), and the implementations at the
 // types that reaches: arith.ts, Shown and Ordered find those by type, not
@@ -29,6 +33,18 @@ export function reachedImplementing(code: Code, roots: Id[], info: Info): Code {
   // (What is used was walked: each root's walk stops there, L266.)
   const use = (r: Id) => { if (used.has(r)) return; used.add(r); dependenciesOfAll(code, [r], used); };
   roots.forEach(use);
+  // A decimal nothing settles is a Rational (arith.ts, L299), which no
+  // reference says: Rational is used where a definition reached leaves one
+  // open, in its type or inside it. (Inside is asked of the program's own only: the
+  // library's are settled or in a type, and asking would type bodies a
+  // program never reaches.)
+  if (code.nodes[RATIONAL_TYPE] && !used.has(RATIONAL_TYPE)) {
+    const fractional = info.subst?.decimal;
+    const inType = (d: Id) => !!fractional && !!info.schemes.get(d)?.vars.some((v) => fractional.has(v));
+    const open = new Set(nodesWhere(code, "plain fraction", plainFraction, ["lit"]).filter((id) => { if (id in LIBRARY.code.nodes) return false; const t = info.typeOf.get(id); return !!t && info.subst?.resolve(t).t === "var"; }));
+    const inside = (d: Id) => open.size > 0 && !(d in LIBRARY.code.nodes) && code.nodes[d]?.kind === "def" && subtreeKept(code, d).some((id) => open.has(id));
+    if ([...roots, ...used].some((d) => inType(d) || inside(d))) use(RATIONAL_TYPE);
+  }
   // The ways of a kept implementation's interface too (WAYS.md): arith.ts
   // puts one in for a field the implementation leaves `by its ways`, so it
   // is reached by no reference (examples/impact's `first touch by

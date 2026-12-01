@@ -15,7 +15,7 @@ import { portLabel } from "../src/lang/equations.ts";
 import { NotInvertible, relate, showTerm, type Answer } from "../src/lang/relate.ts";
 import { bool, fromList, makeRunner, runMain, toList, type Value } from "../src/lang/run.ts";
 import { ARITH, CONS, HTML_V, INT_OPS, NIL, PAIR_V, S, SHOW_ANY, TEXT_OPS } from "../src/lang/std.ts";
-import { showType } from "../src/lang/types.ts";
+import { NUMBER, showType } from "../src/lang/types.ts";
 import { B } from "../src/prelude.ts";
 
 const load = (name: string) => loadProgram(join(root, "examples", name));
@@ -235,6 +235,61 @@ test("inverse runs any function value backwards: a definition, a lambda, a built
   assert.deepEqual(run("from °F"), [100]);
   assert.deepEqual(run("halved"), [3.5]);
   assert.deepEqual(run("parsed"), [2.5]);
+});
+
+// Before, x · (x − 1) · (x + 1) = 0 gave 1 and 0 only: the last product was
+// read as "the first factor is 0", and the other factor's root was lost.
+test("a product of factors run backwards to 0 has each factor's root", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const less = (x: Id, n: number) => k.call(B.sub, x, k.lit(n));
+    k.define(k.def("three"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.mul, x, less(x, 1)), less(x, -1))), k.lit(0)));
+    k.define(k.def("four"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.mul, k.call(B.mul, less(x, 1), less(x, -2)), less(x, 3)), less(x, -4))), k.lit(0)));
+    // Eleven equations: past six they sleep, and were never seen together (L301).
+    k.define(k.def("five"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.mul, k.call(B.mul, k.call(B.mul, less(x, 1), less(x, -2)), less(x, 3)), less(x, -4)), less(x, 5))), k.lit(0)));
+    // Each factor is solved alone (L303): the scan of the whole product
+    // reaches a thousand either way, and can't tell two roots between its
+    // points from none.
+    k.define(k.def("far"), all(k.fn(["x"], (x) => k.call(B.mul, less(x, 1000), less(x, -2000))), k.lit(0)));
+    k.define(k.def("near"), all(k.fn(["x"], (x) => k.call(B.mul, less(x, 0.001), less(x, 0.002))), k.lit(0)));
+    k.define(k.def("rooted"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.sqrt, x), less(x, 4))), k.lit(0)));
+    k.define(k.def("sum"), all(k.fn(["x"], (x) => k.call(B.add, k.call(B.mul, x, x), x)), k.lit(12)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as number[]).sort((a, b) => a - b);
+  assert.deepEqual(run("three"), [-1, 0, 1]);
+  assert.deepEqual(run("four"), [-4, -2, 1, 3]);
+  assert.deepEqual(run("five"), [-4, -2, 1, 3, 5]);
+  assert.deepEqual(run("far"), [-2000, 1000]);
+  assert.deepEqual(run("near"), [0.001, 0.002]);
+  assert.deepEqual(run("rooted"), [0, 4]);
+  assert.deepEqual(run("sum"), [-4, 3]);
+  // The answers come the closest to 0 first, and of r and −r, r first
+  // (L307): the canonical answer leads, as √ gives it.
+  const inOrder = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(inOrder("three"), [0, 1, -1]);
+  assert.deepEqual(inOrder("four"), [1, -2, 3, -4]);
+  assert.deepEqual(inOrder("sum"), [3, -4]);
+});
+
+// Typed text's show is show of anything since L299i, which only ran
+// forwards: `all(inverse((x) => show(x + 0.5), "0.75"))` was empty.
+test("show of anything reads a number back, as the number's own show does (L306)", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    k.define(k.def("float"), all(k.fn(["x"], (x) => k.call(SHOW_ANY, k.call(B.add, x, k.lit(0.5)))), k.lit("0.75")));
+    k.define(k.def("int"), all(k.fn(["x"], (x) => k.call(S.concat, k.lit("n="), k.call(SHOW_ANY, k.call(INT_OPS.add, x, k.int(1))))), k.lit("n=5")));
+    k.define(k.def("not a number"), all(k.fn(["x"], (x) => k.call(SHOW_ANY, k.call(B.add, x, k.lit(0.5)))), k.lit("0.750")));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("float"), [0.25]);
+  assert.deepEqual(run("int"), [4]);
+  assert.deepEqual(run("not a number"), []);
 });
 
 test("a function in a variable, closed where it was first used, can be used where more happens", () => {
@@ -491,7 +546,17 @@ test("a search stops when a recursion can't reach its answer any more: fibFast(n
   k.define(fib3, k.fn(["a", "b", "k"], (a, b, i) => k.if(k.equal(i, k.lit(0)), a, k.call(fib3, b, k.call(ARITH.add, a, b), k.call(ARITH.sub, i, k.lit(1))))));
   k.define(fast, k.fn(["n"], (x) => ((n = x), k.call(fib3, k.lit(1), k.lit(1), x))));
   // The same over Float64: 0.5, 0.5, 1, 1.5, 2.5, 4, …
-  k.define(halves, k.fn(["n"], (x) => ((h = x), k.call(fib3, k.lit(0.5), k.lit(0.5), x))));
+  k.define(halves, k.fn(["n"], (x) => ((h = x), k.call(fib3, k.at(NUMBER, 0.5), k.at(NUMBER, 0.5), x))));
+  // And over exact fractions, what decimals nothing settles are (L299):
+  // the 4 asked for is 4/1, and the bounds follow a fraction as the
+  // doubles around it (L299b).
+  const exact = k.def("exact halves"), shifted = k.def("shifted");
+  let e = "", sh = "";
+  k.define(exact, k.fn(["n"], (x) => ((e = x), k.call(fib3, k.lit(0.5), k.lit(0.5), x))));
+  // A fraction written inside the recursion: a + 0.25 each step from 0.1.
+  const climb = k.def("climb");
+  k.define(climb, k.fn(["a", "k"], (a, i) => k.if(k.equal(i, k.lit(0)), a, k.call(climb, k.call(ARITH.add, a, k.lit(0.25)), k.call(ARITH.sub, i, k.lit(1))))));
+  k.define(shifted, k.fn(["n"], (x) => ((sh = x), k.call(climb, k.lit(0.1), x))));
   // Counting down: down(a, k) = if k = 0 then a else down(a − 1, k − 1).
   // a only falls, so once it is below 3, down(a, k) = 3 can't be.
   const count = k.def("count");
@@ -510,6 +575,11 @@ test("a search stops when a recursion can't reach its answer any more: fibFast(n
   // Not a Fibonacci number: no answer, and the search says so.
   assert.deepEqual(solve(fast, 9, n), []);
   assert.deepEqual(solve(halves, 4, h), ["5"]);
+  assert.deepEqual(solve(exact, 4, e), ["5"]);
+  assert.deepEqual(solve(exact, 5, e), []);
+  // 0.1 + 3 · 0.25 = 0.85 exactly, which the Float64 sum isn't.
+  assert.deepEqual(solve(shifted, 0.85, sh), ["3"]);
+  assert.deepEqual(solve(shifted, 0.9, sh), []);
   assert.deepEqual(solve(down, 3, d), ["7"]);
 });
 
@@ -531,6 +601,8 @@ test("Int products run backwards: x · 3 + 1 = 13, x · x = 16, and none when it
   assert.deepEqual(solve(linear, 13), [["4", 0]]);
   assert.deepEqual(solve(linear, 12), []);
   assert.deepEqual(solve(square, 16), [["4", 0], ["-4", 0]]);
+  // 1 has two roots as every square but 0 (L299j: it gave only 1).
+  assert.deepEqual(solve(square, 1), [["1", 0], ["-1", 0]]);
   assert.deepEqual(solve(square, 15), []);
   assert.deepEqual(solve(zero, 5), []);
   assert.equal(solve(zero, 0).length, 1);

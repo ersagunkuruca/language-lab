@@ -11,7 +11,7 @@ import { infer } from "../src/lang/infer.ts";
 import { makeRunner, type Value } from "../src/lang/run.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { LIBRARY } from "../src/lang/library.ts";
-import { ARITH, S } from "../src/lang/std.ts";
+import { ARITH, DIVIDE, S, SHOW_ANY } from "../src/lang/std.ts";
 import { showType } from "../src/lang/types.ts";
 import { subtree, type Id } from "../src/model.ts";
 import { compiledDefs, plainValue } from "../../compiler/src/core-js.ts";
@@ -76,9 +76,10 @@ test("exact answers, in lowest terms; no answer at a zero bottom", async () => {
   const { evaluated: e } = await both();
   assert.deepEqual(e.total, ["5/6"]);
   assert.deepEqual(e.tenths.map((b) => (b as { tag: string }).tag), ["std.bool.true"]);
-  assert.deepEqual(e.lowest, ["-3/4"]);
-  assert.deepEqual(e.product, ["-3/2"]);
-  assert.deepEqual(e.difference, ["-5/2"]);
+  // (A fraction whose digits end shows as them, L299: −3/4 is −0.75.)
+  assert.deepEqual(e.lowest, ["-0.75"]);
+  assert.deepEqual(e.product, ["-1.5"]);
+  assert.deepEqual(e.difference, ["-2.5"]);
   assert.deepEqual(e.doubled, ["5/3"]);
   assert.deepEqual(e.least, ["1/3"]);
   assert.deepEqual(e.quotient, ["2"]);
@@ -139,14 +140,14 @@ test("literals at Rational and Complex: exact, in lowest terms, checked, and pri
   for (const d of [sum, lowest, cx, dec, decOver]) assert.deepEqual(errs(d), [], names[d]);
   assert.match(errs(bad).join("; "), /isn't a fraction/);
   const r = makeRunner(code, info, { print: () => {} });
-  assert.equal(r.value(sum), "3/2");
-  assert.equal(r.value(lowest), "3/4");
-  assert.equal(r.value(dec), "1/4");
-  assert.equal(r.value(decOver), "3/4");
+  assert.equal(r.value(sum), "1.5");
+  assert.equal(r.value(lowest), "0.75");
+  assert.equal(r.value(dec), "0.25");
+  assert.equal(r.value(decOver), "0.75");
   assert.equal(r.value(cx), "0 + 2.5i");
   const clean = { ...info, errors: info.errors.filter((e) => !subtree(code, bad).includes(e.id)) };
   const defs = compiledDefs(code, clean, names, ["sum of literals", "lowest literal", "complex literal"]);
-  assert.deepEqual([defs["sum of literals"](), defs["lowest literal"](), defs["complex literal"]()], ["3/2", "3/4", "0 + 2.5i"]);
+  assert.deepEqual([defs["sum of literals"](), defs["lowest literal"](), defs["complex literal"]()], ["1.5", "0.75", "0 + 2.5i"]);
   // Drawn as written: 1/2, not "1/2".
   const pres = { names, comments: {}, hints: {}, style: { view: "blocks", notation: {} } } as unknown as Parameters<typeof renderBlocks>[1];
   assert.match(renderBlocks(code, pres, info, sum), /1\/2/);
@@ -162,15 +163,33 @@ test("fractions run backwards exactly: any two sides give the third", async () =
   const k = new Lang(LIBRARY.code);
   const q = (v: number | string) => k.at(RATIONAL_TYPE, v);
   const fn = (name: string, body: (x: Id) => Id) => { const d = k.def(name); k.define(d, k.fn(["x"], body)); return d; };
+  // An answer is shown as `show` writes a fraction (L299b).
   const cases = [
-    { d: fn("third and a half", (a) => k.call(ARITH.add, k.call(ARITH.mul, a, q("1/3")), q("1/2"))), out: [5, 6], want: [`${RATIO}(1, 1)`] },
-    { d: fn("half less", (a) => k.call(ARITH.sub, q("1/2"), a)), out: [1, 6], want: [`${RATIO}(1, 3)`] },
-    { d: fn("negated", (a) => k.call(ARITH.add, k.call(ARITH.neg, a), q("1/4"))), out: [1, 2], want: [`${RATIO}(-1, 4)`] },
-    { d: fn("by three quarters", (a) => k.call(lib("divide fractions"), a, q("3/4"))), out: [2, 1], want: [`${RATIO}(3, 2)`] },
+    { d: fn("third and a half", (a) => k.call(ARITH.add, k.call(ARITH.mul, a, q("1/3")), q("1/2"))), out: [5, 6], want: ["1"] },
+    { d: fn("half less", (a) => k.call(ARITH.sub, q("1/2"), a)), out: [1, 6], want: ["1/3"] },
+    { d: fn("negated", (a) => k.call(ARITH.add, k.call(ARITH.neg, a), q("1/4"))), out: [1, 2], want: ["-0.25"] },
+    { d: fn("by three quarters", (a) => k.call(lib("divide fractions"), a, q("3/4"))), out: [2, 1], want: ["1.5"] },
+    // The unknown met more than once is a polynomial's root, those that
+    // are fractions, the closest to 0 first and of r and −r, r first (L299j,
+    // L307): 1/2 has no such root.
+    { d: fn("squared", (a) => k.call(ARITH.mul, k.call(ARITH.mul, a, a), q(1))), out: [9, 4], want: ["1.5", "-1.5"] },
+    { d: fn("squared to one", (a) => k.call(ARITH.mul, k.call(ARITH.mul, a, a), q(1))), out: [1, 1], want: ["1", "-1"] },
+    { d: fn("squared to nothing", (a) => k.call(ARITH.mul, k.call(ARITH.mul, a, a), q(1))), out: [0, 1], want: ["0"] },
+    { d: fn("squared to a half", (a) => k.call(ARITH.mul, k.call(ARITH.mul, a, a), q(1))), out: [1, 2], want: [] },
+    { d: fn("square less itself", (a) => k.call(ARITH.sub, k.call(ARITH.mul, a, a), k.call(ARITH.mul, a, q(1)))), out: [3, 4], want: ["-0.5", "1.5"] },
+    { d: fn("cubed", (a) => k.call(ARITH.mul, k.call(ARITH.mul, k.call(ARITH.mul, a, a), a), q(1))), out: [1, 8], want: ["0.5"] },
+    { d: fn("one more, squared", (a) => k.call(ARITH.mul, k.call(ARITH.add, a, q(1)), k.call(ARITH.add, a, q(1)))), out: [9, 4], want: ["0.5", "-2.5"] },
+    { d: fn("twice the square", (a) => k.call(ARITH.mul, k.call(ARITH.mul, q(2), a), a)), out: [1, 2], want: ["0.5", "-0.5"] },
     // 0 · x is 0 for every x, and never 1.
     { d: fn("nothing", (a) => k.call(ARITH.mul, q(0), a)), out: [1, 1], want: [] },
+    // Divided by what holds the unknown (L305): x / (x + 1) = 1/2 is the
+    // root of x − (x + 1) / 2. A root that makes the divisor 0 is none.
+    { d: fn("over one more", (a) => k.call(DIVIDE, a, k.call(ARITH.add, a, q(1)))), out: [1, 2], want: ["1"] },
+    { d: fn("its inverse and itself", (a) => k.call(ARITH.add, k.call(DIVIDE, q(1), a), a)), out: [5, 2], want: ["0.5", "2"] },
+    { d: fn("a divisor cancelled", (a) => k.call(DIVIDE, k.call(ARITH.sub, k.call(ARITH.mul, a, a), q(1)), k.call(ARITH.sub, a, q(1)))), out: [2, 1], want: [] },
   ];
   const zero = fn("zero times", (a) => k.call(ARITH.mul, q(0), a));
+  const shown = fn("half, shown", (a) => k.call(SHOW_ANY, k.call(ARITH.mul, a, q("1/2"))));
   const code = base(k.code), names = baseNames(k.names);
   const info = infer(code, names, undefined, checkOptions);
   assert.deepEqual(info.errors.filter((e) => [...cases.map((c) => c.d), zero].some((d) => subtree(code, d).includes(e.id))).map((e) => e.message), []);
@@ -181,6 +200,9 @@ test("fractions run backwards exactly: any two sides give the third", async () =
     return answers.map((a) => ({ x: showTerm(a.values[param]), residual: a.residual }));
   };
   for (const c of cases) assert.deepEqual(run(c.d, c.out).map((a) => a.x), c.want, names[c.d]);
+  // show of a fraction reads back (L306), in the one spelling show writes.
+  const read = (text: string) => { const param = (code.nodes[(code.nodes[shown] as { body: Id }).body] as { params: Id[] }).params[0]; return [...relate(code, shown, { out: text }, { names, spend: () => true })].map((a) => showTerm(a.values[param])); };
+  assert.deepEqual([read("1/3"), read("-0.125"), read("3"), read("0.50"), read("2/6"), read("x")], [["2/3"], ["-0.25"], ["6"], [], [], []]);
   // 0 · x = 0: one answer, x left free.
   const free = run(zero, [0, 1]);
   assert.equal(free.length, 1);

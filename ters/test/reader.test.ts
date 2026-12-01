@@ -431,9 +431,11 @@ test("typed ≠ and != read as not equal", async () => {
   assert.ok(!left.ok && /after \.head/.test(left.reason), !left.ok ? left.reason : "");
 });
 
-// A whole number written with a point is a Float64, and prints with its
-// point so it reads back the same (E192).
-test("typed 1500.0 is a Float64", async () => {
+// A number is the number written, with a point or an exponent too, until
+// something says otherwise (L296, L299d, after E192/E195): as float64(…)
+// says it's a Float64, read as a Float64 literal (not Float32's cast,
+// 0.100000001), which prints the same way.
+test("typed 1500.0 is the number written, as float64(0.1) a Float64", async () => {
   const { Lang } = await import("../src/lang/dsl.ts");
   const { base, baseNames } = await import("../src/lang/load.ts");
   const { NUMBER } = await import("../src/lang/types.ts");
@@ -442,13 +444,65 @@ test("typed 1500.0 is a Float64", async () => {
   let hole = "";
   k.define(f, k.fn([], () => (hole = k.hole())));
   const code = base(k.code), names = baseNames(k.names);
-  const r = fillValue(code, names, infer(code, names), hole, "1500.0", f);
-  assert.ok(r.ok, !r.ok ? r.reason : "");
-  if (r.ok) assert.deepEqual(r.code.nodes[hole], { id: hole, kind: "lit", value: 1500, of: NUMBER });
-  // In a list too, each keeps its point (E195).
-  const l = fillValue(code, names, infer(code, names), hole, "[1.0, 2.0]", f);
-  assert.ok(l.ok, !l.ok ? l.reason : "");
-  if (l.ok) assert.equal(nodeValues(l.code.nodes).filter((n) => n.kind === "lit" && n.of === NUMBER).length, 2);
+  const fill = (text: string) => { const r = fillValue(code, names, infer(code, names), hole, text, f); assert.ok(r.ok, `${text}: ${!r.ok ? r.reason : ""}`); return r.ok ? r.code : null; };
+  for (const [text, value] of [["1500.0", 1500], ["1e3", 1000]] as const) {
+    const c = fill(text)!;
+    assert.deepEqual(c.nodes[hole], { id: hole, kind: "lit", value }, text);
+  }
+  const l = fill("[1.0, 2.0]")!;
+  assert.equal(nodeValues(l.nodes).filter((n) => n.kind === "lit" && n.of === NUMBER).length, 0);
+  fill("as int(1e3)");
+  for (const [text, value] of [["as float64(0.1)", 0.1], ["as float64(1500)", 1500], ["as float64(-0.5)", -0.5]] as const) {
+    const c = fill(text)!;
+    assert.deepEqual(c.nodes[hole], { id: hole, kind: "lit", value, of: NUMBER }, text);
+    // And it prints as it was typed, in Blocks and Nested.
+    const { renderBlocks } = await import("../src/lang/render.ts");
+    const { renderNested } = await import("../src/render/nested.ts");
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { root } = await import("../src/io.ts");
+    const pres = { names, comments: {}, hints: {}, style: JSON.parse(readFileSync(join(root, "styles", "blocks.json"), "utf8")) };
+    for (const shown of [renderBlocks(c, pres, infer(c, names), f), renderNested(c, pres, f)]) assert.ok(shown.includes(text), `${text} in ${shown}`);
+  }
+});
+
+// A number typed with more digits than a Float64 holds keeps them on its
+// literal (L299g, the reader's half of L299f), prints them back, and a
+// literal changed in the inspector does the same.
+test("typed 123456789.123456789 keeps its digits", async () => {
+  const { Lang } = await import("../src/lang/dsl.ts");
+  const { base, baseNames } = await import("../src/lang/load.ts");
+  const { renderBlocks } = await import("../src/lang/render.ts");
+  const { renderNested } = await import("../src/render/nested.ts");
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { root } = await import("../src/io.ts");
+  const { setLit } = await import("../../editor/typed.ts");
+  const k = new Lang();
+  const f = k.def("f");
+  let hole = "";
+  k.define(f, k.fn([], () => (hole = k.hole())));
+  const code = base(k.code), names = baseNames(k.names);
+  const pres = { names, comments: {}, hints: {}, style: JSON.parse(readFileSync(join(root, "styles", "blocks.json"), "utf8")) };
+  const fill = (text: string) => { const r = fillValue(code, names, infer(code, names), hole, text, f); assert.ok(r.ok, `${text}: ${!r.ok ? r.reason : ""}`); return r.ok ? r.code : null; };
+  const lits = (c: typeof code) => nodeValues(c.nodes).filter((n) => n.kind === "lit").map((n) => (n as { digits?: string }).digits ?? (n as { value: unknown }).value);
+  for (const [text, kept] of [
+    ["123456789.123456789", ["123456789.123456789"]],
+    ["12345678901234567890 + 0.5", ["12345678901234567890", 0.5]],
+    ["[0.5, 0.1234567890123456789]", [0.5, "0.1234567890123456789"]],
+    ["-123456789.123456789", ["-123456789.123456789"]],
+  ] as const) {
+    const c = fill(text)!;
+    for (const x of kept) assert.ok(lits(c).includes(x), `${text}: ${JSON.stringify(lits(c))}`);
+    for (const shown of [renderBlocks(c, pres, infer(c, names), f), renderNested(c, pres, f)]) for (const x of kept) assert.ok(typeof x !== "string" || shown.includes(x), `${x} in ${shown}`);
+  }
+  assert.equal((fill("0.5")!.nodes[hole] as { digits?: string }).digits, undefined);
+  // Changed in the inspector: kept when needed, dropped when not.
+  const c = fill("0.5")!;
+  const long = setLit(c, names, infer(c, names), hole, "123456789.123456789");
+  assert.ok(long.ok && (long.code.nodes[hole] as { digits?: string }).digits === "123456789.123456789");
+  const short = long.ok ? setLit(long.code, names, infer(long.code, names), hole, "2.5") : long;
+  assert.ok(short.ok && (short.code.nodes[hole] as { digits?: string }).digits === undefined);
 });
 
 // A name several types share, in a stub its one caller passes a Text:

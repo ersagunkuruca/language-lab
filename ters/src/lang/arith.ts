@@ -14,7 +14,9 @@
 //     compiler's scalar profile already does), and its uses point at it.
 //     Hindley-Milner has no polymorphic recursion, so this always ends;
 //   - a type still open where the operation is used is Float64, as Haskell
-//     defaults Num (the Run pane on `smaller`, with no caller to say).
+//     defaults Num (the Run pane on `smaller`, with no caller to say); one
+//     a whole literal gave is Int, and one a decimal gave is Rational, so
+//     a number is the number written until something says otherwise (L299).
 //
 // The evaluator, relate.ts and the compiler get the resolved program, so
 // none of them sees a generic operation and nothing dispatches at run
@@ -35,7 +37,8 @@ import { interfaceOps, leftToWays, NEUTRAL, pickWays, waysIn, type BuiltinCost }
 import { ARITH, ARITH_FIELD, BOOL, CONS, EMBEDDING, EMBEDDING_MAP, FALSE, INT_OPS, LIST, LITERAL, LITERAL_V, NIL, S, TRUE } from "./std.ts";
 import { INT, NUMBER, OverMap, type Row, type Scheme, type Type } from "./types.ts";
 import { PRELUDE_DEFS } from "./prelude-ids.ts";
-import { ratioParts } from "./int.ts";
+import { decimal, ratioParts, writtenParts, writtenWhole } from "./int.ts";
+export { decimal };
 import { recordVariant } from "./derive.ts";
 import { hasRecursiveLet, liftLets, typedAsBodies } from "./lift-lets.ts";
 import { spreadTuples } from "./spread.ts";
@@ -48,7 +51,7 @@ import { intCases, usesIntCases } from "./int-cases.ts";
 import { packsWritten, usesPacking } from "./packs.ts";
 import { sharedFields, usesSharedFields } from "./shared-fields.ts";
 import { useDirections } from "./directions.ts";
-import { LIBRARY } from "./library.ts";
+import { LIBRARY, RATIONAL_TYPE } from "./library.ts";
 
 const num: Type = { t: "con", id: NUMBER, args: [] };
 const pure: Row = { effs: [], tail: null };
@@ -91,16 +94,6 @@ const someLiteralNotFloat64 = (code: Code, info: Info) => nodesWhere(code, "plai
   return !!r && !(r.t === "con" && r.id === NUMBER);
 });
 
-// A Float64 literal's digits, as written, as top/bottom: 0.25 is 25/100.
-// Also a typed literal's digits written as text ("0.25" at Rational).
-function decimal(x: number | string): string {
-  const m = /^(-?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(String(x).trim());
-  if (!m || !(m[2] + (m[3] ?? ""))) return "0";
-  const digits = BigInt(m[2] + (m[3] ?? "")), exp = Number(m[4] ?? 0) - (m[3] ?? "").length;
-  const [top, bottom] = exp >= 0 ? [digits * 10n ** BigInt(exp), 1n] : [digits, 10n ** BigInt(-exp)];
-  return `${m[1]}${top}/${bottom}`;
-}
-
 // A typed literal's text as top/bottom, exactly: "3", "6/8", "0.25" and
 // "1.5/2" (a decimal over a whole number, 3/4), as the checker lets
 // through (infer.ts); null when the bottom is 0.
@@ -119,9 +112,9 @@ function textParts(text: string): [bigint, bigint] | null {
 // variables at Float64 (relate.ts, I227: a generic function run backwards
 // from a Float64 its default, Int, can't hold), given as `wanted` (the
 // definition itself when that is its default).
-export function resolveArithmetic(code: Code, info: Info, names: Names = {}, costOf: BuiltinCost = NEUTRAL, want?: { def: Id; float: number[] }): { code: Code; info: Info; names: Names; wanted?: Id } {
+export function resolveArithmetic(code: Code, info: Info, names: Names = {}, costOf: BuiltinCost = NEUTRAL, want?: { def: Id; float: number[] }, floats = false): { code: Code; info: Info; names: Names; wanted?: Id } {
   const on = want ? code : onLibrary(code);
-  const r = scanningOnLayer(on, () => resolving(on, info, names, costOf, want ? null : seedFor(on, info, names, costOf), false, want)) as { code: Code; info: Info; names: Names; wanted?: Id };
+  const r = scanningOnLayer(on, () => resolving(on, info, names, costOf, want ? null : seedFor(on, info, names, costOf), false, want, floats)) as { code: Code; info: Info; names: Names; wanted?: Id };
   return r.code === on && on !== code ? { ...r, code } : r;
 }
 
@@ -261,7 +254,7 @@ function sameUpToVariables(a: Type, b: Type): boolean {
   return same(a, b);
 }
 type Snapshot = Omit<Seed, "layer" | "check">;
-function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, seed: Seed | null, snapshot = false, want?: { def: Id; float: number[] }): { code: Code; info: Info; names: Names; wanted?: Id } | (Snapshot & { layer: true }) {
+function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, seed: Seed | null, snapshot = false, want?: { def: Id; float: number[] }, floats = false): { code: Code; info: Info; names: Names; wanted?: Id } | (Snapshot & { layer: true }) {
   const given = { code, info };
   // A relation's own directions first (directions.ts), so the evaluator and
   // the compiler run a solve the way the checker typed it.
@@ -316,14 +309,19 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
 
   type Env = Map<number, Type>;
   // What a number type left open is: Int when a whole literal gave it
-  // (`3`, `n + 1`), else Float64 (Haskell defaults to Integer and Double).
+  // (`3`, `n + 1`), Rational when one with a fraction part did (`0.1`,
+  // L299: 0.1 + 0.2 = 0.3), else Float64 (Haskell defaults to Integer and
+  // Double). `floats`: a decimal is a Float64 too, as in a shader.
   const int: Type = { t: "con", id: INT, args: [] };
   // Int only if it has every interface the variable needs (Haskell's
   // defaulting tries each type in turn the same way).
   const fitsAt = (v: number, t: Type) => [...(s.needs.get(v)?.keys() ?? [])].every((i) => !!implementationOf(info, i, t));
   const intFits = (v: number) => fitsAt(v, int);
   // A variable only Int can stand for (one needing Bits, L193) is Int.
-  const otherwise = (v: number): Type => ((s.whole.has(v) && !s.fractional.has(v) && !s.numbers.has(v) && s.arith.has(v)) || !fitsAt(v, num)) && intFits(v) ? int : num;
+  // (Rational only if it has every interface the variable needs, as Int.)
+  const exact: Type = { t: "con", id: RATIONAL_TYPE, args: [] };
+  const otherwise = (v: number): Type => ((s.whole.has(v) && !s.fractional.has(v) && !s.numbers.has(v) && s.arith.has(v)) || !fitsAt(v, num)) && intFits(v) ? int
+    : !floats && s.decimal.has(v) && !s.numbers.has(v) && fitsAt(v, exact) ? exact : num;
   // A type with the definition's variables replaced, and every number-type
   // variable left open made its default.
   // (A part with nothing to close is the one given, as `open` below.)
@@ -730,11 +728,13 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
       if (t.t !== "var") { nodes[n.id] = { ...n, of: NUMBER }; typeOf.set(n.id, num); }
       return;
     }
-    if (t.id === INT) { nodes[n.id] = { id: n.id, ...intLit(BigInt(x)) } as Node; typeOf.set(n.id, int); return; }
+    // Its digits as written where a Float64 doesn't hold them (L299f).
+    const parts = writtenParts(x, n.digits);
+    if (t.id === INT) { nodes[n.id] = { id: n.id, ...intLit(n.digits !== undefined && parts[1] === 1n ? parts[0] : BigInt(x)) } as Node; typeOf.set(n.id, int); return; }
     // A type with a Literal (L204b, the library's Rational, Algebraic and
     // Fixed since L204d): its from fraction, given the number as top/bottom.
     // Else one Float64 embeds in (Complex, Dual): the embedding's map.
-    if (throughLiteral(n.id, ratioParts(decimal(x)) ?? [0n, 1n], t) || throughEmbedding(n.id, x, t)) return;
+    if (throughLiteral(n.id, parts, t) || throughEmbedding(n.id, x, t)) return;
     const variant = recordVariant(code, t.id);
     if (!variant) return;
     const fields = (code.nodes[variant] as NodeOf<"variant">).fields;
@@ -859,7 +859,7 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
     if (unresolved.has(d)) continue;
     const vars = constrained(sc).filter((v) => !(sc.numbers ?? []).includes(v));
     if (!vars.length) continue;
-    const { arith: _a, less: _l, ordered: _o, fractional: _f, whole: _w, needs: _n, ...rest } = sc;
+    const { arith: _a, less: _l, ordered: _o, fractional: _f, whole: _w, decimal: _d, needs: _n, ...rest } = sc;
     const left = (xs?: number[]) => (xs ?? []).filter((v) => !vars.includes(v));
     schemes.set(d, { ...rest, vars: left(sc.vars), type: close(sc.type, new Map(vars.map((v) => [v, otherwise(v)]))),
       ...(left(sc.arith).length ? { arith: left(sc.arith) } : {}), ...(left(sc.less).length ? { less: left(sc.less) } : {}), ...(left(sc.ordered).length ? { ordered: left(sc.ordered) } : {}), ...(left(sc.fractional).length ? { fractional: left(sc.fractional) } : {}) });

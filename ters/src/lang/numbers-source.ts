@@ -15,7 +15,7 @@ import { merge, type Id, type NodeOf } from "../model.ts";
 import { B, prelude } from "../prelude.ts";
 import { Lang } from "./dsl.ts";
 import { makeModule, publish, type Module } from "./modules.ts";
-import { ALGEBRAIC_OPS, REAL_OPS, ABORT_OP, ARITH, ARITHMETIC_V, CHECK_OP, ORDERED_V, CONS, LIST, NIL, PAIR_V, DIVISION_V, EMBEDDING_V, INT_OPS, LITERAL_V, S, SHOWN_V, TIMES_V, TRIG_POLAR, TRIG_UNPOLAR, TRIG_V, std, stdNames, COST, JOBS, REPRESENTATION_V, TEXT_OPS, TRUE } from "./std.ts";
+import { ALGEBRAIC_OPS, REAL_OPS, ABORT_OP, ARITH, ARITHMETIC_V, CHECK_OP, ORDERED_V, CONS, LIST, NIL, PAIR_V, DIVISION_V, ROUNDING_V, POWERS_V, EMBEDDING_V, INT_OPS, LITERAL_V, S, SHOWN_V, TIMES_V, TRIG_POLAR, TRIG_UNPOLAR, TRIG_V, std, stdNames, COST, JOBS, REPRESENTATION_V, TEXT_OPS, TRUE } from "./std.ts";
 import { tupleType } from "./std-values.ts";
 import { INT, NUMBER } from "./types.ts";
 import { infer } from "./infer.ts";
@@ -599,8 +599,66 @@ export function buildNumbers(pre: Module): Module {
   const negF = k.def("negate fraction");
   k.define(negF, k.fn(["a"], (a) => ratio(a, (p, q) => k.call(RV, k.call(INT_OPS.neg, p), q))));
   const divF = two("divide fractions", (p, q, r, t) => k.if(k.call(S.equal, r, k.int(0)), k.call(S.fail), reduced(i.mul(p, t), i.mul(q, r))));
+  // A fraction shows as its digits when they end (3/10 is 0.3, L299), and
+  // as top/bottom when they don't (1/3). They end when the bottom is made
+  // of 2s and 5s: each step takes what the bottom shares with 10 out of it
+  // and puts the rest of the 10 on the top, one place a step.
+  const showDecimal = k.def("show decimal");
+  const going = (p: Id, q: Id, zeros: Id) => k.call(PAIR_V, p, k.call(PAIR_V, q, zeros));
+  // A bottom of d digits is under 2 to the 4d, so 4d steps are enough.
+  k.define(showDecimal, k.fn(["top", "bottom"], (top, bottom) => k.match(k.fold(k.call(INT_OPS.range, i.mul(k.int(4), k.call(TEXT_OPS.length, k.call(INT_OPS.show, bottom)))), [
+    { variant: NIL, names: [], body: () => going(top, bottom, k.lit("")) },
+    { variant: CONS, names: ["step", "steps"], results: [null, "so far"], body: (_, [, sofar]) => k.match(sofar!, [
+      { variant: PAIR_V, names: ["p", "left"], body: ([p, left]) => k.match(left, [
+        { variant: PAIR_V, names: ["q", "zeros"], body: ([q, zeros]) => k.if(k.call(S.equal, q, k.int(1)), sofar!,
+          pair(k.call(INT_OPS.lowestTerms, k.int(10), q), (m, rest) => going(i.mul(p, m), rest, k.call(S.concat, zeros, k.lit("0"))))) },
+      ]) },
+    ]) },
+  ]), [{ variant: PAIR_V, names: ["p", "left"], body: ([p, left]) => k.match(left, [
+    { variant: PAIR_V, names: ["q", "zeros"], body: ([q, zeros]) => k.if(k.call(S.equal, q, k.int(1)),
+      k.let("digits", k.call(INT_OPS.show, p), (ds) => k.let("count", k.call(TEXT_OPS.length, ds), (c) => k.let("places", k.call(TEXT_OPS.length, zeros), (n) =>
+        k.if(k.call(INT_OPS.less, n, c),
+          k.call(S.concat, k.call(TEXT_OPS.slice, ds, k.int(0), i.sub(c, n)), k.call(S.concat, k.lit("."), k.call(TEXT_OPS.slice, ds, i.sub(c, n), c))),
+          k.call(S.concat, k.lit("0."), k.call(S.concat, k.call(TEXT_OPS.slice, zeros, k.int(0), i.sub(n, c)), ds)))))),
+      k.lit("")) },
+  ]) }])));
+  // A fraction rounded down, exactly (L299h): its top over its bottom as
+  // Int's quotient rounds, down. The bottom is never 0, so the otherwise
+  // is never taken.
+  const wholeOf = (p: Id, q: Id) => k.call(S.first, k.thunk(() => k.call(INT_OPS.quotient, p, q)), k.thunk(() => k.int(0)));
+  const floorF = k.def("floor of fraction");
+  k.define(floorF, k.fn(["a"], (a) => ratio(a, (p, q) => k.call(RV, wholeOf(p, q), k.int(1)))));
+  const wholeF = k.def("whole part of fraction");
+  k.define(wholeF, k.fn(["a"], (a) => ratio(a, (p, q) => wholeOf(p, q))));
+  // A fraction with `places` digits after the point, rounded half away
+  // from 0, exactly: |top| · 10^places over the bottom, plus a half,
+  // rounded down, is every digit; the ones after the point are padded by
+  // showing them under a 1 and dropping it. As Float64's show decimals
+  // writes: trailing zeros kept, and no −0.00.
+  const decimalsF = k.def("show decimals of fraction");
+  k.define(decimalsF, k.fn(["a", "places"], (a, places) => ratio(a, (p, q) =>
+    k.let("scale", k.if(k.call(INT_OPS.less, k.int(0), places), k.call(S.first, k.thunk(() => k.call(INT_OPS.power, k.int(10), places)), k.thunk(() => k.int(1))), k.int(1)), (scale) =>
+      k.let("steps", wholeOf(i.add(i.mul(i.mul(k.int(2), k.call(INT_OPS.abs, p)), scale), q), i.mul(k.int(2), q)), (m) =>
+        k.let("whole", wholeOf(m, scale), (w) =>
+          k.let("text", k.if(k.call(INT_OPS.less, k.int(0), places),
+            k.let("under one", k.call(INT_OPS.show, i.add(scale, i.sub(m, i.mul(w, scale)))), (u) =>
+              k.call(S.concat, k.call(INT_OPS.show, w), k.call(S.concat, k.lit("."), k.call(TEXT_OPS.slice, u, k.int(1), k.call(TEXT_OPS.length, u))))),
+            k.call(INT_OPS.show, w)), (text) =>
+            k.if(k.call(S.and, k.call(INT_OPS.less, p, k.int(0)), k.call(INT_OPS.less, k.int(0), m)), k.call(S.concat, k.lit("-"), text), text))))))));
+  // A fraction to a whole power, exactly (L299l): the top and the bottom
+  // each to it, still in lowest terms; a negative power is the inverse's,
+  // which 0 doesn't have.
+  const powerF = k.def("power of fraction");
+  k.define(powerF, k.fn(["a", "exponent"], (a, e) => ratio(a, (p, q) =>
+    k.if(k.call(INT_OPS.less, e, k.int(0)),
+      k.if(k.call(S.equal, p, k.int(0)), k.call(S.fail),
+        k.let("times", k.call(INT_OPS.neg, e), (m) => reduced(k.call(INT_OPS.power, q, m), k.call(INT_OPS.power, p, m)))),
+      k.call(RV, k.call(INT_OPS.power, p, e), k.call(INT_OPS.power, q, e))))));
   const showF = k.def("show fraction");
-  k.define(showF, k.fn(["a"], (a) => ratio(a, (p, q) => k.if(k.call(S.equal, q, k.int(1)), k.call(INT_OPS.show, p), k.call(S.concat, k.call(INT_OPS.show, p), k.call(S.concat, k.lit("/"), k.call(INT_OPS.show, q)))))));
+  k.define(showF, k.fn(["a"], (a) => ratio(a, (p, q) => k.if(k.call(S.equal, q, k.int(1)), k.call(INT_OPS.show, p),
+    k.let("digits", k.call(showDecimal, k.call(INT_OPS.abs, p), q), (ds) =>
+      k.if(k.call(S.equal, k.call(TEXT_OPS.length, ds), k.int(0)), k.call(S.concat, k.call(INT_OPS.show, p), k.call(S.concat, k.lit("/"), k.call(INT_OPS.show, q))),
+        k.if(k.call(INT_OPS.less, p, k.int(0)), k.call(S.concat, k.lit("-"), ds), ds)))))));
   // Rational into Algebraic and Real, and back from Algebraic (L207f1):
   // through their builtins' top and bottom, so no builtin names Rational.
   const ratAlg = k.def("as algebraic");
@@ -633,6 +691,8 @@ export function buildNumbers(pre: Module): Module {
     impl("ordered at rational", ORDERED_V, [lessF]),
     impl("literal at rational", LITERAL_V, [rationalLiteral]),
     impl("division at rational", DIVISION_V, [divF]),
+    impl("rounding at rational", ROUNDING_V, [floorF, wholeF, decimalsF]),
+    impl("power at rational", POWERS_V, [powerF]),
     impl("shown at rational", SHOWN_V, [showF]),
     impl("arithmetic at complex", ARITHMETIC_V, [addC, subC, mulC, negC]),
     impl("division at complex", DIVISION_V, [divC]),
@@ -712,6 +772,15 @@ export function buildNumbers(pre: Module): Module {
     by(addN, INT_OPS.add, "logarithmic"), by(mulN, INT_OPS.mul, "polylogarithmic"), by(integer, integerI, "constant"), by(natural, naturalI, "constant"), by(natLiteral, natLiteralI, "constant")]);
   const natReps = [unaryRow, intRow];
 
+  // as float64 on a number written in the program (L299c): a cast is a
+  // function, as `as int` is. It gives a Float64 back as it is, so
+  // as float64(0.1) is the Float64 nearest 0.1. Made neither first nor
+  // last of the as float64s: the tunings module takes the first by name
+  // (a fraction's), and the text reads the last first (L299d, Editor lane:
+  // it should read this one for a written number).
+  const asF64 = k.def("as float64");
+  k.define(asF64, k.fn(["x"], (x) => k.if(TRUE, x, k.call(INT_OPS.toNumber, k.int(0)))));
+
   // Float32 (L286, Ersagun 2026-11-23, GAPS round 22 DG1): the binary32
   // floats, kept as the Float64 each one is. Every step is the Float64's,
   // rounded once to the nearest binary32 (ties to even, as IEEE 754 says
@@ -748,6 +817,9 @@ export function buildNumbers(pre: Module): Module {
   k.define(asG, k.fn(["x"], (x) => G(r32(x))));
   const gF = k.def("as float64");
   k.define(gF, k.fn(["x"], (x) => f32(x, (a) => a)));
+  // A whole power: Float64's, rounded once.
+  const powerG = k.def("power of float32");
+  k.define(powerG, k.fn(["x", "exponent"], (x, e) => f32(x, (a) => G(r32(k.call(B.pow, a, k.call(INT_OPS.toNumber, e)))))));
   const sqrtG = oneG("square root float32", (a) => G(r32(k.call(B.sqrt, a))));
 
   // A literal, rounded once from its digits. top/bottom is the number
@@ -854,23 +926,17 @@ export function buildNumbers(pre: Module): Module {
     impl("arithmetic at float32", ARITHMETIC_V, [addG, subG, mulG, negG]),
     impl("ordered at float32", ORDERED_V, [lessG]),
     impl("division at float32", DIVISION_V, [divG]),
+    impl("power at float32", POWERS_V, [powerG]),
     impl("literal at float32", LITERAL_V, [float32Literal]),
     impl("shown at float32", SHOWN_V, [showG]),
     trigG,
   ];
   impls.push(...float32Impls);
-  const float32Helpers = [addG, subG, mulG, divG, lessG, negG, nearestG, float32Literal, laidOut, shortestG, showG, sinG, cosG, tanG, expG, logG, polarG, unpolarG];
+  const float32Helpers = [addG, subG, mulG, divG, powerG, lessG, negG, nearestG, float32Literal, laidOut, shortestG, showG, sinG, cosG, tanG, expG, logG, polarG, unpolarG];
 
-  // as float64 on a number written in the program (L299c): a cast is a
-  // function, as `as int` is. It gives a Float64 back as it is, so
-  // as float64(0.1) is the Float64 nearest 0.1. Made last of the as
-  // float64s so the text reads it first: a decimal fits each of them, and
-  // Float32's read there gave 0.100000001.
-  const asF64 = k.def("as float64");
-  k.define(asF64, k.fn(["x"], (x) => k.if(TRUE, x, k.at(NUMBER, 0))));
-  const offered = [RT.def, embedIR, embedRF, fraction, whole, toNum, ratAlg, ratReal, algRat, TC.def, embedC, asC, unitI, conjC, modulus, angle, polar, expC, csqrt, clog, cpow, casin, cacos, complexTable, T.def, embedD, asD, slopeAt, dualTable, ...mats.map((m) => m.def), MX.def, LU.def, matrixOfRows, rowsOf, rowCount, columnCount, matrixEntry, transposed, identityMatrix, matrixScaled, matrixSum, matrixProduct, matrixTimesVector, solved, factored, solvedWith, determinant, inverted, leastSquares, FX.def, asFixed, fixedF, sqrtX, F32.def, asG, gF, sqrtG, NT.def, natural, integer, addN, mulN, IT.def, asF64];
+  const offered = [RT.def, embedIR, embedRF, fraction, whole, toNum, ratAlg, ratReal, algRat, TC.def, embedC, asC, unitI, conjC, modulus, angle, polar, expC, csqrt, clog, cpow, casin, cacos, complexTable, T.def, embedD, asD, slopeAt, dualTable, ...mats.map((m) => m.def), MX.def, LU.def, matrixOfRows, rowsOf, rowCount, columnCount, matrixEntry, transposed, identityMatrix, matrixScaled, matrixSum, matrixProduct, matrixTimesVector, solved, factored, solvedWith, determinant, inverted, leastSquares, FX.def, asFixed, fixedF, sqrtX, asF64, F32.def, asG, gF, sqrtG, NT.def, natural, integer, addN, mulN, IT.def];
   const laws = [lawFromPolar, lawPolar];
-  const helpers = [addF, subF, mulF, negF, lessF, divF, showF, rationalLiteral, addC, subC, mulC, negC, divC, showC, addD, subD, mulD, negD, divD, sinD, cosD, tanD, expD, logD, unpolarD, showD, ...matTables, addParts, subParts, negParts, ...matProducts, listDot, eliminated, backSubstituted, determinantOf, addX, subX, mulX, lessX, negX, divX, showX, zeroI, succI, matchI, foldI, naturalI, integerI, ...natReps, fractionDigits, showSteps, cordic, sinCos, sinX, cosX, tanX, expX, bits, logX, vector, unpolarX, asinX, acosX, polarX, fixedLiteral, natLiteral, natLiteralI, intFrom, intMinus, ...float32Helpers];
+  const helpers = [addF, subF, mulF, negF, lessF, divF, floorF, wholeF, decimalsF, powerF, showF, showDecimal, rationalLiteral, addC, subC, mulC, negC, divC, showC, addD, subD, mulD, negD, divD, sinD, cosD, tanD, expD, logD, unpolarD, showD, ...matTables, addParts, subParts, negParts, ...matProducts, listDot, eliminated, backSubstituted, determinantOf, addX, subX, mulX, lessX, negX, divX, showX, zeroI, succI, matchI, foldI, naturalI, integerI, ...natReps, fractionDigits, showSteps, cordic, sinCos, sinX, cosX, tanX, expX, bits, logX, vector, unpolarX, asinX, acosX, polarX, fixedLiteral, natLiteral, natLiteralI, intFrom, intMinus, ...float32Helpers];
   const comments: Record<Id, string> = {
     [RT.def]: "An exact fraction, top/bottom, always in lowest terms. The same + − · < work on it. Make one with fraction(1, 3) or as fraction(n); its constructor ratio is private to the library, which keeps the rule.",
     [embedIR]: "Int in Rational: n as the fraction n/1, the one map that keeps + − · and <.",
@@ -881,8 +947,14 @@ export function buildNumbers(pre: Module): Module {
     [ratAlg]: "A fraction as an Algebraic number, exactly.",
     [ratReal]: "A fraction as a Real, exactly.",
     [algRat]: "The fraction an Algebraic number is, when it is one: algebraic as fraction(√2 · √2) is 2. No answer (Choice) for √2.",
+    [powerF]: "A fraction to a whole power, exactly: 1/10 to the 2 is 1/100, and to the −2 is 100. No answer for 0 to a negative power. Not offered: the one power works on every number.",
+    [powerG]: "A Float32 to a whole power: Float64's, rounded to the nearest Float32. Not offered: the one power is.",
+    [floorF]: "A fraction rounded down to a whole one, still a fraction, exactly. Not offered: the one floor works on Float64 and on fractions.",
+    [wholeF]: "A fraction rounded down, as an Int, exactly: 39/5 is 7. Not offered: the one whole part works on Float64 and on fractions.",
+    [decimalsF]: "A fraction as text with `places` digits after the point, rounded half away from 0, exactly: 201/200 to 2 places is \"1.01\". Not offered: the one show decimals works on Float64 and on fractions.",
     [divF]: "a ÷ b for fractions, exactly; no answer when b is 0. Not offered: the one divide works on every number but Int; kept so programs saved before still open.",
-    [showF]: "A fraction as 3/4, or 3 when it is whole. Not offered: the one show shows every number; kept so programs saved before still open.",
+    [showF]: "A fraction as its digits when they end (0.75, or 3 when it is whole), and as top/bottom when they don't (1/3). Not offered: the one show shows every number; kept so programs saved before still open.",
+    [showDecimal]: "A helper of show fraction: the digits of top/bottom, or no text when they never end. Not offered.",
     [addF]: "What + is at Rational. Not offered on its own: + is.",
     [subF]: "What − is at Rational. Not offered on its own: − is.",
     [mulF]: "What · is at Rational. Not offered on its own: · is.",
@@ -978,7 +1050,7 @@ export function buildNumbers(pre: Module): Module {
     [F32.def]: "A 32-bit float (IEEE 754 binary32), what a GPU computes in. The same + − · ÷ < work on it, each step rounded to the nearest Float32, so a Float32 program gives the same answer on the CPU, compiled and on a GPU. A literal is rounded once from its digits. Make one from a Float64 with as float32; its case is private, which keeps every value a Float32.",
     [asG]: "The Float32 nearest a Float64 (ties to even). Past 3.4 · 10³⁸ it overflows, an Abort.",
     [gF]: "A Float32 as the Float64 it is, exactly.",
-    [asF64]: "A number as a Float64 (a 64-bit float, what most machines compute in): as float64(0.1) is the Float64 nearest 0.1, settled before the program runs, so as float64(0.1) + as float64(0.2) is 0.30000000000000004 as on any machine. It gives a Float64 back as it is. An Int, a fraction, a Fixed and a Float32 each have an as float64 of their own.",
+    [asF64]: "A number as a Float64 (a 64-bit float, what most machines compute in): as float64 of 0.1 is the Float64 nearest 0.1, settled before the program runs, so the sum of 0.1 and 0.2 at it is 0.30000000000000004 as on any machine. It gives a Float64 back as it is. An Int, a fraction, a Fixed and a Float32 each have an as float64 of their own.",
     [sqrtG]: "√x for Float32, rounded once, as a GPU's correctly rounded square root gives; no answer below 0.",
     [showG]: "A Float32 as text: the shortest decimal that reads back to the same Float32, so as float32(0.1) shows as 0.1. Not offered: the one show shows every number.",
     [float32Literal]: "What a number written at Float32 becomes: top/bottom rounded once to the nearest Float32. Not offered: a literal is.",

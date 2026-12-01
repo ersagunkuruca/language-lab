@@ -226,6 +226,9 @@ export class Subst {
   // Type variables a whole literal gave: left open, they are Int, not
   // Float64 (WHAT-NUMBER-MEANS.md, Haskell's defaulting to Integer).
   whole = new Set<number>();
+  // Type variables a literal with a fraction part gave (0.5; not one with
+  // a unit alone): left open, they are exact fractions, not Float64s (L299).
+  decimal = new Set<number>();
   // Type variables only a number literal asks a number of (L249b): one
   // met with a type that has no + − · but has a Literal (Nat) takes the
   // literal through it. An operation asking + − · or < of one drops it.
@@ -267,6 +270,7 @@ export class Subst {
     s.arith = new Map(this.arith);
     s.fractional = new Set(this.fractional);
     s.whole = new Set(this.whole);
+    s.decimal = new Set(this.decimal);
     s.literal = new Set(this.literal);
     s.noWorld = new Set(this.noWorld);
     s.subs = [...this.subs];
@@ -279,12 +283,17 @@ export class Subst {
   // A copy to try something in and throw away (the editor's palette tries
   // each candidate for a hole): it reads through to this one, which must
   // not change while the trial is in use, and keeps only what it adds.
-  trial(): Subst {
+  // `brief`: one dropped before anything else runs (the palette's try of
+  // one candidate), which no join can come during, so it isn't kept for
+  // one: a palette makes thousands, each kept until its job ended, and a
+  // test file's fills all run in one (toplevel.test.ts held 150 MB more a
+  // test and ran out of memory where CI records it).
+  trial(brief = false): Subst {
     const s = new Subst();
     // Kept so a join reaches it (below), only while one may come: a WeakRef
     // keeps what it refers to until the running job ends (a test's loop of
     // a thousand checks), so one for every trial ran out of memory.
-    if (this.joinable) {
+    if (this.joinable && !brief) {
       s.joinable = true;
       const trials = (this.trials ??= []);
       if (trials.length >= 64 && trials.length % 64 === 0) this.trials = trials.filter((r) => r.deref());
@@ -301,6 +310,7 @@ export class Subst {
     s.arith = new OverMap(this.arith);
     s.fractional = new OverSet(this.fractional);
     s.whole = new OverSet(this.whole);
+    s.decimal = new OverSet(this.decimal);
     s.literal = new OverSet(this.literal);
     s.noWorld = new Set(this.noWorld);
     s.subs = [...this.subs];
@@ -328,6 +338,7 @@ export class Subst {
     for (const [v, a] of from.arith) this.arith.set(v, a);
     for (const v of from.fractional) this.fractional.add(v);
     for (const v of from.whole) this.whole.add(v);
+    for (const v of from.decimal) this.decimal.add(v);
     for (const v of from.literal) this.literal.add(v);
     for (const [v, n] of from.needs) this.needs.set(v, n);
     this.joinLists(from);
@@ -535,6 +546,7 @@ export class Subst {
       if (kind) this.requireArith(t, kind, this.literal.has(v.v));
       if (this.fractional.has(v.v)) this.requireFraction(t);
       if (this.whole.has(v.v) && t.t === "var") this.whole.add(t.v);
+      if (this.decimal.has(v.v) && t.t === "var") this.decimal.add(t.v);
       if (this.plain.has(v.v)) this.requirePlain(t);
       for (const [iface, at] of this.needs.get(v.v) ?? []) this.requireInterface(t, iface, at);
       return;
@@ -626,7 +638,7 @@ export class WorldError extends EffectError {
 // `noWorld` lists the row variables that may not take a world effect, and
 // `subs` pairs of row variables, the first contained in the second.
 // `fractional` those that may not be Int (a literal's with a fraction part).
-export interface Scheme { vars: number[]; rows: number[]; type: Type; plain?: number[]; numbers?: number[]; arith?: number[]; less?: number[]; ordered?: number[]; fractional?: number[]; whole?: number[]; noWorld?: number[]; subs?: [number, number][]; needs?: [number, Id][]; effectsAt?: SchemeEffectsAt[] }
+export interface Scheme { vars: number[]; rows: number[]; type: Type; plain?: number[]; numbers?: number[]; arith?: number[]; less?: number[]; ordered?: number[]; fractional?: number[]; whole?: number[]; decimal?: number[]; noWorld?: number[]; subs?: [number, number][]; needs?: [number, Id][]; effectsAt?: SchemeEffectsAt[] }
 // A use of an interface's operation at a type not known yet (Subst.effectsAt).
 export interface EffectsAt { t: Type; iface: Id; field: number; row: Row; at: Id }
 // One in a scheme: its type variable, and the row tail it adds to (null:
@@ -654,6 +666,7 @@ export function instantiate(sc: Scheme, s: Subst, at = ""): Type {
   const vm = new Map(sc.vars.map((v) => [v, s.fresh(plain.has(v), numbers.has(v), kinds.get(v))]));
   for (const v of sc.fractional ?? []) { const t = vm.get(v); if (t?.t === "var") s.fractional.add(t.v); }
   for (const v of sc.whole ?? []) { const t = vm.get(v); if (t?.t === "var") s.whole.add(t.v); }
+  for (const v of sc.decimal ?? []) { const t = vm.get(v); if (t?.t === "var") s.decimal.add(t.v); }
   for (const [v, iface] of sc.needs ?? []) { const t = vm.get(v); if (t) s.requireInterface(t, iface, at); }
   const rm = new Map(sc.rows.map((r) => [r, s.next++]));
   for (const r of sc.noWorld ?? []) if (rm.has(r)) s.noWorld.add(rm.get(r)!);
