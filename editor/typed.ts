@@ -27,7 +27,7 @@ import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LI
 import { tuplePart, tupleVariant } from "../ters/src/lang/std-values.ts";
 import { INT, NUMBER, STRING, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
 import { parseUnit, type Unit } from "../ters/src/units.ts";
-import { ratioParts, read as readInt } from "../ters/src/lang/int.ts";
+import { keptDigits, ratioParts, read as readInt } from "../ters/src/lang/int.ts";
 import { DEF_VALUE, type Value } from "../ters/src/lang/run.ts";
 import { parseValue } from "../ters/src/lang/values.ts";
 import { choose, representationsIn } from "../ters/src/lang/represent.ts";
@@ -1636,12 +1636,23 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
     const [d] = typedDigits.splice(i, 1);
     return v < 0 ? `-${d}` : d;
   };
+  // Every number typed, as written, for one whose digits a Float64 doesn't
+  // hold to keep them (L299f, L299g): 123456789.123456789 is that number
+  // where its type is exact. Each value takes the first left that reads as it.
+  const typedNumbers = [...text.replace(/"(?:[^"\\]|\\.)*"/g, '""').matchAll(/(?<![\p{L}\p{N}_.'])(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?![\p{L}\p{N}_'])/giu)].map((m) => m[0]);
+  const keptOf = (v: number): { digits: string } | Record<never, never> => {
+    const i = typedNumbers.findIndex((d) => Number(d) === Math.abs(v) && keptDigits(d) !== undefined);
+    if (i < 0) return {};
+    const [d] = typedNumbers.splice(i, 1);
+    return { digits: v < 0 ? `-${d}` : d };
+  };
   const open = new Map<Id, { n: number; digits?: string } | { p: number; q: number }>();
   const isWhole = (t: Typed) => ("value" in t && typeof t.value === "number" && Number.isInteger(t.value) ? t.value : null);
   const build = (v: Value, place?: Id): Id => {
     const id = place ?? freshId();
     if (fit && typeof v === "number" && Number.isInteger(v)) { open.set(id, { n: v, digits: digitsOf(v) }); nodes[id] = { id, kind: "hole" }; }
-    else if (typeof v === "number" || typeof v === "string") nodes[id] = { id, kind: "lit", value: nfc(v) };
+    else if (typeof v === "number") nodes[id] = { id, kind: "lit", value: v, ...keptOf(v) };
+    else if (typeof v === "string") nodes[id] = { id, kind: "lit", value: nfc(v) };
     else if (typeof v === "object" && "tag" in v && v.tag === CONS) {
       // A list value written out is one `list of` call (L181, E241).
       const items: Value[] = [];
@@ -1732,7 +1743,8 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
       const lit = (v: number | string, at = of) => { const x = freshId(); nodes[x] = { id: x, kind: "lit", value: v, ...(at ? { of: at } : {}) }; return x; };
       if ("n" in w) {
         const n = of && w.digits !== undefined ? readInt(w.digits)[0] ?? w.n : w.n;
-        nodes[id] = { id, kind: "lit", value: typeof n === "number" ? n : String(n), ...(of ? { of } : {}) };
+        const kept = !of && w.digits !== undefined ? keptDigits(w.digits) : undefined;
+        nodes[id] = { id, kind: "lit", value: typeof n === "number" ? n : String(n), ...(of ? { of } : {}), ...(kept !== undefined ? { digits: kept } : {}) };
       } else if (spelled) nodes[id] = { id, kind: "lit", value: `${w.p}/${w.q}`, of };
       else call(B.div, [lit(w.p, undefined), lit(w.q, undefined)], id);
     }
@@ -2001,7 +2013,10 @@ export function setLit(code: Code, names: Names, info: Info, id: Id, raw: string
   }
   const v = typeof old.value === "number" ? Number(raw) : nfc(raw);
   if (typeof v === "number" && !Number.isFinite(v)) return { ok: false, reason: "this is a number; that isn't one" };
-  return guardTyped(info, replace(code, id, () => ({ ...old, kind: "lit", value: v })), names, id, "Changed a literal.");
+  // A plain number keeps the digits typed where a Float64 doesn't hold them (L299g).
+  const { digits: _, ...rest } = old;
+  const kept = typeof v === "number" && old.of === undefined ? keptDigits(raw) : undefined;
+  return guardTyped(info, replace(code, id, () => ({ ...rest, kind: "lit", value: v, ...(kept !== undefined ? { digits: kept } : {}) })), names, id, "Changed a literal.");
 }
 
 // Binders visible at `id`: lambda params, let names, arm bindings.
