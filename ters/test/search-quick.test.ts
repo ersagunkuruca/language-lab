@@ -34,8 +34,8 @@ test("arithmetic inside a search gives the search's values, where it fails and w
     ["all(reach(ray(one of([0.0, 1.0]), one of([0.0, 4.0])), 9.0))", "[-1, 5.5, -1, 5] : List Float64"],
     // Ints, at the end of their range too.
     ["first(9223372036854775807 + 1 − 1, else 0)", "9223372036854775807 : Int"],
-    ["first((7 − 1) / 4 × 3 + 1, else 0)", "5.5 : Float64"],
-    ["first((7 − 1) / 0 × 3 + 1, else 0)", "0 : Float64"],
+    ["first((7 − 1) / 4 × 3 + 1, else 0)", "5.5 : a where a is a Number, and a has Division"],
+    ["first((7 − 1) / 0 × 3 + 1, else 0)", "0 : a where a is a Number, and a has Division"],
   ];
   for (const [text, value] of cases) assert.equal(did("eval", { text }), `= ${value}`, text);
 });

@@ -72,14 +72,15 @@ test("compiled code gives the evaluator's exact answers; a shader's decimals are
 });
 
 // / between written decimals is Division's divide, so they stay exact;
-// whole numbers alone, a Float64 and a unit keep Float64's (L299e).
+// a Float64 and a unit keep Float64's (L299e). Whole numbers alone are
+// exact too since L299s.
 test("0.6 / 0.2 = 3: typed / between decimals divides them exactly", () => {
   did("open", { path: fresh() });
   for (const [text, value] of [
     ["0.6 / 0.2 = 3", "true : Bool"],
     ["0.5 / 3", "1/6 : a where a is a Number, and a has Division"],
     ["(0.1 + 0.2) / 3", "0.1 : a where a is a Number, and a has Division"],
-    ["7 / 2", "3.5 : Float64"],
+    ["7 / 2", "3.5 : a where a is a Number, and a has Division"],
     ["as float64(0.6) / 0.2", "3 : Float64"],
     ["sqrt(2.0) / 0.5", "2.828427125 : Float64"],
     ["2 s / 0.5", "4 : Float64"],
@@ -108,7 +109,7 @@ test("x / 3 typed in a function divides exactly", () => {
     ["first(inverse((x) => x / 3, 0.1), else 0) / 3 = 0.1", "true : Bool"],
     ["((x) => x / 2)(as float64(0.5))", "0.25 : Float64"],
     ["map([1, 2], (x) => x / 2)", "[0.5, 1] : List a where a is a Number, and a has Division"],
-    ["(1 + 2) / 4", "0.75 : Float64"],
+    ["(1 + 2) / 4", "0.75 : a where a is a Number, and a has Division"],
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
 
@@ -146,4 +147,18 @@ test("0.1 ^ 2 = 0.01 typed is true, 2 ^ 100 exact", () => {
   did("replace", { at: "inverse", find: "□", text: "x ^ −1" });
   assert.match(did("view", { at: "inverse" }), /: \(Float64\) -\[Choice\]-> Float64/);
   assert.equal(did("eval", { text: "first(inverse(4), else as float64(0))" }), "= 0.25 : Float64");
+});
+
+// Whole numbers divided are the exact fraction too (Ersagun 2026-12-01,
+// "Exact fraction"): typed / of them reads the one divide, show of it
+// shows the fraction, and as float64 of it is the fraction's (L299s).
+test("1 / 10 + 2 / 10 = 3 / 10 typed is true", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["1 / 10 + 2 / 10 = 3 / 10", "true : Bool"],
+    ["show(1 / 3)", '"1/3" : Text'],
+    ["show(10 / 4)", '"2.5" : Text'],
+    ["as float64(divide(1, 3))", "0.333333333 : Float64"],
+    ["as float64(1 / 3) = as float64(1) / as float64(3)", "true : Bool"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
