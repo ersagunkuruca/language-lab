@@ -11,7 +11,7 @@ import { infer } from "../src/lang/infer.ts";
 import { makeRunner, type Value } from "../src/lang/run.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { LIBRARY } from "../src/lang/library.ts";
-import { ARITH, DIVIDE, S } from "../src/lang/std.ts";
+import { ARITH, DIVIDE, S, SHOW_ANY } from "../src/lang/std.ts";
 import { showType } from "../src/lang/types.ts";
 import { subtree, type Id } from "../src/model.ts";
 import { compiledDefs, plainValue } from "../../compiler/src/core-js.ts";
@@ -188,6 +188,7 @@ test("fractions run backwards exactly: any two sides give the third", async () =
     { d: fn("a divisor cancelled", (a) => k.call(DIVIDE, k.call(ARITH.sub, k.call(ARITH.mul, a, a), q(1)), k.call(ARITH.sub, a, q(1)))), out: [2, 1], want: [] },
   ];
   const zero = fn("zero times", (a) => k.call(ARITH.mul, q(0), a));
+  const shown = fn("half, shown", (a) => k.call(SHOW_ANY, k.call(ARITH.mul, a, q("1/2"))));
   const code = base(k.code), names = baseNames(k.names);
   const info = infer(code, names, undefined, checkOptions);
   assert.deepEqual(info.errors.filter((e) => [...cases.map((c) => c.d), zero].some((d) => subtree(code, d).includes(e.id))).map((e) => e.message), []);
@@ -198,6 +199,9 @@ test("fractions run backwards exactly: any two sides give the third", async () =
     return answers.map((a) => ({ x: showTerm(a.values[param]), residual: a.residual }));
   };
   for (const c of cases) assert.deepEqual(run(c.d, c.out).map((a) => a.x), c.want, names[c.d]);
+  // show of a fraction reads back (L306), in the one spelling show writes.
+  const read = (text: string) => { const param = (code.nodes[(code.nodes[shown] as { body: Id }).body] as { params: Id[] }).params[0]; return [...relate(code, shown, { out: text }, { names, spend: () => true })].map((a) => showTerm(a.values[param])); };
+  assert.deepEqual([read("1/3"), read("-0.125"), read("3"), read("0.50"), read("2/6"), read("x")], [["2/3"], ["-0.25"], ["6"], [], [], []]);
   // 0 · x = 0: one answer, x left free.
   const free = run(zero, [0, 1]);
   assert.equal(free.length, 1);

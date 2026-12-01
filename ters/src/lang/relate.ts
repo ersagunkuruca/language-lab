@@ -76,7 +76,7 @@ import { CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, IO, NIL, NONE, RANDOM_OP, S, S
 import { STD_IMPL, STD_MANY } from "./std-impl.ts";
 import { add as intAdd, divides, intLit, show as intShow, lowestTerms, mul as intMul, neg as intNeg, norm, ratioParts, squareRoots, sub as intSub, type Int } from "./int.ts";
 import { fieldIndex, fieldPath, setPath } from "./records.ts";
-import { CHOICE, DIVERGE, INT, type Type } from "./types.ts";
+import { CHOICE, DIVERGE, INT, NUMBER, type Type } from "./types.ts";
 import { around, aroundFraction, resultBounds, within, type Fractions, type Iv } from "./bounds.ts";
 import { Subst } from "./types.ts";
 import { filled } from "./ports.ts";
@@ -1351,6 +1351,26 @@ export function interpreter(given: Code, opts: Options = {}) {
     const args = n.args.map((a) => sl(f, a)), out = sl(f, n.id), fn = sl(f, n.fn);
     const head = nodes[n.fn];
     const applyG: Goal = (s) => apply(walk(fn, s), args, out, callee)(s);
+    // show of anything (typed text's show since L299i) is the number's own
+    // show where its input's type is a number's, so it reads back as that
+    // does: a printer run backwards is still a parser.
+    if (head.kind === "ref" && head.target === SHOW_ANY && args.length === 1) {
+      const info = (ready!.info ??= infer(code)), t = info.subst.zonk(info.typeOf.get(n.args[0]) ?? { t: "var", v: -1 });
+      const own = t.t !== "con" ? null : t.id === NUMBER ? S.show : t.id === INT ? INT_OPS.show : null;
+      if (own) return builtin(own, args, out);
+      if (t.t === "con" && ratioTag !== undefined && t.id === fractionCase(code)?.type) {
+        return (s) => {
+          const text = walk(out, s);
+          if (known(args[0], s) || typeof text !== "string") return applyG(s);
+          // The digits as a fraction, kept only where show writes it so.
+          const m = /^(-?)(\d+)(?:\.(\d+)|\/([1-9]\d*))?$/.exec(text);
+          if (!m) return null;
+          const [top, bottom] = m[4] ? [BigInt(m[1] + m[2]), BigInt(m[4])] : [BigInt(m[1] + m[2] + (m[3] ?? "")), 10n ** BigInt((m[3] ?? "").length)];
+          const [a, b] = lowestTerms(norm(top), norm(bottom)), read = dataT(ratioTag!, [a, b]);
+          return BigInt(b) > 0n && showFraction(BigInt(a), BigInt(b)) === text ? eq(args[0], read)(s) : null;
+        };
+      }
+    }
     // A function named here: its value is known before anything runs.
     if (head.kind === "ref" && nodes[head.target]?.kind !== "binder") return conj(refGoal(head.target, fn), applyG);
     return applyG;
