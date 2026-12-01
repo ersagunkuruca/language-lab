@@ -813,7 +813,8 @@ function leaveOpen(info: Info, t: Typed): Typed {
   // its own, and lose the units Float64's carries. Typed as divide(a, b)
   // it stays first, the generic one. Between written numbers, one with a
   // fraction part, it is first too: they're exact (L299), so 0.6 / 0.2 is
-  // 3 and 0.5 / 3 is 1/6, where whole numbers alone stay Float64's (L299e).
+  // 3 and 0.5 / 3 is 1/6; whole numbers too, 1 / 3 is 1/3 (Ersagun
+  // 2026-12-01, "Exact fraction": L299s).
   // An op of them counts when it is open or every number type's (Rounding's
   // floor, Division's divide), not Float64's own (sqrt).
   const everyType = (op: Id) => !op.startsWith("builtin.") || op.startsWith("builtin.arith.");
@@ -824,7 +825,8 @@ function leaveOpen(info: Info, t: Typed): Typed {
   const written = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && !x.unit && !x.float : "op" in x ? open(x) || (everyType(x.op) && x.args.every(written)) : openName(x);
   // Whole numbers alone, (1 + 2) / 4, stay Float64's.
   const wholeOnly = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && Number.isInteger(x.value) : "op" in x && x.args.every(wholeOnly);
-  const fraction = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && !Number.isInteger(x.value) : "op" in x && x.args.some(fraction);
+  // A divide of them may hold one too: show(1 / 3) shows 1/3.
+  const fraction = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && !Number.isInteger(x.value) : "op" in x && (x.op === DIVIDE || x.args.some(fraction));
   // Of them, one that may hold a fraction: a decimal, an open name, or what
   // an open op (first(…), a solve) gives of more than whole numbers.
   const exact = args.every(written) && args.some((a) => fraction(a) || openName(a) || ("op" in a && open(a) && !wholeOnly(a)));
@@ -837,7 +839,7 @@ function leaveOpen(info: Info, t: Typed): Typed {
   // The one power is first where ^ was read with a whole exponent (marked
   // glyph there; another ^ doesn't offer it). Called by name, power(0.1, 2),
   // it ranks as any meaning does (L299o).
-  const later = (op: Id) => (op === WHOLE_POWER && t.glyph ? -1 : exact && op === SHOW_ANY ? -1 : exactAt(op) ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact ? -1 : 1);
+  const later = (op: Id) => (op === WHOLE_POWER && t.glyph ? -1 : exact && op === SHOW_ANY ? -1 : exactAt(op) ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact || args.every(written) ? -1 : 1);
   const ranked = t.alts.map((op, k) => ({ op, k, n: settles(op), x: exotic(op), lib: +fromLibrary(op), f: later(op) })).sort((a, b) => a.f - b.f || a.lib - b.lib || a.x - b.x || a.n - b.n || a.k - b.k).map((x) => x.op);
   const alts = ranked.flatMap((op) => twinned(op) ? [op.replace(/^builtin\./, "builtin.int."), op] : op.startsWith("builtin.int.") && t.alts!.includes(op.replace(/^builtin\.int\./, "builtin.")) && twinned(op.replace(/^builtin\.int\./, "builtin.")) ? [] : [op]);
   // When every meaning settles an open input, each at a type of its own
@@ -1678,7 +1680,7 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
     const [d] = typedNumbers.splice(i, 1);
     return { digits: v < 0 ? `-${d}` : d };
   };
-  const open = new Map<Id, { n: number; digits?: string } | { p: number; q: number }>();
+  const open = new Map<Id, { n: number; digits?: string } | { p: number; q: number; op: Id }>();
   const isWhole = (t: Typed) => ("value" in t && typeof t.value === "number" && Number.isInteger(t.value) ? t.value : null);
   const build = (v: Value, place?: Id): Id => {
     const id = place ?? freshId();
@@ -1750,9 +1752,9 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
       return id;
     }
     const [p, q] = t.args.map(isWhole);
-    if (fit && t.op === B.div && t.args.length === 2 && p !== null && q !== null) {
+    if (fit && (t.op === B.div || t.op === DIVIDE) && t.args.length === 2 && p !== null && q !== null) {
       const id = place ?? freshId();
-      open.set(id, { p, q });
+      open.set(id, { p, q, op: t.op });
       nodes[id] = { id, kind: "hole" };
       return id;
     }
@@ -1778,7 +1780,7 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
         const kept = !of && w.digits !== undefined ? keptDigits(w.digits) : undefined;
         nodes[id] = { id, kind: "lit", value: typeof n === "number" ? n : String(n), ...(of ? { of } : {}), ...(kept !== undefined ? { digits: kept } : {}) };
       } else if (spelled) nodes[id] = { id, kind: "lit", value: `${w.p}/${w.q}`, of };
-      else call(B.div, [lit(w.p, undefined), lit(w.q, undefined)], id);
+      else call(w.op, [lit(w.p, undefined), lit(w.q, undefined)], id);
     }
   }
   const next = { nodes: copy, defs: code.defs };
