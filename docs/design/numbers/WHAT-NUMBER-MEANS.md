@@ -119,10 +119,7 @@ Credit: Haskell's numeric literals and defaulting (Haskell 2010 report
   `12345678901234567890 + 0.5` is 12345678901234567890.5.
   Rounding is exact on them too (L299h): `floor`, `whole part` and
   `show decimals` are an interface, Rounding, that Float64 and Rational
-  implement, so `floor((0.7 + 0.1) · 10)` is 8. Whole numbers written
-  and divided are a fraction as well (L299r, Ersagun 2026-12-01):
-  `divide(1, 3)` is 1/3, where the division made them Float64s, and an
-  Int value divided is one too (L299t): `divide(length(xs), 2)`. `mod` is Rounding's too
+  implement, so `floor((0.7 + 0.1) · 10)` is 8. `mod` is Rounding's too
   (L299q), so `mod(0.3, 0.1)` is 0, and an Int rounds to itself: its
   floor and mod are Ints.
   A whole power is exact too (L299l, Ersagun 2026-12-01: in the base's
