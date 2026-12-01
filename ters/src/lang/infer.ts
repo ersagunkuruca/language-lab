@@ -972,7 +972,17 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     return true;
   };
   const liftThrough = (n: Call, callee: Id | null, fr: Type & { t: "fn" }, params: Type[]) => {
+    const whole = (t: Type | null | undefined) => t?.t === "con" && t.id === INT;
     if (callee && LIFTED.has(callee) && params.length === 2) {
+      // An Int beside a written decimal nothing has settled (L299w):
+      // the decimal is a fraction, as it is where nothing settles it, and
+      // the Int is lifted to it: length(xs) + 0.5.
+      const open = params.map((t) => { const v = s.zonk(t); return v.t === "var" && s.decimal.has(v.v) ? v : null; });
+      const ratio = fractionCase(code)?.type;
+      if (ratio) open.forEach((v, i) => {
+        if (!v || !whole(closedType(params[1 - i]))) return;
+        try { s.unify(v, { t: "con", id: ratio, args: [] }); } catch (e) { if (!(e instanceof TypeError)) throw e; }
+      });
       const [a, b] = params.map(closedType);
       if (!a || !b || sameType(a, b)) return;
       const up = embeddingOf(a, b), down = up ? undefined : embeddingOf(b, a);
@@ -985,7 +995,6 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     // input of a function that divides it) is lifted into the type
     // another input gives there when that is known, else into Rational:
     // divide(length(xs), 2) is a fraction, exactly.
-    const whole = (t: Type | null | undefined) => t?.t === "con" && t.id === INT;
     const divided = fr.params.map((p) => { const v = s.zonk(p); return v.t === "var" && s.needs.get(v.v)?.has(DIVISION) ? v.v : -1; });
     if (divided.some((v, i) => v >= 0 && whole(closedType(params[i])))) {
       const ts = params.map(closedType), ratio = fractionCase(code)?.type;
@@ -1035,6 +1044,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   // around it (I351): settled when the group's bodies
   // are checked, so one called under first's Choice and outside it does
   // what the outside call does, not Choice everywhere.
+  // A written function's inputs the call it is given to says are Ints (L299v).
+  const knownInt = new Set<Id>();
   const lambdaParams = new Set<Id>();
   // A let's names are a lambda's inputs too, `(name ↦ body)(value)`: not
   // these, their value is there to type.
@@ -1541,6 +1552,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         for (const p of n.params) lambdaParams.add(p);
         const params = n.params.map((p) => { const pt = s.fresh(); inner.set(p, pt); info.typeOf.set(p, pt); return pt; });
         n.params.forEach((p, i) => { const c = closingUse(p); if (c) try { s.unify(params[i], c); } catch (e) { if (!(e instanceof TypeError)) throw e; } });
+        n.params.forEach((p, i) => { if (knownInt.has(p)) try { s.unify(params[i], { t: "con", id: INT, args: [] }); } catch (e) { if (!(e instanceof TypeError)) throw e; } });
         const bodyRow = s.freshRow();
         const ret = expr(n.body, inner, bodyRow);
         // Named result ports (L128b): the body gives a tuple of that many,
@@ -1628,7 +1640,29 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         const fnNode = code.nodes[n.fn], cd = fnNode?.kind === "ref" ? code.nodes[fnNode.target] : undefined;
         const f = cd?.kind === "def" && conditionResults(code.nodes, cd.id)?.length && cd.body && resultsOf.has(cd.body) && (code.nodes[cd.body] as NodeOf<"lambda">).params.length === n.args.length ? asPredicate(f0, cd.id) : f0;
         for (let i = subsBefore; i < s.subs.length; i++) s.subs[i].at ??= id;
-        let args = early ?? applied ?? n.args.map((a, i) => pre.get(i) ?? letValue(n, a, i, env, row));
+        // A function written as an input whose own input the call's other
+        // inputs say is an Int (map(counts, (x) => divide(x, 2)): the list
+        // says x is one) is checked knowing it (L299v), so a divide in it
+        // lifts the Int as it does anywhere (L299t). The other inputs are
+        // worked out first and met with the callee's in a trial.
+        const inputs = (): Type[] => {
+          const one = (a: Id, i: number) => pre.get(i) ?? letValue(n, a, i, env, row);
+          const ft = s.resolve(f), written = n.args.map((a, i) => !pre.has(i) && code.nodes[a]?.kind === "lambda");
+          if (ft.t !== "fn" || ft.params.length !== n.args.length || !written.includes(true) || !written.includes(false)) return n.args.map(one);
+          const out: Type[] = [];
+          n.args.forEach((a, i) => { if (!written[i]) out[i] = one(a, i); });
+          const t = s.trial();
+          try { n.args.forEach((_, i) => { if (!written[i]) t.unify(ft.params[i], out[i]); }); }
+          catch (e) { if (!(e instanceof TypeError)) throw e; n.args.forEach((a, i) => { if (written[i]) out[i] = one(a, i); }); return out; }
+          n.args.forEach((a, i) => {
+            if (!written[i]) return;
+            const want = t.zonk(ft.params[i]), lam = code.nodes[a] as NodeOf<"lambda">;
+            if (want.t === "fn" && want.params.length === lam.params.length) want.params.forEach((q, j) => { if (q.t === "con" && q.id === INT) knownInt.add(lam.params[j]); });
+            out[i] = one(a, i);
+          });
+          return out;
+        };
+        let args = early ?? applied ?? inputs();
         const ret = s.fresh();
         // A search's call does what its function does besides Choice, and
         // the code beside it may do more: its row goes inside this one.
