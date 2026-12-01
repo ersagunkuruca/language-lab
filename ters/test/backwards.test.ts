@@ -237,6 +237,25 @@ test("inverse runs any function value backwards: a definition, a lambda, a built
   assert.deepEqual(run("parsed"), [2.5]);
 });
 
+// Before, x · (x − 1) · (x + 1) = 0 gave 1 and 0 only: the last product was
+// read as "the first factor is 0", and the other factor's root was lost.
+test("a product of factors run backwards to 0 has each factor's root", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const less = (x: Id, n: number) => k.call(B.sub, x, k.lit(n));
+    k.define(k.def("three"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.mul, x, less(x, 1)), less(x, -1))), k.lit(0)));
+    k.define(k.def("four"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.mul, k.call(B.mul, less(x, 1), less(x, -2)), less(x, 3)), less(x, -4))), k.lit(0)));
+    k.define(k.def("sum"), all(k.fn(["x"], (x) => k.call(B.add, k.call(B.mul, x, x), x)), k.lit(12)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as number[]).sort((a, b) => a - b);
+  assert.deepEqual(run("three"), [-1, 0, 1]);
+  assert.deepEqual(run("four"), [-4, -2, 1, 3]);
+  assert.deepEqual(run("sum"), [-4, 3]);
+});
+
 test("a function in a variable, closed where it was first used, can be used where more happens", () => {
   // view is shown in a page's text (whose thunk's row is closed: a view
   // may read cells, not write them), then handed to inverse in a function
