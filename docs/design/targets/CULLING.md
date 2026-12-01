@@ -87,7 +87,9 @@ what is left is every corner's vertex run, the work G14b skips.
   have no wheel or pinch events yet). Measured above.
 - **G14b1** (done): GPU culling: the cull pass from the vertex function
   (gpu-draws.ts, `lab_cull_main` in the draw's own module), the kept
-  indices in order (one workgroup's scan, gpu-frame.ts `KEPT_IN_ORDER`),
+  indices in order (gpu-frame.ts `KEPT_IN_ORDER`, a scan in blocks of 1024
+  since rain at 2 million drops, where one workgroup scanning them all
+  read 7,800 flags a thread),
   `drawIndexedIndirect`; on ordinary and kept lists, for a draw of 256
   instances or more. At 4× rain-page draws about a sixteenth of its drops:
   250 ms a frame before, 37 ms after (SwiftShader); at 1×, 480 and 405

@@ -119,9 +119,9 @@ interface Slot { list: Value[] | null; items: GPUBuffer | null; caps: GPUBuffer 
 // two passes' groups.
 interface Gridded { buffer: GPUBuffer; was: Value[] | null; groups: GPUBindGroup[]; groupFor: GPUBuffer | null }
 // A culled draw's buffers (G14b): each instance's flag, the kept
-// instances' indices in order, drawIndexedIndirect's five words, and the
-// two passes' counts; with the bind groups made of them.
-interface Culling { n: number; flags: GPUBuffer; ids: GPUBuffer; args: GPUBuffer; job: GPUBuffer; scan: GPUBuffer; groups: Map<string, GPUBindGroup>; groupFor: unknown[] }
+// instances' indices in order, drawIndexedIndirect's five words, the two
+// passes' counts, and each block's kept count then start; with the bind groups made of them.
+interface Culling { n: number; flags: GPUBuffer; ids: GPUBuffer; args: GPUBuffer; job: GPUBuffer; scan: GPUBuffer; blocks: GPUBuffer; groups: Map<string, GPUBindGroup>; groupFor: unknown[] }
 
 // Culling (G14b, CULLING.md): a draw of at least this many instances
 // whose site can be culled is: a compute pass flags the instances some of
@@ -135,25 +135,25 @@ const culling = () => !(globalThis as { labCullOff?: true }).labCullOff;
 // most these; fewer are read whole.
 const GRID_FROM = 32, GRID_SIDE = 64, GRID_LINE = 4096;
 const gridding = () => !(globalThis as { labGridOff?: true }).labGridOff;
-// The kept instances' indices in order: one workgroup, each of its 256
-// threads counting a run of the flags, the counts summed (Hillis and
-// Steele's scan), then each run's kept indices written from where its
-// sum starts; and the indirect draw's arguments, the kept as instances.
+// The kept instances' indices in order, in blocks of 1024 flags (each of
+// a workgroup's 256 threads reading every 256th, so neighbours read
+// neighbours): `lab_count` sums each block's flags, `lab_offsets` (one
+// workgroup) turns the sums into where each block's kept start and writes
+// the indirect draw's arguments, the kept as instances, and `lab_place`
+// writes each block's kept indices from there, a run of 256 at a time
+// (Hillis and Steele's scan). One workgroup scanning every flag, as
+// before, read 2 million drops' flags in runs of 7,800 a thread.
+const KEPT_BLOCK = 1024;
 const KEPT_IN_ORDER = `@group(0) @binding(0) var<storage, read> lab_kept: array<u32>;
 @group(0) @binding(1) var<storage, read_write> lab_ids: array<u32>;
 @group(0) @binding(2) var<storage, read_write> lab_args: array<u32, 5>;
 struct LabScan { n: u32, indices: u32 }
 @group(0) @binding(3) var<uniform> lab_scan: LabScan;
+@group(0) @binding(4) var<storage, read_write> lab_blocks: array<u32>;
 var<workgroup> lab_sums: array<u32, 256>;
-@compute @workgroup_size(256) fn lab_main(@builtin(local_invocation_index) t: u32) {
-  let n = lab_scan.n;
-  let per = (n + 255u) / 256u;
-  let lo = min(t * per, n);
-  let hi = min(lo + per, n);
-  var s = 0u;
-  for (var i = lo; i < hi; i++) { s += lab_kept[i]; }
-  lab_sums[t] = s;
-  workgroupBarrier();
+fn lab_block(w: vec3u) -> u32 { return w.x + w.y * 65535u; }
+// The 256 sums scanned in place, each the sum of those before it and its own.
+fn lab_scanned(t: u32) {
   for (var d = 1u; d < 256u; d = d << 1u) {
     var v = 0u;
     if (t >= d) { v = lab_sums[t - d]; }
@@ -161,9 +161,49 @@ var<workgroup> lab_sums: array<u32, 256>;
     lab_sums[t] += v;
     workgroupBarrier();
   }
+}
+@compute @workgroup_size(256) fn lab_count(@builtin(workgroup_id) w: vec3u, @builtin(local_invocation_index) t: u32) {
+  let base = lab_block(w) * ${KEPT_BLOCK}u;
+  if (base >= lab_scan.n) { return; }
+  var s = 0u;
+  for (var j = 0u; j < ${KEPT_BLOCK / 256}u; j++) { let i = base + j * 256u + t; if (i < lab_scan.n) { s += min(lab_kept[i], 1u); } }
+  lab_sums[t] = s;
+  workgroupBarrier();
+  for (var d = 128u; d > 0u; d = d >> 1u) {
+    if (t < d) { lab_sums[t] += lab_sums[t + d]; }
+    workgroupBarrier();
+  }
+  if (t == 0u) { lab_blocks[lab_block(w)] = lab_sums[0]; }
+}
+@compute @workgroup_size(256) fn lab_offsets(@builtin(local_invocation_index) t: u32) {
+  let m = (lab_scan.n + ${KEPT_BLOCK - 1}u) / ${KEPT_BLOCK}u;
+  let per = (m + 255u) / 256u;
+  let lo = min(t * per, m);
+  let hi = min(lo + per, m);
+  var s = 0u;
+  for (var i = lo; i < hi; i++) { s += lab_blocks[i]; }
+  lab_sums[t] = s;
+  workgroupBarrier();
+  lab_scanned(t);
   var at = lab_sums[t] - s;
-  for (var i = lo; i < hi; i++) { if (lab_kept[i] != 0u) { lab_ids[at] = i; at++; } }
+  for (var i = lo; i < hi; i++) { let k = lab_blocks[i]; lab_blocks[i] = at; at += k; }
   if (t == 255u) { lab_args[0] = lab_scan.indices; lab_args[1] = lab_sums[255]; lab_args[2] = 0u; lab_args[3] = 0u; lab_args[4] = 0u; }
+}
+@compute @workgroup_size(256) fn lab_place(@builtin(workgroup_id) w: vec3u, @builtin(local_invocation_index) t: u32) {
+  let base = lab_block(w) * ${KEPT_BLOCK}u;
+  if (base >= lab_scan.n) { return; }
+  var at = lab_blocks[lab_block(w)];
+  for (var j = 0u; j < ${KEPT_BLOCK / 256}u; j++) {
+    let i = base + j * 256u + t;
+    var f = 0u;
+    if (i < lab_scan.n) { f = min(lab_kept[i], 1u); }
+    lab_sums[t] = f;
+    workgroupBarrier();
+    lab_scanned(t);
+    if (f != 0u) { lab_ids[at + lab_sums[t] - 1u] = i; }
+    at += lab_sums[255];
+    workgroupBarrier();
+  }
 }
 `;
 // What a pass draws into: the canvas, or a texture of its own (G10),
@@ -245,25 +285,28 @@ export class GpuFrames {
     const D = this.device, U = GPUBufferUsage;
     let c = slot.cull;
     if (!c || c.n < n) {
-      if (c) for (const b of [c.flags, c.ids, c.args, c.job, c.scan]) b.destroy();
+      if (c) for (const b of [c.flags, c.ids, c.args, c.job, c.scan, c.blocks]) b.destroy();
       const size = Math.max(16, n * 4);
-      c = slot.cull = { n, flags: D.createBuffer({ size, usage: U.STORAGE }), ids: D.createBuffer({ size, usage: U.STORAGE }), args: D.createBuffer({ size: 32, usage: U.STORAGE | U.INDIRECT | U.COPY_SRC }), job: D.createBuffer({ size: 16, usage: U.UNIFORM | U.COPY_DST }), scan: D.createBuffer({ size: 16, usage: U.UNIFORM | U.COPY_DST }), groups: new Map(), groupFor: [] };
+      c = slot.cull = { n, flags: D.createBuffer({ size, usage: U.STORAGE }), ids: D.createBuffer({ size, usage: U.STORAGE }), args: D.createBuffer({ size: 32, usage: U.STORAGE | U.INDIRECT | U.COPY_SRC }), job: D.createBuffer({ size: 16, usage: U.UNIFORM | U.COPY_DST }), scan: D.createBuffer({ size: 16, usage: U.UNIFORM | U.COPY_DST }), blocks: D.createBuffer({ size: Math.max(16, Math.ceil(n / KEPT_BLOCK) * 4), usage: U.STORAGE }), groups: new Map(), groupFor: [] };
     }
     D.queue.writeBuffer(c.job, 0, new Uint32Array([n, corners, 0, 0]));
     D.queue.writeBuffer(c.scan, 0, new Uint32Array([n, indices, 0, 0]));
     drawn.bytes += 32;
     const flag = this.compute(`cull\u0000${kept}\u0000${site.wgsl}`, site.wgsl, "lab_cull_main", this.placesOf(site, kept));
-    const scan = this.compute("scan", KEPT_IN_ORDER, "lab_main");
+    const scan = (["lab_count", "lab_offsets", "lab_place"] as const).map((e) => this.compute(`scan\u0000${e}`, KEPT_IN_ORDER, e));
     // The flagging pass's group, made again when what it binds changes.
     const bound = [...buffers, ...lists, ...grids];
     if (bound.length !== c.groupFor.length || bound.some((b, i) => b !== c!.groupFor[i]) || !c.groups.has("flag")) {
       c.groups.set("flag", D.createBindGroup({ layout: flag.getBindGroupLayout(0), entries: [...[...buffers, c.flags, c.job].map((buffer, i) => ({ binding: i < 3 ? i : (site.textures?.length ? CULL_PAST_TEXTURES : 3) + i - 3, resource: { buffer } })), ...lists.map((buffer, r) => ({ binding: 16 + r, resource: { buffer } })), ...(site.grids ?? []).map((g, j) => ({ binding: 24 + g.list, resource: { buffer: grids[j] } }))] }));
       c.groupFor = bound;
     }
-    if (!c.groups.has("scan")) c.groups.set("scan", D.createBindGroup({ layout: scan.getBindGroupLayout(0), entries: [c.flags, c.ids, c.args, c.scan].map((buffer, binding) => ({ binding, resource: { buffer } })) }));
-    const p = enc.beginComputePass(), groups = Math.ceil(n / 64);
+    // Each scan pass binds only what it reads: flags 0, ids 1, args 2, the
+    // counts 3, the blocks 4.
+    const binds = [[0, 3, 4], [2, 3, 4], [0, 1, 3, 4]], all = [c.flags, c.ids, c.args, c.scan, c.blocks];
+    if (!c.groups.has("scan0")) scan.forEach((s, j) => c!.groups.set(`scan${j}`, D.createBindGroup({ layout: s.getBindGroupLayout(0), entries: binds[j].map((binding) => ({ binding, resource: { buffer: all[binding] } })) })));
+    const p = enc.beginComputePass(), groups = Math.ceil(n / 64), blocks = Math.ceil(n / KEPT_BLOCK);
     p.setPipeline(flag); p.setBindGroup(0, c.groups.get("flag")!); p.dispatchWorkgroups(Math.min(groups, 65535), Math.ceil(groups / 65535));
-    p.setPipeline(scan); p.setBindGroup(0, c.groups.get("scan")!); p.dispatchWorkgroups(1);
+    scan.forEach((s, j) => { p.setPipeline(s); p.setBindGroup(0, c!.groups.get(`scan${j}`)!); if (j === 1) p.dispatchWorkgroups(1); else p.dispatchWorkgroups(Math.min(blocks, 65535), Math.ceil(blocks / 65535)); });
     p.end();
     return c;
   }
