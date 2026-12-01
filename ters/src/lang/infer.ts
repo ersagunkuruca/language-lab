@@ -972,7 +972,17 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     return true;
   };
   const liftThrough = (n: Call, callee: Id | null, fr: Type & { t: "fn" }, params: Type[]) => {
+    const whole = (t: Type | null | undefined) => t?.t === "con" && t.id === INT;
     if (callee && LIFTED.has(callee) && params.length === 2) {
+      // An Int beside a written decimal nothing has settled (L299w):
+      // the decimal is a fraction, as it is where nothing settles it, and
+      // the Int is lifted to it: length(xs) + 0.5.
+      const open = params.map((t) => { const v = s.zonk(t); return v.t === "var" && s.decimal.has(v.v) ? v : null; });
+      const ratio = fractionCase(code)?.type;
+      if (ratio) open.forEach((v, i) => {
+        if (!v || !whole(closedType(params[1 - i]))) return;
+        try { s.unify(v, { t: "con", id: ratio, args: [] }); } catch (e) { if (!(e instanceof TypeError)) throw e; }
+      });
       const [a, b] = params.map(closedType);
       if (!a || !b || sameType(a, b)) return;
       const up = embeddingOf(a, b), down = up ? undefined : embeddingOf(b, a);
@@ -985,7 +995,6 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     // input of a function that divides it) is lifted into the type
     // another input gives there when that is known, else into Rational:
     // divide(length(xs), 2) is a fraction, exactly.
-    const whole = (t: Type | null | undefined) => t?.t === "con" && t.id === INT;
     const divided = fr.params.map((p) => { const v = s.zonk(p); return v.t === "var" && s.needs.get(v.v)?.has(DIVISION) ? v.v : -1; });
     if (divided.some((v, i) => v >= 0 && whole(closedType(params[i])))) {
       const ts = params.map(closedType), ratio = fractionCase(code)?.type;
