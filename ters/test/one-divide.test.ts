@@ -14,6 +14,7 @@ import { COMPLEX_TYPE, LIBRARY, FIXED_TYPE, RATIONAL_TYPE } from "../src/lang/li
 import { runMain } from "../src/lang/run.ts";
 import { DIVIDE, DIVISION, INT_OPS, S, SHOW_ANY } from "../src/lang/std.ts";
 import { NUMBER } from "../src/lang/types.ts";
+import { B } from "../src/prelude.ts";
 import { schemeNeeds, showIn, showType } from "../src/lang/types.ts";
 const L = (name: string) => LIBRARY.modules.flatMap((m) => m.exports).find((d) => LIBRARY.names[d] === name)!;
 
@@ -106,6 +107,9 @@ test("divide by a number known not to be 0 needs no first, at any type; by 0 it 
     // definition that calls it too.
     k.call(own.over, k.at(NUMBER, 1), k.lit(4)),
     k.call(own.through, k.at(NUMBER, 1), k.lit(4)),
+    // Its sign is known as Float64's / is: a root of a positive quotient
+    // needs no first either (sqrt(0.5 / 2) said unhandled Choice).
+    k.call(B.sqrt, k.call(DIVIDE, k.at(NUMBER, 0.5), k.lit(2))),
   ], (k) => {
     const half = k.def("half");
     k.define(half, k.fn(["x"], (x) => k.call(DIVIDE, x, k.lit(2))));
@@ -115,7 +119,7 @@ test("divide by a number known not to be 0 needs no first, at any type; by 0 it 
     k.define(through, k.fn(["x", "y"], (x, y) => k.call(over, x, y)));
     return { half, over, through };
   });
-  const want = ["0.25", "2.5", "0.25", "0.25", "0.25"];
+  const want = ["0.25", "2.5", "0.25", "0.25", "0.25", "0.5"];
   assert.deepEqual(ran, want);
   assert.deepEqual(compiled, want);
   // Evaluated only: the core IR has no Rational or Fixed divide yet (C137).
@@ -123,6 +127,8 @@ test("divide by a number known not to be 0 needs no first, at any type; by 0 it 
   assert.deepEqual(exact[0], ["0.25", "0.25"]);
   const { info } = check((k) => { const main = k.def("main"); k.define(main, k.thunk(() => k.call(S.print, k.call(SHOW_ANY, k.call(DIVIDE, k.at(NUMBER, 1), k.at(NUMBER, 0)))))); });
   assert.match(info.errors.map((e) => e.message).join("\n"), /Choice/);
+  const rooted = check((k) => { const main = k.def("main"); k.define(main, k.thunk(() => k.call(S.print, k.call(SHOW_ANY, k.call(B.sqrt, k.call(DIVIDE, k.at(NUMBER, -0.5), k.lit(2))))))); });
+  assert.match(rooted.info.errors.map((e) => e.message).join("\n"), /Choice/);
   for (const by of [0, 4] as const) for (const name of ["over", "through"] as const) {
     const { info } = check((k) => {
       const over = k.def("over"); k.define(over, k.fn(["x", "y"], (x, y) => k.call(DIVIDE, x, y)));

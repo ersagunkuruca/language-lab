@@ -187,7 +187,7 @@ export function signAnalysis(code: Code) {
       // l.took ≥ 0.3 m/s` where l.took is positive says l.length is.
       const over = (q: Id, side: (c: number) => Signs): Signs => {
         const d = code.nodes[q];
-        if (!isCall(d) || target(d.fn) !== B.div || d.args.length !== 2 || !is(d.args[0])) return ANY;
+        if (!isCall(d) || (target(d.fn) !== B.div && target(d.fn) !== DIVIDE) || d.args.length !== 2 || !is(d.args[0])) return ANY;
         const by = of(d.args[1], env), at = side(numLit(q === x ? y : x, env)!);
         return by === POS ? at : by === NEG ? flip(at) : ANY;
       };
@@ -313,7 +313,8 @@ export function signAnalysis(code: Code) {
     if (SUB.has(f) || f === INT_OPS.sub) return same ? ZERO : plus(a(0), flip(a(1)));
     if (NEGATE.has(f)) return flip(a(0));
     if (MUL.has(f) || f === INT_OPS.mul) { const s = times(a(0), a(1)); return same ? s & NONNEG : s; }
-    if (f === B.div) return times(a(0), a(1) & NONZERO);
+    // (the one ÷ too, whatever the type: sqrt(0.5 / 2) needs no first)
+    if (f === B.div || f === DIVIDE) return times(a(0), a(1) & NONZERO);
     if (f === B.sqrt) return a(0) & POS ? (a(0) & ZERO ? NONNEG : POS) : ZERO;
     // Trig's exp too, in a definition generic in its number (tobler speed).
     if (f === B.exp || f === TRIG_OPS.exp) return POS;
