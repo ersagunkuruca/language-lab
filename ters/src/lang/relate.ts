@@ -607,6 +607,8 @@ function settle(s: State): Stream {
 }
 
 const PERIODS = 64;
+// The largest whole power written out as a product (L299n).
+const POWER_MOST = 16;
 
 // 0 = a · b · …, one unknown: each factor's own roots, where the others are
 // numbers. The solver's scan of the whole product reaches a thousand either
@@ -1035,6 +1037,9 @@ export function interpreter(given: Code, opts: Options = {}) {
     const d = preludeDef(name), n = d ? nodes[d] : undefined;
     if (n?.kind === "def" && n.body) fractionOps.set(n.body, name);
   }
+  // A fraction's whole power (L299n): its lambda.
+  const powerDef = preludeDef("power of fraction"), powerNode = powerDef ? nodes[powerDef] : undefined;
+  const fractionPower = powerNode?.kind === "def" ? powerNode.body : undefined;
   // Rational's case (L207f2), so this file names no number type of the
   // library's.
   const ratio = fractionCase(code)?.variant;
@@ -1287,7 +1292,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // unknown it is an equation as Int's are (L299j).
   const isBuiltinCall = (id: Id) => {
     const h = nodes[(nodes[id] as Call).fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
-    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && fractionOps.has(t.body));
+    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && (fractionOps.has(t.body) || t.body === fractionPower));
   };
 
   // What a waiting goal needs: a call its inputs or its value, a solve
@@ -1606,8 +1611,44 @@ export function interpreter(given: Code, opts: Options = {}) {
       };
     }
     if (f.k === "closure" && grammarOps.has(f.lambda)) return grammarGoal(grammarOps.get(f.lambda)!, args, out);
-    if (f.k === "closure") {
-      const c = f;
+    // A fraction to a known whole power, the fraction unknown: x · x · … is
+    // the equation, as a product written out is, so its roots that are
+    // fractions are the answers (power(x, 2) = 0.25 is 0.5 and −0.5), and a
+    // negative power's is 1 over it. The power itself then runs forwards
+    // on each root and checks it (L299n).
+    if (f.k === "closure" && f.lambda === fractionPower && args.length === 2) {
+      const usual = called(f);
+      return (s) => {
+        const x = walk(args[0], s), n = walk(args[1], s), o = walk(out, s);
+        const times = typeof n === "number" || typeof n === "bigint" ? Number(n) : 0;
+        const oe = o instanceof LVar ? evar(`?${o.n}`) as Expr : isRatio(o) ? ratioExpr(o, s) : null;
+        if (!(x instanceof LVar) || !oe || (typeof n !== "number" && typeof n !== "bigint") || Math.abs(times) > POWER_MOST) return usual(s);
+        const xe = evar(`?${x.n}`) as Expr;
+        // To the 0 it is 1, whatever the fraction.
+        const one = ratioExpr(dataT(ratioTag!, [1, 1]), s)!;
+        let product = times === 0 ? one : xe;
+        for (let i = 1; i < Math.abs(times); i++) product = ecall("mul", product, xe) as Expr;
+        const rhs = times < 0 ? ecall("div", one, product) as Expr : product;
+        const checked = wait({ k: "later", text: "a power checked", on: [args[0]], ready: (st) => !(walk(args[0], st) instanceof LVar), then: usual });
+        return checked({ ...s, eqs: [...s.eqs, { lhs: oe, rhs, exact: true, ratio: true }] });
+      };
+    }
+    if (f.k === "closure") return called(f);
+    const t = nodes[f.id];
+    if (t.kind === "variant") return eq(out, dataT(f.id, args));
+    if (t.kind === "field") {
+      // A projection run backwards builds a record with that field known.
+      const td = nodes[(nodes[owner.get(f.id)!] as NodeOf<"def">).body!] as NodeOf<"typedef">;
+      const v = td.variants[0];
+      const i = (nodes[v] as NodeOf<"variant">).fields.indexOf(f.id);
+      return (s0) => {
+        const [fs, s] = freshVars(s0, fieldCount(v));
+        fs[i] = out as LVar;
+        return eq(args[0], dataT(v, fs))(s);
+      };
+    }
+    return builtin(f.id, args, out);
+    function called(c: Extract<typeof f, { k: "closure" }>): Goal {
       const searched = (): Goal => {
         const g = invoke(c, args, out, mode);
         return isRecursive(c.lambda) ? step((s) => (outOfReach(c, args, out, s) ? null : g(s))) : g;
@@ -1638,20 +1679,6 @@ export function interpreter(given: Code, opts: Options = {}) {
         return kept !== undefined ? kept : searched()(s);
       };
     }
-    const t = nodes[f.id];
-    if (t.kind === "variant") return eq(out, dataT(f.id, args));
-    if (t.kind === "field") {
-      // A projection run backwards builds a record with that field known.
-      const td = nodes[(nodes[owner.get(f.id)!] as NodeOf<"def">).body!] as NodeOf<"typedef">;
-      const v = td.variants[0];
-      const i = (nodes[v] as NodeOf<"variant">).fields.indexOf(f.id);
-      return (s0) => {
-        const [fs, s] = freshVars(s0, fieldCount(v));
-        fs[i] = out as LVar;
-        return eq(args[0], dataT(v, fs))(s);
-      };
-    }
-    return builtin(f.id, args, out);
   }
 
   // The prelude's fraction arithmetic, run as one relation instead of
