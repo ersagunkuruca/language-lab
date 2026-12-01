@@ -821,6 +821,8 @@ test("a Float64 polynomial run backwards finds its roots past the scan", () => {
     k.define(k.def("near"), all(less(1), k.lit(12)));
     k.define(k.def("none"), all(k.fn(["x"], (x) => k.call(B.mul, x, x)), k.lit(-4000000)));
     k.define(k.def("cube"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.mul, x, x), x)), k.lit(8000000000)));
+    // L314: a coefficient that isn't whole is the fraction it is.
+    k.define(k.def("not whole"), all(less(1000.5), k.lit(0)));
   }, LIBRARY.code);
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
   const r = makeRunner(c.code, c.info, { print: () => {} });
@@ -830,4 +832,5 @@ test("a Float64 polynomial run backwards finds its roots past the scan", () => {
   assert.deepEqual(run("near"), [-3, 4]);
   assert.deepEqual(run("none"), []);
   assert.deepEqual(run("cube"), [2000]);
+  assert.deepEqual(run("not whole"), [0, 1000.5]);
 });
