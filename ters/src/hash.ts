@@ -186,7 +186,9 @@ function canon(code: Code, defId: Id, group: Map<Id, number | null>, memo: Map<I
   const go = (id: Id): Canon => {
     const n = code.nodes[id];
     switch (n.kind) {
-      case "lit": return n.of ? ["lit", n.value, n.of] : n.unit ? ["lit", n.value, unitKey(n.unit)] : ["lit", n.value];
+      // Its digits as written, where they were kept (L299f): after the
+      // rest, so every literal without them hashes as it did.
+      case "lit": { const k = n.of ? ["lit", n.value, n.of] : n.unit ? ["lit", n.value, unitKey(n.unit)] : ["lit", n.value]; return n.digits === undefined ? k : [...k, "digits", n.digits]; }
       case "hole": return ["hole"];
       case "binder": binders.set(id, binders.size); return n.unit ? ["bind", unitKey(n.unit)] : ["bind"];
       case "ref": {
