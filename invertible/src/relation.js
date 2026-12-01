@@ -340,8 +340,11 @@ function tearRoots(s, env, ks, tol, range, maxRoots) {
       }
     }
     if (fs[N] === 0 && fs[N - 1] !== 0) accept(xs[N]);
-    // closest to zero first; periodic residuals have endless roots, keep a few
-    out.push(...roots.sort((p, q) => Math.abs(p.x) - Math.abs(q.x)).slice(0, maxRoots));
+    // closest to zero first, and of r and −r (each found to nine digits or
+    // so) r first, as a square root's branches come; periodic residuals
+    // have endless roots, keep a few
+    const far = (p, q) => Math.abs(Math.abs(p.x) - Math.abs(q.x)) > 1e-9 * (1 + Math.abs(p.x));
+    out.push(...roots.sort((p, q) => far(p, q) ? Math.abs(p.x) - Math.abs(q.x) : q.x - p.x).slice(0, maxRoots));
   }
   return out;
 }

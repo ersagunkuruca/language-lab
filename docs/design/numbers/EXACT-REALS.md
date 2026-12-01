@@ -152,10 +152,11 @@ real arithmetic.
    apart from the numeric solver's. With one unknown left, the equations
    become one polynomial with fraction coefficients: every other unknown
    is the output of an operation, so it is replaced by what it is made
-   of. Its real roots are the answers, exactly and smallest first
-   (algebraic.ts `realRoots`: Sturm isolation, then the minimal
-   polynomial). So `x · x = 2` gives −√2 and √2, `x · x + x = 12` gives
-   −4 and 3, and `x · x = −1` gives none. Not yet: a coefficient that
+   of. Its real roots are the answers, exactly, the closest to 0
+   first and of r and −r, r first, as a Float64's come (L307;
+   algebraic.ts `realRoots`: Sturm isolation, then the minimal
+   polynomial). So `x · x = 2` gives √2 and −√2, `x · x + x = 12` gives
+   3 and −4, and `x · x = −1` gives none. Not yet: a coefficient that
    isn't a fraction (`√2 · x = 2`), which needs norms by resultants, and
    two unknowns at once.
 4. **`Real`.** Step e1 built (real.ts): a Real is held by how it was made, a
