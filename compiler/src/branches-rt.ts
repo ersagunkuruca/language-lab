@@ -998,6 +998,16 @@ export function mapAway(xs: unknown, f: Fn, fuel: unknown, site: number, how: Aw
   if (!w || !unbudgeted) return k(inTurn());
   // A fold's items from the last, as the fold in turn meets them.
   const items = isFold(how) ? itemsOf(xs).reverse() : itemsOf(xs), t0 = performance.now();
+  // A map whose answers can stay on the GPU (G13b), never timed: its
+  // first SAMPLE items are timed here and it goes by them. Its whole
+  // first run here, timed, was the page's start stall (376 ms at
+  // 2,000,000 drops on Ersagun's GPU); its items are pure, so the sample's
+  // answers are simply dropped.
+  if (perItem[site] === undefined && how === "map" && on !== "workers" && gpuSites[site]?.resident && items.length >= GPU_ITEMS && (globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu) {
+    const s = performance.now();
+    run(items.slice(0, SAMPLE), f, false);
+    perItem[site] = (performance.now() - s) / SAMPLE;
+  }
   // On the GPU (C61 d′), where this site has a kernel and it pays.
   // A fold's Ints added or kept there too (C42f), the empty list's last.
   // A record of Ints's (C42g) each field's, given back as a record like z.
@@ -1087,7 +1097,9 @@ function int32s(items: unknown[]): Int32Array | null {
 const FIELD_NAMES: string[] = [];
 const fieldName = (k: number) => FIELD_NAMES[k] ??= `f${k}`;
 const leafOf = (v: unknown, path: number[]): unknown => {
-  for (const k of path) { const r = v as { fields?: unknown[] } & Record<string, unknown>; v = r[fieldName(k)] ?? r.fields?.[k]; }
+  // A Float32 in compiled code is its number (C373): the path's step into
+  // its field is the number itself.
+  for (const k of path) { if (typeof v !== "object" || v === null) return v; const r = v as { fields?: unknown[] } & Record<string, unknown>; v = r[fieldName(k)] ?? r.fields?.[k]; }
   return v;
 };
 // Values as words, a leaf each (G12): a Float32 an f32, an Int an i32
@@ -1118,7 +1130,8 @@ function capWords(f: Fn, caps: Leaf[][]): Uint32Array | null {
 // A value made like `like`, its leaves the words (G12): each record along
 // the leaves' paths made again of its class, the rest kept.
 function madeLike(like: unknown, leaves: Leaf[], words: Uint32Array, at: number, depth = 0): unknown {
-  if (leaves.length === 1 && leaves[0].path.length === depth) {
+  // A Float32 compiled code holds as its number (C373): its one leaf.
+  if (leaves.length === 1 && (leaves[0].path.length === depth || (typeof like === "number" && leaves[0].path.length === depth + 1))) {
     const w = words[at], l = leaves[0];
     return l.kind === "f32" ? new Float32Array(new Uint32Array([w]).buffer)[0] : l.kind === "i32" ? w | 0 : w === 1;
   }
@@ -1158,7 +1171,7 @@ function recordLike(r: unknown, fields: unknown[]): unknown {
 // the quicker. Finding 4 said 20 ms and 10,000 items, but a handler's
 // million steps take the CPU about 9 ms (collatz below 9000), so a map
 // that big never comes.
-const GPU_MS = 5, GPU_ITEMS = 1000;
+const GPU_MS = 5, GPU_ITEMS = 1000, SAMPLE = 256;
 function gpuWorth(site: number, n: number): boolean {
   if (!gpuSites[site] || !(globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu) return false;
   const cpu = perItem[site], tried = gpuPerItem[site];

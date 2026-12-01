@@ -153,7 +153,10 @@ export function packsOf(sites: Record<number, DrawSite>): string {
       return name;
     };
     leaves.forEach((l, k) => {
-      const x = at(l.path);
+      // A Float32 compiled code holds as its number (C373): the step into
+      // its field is the number itself.
+      const last = l.path.length - 1, outer = l.kind === "f32" && last >= 0 ? at(l.path.slice(0, -1)) : "";
+      const x = l.kind === "f32" && last >= 0 ? `(typeof ${outer} === "number" ? ${outer} : ${outer}.f${l.path[last]} ?? ${outer}.fields[${l.path[last]}])` : at(l.path);
       lines.push(l.kind === "f32" ? `f[a + ${k}] = ${x};` : l.kind === "i32" ? `n[a + ${k}] = Number(${x});` : `n[a + ${k}] = ${x} === true || ${x}?.tag === ${JSON.stringify(TRUE)} ? 1 : 0;`);
     });
     return `(xs, f, n) => { for (let i = 0, a = 0; i < xs.length; i++, a += ${leaves.length}) { const v = xs[i]; ${lines.join(" ")} } }`;

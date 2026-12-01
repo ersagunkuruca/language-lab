@@ -84,7 +84,8 @@ export const sitedOf = (d: Data): Sited | null => {
   return site ? { site, caps: (d.fields[5] as unknown as Value[]) ?? [] } : null;
 };
 
-const part = (o: Value, i: number): Value => ((o as unknown as Record<string, Value>)[`f${i}`] ?? (o as Data).fields[i]);
+// A Float32 that compiled code holds as its number (C373) is its own field.
+const part = (o: Value, i: number): Value => (typeof o === "number" ? o : (o as unknown as Record<string, Value>)[`f${i}`] ?? (o as Data).fields[i]);
 // A list's items: a JavaScript array as it is, a list over one
 // (bytes.ts ItemsList) or an array value (array-view.ts ArrayView) copied
 // out of its buffer at once, any other list walked. Told apart by shape,

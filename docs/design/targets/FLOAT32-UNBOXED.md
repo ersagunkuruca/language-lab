@@ -87,10 +87,16 @@ of these places either has to box the number or unbox the object:
     run the same compiled code;
   - arrays of Float32 hold numbers, which is what a Float32Array would
     hold.
-- **C373b.** The pass, and boxing at those calls. The test: each of
-  those examples gives the same answers, show, bakes and GPU words.
-  Then rain at 2,000,000 drops is measured again (the collector's share
-  of the start, and Ersagun's FIRST=1).
+- **C373b** (done). core-js prints making a Float32 as its number and reading
+  its field as the value itself; a Float32 variable starts at 0. The IR
+  keeps the record, so the GPU analyses, the cells' deep paths and the
+  other targets are unchanged. Where the runtime walks a leaf path into
+  one (branches-rt.ts `leafOf` and `madeLike`, the draws' packers in
+  gpu-draws.ts `packsOf`, and the frames' `part`/`fieldOf`), a number met
+  where the path steps into a Float32 is that Float32. Rain at 2,000,000
+  drops, its first 5 s on SwiftShader: 1,210 MB allocated before, 531 MB
+  after, and the collector's share about 1.8 to 3.2 s before against 1.0
+  to 1.2 s after (a busy machine, two runs each).
 - **C373c.** Only if a boxing call shows up in a profile: teach that
   runtime function about the number.
 

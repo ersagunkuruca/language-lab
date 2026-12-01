@@ -91,7 +91,7 @@ const SMALLEST: Record<string, (k: Lang) => unknown> = {
   "case-never-runs": (k) => k.define(k.def("p"), k.fn(["b"], (b) => k.match(b, [{ variant: TRUE, names: [], body: () => k.lit(1) }, { variant: FALSE, names: [], body: () => k.lit(2) }], k.lit(3)))),
   "needs-otherwise": (k) => k.define(k.def("p"), k.fn(["x"], (x) => k.byValue(x, [[k.lit(1), k.lit(2)]]))),
   "one-implementation": (k) => { const t = k.type("Colour", [], [["red", []]]); for (const n of ["shown at colour", "shown at colour again"]) k.define(k.def(n), k.call(SHOWN_V, k.fn(["c"], (c) => k.match(c, [{ variant: t.v.red, names: [], body: () => k.lit("red") }])))); },
-  "int-divide": (k) => k.define(k.def("p"), k.thunk(() => k.call(S.first, k.thunk(() => k.call(DIVIDE, k.int(1), k.int(2))), k.thunk(() => k.int(0))))),
+  "int-divide": (k) => k.define(k.def("p"), k.fn(["n"], (n) => k.call(S.first, k.thunk(() => k.call(INT_OPS.add, k.call(DIVIDE, n, n), k.int(1))), k.thunk(() => k.int(0))))),
   "value-case-not-value": (k) => k.define(k.def("p"), k.fn(["x"], (x) => k.byValue(x, [[k.x(TRUE), k.lit(1)]], k.lit(2)))),
   "handler-name-not-value": (k) => { const a = ask(k); k.define(k.def("p"), k.thunk(() => k.handleNamed("n", (n) => k.let("kept", k.x(n), () => k.call(a.op.ask, k.x(n))), answered(k, a, () => k.lit(1))))); },
   "handler-name-other-effect": (k) => { const a = ask(k), b = k.effect("Other", [["other", [], () => k.tref(NUMBER)]]); k.define(k.def("p"), k.thunk(() => k.handleNamed("n", (n) => k.call(b.op.other, k.x(n)), answered(k, a, () => k.lit(1))))); },
