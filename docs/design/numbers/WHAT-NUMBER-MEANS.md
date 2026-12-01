@@ -117,6 +117,9 @@ Credit: Haskell's numeric literals and defaulting (Haskell 2010 report
   (L299f): the literal carries its digits as written beside its value
   (model.ts `digits`), and at an Int or a fraction it is those digits, so
   `12345678901234567890 + 0.5` is 12345678901234567890.5.
+  Rounding is exact on them too (L299h): `floor`, `whole part` and
+  `show decimals` are an interface, Rounding, that Float64 and Rational
+  implement, so `floor((0.7 + 0.1) · 10)` is 8.
 - In the editor, typing `3` where an Int goes gives an Int literal.
 - A GPU program's entry point that is generic over numbers (a plain
   literal makes `halfway(a) = mix(a, 10, 0.5)` one) is lowered at

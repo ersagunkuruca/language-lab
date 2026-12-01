@@ -782,6 +782,13 @@ export const REPRESENTATION: typeof Std.REPRESENTATION = "std.representation";
 export const REPRESENTATION_V: typeof Std.REPRESENTATION_V = "std.representation.representation";
 export const REQUEST: typeof Std.REQUEST = "std.request";
 export const RESPONSE: typeof Std.RESPONSE = "std.response";
+export const ROUNDING: typeof Std.ROUNDING = "std.rounding";
+export const ROUNDING_OPS: typeof Std.ROUNDING_OPS = {
+  "floor": "std.rounding.rounding.floor",
+  "wholePart": "std.rounding.rounding.whole part",
+  "showDecimals": "std.rounding.rounding.show decimals"
+};
+export const ROUNDING_V: typeof Std.ROUNDING_V = "std.rounding.rounding";
 export const ROW_TYPE: typeof Std.ROW_TYPE = "std.row";
 export const S: typeof Std.S = {
   "listOf": "builtin.list.of",
@@ -1727,6 +1734,12 @@ export const stdNames: typeof Std.stdNames = {
   "std.file info.file facts.modified": "modified",
   "std.file info.file facts": "file facts",
   "std.file info": "File info",
+  "std.rounding.a": "a",
+  "std.rounding.rounding.floor": "floor",
+  "std.rounding.rounding.whole part": "whole part",
+  "std.rounding.rounding.show decimals": "show decimals",
+  "std.rounding.rounding": "rounding",
+  "std.rounding": "Rounding",
   "builtin.sqrt": "sqrt",
   "builtin.pow": "power"
 };

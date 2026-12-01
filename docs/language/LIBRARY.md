@@ -31,6 +31,10 @@ There are six kinds of number. Int is a whole number of any size. Float64 is a f
 - **log** : `(a) -[Choice]-> a where a has Trig`. The natural logarithm, at any type with Trig (the debugging effect is Log, a different thing).
 - **Division** (type). An interface: the one ÷, divide, for any type that implements it. Float64, Rational, Complex, Dual, Fixed and Algebraic do (the prelude's), and a type of your own joins with a definition of type Division T. Int doesn't: its quotient and remainder are another operation. Dividing by 0 has no answer, so divide has Choice.
 - **divide** : `(a, a) -[Choice]-> a where a has Division`. a ÷ b, at any number but Int: exact at Rational, Fixed and Algebraic, floating point at Float64, the complex quotient at Complex. Dividing by 0 has no answer, so it has Choice.
+- **Rounding** (type). An interface: rounding, floor, whole part and show decimals, for any number that implements it. Float64 does and so does an exact fraction (Rational), exactly: floor((0.7 + 0.1) · 10) is 8 on the decimals as written.
+- **floor** : `(a) -> a where a has Rounding`. x rounded down to a whole number of its own type: floor(2.7) is 2, floor(−0.5) is −1. Exact on an exact fraction. whole part gives an Int.
+- **whole part** : `(a) -[Choice]-> Int where a has Rounding`. x rounded down, as an Int: whole part(2.7) is 2. Exact on an exact fraction. No answer for a Float64 that is infinity or not-a-number, so it has Choice.
+- **show decimals** : `(a, Int) -> Text where a has Rounding`. x as text with `places` digits after the point, rounded half away from 0 and keeping trailing zeros: show decimals(2.5, 3) is "2.500", show decimals(−0.0004, 3) is "0.000". Exact on an exact fraction: show decimals(1.005, 2) is "1.01".
 - **divide** : `(Float64, Float64) -[Choice]-> Float64`. a ÷ b for Float64s (floating point, so 1 ÷ 3 is 0.333…; dividing by 0 has no answer, so it has Choice). For exact division use fractions. The one divide (Division) is this at Float64.
 - **sqrt** : `(Float64) -[Choice]-> Float64`. The square root.
 - **power** : `(Float64, Float64) -[Choice]-> Float64`. a to the power b.
