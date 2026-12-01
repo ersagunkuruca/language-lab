@@ -1783,6 +1783,17 @@ export function interpreter(given: Code, opts: Options = {}) {
         return checked({ ...s, eqs: [...s.eqs, { lhs: o, rhs: product, whole: true }] });
       };
     }
+    // An Int's size run backwards (L308): abs(x) = 2 is 2 and −2, the
+    // nearer to 0 and the positive first; none for a negative size.
+    if (id === INT_OPS.abs && !plain && args.length === 1) {
+      const usual = builtin(id, args, out, true);
+      return (s) => {
+        const x = walk(args[0], s), o = walk(out, s);
+        if (!(x instanceof LVar) || (typeof o !== "number" && typeof o !== "bigint")) return usual(s);
+        if (o < 0) return null;
+        return o == 0 ? eq(args[0], o)(s) : disj(eq(args[0], o), eq(args[0], -o))(s);
+      };
+    }
     if (NUMERIC[id]) {
       const op = NUMERIC[id];
       return (s) => {
