@@ -1040,7 +1040,7 @@ let gpuMapsRun = 0;
 // For a test: how many maps ran on the GPU.
 export const pageMapsOnGpu = () => gpuMapsRun;
 export function pageGpu(sites: Record<number, GpuMap>): void { gpuSites = sites; }
-type Gpu = { dev: GPUDeviceLike; pipes: Map<number, Promise<unknown>>; spare: Map<string, GpuBuf[]> };
+type Gpu = { dev: GPUDeviceLike; pipes: Map<number, Promise<unknown>>; ready: Set<number>; spare: Map<string, GpuBuf[]> };
 // What of WebGPU this uses, typed loosely (the compiler has no DOM types).
 type GPUDeviceLike = { pushErrorScope(f: string): void; popErrorScope(): Promise<unknown>; createBuffer(d: object): GpuBuf; createShaderModule(d: object): unknown; createComputePipelineAsync(d: object): Promise<{ getBindGroupLayout(i: number): unknown }>; createBindGroup(d: object): unknown; createCommandEncoder(): { beginComputePass(): { setPipeline(p: unknown): void; setBindGroup(i: number, g: unknown): void; dispatchWorkgroups(x: number, y: number): void; end(): void }; copyBufferToBuffer(a: GpuBuf, ao: number, b: GpuBuf, bo: number, n: number): void; finish(): unknown }; queue: { writeBuffer(b: GpuBuf, o: number, d: ArrayBufferView): void; submit(c: unknown[]): void } };
 type GpuBuf = { mapAsync(m: number): Promise<void>; getMappedRange(): ArrayBuffer; unmap(): void; destroy(): void };
@@ -1048,7 +1048,7 @@ let gpu: Promise<Gpu | null> | undefined;
 // The page's one device, its frames' too (gpu-device.ts, G13).
 const gpuOf = (): Promise<Gpu | null> => (gpu ??= (async () => {
   const dev = await pageDevice<GPUDeviceLike>();
-  return dev ? { dev, pipes: new Map(), spare: new Map() } : null;
+  return dev ? { dev, pipes: new Map(), ready: new Set(), spare: new Map() } : null;
 })());
 // The buffers a site's runs use, made once (G27b): each run takes what it
 // needs from what waits, of its size and use, and gives it back when done;
@@ -1177,7 +1177,10 @@ function gpuWorth(site: number, n: number): boolean {
   if (!gpuSites[site] || !(globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu) return false;
   const cpu = perItem[site], tried = gpuPerItem[site];
   if (cpu === undefined || n < GPU_ITEMS) return false;
-  return tried === undefined ? cpu * n > GPU_MS : tried < cpu;
+  // A map whose answers stay on the GPU while the frames draw there
+  // (G13b) is timed there with its answers brought back and made again,
+  // which its next run won't do: it goes as one never tried does.
+  return tried === undefined || (gpuSites[site].resident && framesOnGpu()) ? cpu * n > GPU_MS : tried < cpu;
 }
 // The map or keep on the GPU: each item's answer and steps, an item the
 // GPU gave back worked out here, in order; the steps spent from the
@@ -1192,18 +1195,26 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
   // that takes more is given back.
   const held = isGpuItems(given) ? given : null, m = gpuSites[site], left = stepsLeft(), budget = Math.min(left ?? 16777216, 16777216), n = held ? held.n : (given as { items: unknown[] }).items.length, t0 = performance.now(), k = m.words?.out.length ?? m.hows?.length ?? 1;
   let items: unknown[] | null = held ? null : (given as { items: unknown[] }).items;
-  let out: Int32Array | undefined, spent: Float32Array | undefined, stayed: GpuItems | undefined, total = 0, ran = false;
+  let out: Int32Array | undefined, spent: Float32Array | undefined, stayed: GpuItems | undefined, total = 0, ran = false, setup = 0;
   // Each item's words in, each answer's out (a record's leaves, G12).
   const answered = (async () => {
     const g = await gpuOf();
     if (!g) return;
     const { dev } = g;
     dev.pushErrorScope("validation");
-    if (!g.pipes.has(site)) g.pipes.set(site, dev.createComputePipelineAsync({ layout: "auto", compute: { module: dev.createShaderModule({ code: m.wgsl }), entryPoint: "lab_main" } }));
-    const pipe = await g.pipes.get(site)! as { getBindGroupLayout(i: number): unknown };
+    // A pipeline is made once: the wait for it isn't the run's, so it
+    // isn't counted in what an item takes here, which decides whether
+    // the next run comes here or stays on the CPU (on a GPU, rain's 100
+    // ms first wait sent 200,000 drops back to the CPU for 3 s).
+    const piped = async (key: number, code: string) => {
+      if (!g.pipes.has(key)) g.pipes.set(key, dev.createComputePipelineAsync({ layout: "auto", compute: { module: dev.createShaderModule({ code }), entryPoint: "lab_main" } }));
+      const t = performance.now(), p = await g.pipes.get(key)! as { getBindGroupLayout(i: number): unknown };
+      if (!g.ready.has(key)) { g.ready.add(key); setup += performance.now() - t; }
+      return p;
+    };
+    const pipe = await piped(site, m.wgsl);
     const bytes = Math.max(4, n * 4), outBytes = bytes * k, stay = !!kept && !!m.words;
-    if (stay && !g.pipes.has(-1)) g.pipes.set(-1, dev.createComputePipelineAsync({ layout: "auto", compute: { module: dev.createShaderModule({ code: SUMMED }), entryPoint: "lab_main" } }));
-    const summer = stay ? await g.pipes.get(-1)! as { getBindGroupLayout(i: number): unknown } : null;
+    const summer = stay ? await piped(-1, SUMMED) : null;
     let ins: GpuBuf;
     if (held) ins = held.buffer as GpuBuf;
     else { const w = (given as { words: Int32Array | Uint32Array }).words; ins = bufferOf(g, site, Math.max(4, w.byteLength), STORAGE | COPY_DST); dev.queue.writeBuffer(ins, 0, w); }
@@ -1267,7 +1278,7 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
     let used = 0;
     if (stayed) {
       if (left !== null) { used = total; if (used > left) { setStepsLeft(-1); throw new OutOfSteps(); } setStepsLeft(left - used); }
-      gpuPerItem[site] = (performance.now() - t0) / Math.max(1, n);
+      gpuPerItem[site] = (performance.now() - t0 - setup) / Math.max(1, n);
       return kept!(stayed);
     }
     const its = items!, words = out!;
@@ -1289,7 +1300,7 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
       if (m.how === "keep") { if (v) answers.push(its[i]); } else answers.push(v);
     }
     if (left !== null) setStepsLeft(left - used);
-    gpuPerItem[site] = (performance.now() - t0) / Math.max(1, n);
+    gpuPerItem[site] = (performance.now() - t0 - setup) / Math.max(1, n);
     return done(answers);
   };
   const p = new Pending(answered, "the GPU's run", false);
