@@ -11,6 +11,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "multiply fractions": "@rtrjti8un0sg0cir8eu5uok2ji",
  "divide fractions": "@0p0sbgebatsa353k3sice2jumo",
  "negate fraction": "@eppaub2taguojmq48plarj5fov",
+ "power of fraction": "@jtodb430pp0flrm9becu04k7qd",
  "rational literal": "@1oifcj7epdceiptk7pi6dqjm7d",
  "spaced": "@73jvjh0jhh9419otae0ldk6jb1",
  "optional parens": "@9hjf7ci8fb8h0lvmnpjq3go6a2",
