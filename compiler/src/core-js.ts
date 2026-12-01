@@ -63,7 +63,7 @@ import { rangeArrays, rangeChoices } from "./range-choices.ts";
 import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 import { earlyAnd } from "./early-and.ts";
 import { intArgs } from "./int-args.ts";
-import { ARRAY_RT, emptyArray, isArray, isDual, isTable, endsAsBefore, fails, keyList, kids, listSteps, mapKids, RT, isData, isRecord, lowerScalar, poolHeld, type AType, type CoreIR, type LType, type Op, type RType, type SExpr, type SFunc, type TType } from "./scalar.ts";
+import { ARRAY_RT, emptyArray, isArray, isDual, isTable, endsAsBefore, fails, keyList, kids, listSteps, mapKids, RT, isData, isFloat32, isRecord, lowerScalar, poolHeld, type AType, type CoreIR, type LType, type Op, type RType, type SExpr, type SFunc, type TType } from "./scalar.ts";
 import type { Type } from "../../ters/src/lang/types.ts";
 import { runtime } from "./wasm-rt.ts";
 import { siteOf, STOPS } from "./stops.ts";
@@ -575,6 +575,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           return ir.funcs[e.fn].partial ? `R.ck(${c})` : c;
         }
         case "make": {
+          // A Float32 is its number (C373, FLOAT32-UNBOXED.md): made, it is
+          // the number already rounded.
+          if (isFloat32(e.t)) return ex(e.args[0], pre, d);
           // Written into a local's value (C93 s5, owned-records.ts): every
           // input first, then the changed fields; a value made outside,
           // not one of the classes, is made again.
@@ -586,7 +589,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           }
           const v = made(e.t.variant, exs(e.args, pre, d)); return constant(e) ? constName(v) : v;
         }
-        case "get": return read(ex(e.rec, pre, d), e.i, pre, d);
+        case "get": return isFloat32(e.t) ? ex(e.rec, pre, d) : read(ex(e.rec, pre, d), e.i, pre, d);
         case "new": {
           if (stack(e.t)) {
             if (e.c === 0) return "[]";
@@ -1164,6 +1167,7 @@ function zero(t: LType, made: (variant: Id, xs: string[]) => string): string {
   if (t === "i32") return "false";
   if (t === "int") return "0";
   if (t === "text") return '""';
+  if (typeof t === "object" && isFloat32(t)) return "0";
   if (typeof t === "object" && isRecord(t)) return made(t.variant, t.fields.map((x) => zero(x.t, made)));
   if (typeof t === "object" && isData(t)) return "null";
   return "null";
