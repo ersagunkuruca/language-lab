@@ -1658,7 +1658,15 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         if (fr.t === "fn" && given?.kind === "ref" && PARTIAL[given.target]) {
           signs ??= signAnalysis(code);
           const r = s.resolveRow(fr.eff);
-          if (r.effs.includes(CHOICE) && signs.answered(id)) { fr = { ...fr, eff: { ...r, effs: r.effs.filter((e) => e !== CHOICE) } }; info.answered!.add(id); }
+          // An interface's operation (Division's divide) takes its Choice
+          // once its type is known (Subst.effectsAt): answered here, it
+          // never does.
+          const later = s.effectsAt.findIndex((e) => e.at === given.id);
+          if ((r.effs.includes(CHOICE) || later >= 0) && signs.answered(id)) {
+            if (later >= 0) s.effectsAt.splice(later, 1);
+            fr = { ...fr, eff: { ...r, effs: r.effs.filter((e) => e !== CHOICE) } };
+            info.answered!.add(id);
+          }
         }
         // A definition whose only Choice is such a builtin's, called with
         // inputs that answer it (period(1, 9.81)), has none here (L125b).

@@ -13,6 +13,7 @@ import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { COMPLEX_TYPE, LIBRARY, FIXED_TYPE, RATIONAL_TYPE } from "../src/lang/library.ts";
 import { runMain } from "../src/lang/run.ts";
 import { DIVIDE, DIVISION, INT_OPS, S, SHOW_ANY } from "../src/lang/std.ts";
+import { NUMBER } from "../src/lang/types.ts";
 import { schemeNeeds, showIn, showType } from "../src/lang/types.ts";
 const L = (name: string) => LIBRARY.modules.flatMap((m) => m.exports).find((d) => LIBRARY.names[d] === name)!;
 
@@ -60,15 +61,21 @@ test("one divide at Float64, Rational, Complex and Fixed, and a definition of yo
 });
 
 test("divide's type says Division; Int has none", () => {
-  const half = check((k) => { const d = k.def("half"); k.define(d, k.fn(["x"], (x) => k.call(DIVIDE, x, k.lit(2)))); });
-  const d = half.code.defs.find((x) => half.names[x] === "half")!;
-  const s = half.info.schemes.get(d)!;
+  const half = check((k) => {
+    const d = k.def("half"); k.define(d, k.fn(["x"], (x) => k.call(DIVIDE, x, k.lit(2))));
+    const o = k.def("over"); k.define(o, k.fn(["x", "y"], (x, y) => k.call(DIVIDE, x, y)));
+  });
+  const scheme = (name: string) => half.info.schemes.get(half.code.defs.find((x) => half.names[x] === name)!)!;
+  // By 2 it never fails, at any type (L299k).
+  const h = scheme("half");
+  assert.equal(showType(h.type, half.names, undefined, h.subs ?? [], schemeNeeds(h), h.effectsAt), "(a) -> a where a has Division");
+  const s = scheme("over");
   // Whether it may fail is its type's divide's (L88: a use does what the
   // implementation at its type does; by 0, Float64's and Rational's have
   // no answer), and its type says so (L233).
-  assert.equal(showType(s.type, half.names, undefined, s.subs ?? [], schemeNeeds(s), s.effectsAt), "(a) -[a's Division]-> a where a has Division");
+  assert.equal(showType(s.type, half.names, undefined, s.subs ?? [], schemeNeeds(s), s.effectsAt), "(a, a) -[a's Division]-> a where a has Division");
   assert.deepEqual(s.effectsAt?.map(([, iface]) => iface), [DIVISION]);
-  assert.equal(showIn(s.type, half.names, half.info.subst), "(a) -[a's Division]-> a where a is a Number, and a has Division");
+  assert.equal(showIn(s.type, half.names, half.info.subst), "(a, a) -[a's Division]-> a where a has Division");
   const int = check((k) => { const u = k.def("use"); k.define(u, k.fn(["n"], (n) => k.call(DIVIDE, k.call(INT_OPS.add, n, k.int(2)), k.int(3)))); });
   assert.deepEqual(int.info.errors.map((e) => e.message), ["Int has no divide: use quotient and remainder, or turn it into a Float64 (as float64) or a fraction (as fraction) first"]);
 });
@@ -82,4 +89,26 @@ test("/ typed at Float32 reads Division's divide, and at Float64 stays Float64's
   assert.match(s.eval("first(as float32(1.5) / as float32(0.5), else as float32(0))"), /= 3 : Float32/);
   assert.match(s.eval("(x) => x / 2.0"), /\(Float64\) -> Float64/);
   assert.throws(() => s.eval("as float32(1.5) / as float32(0.5)"), /Choice/);
+});
+
+// As Float64's `/` needs none (L125b). Before, the generic one said
+// "unhandled effect: Choice" at a Float64, where x / 2 ran (L299k).
+test("divide by a number known not to be 0 needs no first, at any type; by 0 it still does", async () => {
+  const [ran, compiled] = await both((k, own) => [
+    k.call(DIVIDE, k.at(NUMBER, 0.5), k.lit(2)),
+    k.call(own.half, k.at(NUMBER, 5)),
+    k.call(k.fn(["x"], (x) => k.call(DIVIDE, x, k.lit(2))), k.at(NUMBER, 0.5)),
+  ], (k) => {
+    const half = k.def("half");
+    k.define(half, k.fn(["x"], (x) => k.call(DIVIDE, x, k.lit(2))));
+    return { half };
+  });
+  const want = ["0.25", "2.5", "0.25"];
+  assert.deepEqual(ran, want);
+  assert.deepEqual(compiled, want);
+  // Evaluated only: the core IR has no Rational or Fixed divide yet (C137).
+  const exact = await both((k) => [k.call(DIVIDE, k.at(RATIONAL_TYPE, "1/2"), k.at(RATIONAL_TYPE, 2)), k.call(DIVIDE, k.at(FIXED_TYPE, 1), k.at(FIXED_TYPE, 4))]);
+  assert.deepEqual(exact[0], ["0.25", "0.25"]);
+  const { info } = check((k) => { const main = k.def("main"); k.define(main, k.thunk(() => k.call(S.print, k.call(SHOW_ANY, k.call(DIVIDE, k.at(NUMBER, 1), k.at(NUMBER, 0)))))); });
+  assert.match(info.errors.map((e) => e.message).join("\n"), /Choice/);
 });
