@@ -143,6 +143,9 @@ const gridding = () => !(globalThis as { labGridOff?: true }).labGridOff;
 // writes each block's kept indices from there, a run of 256 at a time
 // (Hillis and Steele's scan). One workgroup scanning every flag, as
 // before, read 2 million drops' flags in runs of 7,800 a thread.
+// The WGSL below writes 1024 as literals: a template with a substitution
+// at the top level keeps the module in pages that draw nothing
+// (web.test.ts, only a page that renders a frame carries what renders it).
 const KEPT_BLOCK = 1024;
 const KEPT_IN_ORDER = `@group(0) @binding(0) var<storage, read> lab_kept: array<u32>;
 @group(0) @binding(1) var<storage, read_write> lab_ids: array<u32>;
@@ -163,10 +166,10 @@ fn lab_scanned(t: u32) {
   }
 }
 @compute @workgroup_size(256) fn lab_count(@builtin(workgroup_id) w: vec3u, @builtin(local_invocation_index) t: u32) {
-  let base = lab_block(w) * ${KEPT_BLOCK}u;
+  let base = lab_block(w) * 1024u;
   if (base >= lab_scan.n) { return; }
   var s = 0u;
-  for (var j = 0u; j < ${KEPT_BLOCK / 256}u; j++) { let i = base + j * 256u + t; if (i < lab_scan.n) { s += min(lab_kept[i], 1u); } }
+  for (var j = 0u; j < 4u; j++) { let i = base + j * 256u + t; if (i < lab_scan.n) { s += min(lab_kept[i], 1u); } }
   lab_sums[t] = s;
   workgroupBarrier();
   for (var d = 128u; d > 0u; d = d >> 1u) {
@@ -176,7 +179,7 @@ fn lab_scanned(t: u32) {
   if (t == 0u) { lab_blocks[lab_block(w)] = lab_sums[0]; }
 }
 @compute @workgroup_size(256) fn lab_offsets(@builtin(local_invocation_index) t: u32) {
-  let m = (lab_scan.n + ${KEPT_BLOCK - 1}u) / ${KEPT_BLOCK}u;
+  let m = (lab_scan.n + 1023u) / 1024u;
   let per = (m + 255u) / 256u;
   let lo = min(t * per, m);
   let hi = min(lo + per, m);
@@ -190,10 +193,10 @@ fn lab_scanned(t: u32) {
   if (t == 255u) { lab_args[0] = lab_scan.indices; lab_args[1] = lab_sums[255]; lab_args[2] = 0u; lab_args[3] = 0u; lab_args[4] = 0u; }
 }
 @compute @workgroup_size(256) fn lab_place(@builtin(workgroup_id) w: vec3u, @builtin(local_invocation_index) t: u32) {
-  let base = lab_block(w) * ${KEPT_BLOCK}u;
+  let base = lab_block(w) * 1024u;
   if (base >= lab_scan.n) { return; }
   var at = lab_blocks[lab_block(w)];
-  for (var j = 0u; j < ${KEPT_BLOCK / 256}u; j++) {
+  for (var j = 0u; j < 4u; j++) {
     let i = base + j * 256u + t;
     var f = 0u;
     if (i < lab_scan.n) { f = min(lab_kept[i], 1u); }
