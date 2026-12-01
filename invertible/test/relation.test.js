@@ -189,6 +189,13 @@ test('a stretch where the residual is exactly 0 is not a list of roots', async (
 
 // A root where the residual touches 0 without crossing it was found as the
 // least |f|, good to eight digits only: x⁴ − 2x² = −1 gave ±0.99999998.
+test('scanned roots come closest to zero first, r before -r', async () => {
+  const { call, num, v } = await import('../src/expr.js');
+  const x = v('x'), m = (a, b) => call('mul', a, b);
+  const roots = solve(relation({ name: 'here', ports: ['x'], eqs: [{ lhs: num(0), rhs: call('sub', m(m(x, x), x), x) }] }), {}).solutions.map((s) => s.values.x);
+  assert.deepEqual(roots, [0, 1, -1]);
+});
+
 test('a double root is found to full precision', async () => {
   const { call, num, v } = await import('../src/expr.js');
   const x = v('x'), m = (a, b) => call('mul', a, b);

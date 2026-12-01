@@ -638,9 +638,11 @@ function productRoots(eq: Eq, x: string): Iterable<{ values: Record<string, numb
         const all = evalExpr(side, { [x]: v });
         if (!Number.isFinite(all) || !close(all, 0) || found.includes(v)) continue;
         found.push(v);
-        yield { values: { [x]: v } };
       }
     }
+    // In the order one factor's roots come: the closest to 0 first, and of
+    // r and −r, r first.
+    for (const v of found.sort((p, q) => Math.abs(p) - Math.abs(q) || q - p)) yield { values: { [x]: v } };
   })();
 }
 
@@ -656,11 +658,14 @@ function solveSome(s: State): Stream | undefined {
     if (!exact.length) continue;
     const found = exactRoots(exact);
     if (!found) continue;
-    // Each real root is an answer, smallest first; the operations' own
-    // waits then work out the rest exactly and check it. Over fractions
-    // only a root that is one is an answer: x · x = 0.25 has 0.5 and −0.5,
-    // x · x = 0.5 none.
-    const roots = fractions ? found.roots.flatMap((r) => { const f = Alg.asFraction(r); return f ? [dataT(ratioTag!, [norm(f[0]), norm(f[1])])] : []; }) : found.roots.map((r) => fromValue(ofAlg(r)));
+    // Each real root is an answer, the closest to 0 first and of r and −r
+    // r first, as a Float64's and an Int's come (x · x = 4 is 2, then −2);
+    // the operations' own waits then work out the rest exactly and check
+    // it. Over fractions only a root that is one is an answer: x · x = 0.25
+    // has 0.5 and −0.5, x · x = 0.5 none.
+    const zero = Alg.fraction(0n, 1n), sized = found.roots.map((r) => ({ r, size: Alg.compare(r, zero) < 0 ? Alg.negate(r) : r, under: Alg.compare(r, zero) < 0 }));
+    const inOrder = sized.sort((p, q) => Alg.compare(p.size, q.size) || +p.under - +q.under).map((p) => p.r);
+    const roots = fractions ? inOrder.flatMap((r) => { const f = Alg.asFraction(r); return f ? [dataT(ratioTag!, [norm(f[0]), norm(f[1])])] : []; }) : inOrder.map((r) => fromValue(ofAlg(r)));
     return disj(...roots.map((r) => eq(new LVar(+found.x.slice(1)), r)))({ ...s, eqs: s.eqs.filter((e) => !exact.includes(e)) });
   }
   if (s.eqs.every((e) => e.exact)) return undefined;

@@ -71,9 +71,10 @@ test("one spelling per number: the same number reached two ways is the same valu
 });
 
 // EXACT-REALS.md step 3: a polynomial equation at Algebraic runs backwards
-// to its real roots, exactly, smallest first: x · x = 2 gives −√2 and √2,
-// x · x + x = 12 gives −4 and 3, and x · x = −1 none.
-test("polynomial equations run backwards at Algebraic: x · x = 2 gives −√2 and √2", () => {
+// to its real roots, exactly, the closest to 0 first and of r and −r, r
+// first (the canonical answer, as a Float64's comes: L307): x · x = 2 gives
+// √2 and −√2, x · x + x = 12 gives 3 and −4, and x · x = −1 none.
+test("polynomial equations run backwards at Algebraic: x · x = 2 gives √2 and −√2", () => {
   const k = new Lang();
   const one = (name: string, body: (x: Id) => Id) => { const d = k.def(name); let p = ""; k.define(d, k.fn(["x"], (x) => ((p = x), body(x)))); return () => ({ d, p }); };
   const zero = () => k.at("std.algebraic", 0);
@@ -85,10 +86,10 @@ test("polynomial equations run backwards at Algebraic: x · x = 2 gives −√2 
     const { d, p } = f();
     return [...relate(code, d, { out: ofAlg(A.fraction(BigInt(out), 1n)) }, { names, spend: () => true })].map((a) => A.show(toAlg(toValue(a.values[p]) as never)));
   };
-  assert.deepEqual(solve(square, 2), ["−√2", "√2"]);
-  assert.deepEqual(solve(square, 9), ["-3", "3"]);
+  assert.deepEqual(solve(square, 2), ["√2", "−√2"]);
+  assert.deepEqual(solve(square, 9), ["3", "-3"]);
   assert.deepEqual(solve(square, -1), []);
-  assert.deepEqual(solve(poly, 12), ["-4", "3"]);
-  // x⁴ − 10x² = −1: ±√2 ± √3, the four of them, smallest first.
-  assert.deepEqual(solve(quartic, -1).map((s) => s.slice(0, 8)), ["−3.14626", "−0.31783", "0.317837", "3.146264"]);
+  assert.deepEqual(solve(poly, 12), ["3", "-4"]);
+  // x⁴ − 10x² = −1: ±√2 ± √3, the four of them, the closest to 0 first.
+  assert.deepEqual(solve(quartic, -1).map((s) => s.slice(0, 8)), ["0.317837", "−0.31783", "3.146264", "−3.14626"]);
 });
