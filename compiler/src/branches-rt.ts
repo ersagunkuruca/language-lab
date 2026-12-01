@@ -1087,7 +1087,9 @@ function int32s(items: unknown[]): Int32Array | null {
 const FIELD_NAMES: string[] = [];
 const fieldName = (k: number) => FIELD_NAMES[k] ??= `f${k}`;
 const leafOf = (v: unknown, path: number[]): unknown => {
-  for (const k of path) { const r = v as { fields?: unknown[] } & Record<string, unknown>; v = r[fieldName(k)] ?? r.fields?.[k]; }
+  // A Float32 in compiled code is its number (C373): the path's step into
+  // its field is the number itself.
+  for (const k of path) { if (typeof v !== "object" || v === null) return v; const r = v as { fields?: unknown[] } & Record<string, unknown>; v = r[fieldName(k)] ?? r.fields?.[k]; }
   return v;
 };
 // Values as words, a leaf each (G12): a Float32 an f32, an Int an i32
@@ -1118,7 +1120,8 @@ function capWords(f: Fn, caps: Leaf[][]): Uint32Array | null {
 // A value made like `like`, its leaves the words (G12): each record along
 // the leaves' paths made again of its class, the rest kept.
 function madeLike(like: unknown, leaves: Leaf[], words: Uint32Array, at: number, depth = 0): unknown {
-  if (leaves.length === 1 && leaves[0].path.length === depth) {
+  // A Float32 compiled code holds as its number (C373): its one leaf.
+  if (leaves.length === 1 && (leaves[0].path.length === depth || (typeof like === "number" && leaves[0].path.length === depth + 1))) {
     const w = words[at], l = leaves[0];
     return l.kind === "f32" ? new Float32Array(new Uint32Array([w]).buffer)[0] : l.kind === "i32" ? w | 0 : w === 1;
   }

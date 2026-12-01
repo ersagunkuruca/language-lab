@@ -16,7 +16,8 @@ import { FRAME_V } from "./std-ids.ts";
 const rendering = new WeakMap<El, { gpu: GpuFrames | null | "opening"; latest: Value | null }>();
 // Every draw with a site (a copy pass has none to have).
 const listed = (v: Value): Value[] => (Array.isArray(v) ? v : fromList(v));
-const fieldOf = (o: Value, i: number): Value => (o as unknown as Record<string, Value>)[`f${i}`] ?? (o as Data).fields[i];
+// A Float32 that compiled code holds as its number (C373) is its own field.
+const fieldOf = (o: Value, i: number): Value => (typeof o === "number" ? o : (o as unknown as Record<string, Value>)[`f${i}`] ?? (o as Data).fields[i]);
 const allSited = (frame: Value) => listed(fieldOf(frame, 0)).every((p) => (p as Data).tag === FRAME_V.copy || listed(fieldOf(p, 3)).every((d) => sitedOf(d as Data)));
 // A pick, with the node of the draw's vertex function when it's known: a
 // compiled draw's site names it, the evaluator's closure is its lambda.

@@ -18,7 +18,8 @@ export function withTextures<T>(textures: Map<string, Texture>, f: () => T): T {
   try { return f(); } finally { drawn = was; }
 }
 
-const part = (o: Value, i: number): Value => ((o as unknown as Record<string, Value>)[`f${i}`] ?? (o as Data).fields[i]);
+// A Float32 that compiled code holds as its number (C373) is its own field.
+const part = (o: Value, i: number): Value => (typeof o === "number" ? o : (o as unknown as Record<string, Value>)[`f${i}`] ?? (o as Data).fields[i]);
 
 export function sampled(target: Value, across: Value): Value {
   if ((target as Data).tag !== FRAME_V.texture) throw new Error("sampled reads a texture, not the screen");
