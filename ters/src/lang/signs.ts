@@ -29,7 +29,7 @@
 
 import { children, parentLookup, type Code, type Id, type NodeOf, isUse, isCall } from "../model.ts";
 import { B } from "../prelude.ts";
-import { ARITH, ARRAY_OPS, CONS, DIVIDE, WHOLE_POWER, FALSE, INT_OPS, NIL, S, TRIG_OPS, TRUE } from "./std.ts";
+import { ARITH, ARRAY_OPS, CONS, DIVIDE, WHOLE_POWER, ROUNDING_OPS, FALSE, INT_OPS, NIL, S, TRIG_OPS, TRUE } from "./std.ts";
 import { fractionCase, originalOf, PRELUDE_DEFS } from "./prelude-ids.ts";
 
 // A list's length, as written and as a stored list's rows do it; and the
@@ -55,6 +55,8 @@ export const PARTIAL: Record<Id, (s: (i: number) => Signs, lit: (i: number) => n
   // said "unhandled effect: Choice" where x / 2 ran).
   [DIVIDE]: (s) => !(s(1) & ZERO),
   [S.mod]: (s) => !(s(1) & ZERO),
+  // The one mod (Rounding's), whatever the type (L299q).
+  [ROUNDING_OPS.mod]: (s) => !(s(1) & ZERO),
   // Int's quotient and remainder by a divisor known not to be 0, and its
   // power to an exponent known not negative: remainder(n, 3) has no Choice,
   // so FizzBuzz needs no first (I234).

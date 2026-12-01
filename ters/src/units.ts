@@ -117,6 +117,7 @@ function rules(op: string, port: (k: string) => string, why: string, node: Id): 
 const TRIG_FIELD = "std.trig.trig.";
 const DIVIDE_FIELD = "std.division.division.divide";
 const POWER_FIELD = "std.power.power.power";
+const ROUNDING_FIELDS: Record<string, string> = { "std.rounding.rounding.floor": "floor", "std.rounding.rounding.mod": "mod" };
 const unitOf = (n: Node | undefined): Unit | undefined => (n as { unit?: Unit } | undefined)?.unit;
 // A constraint from a field's type names the unit, for the message.
 const FIELD = "field's unit ";
@@ -353,6 +354,8 @@ function collect(code: Code, defId: Id, prefix: string, bindings: Map<Id, string
         // The one ÷, divide(x, y) at any type with Division, is Float64's /
         // in units too: m divided by s is m/s (L299k).
         if (callee.kind === "field" && fn.target === DIVIDE_FIELD) { out.push(...rules("div", port, id, id)); return; }
+        // Rounding's floor and mod keep their unit as Float64's do (L299q).
+        if (callee.kind === "field" && ROUNDING_FIELDS[fn.target]) { out.push(...rules(ROUNDING_FIELDS[fn.target], port, id, id)); return; }
         // The one power, at any type with Power, is Float64's pow in units
         // (L299l).
         if (callee.kind === "field" && fn.target === POWER_FIELD) { out.push(...rules("pow", port, id, id)); return; }
