@@ -5,9 +5,14 @@
 // digits mean is read from `of` when the program is read. A literal a type
 // spells as text (a Text, a Rational's 1/3, Bytes) stays under `value`.
 //
+// A plain number whose digits a Float64 doesn't hold keeps them in memory
+// too, under `digits` beside its value (L299f).
+//
 // The digits are a property of the file, converted at two places only:
 // `savedForm` on the way out and `readSaved` on the way in. Content hashes
 // are taken over the nodes in memory, so no module's ids move.
+
+import { keptDigits } from "./lang/int.ts";
 
 const INT = "type.int";
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -20,8 +25,11 @@ const digitsOf = (v: number, of: unknown): string => (of === INT && Number.isInt
 const savedLit = (n: Record<string, unknown>): Record<string, unknown> => {
   const v = n.value;
   if (typeof v !== "number" && !(typeof v === "string" && n.of === INT && whole.test(v))) return n;
+  // A plain number written with more digits than a Float64 holds is saved
+  // as those (model.ts `digits`, L299f), and read back the same.
+  const written = typeof v === "number" && n.of === undefined && typeof n.digits === "string" ? n.digits : undefined;
   // In the place `value` had, so the node's keys keep their order.
-  return Object.fromEntries(Object.entries(n).map(([k, x]) => (k === "value" ? ["num", typeof v === "number" ? digitsOf(v, n.of) : v] : [k, x])));
+  return Object.fromEntries(Object.entries(n).filter(([k]) => k !== "digits").map(([k, x]) => (k === "value" ? ["num", written ?? (typeof v === "number" ? digitsOf(v, n.of) : v)] : [k, x])));
 };
 
 // The value the digits spell: at Int a number while it is exact, past 2⁵³
@@ -36,6 +44,8 @@ export const numOf = (num: string, of: unknown): number | string => {
 const readLit = (n: Record<string, unknown>): void => {
   if (typeof n.num !== "string") return;
   const entries = Object.entries(n).map(([k, x]) => (k === "num" ? ["value", numOf(n.num as string, n.of)] : [k, x]));
+  const kept = n.of === undefined ? keptDigits(n.num) : undefined;
+  if (kept !== undefined) entries.push(["digits", kept]);
   for (const k of Object.keys(n)) delete n[k];
   Object.assign(n, Object.fromEntries(entries));
 };

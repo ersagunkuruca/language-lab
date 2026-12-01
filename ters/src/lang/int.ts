@@ -163,3 +163,28 @@ export function ratioParts(v: number | string): [bigint, bigint] | null {
   const g = gcd(p, q);
   return [p / g, q / g];
 }
+
+// A Float64 literal's digits, as written, as top/bottom: 0.25 is 25/100.
+// Also a typed literal's digits written as text ("0.25" at Rational).
+export function decimal(x: number | string): string {
+  const m = /^(-?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(String(x).trim());
+  if (!m || !(m[2] + (m[3] ?? ""))) return "0";
+  const digits = BigInt(m[2] + (m[3] ?? "")), exp = Number(m[4] ?? 0) - (m[3] ?? "").length;
+  const [top, bottom] = exp >= 0 ? [digits * 10n ** BigInt(exp), 1n] : [digits, 10n ** BigInt(-exp)];
+  return `${m[1]}${top}/${bottom}`;
+}
+
+// A plain number literal as top/bottom, exactly as written: its digits
+// where they were kept (model.ts `digits`, L299f), else its value's.
+export const writtenParts = (value: number, digits?: string): [bigint, bigint] => ratioParts(decimal(digits ?? value)) ?? [0n, 1n];
+// Whether it was written as a whole number: 12345678901234567890.5 isn't,
+// though the Float64 nearest it is.
+export const writtenWhole = (value: number, digits?: string): boolean => (digits === undefined ? Number.isInteger(value) : writtenParts(value, digits)[1] === 1n);
+// The digits to keep for a number written as `text`: none when the
+// Float64 it reads as spells the same number.
+export const keptDigits = (text: string): string | undefined => {
+  const v = Number(text);
+  if (!Number.isFinite(v) || !/^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text.trim())) return undefined;
+  const [a, b] = [decimal(text), decimal(v)].map((d) => ratioParts(d));
+  return a && b && a[0] === b[0] && a[1] === b[1] ? undefined : text.trim();
+};

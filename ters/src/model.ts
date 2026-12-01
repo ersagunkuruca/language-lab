@@ -11,7 +11,11 @@ export type Node =
   // `of` names the literal's type when it isn't the usual one for its value
   // (Float64 for a number, Text for a string): an Int is `of: "type.int"`,
   // with its digits in a string when they don't fit a safe integer.
-  | { id: Id; kind: "lit"; value: number | string; unit?: Unit; of?: Id }
+  // `digits`: a plain number as it was written, kept only when a Float64
+  // doesn't hold it exactly as written (123456789.123456789, L299f): where
+  // its type is exact (an Int, a fraction) the number is those digits, and
+  // `value` is the nearest Float64 for where it isn't.
+  | { id: Id; kind: "lit"; value: number | string; unit?: Unit; of?: Id; digits?: string }
   // A binder is the identity of a variable. It has no name; names live in the
   // presentation layer, keyed by this id. A unit, if given, is its type.
   | { id: Id; kind: "binder"; unit?: Unit }
@@ -544,7 +548,7 @@ export function get<K extends Kind>(code: Code, id: Id, kind?: K): NodeOf<K> {
 export type Slot = "child" | "ref" | "meaning" | "presentation";
 type Schema = { [K in Kind]: { readonly [A in Exclude<keyof Extract<Node, { kind: K }>, "id" | "kind">]-?: Slot } };
 export const SCHEMA: Schema = {
-  lit: { value: "meaning", unit: "meaning", of: "meaning" },
+  lit: { value: "meaning", unit: "meaning", of: "meaning", digits: "meaning" },
   binder: { unit: "meaning" },
   ref: { target: "ref" },
   // A plain call's args, or a use's given, binds and body.

@@ -111,8 +111,12 @@ Credit: Haskell's numeric literals and defaulting (Haskell 2010 report
   Float64, as units were decided (L252). A use that needs a Float64 (`sqrt`, a field that
   is one) settles the literal as before, and `as float64(0.1)` says it.
   In a shader an open decimal is a Float64, since a GPU has no exact
-  fractions (scalar.ts gives arith.ts `floats`). Run backwards, the
-  bounds don't follow exact fractions yet (L299b).
+  fractions (scalar.ts gives arith.ts `floats`). Run backwards, a number
+  given at a fraction is exact and the bounds follow fractions (L299b).
+  A number written with more digits than a Float64 holds keeps them
+  (L299f): the literal carries its digits as written beside its value
+  (model.ts `digits`), and at an Int or a fraction it is those digits, so
+  `12345678901234567890 + 0.5` is 12345678901234567890.5.
 - In the editor, typing `3` where an Int goes gives an Int literal.
 - A GPU program's entry point that is generic over numbers (a plain
   literal makes `halfway(a) = mix(a, 10, 0.5)` one) is lowered at
