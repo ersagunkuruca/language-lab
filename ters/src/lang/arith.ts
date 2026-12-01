@@ -617,7 +617,9 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
           const negated = () => add({ kind: "call", fn: field(neg.field, negT), args: [ref()] }, x);
           const cond = add({ kind: "call", fn: field(less.field, lessT), args: [ref(), negated()] }, bool);
           const arm = (variant: Id, body: Id) => add({ kind: "arm", variant, binds: [], results: [], body }, x);
-          const body = add({ kind: "match", scrutinee: cond, arms: [arm(TRUE, negated()), arm(FALSE, ref())], otherwise: null }, x);
+          // The arm that keeps v first: run backwards, abs(x) = 2.5
+          // gives 2.5 before −2.5 (L307's order, L308).
+          const body = add({ kind: "match", scrutinee: cond, arms: [arm(FALSE, ref()), arm(TRUE, negated())], otherwise: null }, x);
           nodes[id] = { id, kind: "lambda", params: [v], body };
           typeOf.set(id, c!);
           // Walked as any lambda: its operations are the implementations'.
