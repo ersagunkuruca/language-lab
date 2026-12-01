@@ -133,6 +133,8 @@ test("0.1 ^ 2 = 0.01 typed is true, 2 ^ 100 exact", () => {
     ["2 ^ 100", "1267650600228229401496703205376 : a where a is a Number, and a has Power"],
     ["2 ^ 0.5", "1.414213562 : Float64"],
     ["2 ^ −1", "0.5 : Float64"],
+    // An Int's power has no answer at a negative exponent: never read as it.
+    ["show(2 ^ −1)", '"0.5" : Text'],
     ["((x) => x ^ 2)(as float64(3))", "9 : Float64"],
     // By name it is the one power as before (power.test.ts).
     ["power(0.1, 2) = 0.01", "true : Bool"],
@@ -140,4 +142,8 @@ test("0.1 ^ 2 = 0.01 typed is true, 2 ^ 100 exact", () => {
   did("define", { name: "sq", kind: "function", params: ["x"] });
   did("replace", { at: "sq", find: "□", text: "x ^ 2 + 0.1 ^ 3" });
   assert.match(did("view", { at: "sq" }), /= x \^ 2 \+ 0\.1 \^ 3/);
+  did("define", { name: "inverse", kind: "function", params: ["x"] });
+  did("replace", { at: "inverse", find: "□", text: "x ^ −1" });
+  assert.match(did("view", { at: "inverse" }), /: \(Float64\) -\[Choice\]-> Float64/);
+  assert.equal(did("eval", { text: "first(inverse(4), else as float64(0))" }), "= 0.25 : Float64");
 });
