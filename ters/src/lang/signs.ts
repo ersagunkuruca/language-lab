@@ -29,7 +29,7 @@
 
 import { children, parentLookup, type Code, type Id, type NodeOf, isUse, isCall } from "../model.ts";
 import { B } from "../prelude.ts";
-import { ARITH, ARRAY_OPS, CONS, FALSE, INT_OPS, NIL, S, TRIG_OPS, TRUE } from "./std.ts";
+import { ARITH, ARRAY_OPS, CONS, DIVIDE, FALSE, INT_OPS, NIL, S, TRIG_OPS, TRUE } from "./std.ts";
 import { fractionCase, originalOf, PRELUDE_DEFS } from "./prelude-ids.ts";
 
 // A list's length, as written and as a stored list's rows do it; and the
@@ -49,6 +49,11 @@ const ITEMWISE = new Set<Id>([PRELUDE_DEFS.map, PRELUDE_DEFS["array map"], PRELU
 // The builtins with no answer at some inputs, and when an input is fine.
 export const PARTIAL: Record<Id, (s: (i: number) => Signs, lit: (i: number) => number | null) => boolean> = {
   [B.div]: (s) => !(s(1) & ZERO),
+  // The one ÷ (Division's divide), whatever the type: every number's
+  // divide has an answer but by 0, so a divisor known not to be 0 needs no
+  // first, as Float64's / needs none (L299k: divide(x, 2) at a Float64
+  // said "unhandled effect: Choice" where x / 2 ran).
+  [DIVIDE]: (s) => !(s(1) & ZERO),
   [S.mod]: (s) => !(s(1) & ZERO),
   // Int's quotient and remainder by a divisor known not to be 0, and its
   // power to an exponent known not negative: remainder(n, 3) has no Choice,
