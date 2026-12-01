@@ -23,6 +23,10 @@
 //   filling triangles, and say little.
 // And once: the WGSL each page gives the GPU, in lines.
 //
+// UNCULLED=1 adds a row: the slide held on the GPU and its draws held
+// without their cull pass (G14b2), to show what culling every drop costs
+// a frame where every drop is on the glass (GAPS.md RA5).
+//
 // FIRST=1 also prints each page's first seconds, for a stall when it
 // starts: frames more than 50 ms apart, long tasks, pipelines asked for
 // and made, big buffers sent, and the first waits on the GPU with how
@@ -88,8 +92,9 @@ const COUNT = `((asTexture) => {
 })(${!onGpu});`;
 
 // The Ters page with n drops; `held`: its slide held on the GPU, which
-// SwiftShader's timing would never choose.
-function tersPage(n: number, held: boolean): string {
+// SwiftShader's timing would never choose; `unculled`: its draws held
+// without a cull pass too.
+function tersPage(n: number, held: boolean, unculled = false): string {
   const d = join(mkdtempSync(join(dir, "ters-")), "rain"), out = `${d}.html`;
   cpSync(example, d, { recursive: true });
   new Session(d).replace("drops on page", String(n), "20000");
@@ -99,6 +104,7 @@ function tersPage(n: number, held: boolean): string {
     const file = `${d}.decisions`, lines = readFileSync(file, "utf8").split("\n"), at = lines.findIndex((l) => / place: ticked's map: /.test(l));
     if (at < 0) throw new Error("no decisions entry for the slide's map");
     lines[at] = `held ${lines[at].replace(/: workers when slow, the GPU where the browser has WebGPU;/, ": GPU;")}`;
+    if (unculled) lines.forEach((l, i) => { if (/'s draw culling: GPU;/.test(l)) lines[i] = `held ${l.replace("culling: GPU;", "culling: none;")}`; });
     writeFileSync(file, lines.join("\n"));
   }
   run("build-web", d, "-o", out);
@@ -176,5 +182,6 @@ for (const n of sizes) {
   console.log(shown(`${whole(n)}, by hand`, ideal));
   console.log(shown(`${whole(n)}, Ters, slide held on the GPU`, await measure(tersPage(n, true), "waits")));
   if (onGpu) console.log(shown(`${whole(n)}, Ters as written`, await measure(tersPage(n, false), "waits")));
+  if (process.env.UNCULLED) console.log(shown(`${whole(n)}, Ters, slide held on the GPU, drawn unculled`, await measure(tersPage(n, true, true), "waits")));
 }
 if (process.env.FIRST) console.log(firsts.join("\n"));
