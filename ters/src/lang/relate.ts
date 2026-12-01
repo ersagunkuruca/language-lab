@@ -1079,6 +1079,9 @@ export function interpreter(given: Code, opts: Options = {}) {
   // A fraction's whole power (L299n): its lambda.
   const powerDef = preludeDef("power of fraction"), powerNode = powerDef ? nodes[powerDef] : undefined;
   const fractionPower = powerNode?.kind === "def" ? powerNode.body : undefined;
+  // A fraction's < (L316): its lambda.
+  const lessDef = preludeDef("fraction less than"), lessNode = lessDef ? nodes[lessDef] : undefined;
+  const fractionLess = lessNode?.kind === "def" ? lessNode.body : undefined;
   // Rational's case (L207f2), so this file names no number type of the
   // library's.
   const ratio = fractionCase(code)?.variant;
@@ -1630,6 +1633,19 @@ export function interpreter(given: Code, opts: Options = {}) {
           const lambda = typeof p === "number" ? derivativeLambda(code, { lambda: g.lambda }) : isData(p) ? gradientLambda(code, { lambda: g.lambda }, (p as DataT).tag) : null;
           if (!lambda) throw new NotInvertible("gradient is taken at a record of Float64s");
           return apply({ k: "closure", lambda, env: g.env }, args, out)(s);
+        },
+      });
+    }
+    // A fraction's < waits for both (L316). Run as its own code, it took
+    // an unknown fraction apart into a top and a bottom to compare them,
+    // and x was then no unknown its other equations could solve for:
+    // (if x < 0 then 0 − x else x) + x = 0.5 had no answer.
+    if (f.k === "closure" && fractionLess !== undefined && f.lambda === fractionLess && args.length === 2) {
+      const value = (t: Term, s: State): Q | undefined => { const g = ground(t, s); return isData(g) && g.tag === ratio ? [g.fields[0] as Int, g.fields[1] as Int] : undefined; };
+      return wait({
+        k: "later", text: "fraction less than", on: args, ready: (s) => args.every((t) => value(t, s)), then: (s) => {
+          const [[p, q], [r, t]] = args.map((x) => value(x, s)!);
+          return eq(out, boolT(BigInt(intMul(p, t)) < BigInt(intMul(r, q))))(s);
         },
       });
     }
