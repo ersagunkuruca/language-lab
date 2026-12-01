@@ -989,7 +989,7 @@ export function mapAway(xs: unknown, f: Fn, fuel: unknown, site: number, how: Aw
   // can't be, its items come back and the map is as any other's.
   if (isGpuItems(xs)) {
     const m = gpuSites[site], c = m?.words && how === "map" ? capWords(f, m.words.caps) : null;
-    if (c) return gpuMap(xs, c, f, site, (vs) => k(toList(vs as never[])), (its) => k(mapInOrder(toList(its as never[]), f, false)), undefined, m.resident && framesOnGpu() ? k : undefined);
+    if (c) return gpuMap(xs, c, f, site, (vs) => k(toList(vs as never[])), (its) => k(mapInOrder(toList(its as never[]), f, false)), undefined, m.resident ? k : undefined);
     return backThen(xs, (list) => mapAway(list, f, fuel, site, how, z, join, k, on, cut));
   }
   const inTurn = () => (isFold(how) ? foldInOrder(xs, f, z as Int, how, join) : mapInOrder(xs, f, how === "keep"));
@@ -1004,7 +1004,7 @@ export function mapAway(xs: unknown, f: Fn, fuel: unknown, site: number, how: Aw
   if (on === "GPU" ? !!gpuSites[site] && !!(globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu : on !== "workers" && gpuWorth(site, items.length)) {
     const m = gpuSites[site], ids = how === "with" ? m.hows?.map((h) => IDENTITY[h]) : isFold(how) ? [IDENTITY[how]] : [];
     const a = m.words ? wordsOf(items, m.words.item) : int32s(items), c = m.words ? capWords(f, m.words.caps) : ids && capsOf(f, m, ids);
-    if (a && c) return gpuMap({ items, words: a }, c, f, site, isFold(how) ? (vs) => k((vs as Int[]).reduce(both(how, join), z as Int)) : (vs) => k(sameKind(xs, vs)), () => k(inTurn()), how === "with" ? z : undefined, m.resident && how === "map" && framesOnGpu() ? k : undefined);
+    if (a && c) return gpuMap({ items, words: a }, c, f, site, isFold(how) ? (vs) => k((vs as Int[]).reduce(both(how, join), z as Int)) : (vs) => k(sameKind(xs, vs)), () => k(inTurn()), how === "with" ? z : undefined, m.resident && how === "map" ? k : undefined);
   }
   // Held on the workers: started now, for these items.
   if (on === "workers") w.workers ??= startWeb(w);
@@ -1189,7 +1189,8 @@ function gpuWorth(site: number, n: number): boolean {
 // `given`: the items, as values and as words, or a list kept on the GPU
 // (G13b), its buffer the kernel's items as it is. With `kept`, the
 // answers stay on the GPU as such a list, given to kept, where none was
-// given back: then only each item's steps come back.
+// given back, and the frames draw with WebGPU: then only each item's steps
+// come back.
 function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | GpuItems, caps: Int32Array | Uint32Array, f: Fn, site: number, done: (vs: unknown[]) => unknown, inTurn: (items: unknown[]) => unknown, like?: unknown, kept?: (g: GpuItems) => unknown): unknown {
   // Each item's budget at most 2²⁴, which an f32 counts down exactly; one
   // that takes more is given back.
@@ -1213,7 +1214,11 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
       return p;
     };
     const pipe = await piped(site, m.wgsl);
-    const bytes = Math.max(4, n * 4), outBytes = bytes * k, stay = !!kept && !!m.words;
+    // Kept only while the frames draw with WebGPU, asked once the kernel
+    // is ready: a page's first tick comes as its frames open, and asked
+    // before, its answers came back and were sent up again (450 ms at
+    // 200,000 drops on Ersagun's GPU).
+    const bytes = Math.max(4, n * 4), outBytes = bytes * k, stay = !!kept && !!m.words && framesOnGpu();
     const summer = stay ? await piped(-1, SUMMED) : null;
     let ins: GpuBuf;
     if (held) ins = held.buffer as GpuBuf;
