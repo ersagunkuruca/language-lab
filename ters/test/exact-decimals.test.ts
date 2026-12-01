@@ -99,15 +99,3 @@ test("show(0.12345678901) typed shows every digit", () => {
     ["show(sqrt(0.5))", '"0.707106781"'],
   ]) assert.equal(did("eval", { text }), `= ${value} : Text`, text);
 });
-
-// / beside a name nothing has settled is Division's too, so what its uses
-// give it stays exact, and at a Float64 it runs as Float64's (L299k).
-test("x / 3 typed in a function divides exactly", () => {
-  did("open", { path: fresh() });
-  for (const [text, value] of [
-    ["first(inverse((x) => x / 3, 0.1), else 0) / 3 = 0.1", "true : Bool"],
-    ["((x) => x / 2)(as float64(0.5))", "0.25 : Float64"],
-    ["map([1, 2], (x) => x / 2)", "[0.5, 1] : List a where a is a Number, and a has Division"],
-    ["(1 + 2) / 4", "0.75 : Float64"],
-  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
-});

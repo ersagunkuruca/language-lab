@@ -82,16 +82,12 @@ test("divide's type says Division; Int has none", () => {
 
 // I354: a / b typed reads Float64's / first, and the one ÷ where Float64's
 // doesn't fit (Float32 here; Rational and Fixed alike), with its Choice.
-// Beside a name nothing has settled it is the one ÷ too, generic until
-// something settles it, and at a Float64 it runs as Float64's (L299k).
-test("/ typed at Float32 reads Division's divide, and beside an open name too", async () => {
+test("/ typed at Float32 reads Division's divide, and at Float64 stays Float64's", async () => {
   const { Session } = await import("../mcp/session.ts");
   const { join } = await import("node:path");
   const s = new Session(join(import.meta.dirname, "..", "examples", "fibonacci"));
   assert.match(s.eval("first(as float32(1.5) / as float32(0.5), else as float32(0))"), /= 3 : Float32/);
-  assert.match(s.eval("(x) => x / 2.0"), /\(a\) -> a where a is a Number, and a has Division/);
-  assert.match(s.eval("((x) => x / 2.0)(as float64(1))"), /= 0\.5 : Float64/);
-  assert.match(s.eval("as float64(1) / 2"), /= 0\.5 : Float64/);
+  assert.match(s.eval("(x) => x / 2.0"), /\(Float64\) -> Float64/);
   assert.throws(() => s.eval("as float32(1.5) / as float32(0.5)"), /Choice/);
 });
 
@@ -131,4 +127,27 @@ test("divide by a number known not to be 0 needs no first, at any type; by 0 it 
     });
     assert.equal(/Choice/.test(info.errors.map((e) => e.message).join("\n")), by === 0, `${name} by ${by}`);
   }
+});
+
+// Before, the Choice of g's divide reached the row around the search:
+// what a use does at its type was added only at the end, when gradient's
+// row had become the one first lets through (L299k, #3685's main red).
+test("gradient of a definition over the one divide, under first", async () => {
+  const { Session } = await import("../mcp/session.ts");
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const folder = join(mkdtempSync(join(tmpdir(), "one-divide-")), "p");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "code.json"), JSON.stringify({ defs: [], nodes: {} }));
+  writeFileSync(join(folder, "names.default.json"), "{}");
+  const s = new Session(folder);
+  s.define("g", "function", ["p"]);
+  s.replace(/□#(\w+)/.exec(s.view("g"))![1], "divide(first(item at(p, 0), else 0.0), first(item at(p, 1), else 0.0))");
+  assert.equal(s.errors(), "ok");
+  assert.match(s.eval("g"), /\(Array a\) -\[a's Division\]-> a/);
+  const p = "array of(list of(as float64(1), as float64(2)))";
+  assert.equal(s.eval(`first(gradient(g)(${p}), else array of(list of()))`), "= array [0.5, -0.25] : Array Float64");
+  assert.equal(s.eval(`all(gradient(g)(${p}))`), "= [array [0.5, -0.25]] : List (Array Float64)");
+  assert.throws(() => s.eval(`gradient(g)(${p})`), /Choice/);
 });

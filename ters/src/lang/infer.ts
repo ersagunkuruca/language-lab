@@ -601,9 +601,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   };
   // Adds to each use's row what its type's implementation does, for the
   // uses whose type is known; true if a row took something.
-  function usesDo(last = false): boolean {
+  function usesDo(last = false, at?: Id[]): boolean {
     let changed = false;
     s.effectsAt = s.effectsAt.filter((e) => {
+      if (at && !at.includes(e.at)) return true;
       const t = s.zonk(e.t);
       if (freeVars(t, s).vars.size) return true;
       const effs = doneBy(e.iface, e.field, t, last);
@@ -1752,6 +1753,12 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             catch (e) { if (!(e instanceof TypeError) || e.constructor !== TypeError || back || fr.t !== "fn" || fr.params.length !== params.length || !liftLate(n, fr, params)) throw e; s.unify(fr, { t: "fn", params, ret, eff: here }); }
           } finally { s.tupleOf = null; }
           if (s.reshaped > reshapedBefore) reshape(n, f, args, s.reshaped - reshapedBefore);
+          // A definition handed over as a value, its type settled by what
+          // takes it (gradient(g), g's divide now a Float64's): what it does
+          // goes in its row here. Left to the end, the row had by then
+          // become the one a search around this call lets through, and
+          // first(gradient(g)(p), else …) said unhandled Choice (L299k).
+          if (s.effectsAt.length && s.effectsAt.some((e) => n.args.includes(e.at))) usesDo(false, n.args);
         } catch (e) {
           // A search given an Optional (I260, round 16's M1): first(largest
           // of(hs), else 0.0 m) was "first needs Optional a here, and a
