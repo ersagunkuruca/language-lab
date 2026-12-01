@@ -191,5 +191,10 @@ test("1 / 10 + 2 / 10 = 3 / 10 typed is true", () => {
     ["show(10 / 4)", '"2.5" : Text'],
     ["as float64(divide(1, 3))", "0.333333333 : Float64"],
     ["as float64(1 / 3) = as float64(1) / as float64(3)", "true : Bool"],
+    // An Int divided is a fraction (L299t), whatever gives it: typed / is
+    // the one divide unless a side is surely a Float64.
+    ["power(length([1, 2]), 3) / 3", "8/3 : Rational"],
+    ["show(power(length([1, 2]), 3) / 3)", '"8/3" : Text'],
+    ["sqrt(4) / 3", "0.666666667 : Float64"],
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
