@@ -37,7 +37,8 @@ import { interfaceOps, leftToWays, NEUTRAL, pickWays, waysIn, type BuiltinCost }
 import { ARITH, ARITH_FIELD, BOOL, CONS, EMBEDDING, EMBEDDING_MAP, FALSE, INT_OPS, LIST, LITERAL, LITERAL_V, NIL, S, TRUE } from "./std.ts";
 import { INT, NUMBER, OverMap, type Row, type Scheme, type Type } from "./types.ts";
 import { PRELUDE_DEFS } from "./prelude-ids.ts";
-import { ratioParts } from "./int.ts";
+import { decimal, ratioParts, writtenParts, writtenWhole } from "./int.ts";
+export { decimal };
 import { recordVariant } from "./derive.ts";
 import { hasRecursiveLet, liftLets, typedAsBodies } from "./lift-lets.ts";
 import { spreadTuples } from "./spread.ts";
@@ -92,16 +93,6 @@ const someLiteralNotFloat64 = (code: Code, info: Info) => nodesWhere(code, "plai
   const t = info.typeOf.get(n.id), r = t && (info.subst ? info.subst.resolve(t) : t);
   return !!r && !(r.t === "con" && r.id === NUMBER);
 });
-
-// A Float64 literal's digits, as written, as top/bottom: 0.25 is 25/100.
-// Also a typed literal's digits written as text ("0.25" at Rational).
-export function decimal(x: number | string): string {
-  const m = /^(-?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(String(x).trim());
-  if (!m || !(m[2] + (m[3] ?? ""))) return "0";
-  const digits = BigInt(m[2] + (m[3] ?? "")), exp = Number(m[4] ?? 0) - (m[3] ?? "").length;
-  const [top, bottom] = exp >= 0 ? [digits * 10n ** BigInt(exp), 1n] : [digits, 10n ** BigInt(-exp)];
-  return `${m[1]}${top}/${bottom}`;
-}
 
 // A typed literal's text as top/bottom, exactly: "3", "6/8", "0.25" and
 // "1.5/2" (a decimal over a whole number, 3/4), as the checker lets
@@ -737,11 +728,13 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
       if (t.t !== "var") { nodes[n.id] = { ...n, of: NUMBER }; typeOf.set(n.id, num); }
       return;
     }
-    if (t.id === INT) { nodes[n.id] = { id: n.id, ...intLit(BigInt(x)) } as Node; typeOf.set(n.id, int); return; }
+    // Its digits as written where a Float64 doesn't hold them (L299f).
+    const parts = writtenParts(x, n.digits);
+    if (t.id === INT) { nodes[n.id] = { id: n.id, ...intLit(n.digits !== undefined && parts[1] === 1n ? parts[0] : BigInt(x)) } as Node; typeOf.set(n.id, int); return; }
     // A type with a Literal (L204b, the library's Rational, Algebraic and
     // Fixed since L204d): its from fraction, given the number as top/bottom.
     // Else one Float64 embeds in (Complex, Dual): the embedding's map.
-    if (throughLiteral(n.id, ratioParts(decimal(x)) ?? [0n, 1n], t) || throughEmbedding(n.id, x, t)) return;
+    if (throughLiteral(n.id, parts, t) || throughEmbedding(n.id, x, t)) return;
     const variant = recordVariant(code, t.id);
     if (!variant) return;
     const fields = (code.nodes[variant] as NodeOf<"variant">).fields;

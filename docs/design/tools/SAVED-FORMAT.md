@@ -40,6 +40,10 @@ number. `of` names its type when it is known:
     {"kind": "lit", "value": "1/3", "of": "@…Rational"}  a type's own spelling, as today
     {"kind": "lit", "value": "hello"}                   a Text, as today
 
+A number of no type yet whose digits a Float64 doesn't hold
+(`"num": "123456789.123456789"`) keeps them in memory too, as `digits`
+beside its value, and is saved as them again (L299f).
+
 `num` and not `value`, because a string `value` with no `of` is a Text.
 A second key reads without guessing, and it is the same length on a line.
 A literal whose type spells it as text (a Rational's `1/3`, Bytes, a

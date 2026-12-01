@@ -34,7 +34,7 @@ import { TOGETHER } from "./together.ts";
 import { LITERAL, OPTIONAL, FILE_OPS, KEPT_FILES, JSON_OPS, RELEASE_V, ARITH, ARITH_FIELD, BOOL, CELL_OPS, EMBEDDING, EMBEDDING_V, LIST, DIVISION, FIELDS, JOBS, PAIR, S, SET, SIGS, SMART, TRUE, TUPLE_MAX } from "./std.ts";
 import { tupleType } from "./std-values.ts";
 import { countedCalls } from "./counting.ts";
-import { ratioParts } from "./int.ts";
+import { ratioParts, writtenWhole } from "./int.ts";
 import { fieldPath, fieldPaths, placePath, readPaths } from "./records.ts";
 import { leftToWays, pickWays, waysIn, type Ways } from "./ways.ts";
 import { fresh, rigid, RIGID, type Pins } from "./signatures.ts";
@@ -1493,9 +1493,12 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         if (!n.of && typeof n.value === "number") {
           const v = s.fresh(false, false, "arith") as { t: "var"; v: number };
           s.literal.add(v.v);
-          if (!Number.isInteger(n.value) || (n.unit && Object.keys(n.unit).length)) s.fractional.add(v.v);
+          // (Whole as it was written, L299f: 12345678901234567890.5 isn't,
+          // though the Float64 nearest it is.)
+          const whole = writtenWhole(n.value, n.digits);
+          if (!whole || (n.unit && Object.keys(n.unit).length)) s.fractional.add(v.v);
           else s.whole.add(v.v);
-          if (!Number.isInteger(n.value) && !(n.unit && Object.keys(n.unit).length)) s.decimal.add(v.v);
+          if (!whole && !(n.unit && Object.keys(n.unit).length)) s.decimal.add(v.v);
           t = v;
         } else t = n.of ? { t: "con", id: n.of, args: [] } : str;
         // A literal at Algebraic is a whole number or top/bottom. arith.ts
@@ -2418,7 +2421,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     const n = code.nodes[id] as NodeOf<"lit">;
     const t0 = info.typeOf.get(n.id), t = t0 && s.zonk(t0);
     // A natural number is written as one: a whole number from 0 (L249b).
-    if (t?.t === "con" && WHOLE_LITERALS.has(t.id) && !(Number.isInteger(n.value) && (n.value as number) >= 0 && !(n.unit && Object.keys(n.unit).length))) {
+    if (t?.t === "con" && WHOLE_LITERALS.has(t.id) && !(writtenWhole(n.value as number, n.digits) && (n.value as number) >= 0 && !(n.unit && Object.keys(n.unit).length))) {
       err(n.id, `${show(t)} is a whole number from 0: ${n.value} isn't one`);
       continue;
     }
