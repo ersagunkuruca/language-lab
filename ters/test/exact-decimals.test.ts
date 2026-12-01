@@ -71,6 +71,30 @@ test("compiled code gives the evaluator's exact answers; a shader's decimals are
   assert.deepEqual([f.params.map((x) => (typeof x === "string" ? x : "other")), f.result], [["f64"], "f64"]);
 });
 
+// An Int beside a written decimal (L299w): the decimal is a fraction, as
+// it is where nothing settles it, and the Int is lifted to it. It was
+// "add needs an Int here, and a number with a fraction part can't be one".
+test("a count beside a written decimal is exact: length(xs) + 0.5", () => {
+  const dir = fresh();
+  did("open", { path: dir });
+  assert.equal(did("eval", { text: "length([1, 2, 3]) + 0.5" }), "= 3.5 : Rational");
+  assert.equal(did("eval", { text: "0.5 + length([1, 2, 3])" }), "= 3.5 : Rational");
+  assert.equal(did("eval", { text: "length([1, 2, 3]) · 0.1 = 0.3" }), "= true : Bool");
+  assert.equal(did("eval", { text: "length([1, 2, 3]) < 2.5" }), "= false : Bool");
+  // A whole number beside it stays an Int's, and a Float64 use settles it.
+  assert.equal(did("eval", { text: "length([1, 2, 3]) + 1" }), "= 4 : Int");
+  assert.equal(did("eval", { text: "sqrt(length([1, 2, 3]) + 0.25)" }), "= 1.802775638 : Float64");
+  did("define", { name: "tenth", kind: "value" });
+  did("replace", { at: "tenth", find: "□", text: "show(length([1, 2, 3]) · 0.1 + 0.5)" });
+  const p = loadProgram(dir), names = p.pres.names;
+  const info = infer(p.code, names, undefined, p.options);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const defs = compiledDefs(p.code, info, names, ["tenth"]) as Record<string, unknown>;
+  const value = (v: unknown) => (typeof v === "function" ? (v as () => unknown)() : v);
+  assert.equal(value(defs.tenth), "0.8");
+  assert.equal(did("eval", { text: "tenth" }), '= "0.8" : Text');
+});
+
 // / between written decimals is Division's divide, so they stay exact;
 // a Float64 and a unit keep Float64's (L299e). Whole numbers alone are
 // exact too since L299s.
