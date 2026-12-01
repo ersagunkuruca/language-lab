@@ -81,26 +81,47 @@ function leafAt(e: string, t: LType, path: number[], structs: Structs): string {
   for (const j of path) { const r = ty as RType; x = `${x}.${structs.get(r.key)!.fields[j]}`; ty = r.fields[j].t; }
   return x;
 }
+// Its items' steps summed as it runs (G27c, in place of a second pass over
+// them): how many it gave back, and the steps the others spent as a 64-bit
+// sum in two u32s (each item's below 2²⁴, so a workgroup's 64 fit a u32,
+// and the sum is exactly the CPU's), one atomic a workgroup. Each item's
+// steps are written only where its answers come back (lab_job.spent).
 const recordKernel = (entry: string, fuel: boolean, none: boolean, item: LType, caps: LType[], result: LType, out: Leaf[], structs: Structs) => {
   const size = (leavesOf(item) ?? []).length;
   let at = 0;
   const capArgs = caps.map((c) => { const k = { k: at }; const e = rebuilt(c, structs, (j) => `lab_caps[${j}]`, k); at = k.k; return e; });
   const word = (l: Leaf) => { const x = result === "i32" ? "r" : leafAt("r", result, l.path, structs); return l.kind === "bool" ? `select(0u, 1u, ${x})` : `bitcast<u32>(${x})`; };
   return `${fuel ? "" : "var<private> lab_fuel: f32;\n"}${none ? "" : "var<private> lab_none: bool;\n"}
-struct LabJob { budget: f32, n: u32 }
+struct LabJob { budget: f32, n: u32, spent: u32 }
 @group(0) @binding(0) var<storage, read> lab_xs: array<u32>;
 @group(0) @binding(1) var<storage, read_write> lab_out: array<u32>;
 @group(0) @binding(2) var<storage, read_write> lab_spent: array<f32>;
 @group(0) @binding(3) var<uniform> lab_job: LabJob;${at ? "\n@group(0) @binding(4) var<storage, read> lab_caps: array<u32>;" : ""}
-@compute @workgroup_size(64) fn lab_main(@builtin(global_invocation_id) g: vec3u) {
-  let i = g.x + g.y * 65535u * 64u;
-  if (i >= lab_job.n) { return; }
+@group(0) @binding(5) var<storage, read_write> lab_sum: array<atomic<u32>, 3>;
+var<workgroup> lab_group: array<atomic<u32>, 2>;
+fn lab_item(i: u32) -> f32 {
   lab_fuel = lab_job.budget;
   lab_none = false;
   let r = ${entry}(${[rebuilt(item, structs, (j) => `lab_xs[i * ${size}u + ${j}u]`), ...capArgs].join(", ")});
-  if (lab_fuel < 0.0 || lab_none) { lab_spent[i] = -1.0; return; }
+  if (lab_fuel < 0.0 || lab_none) { return -1.0; }
 ${out.map((l, k) => `  lab_out[i * ${out.length}u + ${k}u] = ${word(l)};`).join("\n")}
-  lab_spent[i] = lab_job.budget - lab_fuel;
+  return lab_job.budget - lab_fuel;
+}
+@compute @workgroup_size(64) fn lab_main(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) t: u32) {
+  let i = g.x + g.y * 65535u * 64u;
+  if (i < lab_job.n) {
+    let s = lab_item(i);
+    if (lab_job.spent != 0u) { lab_spent[i] = s; }
+    if (s < 0.0) { atomicAdd(&lab_group[0], 1u); } else { atomicAdd(&lab_group[1], u32(s)); }
+  }
+  workgroupBarrier();
+  if (t == 0u) {
+    let given = atomicLoad(&lab_group[0]);
+    if (given != 0u) { atomicAdd(&lab_sum[0], given); }
+    let x = atomicLoad(&lab_group[1]);
+    let was = atomicAdd(&lab_sum[1], x);
+    if (was + x < was) { atomicAdd(&lab_sum[2], 1u); }
+  }
 }
 `;
 };

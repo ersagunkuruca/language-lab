@@ -138,23 +138,31 @@ async function measure(page: string, ticksBy: "dispatches" | "waits"): Promise<M
     p.on("pageerror", (e) => errors.push(e.message));
     p.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
     await p.addInitScript(COUNT);
-    await p.goto(`file://${page}`);
-    await p.waitForTimeout(3000);
-    const counts = () => p.evaluate(() => { const { wgsl, first, ...c } = (globalThis as unknown as { __rain: Counts & { wgsl: string[]; first: string[] } }).__rain; return c; });
+    // The profiler starts before the page: started later, it walks the
+    // page's heap at once (with 2 million drops a frame of 400 ms or more
+    // that was the bench's, not the page's), so only its samples in the
+    // measured seconds are counted.
     const cdp = await p.context().newCDPSession(p);
     await cdp.send("Profiler.enable");
     await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
-    const before = await counts();
     await cdp.send("Profiler.start");
+    await p.goto(`file://${page}`);
+    await p.waitForTimeout(3000);
+    const counts = () => p.evaluate(() => { const { wgsl, first, ...c } = (globalThis as unknown as { __rain: Counts & { wgsl: string[]; first: string[] } }).__rain; return c; });
+    const before = await counts(), from = ((await cdp.send("Runtime.evaluate", { expression: "0" }), Date.now()));
     await p.waitForTimeout(seconds * 1000);
-    const { profile } = await cdp.send("Profiler.stop") as { profile: { nodes: { id: number; callFrame: { functionName: string } }[]; samples: number[]; timeDeltas: number[] } };
+    const { profile } = await cdp.send("Profiler.stop") as { profile: { nodes: { id: number; callFrame: { functionName: string } }[]; samples: number[]; timeDeltas: number[]; startTime: number; endTime: number } };
     const after = await counts();
     if (errors.length) throw new Error(errors.join("\n"));
     const frames = after.frames - before.frames;
     if (!frames) throw new Error("no frame was drawn with WebGPU");
     const name = new Map(profile.nodes.map((n) => [n.id, n.callFrame.functionName]));
     let busy = 0;
-    profile.samples.forEach((s, i) => { if (name.get(s) !== "(idle)") busy += profile.timeDeltas[i] / 1000; });
+    // Sample times are the profiler's clock in µs; the window is its last
+    // `seconds`, measured back from its end.
+    const start = profile.endTime - (Date.now() - from) * 1000;
+    let at = profile.startTime;
+    profile.samples.forEach((s, i) => { at += profile.timeDeltas[i]; if (at >= start && name.get(s) !== "(idle)") busy += profile.timeDeltas[i] / 1000; });
     const per = Object.fromEntries(Object.keys(after).map((k) => [k, (after[k as keyof Counts] - before[k as keyof Counts]) / frames])) as Counts;
     const { wgsl, first } = await p.evaluate(() => (globalThis as unknown as { __rain: { wgsl: string[]; first: string[] } }).__rain);
     const adapter = await p.evaluate(async () => { const a = await (navigator as unknown as { gpu: { requestAdapter(): Promise<{ info?: { vendor?: string; architecture?: string; description?: string } } | null> } }).gpu.requestAdapter(); return [a?.info?.vendor, a?.info?.architecture, a?.info?.description].filter(Boolean).join(" "); });
