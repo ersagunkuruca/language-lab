@@ -1099,9 +1099,13 @@ function int32s(items: unknown[]): Int32Array | null {
   return a;
 }
 // A leaf of a value: its fields along the path, a compiled record's fK
-// or the evaluator's fields[K].
+// or the evaluator's fields[K]. The names are made once: made at each
+// read, packing 2 million drops spent half a second making and looking up
+// names.
+const FIELD_NAMES: string[] = [];
+const fieldName = (k: number) => FIELD_NAMES[k] ??= `f${k}`;
 const leafOf = (v: unknown, path: number[]): unknown => {
-  for (const k of path) { const r = v as { fields?: unknown[] } & Record<string, unknown>; v = r[`f${k}`] ?? r.fields?.[k]; }
+  for (const k of path) { const r = v as { fields?: unknown[] } & Record<string, unknown>; v = r[fieldName(k)] ?? r.fields?.[k]; }
   return v;
 };
 // Values as words, a leaf each (G12): a Float32 an f32, an Int an i32
