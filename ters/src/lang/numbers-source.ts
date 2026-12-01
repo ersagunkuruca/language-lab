@@ -15,7 +15,7 @@ import { merge, type Id, type NodeOf } from "../model.ts";
 import { B, prelude } from "../prelude.ts";
 import { Lang } from "./dsl.ts";
 import { makeModule, publish, type Module } from "./modules.ts";
-import { ALGEBRAIC_OPS, REAL_OPS, ABORT_OP, ARITH, ARITHMETIC_V, CHECK_OP, ORDERED_V, CONS, LIST, NIL, PAIR_V, DIVISION_V, EMBEDDING_V, INT_OPS, LITERAL_V, S, SHOWN_V, TIMES_V, TRIG_POLAR, TRIG_UNPOLAR, TRIG_V, std, stdNames, COST, JOBS, REPRESENTATION_V, TEXT_OPS, TRUE } from "./std.ts";
+import { ALGEBRAIC_OPS, REAL_OPS, ABORT_OP, ARITH, ARITHMETIC_V, CHECK_OP, ORDERED_V, CONS, LIST, NIL, PAIR_V, DIVISION_V, ROUNDING_V, EMBEDDING_V, INT_OPS, LITERAL_V, S, SHOWN_V, TIMES_V, TRIG_POLAR, TRIG_UNPOLAR, TRIG_V, std, stdNames, COST, JOBS, REPRESENTATION_V, TEXT_OPS, TRUE } from "./std.ts";
 import { tupleType } from "./std-values.ts";
 import { INT, NUMBER } from "./types.ts";
 import { infer } from "./infer.ts";
@@ -622,6 +622,29 @@ export function buildNumbers(pre: Module): Module {
           k.call(S.concat, k.lit("0."), k.call(S.concat, k.call(TEXT_OPS.slice, zeros, k.int(0), i.sub(n, c)), ds)))))),
       k.lit("")) },
   ]) }])));
+  // A fraction rounded down, exactly (L299h): its top over its bottom as
+  // Int's quotient rounds, down. The bottom is never 0, so the otherwise
+  // is never taken.
+  const wholeOf = (p: Id, q: Id) => k.call(S.first, k.thunk(() => k.call(INT_OPS.quotient, p, q)), k.thunk(() => k.int(0)));
+  const floorF = k.def("floor of fraction");
+  k.define(floorF, k.fn(["a"], (a) => ratio(a, (p, q) => k.call(RV, wholeOf(p, q), k.int(1)))));
+  const wholeF = k.def("whole part of fraction");
+  k.define(wholeF, k.fn(["a"], (a) => ratio(a, (p, q) => wholeOf(p, q))));
+  // A fraction with `places` digits after the point, rounded half away
+  // from 0, exactly: |top| · 10^places over the bottom, plus a half,
+  // rounded down, is every digit; the ones after the point are padded by
+  // showing them under a 1 and dropping it. As Float64's show decimals
+  // writes: trailing zeros kept, and no −0.00.
+  const decimalsF = k.def("show decimals of fraction");
+  k.define(decimalsF, k.fn(["a", "places"], (a, places) => ratio(a, (p, q) =>
+    k.let("scale", k.if(k.call(INT_OPS.less, k.int(0), places), k.call(S.first, k.thunk(() => k.call(INT_OPS.power, k.int(10), places)), k.thunk(() => k.int(1))), k.int(1)), (scale) =>
+      k.let("steps", wholeOf(i.add(i.mul(i.mul(k.int(2), k.call(INT_OPS.abs, p)), scale), q), i.mul(k.int(2), q)), (m) =>
+        k.let("whole", wholeOf(m, scale), (w) =>
+          k.let("text", k.if(k.call(INT_OPS.less, k.int(0), places),
+            k.let("under one", k.call(INT_OPS.show, i.add(scale, i.sub(m, i.mul(w, scale)))), (u) =>
+              k.call(S.concat, k.call(INT_OPS.show, w), k.call(S.concat, k.lit("."), k.call(TEXT_OPS.slice, u, k.int(1), k.call(TEXT_OPS.length, u))))),
+            k.call(INT_OPS.show, w)), (text) =>
+            k.if(k.call(S.and, k.call(INT_OPS.less, p, k.int(0)), k.call(INT_OPS.less, k.int(0), m)), k.call(S.concat, k.lit("-"), text), text))))))));
   const showF = k.def("show fraction");
   k.define(showF, k.fn(["a"], (a) => ratio(a, (p, q) => k.if(k.call(S.equal, q, k.int(1)), k.call(INT_OPS.show, p),
     k.let("digits", k.call(showDecimal, k.call(INT_OPS.abs, p), q), (ds) =>
@@ -659,6 +682,7 @@ export function buildNumbers(pre: Module): Module {
     impl("ordered at rational", ORDERED_V, [lessF]),
     impl("literal at rational", LITERAL_V, [rationalLiteral]),
     impl("division at rational", DIVISION_V, [divF]),
+    impl("rounding at rational", ROUNDING_V, [floorF, wholeF, decimalsF]),
     impl("shown at rational", SHOWN_V, [showF]),
     impl("arithmetic at complex", ARITHMETIC_V, [addC, subC, mulC, negC]),
     impl("division at complex", DIVISION_V, [divC]),
@@ -898,7 +922,7 @@ export function buildNumbers(pre: Module): Module {
 
   const offered = [RT.def, embedIR, embedRF, fraction, whole, toNum, ratAlg, ratReal, algRat, TC.def, embedC, asC, unitI, conjC, modulus, angle, polar, expC, csqrt, clog, cpow, casin, cacos, complexTable, T.def, embedD, asD, slopeAt, dualTable, ...mats.map((m) => m.def), MX.def, LU.def, matrixOfRows, rowsOf, rowCount, columnCount, matrixEntry, transposed, identityMatrix, matrixScaled, matrixSum, matrixProduct, matrixTimesVector, solved, factored, solvedWith, determinant, inverted, leastSquares, FX.def, asFixed, fixedF, sqrtX, asF64, F32.def, asG, gF, sqrtG, NT.def, natural, integer, addN, mulN, IT.def];
   const laws = [lawFromPolar, lawPolar];
-  const helpers = [addF, subF, mulF, negF, lessF, divF, showF, showDecimal, rationalLiteral, addC, subC, mulC, negC, divC, showC, addD, subD, mulD, negD, divD, sinD, cosD, tanD, expD, logD, unpolarD, showD, ...matTables, addParts, subParts, negParts, ...matProducts, listDot, eliminated, backSubstituted, determinantOf, addX, subX, mulX, lessX, negX, divX, showX, zeroI, succI, matchI, foldI, naturalI, integerI, ...natReps, fractionDigits, showSteps, cordic, sinCos, sinX, cosX, tanX, expX, bits, logX, vector, unpolarX, asinX, acosX, polarX, fixedLiteral, natLiteral, natLiteralI, intFrom, intMinus, ...float32Helpers];
+  const helpers = [addF, subF, mulF, negF, lessF, divF, floorF, wholeF, decimalsF, showF, showDecimal, rationalLiteral, addC, subC, mulC, negC, divC, showC, addD, subD, mulD, negD, divD, sinD, cosD, tanD, expD, logD, unpolarD, showD, ...matTables, addParts, subParts, negParts, ...matProducts, listDot, eliminated, backSubstituted, determinantOf, addX, subX, mulX, lessX, negX, divX, showX, zeroI, succI, matchI, foldI, naturalI, integerI, ...natReps, fractionDigits, showSteps, cordic, sinCos, sinX, cosX, tanX, expX, bits, logX, vector, unpolarX, asinX, acosX, polarX, fixedLiteral, natLiteral, natLiteralI, intFrom, intMinus, ...float32Helpers];
   const comments: Record<Id, string> = {
     [RT.def]: "An exact fraction, top/bottom, always in lowest terms. The same + − · < work on it. Make one with fraction(1, 3) or as fraction(n); its constructor ratio is private to the library, which keeps the rule.",
     [embedIR]: "Int in Rational: n as the fraction n/1, the one map that keeps + − · and <.",
@@ -909,6 +933,9 @@ export function buildNumbers(pre: Module): Module {
     [ratAlg]: "A fraction as an Algebraic number, exactly.",
     [ratReal]: "A fraction as a Real, exactly.",
     [algRat]: "The fraction an Algebraic number is, when it is one: algebraic as fraction(√2 · √2) is 2. No answer (Choice) for √2.",
+    [floorF]: "A fraction rounded down to a whole one, still a fraction, exactly. Not offered: the one floor works on Float64 and on fractions.",
+    [wholeF]: "A fraction rounded down, as an Int, exactly: 39/5 is 7. Not offered: the one whole part works on Float64 and on fractions.",
+    [decimalsF]: "A fraction as text with `places` digits after the point, rounded half away from 0, exactly: 201/200 to 2 places is \"1.01\". Not offered: the one show decimals works on Float64 and on fractions.",
     [divF]: "a ÷ b for fractions, exactly; no answer when b is 0. Not offered: the one divide works on every number but Int; kept so programs saved before still open.",
     [showF]: "A fraction as its digits when they end (0.75, or 3 when it is whole), and as top/bottom when they don't (1/3). Not offered: the one show shows every number; kept so programs saved before still open.",
     [showDecimal]: "A helper of show fraction: the digits of top/bottom, or no text when they never end. Not offered.",

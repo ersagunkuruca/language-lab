@@ -1,0 +1,73 @@
+// floor, whole part and show decimals on an exact fraction, exactly
+// (L299h, after L299). They took a Float64 only, so a decimal nothing
+// settles went through one and brought its error back: floor((0.7 + 0.1)
+// · 10) was 7 while show of it was 8, and show decimals(1.005, 2) was
+// "1.00". Now they are Rounding's (std.ts), an interface Float64 and
+// Rational both implement. Evaluated and compiled the same.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { call } from "../mcp/server.ts";
+import { Lang } from "../src/lang/dsl.ts";
+import { infer } from "../src/lang/infer.ts";
+import { makeRunner } from "../src/lang/run.ts";
+import { base, baseNames, checkOptions } from "../src/lang/load.ts";
+import { LIBRARY } from "../src/lang/library.ts";
+import type { Id } from "../src/model.ts";
+import { ARITH, ROUNDING_OPS, S, SHOW_ANY } from "../src/lang/std.ts";
+import { NUMBER } from "../src/lang/types.ts";
+import { compiledDefs } from "../../compiler/src/core-js.ts";
+
+const fresh = () => {
+  const dir = mkdtempSync(join(tmpdir(), "rounding-"));
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  return dir;
+};
+const did = (name: string, input: Record<string, unknown>) => { const r = call(name, input); assert.ok(!r.error, `${name}: ${r.text}`); return r.text; };
+
+test("typed: decimals nothing settles round exactly, a Float64 as a Float64 does", () => {
+  did("open", { path: fresh() });
+  assert.equal(did("eval", { text: "floor((0.7 + 0.1) · 10) = 8" }), "= true : Bool");
+  assert.equal(did("eval", { text: "floor(4.35 · 100) = 435" }), "= true : Bool");
+  assert.equal(did("eval", { text: "floor(−0.5) = −1" }), "= true : Bool");
+  assert.equal(did("eval", { text: "first(whole part((0.7 + 0.1) · 10), else 0)" }), "= 8 : Int");
+  assert.equal(did("eval", { text: "first(whole part(−7.5), else 0)" }), "= -8 : Int");
+  assert.equal(did("eval", { text: "show decimals(1.005, 2)" }), '= "1.01" : Text');
+  assert.equal(did("eval", { text: "show decimals(0.1 + 0.2, 20)" }), '= "0.30000000000000000000" : Text');
+  assert.equal(did("eval", { text: "show decimals(2.5, 3)" }), '= "2.500" : Text');
+  assert.equal(did("eval", { text: "show decimals(−0.0004, 3)" }), '= "0.000" : Text');
+  assert.equal(did("eval", { text: "show decimals(−0.0006, 3)" }), '= "-0.001" : Text');
+  assert.equal(did("eval", { text: "show decimals(7.5, 0)" }), '= "8" : Text');
+  // A Float64 keeps its own: the nearest double to 1.005 is under it.
+  assert.equal(did("eval", { text: "floor(sqrt(10))" }), "= 3 : Float64");
+  assert.equal(did("eval", { text: "first(whole part(sqrt(10)), else 0)" }), "= 3 : Int");
+  assert.equal(did("eval", { text: "show decimals(as float64(1.005), 2)" }), '= "1.00" : Text');
+  assert.equal(did("eval", { text: "show decimals(sqrt(2), 3)" }), '= "1.414" : Text');
+});
+
+test("the same evaluated and compiled", () => {
+  const k = new Lang(LIBRARY.code);
+  const shown = (name: string, x: () => Id) => { const d = k.def(name); k.define(d, k.call(SHOW_ANY, x())); return d; };
+  const text = (name: string, x: () => Id) => { const d = k.def(name); k.define(d, x()); return d; };
+  const eight = () => k.call(ARITH.mul, k.call(ARITH.add, k.lit(0.7), k.lit(0.1)), k.lit(10));
+  const defs: Record<string, Id> = {
+    floored: shown("floored", () => k.call(ROUNDING_OPS.floor, eight())),
+    whole: shown("whole", () => k.call(S.first, k.thunk(() => k.call(ROUNDING_OPS.wholePart, eight())), k.thunk(() => k.int(0)))),
+    places: text("places", () => k.call(ROUNDING_OPS.showDecimals, k.lit(1.005), k.int(2))),
+    float: shown("float", () => k.call(ROUNDING_OPS.floor, k.call(ARITH.mul, k.call(ARITH.add, k.at(NUMBER, 0.7), k.lit(0.1)), k.lit(10)))),
+    "float places": text("float places", () => k.call(ROUNDING_OPS.showDecimals, k.at(NUMBER, 1.005), k.int(2))),
+  };
+  const code = base(k.code), names = baseNames(k.names);
+  const info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const want = { floored: "8", whole: "8", places: "1.01", float: "7", "float places": "1.00" };
+  const r = makeRunner(code, info, { print: () => {}, names });
+  assert.deepEqual(Object.fromEntries(Object.entries(defs).map(([n, d]) => [n, r.value(d)])), want);
+  const made = compiledDefs(code, info, names, Object.keys(want)) as Record<string, unknown>;
+  const value = (v: unknown) => (typeof v === "function" ? (v as () => unknown)() : v);
+  assert.deepEqual(Object.fromEntries(Object.keys(want).map((n) => [n, value(made[n])])), want);
+});
