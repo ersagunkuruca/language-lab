@@ -751,6 +751,8 @@ export const POOL: typeof Std.POOL = "std.pool";
 export const POOL_KEY: typeof Std.POOL_KEY = "std.pool key";
 export const POOL_KEY_V: typeof Std.POOL_KEY_V = "std.pool key.pool key";
 export const POOL_V: typeof Std.POOL_V = "std.pool.pool";
+export const POWERS: typeof Std.POWERS = "std.power";
+export const POWERS_V: typeof Std.POWERS_V = "std.power.power";
 export const PRIORITY_QUEUE: typeof Std.PRIORITY_QUEUE = "std.priority queue";
 export const PRIORITY_QUEUE_V: typeof Std.PRIORITY_QUEUE_V = "std.priority queue.priority queue";
 export const QUEUE: typeof Std.QUEUE = "std.queue";
@@ -932,6 +934,7 @@ export const UNIT_V: typeof Std.UNIT_V = "std.unit.unit";
 export const VIEW_ROW: typeof Std.VIEW_ROW = "std.row.view";
 export const WAIT: typeof Std.WAIT = "std.wait";
 export const WAIT_OP: typeof Std.WAIT_OP = "std.wait.wait";
+export const WHOLE_POWER: typeof Std.WHOLE_POWER = "std.power.power.power";
 export const WORD16: typeof Std.WORD16 = "std.word16";
 export const WORD32: typeof Std.WORD32 = "std.word32";
 export const WORD64: typeof Std.WORD64 = "std.word64";
@@ -1740,6 +1743,10 @@ export const stdNames: typeof Std.stdNames = {
   "std.rounding.rounding.show decimals": "show decimals",
   "std.rounding.rounding": "rounding",
   "std.rounding": "Rounding",
+  "std.power.a": "a",
+  "std.power.power.power": "power",
+  "std.power.power": "power",
+  "std.power": "Power",
   "builtin.sqrt": "sqrt",
   "builtin.pow": "power"
 };
