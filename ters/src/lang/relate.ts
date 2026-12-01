@@ -1764,7 +1764,25 @@ export function interpreter(given: Code, opts: Options = {}) {
     };
   }
 
-  function builtin(id: Id, args: Term[], out: Term): Goal {
+  function builtin(id: Id, args: Term[], out: Term, plain = false): Goal {
+    // An Int to a known whole power of 1 or more, the Int unknown: the
+    // product written out is its equation, whole, as x · x's is, so
+    // power(x, 2) = 4 finds 2 and −2 (L299p). The power itself then runs
+    // forwards on each answer and checks it exactly.
+    if (id === INT_OPS.power && !plain && args.length === 2) {
+      const usual = builtin(id, args, out, true);
+      return (s) => {
+        const x = walk(args[0], s), n = walk(args[1], s);
+        const times = typeof n === "number" || typeof n === "bigint" ? Number(n) : 0;
+        const o = toExpr(out, s);
+        if (!(x instanceof LVar) || !o || times < 1 || times > POWER_MOST) return usual(s);
+        const xe = evar(`?${x.n}`) as Expr;
+        let product = xe;
+        for (let i = 1; i < times; i++) product = ecall("mul", product, xe) as Expr;
+        const checked = wait({ k: "later", text: "a power checked", on: [args[0]], ready: (st) => !(walk(args[0], st) instanceof LVar), then: usual });
+        return checked({ ...s, eqs: [...s.eqs, { lhs: o, rhs: product, whole: true }] });
+      };
+    }
     if (NUMERIC[id]) {
       const op = NUMERIC[id];
       return (s) => {
