@@ -108,6 +108,7 @@ import { infer } from "../../ters/src/lang/infer.ts";
 import { discharge } from "../../ters/src/lang/ledger.ts";
 import { scalarOp, TARGETS } from "./builtins.ts";
 import { FRAME_OPS, TARGET, WORLD_OPS as OP_OF_BUILTIN, writtenItems } from "../../ters/src/lang/std.ts";
+import { PARTIAL as GUARDED } from "../../ters/src/lang/signs.ts";
 import { AUDIO_BLOCK, AWAIT, AWAIT_OP, START_TIMER_OP, TICKET_V, TIME, WAIT, WAIT_OP, HANDLER_ROW, LIST, PAGE_HANDLER, PAGE_VIEW, SIGS, SOUND_ROW, VIEW_ROW } from "../../ters/src/lang/std.ts";
 import { STD_IMPL, STD_MANY } from "../../ters/src/lang/std-impl.ts";
 // Cells' operations JavaScript from the core IR takes from the evaluator
@@ -1025,6 +1026,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const row = info.subst.resolveRow(t.eff);
     return row.tail === null && row.effs.every((e) => e === DIVERGE);
   };
+  // A definition whose own type has an effect the call's type may have
+  // dropped (the implementation Division's divide became at a fraction).
+  const dropped = (def: Id): boolean => {
+    const t = info.typeOf.get(def), ft = t && info.subst.resolve(t);
+    return ft?.t === "fn" && info.subst.resolveRow(ft.eff).effs.some((e) => e !== DIVERGE);
+  };
   const mayAct = (id: Id): boolean => {
     let r = acting.get(id);
     if (r !== undefined) return r;
@@ -1035,9 +1042,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       const t = info.typeOf.get(n.fn), ft = t && info.subst.resolve(t);
       // A partial builtin (x / 0) may have no answer, though its type at the
       // call says none where it was made from a generic definition the
-      // checker saw guarded (Division's divide at a Float64, L299k).
+      // checker saw guarded (Division's divide at a Float64, L299k). So
+      // may any call the checker drops the Choice of by its inputs' signs
+      // (signs.ts PARTIAL): Division's divide at a fraction has no answer
+      // by 0, where `d > 0 and 1 / d > 1` reads as only computing.
       const head = code.nodes[n.fn];
-      r = !ft || ft.t !== "fn" || info.subst.resolveRow(ft.eff).effs.length > 0 || (head?.kind === "ref" && PARTIAL.has(head.target)) || [n.fn, ...n.args].some(mayAct);
+      r = !ft || ft.t !== "fn" || info.subst.resolveRow(ft.eff).effs.length > 0 || (head?.kind === "ref" && (PARTIAL.has(head.target) || !!GUARDED[head.target] || dropped(head.target))) || [n.fn, ...n.args].some(mayAct);
     } else if (n.kind === "match") r = !!n.name || mayAct(n.scrutinee) || n.arms.some((a) => mayAct((code.nodes[a] as NodeOf<"arm">).body)) || (!!n.otherwise && mayAct(n.otherwise));
     else r = true;
     acting.set(id, r);
