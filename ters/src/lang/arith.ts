@@ -34,7 +34,7 @@ import { bodyFacts, codeChecked, implementationOf, joinBodyFacts, sccs, terminat
 import { keptAcrossRuns } from "./kept.ts";
 import { TYPED_COPY_OF } from "./prelude-ids.ts";
 import { interfaceOps, leftToWays, NEUTRAL, pickWays, waysIn, type BuiltinCost } from "./ways.ts";
-import { ARITH, ARITH_FIELD, BOOL, CONS, EMBEDDING, EMBEDDING_MAP, FALSE, INT_OPS, LIST, LITERAL, LITERAL_V, NIL, S, TRUE } from "./std.ts";
+import { ARITH, ARITH_FIELD, BOOL, CONS, DIVISION, EMBEDDING, EMBEDDING_MAP, FALSE, INT_OPS, LIST, LITERAL, LITERAL_V, NIL, S, TRUE } from "./std.ts";
 import { INT, NUMBER, OverMap, type Row, type Scheme, type Type } from "./types.ts";
 import { PRELUDE_DEFS } from "./prelude-ids.ts";
 import { decimal, ratioParts, writtenParts, writtenWhole } from "./int.ts";
@@ -319,9 +319,12 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
   const intFits = (v: number) => fitsAt(v, int);
   // A variable only Int can stand for (one needing Bits, L193) is Int.
   // (Rational only if it has every interface the variable needs, as Int.)
+  // Whole numbers divided are a fraction too (L299r, Ersagun 2026-12-01):
+  // a whole literal's variable that needs Division, which Int hasn't, is
+  // Rational where it was Float64, so 1 divided by 3 is 1/3.
   const exact: Type = { t: "con", id: RATIONAL_TYPE, args: [] };
   const otherwise = (v: number): Type => ((s.whole.has(v) && !s.fractional.has(v) && !s.numbers.has(v) && s.arith.has(v)) || !fitsAt(v, num)) && intFits(v) ? int
-    : !floats && s.decimal.has(v) && !s.numbers.has(v) && fitsAt(v, exact) ? exact : num;
+    : !floats && (s.decimal.has(v) || (s.whole.has(v) && !s.fractional.has(v) && !!s.needs.get(v)?.has(DIVISION))) && !s.numbers.has(v) && fitsAt(v, exact) ? exact : num;
   // A type with the definition's variables replaced, and every number-type
   // variable left open made its default.
   // (A part with nothing to close is the one given, as `open` below.)
