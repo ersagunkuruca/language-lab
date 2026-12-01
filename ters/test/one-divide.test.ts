@@ -58,7 +58,7 @@ test("one divide at Float64, Rational, Complex and Fixed, and a definition of yo
   const want = ["[0.75]", "[2/3]", "[0 − 2i]", "[0.25]", "[1/6]", "[2.5]", "[]", "[]"];
   assert.deepEqual(ran, want);
   // A core IR gap (C137): Rational's divide.
-  assert.equal(compiled, "Rational has no Division");
+  assert.equal(compiled, "Fixed has no Division");
 });
 
 test("divide's type says Division; Int has none", () => {
