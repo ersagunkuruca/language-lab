@@ -246,6 +246,8 @@ test("a product of factors run backwards to 0 has each factor's root", () => {
     const less = (x: Id, n: number) => k.call(B.sub, x, k.lit(n));
     k.define(k.def("three"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.mul, x, less(x, 1)), less(x, -1))), k.lit(0)));
     k.define(k.def("four"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.mul, k.call(B.mul, less(x, 1), less(x, -2)), less(x, 3)), less(x, -4))), k.lit(0)));
+    // Eleven equations: past six they sleep, and were never seen together (L301).
+    k.define(k.def("five"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.mul, k.call(B.mul, k.call(B.mul, less(x, 1), less(x, -2)), less(x, 3)), less(x, -4)), less(x, 5))), k.lit(0)));
     k.define(k.def("sum"), all(k.fn(["x"], (x) => k.call(B.add, k.call(B.mul, x, x), x)), k.lit(12)));
   }, LIBRARY.code);
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
@@ -253,6 +255,7 @@ test("a product of factors run backwards to 0 has each factor's root", () => {
   const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as number[]).sort((a, b) => a - b);
   assert.deepEqual(run("three"), [-1, 0, 1]);
   assert.deepEqual(run("four"), [-4, -2, 1, 3]);
+  assert.deepEqual(run("five"), [-4, -2, 1, 3, 5]);
   assert.deepEqual(run("sum"), [-4, 3]);
 });
 
