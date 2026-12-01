@@ -5,14 +5,14 @@ import type { Code, Id } from "../model.ts";
 import { get, useTarget, isCall, isUse, isBound, bindsOf } from "../model.ts";
 import type { Presentation } from "../presentation.ts";
 import { Namer } from "./namer.ts";
-import { atom, callText, comment, Footnotes, lambdaText, unread, type R } from "./expr.ts";
+import { atom, callText, comment, Footnotes, lambdaText, litText, unread, type R } from "./expr.ts";
 
 export function nestedExpr(code: Code, pres: Presentation, namer: Namer, notes: Footnotes) {
   const expr = (id: Id): R => {
     const n = code.nodes[id];
     let r: R;
     switch (n.kind) {
-      case "lit": r = atom(typeof n.value === "string" ? JSON.stringify(n.value) : String(n.value)); break;
+      case "lit": r = atom(litText(n)); break;
       case "ref": r = atom(namer.name(n.target)); break;
       case "hole": r = atom("□"); break;
       case "lambda": r = lambdaText(code, namer, n.params, expr(n.body)); break;
