@@ -445,12 +445,21 @@ export function* stream(rel, p, values, opts = {}) {
   const seen = new Set();
   for (let level = 0; ; level++) {
     let fresh = 0;
+    // A periodic family's level, one unknown: the nearer to 0 first and r
+    // before −r, as roots come everywhere (sin x = 0 is 0, π, −π, 2π, −2π,
+    // where the branches' own order gave 0, π, 2π, −2π, 3π, −π).
+    const held = periodic ? [] : null;
     for (const sol of run(rel, p, values, { ...opts, window: level, limit: Infinity })) {
       const key = Object.values(sol.values).map((x) => (x === null ? 'free' : Math.round(x * 1e8))).join();
       if (seen.has(key)) continue;
       seen.add(key);
       fresh++;
-      yield sol;
+      if (held) held.push(sol); else yield sol;
+    }
+    if (held) {
+      const one = (sol) => { const xs = Object.keys(sol.values).filter((k) => !(k in values)).map((k) => sol.values[k]); return xs.length === 1 && Number.isFinite(xs[0]) ? xs[0] : null; };
+      if (held.every((sol) => one(sol) !== null)) held.sort((a, b) => Math.abs(one(a)) - Math.abs(one(b)) || one(b) - one(a));
+      yield* held;
     }
     if (!periodic || (level > 0 && !fresh) || level >= (opts.maxLevel ?? 1e4)) return;
   }
