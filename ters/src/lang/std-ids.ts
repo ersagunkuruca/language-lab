@@ -788,7 +788,8 @@ export const ROUNDING: typeof Std.ROUNDING = "std.rounding";
 export const ROUNDING_OPS: typeof Std.ROUNDING_OPS = {
   "floor": "std.rounding.rounding.floor",
   "wholePart": "std.rounding.rounding.whole part",
-  "showDecimals": "std.rounding.rounding.show decimals"
+  "showDecimals": "std.rounding.rounding.show decimals",
+  "mod": "std.rounding.rounding.mod"
 };
 export const ROUNDING_V: typeof Std.ROUNDING_V = "std.rounding.rounding";
 export const ROW_TYPE: typeof Std.ROW_TYPE = "std.row";
@@ -1741,6 +1742,7 @@ export const stdNames: typeof Std.stdNames = {
   "std.rounding.rounding.floor": "floor",
   "std.rounding.rounding.whole part": "whole part",
   "std.rounding.rounding.show decimals": "show decimals",
+  "std.rounding.rounding.mod": "mod",
   "std.rounding.rounding": "rounding",
   "std.rounding": "Rounding",
   "std.power.a": "a",

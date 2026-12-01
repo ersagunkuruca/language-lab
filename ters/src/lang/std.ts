@@ -1506,10 +1506,15 @@ export const FILE_INFO_V = "std.file info.file facts";
 // sake (infinity has none). The last type
 // made, so no id above moves.
 export const ROUNDING = typedef("std.rounding", "Rounding", ["a"], [
-  ["rounding", [["floor", ([a]) => tfun([tref(a)], tref(a), [])], ["whole part", ([a]) => tfun([tref(a)], tref(INT), [CHOICE])], ["show decimals", ([a]) => tfun([tref(a), tref(INT)], tref(STRING), [])]]],
+  ["rounding", [["floor", ([a]) => tfun([tref(a)], tref(a), [])], ["whole part", ([a]) => tfun([tref(a)], tref(INT), [CHOICE])], ["show decimals", ([a]) => tfun([tref(a), tref(INT)], tref(STRING), [])],
+    // What is left of a after whole steps of b, with b's sign (L299q):
+    // a − b · floor(a ÷ b). Float64's mod gave mod(0.3, 0.1) as 0.1, the
+    // nearest Float64 to 0.3 being under it; a fraction's is 0. No answer
+    // by 0, so Choice.
+    ["mod", ([a]) => tfun([tref(a), tref(a)], tref(a), [CHOICE])]]],
 ], false, true);
 export const ROUNDING_V = "std.rounding.rounding";
-export const ROUNDING_OPS = { floor: `${ROUNDING_V}.floor`, wholePart: `${ROUNDING_V}.whole part`, showDecimals: `${ROUNDING_V}.show decimals` };
+export const ROUNDING_OPS = { floor: `${ROUNDING_V}.floor`, wholePart: `${ROUNDING_V}.whole part`, showDecimals: `${ROUNDING_V}.show decimals`, mod: `${ROUNDING_V}.mod` };
 // A whole power for every number that has one (L299l, Ersagun 2026-12-01:
 // exact in the base's own type): an interface, as Rounding is. An exact
 // fraction's is a fraction (0.1 to the 2 is 0.01, where Float64's pow
