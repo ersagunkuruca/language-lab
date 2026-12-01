@@ -3109,7 +3109,7 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
     return t.t !== "con" || !!implementationOf(info, w.iface, t);
   });
   const fits = (t: Type, asCall: boolean): Subst | null => {
-    const s = subst.trial();
+    const s = subst.trial(true);
     const from = s.wanted.length;
     try {
       if (!asCall) { s.unify(h.expected, t); return implemented(s, from) ? s : null; }
@@ -3447,7 +3447,7 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
   for (const b of h.scope) {
     if (subst.resolve(b.type).t !== "var") continue;
     for (const arity of [1, 2, 3]) {
-      const s = subst.trial();
+      const s = subst.trial(true);
       const t: Type = { t: "fn", params: Array.from({ length: arity }, () => s.fresh()), ret: s.fresh(), eff: s.freshRow() };
       try { s.unify(b.type, t); s.unify(h.expected, t.ret); s.unifyRow(t.eff, h.row); } catch (e) { if (e instanceof TypeError) continue; throw e; }
       const call: Filling = { kind: "call", target: b.id, arity, type: s.zonk(t) };
@@ -3501,7 +3501,7 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
   // Where any type goes (a new value, say), a function is one too: of one
   // input or two, so a local helper can be started there (BACKLOG E128).
   else if (ex.t === "var") for (const arity of [1, 2]) {
-    const s = subst.trial();
+    const s = subst.trial(true);
     const t: Type = { t: "fn", params: Array.from({ length: arity }, () => s.fresh()), ret: s.fresh(), eff: s.freshRow() };
     try { s.unify(h.expected, t); } catch (e) { if (e instanceof TypeError) continue; throw e; }
     const f: Filling = { kind: "lambda", arity };
@@ -3552,7 +3552,7 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
       // a variable down.
       for (const type of splittable) {
         const td = code.nodes[(code.nodes[type] as NodeOf<"def">).body!] as NodeOf<"typedef">;
-        const s = subst.trial();
+        const s = subst.trial(true);
         try { s.unify(bt, { t: "con", id: type, args: td.params.map(() => s.fresh()) }); } catch (e) { if (e instanceof TypeError) continue; throw e; }
         for (const kind of recursiveType(code, type) ? ["match", "fold"] as const : ["match"] as const) {
           const f: Filling = { kind, on: b.id, type };
@@ -3561,7 +3561,7 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
       }
       // Or by its values, as a Text or an Int (E225).
       for (const type of [STRING, INT]) {
-        const s = subst.trial();
+        const s = subst.trial(true);
         try { s.unify(bt, { t: "con", id: type, args: [] }); } catch (e) { if (e instanceof TypeError) continue; throw e; }
         const f: Filling = { kind: "values", on: b.id, type };
         if (safe(s, f, false)) out.push(f);

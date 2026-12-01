@@ -683,8 +683,10 @@ test("an else line replaced is its body replaced; a type shows only its own vari
   // The view's `else …` line is the if's arm: given an expression, it was
   // put in the arm's place, and the check crashed reading a case of nothing.
   const arm = /^(\w+) +else if/m.exec(text("view", { at: "squash" }))![1];
-  text("replace", { at: arm, text: "else if x < -20 then -1 else 1 − 2 · first(divide(1, exp(2 · x) + 1), else 0)" });
-  assert.match(text("view", { at: "squash" }), /else 1 − 2 · first\(1 \/ \(exp\(2 · x\) \+ 1\), else 0\)/);
+  text("replace", { at: arm, text: "else if x < -20 then -1 else 1 − 2 · first(divide(1, exp(2 · x) − 1), else 0)" });
+  assert.match(text("view", { at: "squash" }), /else 1 − 2 · first\(1 \/ \(exp\(2 · x\) − 1\), else 0\)/);
+  // (By exp(2 · x) − 1, which may be 0: by a number known not to be 0
+  // divide has no Choice to show, L299k.)
   // Generic callers' uses of Division were shown on squash's own type,
   // one "b's Division" each (mnist's had more than twenty).
   for (const name of ["twice", "thrice", "half"]) {
