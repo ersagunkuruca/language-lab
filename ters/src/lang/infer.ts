@@ -1672,11 +1672,16 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         // inputs that answer it (period(1, 9.81)), has none here (L125b).
         else if (fr.t === "fn" && given?.kind === "ref" && code.nodes[given.target]?.kind === "def" && info.schemes.has(given.target)) {
           const r = s.resolveRow(fr.eff);
-          if (r.effs.includes(CHOICE)) {
+          // Its divides at a type it is given (over(x, y) = divide(x, y),
+          // its row's "a's Division") are a Choice once that type is known:
+          // answered here by these inputs, they bring none either (L299k:
+          // over(1, 4) at a Float64 said unhandled Choice, where x / d ran).
+          const later = s.effectsAt.some((e) => e.at === given.id && e.iface === DIVISION);
+          if (r.effs.includes(CHOICE) || later) {
             signs ??= signAnalysis(code);
             const searches = (f: Id): boolean => {
               const sc = info.schemes.get(f);
-              if (sc) return sc.type.t === "fn" && s.resolveRow(sc.type.eff).effs.includes(CHOICE);
+              if (sc) return sc.type.t === "fn" && (s.resolveRow(sc.type.eff).effs.includes(CHOICE) || !!sc.effectsAt?.length);
               const k = code.nodes[f]?.kind;
               if (k === "def") return true;
               if (k === "variant" || k === "field") return false;
@@ -1685,7 +1690,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
               if (!builtinSearches.has(f)) { const sig = SIGS[f]?.(new Subst()); builtinSearches.set(f, !sig || (sig.t === "fn" && sig.eff.effs.includes(CHOICE))); }
               return builtinSearches.get(f)!;
             };
-            if (signs.totalCall(id, searches)) { fr = { ...fr, eff: { ...r, effs: r.effs.filter((e) => e !== CHOICE) } }; info.answered!.add(id); }
+            if (signs.totalCall(id, searches)) {
+              if (later) s.effectsAt = s.effectsAt.filter((e) => !(e.at === given.id && e.iface === DIVISION));
+              fr = { ...fr, eff: { ...r, effs: r.effs.filter((e) => e !== CHOICE) } }; info.answered!.add(id);
+            }
           }
         }
         // One value given for several inputs (PORTS-2026-11-01.md §1, L128):
