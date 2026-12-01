@@ -31,8 +31,7 @@ import { laterOps } from "./later-ops.ts";
 import { INT_CASES } from "./int-cases-ids.ts";
 import { packingOf, packingProblem, packs } from "./packing.ts";
 import { TOGETHER } from "./together.ts";
-import { fractionCase } from "./prelude-ids.ts";
-import { LITERAL, OPTIONAL, FILE_OPS, KEPT_FILES, JSON_OPS, RELEASE_V, ARITH, ARITH_FIELD, BOOL, CELL_OPS, EMBEDDING, EMBEDDING_V, LIST, DIVISION, DIVIDE, FIELDS, JOBS, PAIR, S, SET, SIGS, SMART, TRUE, TUPLE_MAX } from "./std.ts";
+import { LITERAL, OPTIONAL, FILE_OPS, KEPT_FILES, JSON_OPS, RELEASE_V, ARITH, ARITH_FIELD, BOOL, CELL_OPS, EMBEDDING, EMBEDDING_V, LIST, DIVISION, FIELDS, JOBS, PAIR, S, SET, SIGS, SMART, TRUE, TUPLE_MAX } from "./std.ts";
 import { tupleType } from "./std-values.ts";
 import { countedCalls } from "./counting.ts";
 import { ratioParts, writtenWhole } from "./int.ts";
@@ -977,19 +976,6 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       if (!a || !b || sameType(a, b)) return;
       const up = embeddingOf(a, b), down = up ? undefined : embeddingOf(b, a);
       if (up) { mark(n.args[0], up, a, b); params[0] = b; } else if (down) { mark(n.args[1], down, b, a); params[1] = a; }
-      return;
-    }
-    // A whole value divided (L299t): Int has no ÷, and a whole number
-    // divided is a fraction (Ersagun 2026-12-01), so an Int side of the
-    // one divide is lifted into the other side's type when that is known,
-    // else into Rational: divide(length(xs), 2) is a fraction, exactly.
-    if (callee === DIVIDE && params.length === 2) {
-      const ts = params.map(closedType), whole = (t: Type | null) => t?.t === "con" && t.id === INT;
-      if (!ts.some(whole)) return;
-      const ratio = fractionCase(code)?.type;
-      const to: Type | undefined = ts.find((t) => t && !whole(t)) ?? (ratio ? { t: "con", id: ratio, args: [] } : undefined);
-      const e = to && embeddingOf({ t: "con", id: INT, args: [] }, to);
-      if (e) ts.forEach((t, i) => { if (whole(t)) { mark(n.args[i], e, t!, to!); params[i] = to!; } });
       return;
     }
     fr.params.forEach((p, i) => {
