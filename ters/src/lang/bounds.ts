@@ -25,6 +25,10 @@
 // Prior art: abstract interpretation over intervals with widening (Patrick
 // and Radhia Cousot, "Abstract interpretation: a unified lattice model for
 // static analysis of programs", POPL 1977).
+//
+// An exact fraction (the library's Rational, what a decimal nothing
+// settles is, L299) is followed as the doubles around it (L299b): its
+// literal, top over bottom, and its own +, − and · (`fractions`).
 
 import type { Code, Id, NodeOf } from "../model.ts";
 import { isUse } from "../model.ts";
@@ -50,6 +54,14 @@ function iv(lo: number, hi: number): AV {
 // What's known of a value: a Float64 is itself; an Int beyond 2^53 is the
 // doubles around it.
 export const around = (x: number | bigint): Iv => iv(Number(x), Number(x)) as Iv;
+// A fraction's: the division rounds, so never exact unless it is whole.
+export const aroundFraction = (top: number | bigint, bottom: number | bigint): Iv | null => {
+  const x = Number(top) / Number(bottom);
+  return Number.isNaN(x) ? null : Number.isFinite(x) && (BigInt(top) % BigInt(bottom) !== 0n || !Number.isSafeInteger(x)) ? { lo: down(x), hi: up(x) } : around(x);
+};
+// The fraction type's operations among a program's definitions: the one a
+// literal is made by (given top and bottom) and its arithmetic.
+export interface Fractions { literal?: Id; ops: Map<Id, "add" | "sub" | "mul" | "neg"> }
 const isIv = (a: AV): a is Iv => typeof a === "object" && a !== null;
 const isBool = (a: AV): a is "true" | "false" | "bool" => a === "true" || a === "false" || a === "bool";
 
@@ -120,7 +132,7 @@ const ROUNDS = 12, WIDEN_AFTER = 2;
 // The interval a call of `lambda` (the body of a recursive definition) can
 // return, given an interval for each argument (null: unknown) and for the
 // variables it uses from outside. Null when it can't tell.
-export function resultBounds(code: Code, lambda: Id, args: (Iv | null)[], outside: (binder: Id) => Iv | null = () => null): Iv | null {
+export function resultBounds(code: Code, lambda: Id, args: (Iv | null)[], outside: (binder: Id) => Iv | null = () => null, fractions?: Fractions): Iv | null {
   const nodes = code.nodes;
   const lam = nodes[lambda] as NodeOf<"lambda">;
   const self = code.defs.find((d) => (nodes[d] as NodeOf<"def">).body === lambda);
@@ -151,13 +163,19 @@ export function resultBounds(code: Code, lambda: Id, args: (Iv | null)[], outsid
             f.params.forEach((p, i) => env.set(p, ev(n.args[i])));
             return ev(f.body);
           }
-          const xs = n.args.map(ev);
           const target = f?.kind === "ref" ? f.target : n.fn;
+          if (fractions && target === fractions.literal) {
+            const [top, bottom] = n.args.map((a) => nodes[a]);
+            return top?.kind === "lit" && bottom?.kind === "lit" && top.of === INT && bottom.of === INT ? aroundFraction(BigInt(top.value), BigInt(bottom.value)) : null;
+          }
+          const xs = n.args.map(ev);
           if (target === self) {
             gathered = gathered.map((g, i) => join(g, xs[i] ?? null));
             return result;
           }
           if (ARITH[target]) return arith(ARITH[target], xs);
+          const op = fractions?.ops.get(target);
+          if (op) return arith(op, xs);
           if (COMPARE[target]) return compare(COMPARE[target], xs[0], xs[1]);
           if (LOGIC[target]) return logic(LOGIC[target], xs);
           return null;

@@ -63,7 +63,7 @@ import { bool, close, DEF_VALUE, fromList, makeRunner, resolvedAlready, resolved
 import { NUMERIC, relationFor } from "./equations.ts";
 import { analyzer, type Choice, type Exec, type Fn, type Mode, type Plan } from "./modes.ts";
 import { seededGenerator } from "./random.ts";
-import { needsResolving, preludeDef, resolveArithmetic } from "./arith.ts";
+import { decimal, needsResolving, preludeDef, resolveArithmetic } from "./arith.ts";
 import { fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
 import { ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, PAIR_V } from "./std.ts";
@@ -74,10 +74,10 @@ import { realRoots, type Algebraic } from "./algebraic.ts";
 import { lowest, type Q as Frac } from "./poly.ts";
 import { CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, IO, NIL, NONE, RANDOM_OP, S, SET, SHOW_ANY, CASE_NAME, SIGS, SOME, stdNames, TEXT_OPS, TRUE } from "./std.ts";
 import { STD_IMPL, STD_MANY } from "./std-impl.ts";
-import { add as intAdd, divides, intLit, show as intShow, lowestTerms, mul as intMul, neg as intNeg, squareRoots, sub as intSub, type Int } from "./int.ts";
+import { add as intAdd, divides, intLit, show as intShow, lowestTerms, mul as intMul, neg as intNeg, norm, ratioParts, squareRoots, sub as intSub, type Int } from "./int.ts";
 import { fieldIndex, fieldPath, setPath } from "./records.ts";
 import { CHOICE, DIVERGE, INT, type Type } from "./types.ts";
-import { around, resultBounds, within, type Iv } from "./bounds.ts";
+import { around, aroundFraction, resultBounds, within, type Fractions, type Iv } from "./bounds.ts";
 import { Subst } from "./types.ts";
 import { filled } from "./ports.ts";
 
@@ -928,6 +928,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // Rational's case (L207f2), so this file names no number type of the
   // library's.
   const ratio = fractionCase(code)?.variant;
+  if (ratio) ratioTag = ratio;
   // The grammar pieces (L70a), by their definitions' bodies.
   const grammarOps = new Map<Id, GrammarOp>();
   for (const name of GRAMMAR_OPS) {
@@ -1331,18 +1332,28 @@ export function interpreter(given: Code, opts: Options = {}) {
   // intervals its known inputs keep to (bounds.ts): `fib3(13, 21, k) = 8`,
   // where every call it makes has `a` at 13 or more. Only when the answer
   // and some input are known numbers.
+  // An exact fraction (L299b) is the doubles around it.
   const numberIn = (t: Term, s: State): Iv | null => {
     const x = walk(t, s);
-    return typeof x === "number" || typeof x === "bigint" ? around(x) : null;
+    if (typeof x === "number" || typeof x === "bigint") return around(x);
+    if (!isData(x) || x.tag !== ratio) return null;
+    const [top, bottom] = x.fields.map((p) => walk(p, s));
+    return (typeof top === "number" || typeof top === "bigint") && (typeof bottom === "number" || typeof bottom === "bigint") ? aroundFraction(top, bottom) : null;
   };
+  const literal = preludeDef("rational literal");
+  const fractions: Fractions = { ...(literal && nodes[literal] ? { literal } : {}), ops: new Map() };
+  for (const [name, op] of [["add fractions", "add"], ["subtract fractions", "sub"], ["multiply fractions", "mul"], ["negate fraction", "neg"]] as const) {
+    const d = preludeDef(name);
+    if (d && nodes[d]) fractions.ops.set(d, op);
+  }
   function outOfReach(c: Closure, args: Term[], out: Term, s: State): boolean {
-    const o = walk(out, s);
-    if (typeof o !== "number" && typeof o !== "bigint") return false;
+    const o = numberIn(out, s);
+    if (!o) return false;
     const ins = args.map((a) => numberIn(a, s));
     if (!ins.some(Boolean)) return false;
     const outside = (b: Id) => { const v = c.env.get(b); return v === undefined ? null : numberIn(v as Term, s); };
-    const b = resultBounds(code, c.lambda, ins, outside);
-    return !!b && !within(Number(o), b);
+    const b = resultBounds(code, c.lambda, ins, outside, fractions);
+    return !!b && !within((o.lo + o.hi) / 2, b);
   }
 
   // mode: the mode the plan says the function runs in, when it says.
@@ -2088,7 +2099,9 @@ function atGivenNumbers(code: Code, fn: Id, known: Record<string, unknown>, opts
   const sc = info.schemes.get(fn), t = sc && info.subst.resolve(sc.type);
   if (!sc?.arith?.length || t?.t !== "fn") return null;
   const float = new Set<number>();
-  const at = (ty: Type | undefined, v: unknown) => { const r = ty && info.subst.resolve(ty); if (r?.t === "var" && sc.arith!.includes(r.v) && fraction(v)) float.add(r.v); };
+  // Not one a decimal gave: left open that is an exact fraction (L299),
+  // which holds the number given as it is (L299b).
+  const at = (ty: Type | undefined, v: unknown) => { const r = ty && info.subst.resolve(ty); if (r?.t === "var" && sc.arith!.includes(r.v) && !sc.decimal?.includes(r.v) && fraction(v)) float.add(r.v); };
   own.params.forEach((p, i) => at(t.params[i], known[p]));
   at(t.ret, known.out);
   if (!float.size) return null;
@@ -2119,7 +2132,32 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
     const body = d?.kind === "def" && d.body ? code.nodes[d.body] : null;
     return body?.kind === "lambda" ? { k: "closure", lambda: body.id, env: new Map() } : fromValue(v);
   };
-  const at: Record<string, Term> = Object.fromEntries(Object.entries(known).map(([k, v]) => [k, given(v)]));
+  // A number given at a port that is an exact fraction's (a decimal
+  // nothing settled, L299) is that fraction, its digits exactly: fib3(0.5,
+  // 0.5, n) = 4 asks for 4/1 (L299b).
+  const ready = prepared.get(code), fraction = ready && fractionCase(ready.code);
+  let portTypes: Map<string, Type> | undefined;
+  const typeAt = (port: string): Type | undefined => {
+    if (!portTypes) {
+      portTypes = new Map();
+      const info = ready!.info ?? infer(ready!.code);
+      const sc = info.schemes.get(fn), t = sc && info.subst.resolve(sc.type);
+      const d = ready!.code.nodes[fn], lam = d?.kind === "def" && d.body ? ready!.code.nodes[d.body] : null;
+      if (t?.t === "fn" && lam?.kind === "lambda") {
+        lam.params.forEach((p, i) => { if (t.params[i]) portTypes!.set(p, info.subst.resolve(t.params[i])); });
+        portTypes.set("out", info.subst.resolve(t.ret));
+      }
+    }
+    return portTypes.get(port);
+  };
+  const exact = (port: string, v: unknown): unknown => {
+    if (!fraction || (typeof v !== "number" && typeof v !== "bigint") || (typeof v === "number" && !Number.isFinite(v))) return v;
+    const t = typeAt(port);
+    if (t?.t !== "con" || t.id !== fraction.type) return v;
+    const parts = ratioParts(typeof v === "bigint" ? String(v) : decimal(v));
+    return parts ? { tag: fraction.variant, fields: [norm(parts[0]), norm(parts[1])] } : v;
+  };
+  const at: Record<string, Term> = Object.fromEntries(Object.entries(known).map(([k, v]) => [k, given(exact(k, v))]));
   const read: Reading | undefined = opts.stuck && typeof known.out === "string" ? { text: known.out, at: 0, expected: new Set(), found: new Map() } : undefined;
   const start: State = { sub: new Sub(), eqs: [], waits: [], next: 0, spend: opts.spend, work: opts.work, read };
   const ports = portsOf(code, fn, Object.keys(known));
@@ -2195,6 +2233,21 @@ export const powers = (t: string) => t.replace(/\^(\d+)(?![.\d])/g, (_, d: strin
 
 // With the program's names, a constructor reads by its name (rgb(…), not
 // its hash), the way showValue prints it.
+// Rational's case, once a program with fractions has been read (its id is
+// its hash, the same in every program): showTerm writes one as the
+// language's own `show` does.
+let ratioTag: Id | undefined;
+// A fraction in lowest terms as `show` writes it (numbers-source.ts show
+// fraction): its digits when they end (3/2 is 1.5), else top/bottom.
+function showFraction(top: bigint, bottom: bigint): string {
+  if (bottom === 1n) return String(top);
+  let rest = bottom, places = 0;
+  for (const p of [2n, 5n]) for (let n = 0; rest % p === 0n; rest /= p) places = Math.max(places, ++n);
+  if (rest !== 1n) return `${top}/${bottom}`;
+  const digits = String((top < 0n ? -top : top) * 10n ** BigInt(places) / bottom).padStart(places + 1, "0");
+  return `${top < 0n ? "-" : ""}${digits.slice(0, -places)}.${digits.slice(-places)}`;
+}
+
 export function showTerm(t: Term, names?: Record<string, string>): string {
   const show = (x: Term) => showTerm(x, names);
   if (t instanceof LVar) return `_${t.n}`;
@@ -2209,6 +2262,8 @@ export function showTerm(t: Term, names?: Record<string, string>): string {
       while (isData(d) && d.tag === CONS) { xs.push(show(d.fields[0])); d = d.fields[1]; }
       return isData(d) ? `[${xs.join(", ")}]` : `[${[...xs, `…${show(d)}`].join(", ")}]`;
     }
+    const whole = (x: Term): x is number | bigint => typeof x === "bigint" || (typeof x === "number" && Number.isInteger(x));
+    if (t.tag === ratioTag && t.fields.length === 2 && whole(t.fields[0]) && whole(t.fields[1]) && BigInt(t.fields[1]) > 0n) return showFraction(BigInt(t.fields[0]), BigInt(t.fields[1]));
     const name = names?.[t.tag] ?? t.tag;
     return t.fields.length ? `${name}(${t.fields.map(show).join(", ")})` : name;
   }

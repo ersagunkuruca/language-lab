@@ -95,7 +95,7 @@ const someLiteralNotFloat64 = (code: Code, info: Info) => nodesWhere(code, "plai
 
 // A Float64 literal's digits, as written, as top/bottom: 0.25 is 25/100.
 // Also a typed literal's digits written as text ("0.25" at Rational).
-function decimal(x: number | string): string {
+export function decimal(x: number | string): string {
   const m = /^(-?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(String(x).trim());
   if (!m || !(m[2] + (m[3] ?? ""))) return "0";
   const digits = BigInt(m[2] + (m[3] ?? "")), exp = Number(m[4] ?? 0) - (m[3] ?? "").length;
