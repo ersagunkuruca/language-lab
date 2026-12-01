@@ -336,9 +336,10 @@ function blocksBare(code: Code, pres: Presentation, info: Info | null, defId: Id
         // A number written as text (1/2 at Rational) is a number.
         // A Float64 says it, as float64(0.5), so it reads back as one: a
         // number written alone is the number written (L299d, L296).
-        // A number with a unit says it: 9.81 m/s² (L252).
+        // A number with a unit says it: 9.81 m/s² (L252). One whose digits
+        // a Float64 doesn't hold writes them as kept (L299f, L299g).
         const unit = n.unit && Object.keys(n.unit).length ? ` ${formatUnit(n.unit)}` : "";
-        if (typeof n.value !== "string" || n.of !== undefined) return atom(part("lit", [(n.of === NUMBER && typeof n.value === "number" && !unit ? `as float64(${String(n.value)})` : String(n.value)) + unit], id));
+        if (typeof n.value !== "string" || n.of !== undefined) return atom(part("lit", [(n.of === NUMBER && typeof n.value === "number" && !unit ? `as float64(${String(n.value)})` : n.digits ?? String(n.value)) + unit], id));
         // A width is measured as the pane shows a text, so the pane and the
         // text break at the same places.
         if (pane || measuring) { const l = litLabel(n.value); return atom(part("lit", [l.short], id, l.full)); }
