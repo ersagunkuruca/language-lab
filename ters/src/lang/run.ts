@@ -16,7 +16,7 @@
 // Random, Time and Wait, when nothing in the program handles them, go to it too.
 
 import { madeItem } from "./over.ts";
-import { type Data, type Fn, type Value, bool, unit, toList, fromList, cellOps, sameNumber, usedSameNumber, equal, numberOrder, overflowed, META, type Fuel, OutOfSteps, depth, spendStep, counted, pageOver, type FileFacts, fileInfoValue, Aborted, finiteFloat } from "./run-values.ts";
+import { type Data, type Fn, type Value, bool, unit, toList, fromList, cellOps, sameNumber, usedSameNumber, equal, numberOrder, overflowed, META, type Fuel, OutOfSteps, depth, spendStep, spendSteps, counted, pageOver, type FileFacts, fileInfoValue, Aborted, finiteFloat } from "./run-values.ts";
 import { bytesValue, plainBytes } from "./bytes.ts";
 import { plainRequest, responseValue, type PlainRequest, type PlainResponse } from "./network.ts";
 import { bordered } from "./border.ts";
@@ -1824,7 +1824,11 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
       const known = Object.fromEntries(keys.map((k, i) => [k, vals[i]]));
       const fuel = () => this.fuel;
       // Each step that might unfold forever spends the innermost fuel.
-      const spend = () => { const f = fuel(); return !(f && --f.left < 0); };
+      // With no fuel it spends the page's steps (L312), a hundred a step
+      // (relate.ts's forward counts the same way round): a search that
+      // never ends (a length run backwards goes on to longer lists) stops
+      // as any other run does.
+      const spend = () => { const f = fuel(); if (!f) spendSteps(100); return !(f && --f.left < 0); };
       // A solve with exactly one answer (oneAnswer, MODES.md), or results
       // each computed from the inputs (directions.ts), leaves no choice
       // point: its first answer is the answer.

@@ -180,6 +180,8 @@ export function withSteps<T>(n: number, f: () => T, over?: () => boolean): T {
 }
 // One step outside any `with fuel`: free, except under a page's budget.
 export const spendStep = () => { if (page && (--page.left < 0 || ((page.left & 1023) === 0 && page.over?.()))) throw new OutOfSteps(); };
+// n steps at once (a step of a backwards search, L312).
+export const spendSteps = (n: number) => { if (page && ((page.left -= n) < 0 || page.over?.())) throw new OutOfSteps(); };
 // A page's budget as it is now (null: none), and set (C61 c′: what a
 // map's runs on workers spent comes off it).
 export const stepsLeft = (): number | null => (page ? page.left : null);

@@ -79,3 +79,20 @@ test("a view running directly through definitions that end stops at the deadline
   assert.throws(() => withSteps(1e12, () => htmlText(page as never, evaluatorCall), () => ++asked > 45), OutOfSteps);
   assert.ok(performance.now() - t < 1000, `${Math.round(performance.now() - t)} ms`);
 });
+
+// L312: a step of a backwards search spends the budget too (a hundred of
+// it). Run backwards, a length finds its lists and goes on to longer ones
+// for ever, and an eval of all of them held the session.
+test("a backwards search that never ends runs out of an eval's steps", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { call } = await import("../mcp/server.ts");
+  const dir = mkdtempSync(join(tmpdir(), "l312-"));
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  call("open", { path: dir });
+  const t = performance.now();
+  assert.equal(call("eval", { text: "all(inverse((x) => length(x), 2))" }).text, "stopped: still running after 20,000,000 steps");
+  assert.ok(performance.now() - t < 30000, `${Math.round(performance.now() - t)} ms`);
+  assert.equal(call("eval", { text: "all(inverse((x) => x · x, 9))" }).text, "= [3, -3] : List a where a is a Number");
+});
