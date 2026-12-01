@@ -9,8 +9,9 @@ import { loadProgram } from "../../ters/src/lang/load.ts";
 import { infer } from "../../ters/src/lang/infer.ts";
 import { representationsIn } from "../../ters/src/lang/represent.ts";
 import { represented, type Program } from "../../ters/cli/represented.ts";
-import { lowerCore } from "../src/core-js.ts";
-import { isFloat32, kids, type LType, type SExpr, type SFunc } from "../src/scalar.ts";
+import { emitCoreJs, lowerCore } from "../src/core-js.ts";
+import { execFileSync } from "node:child_process";
+import { isFloat32, kids, type CoreIR, type LType, type SExpr, type SFunc } from "../src/scalar.ts";
 // Whether a type holds a Float32: itself, a field, an item, an input or answer.
 const has = (t: LType | null | undefined, seen = new Set<object>()): boolean => {
   if (!t || typeof t !== "object" || seen.has(t)) return false; seen.add(t);
@@ -25,11 +26,15 @@ const has = (t: LType | null | undefined, seen = new Set<object>()): boolean => 
 
 // The runtime calls given a Float32 anywhere in an argument's type, by name
 // (a cell's deep path left out).
-function into(at: string): string[] {
+function irOf(at: string): CoreIR {
   const p = loadProgram(at), names = p.pres.names, main = p.own.defs.find((d) => names[d] === "main")!;
   const info = infer(p.code, names, undefined, p.options);
   const given: Program = { title: at, code: p.code, own: p.own.defs, names, info, reps: representationsIn(p.code, info, names, p.own.defs), options: p.options };
-  const r = represented(given, main, true), ir = lowerCore(r.code, r.info, r.names, [main]);
+  const r = represented(given, main, true);
+  return lowerCore(r.code, r.info, r.names, [main]);
+}
+function into(at: string): string[] {
+  const ir = irOf(at);
   const typeOf = (e: SExpr, f: SFunc): LType | null => {
     switch (e.k) {
       case "local": return f.locals[e.i] ?? null;
@@ -63,4 +68,23 @@ test("where a Float32 meets the runtime: rain's cells, its frame's draw and its 
 test("where a Float32 meets the runtime: arrays of them, and mnist's cells (C373a)", () => {
   assert.deepEqual(into(at("../../ters/examples/sparks")), ["array.cget0.a1", "array.cget1.a1", "array.cget2.a1", "array.cget3.a1", "array.clength.a1", "array.cset0_1_2_3.a1", "array.get.a1", "array.length.a1", "array.pushFrontOwned.a1"]);
   assert.deepEqual(into(at("../../ters/examples/mnist-page")), ["array.at.a0", "array.length.a0", "array.of.a0", "array.pushOwned.a0", "array.slice.a0", "host:builtin.cells.cell", "host:builtin.cells.write"]);
+});
+
+// A record class with a number field (C374): V8 holds a field as its first
+// value was, so drops made with a whole 0 and then one with a fraction
+// retired the drop's hidden class, and every drop made before migrated
+// when the first frame packed it (rain at 2,000,000 drops: 30 ms became
+// 800 to 1,200). Each such class is made once with fractions where it is
+// defined, that record kept, so a later record with a 0 shares its hidden
+// class with one with a fraction, a collection between them too.
+test("a drop's class starts its numbers as fractions, its first record kept (C374)", () => {
+  const { head } = emitCoreJs(irOf(at("../gaps/rain")));
+  const drop = head.find((h) => h.includes("this.f4 = x4;") && !h.includes("this.f5"));
+  assert.ok(drop, "rain has a class of five fields");
+  const c = /^class (\w+)/.exec(drop)![1];
+  assert.ok(drop.includes(`${c}.$first = new ${c}(0.5, 0.5, 0.5, 0.5, undefined);`), drop);
+  const same = execFileSync(process.execPath, ["--allow-natives-syntax", "--expose-gc", "-e", `${drop}
+gc(); const a = new ${c}(0, 0, 0, 0, 1); gc(); const b = new ${c}(0.25, 0.5, 0.75, 1, 2);
+console.log(%HaveSameMap(a, b));`], { encoding: "utf8" }).trim();
+  assert.equal(same, "true");
 });
