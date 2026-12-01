@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ALL, sumDiff, polar, polarNoLaw, sine, square, sineDouble, ohm, rotate, temperature } from '../src/examples.js';
-import { solve, plan, describe, run, shortfall, relation } from '../src/relation.js';
+import { solve, plan, describe, run, shortfall, relation, stream } from '../src/relation.js';
 import { evaluate } from '../src/expr.js';
 
 const close = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg ?? ''} ${a} ≠ ${b}`);
@@ -203,4 +203,11 @@ test('a double root is found to full precision', async () => {
   assert.deepEqual(roots({ lhs: num(-1), rhs: call('sub', m(m(m(x, x), x), x), m(m(num(2), x), x)) }), [-1, 1]);
   assert.deepEqual(roots({ lhs: num(2), rhs: call('add', call('div', num(1), x), x) }), [1]);
   assert.deepEqual(roots({ lhs: num(-2.25), rhs: call('sub', m(x, x), m(num(3), x)) }), [1.5]);
+});
+
+// L309: the branches' own order gave 0, π, 2π, −2π, 3π, −π.
+test('a periodic family streams the nearer to 0 first, r before −r', () => {
+  const xs = [];
+  for (const sol of stream(sine, plan(sine, ['y']), { y: 0 })) { xs.push(Math.round(sol.values.x / Math.PI)); if (xs.length === 7) break; }
+  assert.deepEqual(xs.map((x) => x + 0), [0, 1, -1, 2, -2, 3, -3]);
 });
