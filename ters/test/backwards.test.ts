@@ -268,6 +268,24 @@ test("a product of factors run backwards to 0 has each factor's root", () => {
   assert.deepEqual(run("sum"), [-4, 3]);
 });
 
+// Typed text's show is show of anything since L299i, which only ran
+// forwards: `all(inverse((x) => show(x + 0.5), "0.75"))` was empty.
+test("show of anything reads a number back, as the number's own show does (L306)", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    k.define(k.def("float"), all(k.fn(["x"], (x) => k.call(SHOW_ANY, k.call(B.add, x, k.lit(0.5)))), k.lit("0.75")));
+    k.define(k.def("int"), all(k.fn(["x"], (x) => k.call(S.concat, k.lit("n="), k.call(SHOW_ANY, k.call(INT_OPS.add, x, k.int(1))))), k.lit("n=5")));
+    k.define(k.def("not a number"), all(k.fn(["x"], (x) => k.call(SHOW_ANY, k.call(B.add, x, k.lit(0.5)))), k.lit("0.750")));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("float"), [0.25]);
+  assert.deepEqual(run("int"), [4]);
+  assert.deepEqual(run("not a number"), []);
+});
+
 test("a function in a variable, closed where it was first used, can be used where more happens", () => {
   // view is shown in a page's text (whose thunk's row is closed: a view
   // may read cells, not write them), then handed to inverse in a function
