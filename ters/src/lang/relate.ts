@@ -732,6 +732,23 @@ function solveSome(s: State): Stream | undefined {
     // with b unknown) pins nothing down: settling it again would be the same
     // state, forever. This group waits for more to be known.
     const head = it.next();
+    // A Float64 polynomial's roots past the scan (L313): it reaches a
+    // thousand either way, so x · x − 3000 · x = −2000000 had no answer and
+    // x · x − 5000 · x = 1 only its small one. They come after the scan's.
+    // Only past it: a double root written in Float64s
+    // (x · x − 0.2 · x + 0.01) has no exact root, and the scan's tolerance
+    // finds it. The roots are exact, so the equations are done with them:
+    // checked again in Float64s, x · x − 5000 · x at 5000.0002 misses 1 by
+    // what the two products round off.
+    // Worked out when first asked for: at the scan's end, or at an answer of its past there.
+    let far: { x: string; beyond: number[] } | null | undefined;
+    const past = () => {
+      if (far !== undefined) return far;
+      const found = whole.size ? null : exactRoots(numeric);
+      return (far = found && { x: found.x, beyond: found.roots.map(Alg.toNumber).filter((r) => Number.isFinite(r) && Math.abs(r) >= 1000).sort((p, q) => Math.abs(p) - Math.abs(q) || q - p) });
+    };
+    const after = (): Stream => { const f = past(); return f?.beyond.length ? disj(...f.beyond.map((r) => eq(new LVar(+f.x.slice(1)), r as Term)))({ ...s, eqs: s.eqs.filter((e) => !numeric.includes(e)) }) : null; };
+    if (head.done) return after();
     if (!head.done && determined.every((x) => head.value.values[x] === null || head.value.values[x] === undefined)) continue;
     let first: IteratorResult<{ values: Record<string, number | null> }> | null = head;
     // A periodic family (angle + 2πk) never ends. If none of its first
@@ -745,7 +762,10 @@ function solveSome(s: State): Stream | undefined {
       if (s.spend && !s.spend()) return null;
       const r = first ?? it.next();
       first = null;
-      if (r.done || left-- <= 0) return null;
+      if (r.done) return after();
+      if (left-- <= 0) return null;
+      // Past the scan the exact roots are the answers: what it found there itself is one of them, less exactly.
+      if (determined.some((x) => Math.abs(r.value.values[x] ?? 0) >= 1000)) { const f = past(); if (f && Math.abs(r.value.values[f.x] ?? 0) >= 1000) return next(); }
       let t: State | null = s;
       for (const x of determined) {
         const val = r.value.values[x];
