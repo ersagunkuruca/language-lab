@@ -178,3 +178,11 @@ test('atan2 is a primitive with inverses on its ray and derivatives', () => {
   assert.equal(solve(rel, { t: 3 * Math.PI / 4, x: 2 }).solutions.length, 0);
   assert.ok(Math.abs(solve(rel, { t: Math.PI / 6, y: 1 }).canonical.x - Math.sqrt(3)) < 1e-9);
 });
+
+// exp(x) · (x − 2) is exactly 0 below about −745, where exp runs out of
+// digits: the scan took each grid point there for a root.
+test('a stretch where the residual is exactly 0 is not a list of roots', async () => {
+  const { call, num, v } = await import('../src/expr.js');
+  const rel = relation({ name: 'here', ports: ['x'], eqs: [{ lhs: num(0), rhs: call('mul', call('exp', v('x')), call('sub', v('x'), num(2))) }] });
+  assert.deepEqual(solve(rel, {}).solutions.map((s) => s.values.x), [2]);
+});
