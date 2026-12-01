@@ -46,6 +46,21 @@ const read = <T>(path: string, fallback: T): T => (existsSync(path) ? readSaved(
 const STYLE: Style = read(join(root, "styles", "blocks.json"), { view: "blocks", notation: {} });
 // A run that doesn't finish is stopped after this many steps.
 export const STEPS = 20_000_000;
+// Or after this long (L318): a backwards search's steps cost more as what
+// it holds grows (a reverse run backwards goes on to longer lists, each
+// step slower than the last), so the count alone never ran out.
+export const LIMIT = { seconds: 10 };
+// A run under both limits, and what to say when one of them stopped it.
+function limited<T>(f: () => T): { value: T } | { stopped: string } {
+  const end = performance.now() + LIMIT.seconds * 1000;
+  let late = false;
+  try {
+    return { value: withSteps(STEPS, f, () => (late = performance.now() > end)) };
+  } catch (e) {
+    if (!(e instanceof OutOfSteps)) throw e;
+    return { stopped: late ? `stopped: still running after ${LIMIT.seconds} s` : `stopped: still running after ${STEPS.toLocaleString("en")} steps` };
+  }
+}
 export const LINES = 40;
 
 export class Session {
@@ -1228,13 +1243,8 @@ export class Session {
     const names = this.namesOver(r.names);
     const rt = { print: (s: string) => out.push(s), names, world: this.world(out, "") };
     const ft = info.typeOf.get(def), t = ft?.t === "fn" ? ft.ret : ft;
-    try {
-      const v = withSteps(STEPS, () => showerFor(r.code, info, names)(runMain(r.code, info, def, rt)));
-      return clip([...out, `= ${v} : ${t ? showIn(t, names, info.subst) : "?"}`]).join("\n");
-    } catch (x) {
-      if (x instanceof OutOfSteps) return clip([...out, `stopped: still running after ${STEPS.toLocaleString("en")} steps`]).join("\n");
-      throw x;
-    }
+    const v = limited(() => showerFor(r.code, info, names)(runMain(r.code, info, def, rt)));
+    return clip([...out, "stopped" in v ? v.stopped : `= ${v.value} : ${t ? showIn(t, names, info.subst) : "?"}`]).join("\n");
   }
 
   // ---------------------------------------------------------------- running
@@ -1253,15 +1263,16 @@ export class Session {
     const rt = { print: (s: string) => out.push(s), names: this.allNames, world };
     let result: string;
     try {
-      result = withSteps(STEPS, () => {
+      const ran = limited(() => {
         // A page prints once, as static HTML (as ters run does).
         if (t?.t === "fn" && !pageProblem(this.info, def, this.allNames)) return `page, as text:\n${pageText(htmlText(runMain(this.code, this.info, def, { ...rt, cells: new Cells(equal) }), evaluatorCall))}`;
         if (!problem) return `exit ${runProgram(this.code, this.info, def, args, rt)}`;
         return `= ${showerFor(this.code, this.info, this.allNames)(runMain(this.code, this.info, def, rt))}`;
       });
+      result = "stopped" in ran ? ran.stopped : ran.value;
     } catch (e) {
-      if (!(e instanceof OutOfSteps) && !out.length) throw e;
-      result = e instanceof OutOfSteps ? `stopped: still running after ${STEPS.toLocaleString("en")} steps` : `✗ ${(e as Error).message}`;
+      if (!out.length) throw e;
+      result = `✗ ${(e as Error).message}`;
     }
     return clip([...out, result]).join("\n");
   }
