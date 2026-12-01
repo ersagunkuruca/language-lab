@@ -80,7 +80,7 @@ test("whole numbers divided are an exact fraction", async () => {
 // L299t: a whole value that isn't written divides the same way, and beside
 // another type it turns into that type.
 test("an Int value divided is an exact fraction", async () => {
-  const [ran, compiled] = await both((k) => {
+  const [ran, compiled] = await both((k, own) => {
     const three = () => k.call(INT_OPS.add, k.int(1), k.int(2));
     return [
       k.call(DIVIDE, three(), k.lit(2)),
@@ -88,9 +88,16 @@ test("an Int value divided is an exact fraction", async () => {
       k.call(DIVIDE, three(), three()),
       k.call(S.equal, k.call(ARITH.mul, k.call(DIVIDE, k.lit(1), three()), k.lit(3)), k.lit(1)),
       k.call(DIVIDE, three(), k.at(NUMBER, 2)),
+      // Given to a function that divides its input, too.
+      k.call(own.half, three()),
+      k.call(own.over, three(), k.lit(4)),
     ];
+  }, (k) => {
+    const half = k.def("half"); k.define(half, k.fn(["x"], (x) => k.call(DIVIDE, x, k.lit(2))));
+    const over = k.def("over"); k.define(over, k.fn(["x", "y"], (x, y) => k.call(S.first, k.thunk(() => k.call(DIVIDE, x, y)), k.thunk(() => k.lit(0)))));
+    return { half, over };
   });
-  assert.deepEqual(ran, ["1.5", "1/3", "1", "true", "1.5"]);
+  assert.deepEqual(ran, ["1.5", "1/3", "1", "true", "1.5", "1.5", "0.75"]);
   assert.deepEqual(compiled, ran);
 });
 
