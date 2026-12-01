@@ -739,3 +739,26 @@ test("an Int's known power run backwards finds its whole roots", () => {
   assert.deepEqual(run("tenth"), [2, -2]);
   assert.deepEqual(run("with itself"), [3, -4]);
 });
+
+// L308: abs run backwards gave nothing at Int (int.abs only ran forward),
+// and −r before r at a fraction (its arms' order).
+test("abs run backwards: both sizes' numbers, the positive first", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const size = (abs: Id) => k.fn(["x"], (x) => k.call(abs, x));
+    k.define(k.def("int"), all(size(INT_OPS.abs), k.int(2)));
+    k.define(k.def("zero"), all(size(INT_OPS.abs), k.int(0)));
+    k.define(k.def("none"), all(size(INT_OPS.abs), k.int(-2)));
+    k.define(k.def("shifted"), all(k.fn(["x"], (x) => k.call(INT_OPS.add, k.call(INT_OPS.abs, x), k.int(1))), k.int(3)));
+    k.define(k.def("fraction"), k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.show, k.call(ARITH.sub, k.call(inverse, size(ARITH.abs), k.lit(2.5)), k.lit(0.5)))))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("int"), [2, -2]);
+  assert.deepEqual(run("zero"), [0]);
+  assert.deepEqual(run("none"), []);
+  assert.deepEqual(run("shifted"), [2, -2]);
+  assert.deepEqual(run("fraction"), ["2", "-3"]);
+});
