@@ -1497,7 +1497,20 @@ export const FILE_INFO = typedef("std.file info", "File info", [], [
   ["file facts", [["kind", () => fiTref("kind", FILE_KIND)], ["size", () => fiTref("size", INT)], ["modified", () => fiTref("modified", INSTANT)]]],
 ]);
 export const FILE_INFO_V = "std.file info.file facts";
-export const std: Code = { nodes: Object.fromEntries(nodes.map((n) => [n.id, n])), defs: [BOOL, UNIT, LIST, OPTIONAL, ABORT, LOG, RANDOM, CHECK, TIME, WAIT, EVENT, INPUT, ATTRIBUTE, HTML, ORDER, OUTCOME, MAP, SET_TYPE, TABLE_ENTRY, ALGEBRA, EXTENDED, TICKET, AWAIT, BRANCH, ALGEBRAIC, TRIG, ARITHMETIC, ORDERED, COST, REPRESENTATION, CONSOLE_TYPE, FILES_TYPE, NETWORK_TYPE, VIEW_ROW, HANDLER_ROW, SOUND_ROW, ROW_TYPE, ...TUPLES, DIVISION, QUEUE, PRIORITY_QUEUE, STATE, SEND, RECEIVE, PIPE, SHOWN, WORD8, WORD32, WORD64, BITS, WORD16, TENSOR, BYTES, JSON_TYPE, DATE, TIME_OF_DAY, INSTANT, EMBEDDING, REQUEST, RESPONSE, LOCALE, SETTINGS, PERMISSIONS, ENVIRONMENT, RELEASE, OPEN_FILE, KEPT_FILES, LITERAL, REAL, POOL, POOL_KEY, MARK, MESH, PLACED, TARGET, DRAW, PASS, FRAME, TEXEL, FILE_KIND, FILE_INFO, IMAGE] };
+// floor and whole part for every number that rounds down (L299h): an
+// interface, as Division is, resolved to the type's own before anything
+// runs (arith.ts). Float64 has them (the prelude's) and so does an exact
+// fraction (the numbers module's), exactly: a decimal nothing settles is
+// one (L299), and through Float64 `floor((0.7 + 0.1) · 10)` was 7 and
+// `show decimals(1.005, 2)` "1.00". whole part has Choice for Float64's
+// sake (infinity has none). The last type
+// made, so no id above moves.
+export const ROUNDING = typedef("std.rounding", "Rounding", ["a"], [
+  ["rounding", [["floor", ([a]) => tfun([tref(a)], tref(a), [])], ["whole part", ([a]) => tfun([tref(a)], tref(INT), [CHOICE])], ["show decimals", ([a]) => tfun([tref(a), tref(INT)], tref(STRING), [])]]],
+], false, true);
+export const ROUNDING_V = "std.rounding.rounding";
+export const ROUNDING_OPS = { floor: `${ROUNDING_V}.floor`, wholePart: `${ROUNDING_V}.whole part`, showDecimals: `${ROUNDING_V}.show decimals` };
+export const std: Code = { nodes: Object.fromEntries(nodes.map((n) => [n.id, n])), defs: [BOOL, UNIT, LIST, OPTIONAL, ABORT, LOG, RANDOM, CHECK, TIME, WAIT, EVENT, INPUT, ATTRIBUTE, HTML, ORDER, OUTCOME, MAP, SET_TYPE, TABLE_ENTRY, ALGEBRA, EXTENDED, TICKET, AWAIT, BRANCH, ALGEBRAIC, TRIG, ARITHMETIC, ORDERED, COST, REPRESENTATION, CONSOLE_TYPE, FILES_TYPE, NETWORK_TYPE, VIEW_ROW, HANDLER_ROW, SOUND_ROW, ROW_TYPE, ...TUPLES, DIVISION, QUEUE, PRIORITY_QUEUE, STATE, SEND, RECEIVE, PIPE, SHOWN, WORD8, WORD32, WORD64, BITS, WORD16, TENSOR, BYTES, JSON_TYPE, DATE, TIME_OF_DAY, INSTANT, EMBEDDING, REQUEST, RESPONSE, LOCALE, SETTINGS, PERMISSIONS, ENVIRONMENT, RELEASE, OPEN_FILE, KEPT_FILES, LITERAL, REAL, POOL, POOL_KEY, MARK, MESH, PLACED, TARGET, DRAW, PASS, FRAME, TEXEL, FILE_KIND, FILE_INFO, IMAGE, ROUNDING] };
 // What the signatures say that a run needs, as data (C251), so the
 // evaluator and a page don't carry the signatures: each builtin's number
 // of inputs, and the builtins that only compute (their row has at most

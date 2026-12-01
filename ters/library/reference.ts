@@ -14,7 +14,7 @@ import { infer } from "../src/lang/infer.ts";
 import { CASES, HTML_MODULE, LIBRARY, NUMBERS, PRELUDE, SIGNALS, SOUNDS, STEADY, TUNINGS, VECTORS } from "../src/lang/library.ts";
 import { checkOptions } from "../src/lang/load.ts";
 import type { Module } from "../src/lang/modules.ts";
-import { DIVIDE, SIGS, std } from "../src/lang/std.ts";
+import { DIVIDE, ROUNDING_OPS, SIGS, std } from "../src/lang/std.ts";
 import { schemeArith, schemeNeeds, showType, Subst, type Type } from "../src/lang/types.ts";
 
 // A module's definition by its name, so the sections below can list them.
@@ -38,6 +38,7 @@ export const SECTIONS: Section[] = [
     ids: [...b("arith.add", "arith.sub", "arith.mul", "arith.neg", "arith.less", "arith.abs"), ...t("arithmetic", "ordered", "literal"), ...b("byItsWays"), ...prelude("at most", "more than", "at least", "smaller", "larger"),
       ...t("trig"), ...["sin", "cos", "tan", "exp", "log"].map((op) => `std.trig.trig.${op}`),
       ...t("division"), DIVIDE,
+      ...t("rounding"), ROUNDING_OPS.floor, ROUNDING_OPS.wholePart, ROUNDING_OPS.showDecimals,
       ...b("div", "sqrt", "pow", "atan2", "abs", "floor", "mod", "float32", "show", "range"), ...prelude("show decimals", "near"), numberAsFloat,
       ...b("int.quotient", "int.remainder", "int.power", "int.lowestTerms", "int.read", "int.toNumber", "int.wholePart", "int.abs", "int.shiftDown", "int.show", "int.range"), ...prelude("whole of", "divided or", "as int"), ...prelude("range from"),
       ...prelude("Rational", "fraction", "as fraction"), ratioAsFloat,
