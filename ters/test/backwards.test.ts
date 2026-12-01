@@ -266,6 +266,12 @@ test("a product of factors run backwards to 0 has each factor's root", () => {
   assert.deepEqual(run("near"), [0.001, 0.002]);
   assert.deepEqual(run("rooted"), [0, 4]);
   assert.deepEqual(run("sum"), [-4, 3]);
+  // The answers come the closest to 0 first, and of r and −r, r first
+  // (L307): the canonical answer leads, as √ gives it.
+  const inOrder = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(inOrder("three"), [0, 1, -1]);
+  assert.deepEqual(inOrder("four"), [1, -2, 3, -4]);
+  assert.deepEqual(inOrder("sum"), [3, -4]);
 });
 
 // Typed text's show is show of anything since L299i, which only ran
