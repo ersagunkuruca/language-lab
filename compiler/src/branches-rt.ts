@@ -1049,7 +1049,14 @@ const gpuPerItem: number[] = [];
 let gpuMapsRun = 0;
 // For a test: how many maps ran on the GPU.
 export const pageMapsOnGpu = () => gpuMapsRun;
-export function pageGpu(sites: Record<number, GpuMap>): void { gpuSites = sites; }
+export function pageGpu(sites: Record<number, GpuMap>): void {
+  gpuSites = sites;
+  // A map whose answers stay on the GPU (G13b) is made for it: its
+  // pipeline is asked for now, as the page loads, not at its first run
+  // (rain's took 750 ms from its first tick, the first frame waiting on it).
+  if (typeof document === "undefined" || !(globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu) return;
+  for (const [site, m] of Object.entries(sites)) if (m.resident) void gpuOf().then((g) => { if (g) pipeOf(g, Number(site), m.wgsl); });
+}
 type Gpu = { dev: GPUDeviceLike; pipes: Map<number, Promise<unknown>>; ready: Set<number>; spare: Map<string, GpuBuf[]> };
 // What of WebGPU this uses, typed loosely (the compiler has no DOM types).
 type GPUDeviceLike = { pushErrorScope(f: string): void; popErrorScope(): Promise<unknown>; createBuffer(d: object): GpuBuf; createShaderModule(d: object): unknown; createComputePipelineAsync(d: object): Promise<{ getBindGroupLayout(i: number): unknown }>; createBindGroup(d: object): unknown; createCommandEncoder(): { beginComputePass(): { setPipeline(p: unknown): void; setBindGroup(i: number, g: unknown): void; dispatchWorkgroups(x: number, y: number): void; end(): void }; copyBufferToBuffer(a: GpuBuf, ao: number, b: GpuBuf, bo: number, n: number): void; clearBuffer(b: GpuBuf): void; finish(): unknown }; queue: { writeBuffer(b: GpuBuf, o: number, d: ArrayBufferView): void; submit(c: unknown[]): void } };
@@ -1060,6 +1067,11 @@ const gpuOf = (): Promise<Gpu | null> => (gpu ??= (async () => {
   const dev = await pageDevice<GPUDeviceLike>();
   return dev ? { dev, pipes: new Map(), ready: new Set(), spare: new Map() } : null;
 })());
+// A kernel's pipeline, asked for once.
+const pipeOf = (g: Gpu, key: number, code: string): Promise<unknown> => {
+  if (!g.pipes.has(key)) g.pipes.set(key, g.dev.createComputePipelineAsync({ layout: "auto", compute: { module: g.dev.createShaderModule({ code }), entryPoint: "lab_main" } }));
+  return g.pipes.get(key)!;
+};
 // The buffers a site's runs use, made once (G27b): each run takes what it
 // needs from what waits, of its size and use, and gives it back when done;
 // a kept list's when no cell holds it (gpu-device.ts GpuItems). At most
@@ -1207,8 +1219,7 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
     // the next run comes here or stays on the CPU (on a GPU, rain's 100
     // ms first wait sent 200,000 drops back to the CPU for 3 s).
     const piped = async (key: number, code: string) => {
-      if (!g.pipes.has(key)) g.pipes.set(key, dev.createComputePipelineAsync({ layout: "auto", compute: { module: dev.createShaderModule({ code }), entryPoint: "lab_main" } }));
-      const t = performance.now(), p = await g.pipes.get(key)! as { getBindGroupLayout(i: number): unknown };
+      const t = performance.now(), p = await pipeOf(g, key, code) as { getBindGroupLayout(i: number): unknown };
       if (!g.ready.has(key)) { g.ready.add(key); setup += performance.now() - t; }
       return p;
     };
