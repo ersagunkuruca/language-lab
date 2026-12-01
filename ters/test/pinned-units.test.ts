@@ -48,12 +48,12 @@ test("a pin's unit variables: whole powers, numbered as they first appear", () =
 
 test("an edit that keeps a pinned function's type but changes its units is refused at it", () => {
   const { s, def } = program();
-  def("rate", ["amount", "time"], "amount / 2.0 / time");
+  def("rate", ["amount", "time"], "amount / 2 / time");
   def("speed", [], "rate(100.0 m, 9.86 s)");
   s.pin("rate");
-  assert.throws(() => s.replace("rate", "amount · time", "amount / 2.0 / time"), /rate is pinned to \(Float64 u, Float64 v\) -\[Choice\]-> Float64 u\/v, and this makes it \(Float64 u, Float64 v\) -\[Choice\]-> Float64 u·v/);
+  assert.throws(() => s.replace("rate", "amount · time", "amount / 2 / time"), /rate is pinned to \(Float64 u, Float64 v\) -\[Choice\]-> Float64 u\/v, and this makes it \(Float64 u, Float64 v\) -\[Choice\]-> Float64 u·v/);
   // One that keeps them (more general, too) is taken.
-  s.replace("rate", "amount / time", "amount / 2.0 / time");
+  s.replace("rate", "amount / time", "amount / 2 / time");
   assert.equal(s.errors(), "ok");
 });
 
@@ -81,11 +81,11 @@ test("a published module's pins carry their units, and a program using it is che
 
 test("a new version that changes the units it promises isn't taken by an upgrade", () => {
   const { s, def } = program();
-  def("rate", ["amount", "time"], "amount / 2.0 / time");
+  def("rate", ["amount", "time"], "amount / 2 / time");
   const rate = defNamed(s, "rate");
   const v1 = publishVersion(null, "rates", s.code, s.names, [rate], LIBRARY.code, LIBRARY.pins);
   assert.ok(v1.ok);
-  s.replace("rate", "amount · time", "amount / 2.0 / time");
+  s.replace("rate", "amount · time", "amount / 2 / time");
   const v2 = publishVersion(v1.module, "rates", s.code, s.names, [rate], LIBRARY.code, LIBRARY.pins);
   assert.ok(v2.ok);
   const [a, b] = v2.module.lineages![rate];

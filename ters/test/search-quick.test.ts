@@ -28,7 +28,7 @@ test("arithmetic inside a search gives the search's values, where it fails and w
     ["optional(reach(ray(1.0, 0.0), 5.0) / 0.0)", "none : Optional Float64"],
     ["first(sqrt(2.0 × 8.0) + 1.0, else 0.0)", "5 : Float64"],
     // A choice among the inputs: every way is still followed, and a failed one dropped.
-    ["all(one of([1.0, 2.0, 0.0]) × 2.0 + 1.0)", "[3, 5, 1] : List Float64"],
+    ["all(one of([as float64(1), as float64(2), as float64(0)]) × 2 + 1)", "[3, 5, 1] : List Float64"],
     ["all((6.0 + 1.0) / one of([1.0, 0.0, 2.0]) − 1.0)", "[6, 2.5] : List Float64"],
     ["count((6.0 + 1.0) / one of([1.0, 0.0, 2.0]) − 1.0)", "2 : Int"],
     ["all(reach(ray(one of([0.0, 1.0]), one of([0.0, 4.0])), 9.0))", "[-1, 5.5, -1, 5] : List Float64"],
