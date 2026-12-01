@@ -621,7 +621,33 @@ function solveSome(s: State): Stream | undefined {
   if (empty.length) return settle({ ...s, eqs: s.eqs.filter((e) => !empty.includes(e)) });
   const numeric = s.eqs.filter((e) => !e.exact);
   const one = numeric.filter((e) => new Set([...varsOf(e.lhs), ...varsOf(e.rhs)]).size === 1);
-  const tries = [...one.map((e) => [e]), ...(numeric.length <= 6 && numeric.length > 1 ? [numeric] : [])];
+  // Each operation's output put where it is used, when that leaves one
+  // equation of one unknown: x · (x − 1) · (x + 1) = 0 is t = x − 1,
+  // u = x + 1, w = x · t and 0 = w · u. Solved as a system, the last was
+  // read as w = 0 and u's root, −1, was lost. The outputs follow from x by
+  // their own equations.
+  const inlined = ((): Eq | null => {
+    if (one.length || numeric.length < 2) return null;
+    const defs = new Map<string, Expr>(), rest: Eq[] = [];
+    for (const e of numeric) {
+      if (e.lhs.k === "var" && !defs.has(e.lhs.name!) && !varsOf(e.rhs).has(e.lhs.name!)) defs.set(e.lhs.name!, e.rhs);
+      else rest.push(e);
+    }
+    if (rest.length !== 1) return null;
+    let size = 0;
+    const into = (e: Expr, seen: string[]): Expr | null => {
+      if (++size > 4000) return null;
+      if (e.k === "var") { const d = seen.includes(e.name!) ? undefined : defs.get(e.name!); return d ? into(d, [...seen, e.name!]) : e; }
+      if (!e.args) return e;
+      const args = e.args.map((a) => into(a, seen));
+      return args.some((a) => !a) ? null : { ...e, args: args as Expr[] };
+    };
+    const lhs = into(rest[0].lhs, []), rhs = lhs && into(rest[0].rhs, []);
+    if (!lhs || !rhs) return null;
+    const eq: Eq = { lhs, rhs }, [x, ...more] = vars(eq);
+    return x && !more.length ? { ...eq, whole: numeric.some((e) => e.whole && vars(e).includes(x)) } : null;
+  })();
+  const tries = [...one.map((e) => [e]), ...(inlined ? [[inlined]] : []), ...(numeric.length <= 6 && numeric.length > 1 ? [numeric] : [])];
   for (const group of tries) {
     const ports = [...new Set(group.flatMap((e) => [...varsOf(e.lhs), ...varsOf(e.rhs)]))];
     const rel = relation({ name: "here", ports, eqs: group } as never) as { ports: string[] };
