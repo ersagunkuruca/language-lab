@@ -839,7 +839,13 @@ function leaveOpen(info: Info, t: Typed): Typed {
   // The one power is first where ^ was read with a whole exponent (marked
   // glyph there; another ^ doesn't offer it). Called by name, power(0.1, 2),
   // it ranks as any meaning does (L299o).
-  const later = (op: Id) => (op === WHOLE_POWER && t.glyph ? -1 : exact && op === SHOW_ANY ? -1 : exactAt(op) ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact || args.every(written) ? -1 : 1);
+  // Typed / is the one divide unless a side is surely a Float64 (a unit,
+  // a name or a call that is one, sqrt(…)): an Int divided is a fraction
+  // too, power(length(xs), 3) / 3 is 8/3 (L299t).
+  const outOf = (op: Id) => { const sig = SIGS[op] ? sigType(info, op) : undefined, s = sig ? sigSubst(info) : info.subst; const ty = sig ?? info.typeOf.get(op); const r = ty && s.resolve(ty); return r?.t === "fn" ? s.resolve(r.ret) : undefined; };
+  const isFloat = (ty: Type | undefined) => ty?.t === "con" && ty.id === NUMBER;
+  const surelyFloat = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && (!!x.float || !!x.unit) : "ref" in x ? isFloat(info.typeOf.get(x.ref) && info.subst.resolve(info.typeOf.get(x.ref)!)) : "op" in x && (x.alts ?? [x.op]).every((op) => isFloat(outOf(op)));
+  const later = (op: Id) => (op === WHOLE_POWER && t.glyph ? -1 : (exact || (args.some(fraction) && !args.some(surelyFloat))) && op === SHOW_ANY ? -1 : exactAt(op) ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact || !args.some(surelyFloat) ? -1 : 1);
   const ranked = t.alts.map((op, k) => ({ op, k, n: settles(op), x: exotic(op), lib: +fromLibrary(op), f: later(op) })).sort((a, b) => a.f - b.f || a.lib - b.lib || a.x - b.x || a.n - b.n || a.k - b.k).map((x) => x.op);
   const alts = ranked.flatMap((op) => twinned(op) ? [op.replace(/^builtin\./, "builtin.int."), op] : op.startsWith("builtin.int.") && t.alts!.includes(op.replace(/^builtin\.int\./, "builtin.")) && twinned(op.replace(/^builtin\.int\./, "builtin.")) ? [] : [op]);
   // When every meaning settles an open input, each at a type of its own
