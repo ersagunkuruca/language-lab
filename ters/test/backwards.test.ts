@@ -490,10 +490,18 @@ test("a search stops when a recursion can't reach its answer any more: fibFast(n
   let n = "", h = "", d = "";
   k.define(fib3, k.fn(["a", "b", "k"], (a, b, i) => k.if(k.equal(i, k.lit(0)), a, k.call(fib3, b, k.call(ARITH.add, a, b), k.call(ARITH.sub, i, k.lit(1))))));
   k.define(fast, k.fn(["n"], (x) => ((n = x), k.call(fib3, k.lit(1), k.lit(1), x))));
-  // The same over Float64: 0.5, 0.5, 1, 1.5, 2.5, 4, … (Said to be
-  // Float64s: left open they are exact fractions (L299), which the bounds
-  // don't follow yet, L299b.)
+  // The same over Float64: 0.5, 0.5, 1, 1.5, 2.5, 4, …
   k.define(halves, k.fn(["n"], (x) => ((h = x), k.call(fib3, k.at(NUMBER, 0.5), k.at(NUMBER, 0.5), x))));
+  // And over exact fractions, what decimals nothing settles are (L299):
+  // the 4 asked for is 4/1, and the bounds follow a fraction as the
+  // doubles around it (L299b).
+  const exact = k.def("exact halves"), shifted = k.def("shifted");
+  let e = "", sh = "";
+  k.define(exact, k.fn(["n"], (x) => ((e = x), k.call(fib3, k.lit(0.5), k.lit(0.5), x))));
+  // A fraction written inside the recursion: a + 0.25 each step from 0.1.
+  const climb = k.def("climb");
+  k.define(climb, k.fn(["a", "k"], (a, i) => k.if(k.equal(i, k.lit(0)), a, k.call(climb, k.call(ARITH.add, a, k.lit(0.25)), k.call(ARITH.sub, i, k.lit(1))))));
+  k.define(shifted, k.fn(["n"], (x) => ((sh = x), k.call(climb, k.lit(0.1), x))));
   // Counting down: down(a, k) = if k = 0 then a else down(a − 1, k − 1).
   // a only falls, so once it is below 3, down(a, k) = 3 can't be.
   const count = k.def("count");
@@ -512,6 +520,11 @@ test("a search stops when a recursion can't reach its answer any more: fibFast(n
   // Not a Fibonacci number: no answer, and the search says so.
   assert.deepEqual(solve(fast, 9, n), []);
   assert.deepEqual(solve(halves, 4, h), ["5"]);
+  assert.deepEqual(solve(exact, 4, e), ["5"]);
+  assert.deepEqual(solve(exact, 5, e), []);
+  // 0.1 + 3 · 0.25 = 0.85 exactly, which the Float64 sum isn't.
+  assert.deepEqual(solve(shifted, 0.85, sh), ["3"]);
+  assert.deepEqual(solve(shifted, 0.9, sh), []);
   assert.deepEqual(solve(down, 3, d), ["7"]);
 });
 

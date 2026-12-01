@@ -238,6 +238,9 @@ never succeed, that goes on until the budget ends. Two improvements help:
   ends, and so do the Fibonacci numbers with signs that take turns,
   which go both ways. Prior art: abstract interpretation over intervals
   with widening (Patrick and Radhia Cousot, POPL 1977).
+  Exact fractions are followed too (L299b): a decimal nothing settles is
+  one (L299), so `fib3(0.5, 0.5, n) = 4` asks for 4/1, a fraction is read
+  as the doubles around it, and the search ends with `n = 5`.
 
 ### Adding a helper function
 
