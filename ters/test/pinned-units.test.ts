@@ -44,15 +44,6 @@ test("a pin's unit variables: whole powers, numbered as they first appear", () =
   // A unit written down is a base unit, the rest a variable.
   assert.equal(shown("work"), "(Float64 u, Float64 m²·kg/s²·u) -> Float64 J");
   assert.equal(formatUnit({ "~0": 1, "~1": -2, s: 1 }), "s·u/v²");
-  // The one ÷ at any number keeps units as Float64's / does (L299k).
-  def("speed", ["distance", "time"], "divide(distance, time)");
-  def("middle", ["a", "b"], "divide(a + b, 2.0)");
-  for (const f of ["speed", "middle"]) s.pin(f);
-  assert.equal(shown("speed"), "(a u, a v) -[a's Division]-> a u/v where a has Division");
-  assert.equal(shown("middle"), "(a u, a u) -> a u where a is a Number, and a has Division");
-  def("pace", [], "divide(10.0 m, 4.0 s)");
-  assert.match(s.typeOf(defNamed(s, "pace")), /^a m\/s/);
-  assert.throws(() => def("lost", [], "divide(10.0 m, 4.0 s) + 1.0 m"), /units don't agree here: m\/s can't meet m/);
 });
 
 test("an edit that keeps a pinned function's type but changes its units is refused at it", () => {

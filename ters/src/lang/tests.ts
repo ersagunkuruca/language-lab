@@ -28,10 +28,17 @@ export const TEST_HANDLES = discharge("a test run by ters test", [CHECK, CHOICE]
 
 // Small values of a type, smallest first; null when there are none to
 // make (a function, a type with no case that ends).
-export function smallValues(t: Type, code: Code, depth = 3): Value[] | null {
+export function smallValues(t: Type, code: Code, depth = 3, exact?: (v: number) => boolean): Value[] | null {
   // A law for any type is tried at Int, as QuickCheck and SmallCheck
-  // default a type variable to one type.
-  if (t.t === "var") return smallValues({ t: "con", id: INT, args: [] }, code, depth);
+  // default a type variable to one type. A number a written decimal is
+  // among (`exact`) is an exact fraction where nothing settles it (L299),
+  // so there it is tried at fractions: markov-page's weather, 0.9 · sunny
+  // + 0.5 · rainy over any number, was given Ints, and its fractions'
+  // multiply met a plain 0.
+  if (t.t === "var") {
+    const fr = exact?.(t.v) ? fractionCase(code) : undefined;
+    return smallValues({ t: "con", id: fr ? fr.type : INT, args: [] }, code, depth);
+  }
   if (t.t !== "con") return null;
   if (t.id === NUMBER) return [0, 1, -1, 0.5, 1e-9, 3];
   if (t.id === INT) return [0, 1, -1, 2, -2, 3, -3];
@@ -43,7 +50,7 @@ export function smallValues(t: Type, code: Code, depth = 3): Value[] | null {
   const fr = fractionCase(code);
   if (fr && t.id === fr.type) return [[0, 1], [1, 1], [-1, 1], [1, 2], [-1, 2], [2, 1], [1, 3], [3, 2]].map((f) => ({ tag: fr.variant, fields: f }));
   if (t.id === LIST) {
-    const xs = depth > 0 ? smallValues(t.args[0], code, depth - 1) : [];
+    const xs = depth > 0 ? smallValues(t.args[0], code, depth - 1, exact) : [];
     if (!xs) return [toList([])];
     const few = xs.slice(0, 3);
     const out: Value[][] = [[]];
@@ -60,7 +67,7 @@ export function smallValues(t: Type, code: Code, depth = 3): Value[] | null {
   for (const v of td.variants) {
     const variant = code.nodes[v] as NodeOf<"variant">;
     const fields = variant.fields.map((f) => typeOfField(code, (code.nodes[f] as NodeOf<"field">).type, subst));
-    const parts = fields.map((ft) => (ft ? smallValues(ft, code, depth - 1) : null));
+    const parts = fields.map((ft) => (ft ? smallValues(ft, code, depth - 1, exact) : null));
     if (parts.some((p) => !p || !p.length)) continue;
     for (const fs of bySize(parts as Value[][], 12)) out.push({ tag: v, fields: fs });
   }
@@ -271,7 +278,7 @@ export function testInputs(code: Code, info: Info, names: Names, d: Id, saved: R
   // function sweeps the functions, not each one's inputs (T7e14c).
   const per = given && ways.some((w) => w.fns.size) ? Math.min(FN_CASES, Math.max(1, Math.floor((CASES - inputs.length) / ways.length))) : CASES - inputs.length;
   for (const w of ways) {
-    const smalls = t.params.map((p, i) => w.fns.has(i) ? [w.fns.get(i)!] : smallValues(w.s.zonk(p), code));
+    const smalls = t.params.map((p, i) => w.fns.has(i) ? [w.fns.get(i)!] : smallValues(w.s.zonk(p), code, 3, (v) => w.s.decimal.has(v)));
     if (smalls.every((x) => x)) inputs.push(...bySize(smalls as Value[][], per));
   }
   return inputs;
