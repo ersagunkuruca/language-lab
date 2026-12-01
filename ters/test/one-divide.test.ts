@@ -77,6 +77,23 @@ test("whole numbers divided are an exact fraction", async () => {
   assert.deepEqual(compiled, ran);
 });
 
+// L299t: a whole value that isn't written divides the same way, and beside
+// another type it turns into that type.
+test("an Int value divided is an exact fraction", async () => {
+  const [ran, compiled] = await both((k) => {
+    const three = () => k.call(INT_OPS.add, k.int(1), k.int(2));
+    return [
+      k.call(DIVIDE, three(), k.lit(2)),
+      k.call(DIVIDE, k.lit(1), three()),
+      k.call(DIVIDE, three(), three()),
+      k.call(S.equal, k.call(ARITH.mul, k.call(DIVIDE, k.lit(1), three()), k.lit(3)), k.lit(1)),
+      k.call(DIVIDE, three(), k.at(NUMBER, 2)),
+    ];
+  });
+  assert.deepEqual(ran, ["1.5", "1/3", "1", "true", "1.5"]);
+  assert.deepEqual(compiled, ran);
+});
+
 test("divide's type says Division; Int has none", () => {
   const half = check((k) => {
     const d = k.def("half"); k.define(d, k.fn(["x"], (x) => k.call(DIVIDE, x, k.lit(2))));
@@ -93,7 +110,14 @@ test("divide's type says Division; Int has none", () => {
   assert.equal(showType(s.type, half.names, undefined, s.subs ?? [], schemeNeeds(s), s.effectsAt), "(a, a) -[a's Division]-> a where a has Division");
   assert.deepEqual(s.effectsAt?.map(([, iface]) => iface), [DIVISION]);
   assert.equal(showIn(s.type, half.names, half.info.subst), "(a, a) -[a's Division]-> a where a has Division");
-  const int = check((k) => { const u = k.def("use"); k.define(u, k.fn(["n"], (n) => k.call(DIVIDE, k.call(INT_OPS.add, n, k.int(2)), k.int(3)))); });
+  // A whole value divided is an exact fraction (L299t): the Ints turn into
+  // the other side's type, or into a fraction when both are Int.
+  const use = check((k) => { const u = k.def("use"); k.define(u, k.fn(["n"], (n) => k.call(DIVIDE, k.call(INT_OPS.add, n, k.int(2)), k.int(3)))); });
+  assert.deepEqual(use.info.errors, []);
+  const u = use.info.schemes.get(use.code.defs.find((x) => use.names[x] === "use")!)!;
+  assert.equal(showType(u.type, use.names, undefined, u.subs ?? [], schemeNeeds(u), u.effectsAt), "(Int) -> Rational");
+  // Where the answer has to be an Int there is no divide to use.
+  const int = check((k) => { const u = k.def("use"); k.define(u, k.fn(["n"], (n) => k.call(INT_OPS.add, k.call(DIVIDE, n, n), k.int(3)))); });
   assert.deepEqual(int.info.errors.map((e) => e.message), ["Int has no divide: use quotient and remainder, or turn it into a Float64 (as float64) or a fraction (as fraction) first"]);
 });
 
