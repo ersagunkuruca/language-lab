@@ -293,7 +293,9 @@ function tearRoots(s, env, ks, tol, range, maxRoots) {
     for (let n = 0; n < N; n++) {
       const [x0, x1, f0, f1] = [xs[n], xs[n + 1], fs[n], fs[n + 1]];
       if (!Number.isFinite(f0) || !Number.isFinite(f1)) continue;
-      if (f0 === 0) { accept(x0); continue; }
+      // (0 at the next point too is no root but a stretch where the
+      // residual has run out of digits: exp(x) · (x − 2) is 0 below −745)
+      if (f0 === 0) { if (f1 !== 0 && !(n > 0 && fs[n - 1] === 0)) accept(x0); continue; }
       if (f0 * f1 < 0) {
         // sign change: bisect
         let a = x0, b = x1, fa = f0;
@@ -319,7 +321,7 @@ function tearRoots(s, env, ks, tol, range, maxRoots) {
         accept((a + b) / 2);
       }
     }
-    if (fs[N] === 0) accept(xs[N]);
+    if (fs[N] === 0 && fs[N - 1] !== 0) accept(xs[N]);
     // closest to zero first; periodic residuals have endless roots, keep a few
     out.push(...roots.sort((p, q) => Math.abs(p.x) - Math.abs(q.x)).slice(0, maxRoots));
   }
