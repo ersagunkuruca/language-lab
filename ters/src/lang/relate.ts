@@ -138,9 +138,11 @@ function fromLeaf(x: unknown): Term {
 // at: an Algebraic constant, exactly (v is near it).
 interface Expr { k: "num" | "var" | "call"; v?: number; name?: string; f?: string; args?: Expr[]; at?: Algebraic }
 // whole: an Int operation's, so its unknowns take only whole answers.
+// ratio: a fraction operation's (exact too): its answers are the roots
+// that are fractions (L299j).
 // exact: an Algebraic operation's, solved exactly (exactRoots), never by
 // the numeric solver.
-interface Eq { lhs: Expr; rhs: Expr; whole?: boolean; exact?: boolean }
+interface Eq { lhs: Expr; rhs: Expr; whole?: boolean; exact?: boolean; ratio?: boolean }
 type Wait =
   | { k: "concat"; a: Term; b: Term; c: Term }
   | { k: "show"; n: Term; s: Term }
@@ -501,6 +503,16 @@ const eq = (a: Term, b: Term): Goal => (s) => { const t = unify(a, b, s); return
 
 // ---------------------------------------------------------------- constraints
 
+// A fraction (the numbers module's ratio) as a constant of a fraction
+// operation's equation (L299j); null with a part still unknown.
+const isRatio = (t: Term): t is DataT => isData(t) && ratioTag !== undefined && t.tag === ratioTag;
+const ratioExpr = (t: DataT, s: State): Expr | null => {
+  const [top, bottom] = t.fields.map((f) => walk(f, s));
+  if ((typeof top !== "number" && typeof top !== "bigint") || (typeof bottom !== "number" && typeof bottom !== "bigint")) return null;
+  const at = Alg.fraction(BigInt(top), BigInt(bottom));
+  return { ...(enum_(Alg.toNumber(at)) as Expr), at };
+};
+
 // An Algebraic value as a constant of an equation.
 const algExpr = (t: Term, s: State): Expr | null => {
   const v = isData(t) && t.tag === ALGEBRAIC_V ? toValue(deep(t, s)) : undefined;
@@ -519,14 +531,16 @@ const toExpr = (t: Term, s: State): Expr | null => {
   return typeof t === "number" ? enum_(t) as Expr : typeof t === "bigint" ? enum_(Number(t)) as Expr : null;
 };
 
-function substExpr(e: Expr, s: State): Expr {
+function substExpr(e: Expr, s: State, ratio = false): Expr {
   if (e.k === "var" && e.name!.startsWith("?")) {
     const t = walk(new LVar(+e.name!.slice(1)), s);
     const a = algExpr(t, s);
     if (a) return a;
+    // A fraction with a part still unknown is unknown yet.
+    if (ratio && isRatio(t)) return ratioExpr(t, s) ?? e;
     return typeof t === "number" || typeof t === "bigint" ? enum_(Number(t)) as Expr : t instanceof LVar ? evar(`?${t.n}`) as Expr : (() => { throw new TypeMismatch(); })();
   }
-  if (e.k === "call") return { ...e, args: e.args!.map((a) => substExpr(a, s)) };
+  if (e.k === "call") return { ...e, args: e.args!.map((a) => substExpr(a, s, ratio)) };
   return e;
 }
 class TypeMismatch extends Error {}
@@ -548,7 +562,7 @@ function settle(s: State): Stream {
   if (s.asleep?.eqs && s.eqs.length + s.asleep.eqs <= AWAKE) s = wakeEqs(s);
   let eqs: Eq[];
   try {
-    eqs = s.eqs.map((e) => ({ ...e, lhs: substExpr(e.lhs, s), rhs: substExpr(e.rhs, s) }));
+    eqs = s.eqs.map((e) => ({ ...e, lhs: substExpr(e.lhs, s, e.ratio), rhs: substExpr(e.rhs, s, e.ratio) }));
   } catch (e) {
     if (e instanceof TypeMismatch) return null;
     throw e;
@@ -584,14 +598,21 @@ const PERIODS = 64;
 // where simultaneous equations like a + b = 10, a − b = 4 get eliminated.
 function solveSome(s: State): Stream | undefined {
   if (!s.eqs.length) return undefined;
-  const exact = s.eqs.filter((e) => e.exact);
-  if (exact.length) {
+  // Algebraic's equations, then fractions': a program's unknown is one or
+  // the other by its type.
+  for (const fractions of [false, true]) {
+    const exact = s.eqs.filter((e) => e.exact && !!e.ratio === fractions);
+    if (!exact.length) continue;
     const found = exactRoots(exact);
+    if (!found) continue;
     // Each real root is an answer, smallest first; the operations' own
-    // waits then work out the rest exactly and check it.
-    if (found) return disj(...found.roots.map((r) => eq(new LVar(+found.x.slice(1)), fromValue(ofAlg(r)))))({ ...s, eqs: s.eqs.filter((e) => !e.exact) });
+    // waits then work out the rest exactly and check it. Over fractions
+    // only a root that is one is an answer: x · x = 0.25 has 0.5 and −0.5,
+    // x · x = 0.5 none.
+    const roots = fractions ? found.roots.flatMap((r) => { const f = Alg.asFraction(r); return f ? [dataT(ratioTag!, [norm(f[0]), norm(f[1])])] : []; }) : found.roots.map((r) => fromValue(ofAlg(r)));
+    return disj(...roots.map((r) => eq(new LVar(+found.x.slice(1)), r)))({ ...s, eqs: s.eqs.filter((e) => !exact.includes(e)) });
   }
-  if (exact.length === s.eqs.length) return undefined;
+  if (s.eqs.every((e) => e.exact)) return undefined;
   // An equation that holds whatever its unknown is (0 = 0 · angle, at the
   // origin) says nothing about it: it's dropped, and the unknown stays free.
   const vars = (e: Eq) => [...new Set([...varsOf(e.lhs), ...varsOf(e.rhs)])];
@@ -1173,7 +1194,12 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
   }
 
-  const isBuiltinCall = (id: Id) => { const h = nodes[(nodes[id] as Call).fn]; return h.kind === "ref" && nodes[h.target]?.kind === "builtin"; };
+  // So does a fraction operation (fractionGoal), and with its inputs
+  // unknown it is an equation as Int's are (L299j).
+  const isBuiltinCall = (id: Id) => {
+    const h = nodes[(nodes[id] as Call).fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
+    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && fractionOps.has(t.body));
+  };
 
   // What a waiting goal needs: a call its inputs or its value, a solve
   // what it's given, a fold one level down its part or its result.
@@ -1454,7 +1480,22 @@ export function interpreter(given: Code, opts: Options = {}) {
         },
       });
     }
-    if (f.k === "closure" && fractionOps.has(f.lambda)) return fractionGoal(fractionOps.get(f.lambda)!, args, out);
+    if (f.k === "closure" && fractionOps.has(f.lambda)) {
+      const op = fractionOps.get(f.lambda)!, g = fractionGoal(op, args, out);
+      // With an input unknown, + − · −x is also an equation, as an
+      // Algebraic's is: one side from the other two is fractionGoal's, and
+      // the unknown met more than once (x · x − x = 0.75) is a polynomial's
+      // root (L299j).
+      const eqOp = op === "add fractions" ? "add" : op === "subtract fractions" ? "sub" : op === "multiply fractions" ? "mul" : op === "negate fraction" ? "neg" : null;
+      if (!eqOp) return g;
+      return (s) => {
+        if (args.every((t) => !(walk(t, s) instanceof LVar))) return g(s);
+        const expr = (t: Term) => { const x = walk(t, s); return x instanceof LVar ? evar(`?${x.n}`) as Expr : isRatio(x) ? ratioExpr(x, s) : null; };
+        const es = args.map(expr), o = expr(out);
+        if (!o || es.some((e) => !e)) return g(s);
+        return g({ ...s, eqs: [...s.eqs, { lhs: o, rhs: ecall(eqOp, ...es) as Expr, exact: true, ratio: true }] });
+      };
+    }
     if (f.k === "closure" && grammarOps.has(f.lambda)) return grammarGoal(grammarOps.get(f.lambda)!, args, out);
     if (f.k === "closure") {
       const c = f;
@@ -1516,18 +1557,9 @@ export function interpreter(given: Code, opts: Options = {}) {
       return isData(g) && g.tag === ratio ? [g.fields[0] as Int, g.fields[1] as Int] : undefined;
     };
     const known = (s: State) => sides.map((t) => value(t, s));
-    const squared = (s: State) => { if (op !== "multiply fractions") return false; const x = walk(args[0], s); return x instanceof LVar && x === walk(args[1], s) && !!value(out, s); };
     return wait({
-      k: "later", text: op, on: sides, ready: (s) => known(s).filter((x) => !x).length <= 1 || squared(s), then: (s) => {
+      k: "later", text: op, on: sides, ready: (s) => known(s).filter((x) => !x).length <= 1, then: (s) => {
         const xs = known(s);
-        // x · x = o: the fractions whose square it is, two, one (0) or
-        // none, as Int's x · x has its whole roots (L86b). 0.25 has 0.5
-        // and −0.5; 0.5 has none, its root isn't a fraction.
-        if (squared(s)) {
-          const [top, bottom] = xs[2]!;
-          const tops = squareRoots(top), bottoms = squareRoots(bottom).slice(0, 1);
-          return disj(...bottoms.flatMap((q) => tops.map((r) => eq(args[0], dataT(ratio!, [r, q])))))(s);
-        }
         const i = xs.findIndex((x) => !x);
         const at = i < 0 ? sides.length - 1 : i;
         const r = solveFraction(op, at, xs);
