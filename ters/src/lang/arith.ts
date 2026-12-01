@@ -14,7 +14,9 @@
 //     compiler's scalar profile already does), and its uses point at it.
 //     Hindley-Milner has no polymorphic recursion, so this always ends;
 //   - a type still open where the operation is used is Float64, as Haskell
-//     defaults Num (the Run pane on `smaller`, with no caller to say).
+//     defaults Num (the Run pane on `smaller`, with no caller to say); one
+//     a whole literal gave is Int, and one a decimal gave is Rational, so
+//     a number is the number written until something says otherwise (L299).
 //
 // The evaluator, relate.ts and the compiler get the resolved program, so
 // none of them sees a generic operation and nothing dispatches at run
@@ -48,7 +50,7 @@ import { intCases, usesIntCases } from "./int-cases.ts";
 import { packsWritten, usesPacking } from "./packs.ts";
 import { sharedFields, usesSharedFields } from "./shared-fields.ts";
 import { useDirections } from "./directions.ts";
-import { LIBRARY } from "./library.ts";
+import { LIBRARY, RATIONAL_TYPE } from "./library.ts";
 
 const num: Type = { t: "con", id: NUMBER, args: [] };
 const pure: Row = { effs: [], tail: null };
@@ -119,9 +121,9 @@ function textParts(text: string): [bigint, bigint] | null {
 // variables at Float64 (relate.ts, I227: a generic function run backwards
 // from a Float64 its default, Int, can't hold), given as `wanted` (the
 // definition itself when that is its default).
-export function resolveArithmetic(code: Code, info: Info, names: Names = {}, costOf: BuiltinCost = NEUTRAL, want?: { def: Id; float: number[] }): { code: Code; info: Info; names: Names; wanted?: Id } {
+export function resolveArithmetic(code: Code, info: Info, names: Names = {}, costOf: BuiltinCost = NEUTRAL, want?: { def: Id; float: number[] }, floats = false): { code: Code; info: Info; names: Names; wanted?: Id } {
   const on = want ? code : onLibrary(code);
-  const r = scanningOnLayer(on, () => resolving(on, info, names, costOf, want ? null : seedFor(on, info, names, costOf), false, want)) as { code: Code; info: Info; names: Names; wanted?: Id };
+  const r = scanningOnLayer(on, () => resolving(on, info, names, costOf, want ? null : seedFor(on, info, names, costOf), false, want, floats)) as { code: Code; info: Info; names: Names; wanted?: Id };
   return r.code === on && on !== code ? { ...r, code } : r;
 }
 
@@ -261,7 +263,7 @@ function sameUpToVariables(a: Type, b: Type): boolean {
   return same(a, b);
 }
 type Snapshot = Omit<Seed, "layer" | "check">;
-function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, seed: Seed | null, snapshot = false, want?: { def: Id; float: number[] }): { code: Code; info: Info; names: Names; wanted?: Id } | (Snapshot & { layer: true }) {
+function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, seed: Seed | null, snapshot = false, want?: { def: Id; float: number[] }, floats = false): { code: Code; info: Info; names: Names; wanted?: Id } | (Snapshot & { layer: true }) {
   const given = { code, info };
   // A relation's own directions first (directions.ts), so the evaluator and
   // the compiler run a solve the way the checker typed it.
@@ -316,14 +318,19 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
 
   type Env = Map<number, Type>;
   // What a number type left open is: Int when a whole literal gave it
-  // (`3`, `n + 1`), else Float64 (Haskell defaults to Integer and Double).
+  // (`3`, `n + 1`), Rational when one with a fraction part did (`0.1`,
+  // L299: 0.1 + 0.2 = 0.3), else Float64 (Haskell defaults to Integer and
+  // Double). `floats`: a decimal is a Float64 too, as in a shader.
   const int: Type = { t: "con", id: INT, args: [] };
   // Int only if it has every interface the variable needs (Haskell's
   // defaulting tries each type in turn the same way).
   const fitsAt = (v: number, t: Type) => [...(s.needs.get(v)?.keys() ?? [])].every((i) => !!implementationOf(info, i, t));
   const intFits = (v: number) => fitsAt(v, int);
   // A variable only Int can stand for (one needing Bits, L193) is Int.
-  const otherwise = (v: number): Type => ((s.whole.has(v) && !s.fractional.has(v) && !s.numbers.has(v) && s.arith.has(v)) || !fitsAt(v, num)) && intFits(v) ? int : num;
+  // (Rational only if it has every interface the variable needs, as Int.)
+  const exact: Type = { t: "con", id: RATIONAL_TYPE, args: [] };
+  const otherwise = (v: number): Type => ((s.whole.has(v) && !s.fractional.has(v) && !s.numbers.has(v) && s.arith.has(v)) || !fitsAt(v, num)) && intFits(v) ? int
+    : !floats && s.decimal.has(v) && !s.numbers.has(v) && fitsAt(v, exact) ? exact : num;
   // A type with the definition's variables replaced, and every number-type
   // variable left open made its default.
   // (A part with nothing to close is the one given, as `open` below.)
@@ -859,7 +866,7 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
     if (unresolved.has(d)) continue;
     const vars = constrained(sc).filter((v) => !(sc.numbers ?? []).includes(v));
     if (!vars.length) continue;
-    const { arith: _a, less: _l, ordered: _o, fractional: _f, whole: _w, needs: _n, ...rest } = sc;
+    const { arith: _a, less: _l, ordered: _o, fractional: _f, whole: _w, decimal: _d, needs: _n, ...rest } = sc;
     const left = (xs?: number[]) => (xs ?? []).filter((v) => !vars.includes(v));
     schemes.set(d, { ...rest, vars: left(sc.vars), type: close(sc.type, new Map(vars.map((v) => [v, otherwise(v)]))),
       ...(left(sc.arith).length ? { arith: left(sc.arith) } : {}), ...(left(sc.less).length ? { less: left(sc.less) } : {}), ...(left(sc.ordered).length ? { ordered: left(sc.ordered) } : {}), ...(left(sc.fractional).length ? { fractional: left(sc.fractional) } : {}) });

@@ -97,10 +97,13 @@ test("a short `list of`: a shader's array, and one of a few constants", async ()
   assert.deepEqual(info.errors.map((e) => e.message), []);
   const r = makeRunner(code, info, { print: () => {}, names });
   const ev = (d: string, ...xs: unknown[]) => { for (const v of r.call(r.value(d), ...(xs as never[]))) return v; };
+  // (The evaluator's palette is exact fractions, a decimal nothing settles
+  // (L299); the shader's is their Float64s.)
+  const float = (v: unknown) => { const parts = typeof v === "object" && v && "fields" in v ? (v as { fields: unknown[] }).fields.map(Number) : null; return parts ? parts[0] / parts[1] : v; };
   const lowered = lowerScalar(code, info, names, [palette], { records: true, shader: true });
   assert.deepEqual([...lowered.refused.values()], []);
   assert.match(emitWgsl(lowered).wgsl, /array<f32, 3>\(0\.1, 0\.5, 0\.9\)/);
   const js = loadJs(lowered);
-  for (const i of [-1, 0, 2, 3]) assert.equal(js.get(palette)!(BigInt(i)), ev(palette, BigInt(i)), `palette ${i}`);
+  for (const i of [-1, 0, 2, 3]) assert.equal(js.get(palette)!(BigInt(i)), float(ev(palette, BigInt(i))), `palette ${i}`);
   assert.deepEqual(plainValue(compiledDefs(code, info, names, ["picks"]).picks(10)), ev(picks, 10));
 });

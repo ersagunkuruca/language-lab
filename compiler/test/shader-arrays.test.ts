@@ -26,7 +26,13 @@ test("arrays in a shader: array<T, N> where the size is known, the evaluator's a
   assert.match(s.wgsl, /array<f32, 2>\(t\d+\[0\], /);
   const js = loadJs(lowered);
   const r = makeRunner(p.code, p.info, { print: () => {} });
-  const ev = (d: string, ...xs: unknown[]) => { const v = first(r.call(r.value(d), ...(xs as never[]))); return typeof v === "bigint" ? Number(v) : v; };
+  // (The evaluator's palette is exact fractions, a decimal nothing settles
+  // (L299); the shader's is their Float64s.)
+  const ev = (d: string, ...xs: unknown[]) => {
+    const v = first(r.call(r.value(d), ...(xs as never[])));
+    const parts = typeof v === "object" && v && "fields" in v ? (v as { fields: unknown[] }).fields.map(Number) : null;
+    return parts ? parts[0] / parts[1] : typeof v === "bigint" ? Number(v) : v;
+  };
   for (const i of [-1, 0, 1, 2, 3, 4, 5]) {
     assert.equal(js.get(p.palette)!(i), ev(p.palette, i), `palette ${i}`);
     assert.equal(js.get(p.pick)!(i), ev(p.pick, i), `pick ${i}`);

@@ -270,7 +270,7 @@ export const bodiesTyped = (layer: Info) => typedBodies(layer).size > 0;
 // (bodyFacts, once every body is typed), and joined into a check of the
 // library that may not have typed them (joinBodyFacts): arith.ts keeps the
 // library's resolving across runs, its types naming those variables.
-export type BodyFacts = Pick<Subst, "types" | "rows" | "plain" | "numbers" | "arith" | "fractional" | "whole" | "literal" | "needs" | "noWorld" | "subs" | "effectsAt">;
+export type BodyFacts = Pick<Subst, "types" | "rows" | "plain" | "numbers" | "arith" | "fractional" | "whole" | "decimal" | "literal" | "needs" | "noWorld" | "subs" | "effectsAt">;
 const facts = new WeakMap<Info, { of: () => BodyFacts; join: (f: BodyFacts) => void }>();
 export const bodyFacts = (layer: Info): BodyFacts | undefined => facts.get(layer)?.of();
 export function joinBodyFacts(layer: Info, f: BodyFacts) { facts.get(layer)?.join(f); }
@@ -342,7 +342,7 @@ function libraryLater(lib: Code, skeleton: Info, bodies: (d: Id) => boolean, che
   };
   typedOf.set(later, typed);
   facts.set(later, {
-    of: () => ({ types: joined.types, rows: joined.rows, plain: joined.plain, numbers: joined.numbers, arith: joined.arith, fractional: joined.fractional, whole: joined.whole, literal: joined.literal, needs: joined.needs, noWorld: joined.noWorld, subs: joined.subs, effectsAt: joined.effectsAt }),
+    of: () => ({ types: joined.types, rows: joined.rows, plain: joined.plain, numbers: joined.numbers, arith: joined.arith, fractional: joined.fractional, whole: joined.whole, decimal: joined.decimal, literal: joined.literal, needs: joined.needs, noWorld: joined.noWorld, subs: joined.subs, effectsAt: joined.effectsAt }),
     join: (f) => { if (typed.size < pinned().length) skeleton.subst.join(Object.assign(new Subst(), f), false); },
   });
   return later;
@@ -1314,6 +1314,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     if (fractional.length) sc.fractional = fractional;
     const whole = [...fv.vars].filter((v) => s.whole.has(v));
     if (whole.length) sc.whole = whole;
+    const decimal = [...fv.vars].filter((v) => s.decimal.has(v));
+    if (decimal.length) sc.decimal = decimal;
     const noWorld = [...fv.rows].filter((r) => s.noWorld.has(r));
     if (noWorld.length) sc.noWorld = noWorld;
     const needs = [...fv.vars].flatMap((v) => [...(s.needs.get(v)?.keys() ?? [])].map((i) => [v, i] as [number, Id]));
@@ -1484,7 +1486,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       case "lit": {
         // A plain number literal is some Number, whichever its use needs
         // (WHAT-NUMBER-MEANS.md; Haskell's fromInteger and fromRational):
-        // arith.ts writes it at that type, and Float64 when nothing says.
+        // arith.ts writes it at that type; when nothing says, a whole one
+        // is an Int and one with a fraction part an exact fraction (L299).
         // One with a fraction part isn't an Int, nor is one with a unit
         // (2 s, L252): units are checked on the other Numbers.
         if (!n.of && typeof n.value === "number") {
@@ -1492,6 +1495,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           s.literal.add(v.v);
           if (!Number.isInteger(n.value) || (n.unit && Object.keys(n.unit).length)) s.fractional.add(v.v);
           else s.whole.add(v.v);
+          if (!Number.isInteger(n.value) && !(n.unit && Object.keys(n.unit).length)) s.decimal.add(v.v);
           t = v;
         } else t = n.of ? { t: "con", id: n.of, args: [] } : str;
         // A literal at Algebraic is a whole number or top/bottom. arith.ts
@@ -3643,7 +3647,7 @@ function groupKey(s: Subst, types: Type[]): string {
       // What a variable may stand for is part of the key: a filling that
       // asks for a Number with < where another asks for nothing fails where
       // the other passes (the calculus palette sweep, after E103c).
-      const marks = `${s.plain.has(t.v) ? "p" : ""}${s.numbers.has(t.v) ? "n" : ""}${s.arith.get(t.v) ?? ""}${s.fractional.has(t.v) ? "f" : ""}${s.whole.has(t.v) ? "w" : ""}${[...(s.needs.get(t.v)?.keys() ?? [])].join("+")}`;
+      const marks = `${s.plain.has(t.v) ? "p" : ""}${s.numbers.has(t.v) ? "n" : ""}${s.arith.get(t.v) ?? ""}${s.fractional.has(t.v) ? "f" : ""}${s.whole.has(t.v) ? "w" : ""}${s.decimal.has(t.v) ? "d" : ""}${[...(s.needs.get(t.v)?.keys() ?? [])].join("+")}`;
       return `${marks}v${vars.get(t.v)}`;
     }
     if (t.t === "con") return `${t.id}(${t.args.map(go).join(",")})`;

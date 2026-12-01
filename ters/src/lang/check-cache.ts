@@ -51,6 +51,7 @@ interface Closed {
   arith: [number, Arith][];
   fractional: number[];
   whole: number[];
+  decimal: number[];
   noWorld: number[];
   needs: [number, Id, Id][];
   subs: { from: Row; to: Row; at?: Id }[];
@@ -91,7 +92,7 @@ class Closer {
     const type = this.type(sc.type);
     const n = (xs: number[] | undefined) => xs?.map((x) => this.v(x));
     const out: Scheme = { vars: sc.vars.map((x) => this.v(x)), rows: sc.rows.map((x) => this.v(x, true)), type };
-    for (const f of ["plain", "numbers", "arith", "less", "ordered", "fractional", "whole", "noWorld"] as const) if (sc[f]) out[f] = n(sc[f]);
+    for (const f of ["plain", "numbers", "arith", "less", "ordered", "fractional", "whole", "decimal", "noWorld"] as const) if (sc[f]) out[f] = n(sc[f]);
     if (sc.needs) out.needs = sc.needs.map(([v, i]) => [this.v(v), i]);
     if (sc.subs) out.subs = sc.subs.map(([a, b]) => [this.v(a, true), this.v(b, true)]);
     if (sc.effectsAt) out.effectsAt = sc.effectsAt.map(([v, i, f, r]) => [this.v(v), i, f, r === null ? null : this.v(r, true)]);
@@ -114,7 +115,7 @@ class Opener {
   };
   scheme = (sc: Scheme): Scheme => {
     const out: Scheme = { vars: sc.vars.map(this.v), rows: sc.rows.map(this.v), type: this.type(sc.type) };
-    for (const f of ["plain", "numbers", "arith", "less", "ordered", "fractional", "whole", "noWorld"] as const) if (sc[f]) out[f] = sc[f]!.map(this.v);
+    for (const f of ["plain", "numbers", "arith", "less", "ordered", "fractional", "whole", "decimal", "noWorld"] as const) if (sc[f]) out[f] = sc[f]!.map(this.v);
     if (sc.needs) out.needs = sc.needs.map(([v, i]) => [this.v(v), i]);
     if (sc.subs) out.subs = sc.subs.map(([a, b]) => [this.v(a), this.v(b)]);
     if (sc.effectsAt) out.effectsAt = sc.effectsAt.map(([v, i, f, r]) => [this.v(v), i, f, r === null ? null : this.v(r)]);
@@ -314,6 +315,7 @@ export class CheckCache {
         for (const [v, k] of c.arith) s.arith.set(o.v(v), k);
         for (const v of c.fractional) s.fractional.add(o.v(v));
         for (const v of c.whole) s.whole.add(o.v(v));
+        for (const v of c.decimal ?? []) s.decimal.add(o.v(v));
         for (const v of c.noWorld) s.noWorld.add(o.v(v));
         for (const [v, i, at] of c.needs) { const m = s.needs.get(o.v(v)) ?? new Map<Id, Id>(); m.set(i, at); s.needs.set(o.v(v), m); }
         for (const x of c.subs) s.subs.push({ from: o.row(x.from), to: o.row(x.to), ...(x.at !== undefined ? { at: x.at } : {}) });
@@ -421,7 +423,7 @@ export class CheckCache {
             spread: ids.filter((id) => (info.spread as Set<Id> | undefined)?.has(id) && !named?.spread?.has(id)),
             reshape: mine(own(info.reshape)),
             wanted: s.wanted.slice(m.from, m.to).map((w) => ({ t: cl.type(w.t), iface: w.iface, at: w.at })),
-            plain: [], numbers: [], arith: [], fractional: [], whole: [], noWorld: [], needs: [], subs: [],
+            plain: [], numbers: [], arith: [], fractional: [], whole: [], decimal: [], noWorld: [], needs: [], subs: [],
           };
           const bodies = read.get(i);
           if (bodies?.size) c.bodies = [...bodies].sort().map((d) => [d, spelled(defText(code, d))]);
@@ -438,6 +440,7 @@ export class CheckCache {
             if (ar) c.arith.push([k, ar]);
             if (s.fractional.has(old)) c.fractional.push(k);
             if (s.whole.has(old)) c.whole.push(k);
+            if (s.decimal.has(old)) c.decimal.push(k);
             if (s.noWorld.has(old)) c.noWorld.push(k);
             for (const [iface, at] of s.needs.get(old) ?? []) c.needs.push([k, iface, at]);
           }
