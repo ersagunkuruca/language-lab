@@ -23,7 +23,7 @@ import { partNamed } from "../ters/src/lang/results.ts";
 import { portLabel } from "../ters/src/lang/equations.ts";
 import { planSolve } from "../ters/src/lang/solve.ts";
 import { solveMode } from "../ters/src/lang/modes.ts";
-import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SHOW_ANY, SIGS, TRUE, TUPLE_MAX } from "../ters/src/lang/std.ts";
+import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SHOW_ANY, SIGS, TRUE, TUPLE_MAX, WHOLE_POWER } from "../ters/src/lang/std.ts";
 import { tuplePart, tupleVariant } from "../ters/src/lang/std-values.ts";
 import { INT, NUMBER, STRING, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
 import { parseUnit, type Unit } from "../ters/src/units.ts";
@@ -834,7 +834,10 @@ function leaveOpen(info: Info, t: Typed): Typed {
   // one meant: as float64(0.5 / 3) is the fraction's, not Float32's, which
   // would work it out at Float32 (L299m).
   const exactAt = (op: Id) => exact && args.some((a, i) => fraction(a) && paramAt(op, i).p?.t === "con" && (paramAt(op, i).p as { id: Id }).id === RATIONAL_TYPE);
-  const later = (op: Id) => (exact && op === SHOW_ANY ? -1 : exactAt(op) ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact ? -1 : 1);
+  // The one power is first where ^ was read with a whole exponent (marked
+  // glyph there; another ^ doesn't offer it). Called by name, power(0.1, 2),
+  // it ranks as any meaning does (L299o).
+  const later = (op: Id) => (op === WHOLE_POWER && t.glyph ? -1 : exact && op === SHOW_ANY ? -1 : exactAt(op) ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact ? -1 : 1);
   const ranked = t.alts.map((op, k) => ({ op, k, n: settles(op), x: exotic(op), lib: +fromLibrary(op), f: later(op) })).sort((a, b) => a.f - b.f || a.lib - b.lib || a.x - b.x || a.n - b.n || a.k - b.k).map((x) => x.op);
   const alts = ranked.flatMap((op) => twinned(op) ? [op.replace(/^builtin\./, "builtin.int."), op] : op.startsWith("builtin.int.") && t.alts!.includes(op.replace(/^builtin\.int\./, "builtin.")) && twinned(op.replace(/^builtin\.int\./, "builtin.")) ? [] : [op]);
   // When every meaning settles an open input, each at a type of its own
@@ -1243,7 +1246,15 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       if (!left || !right) break;
       const a = typedOut(left, code, names, scope), b = typedOut(right, code, names, scope);
       const alts = POWER.filter((id) => code.nodes[id]);
-      if (!("error" in a) && !("error" in b) && alts.length) return { op: alts[0], args: [a, b], alts };
+      if (!("error" in a) && !("error" in b) && alts.length) {
+        // A whole number written as the exponent is the one power of every
+        // number type, exact in the base's own (Ersagun 2026-12-01, L299o):
+        // 0.1 ^ 2 is 0.01, 2 ^ 100 an Int. Any other is Float64's, a
+        // negative one too (2 ^ −1 is 0.5, where an Int's has no answer).
+        const whole = "value" in b && typeof b.value === "number" && Number.isInteger(b.value) && b.value >= 0 && !b.unit && !b.float;
+        const ranked = whole && alts.includes(WHOLE_POWER) ? [WHOLE_POWER, ...alts.filter((id) => id !== WHOLE_POWER)] : alts.filter((id) => id !== WHOLE_POWER);
+        return { op: ranked[0], args: [a, b], alts: ranked, ...(whole ? { glyph: true as const } : {}) };
+      }
       inner ??= [a, b].find((x): x is { error: string } => "error" in x && !/ at \d+$/.test(x.error));
       break;
     }
