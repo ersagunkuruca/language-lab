@@ -10,7 +10,7 @@ import { get, isUse } from "../model.ts";
 import type { Presentation } from "../presentation.ts";
 import { nestedExpr } from "./nested.ts";
 import { Namer } from "./namer.ts";
-import { atom, callText, comment, Footnotes, lambdaText, unread, type R } from "./expr.ts";
+import { atom, callText, comment, Footnotes, lambdaText, litText, unread, type R } from "./expr.ts";
 
 export function renderLet(code: Code, pres: Presentation, defId: Id): string {
   const namer = new Namer(code, pres, defId);
@@ -62,7 +62,7 @@ export function renderLet(code: Code, pres: Presentation, defId: Id): string {
 
   const operand = (id: Id): R => {
     const n = code.nodes[id];
-    if (n.kind === "lit") return notes.mark(id, atom(typeof n.value === "string" ? JSON.stringify(n.value) : String(n.value)));
+    if (n.kind === "lit") return notes.mark(id, atom(litText(n)));
     if (n.kind === "ref") return notes.mark(id, atom(namer.name(n.target)));
     if (n.kind === "hole") return notes.mark(id, atom("□"));
     const r = step(id);

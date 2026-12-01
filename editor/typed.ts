@@ -1084,18 +1084,14 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // A value naming a definition (`[styles, …]`, `some(save name)`) is
   // read as the code it is, a reference: as a value it pointed at
   // nothing (E187).
-  // A whole number written with a point, 1500.0, is a Float64 (E192):
-  // the point is what says it isn't any number.
-  if (!("error" in r) && typeof r.value === "number" && Number.isInteger(r.value) && /^-?\d*\.\d*(e[+-]?\d+)?$|^-?\d+e[+-]?\d+$/i.test(t)) return { value: r.value, float: true };
-  // A value with such a number inside, [1.0, 2.0], is read part by part,
-  // so each keeps its point (E195).
-  const pointed = !("error" in r) && typeof r.value !== "number" && /(^|[^\w.])-?\d+\.0*(?![\d.])|(^|[^\w.])-?\d+e[+-]?\d+/i.test(t.replace(/"(?:[^"\\]|\\.)*"/g, '""'));
+  // A number is the number written, 1500.0 and 1e3 too, until something
+  // says otherwise (L296, L299d): as float64(1500) says it's a Float64.
   // The library's case named as a definition of the program's own is that
   // definition's call: shown(p) of a program's own `shown` isn't std's
   // Shown case (I248). (A case of the program's own stays the case.)
   const own = (id: Id) => !fromLibrary(id) && !/^(std|builtin)\./.test(id);
   const shadowed = (v: unknown): boolean => !!v && typeof v === "object" && "tag" in v && ((!own((v as { tag: Id }).tag) && ((id) => !!id && code.nodes[id]?.kind === "def" && own(id))(scope.get(names[(v as { tag: Id }).tag] ?? ""))) as boolean || ((v as { fields?: unknown[] }).fields ?? []).some(shadowed));
-  if (!("error" in r) && !namesDef(r.value) && !pointed && !shadowed(r.value)) return { value: r.value };
+  if (!("error" in r) && !namesDef(r.value) && !shadowed(r.value)) return { value: r.value };
   // What the text prints, read back (E178): a □ left to fill later, a
   // step name = value; rest, and a list of anything.
   if (t === "□") return { hole: true };
@@ -1325,6 +1321,12 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (alts.length && args.length > 1 && args.every((a) => !("error" in a)) && alts.every((id) => one(id) === 1)) {
       return { op: alts[0], args: [{ op: S.listOf, args: args as Typed[] }], alts };
     }
+    // as float64(0.5), the library's, of a number written: that number as
+    // a Float64, as the text prints one (L299d). Read as the call, the
+    // decimal fits Float32's as float64 too, which was read first
+    // (0.100000001).
+    const written = args.length === 1 && "value" in args[0] && typeof args[0].value === "number" && !args[0].unit ? args[0].value : null;
+    if (call[1] === "as float64" && written !== null && alts.length && fromLibrary(alts[0])) return { value: written, float: true };
     if (alts.length && args.every((a) => !("error" in a))) return { op: alts[0], args: args as Typed[], alts };
     // What's wrong, not where (BACKLOG I115): the name, or what's wrong
     // inside its inputs.
