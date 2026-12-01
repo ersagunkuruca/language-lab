@@ -1805,6 +1805,25 @@ export function interpreter(given: Code, opts: Options = {}) {
         return o == 0 ? eq(args[0], o)(s) : disj(eq(args[0], o), eq(args[0], -o))(s);
       };
     }
+    // An Int's remainder run backwards (L310): remainder(x, 3) = 1 is 1,
+    // −2, 4, −5, … Endlessly many, so as a periodic family's are: the
+    // nearer to 0 first, the positive first, PERIODS rounds of them. None
+    // where the remainder couldn't be one (by 0, the wrong sign, too big).
+    if (id === INT_OPS.remainder && !plain && args.length === 2) {
+      const usual = builtin(id, args, out, true);
+      return (s) => {
+        const x = walk(args[0], s), by = walk(args[1], s), o = walk(out, s);
+        const int = (v: unknown): v is Int => typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint";
+        if (!(x instanceof LVar) || !int(by) || !int(o)) return usual(s);
+        const b = BigInt(by), r = BigInt(o), size = (v: bigint) => (v < 0n ? -v : v);
+        if (b === 0n || (r !== 0n && r < 0n !== b < 0n) || size(r) >= size(b)) return null;
+        const xs = [r];
+        for (let k = 1n; k <= BigInt(PERIODS); k++) xs.push(r + k * b, r - k * b);
+        xs.sort((p, q) => (size(p) < size(q) ? -1 : size(p) > size(q) ? 1 : p > q ? -1 : p < q ? 1 : 0));
+        const from = (i: number): Stream => (i >= xs.length ? null : mplus(eq(args[0], norm(xs[i]) as Term)(s), () => from(i + 1)));
+        return from(0);
+      };
+    }
     if (NUMERIC[id]) {
       const op = NUMERIC[id];
       return (s) => {
