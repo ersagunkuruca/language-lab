@@ -196,12 +196,28 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   // itself (a host builtin's, the world's, an event) is read by its
   // `fields` where it has no f0.
   const classes = new Map<string, string>();
-  const made = (variant: Id, xs: string[]): string => {
+  // Each class's fields as V8 is to hold them: a number (a Float64 or a
+  // Float32, C373) or an Int32 wherever the class is made with one, else
+  // anything. A class with a number field is made once where it is
+  // defined, the number a fraction, and that record kept (`$first`): V8
+  // holds a field as its first value was, and a field first 0 (a whole
+  // number) and later 0.5 retires the class's hidden class, so each
+  // record made before migrates when it is next read. Rain's 2,000,000
+  // drops each did, packing the first frame (30 ms became 800 to 1,200
+  // ms). Not kept, the record's hidden classes are collected with it
+  // and the next record starts the class again from its first value.
+  const kinds = new Map<string, ("num" | "int" | "any")[]>();
+  const kindOf = (t: LType): "num" | "int" | "any" => (t === "f64" || isFloat32(t) ? "num" : t === "int32" ? "int" : "any");
+  const made = (variant: Id, xs: string[], fields?: { t: LType }[]): string => {
     // Bytes hold their items as one array (C321), so `byte at` reads one
     // in place, not a list's cells from its start.
     if (variant === BYTES_V && xs.length === 1) xs = [`R.itemsOf(${xs[0]})`];
     const key = `${variant}/${xs.length}`;
     if (!classes.has(key)) classes.set(key, `K${classes.size}`);
+    if (fields && fields.length === xs.length && variant !== BYTES_V) {
+      const ks = fields.map((x) => kindOf(x.t)), had = kinds.get(key);
+      kinds.set(key, had ? had.map((k, i) => (k === ks[i] ? k : "any")) : ks);
+    }
     return `new ${classes.get(key)}(${xs.join(", ")})`;
   };
   let reads = 0;
@@ -385,7 +401,8 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       const variant = key.slice(0, key.lastIndexOf("/")), n = Number(key.slice(key.lastIndexOf("/") + 1));
       const fs = Array.from({ length: n }, (_, j) => `x${j}`);
       const no = caseNo.get(variant);
-      return `class ${c} { constructor(${fs.join(", ")}) {${fs.map((x, j) => ` this.f${j} = ${x};`).join("")} } get fields() { return [${fs.map((_, j) => `this.f${j}`).join(", ")}]; } }\n${c}.prototype.tag = ${JSON.stringify(variant)};${typeof no === "number" ? ` ${c}.prototype.$c = ${no};` : ""}`;
+      const ks = kinds.get(key), first = ks?.includes("num") ? ` ${c}.$first = new ${c}(${ks.map((k) => (k === "num" ? "0.5" : k === "int" ? "0" : "undefined")).join(", ")});` : "";
+      return `class ${c} { constructor(${fs.join(", ")}) {${fs.map((x, j) => ` this.f${j} = ${x};`).join("")} } get fields() { return [${fs.map((_, j) => `this.f${j}`).join(", ")}]; } }\n${c}.prototype.tag = ${JSON.stringify(variant)};${typeof no === "number" ? ` ${c}.prototype.$c = ${no};` : ""}${first}`;
     }),
     ...[...consts].map(([src, v]) => `const ${v} = ${src};`),
     // A backwards search spends the budget too (C137c12).
@@ -583,11 +600,11 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           // not one of the classes, is made again.
           if (e.into !== undefined) {
             const xs = e.args.map((a) => named(ex(a, pre, d), pre, d)), y = local(e.into);
-            const fresh = made(e.t.variant, xs), k = fresh.slice(4, fresh.indexOf("("));
+            const fresh = made(e.t.variant, xs, e.t.fields), k = fresh.slice(4, fresh.indexOf("("));
             const writes = xs.flatMap((x, i) => (e.same?.includes(i) ? [] : [`${y}.f${i} = ${x}`]));
             return `(${y} instanceof ${k} ? (${[...writes, y].join(", ")}) : ${fresh})`;
           }
-          const v = made(e.t.variant, exs(e.args, pre, d)); return constant(e) ? constName(v) : v;
+          const v = made(e.t.variant, exs(e.args, pre, d), e.t.fields); return constant(e) ? constName(v) : v;
         }
         case "get": return isFloat32(e.t) ? ex(e.rec, pre, d) : read(ex(e.rec, pre, d), e.i, pre, d);
         case "new": {
@@ -601,11 +618,11 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           // input first, then the changed fields; anything else made anew.
           if (e.into !== undefined) {
             const xs = e.args.map((a) => named(ex(a, pre, d), pre, d)), y = local(e.into);
-            const fresh = made(e.t.cases[e.c].variant, xs), k = fresh.slice(4, fresh.indexOf("("));
+            const fresh = made(e.t.cases[e.c].variant, xs, e.t.cases[e.c].fields), k = fresh.slice(4, fresh.indexOf("("));
             const writes = xs.flatMap((x, i) => (e.same?.includes(i) ? [] : [`${y}.f${i} = ${x}`]));
             return `(${y} instanceof ${k} ? (${[...writes, y].join(", ")}) : ${fresh})`;
           }
-          const v = made(e.t.cases[e.c].variant, exs(e.args, pre, d));
+          const v = made(e.t.cases[e.c].variant, exs(e.args, pre, d), e.t.cases[e.c].fields);
           return constant(e) ? constName(v) : v;
         }
         // A written list (L181b): its items in order, made into conses from the last.
