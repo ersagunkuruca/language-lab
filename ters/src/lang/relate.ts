@@ -744,7 +744,7 @@ function solveSome(s: State): Stream | undefined {
     let far: { x: string; beyond: number[] } | null | undefined;
     const past = () => {
       if (far !== undefined) return far;
-      const found = whole.size ? null : exactRoots(numeric);
+      const found = whole.size ? null : exactRoots(numeric, true);
       return (far = found && { x: found.x, beyond: found.roots.map(Alg.toNumber).filter((r) => Number.isFinite(r) && Math.abs(r) >= 1000).sort((p, q) => Math.abs(p) - Math.abs(q) || q - p) });
     };
     const after = (): Stream => { const f = past(); return f?.beyond.length ? disj(...f.beyond.map((r) => eq(new LVar(+f.x.slice(1)), r as Term)))({ ...s, eqs: s.eqs.filter((e) => !numeric.includes(e)) }) : null; };
@@ -800,7 +800,15 @@ const qp = {
     return out;
   },
 };
-function exactRoots(eqs: Eq[]): { x: string; roots: Algebraic[] } | null {
+// The fraction a finite Float64 is, exactly: its 53 bits over a power of 2.
+function fractionOf(v: number): Frac {
+  let d = 1n;
+  while (!Number.isInteger(v)) { v *= 2; d *= 2n; }
+  return [BigInt(v), d];
+}
+// `floats`: a number that isn't whole is read as the fraction it is (a
+// Float64's equations, L314); else the equations aren't a polynomial here.
+function exactRoots(eqs: Eq[], floats = false): { x: string; roots: Algebraic[] } | null {
   const defs = new Map<string, Expr>(), constraints: [Expr, Expr][] = [];
   for (const e of eqs) {
     if (e.lhs.k === "var" && !defs.has(e.lhs.name!)) defs.set(e.lhs.name!, e.rhs);
@@ -815,7 +823,7 @@ function exactRoots(eqs: Eq[]): { x: string; roots: Algebraic[] } | null {
   type Over = { top: QPoly; under: QPoly };
   const whole: QPoly = [[1n, 1n]];
   const polyOf = (e: Expr): Over | null => {
-    if (e.k === "num") { const f = e.at ? Alg.asFraction(e.at) : Number.isInteger(e.v) ? [BigInt(e.v!), 1n] as Frac : null; return f ? { top: [f], under: whole } : null; }
+    if (e.k === "num") { const f = e.at ? Alg.asFraction(e.at) : Number.isInteger(e.v) ? [BigInt(e.v!), 1n] as Frac : floats && Number.isFinite(e.v) ? fractionOf(e.v!) : null; return f ? { top: [f], under: whole } : null; }
     if (e.k === "var") {
       const d = defs.get(e.name!);
       if (d && !seen.has(e.name!)) { seen.add(e.name!); const p = polyOf(d); seen.delete(e.name!); return p; }
