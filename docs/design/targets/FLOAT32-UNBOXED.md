@@ -99,6 +99,14 @@ of these places either has to box the number or unbox the object:
   to 1.2 s after (a busy machine, two runs each).
 - **C373c.** Only if a boxing call shows up in a profile: teach that
   runtime function about the number.
+- **C374** (done). Held as numbers, a record's Float32 fields are V8's
+  double fields, held as their first value was. Rain made drops with a
+  whole 0 in a field and later one with a fraction, which retired the
+  drop's hidden class, so each of the 2,000,000 drops migrated when the
+  first frame packed it (800 to 1,200 ms, 30 ms before C373). core-js now
+  makes each class with a number field once where it defines it, its
+  numbers fractions, and keeps that record on the class (`$first`): not
+  kept, its hidden classes are collected with it.
 
 The int range and `remainder` lists in the table are separate costs, not
 part of this row.
