@@ -186,6 +186,14 @@ test("fractions run backwards exactly: any two sides give the third", async () =
     // root of x − (x + 1) / 2. A root that makes the divisor 0 is none.
     { d: fn("over one more", (a) => k.call(DIVIDE, a, k.call(ARITH.add, a, q(1)))), out: [1, 2], want: ["1"] },
     { d: fn("its inverse and itself", (a) => k.call(ARITH.add, k.call(DIVIDE, q(1), a), a)), out: [5, 2], want: ["0.5", "2"] },
+    // A known whole power is the product written out (L299n): its roots
+    // that are fractions; a negative power is 1 over it, and the 0th is 1.
+    { d: fn("to the second", (a) => k.call(lib("power of fraction"), a, k.int(2))), out: [1, 4], want: ["0.5", "-0.5"] },
+    { d: fn("to the third", (a) => k.call(lib("power of fraction"), a, k.int(3))), out: [1, 8], want: ["0.5"] },
+    { d: fn("to the second, of a half", (a) => k.call(lib("power of fraction"), a, k.int(2))), out: [1, 2], want: [] },
+    { d: fn("to the second below", (a) => k.call(lib("power of fraction"), a, k.int(-2))), out: [25, 4], want: ["0.4", "-0.4"] },
+    { d: fn("a square less itself", (a) => k.call(ARITH.sub, k.call(lib("power of fraction"), a, k.int(2)), a)), out: [3, 4], want: ["-0.5", "1.5"] },
+    { d: fn("one and itself", (a) => k.call(ARITH.add, k.call(lib("power of fraction"), a, k.int(0)), a)), out: [3, 2], want: ["0.5"] },
     { d: fn("a divisor cancelled", (a) => k.call(DIVIDE, k.call(ARITH.sub, k.call(ARITH.mul, a, a), q(1)), k.call(ARITH.sub, a, q(1)))), out: [2, 1], want: [] },
   ];
   const zero = fn("zero times", (a) => k.call(ARITH.mul, q(0), a));
