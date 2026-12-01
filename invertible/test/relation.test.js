@@ -186,3 +186,14 @@ test('a stretch where the residual is exactly 0 is not a list of roots', async (
   const rel = relation({ name: 'here', ports: ['x'], eqs: [{ lhs: num(0), rhs: call('mul', call('exp', v('x')), call('sub', v('x'), num(2))) }] });
   assert.deepEqual(solve(rel, {}).solutions.map((s) => s.values.x), [2]);
 });
+
+// A root where the residual touches 0 without crossing it was found as the
+// least |f|, good to eight digits only: x⁴ − 2x² = −1 gave ±0.99999998.
+test('a double root is found to full precision', async () => {
+  const { call, num, v } = await import('../src/expr.js');
+  const x = v('x'), m = (a, b) => call('mul', a, b);
+  const roots = (eq) => solve(relation({ name: 'here', ports: ['x'], eqs: [eq] }), {}).solutions.map((s) => s.values.x).sort((a, b) => a - b);
+  assert.deepEqual(roots({ lhs: num(-1), rhs: call('sub', m(m(m(x, x), x), x), m(m(num(2), x), x)) }), [-1, 1]);
+  assert.deepEqual(roots({ lhs: num(2), rhs: call('add', call('div', num(1), x), x) }), [1]);
+  assert.deepEqual(roots({ lhs: num(-2.25), rhs: call('sub', m(x, x), m(num(3), x)) }), [1.5]);
+});
