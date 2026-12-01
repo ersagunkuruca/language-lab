@@ -811,8 +811,13 @@ function leaveOpen(info: Info, t: Typed): Typed {
   // Float64's, as a way to read / where Float64's doesn't fit (Rational,
   // Fixed, Float32: I354): first, it would read an open a / b at a type of
   // its own, and lose the units Float64's carries. Typed as divide(a, b)
-  // it stays first, the generic one.
-  const later = (op: Id) => +(!!t.glyph && op === DIVIDE);
+  // it stays first, the generic one. Between written numbers, one with a
+  // fraction part, it is first too: they're exact (L299), so 0.6 / 0.2 is
+  // 3 and 0.5 / 3 is 1/6, where whole numbers alone stay Float64's (L299e).
+  const written = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && !x.unit && !x.float : "op" in x ? open(x) && x.args.every(written) : open(x);
+  const fraction = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && !Number.isInteger(x.value) : "op" in x && x.args.some(fraction);
+  const exact = args.every(written) && args.some(fraction);
+  const later = (op: Id) => !t.glyph || op !== DIVIDE ? 0 : exact ? -1 : 1;
   const ranked = t.alts.map((op, k) => ({ op, k, n: settles(op), x: exotic(op), lib: +fromLibrary(op), f: later(op) })).sort((a, b) => a.f - b.f || a.lib - b.lib || a.x - b.x || a.n - b.n || a.k - b.k).map((x) => x.op);
   const alts = ranked.flatMap((op) => twinned(op) ? [op.replace(/^builtin\./, "builtin.int."), op] : op.startsWith("builtin.int.") && t.alts!.includes(op.replace(/^builtin\.int\./, "builtin.")) && twinned(op.replace(/^builtin\.int\./, "builtin.")) ? [] : [op]);
   // When every meaning settles an open input, each at a type of its own
