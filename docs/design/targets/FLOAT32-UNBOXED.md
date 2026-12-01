@@ -67,10 +67,26 @@ of these places either has to box the number or unbox the object:
 
 ## Steps
 
-- **C373a.** Record what reaches the runtime today: a test that compiles
-  rain-page, flock and every example using Float32, and lists the
-  runtime calls given a Float32-typed value. That list is what C373b
-  has to box.
+- **C373a** (done, compiler/test/float32-boundaries.test.ts). This is a
+  static list of the runtime calls given a value whose type holds a
+  Float32, in the five programs that use one. hail's Float32s never reach
+  the runtime.
+  - **rain and rain-page:** cells (`cells.cell` and `cells.write`, with a
+    deep path whose field positions step into a Float32's field), the
+    frame's draw (`frame.draw`, which packs a drop's leaves for its
+    vertex), and the slide's map (`map.worth`, which sends the drops to
+    the GPU or the workers).
+  - **sparks and mnist-page:** the array operations (`array.*`) on arrays
+    whose item is or holds a Float32, which core-js prints inline, and
+    mnist's cells.
+
+  So the boxing lives in four places, not throughout the runtime:
+  - a cell's deep paths lose the step into a Float32;
+  - the frame's and the GPU's leaf paths lose it too;
+  - the workers' answers come back as numbers already, since the workers
+    run the same compiled code;
+  - arrays of Float32 hold numbers, which is what a Float32Array would
+    hold.
 - **C373b.** The pass, and boxing at those calls. The test: each of
   those examples gives the same answers, show, bakes and GPU words.
   Then rain at 2,000,000 drops is measured again (the collector's share
