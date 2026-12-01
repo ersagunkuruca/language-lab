@@ -221,6 +221,10 @@ test("square root of a number known not negative is exact, with nothing to handl
     ["square root(2)", "√2 : Algebraic"],
     ["square root(2) · square root(2) = 2", "true : Bool"],
     ["square root(square root(16))", "2 : Algebraic"],
+    // L321: through the cast, which keeps the sign.
+    ["square root(as algebraic(2))", "√2 : Algebraic"],
+    ["sqrt(as float64(as algebraic(2)))", "1.414213562 : Float64"],
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
   assert.match(call("eval", { text: "square root(−2)" }).text, /unhandled effect: Choice/);
+  assert.match(call("eval", { text: "square root(as algebraic(−2))" }).text, /unhandled effect: Choice/);
 });
