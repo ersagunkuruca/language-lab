@@ -11,7 +11,7 @@ import { infer } from "../src/lang/infer.ts";
 import { makeRunner, type Value } from "../src/lang/run.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { LIBRARY } from "../src/lang/library.ts";
-import { ARITH, S } from "../src/lang/std.ts";
+import { ARITH, DIVIDE, S } from "../src/lang/std.ts";
 import { showType } from "../src/lang/types.ts";
 import { subtree, type Id } from "../src/model.ts";
 import { compiledDefs, plainValue } from "../../compiler/src/core-js.ts";
@@ -181,6 +181,11 @@ test("fractions run backwards exactly: any two sides give the third", async () =
     { d: fn("twice the square", (a) => k.call(ARITH.mul, k.call(ARITH.mul, q(2), a), a)), out: [1, 2], want: ["-0.5", "0.5"] },
     // 0 · x is 0 for every x, and never 1.
     { d: fn("nothing", (a) => k.call(ARITH.mul, q(0), a)), out: [1, 1], want: [] },
+    // Divided by what holds the unknown (L305): x / (x + 1) = 1/2 is the
+    // root of x − (x + 1) / 2. A root that makes the divisor 0 is none.
+    { d: fn("over one more", (a) => k.call(DIVIDE, a, k.call(ARITH.add, a, q(1)))), out: [1, 2], want: ["1"] },
+    { d: fn("its inverse and itself", (a) => k.call(ARITH.add, k.call(DIVIDE, q(1), a), a)), out: [5, 2], want: ["0.5", "2"] },
+    { d: fn("a divisor cancelled", (a) => k.call(DIVIDE, k.call(ARITH.sub, k.call(ARITH.mul, a, a), q(1)), k.call(ARITH.sub, a, q(1)))), out: [2, 1], want: [] },
   ];
   const zero = fn("zero times", (a) => k.call(ARITH.mul, q(0), a));
   const code = base(k.code), names = baseNames(k.names);

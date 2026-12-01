@@ -771,25 +771,32 @@ function exactRoots(eqs: Eq[]): { x: string; roots: Algebraic[] } | null {
   if (!constraints.length) return null;
   let x: string | null = null;
   const seen = new Set<string>();
-  const polyOf = (e: Expr): QPoly | null => {
-    if (e.k === "num") { const f = e.at ? Alg.asFraction(e.at) : Number.isInteger(e.v) ? [BigInt(e.v!), 1n] as Frac : null; return f ? [f] : null; }
+  // Each side as one polynomial over another: a fraction's divide makes
+  // x / (x + 1) = 0.5 the roots of x − 0.5 · (x + 1). A root that makes a
+  // divisor 0 is no answer, and the divide's own wait says so after.
+  type Over = { top: QPoly; under: QPoly };
+  const whole: QPoly = [[1n, 1n]];
+  const polyOf = (e: Expr): Over | null => {
+    if (e.k === "num") { const f = e.at ? Alg.asFraction(e.at) : Number.isInteger(e.v) ? [BigInt(e.v!), 1n] as Frac : null; return f ? { top: [f], under: whole } : null; }
     if (e.k === "var") {
       const d = defs.get(e.name!);
       if (d && !seen.has(e.name!)) { seen.add(e.name!); const p = polyOf(d); seen.delete(e.name!); return p; }
       if (x !== null && x !== e.name) return null;
       x = e.name!;
-      return [[0n, 1n], [1n, 1n]];
+      return { top: [[0n, 1n], [1n, 1n]], under: whole };
     }
     const ps = e.args!.map(polyOf);
     if (ps.some((p) => !p)) return null;
-    const [a, b] = ps as QPoly[];
-    return e.f === "add" ? qp.add(a, b) : e.f === "sub" ? qp.add(a, qp.neg(b)) : e.f === "mul" ? qp.mul(a, b) : e.f === "neg" ? qp.neg(a) : null;
+    const [a, b] = ps as Over[];
+    const sum = (b: Over): Over => ({ top: qp.add(qp.mul(a.top, b.under), qp.mul(b.top, a.under)), under: qp.mul(a.under, b.under) });
+    return e.f === "add" ? sum(b) : e.f === "sub" ? sum({ top: qp.neg(b.top), under: b.under }) : e.f === "mul" ? { top: qp.mul(a.top, b.top), under: qp.mul(a.under, b.under) }
+      : e.f === "div" ? { top: qp.mul(a.top, b.under), under: qp.mul(a.under, b.top) } : e.f === "neg" ? { top: qp.neg(a.top), under: a.under } : null;
   };
   let p: QPoly | null = null;
   for (const [l, r] of constraints) {
     const a = polyOf(l), b = polyOf(r);
     if (!a || !b) return null;
-    const d = qp.add(a, qp.neg(b));
+    const d = qp.add(qp.mul(a.top, b.under), qp.neg(qp.mul(b.top, a.under)));
     while (d.length && d[d.length - 1][0] === 0n) d.pop();
     if (d.length > 1) { p = d; break; }
     if (d.length === 1) return { x: x ?? "?0", roots: [] }; // a constant that isn't 0: no answer
@@ -1563,7 +1570,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       // Algebraic's is: one side from the other two is fractionGoal's, and
       // the unknown met more than once (x · x − x = 0.75) is a polynomial's
       // root (L299j).
-      const eqOp = op === "add fractions" ? "add" : op === "subtract fractions" ? "sub" : op === "multiply fractions" ? "mul" : op === "negate fraction" ? "neg" : null;
+      const eqOp = op === "add fractions" ? "add" : op === "subtract fractions" ? "sub" : op === "multiply fractions" ? "mul" : op === "divide fractions" ? "div" : op === "negate fraction" ? "neg" : null;
       if (!eqOp) return g;
       return (s) => {
         if (args.every((t) => !(walk(t, s) instanceof LVar))) return g(s);
