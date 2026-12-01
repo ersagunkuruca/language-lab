@@ -12,7 +12,7 @@ import { infer } from "../src/lang/infer.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { COMPLEX_TYPE, LIBRARY, FIXED_TYPE, RATIONAL_TYPE } from "../src/lang/library.ts";
 import { runMain } from "../src/lang/run.ts";
-import { DIVIDE, DIVISION, INT_OPS, S, SHOW_ANY } from "../src/lang/std.ts";
+import { ARITH, DIVIDE, DIVISION, INT_OPS, S, SHOW_ANY } from "../src/lang/std.ts";
 import { NUMBER } from "../src/lang/types.ts";
 import { B } from "../src/prelude.ts";
 import { schemeNeeds, showIn, showType } from "../src/lang/types.ts";
@@ -57,8 +57,24 @@ test("one divide at Float64, Rational, Complex and Fixed, and a definition of yo
   });
   const want = ["[0.75]", "[2/3]", "[0 − 2i]", "[0.25]", "[1/6]", "[2.5]", "[]", "[]"];
   assert.deepEqual(ran, want);
-  // A core IR gap (C137): Rational's divide.
-  assert.equal(compiled, "Rational has no Division");
+  // A core IR gap (C137): Fixed's divide. (Rational's compiles since
+  // whole numbers divided are fractions.)
+  assert.equal(compiled, "Fixed has no Division");
+});
+
+// Two whole numbers written, divided, are the exact fraction (Ersagun,
+// 2026-12-01): 1 divided by 3 was the Float64 0.333…, so three tenths
+// weren't a tenth and two tenths. A Float64 beside them still settles it.
+test("whole numbers divided are an exact fraction", async () => {
+  const [ran, compiled] = await both((k) => [
+    k.call(DIVIDE, k.lit(1), k.lit(3)),
+    k.call(DIVIDE, k.lit(6), k.lit(3)),
+    k.call(S.equal, k.call(ARITH.add, k.call(DIVIDE, k.lit(1), k.lit(10)), k.call(DIVIDE, k.lit(2), k.lit(10))), k.call(DIVIDE, k.lit(3), k.lit(10))),
+    k.call(S.equal, k.call(ARITH.mul, k.call(DIVIDE, k.lit(1), k.lit(3)), k.lit(3)), k.lit(1)),
+    k.call(DIVIDE, k.at(NUMBER, 1), k.lit(3)),
+  ]);
+  assert.deepEqual(ran, ["1/3", "2", "true", "true", "0.333333333"]);
+  assert.deepEqual(compiled, ran);
 });
 
 test("divide's type says Division; Int has none", () => {
