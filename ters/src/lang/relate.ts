@@ -1828,6 +1828,12 @@ export function interpreter(given: Code, opts: Options = {}) {
       const usual = builtin(id, args, out, true);
       return (s) => {
         const x = walk(args[0], s), o = walk(out, s);
+        // Neither known: its equation, whole, for the solver beside the
+        // others (abs(x) + x = 4 had no answer, where a Float64's has 2).
+        if (x instanceof LVar && o instanceof LVar) {
+          const e = toExpr(x, s), to = toExpr(o, s);
+          return usual(e && to ? { ...s, eqs: [...s.eqs, { lhs: to, rhs: ecall("abs", e) as Expr, whole: true }] } : s);
+        }
         if (!(x instanceof LVar) || (typeof o !== "number" && typeof o !== "bigint")) return usual(s);
         if (o < 0) return null;
         return o == 0 ? eq(args[0], o)(s) : disj(eq(args[0], o), eq(args[0], -o))(s);
