@@ -1043,6 +1043,24 @@ export function buildPrelude(): Module {
   const powerOfFloat = k.def("float64 to a whole power");
   k.define(powerOfFloat, k.fn(["x", "exponent"], (x, e) => k.call(B.pow, x, k.call(INT_OPS.toNumber, e))));
   divisions.push(powerOfFloat, impl("power at int", POWERS_V, [INT_OPS.power]), impl("power at float64", POWERS_V, [powerOfFloat]));
+  // An Algebraic number's (L299y), exactly: by squaring, so √2 to the 2 is
+  // 2; a negative power is the inverse's, which 0 doesn't have. A fold
+  // over the count's binary places, the lowest first, each place's answer
+  // the square of the higher places' (times the number where the place is
+  // 1): as many places as four for each of its digits, which is enough.
+  const algebraicOne = () => k.call(ALGEBRAIC_OPS.fraction, k.int(1), k.int(1));
+  const timesAlgebraic = k.def("algebraic multiplied by itself");
+  k.define(timesAlgebraic, k.fn(["a", "times"], (a, e) =>
+    k.fold(k.call(INT_OPS.range, k.call(INT_OPS.mul, k.int(4), k.call(TEXT_OPS.length, k.call(INT_OPS.show, e)))), [
+      { variant: NIL, names: [], body: () => algebraicOne() },
+      { variant: CONS, names: ["place", "rest"], results: [null, "higher places"], body: ([i], [, r]) => k.let("square", k.call(ALGEBRAIC_OPS.mul, r!, r!), (sq) =>
+        k.if(k.call(S.equal, k.call(INT_OPS.bitAnd, k.call(INT_OPS.shiftDown, e, i), k.int(1)), k.int(1)), k.call(ALGEBRAIC_OPS.mul, sq, a), sq)) },
+    ])));
+  const powerOfAlgebraic = k.def("power of algebraic");
+  k.define(powerOfAlgebraic, k.fn(["a", "exponent"], (a, e) => k.if(k.call(INT_OPS.less, e, k.int(0)),
+    k.call(ALGEBRAIC_OPS.divide, algebraicOne(), k.call(timesAlgebraic, a, k.call(INT_OPS.neg, e))),
+    k.call(timesAlgebraic, a, e))));
+  divisions.push(timesAlgebraic, powerOfAlgebraic, impl("power at algebraic", POWERS_V, [powerOfAlgebraic]));
   // Each item's key worked out once (I376: larder's shopping asked key 2n
   // log n times, its keys sums of packs): the items paired with their keys
   // in order, the pairs merge sorted by their keys as sort by sorts, then

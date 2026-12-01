@@ -1,8 +1,8 @@
 // A whole power in the base's own type (L299l, Ersagun 2026-12-01).
 // power was Int's or Float64's pow, so a decimal nothing settles went
 // through a Float64: 0.1 to the 2 was 0.010000000000000002, not 0.01.
-// Now it is Power's (std.ts), an interface Int, Float64, Float32 and
-// Rational implement. Evaluated and compiled the same.
+// Now it is Power's (std.ts), an interface Int, Float64, Float32,
+// Rational and Algebraic (L299y) implement. Evaluated and compiled the same.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -43,6 +43,13 @@ test("typed: a power is exact in the base's own type", () => {
   assert.equal(did("eval", { text: "power(as float64(0.1), 2) = 0.01" }), "= false : Bool");
   assert.equal(did("eval", { text: "power(sqrt(2), 2)" }), "= 2 : Float64");
   assert.equal(did("eval", { text: "power(as float32(0.1), 2)" }), "= 0.010000001 : Float32");
+  // An exact root's is exact too (L299y): √2 to the 2 is 2. (Evaluated:
+  // compiled code holds no Algebraic values yet.)
+  assert.equal(did("eval", { text: "first(power(root(2, 2), 2) = 2, else false)" }), "= true : Bool");
+  assert.equal(did("eval", { text: 'first(show(power(root(2, 2), 3)), else "")' }), '= "√8" : Text');
+  assert.equal(did("eval", { text: 'first(show(power(root(2, 2), 100)), else "")' }), '= "1125899906842624" : Text');
+  assert.equal(did("eval", { text: 'first(show(power(root(2, 3), −3)), else "")' }), '= "1/2" : Text');
+  assert.equal(did("eval", { text: 'first(show(power(root(2, 2), 0)), else "")' }), '= "1" : Text');
 });
 
 test("the same evaluated and compiled", () => {
