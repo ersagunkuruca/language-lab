@@ -608,6 +608,42 @@ function settle(s: State): Stream {
 
 const PERIODS = 64;
 
+// 0 = a · b · …, one unknown: each factor's own roots, where the others are
+// numbers. The solver's scan of the whole product reaches a thousand either
+// way and can't tell two roots between its points from none, so
+// (x − 1000) · (x + 2000) = 0 had no answer and (x − 0.001) · (x − 0.002) = 0
+// one; a factor alone is most often undone exactly. Null when it isn't a
+// product, or a factor can't be solved alone.
+function productRoots(eq: Eq, x: string): Iterable<{ values: Record<string, number | null> }> | null {
+  const zero = (e: Expr) => e.k === "num" && e.v === 0;
+  const side = zero(eq.lhs) ? eq.rhs : zero(eq.rhs) ? eq.lhs : null;
+  if (!side) return null;
+  const factors: Expr[] = [];
+  const go = (e: Expr) => { if (e.k === "call" && e.f === "mul") e.args!.forEach(go); else if (varsOf(e).has(x)) factors.push(e); };
+  go(side);
+  if (factors.length < 2) return null;
+  const each = factors.map((f) => {
+    const rel = relation({ name: "here", ports: [x], eqs: [{ lhs: f, rhs: enum_(0) }] } as never);
+    const p = plan(rel as never, [] as never) as { freePorts: string[] };
+    return p.freePorts.length ? null : () => stream(rel as never, p as never, {} as never) as Iterable<{ values: Record<string, number | null> }>;
+  });
+  if (each.some((f) => !f)) return null;
+  return (function* () {
+    const found: number[] = [];
+    for (const roots of each) {
+      let left = Math.ceil(PERIODS / each.length);
+      for (const { values } of roots!()) {
+        const v = values[x];
+        if (v === null || v === undefined || left-- <= 0) break;
+        const all = evalExpr(side, { [x]: v });
+        if (!Number.isFinite(all) || !close(all, 0) || found.includes(v)) continue;
+        found.push(v);
+        yield { values: { [x]: v } };
+      }
+    }
+  })();
+}
+
 // Hand the solver the smallest thing it can solve: a single equation with
 // one unknown, else (for a handful of equations) the whole system, which is
 // where simultaneous equations like a + b = 10, a − b = 4 get eliminated.
@@ -672,7 +708,7 @@ function solveSome(s: State): Stream | undefined {
     const whole = new Set(group.filter((e) => e.whole).flatMap(vars));
     const determined = p.steps.flatMap((st) => st.type === "solve" ? [st.x!] : st.type === "check" ? [] : st.xs ?? []).filter((x) => x.startsWith("?"));
     if (!determined.length) continue;
-    const sols = stream(rel as never, p as never, {} as never) as Iterable<{ values: Record<string, number | null> }>;
+    const sols = (group.length === 1 && ports.length === 1 && productRoots(group[0], ports[0])) || stream(rel as never, p as never, {} as never) as Iterable<{ values: Record<string, number | null> }>;
     const it = sols[Symbol.iterator]();
     // An answer that leaves every unknown free (0 = 2 · a · b, solved for a
     // with b unknown) pins nothing down: settling it again would be the same
