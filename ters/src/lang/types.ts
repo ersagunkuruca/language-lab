@@ -283,12 +283,17 @@ export class Subst {
   // A copy to try something in and throw away (the editor's palette tries
   // each candidate for a hole): it reads through to this one, which must
   // not change while the trial is in use, and keeps only what it adds.
-  trial(): Subst {
+  // `brief`: one dropped before anything else runs (the palette's try of
+  // one candidate), which no join can come during, so it isn't kept for
+  // one: a palette makes thousands, each kept until its job ended, and a
+  // test file's fills all run in one (toplevel.test.ts held 150 MB more a
+  // test and ran out of memory where CI records it).
+  trial(brief = false): Subst {
     const s = new Subst();
     // Kept so a join reaches it (below), only while one may come: a WeakRef
     // keeps what it refers to until the running job ends (a test's loop of
     // a thousand checks), so one for every trial ran out of memory.
-    if (this.joinable) {
+    if (this.joinable && !brief) {
       s.joinable = true;
       const trials = (this.trials ??= []);
       if (trials.length >= 64 && trials.length % 64 === 0) this.trials = trials.filter((r) => r.deref());
