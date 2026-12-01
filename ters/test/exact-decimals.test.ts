@@ -111,3 +111,14 @@ test("x / 3 typed in a function divides exactly", () => {
     ["(1 + 2) / 4", "0.75 : Float64"],
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
+
+// as float64 of written decimals is the fraction's, so the fraction is
+// worked out exactly first, not at Float32 (L299m).
+test("as float64(0.5 / 3) is the fraction's Float64", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["as float64(0.5 / 3) = as float64(1) / 6", "true : Bool"],
+    ["as float64((0.1 + 0.2) · 3)", "0.9 : Float64"],
+    ["as float64(length([1]))", "1 : Float64"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+});

@@ -14,7 +14,7 @@ import { CheckCache } from "../ters/src/lang/check-cache.ts";
 import { groupStore } from "./checkStore.ts";
 import { isCall, isPublished, isUse, isBound, useTarget, type Call, type Use } from "../ters/src/model.ts";
 import { answerKeys } from "../ters/src/lang/ports.ts";
-import { LIBRARY, NUMBERS, PRELUDE, TREES } from "../ters/src/lang/library.ts";
+import { LIBRARY, NUMBERS, PRELUDE, RATIONAL_TYPE, TREES } from "../ters/src/lang/library.ts";
 import { B } from "../ters/src/prelude.ts";
 import { pinsOf, showPin, type Pins } from "../ters/src/lang/signatures.ts";
 import { dropLoose, setLoose, wireIn } from "./drafts.ts";
@@ -830,7 +830,11 @@ function leaveOpen(info: Info, t: Typed): Typed {
   const exact = args.every(written) && args.some((a) => fraction(a) || openName(a) || ("op" in a && open(a) && !wholeOnly(a)));
   // So is show of them: show for any value shows a number at its own type,
   // every digit of 0.12345678901, where Float64's shows nine (L299i).
-  const later = (op: Id) => (exact && op === SHOW_ANY ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact ? -1 : 1);
+  // And a meaning of the same name taking a Rational where they go is the
+  // one meant: as float64(0.5 / 3) is the fraction's, not Float32's, which
+  // would work it out at Float32 (L299m).
+  const exactAt = (op: Id) => exact && args.some((a, i) => fraction(a) && paramAt(op, i).p?.t === "con" && (paramAt(op, i).p as { id: Id }).id === RATIONAL_TYPE);
+  const later = (op: Id) => (exact && op === SHOW_ANY ? -1 : exactAt(op) ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact ? -1 : 1);
   const ranked = t.alts.map((op, k) => ({ op, k, n: settles(op), x: exotic(op), lib: +fromLibrary(op), f: later(op) })).sort((a, b) => a.f - b.f || a.lib - b.lib || a.x - b.x || a.n - b.n || a.k - b.k).map((x) => x.op);
   const alts = ranked.flatMap((op) => twinned(op) ? [op.replace(/^builtin\./, "builtin.int."), op] : op.startsWith("builtin.int.") && t.alts!.includes(op.replace(/^builtin\.int\./, "builtin.")) && twinned(op.replace(/^builtin\.int\./, "builtin.")) ? [] : [op]);
   // When every meaning settles an open input, each at a type of its own
