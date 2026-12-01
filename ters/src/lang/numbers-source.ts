@@ -645,6 +645,20 @@ export function buildNumbers(pre: Module): Module {
               k.call(S.concat, k.call(INT_OPS.show, w), k.call(S.concat, k.lit("."), k.call(TEXT_OPS.slice, u, k.int(1), k.call(TEXT_OPS.length, u))))),
             k.call(INT_OPS.show, w)), (text) =>
             k.if(k.call(S.and, k.call(INT_OPS.less, p, k.int(0)), k.call(INT_OPS.less, k.int(0), m)), k.call(S.concat, k.lit("-"), text), text))))))));
+  // What is left of a fraction after whole steps of another, exactly
+  // (L299q): a − b · floor(a ÷ b). None by 0, as the division has none.
+  const modF = k.def("mod of fractions");
+  k.define(modF, k.fn(["a", "b"], (a, b) => k.call(subF, a, k.call(mulF, b, k.call(floorF, k.call(divF, a, b))))));
+  // An Int rounds to itself (L299q): floor and whole part are as int's,
+  // show decimals pads it with zeros, and mod is what is left after whole
+  // steps, a − b · floor(a ÷ b), an Int. So mod(length(xs), 2) is an Int's
+  // and exact, where it went through a Float64.
+  const floorI = lib("as int");
+  const decimalsI = k.def("show decimals of int");
+  k.define(decimalsI, k.fn(["n", "places"], (n, places) => k.call(decimalsF, k.call(whole, n), places)));
+  const modI = k.def("mod of ints");
+  k.define(modI, k.fn(["a", "b"], (a, b) => k.if(k.call(S.equal, b, k.int(0)), k.call(S.fail),
+    pair(k.call(INT_OPS.lowestTerms, a, b), (p, q) => i.sub(a, i.mul(b, wholeOf(p, q)))))));
   // A fraction to a whole power, exactly (L299l): the top and the bottom
   // each to it, still in lowest terms; a negative power is the inverse's,
   // which 0 doesn't have.
@@ -691,7 +705,8 @@ export function buildNumbers(pre: Module): Module {
     impl("ordered at rational", ORDERED_V, [lessF]),
     impl("literal at rational", LITERAL_V, [rationalLiteral]),
     impl("division at rational", DIVISION_V, [divF]),
-    impl("rounding at rational", ROUNDING_V, [floorF, wholeF, decimalsF]),
+    impl("rounding at rational", ROUNDING_V, [floorF, wholeF, decimalsF, modF]),
+    impl("rounding at int", ROUNDING_V, [floorI, floorI, decimalsI, modI]),
     impl("power at rational", POWERS_V, [powerF]),
     impl("shown at rational", SHOWN_V, [showF]),
     impl("arithmetic at complex", ARITHMETIC_V, [addC, subC, mulC, negC]),
@@ -936,7 +951,7 @@ export function buildNumbers(pre: Module): Module {
 
   const offered = [RT.def, embedIR, embedRF, fraction, whole, toNum, ratAlg, ratReal, algRat, TC.def, embedC, asC, unitI, conjC, modulus, angle, polar, expC, csqrt, clog, cpow, casin, cacos, complexTable, T.def, embedD, asD, slopeAt, dualTable, ...mats.map((m) => m.def), MX.def, LU.def, matrixOfRows, rowsOf, rowCount, columnCount, matrixEntry, transposed, identityMatrix, matrixScaled, matrixSum, matrixProduct, matrixTimesVector, solved, factored, solvedWith, determinant, inverted, leastSquares, FX.def, asFixed, fixedF, sqrtX, asF64, F32.def, asG, gF, sqrtG, NT.def, natural, integer, addN, mulN, IT.def];
   const laws = [lawFromPolar, lawPolar];
-  const helpers = [addF, subF, mulF, negF, lessF, divF, floorF, wholeF, decimalsF, powerF, showF, showDecimal, rationalLiteral, addC, subC, mulC, negC, divC, showC, addD, subD, mulD, negD, divD, sinD, cosD, tanD, expD, logD, unpolarD, showD, ...matTables, addParts, subParts, negParts, ...matProducts, listDot, eliminated, backSubstituted, determinantOf, addX, subX, mulX, lessX, negX, divX, showX, zeroI, succI, matchI, foldI, naturalI, integerI, ...natReps, fractionDigits, showSteps, cordic, sinCos, sinX, cosX, tanX, expX, bits, logX, vector, unpolarX, asinX, acosX, polarX, fixedLiteral, natLiteral, natLiteralI, intFrom, intMinus, ...float32Helpers];
+  const helpers = [addF, subF, mulF, negF, lessF, divF, floorF, wholeF, decimalsF, modF, decimalsI, modI, powerF, showF, showDecimal, rationalLiteral, addC, subC, mulC, negC, divC, showC, addD, subD, mulD, negD, divD, sinD, cosD, tanD, expD, logD, unpolarD, showD, ...matTables, addParts, subParts, negParts, ...matProducts, listDot, eliminated, backSubstituted, determinantOf, addX, subX, mulX, lessX, negX, divX, showX, zeroI, succI, matchI, foldI, naturalI, integerI, ...natReps, fractionDigits, showSteps, cordic, sinCos, sinX, cosX, tanX, expX, bits, logX, vector, unpolarX, asinX, acosX, polarX, fixedLiteral, natLiteral, natLiteralI, intFrom, intMinus, ...float32Helpers];
   const comments: Record<Id, string> = {
     [RT.def]: "An exact fraction, top/bottom, always in lowest terms. The same + − · < work on it. Make one with fraction(1, 3) or as fraction(n); its constructor ratio is private to the library, which keeps the rule.",
     [embedIR]: "Int in Rational: n as the fraction n/1, the one map that keeps + − · and <.",
@@ -947,6 +962,9 @@ export function buildNumbers(pre: Module): Module {
     [ratAlg]: "A fraction as an Algebraic number, exactly.",
     [ratReal]: "A fraction as a Real, exactly.",
     [algRat]: "The fraction an Algebraic number is, when it is one: algebraic as fraction(√2 · √2) is 2. No answer (Choice) for √2.",
+    [modF]: "What is left of a fraction after whole steps of another, exactly: 3/10 mod 1/10 is 0, and −7.5 mod 2 is 0.5. No answer by 0. Not offered: the one mod works on Float64 and on fractions.",
+    [decimalsI]: "An Int as text with `places` zeros after the point: 3 to 2 places is \"3.00\". Not offered: the one show decimals is.",
+    [modI]: "What is left of an Int after whole steps of another, with the other's sign: 7 mod 2 is 1, −7 mod 2 is 1, 7 mod −2 is −1. No answer by 0. Not offered: the one mod is.",
     [powerF]: "A fraction to a whole power, exactly: 1/10 to the 2 is 1/100, and to the −2 is 100. No answer for 0 to a negative power. Not offered: the one power works on every number.",
     [powerG]: "A Float32 to a whole power: Float64's, rounded to the nearest Float32. Not offered: the one power is.",
     [floorF]: "A fraction rounded down to a whole one, still a fraction, exactly. Not offered: the one floor works on Float64 and on fractions.",

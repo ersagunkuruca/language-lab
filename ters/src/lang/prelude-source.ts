@@ -1038,7 +1038,7 @@ export function buildPrelude(): Module {
           k.call(S.concat, k.call(S.show, w), k.call(S.concat, k.lit("."), k.call(paddedDigits, n.sub(m, n.mul(w, scale)), places)))), (text) =>
           k.if(k.call(S.and, k.call(S.less, x, k.lit(0)), k.call(S.less, k.lit(0), m)), k.call(S.concat, k.lit("-"), text), text))))))));
   // Rounding (L299h): Float64's own floor, whole part and show decimals.
-  divisions.push(impl("rounding at float64", ROUNDING_V, [S.floor, INT_OPS.wholePart, showDecimals]));
+  divisions.push(impl("rounding at float64", ROUNDING_V, [S.floor, INT_OPS.wholePart, showDecimals, S.mod]));
   // Power (L299l): an Int's own, exact however large, and Float64's pow.
   const powerOfFloat = k.def("float64 to a whole power");
   k.define(powerOfFloat, k.fn(["x", "exponent"], (x, e) => k.call(B.pow, x, k.call(INT_OPS.toNumber, e))));

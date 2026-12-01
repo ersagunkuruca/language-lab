@@ -97,7 +97,10 @@ test("compiled JavaScript gives the evaluator's answers", async () => {
     const c = plainValue(defs[n]());
     assert.deepEqual(c, r.value(p.code.defs.find((d) => p.names[d] === n)!), n);
   }
-  assert.deepEqual(Object.values(gaps), ["fractions isn't compiled through the core IR: it uses a value that isn't a Float64, Int or Text"]);
+  // fractions was one until L299q: its literals at Rational compile now,
+  // and the loop above checks them against the evaluator.
+  assert.deepEqual(Object.values(gaps), []);
+  assert.ok("fractions" in defs);
 });
 
 // REVIEW-2026-10-26.md §1.1: an order a set relies on has to be one. With

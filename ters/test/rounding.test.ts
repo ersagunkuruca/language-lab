@@ -49,6 +49,27 @@ test("typed: decimals nothing settles round exactly, a Float64 as a Float64 does
   assert.equal(did("eval", { text: "show decimals(sqrt(2), 3)" }), '= "1.414" : Text');
 });
 
+// mod is Rounding's too (L299q): mod(0.3, 0.1) was 0.1, the nearest
+// Float64 to 0.3 being under it. An Int rounds to itself, so its mod and
+// floor are Ints.
+test("typed: mod is exact on decimals and on Ints", () => {
+  did("open", { path: fresh() });
+  assert.equal(did("eval", { text: "mod(0.3, 0.1) = 0" }), "= true : Bool");
+  assert.equal(did("eval", { text: "mod(7.5, 2) = 1.5" }), "= true : Bool");
+  assert.equal(did("eval", { text: "mod(−7.5, 2) = 0.5" }), "= true : Bool");
+  assert.equal(did("eval", { text: "mod(7.5, −2) = −0.5" }), "= true : Bool");
+  assert.equal(did("eval", { text: "first(mod(0.5, 0.5 − 0.5), else 9) = 9" }), "= true : Bool");
+  assert.equal(did("eval", { text: "mod(length([1, 2, 3]), 2)" }), "= 1 : Int");
+  assert.equal(did("eval", { text: "mod(as int(−7), 2)" }), "= 1 : Int");
+  assert.equal(did("eval", { text: "mod(as int(7), −2)" }), "= -1 : Int");
+  assert.equal(did("eval", { text: "first(mod(as int(7), 0), else 9)" }), "= 9 : Int");
+  assert.equal(did("eval", { text: "floor(length([1, 2, 3]))" }), "= 3 : Int");
+  assert.equal(did("eval", { text: "show decimals(length([1, 2, 3]), 2)" }), '= "3.00" : Text');
+  // A Float64 keeps its own.
+  assert.equal(did("eval", { text: "mod(as float64(0.3), 0.1) = 0" }), "= false : Bool");
+  assert.equal(did("eval", { text: "mod(sqrt(16), 3)" }), "= 1 : Float64");
+});
+
 test("the same evaluated and compiled", () => {
   const k = new Lang(LIBRARY.code);
   const shown = (name: string, x: () => Id) => { const d = k.def(name); k.define(d, k.call(SHOW_ANY, x())); return d; };
@@ -60,11 +81,15 @@ test("the same evaluated and compiled", () => {
     places: text("places", () => k.call(ROUNDING_OPS.showDecimals, k.lit(1.005), k.int(2))),
     float: shown("float", () => k.call(ROUNDING_OPS.floor, k.call(ARITH.mul, k.call(ARITH.add, k.at(NUMBER, 0.7), k.lit(0.1)), k.lit(10)))),
     "float places": text("float places", () => k.call(ROUNDING_OPS.showDecimals, k.at(NUMBER, 1.005), k.int(2))),
+    left: shown("left", () => k.call(ROUNDING_OPS.mod, k.lit(0.3), k.lit(0.1))),
+    "left under": shown("left under", () => k.call(ROUNDING_OPS.mod, k.lit(-7.5), k.lit(2))),
+    "whole left": shown("whole left", () => k.call(ROUNDING_OPS.mod, k.int(-7), k.int(2))),
+    "float left": shown("float left", () => k.call(ROUNDING_OPS.mod, k.at(NUMBER, 7.5), k.lit(2))),
   };
   const code = base(k.code), names = baseNames(k.names);
   const info = infer(code, names, undefined, checkOptions);
   assert.deepEqual(info.errors.map((e) => e.message), []);
-  const want = { floored: "8", whole: "8", places: "1.01", float: "7", "float places": "1.00" };
+  const want = { floored: "8", whole: "8", places: "1.01", float: "7", "float places": "1.00", left: "0", "left under": "0.5", "whole left": "1", "float left": "1.5" };
   const r = makeRunner(code, info, { print: () => {}, names });
   assert.deepEqual(Object.fromEntries(Object.entries(defs).map(([n, d]) => [n, r.value(d)])), want);
   const made = compiledDefs(code, info, names, Object.keys(want)) as Record<string, unknown>;
