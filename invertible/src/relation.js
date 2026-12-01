@@ -318,6 +318,24 @@ function tearRoots(s, env, ks, tol, range, maxRoots) {
           const fc = Math.abs(f(c).r), fd = Math.abs(f(d).r);
           if (!(fc <= fd)) a = c; else b = d;
         }
+        // The least |f| is known only to about the square root of the
+        // digits (x² − 2x + 1 = 0 gave 0.999999993). The slope changes sign
+        // there and is known far better (from five points, so the step can
+        // be wide): bisect it first.
+        const lo = xs[n - 1], hi = x1, slope = (x) => { const h = 1e-3 * (1 + Math.abs(x)); return 8 * (f(x + h).r - f(x - h).r) - (f(x + 2 * h).r - f(x - 2 * h).r); };
+        let p = lo, q = hi, sp = slope(p);
+        if (Number.isFinite(sp) && sp * slope(q) < 0) {
+          for (let it = 0; it < 200 && q - p > 1e-15 * (1 + Math.abs(p)); it++) {
+            const m = (p + q) / 2, sm = slope(m);
+            if (!Number.isFinite(sm)) break;
+            if (sm === 0) { p = q = m; break; }
+            if (sp * sm < 0) q = m; else { p = m; sp = sm; }
+          }
+          // (the rounder number beside it, where that fits as well: the
+          // slope is still a few parts in 10¹¹ off)
+          const m = (p + q) / 2, r = +m.toPrecision(9);
+          accept(Math.abs(f(r).r) <= Math.abs(f(m).r) ? r : m);
+        }
         accept((a + b) / 2);
       }
     }
