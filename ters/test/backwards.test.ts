@@ -716,3 +716,26 @@ test("an Int operation run backwards from a number that isn't whole says so (I22
   const f = named("scaled");
   assert.throws(() => [...relate(code, f, { out: 7.5 })], (e) => e instanceof NotInvertible && /isn't a whole number/.test(e.message));
 });
+
+// An Int's power to a known exponent is the product written out (L299p):
+// power(x, 2) = 4 was no answer where x · x = 4 gave 2 and −2.
+test("an Int's known power run backwards finds its whole roots", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const to = (n: number) => k.fn(["x"], (x) => k.call(INT_OPS.power, x, k.int(n)));
+    k.define(k.def("square"), all(to(2), k.int(4)));
+    k.define(k.def("cube"), all(to(3), k.int(-8)));
+    k.define(k.def("none"), all(to(2), k.int(5)));
+    k.define(k.def("tenth"), all(to(10), k.int(1024)));
+    k.define(k.def("with itself"), all(k.fn(["x"], (x) => k.call(INT_OPS.add, k.call(INT_OPS.power, x, k.int(2)), x)), k.int(12)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("square"), [2, -2]);
+  assert.deepEqual(run("cube"), [-2]);
+  assert.deepEqual(run("none"), []);
+  assert.deepEqual(run("tenth"), [2, -2]);
+  assert.deepEqual(run("with itself"), [3, -4]);
+});
