@@ -26,6 +26,8 @@ function check(build: (k: Lang) => void) {
   return { k, code, names, info: infer(code, names, undefined, checkOptions) };
 }
 
+const MAP = LIBRARY.modules[0].exports.find((d) => LIBRARY.names[d] === "map")!;
+
 // What main's lines print, shown: evaluated, then compiled to JS.
 async function both(lines: (k: Lang, own: Record<string, Id>) => Id[], defs: (k: Lang) => Record<string, Id> = () => ({})): Promise<[string[], string[] | string]> {
   let main = "";
@@ -91,13 +93,16 @@ test("an Int value divided is an exact fraction", async () => {
       // Given to a function that divides its input, too.
       k.call(own.half, three()),
       k.call(own.over, three(), k.lit(4)),
+      // And as the items of a list, in a function written there (L299v):
+      // the list says its input is an Int.
+      k.call(MAP, k.list(three(), k.int(1)), k.fn(["x"], (x) => k.call(DIVIDE, x, k.lit(2)))),
     ];
   }, (k) => {
     const half = k.def("half"); k.define(half, k.fn(["x"], (x) => k.call(DIVIDE, x, k.lit(2))));
     const over = k.def("over"); k.define(over, k.fn(["x", "y"], (x, y) => k.call(S.first, k.thunk(() => k.call(DIVIDE, x, y)), k.thunk(() => k.lit(0)))));
     return { half, over };
   });
-  assert.deepEqual(ran, ["1.5", "1/3", "1", "true", "1.5", "1.5", "0.75"]);
+  assert.deepEqual(ran, ["1.5", "1/3", "1", "true", "1.5", "1.5", "0.75", "[1.5, 0.5]"]);
   assert.deepEqual(compiled, ran);
 });
 
