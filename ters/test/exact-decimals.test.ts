@@ -81,11 +81,18 @@ test("a count beside a written decimal is exact: length(xs) + 0.5", () => {
   assert.equal(did("eval", { text: "0.5 + length([1, 2, 3])" }), "= 3.5 : Rational");
   assert.equal(did("eval", { text: "length([1, 2, 3]) · 0.1 = 0.3" }), "= true : Bool");
   assert.equal(did("eval", { text: "length([1, 2, 3]) < 2.5" }), "= false : Bool");
+  // Wherever two inputs are of one type (L299x): equal, smaller, mod.
+  assert.equal(did("eval", { text: "length([1, 2]) = 2.5" }), "= false : Bool");
+  assert.equal(did("eval", { text: "length([1, 2]) = 2.0" }), "= true : Bool");
+  assert.equal(did("eval", { text: "smaller(length([1, 2]), 2.5)" }), "= 2 : Rational");
+  assert.equal(did("eval", { text: "mod(length([1, 2, 3]), 0.5)" }), "= 0 : Rational");
+  assert.equal(did("eval", { text: "mod(length([1, 2, 3]), 2)" }), "= 1 : Int");
+  assert.equal(did("eval", { text: "larger(as float64(2.5), length([1, 2]))" }), "= 2.5 : Float64");
   // A whole number beside it stays an Int's, and a Float64 use settles it.
   assert.equal(did("eval", { text: "length([1, 2, 3]) + 1" }), "= 4 : Int");
   assert.equal(did("eval", { text: "sqrt(length([1, 2, 3]) + 0.25)" }), "= 1.802775638 : Float64");
   did("define", { name: "tenth", kind: "value" });
-  did("replace", { at: "tenth", find: "□", text: "show(length([1, 2, 3]) · 0.1 + 0.5)" });
+  did("replace", { at: "tenth", find: "□", text: "show(smaller(length([1, 2, 3]) · 0.1 + 0.5, length([1, 2, 3])))" });
   const p = loadProgram(dir), names = p.pres.names;
   const info = infer(p.code, names, undefined, p.options);
   assert.deepEqual(info.errors.map((e) => e.message), []);
@@ -184,5 +191,10 @@ test("1 / 10 + 2 / 10 = 3 / 10 typed is true", () => {
     ["show(10 / 4)", '"2.5" : Text'],
     ["as float64(divide(1, 3))", "0.333333333 : Float64"],
     ["as float64(1 / 3) = as float64(1) / as float64(3)", "true : Bool"],
+    // An Int divided is a fraction (L299t), whatever gives it: typed / is
+    // the one divide unless a side is surely a Float64.
+    ["power(length([1, 2]), 3) / 3", "8/3 : Rational"],
+    ["show(power(length([1, 2]), 3) / 3)", '"8/3" : Text'],
+    ["sqrt(4) / 3", "0.666666667 : Float64"],
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });

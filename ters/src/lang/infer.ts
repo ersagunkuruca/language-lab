@@ -989,6 +989,25 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       if (up) { mark(n.args[0], up, a, b); params[0] = b; } else if (down) { mark(n.args[1], down, b, a); params[1] = a; }
       return;
     }
+    // Two inputs of one type, whatever is called (equal, smaller, mod),
+    // given an Int and a larger number (L299x): as at + and <, a written
+    // decimal nothing has settled beside an Int is a fraction, and the
+    // smaller side is lifted. length(xs) = 2.5 is false, not an error.
+    const same = fr.params.map((p) => { const v = s.zonk(p); return v.t === "var" ? v.v : -1; });
+    if (same.some((v, i) => v >= 0 && same.indexOf(v) !== i) && params.some((t) => whole(closedType(t)))) {
+      const ratio = fractionCase(code)?.type;
+      for (const v of new Set(same.filter((x, i) => x >= 0 && same.indexOf(x) !== i))) {
+        const at = same.flatMap((x, i) => (x === v ? [i] : []));
+        if (!at.some((i) => whole(closedType(params[i])))) continue;
+        if (ratio) for (const i of at) {
+          const o = s.zonk(params[i]);
+          if (o.t === "var" && s.decimal.has(o.v)) try { s.unify(o, { t: "con", id: ratio, args: [] }); } catch (e) { if (!(e instanceof TypeError)) throw e; }
+        }
+        const ts = at.map((i) => closedType(params[i]));
+        const to = ts.find((t) => t && !whole(t) && ts.every((u) => !u || sameType(u, t) || !!embeddingOf(u, t)));
+        if (to) at.forEach((i, k) => { const e = ts[k] && !sameType(ts[k]!, to) ? embeddingOf(ts[k]!, to) : null; if (e) { mark(n.args[i], e, ts[k]!, to); params[i] = to; } });
+      }
+    }
     // A whole value divided (L299t): Int has no ÷, and a whole number
     // divided is a fraction (Ersagun 2026-12-01), so an Int given where
     // the type has to have Division (the one divide's sides, or the
