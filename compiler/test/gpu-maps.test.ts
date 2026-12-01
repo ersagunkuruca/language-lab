@@ -301,12 +301,12 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
     assert.equal(/resident:!0/.test(readFileSync(out, "utf8")), !held);
     const page = await browser.newPage();
     await page.addInitScript(() => {
-      type W = { reads: number[]; sent: number[]; log: number[]; made: number[]; ctx?: unknown; GPUDevice?: { prototype: { createBuffer(d: { size: number }): unknown } }; GPUBuffer?: { prototype: { getMappedRange(...a: unknown[]): ArrayBuffer } }; GPUQueue?: { prototype: { writeBuffer(b: unknown, o: number, d: ArrayBufferView | ArrayBuffer): void } } };
+      type W = { reads: number[]; sent: number[]; log: number[]; made: number[]; kernels: number; ctx?: unknown; GPUDevice?: { prototype: { createBuffer(d: { size: number }): unknown; createComputePipelineAsync(d: object): unknown } }; GPUBuffer?: { prototype: { getMappedRange(...a: unknown[]): ArrayBuffer } }; GPUQueue?: { prototype: { writeBuffer(b: unknown, o: number, d: ArrayBufferView | ArrayBuffer): void } } };
       const w = window as unknown as W;
-      w.reads = []; w.sent = []; w.log = []; w.made = [];
+      w.reads = []; w.sent = []; w.log = []; w.made = []; w.kernels = 0;
       // Each buffer made, at how many reads had come.
       const d = w.GPUDevice?.prototype;
-      if (d) { const make = d.createBuffer; d.createBuffer = function (x: { size: number }) { w.made.push(w.reads.length); return make.call(this, x); }; }
+      if (d) { const make = d.createBuffer; d.createBuffer = function (x: { size: number }) { w.made.push(w.reads.length); return make.call(this, x); }; const kernel = d.createComputePipelineAsync; d.createComputePipelineAsync = function (x: object) { w.kernels++; return kernel.call(this, x); }; }
       const now = performance.now.bind(performance);
       performance.now = () => now() * 100;
       const b = w.GPUBuffer?.prototype, q = w.GPUQueue?.prototype;
@@ -326,7 +326,7 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
     // Till the slide has run on the GPU a few times.
     await page.waitForFunction(() => (window as unknown as { reads: number[] }).reads.length >= 10, undefined, { timeout: 30000 });
     const seen = await page.evaluate(async () => {
-      const w = window as unknown as { reads: number[]; sent: number[]; log: number[]; made: number[]; ctx: { dev: { createBuffer(d: object): { mapAsync(m: number): Promise<void>; getMappedRange(): ArrayBuffer }; createCommandEncoder(): { copyTextureToBuffer(a: object, b: object, s: number[]): void; finish(): unknown }; queue: { submit(c: unknown[]): void } }; tex: { width: number; height: number } } };
+      const w = window as unknown as { reads: number[]; sent: number[]; log: number[]; made: number[]; kernels: number; ctx: { dev: { createBuffer(d: object): { mapAsync(m: number): Promise<void>; getMappedRange(): ArrayBuffer }; createCommandEncoder(): { copyTextureToBuffer(a: object, b: object, s: number[]): void; finish(): unknown }; queue: { submit(c: unknown[]): void } }; tex: { width: number; height: number } } };
       const { dev, tex } = w.ctx, row = Math.ceil(tex.width * 4 / 256) * 256;
       const reads = [...w.reads], sent = [...w.sent], log = [...w.log], made = [...w.made];
       const buf = dev.createBuffer({ size: row * tex.height, usage: 0x01 | 0x08 }), enc = dev.createCommandEncoder();
@@ -336,7 +336,7 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
       const px = new Uint8Array(buf.getMappedRange());
       const colours = new Set<number>();
       for (let y = 0; y < tex.height; y += 4) for (let x = 0; x < tex.width; x += 4) { const i = y * row + x * 4; colours.add((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]); }
-      return { reads, sent, log, made, colours: colours.size };
+      return { reads, sent, log, made, kernels: w.kernels, colours: colours.size };
     });
     await page.close();
     return seen;
@@ -362,6 +362,9 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
     // writes its drops into the buffer of the list before last, which no
     // cell holds, and its small buffers are the last tick's.
     assert.deepEqual(kept.made.filter((r) => r >= 4 && r < kept.reads.length), [], kept.made.join(" "));
+    // Kept, the slide's kernel sums its drops' steps as it runs (G27c): one
+    // kernel, no second pass summing them.
+    assert.equal(kept.kernels, 1);
     // Held on the CPU: each run brings the drops back, and frames send them.
     assert.ok(onCpu.reads.every((n) => n === all + steps), onCpu.reads.join(" "));
     assert.ok(onCpu.sent.filter((n) => n >= all).length > 6, onCpu.sent.join(" "));
