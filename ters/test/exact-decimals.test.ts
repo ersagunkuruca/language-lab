@@ -85,3 +85,17 @@ test("0.6 / 0.2 = 3: typed / between decimals divides them exactly", () => {
     ["2 s / 0.5", "4 : Float64"],
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
+
+// show of written decimals shows them at their own type, every digit, and
+// floor of them is Rounding's; a Float64 still shows nine (L299i).
+test("show(0.12345678901) typed shows every digit", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["show(0.12345678901)", '"0.12345678901"'],
+    ["show(floor((0.7 + 0.1) · 10))", '"8"'],
+    ["show(0.5 / 3)", '"1/6"'],
+    ["show(7 / 2)", '"3.5"'],
+    ["show(as float64(0.12345678901))", '"0.123456789"'],
+    ["show(sqrt(0.5))", '"0.707106781"'],
+  ]) assert.equal(did("eval", { text }), `= ${value} : Text`, text);
+});
