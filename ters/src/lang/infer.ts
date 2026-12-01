@@ -980,17 +980,21 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       return;
     }
     // A whole value divided (L299t): Int has no ÷, and a whole number
-    // divided is a fraction (Ersagun 2026-12-01), so an Int side of the
-    // one divide is lifted into the other side's type when that is known,
-    // else into Rational: divide(length(xs), 2) is a fraction, exactly.
-    if (callee === DIVIDE && params.length === 2) {
-      const ts = params.map(closedType), whole = (t: Type | null) => t?.t === "con" && t.id === INT;
-      if (!ts.some(whole)) return;
-      const ratio = fractionCase(code)?.type;
-      const to: Type | undefined = ts.find((t) => t && !whole(t)) ?? (ratio ? { t: "con", id: ratio, args: [] } : undefined);
-      const e = to && embeddingOf({ t: "con", id: INT, args: [] }, to);
-      if (e) ts.forEach((t, i) => { if (whole(t)) { mark(n.args[i], e, t!, to!); params[i] = to!; } });
-      return;
+    // divided is a fraction (Ersagun 2026-12-01), so an Int given where
+    // the type has to have Division (the one divide's sides, or the
+    // input of a function that divides it) is lifted into the type
+    // another input gives there when that is known, else into Rational:
+    // divide(length(xs), 2) is a fraction, exactly.
+    const whole = (t: Type | null | undefined) => t?.t === "con" && t.id === INT;
+    const divided = fr.params.map((p) => { const v = s.zonk(p); return v.t === "var" && s.needs.get(v.v)?.has(DIVISION) ? v.v : -1; });
+    if (divided.some((v, i) => v >= 0 && whole(closedType(params[i])))) {
+      const ts = params.map(closedType), ratio = fractionCase(code)?.type;
+      divided.forEach((v, i) => {
+        if (v < 0 || !whole(ts[i])) return;
+        const to: Type | undefined = ts.find((t, j) => divided[j] === v && t && !whole(t)) ?? (ratio ? { t: "con", id: ratio, args: [] } : undefined);
+        const e = to && embeddingOf(ts[i]!, to);
+        if (e) { mark(n.args[i], e, ts[i]!, to!); params[i] = to!; }
+      });
     }
     fr.params.forEach((p, i) => {
       // A function given where one with the same inputs and a larger
