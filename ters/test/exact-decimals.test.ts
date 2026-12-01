@@ -70,3 +70,18 @@ test("compiled code gives the evaluator's exact answers; a shader's decimals are
   const f = lowered.funcs.find((g) => g.def === tint)!;
   assert.deepEqual([f.params.map((x) => (typeof x === "string" ? x : "other")), f.result], [["f64"], "f64"]);
 });
+
+// / between written decimals is Division's divide, so they stay exact;
+// whole numbers alone, a Float64 and a unit keep Float64's (L299e).
+test("0.6 / 0.2 = 3: typed / between decimals divides them exactly", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["0.6 / 0.2 = 3", "true : Bool"],
+    ["0.5 / 3", "1/6 : a where a is a Number, and a has Division"],
+    ["(0.1 + 0.2) / 3", "0.1 : a where a is a Number, and a has Division"],
+    ["7 / 2", "3.5 : Float64"],
+    ["as float64(0.6) / 0.2", "3 : Float64"],
+    ["sqrt(2.0) / 0.5", "2.828427125 : Float64"],
+    ["2 s / 0.5", "4 : Float64"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+});
