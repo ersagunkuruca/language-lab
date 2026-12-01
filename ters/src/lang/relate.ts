@@ -1516,9 +1516,18 @@ export function interpreter(given: Code, opts: Options = {}) {
       return isData(g) && g.tag === ratio ? [g.fields[0] as Int, g.fields[1] as Int] : undefined;
     };
     const known = (s: State) => sides.map((t) => value(t, s));
+    const squared = (s: State) => { if (op !== "multiply fractions") return false; const x = walk(args[0], s); return x instanceof LVar && x === walk(args[1], s) && !!value(out, s); };
     return wait({
-      k: "later", text: op, on: sides, ready: (s) => known(s).filter((x) => !x).length <= 1, then: (s) => {
+      k: "later", text: op, on: sides, ready: (s) => known(s).filter((x) => !x).length <= 1 || squared(s), then: (s) => {
         const xs = known(s);
+        // x · x = o: the fractions whose square it is, two, one (0) or
+        // none, as Int's x · x has its whole roots (L86b). 0.25 has 0.5
+        // and −0.5; 0.5 has none, its root isn't a fraction.
+        if (squared(s)) {
+          const [top, bottom] = xs[2]!;
+          const tops = squareRoots(top), bottoms = squareRoots(bottom).slice(0, 1);
+          return disj(...bottoms.flatMap((q) => tops.map((r) => eq(args[0], dataT(ratio!, [r, q])))))(s);
+        }
         const i = xs.findIndex((x) => !x);
         const at = i < 0 ? sides.length - 1 : i;
         const r = solveFraction(op, at, xs);

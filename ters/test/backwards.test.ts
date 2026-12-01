@@ -546,6 +546,8 @@ test("Int products run backwards: x · 3 + 1 = 13, x · x = 16, and none when it
   assert.deepEqual(solve(linear, 13), [["4", 0]]);
   assert.deepEqual(solve(linear, 12), []);
   assert.deepEqual(solve(square, 16), [["4", 0], ["-4", 0]]);
+  // 1 has two roots as every square but 0 (L299j: it gave only 1).
+  assert.deepEqual(solve(square, 1), [["1", 0], ["-1", 0]]);
   assert.deepEqual(solve(square, 15), []);
   assert.deepEqual(solve(zero, 5), []);
   assert.equal(solve(zero, 0).length, 1);
