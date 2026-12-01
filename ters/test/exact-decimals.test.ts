@@ -122,3 +122,20 @@ test("as float64(0.5 / 3) is the fraction's Float64", () => {
     ["as float64(length([1]))", "1 : Float64"],
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
+
+// ^ with a whole exponent written is the one power, exact in the base's own
+// type (Ersagun 2026-12-01: "Exact, in the base's own type"), and prints as
+// ^; a fractional or negative exponent is Float64's pow (L299o).
+test("0.1 ^ 2 = 0.01 typed is true, 2 ^ 100 exact", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["0.1 ^ 2 = 0.01", "true : Bool"],
+    ["2 ^ 100", "1267650600228229401496703205376 : a where a is a Number, and a has Power"],
+    ["2 ^ 0.5", "1.414213562 : Float64"],
+    ["2 ^ −1", "0.5 : Float64"],
+    ["((x) => x ^ 2)(as float64(3))", "9 : Float64"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+  did("define", { name: "sq", kind: "function", params: ["x"] });
+  did("replace", { at: "sq", find: "□", text: "x ^ 2 + 0.1 ^ 3" });
+  assert.match(did("view", { at: "sq" }), /= x \^ 2 \+ 0\.1 \^ 3/);
+});

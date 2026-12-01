@@ -15,6 +15,7 @@
     "std.division.division.divide": { "glyph": "/", "fixity": "infix", "prec": 7, "assoc": "left" },
     "builtin.pow":    { "glyph": "^", "fixity": "infix", "prec": 8, "assoc": "right" },
     "builtin.int.power": { "glyph": "^", "fixity": "infix", "prec": 8, "assoc": "right" },
+    "std.power.power.power": { "glyph": "^", "fixity": "infix", "prec": 8, "assoc": "right" },
     "builtin.neg":    { "glyph": "−", "fixity": "prefix", "prec": 9 },
     "builtin.int.neg": { "glyph": "−", "fixity": "prefix", "prec": 9 },
     "builtin.arith.neg": { "glyph": "−", "fixity": "prefix", "prec": 9 },
