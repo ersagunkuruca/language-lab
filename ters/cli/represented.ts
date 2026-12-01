@@ -42,7 +42,11 @@ export function represented<P extends Program>(p00: P, main: Id, hostMaps: boole
   // its whole checks by groups (check-cache.ts keepingWhole).
   // What it makes as it was made before is given as the same nodes
   // (model.ts steadied), so a recompile reads again only what changed.
-  const go = () => { const r = representedIn(p00, main, hostMaps, tables, sound, dataKeys); const code = steadied(r.code); return code === r.code ? r : { ...r, code }; };
+  // Its code stays on the library's layer, as what it was made from was,
+  // so resolving its arithmetic takes the library's kept resolving (a
+  // List chosen as an array: the editor's first Run of length([1, 2])
+  // resolved all the library again, 3 s; I397).
+  const go = () => { const r = representedIn(p00, main, hostMaps, tables, sound, dataKeys); const code = steadied(r.code), layer = layerOf(p00.code); if (layer && !layerOf(code)) onLayer(code, layer); return code === r.code ? r : { ...r, code }; };
   if (!checksKept(p00.info.options)) return go();
   const key = classKey(p00.code, [optionsText(p00.info.options), main, p00.own, p00.reps, hostMaps, tables, sound, dataKeys, [...(p00.held ?? [])].sort(), [...(p00.measured ?? [])].map(([t, m]) => [t, m.size, [...m.calls].sort()])]);
   const again = butLiterals(key, p00);
