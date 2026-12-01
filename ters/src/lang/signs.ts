@@ -29,7 +29,7 @@
 
 import { children, parentLookup, type Code, type Id, type NodeOf, isUse, isCall } from "../model.ts";
 import { B } from "../prelude.ts";
-import { ARITH, ARRAY_OPS, CONS, DIVIDE, WHOLE_POWER, ROUNDING_OPS, FALSE, INT_OPS, NIL, S, TRIG_OPS, TRUE } from "./std.ts";
+import { ALGEBRAIC_OPS, ARITH, ARRAY_OPS, CONS, DIVIDE, WHOLE_POWER, ROUNDING_OPS, FALSE, INT_OPS, NIL, S, TRIG_OPS, TRUE } from "./std.ts";
 import { fractionCase, originalOf, PRELUDE_DEFS } from "./prelude-ids.ts";
 
 // A list's length, as written and as a stored list's rows do it; and the
@@ -67,6 +67,8 @@ export const PARTIAL: Record<Id, (s: (i: number) => Signs, lit: (i: number) => n
   // negative every number has it (L299l).
   [WHOLE_POWER]: (s) => !(s(1) & NEG),
   [B.sqrt]: (s) => !(s(0) & NEG),
+  // An Algebraic's square root, the same (L319): square root(2) needs no first.
+  [ALGEBRAIC_OPS.sqrt]: (s) => !(s(0) & NEG),
   [B.log]: (s) => s(0) === POS || !(s(0) & ~POS),
   // 0 to a negative power, or a negative one to a fractional power.
   [B.pow]: (s, lit) => {
@@ -320,7 +322,7 @@ export function signAnalysis(code: Code) {
     if (MUL.has(f) || f === INT_OPS.mul) { const s = times(a(0), a(1)); return same ? s & NONNEG : s; }
     // (the one ÷ too, whatever the type: sqrt(0.5 / 2) needs no first)
     if (f === B.div || f === DIVIDE) return times(a(0), a(1) & NONZERO);
-    if (f === B.sqrt) return a(0) & POS ? (a(0) & ZERO ? NONNEG : POS) : ZERO;
+    if (f === B.sqrt || f === ALGEBRAIC_OPS.sqrt) return a(0) & POS ? (a(0) & ZERO ? NONNEG : POS) : ZERO;
     // Trig's exp too, in a definition generic in its number (tobler speed).
     if (f === B.exp || f === TRIG_OPS.exp) return POS;
     if (f === B.log && numLit(n.args[0], env) !== null && numLit(n.args[0], env)! > 0) { const v = Math.log(numLit(n.args[0], env)!); return v > 0 ? POS : v < 0 ? NEG : ZERO; }

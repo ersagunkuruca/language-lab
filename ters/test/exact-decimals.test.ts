@@ -212,3 +212,15 @@ test("a fraction's equation with a branch on the unknown runs backwards", () => 
   ]) assert.match(did("eval", { text }), new RegExp(`^= ${value.replace(/[[\].]/g, "\\$&")} : List`), text);
   assert.equal(did("eval", { text: "0.25 < 0.5" }), "= true : Bool");
 });
+
+// L319: an Algebraic's square root of a number known not negative has an
+// answer, as a Float64's sqrt has: no first is needed.
+test("square root of a number known not negative is exact, with nothing to handle", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["square root(2)", "√2 : Algebraic"],
+    ["square root(2) · square root(2) = 2", "true : Bool"],
+    ["square root(square root(16))", "2 : Algebraic"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+  assert.match(call("eval", { text: "square root(−2)" }).text, /unhandled effect: Choice/);
+});
