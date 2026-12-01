@@ -23,7 +23,7 @@ import { partNamed } from "../ters/src/lang/results.ts";
 import { portLabel } from "../ters/src/lang/equations.ts";
 import { planSolve } from "../ters/src/lang/solve.ts";
 import { solveMode } from "../ters/src/lang/modes.ts";
-import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SIGS, TRUE, TUPLE_MAX } from "../ters/src/lang/std.ts";
+import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SHOW_ANY, SIGS, TRUE, TUPLE_MAX } from "../ters/src/lang/std.ts";
 import { tuplePart, tupleVariant } from "../ters/src/lang/std-values.ts";
 import { INT, NUMBER, STRING, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
 import { parseUnit, type Unit } from "../ters/src/units.ts";
@@ -814,10 +814,15 @@ function leaveOpen(info: Info, t: Typed): Typed {
   // it stays first, the generic one. Between written numbers, one with a
   // fraction part, it is first too: they're exact (L299), so 0.6 / 0.2 is
   // 3 and 0.5 / 3 is 1/6, where whole numbers alone stay Float64's (L299e).
-  const written = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && !x.unit && !x.float : "op" in x ? open(x) && x.args.every(written) : open(x);
+  // An op of them counts when it is open or every number type's (Rounding's
+  // floor, Division's divide), not Float64's own (sqrt).
+  const everyType = (op: Id) => !op.startsWith("builtin.") || op.startsWith("builtin.arith.");
+  const written = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && !x.unit && !x.float : "op" in x ? (open(x) || everyType(x.op)) && x.args.every(written) : open(x);
   const fraction = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && !Number.isInteger(x.value) : "op" in x && x.args.some(fraction);
   const exact = args.every(written) && args.some(fraction);
-  const later = (op: Id) => !t.glyph || op !== DIVIDE ? 0 : exact ? -1 : 1;
+  // So is show of them: show for any value shows a number at its own type,
+  // every digit of 0.12345678901, where Float64's shows nine (L299i).
+  const later = (op: Id) => (exact && op === SHOW_ANY ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact ? -1 : 1);
   const ranked = t.alts.map((op, k) => ({ op, k, n: settles(op), x: exotic(op), lib: +fromLibrary(op), f: later(op) })).sort((a, b) => a.f - b.f || a.lib - b.lib || a.x - b.x || a.n - b.n || a.k - b.k).map((x) => x.op);
   const alts = ranked.flatMap((op) => twinned(op) ? [op.replace(/^builtin\./, "builtin.int."), op] : op.startsWith("builtin.int.") && t.alts!.includes(op.replace(/^builtin\.int\./, "builtin.")) && twinned(op.replace(/^builtin\.int\./, "builtin.")) ? [] : [op]);
   // When every meaning settles an open input, each at a type of its own
