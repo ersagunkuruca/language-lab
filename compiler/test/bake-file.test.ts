@@ -153,3 +153,28 @@ test("a page's bakes and weighings are read back from the store (G16d2)", () => 
   const asWritten = makeRunner(code, info, { print: () => {}, names }).value(main);
   assert.equal((compiledDefs(paid.code, paid.info, names, ["shown"], { print: () => {}, world } as never) as unknown as Record<string, () => unknown>).shown(), asWritten);
 });
+
+// A big answer computed faster than its file could be carried isn't
+// encoded at all: its encoder lists every byte (rain's start pane at 2
+// million drops needed 8 GB). Weighed by its bytes, not kept or baked.
+// Each item is 16 copies of one Number, 128 bytes made at once, so its
+// 2.5 MB file takes about 120 ms to carry, many times its computing.
+test("a page doesn't encode a big answer whose file can't pay (G13d)", () => {
+  const k = new Lang(LIBRARY.code);
+  const fields = Array.from({ length: 16 }, (_, j): [string, () => Id] => [`x${j}`, () => k.tref(NUMBER)]);
+  const Wide = k.type("Wide", [], [["wide", fields]]);
+  const many = k.def("many wides"), main = k.def("shown");
+  k.define(many, k.call(lib("map"), k.call(INT_OPS.range, k.int(20000)), k.fn(["i"], (i) => k.call(Wide.v.wide, ...fields.map(() => k.call(INT_OPS.toNumber, i))))));
+  k.define(main, k.call(SHOW_ANY, k.call(lib("length"), k.x(many))));
+  const code = base(k.code), names = baseNames(k.names);
+  const info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  let made = 0, timed = 0;
+  const store = { file: () => undefined, keepFile: () => { made++; }, weighed: () => undefined, keepWeighed: () => { timed++; } };
+  const page = bakedPage(code, info, names, main, checkOptions, new Map(), store);
+  const [w] = page.weighed;
+  // 4 for the list's length, 8 for each of an item's 16 Numbers.
+  assert.equal(w.bytes, 4 + 20000 * 128, JSON.stringify(w));
+  assert.ok(w.carryMs >= 0.9 * w.computeMs, JSON.stringify(w));
+  assert.deepEqual([w.baked, w.decodeMs, made, timed, Object.keys(page.files).length], [false, 0, 0, 0, 0]);
+});
