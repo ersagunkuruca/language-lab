@@ -808,3 +808,26 @@ test("an Int's remainder run backwards lists the nearest answers", () => {
   assert.deepEqual(run("too big"), []);
   assert.deepEqual(run("wrong sign"), []);
 });
+
+// L313: a Float64 polynomial's roots past the scan (a thousand either
+// way) were lost; they come exactly, after what the scan finds.
+test("a Float64 polynomial run backwards finds its roots past the scan", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const less = (n: number) => k.fn(["x"], (x) => k.call(B.sub, k.call(B.mul, x, x), k.call(B.mul, k.lit(n), x)));
+    k.define(k.def("far"), all(less(3000), k.lit(-2000000)));
+    k.define(k.def("one near"), all(less(5000), k.lit(1)));
+    k.define(k.def("near"), all(less(1), k.lit(12)));
+    k.define(k.def("none"), all(k.fn(["x"], (x) => k.call(B.mul, x, x)), k.lit(-4000000)));
+    k.define(k.def("cube"), all(k.fn(["x"], (x) => k.call(B.mul, k.call(B.mul, x, x), x)), k.lit(8000000000)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]) as number[];
+  assert.deepEqual(run("far"), [1000, 2000]);
+  assert.deepEqual(run("one near").map((x) => +x.toFixed(4)), [-0.0002, 5000.0002]);
+  assert.deepEqual(run("near"), [-3, 4]);
+  assert.deepEqual(run("none"), []);
+  assert.deepEqual(run("cube"), [2000]);
+});
