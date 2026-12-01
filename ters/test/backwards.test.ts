@@ -834,3 +834,22 @@ test("a Float64 polynomial run backwards finds its roots past the scan", () => {
   assert.deepEqual(run("cube"), [2000]);
   assert.deepEqual(run("not whole"), [0, 1000.5]);
 });
+
+// L315: an Int's abs beside its own input (neither side known) waited for
+// one of them for ever; it is an equation the solver takes with the rest.
+test("an Int's abs beside its own input run backwards", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const i = INT_OPS;
+    k.define(k.def("sum"), all(k.fn(["x"], (x) => k.call(i.add, k.call(i.abs, x), x)), k.int(4)));
+    k.define(k.def("odd"), all(k.fn(["x"], (x) => k.call(i.add, k.call(i.abs, x), x)), k.int(3)));
+    k.define(k.def("two"), all(k.fn(["x"], (x) => k.call(i.add, k.call(i.abs, x), k.call(i.abs, k.call(i.sub, x, k.int(4))))), k.int(6)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("sum"), [2]);
+  assert.deepEqual(run("odd"), []);
+  assert.deepEqual(run("two"), [-1, 5]);
+});
