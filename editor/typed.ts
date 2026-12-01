@@ -1251,8 +1251,12 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
         // number type, exact in the base's own (Ersagun 2026-12-01, L299o):
         // 0.1 ^ 2 is 0.01, 2 ^ 100 an Int. Any other is Float64's, a
         // negative one too (2 ^ −1 is 0.5, where an Int's has no answer).
+        // An Int's power has no answer there, so a negative one written
+        // never reads as it, inside show(...) or beside a new name too.
         const whole = "value" in b && typeof b.value === "number" && Number.isInteger(b.value) && b.value >= 0 && !b.unit && !b.float;
-        const ranked = whole && alts.includes(WHOLE_POWER) ? [WHOLE_POWER, ...alts.filter((id) => id !== WHOLE_POWER)] : alts.filter((id) => id !== WHOLE_POWER);
+        const negated = "op" in b && NEGATE.includes(b.op) && b.args.length === 1 ? b.args[0] : null;
+        const negative = "value" in b ? typeof b.value === "number" && b.value < 0 : !!negated && "value" in negated && typeof negated.value === "number" && negated.value > 0;
+        const ranked = whole && alts.includes(WHOLE_POWER) ? [WHOLE_POWER, ...alts.filter((id) => id !== WHOLE_POWER)] : alts.filter((id) => id !== WHOLE_POWER && !(negative && id === "builtin.int.power"));
         return { op: ranked[0], args: [a, b], alts: ranked, ...(whole ? { glyph: true as const } : {}) };
       }
       inner ??= [a, b].find((x): x is { error: string } => "error" in x && !/ at \d+$/.test(x.error));
