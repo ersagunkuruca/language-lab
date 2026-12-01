@@ -1011,7 +1011,6 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // checker dropped counts too: `t > 0 and x / t` is answered because the
   // division is worked out only where t > 0 (L259).
   const acting = new Map<Id, boolean>();
-  const PARTIAL = new Set<Id>([B.div, B.sqrt, B.log, B.pow]);
   // A function argument whose type says it only computes (it may not
   // finish, as the definition it stands in for may not).
   // A lambda written there, by what its body does (pure-branches.ts, as a
@@ -1033,11 +1032,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     else if (isUse(n)) r = true;
     else if (isCall(n)) {
       const t = info.typeOf.get(n.fn), ft = t && info.subst.resolve(t);
-      // A partial builtin (x / 0) may have no answer, though its type at the
-      // call says none where it was made from a generic definition the
-      // checker saw guarded (Division's divide at a Float64, L299k).
-      const head = code.nodes[n.fn];
-      r = !ft || ft.t !== "fn" || info.subst.resolveRow(ft.eff).effs.length > 0 || (head?.kind === "ref" && PARTIAL.has(head.target)) || [n.fn, ...n.args].some(mayAct);
+      r = !ft || ft.t !== "fn" || info.subst.resolveRow(ft.eff).effs.length > 0 || [n.fn, ...n.args].some(mayAct);
     } else if (n.kind === "match") r = !!n.name || mayAct(n.scrutinee) || n.arms.some((a) => mayAct((code.nodes[a] as NodeOf<"arm">).body)) || (!!n.otherwise && mayAct(n.otherwise));
     else r = true;
     acting.set(id, r);

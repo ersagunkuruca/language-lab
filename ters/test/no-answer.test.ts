@@ -139,20 +139,16 @@ test("a division guarded by `if d > 0` or `if l.took > 0 s` has no Choice (L258)
   const s = new Session(dir);
   s.define("Leg", "type", [], "leg(length: Float64 m, took: Float64 s)");
   const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□#(\w+)/.exec(s.view(name))![1], text); return s.typeOf(s.resolve(name)); };
-  assert.equal(fill("over", ["x", "d"], "if d > 0.0 then x / d else 0.0"), "(a, a) -> a");
-  assert.equal(fill("not under", ["x", "d"], "if d ≤ 0.0 then 0.0 else x / d"), "(a, a) -> a");
+  assert.equal(fill("over", ["x", "d"], "if d > 0.0 then x / d else 0.0"), "(Float64, Float64) -> Float64");
+  assert.equal(fill("not under", ["x", "d"], "if d ≤ 0.0 then 0.0 else x / d"), "(Float64, Float64) -> Float64");
   assert.equal(fill("speed", ["l"], "if l.took > 0.0 s then l.length / l.took else 0.0 m/s"), "(Leg) -> Float64 m/s");
   // Tested on one field, divided by another: still a Choice.
   assert.equal(fill("wrong", ["l"], "if l.length > 0.0 m then l.length / l.took else 0.0 m/s"), "(Leg) -[Choice]-> Float64 m/s");
   // `and` works out its second side only where the first holds (L259).
   assert.equal(fill("both", ["l"], "l.took > 0.0 s and l.length / l.took > 1.0 m/s"), "(Leg) -> Bool");
-  assert.equal(fill("either", ["x", "d"], "d = 0.0 or x / d > 1.0"), "(a, a) -> Bool");
+  assert.equal(fill("either", ["x", "d"], "d = 0.0 or x / d > 1.0"), "(Float64, Float64) -> Bool");
   assert.equal(s.errors(), "ok");
-  // Generic in its number since L299k (an open x / d is Division's): at a
-  // Float64 too it needs no first, the guard showing d isn't 0.
-  assert.equal(s.eval("over(1.0, 0.0)"), "= 0 : a where a is a Number with <, and a has Division");
-  assert.equal(s.eval("over(as float64(1), as float64(0))"), "= 0 : Float64");
-  assert.equal(s.eval("not under(as float64(1), as float64(4))"), "= 0.25 : Float64");
+  assert.equal(s.eval("over(1.0, 0.0)"), "= 0 : Float64");
 });
 
 // What a filter kept, its test holds of (L258b): trek's tobler time maps
@@ -177,8 +173,7 @@ test("a function given the items `keep` kept divides by what its test showed isn
   assert.equal(fill("climbing", ["ls"], "map(keep(ls, (l) => l.length > 0.0 m), (l) => l.rise / l.length)"), "(List Leg) -> List Float64");
   // Trig's exp is positive in a definition generic in its number.
   fill("speed at", ["slope"], "exp(slope + 0.05)");
-  assert.equal(fill("time at", ["x"], "x / speed at(x)"), "(a) -> a");
-  assert.equal(s.eval("time at(as float64(0))"), "= 0 : Float64");
+  assert.equal(fill("time at", ["x"], "x / speed at(x)"), "(Float64) -> Float64");
   // A test of another field shows nothing of the length.
   assert.equal(fill("timed", ["l"], "l.took > 0.0 s"), "(Leg) -> Bool");
   assert.equal(fill("wrong", ["ls"], "map(keep(ls, timed), (l) => l.rise / l.length)"), "(List Leg) -[Choice]-> List Float64");

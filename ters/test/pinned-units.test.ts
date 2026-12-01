@@ -40,9 +40,9 @@ test("a pin's unit variables: whole powers, numbered as they first appear", () =
   for (const f of ["side of", "mean", "work"]) s.pin(f);
   const shown = (f: string) => { const p = s.pins[defNamed(s, f)]; return showWithPinUnits(fresh(p, new Subst()), p.units!, s.allNames); };
   assert.equal(shown("side of"), "(Float64 u²) -[Choice]-> Float64 u");
-  assert.equal(shown("mean"), "(a u, a u) -> a u where a is a Number, and a has Division");
+  assert.equal(shown("mean"), "(Float64 u, Float64 u) -> Float64 u");
   // A unit written down is a base unit, the rest a variable.
-  assert.equal(shown("work"), "(a u, a m²·kg/s²·u) -> a J where a is a Number, and a has Division");
+  assert.equal(shown("work"), "(Float64 u, Float64 m²·kg/s²·u) -> Float64 J");
   assert.equal(formatUnit({ "~0": 1, "~1": -2, s: 1 }), "s·u/v²");
   // The one ÷ at any number keeps units as Float64's / does (L299k).
   def("speed", ["distance", "time"], "divide(distance, time)");
@@ -60,7 +60,7 @@ test("an edit that keeps a pinned function's type but changes its units is refus
   def("rate", ["amount", "time"], "amount / 2 / time");
   def("speed", [], "rate(100.0 m, 9.86 s)");
   s.pin("rate");
-  assert.throws(() => s.replace("rate", "amount · time", "amount / 2 / time"), /rate is pinned to \(a u, a v\) -\[a's Division\]-> a u\/v where a is a Number, and a has Division, and this makes it \(a u, a v\) -\[a's Division\]-> a u·v/);
+  assert.throws(() => s.replace("rate", "amount · time", "amount / 2 / time"), /rate is pinned to \(Float64 u, Float64 v\) -\[Choice\]-> Float64 u\/v, and this makes it \(Float64 u, Float64 v\) -\[Choice\]-> Float64 u·v/);
   // One that keeps them (more general, too) is taken.
   s.replace("rate", "amount / time", "amount / 2 / time");
   assert.equal(s.errors(), "ok");
@@ -100,7 +100,7 @@ test("a new version that changes the units it promises isn't taken by an upgrade
   const [a, b] = v2.module.lineages![rate];
   const r = upgrade(merge(LIBRARY.code, v2.module.code), a, b, v2.module.pins, baseNames(v2.module.names));
   assert.ok(!r.ok);
-  assert.match(r.reason, /its units changed from \(a u, a v\) -\[a's Division\]-> a u\/v where a is a Number, and a has Division to/);
+  assert.match(r.reason, /its units changed from \(Float64 u, Float64 v\) -\[Choice\]-> Float64 u\/v to/);
   // Back the other way too: u·v is no more general than u/v.
   assert.ok(!upgrade(merge(LIBRARY.code, v2.module.code), b, a, v2.module.pins, baseNames(v2.module.names)).ok);
 });
@@ -113,7 +113,7 @@ test("a pin shows its units, and a hole the unit the pin holds it to", () => {
   def("lap", ["d"], "d + 400.0 m");
   s.pin("rate");
   const rate = defNamed(s, "rate");
-  assert.equal(showPin(s.pins[rate], s.allNames), "(a u, a v) -[a's Division]-> a u/v where a has Division");
+  assert.equal(showPin(s.pins[rate], s.allNames), "(Float64 u, Float64 v) -[Choice]-> Float64 u/v");
   // The use of a definition's first input made a hole.
   const hole = (name: string) => {
     const d = defNamed(s, name), fn = s.code.nodes[(s.code.nodes[d] as NodeOf<"def">).body!] as NodeOf<"lambda">;

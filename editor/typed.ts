@@ -817,17 +817,9 @@ function leaveOpen(info: Info, t: Typed): Typed {
   // An op of them counts when it is open or every number type's (Rounding's
   // floor, Division's divide), not Float64's own (sqrt).
   const everyType = (op: Id) => !op.startsWith("builtin.") || op.startsWith("builtin.arith.");
-  // A name nothing has settled (a parameter, or one typed in this text, with
-  // no type yet) is open: what it is is up to its uses, which may give it
-  // 0.1, so x / 3 is Division's too (L299k).
-  const openName = (x: Typed): boolean => "ref" in x && (open(x) || !info.typeOf.has(x.ref));
-  const written = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && !x.unit && !x.float : "op" in x ? open(x) || (everyType(x.op) && x.args.every(written)) : openName(x);
-  // Whole numbers alone, (1 + 2) / 4, stay Float64's.
-  const wholeOnly = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && Number.isInteger(x.value) : "op" in x && x.args.every(wholeOnly);
+  const written = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && !x.unit && !x.float : "op" in x ? (open(x) || everyType(x.op)) && x.args.every(written) : open(x);
   const fraction = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && !Number.isInteger(x.value) : "op" in x && x.args.some(fraction);
-  // Of them, one that may hold a fraction: a decimal, an open name, or what
-  // an open op (first(…), a solve) gives of more than whole numbers.
-  const exact = args.every(written) && args.some((a) => fraction(a) || openName(a) || ("op" in a && open(a) && !wholeOnly(a)));
+  const exact = args.every(written) && args.some(fraction);
   // So is show of them: show for any value shows a number at its own type,
   // every digit of 0.12345678901, where Float64's shows nine (L299i).
   const later = (op: Id) => (exact && op === SHOW_ANY ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact ? -1 : 1);
