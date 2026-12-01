@@ -853,3 +853,26 @@ test("an Int's abs beside its own input run backwards", () => {
   assert.deepEqual(run("odd"), []);
   assert.deepEqual(run("two"), [-1, 5]);
 });
+
+// L317: an Int's quotient run backwards listed nothing; division rounds
+// down, so as many answers as the divisor's size.
+test("an Int's quotient run backwards lists what divides to it", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const by = (n: number) => k.fn(["x"], (x) => k.call(INT_OPS.quotient, x, k.int(n)));
+    k.define(k.def("thirds"), all(by(3), k.int(2)));
+    k.define(k.def("below"), all(by(3), k.int(-1)));
+    k.define(k.def("around"), all(by(5), k.int(0)));
+    k.define(k.def("negative"), all(by(-3), k.int(2)));
+    k.define(k.def("by nothing"), all(by(0), k.int(2)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("thirds"), [6, 7, 8]);
+  assert.deepEqual(run("below"), [-1, -2, -3]);
+  assert.deepEqual(run("around"), [0, 1, 2, 3, 4]);
+  assert.deepEqual(run("negative"), [-6, -7, -8]);
+  assert.deepEqual(run("by nothing"), []);
+});

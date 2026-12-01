@@ -1874,6 +1874,31 @@ export function interpreter(given: Code, opts: Options = {}) {
         return from(0);
       };
     }
+    // An Int's quotient run backwards (L317): quotient(x, 3) = 2 is 6, 7
+    // and 8, as many as the divisor's size (division rounds down), the
+    // nearer to 0 first and the positive first. One at a time, each a step:
+    // a large divisor's are many.
+    if (id === INT_OPS.quotient && !plain && args.length === 2) {
+      const usual = builtin(id, args, out, true);
+      return (s) => {
+        const x = walk(args[0], s), by = walk(args[1], s), o = walk(out, s);
+        const int = (v: unknown): v is Int => typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint";
+        if (!(x instanceof LVar) || !int(by) || !int(o)) return usual(s);
+        const b = BigInt(by), q = BigInt(o);
+        if (b === 0n) return null;
+        const lo = b > 0n ? b * q : b * q + b + 1n, hi = b > 0n ? b * q + b - 1n : b * q;
+        // From the one nearest 0 outwards: up from a low end above 0, down
+        // from a high end below it, and either way by turns across 0.
+        const next = (up: bigint, down: bigint, turn: boolean): Stream => {
+          if (up > hi && down < lo) return null;
+          if (s.spend && !s.spend()) return null;
+          const takeUp = down < lo || (up <= hi && (up < -down || (up === -down && turn)));
+          const v = takeUp ? up : down;
+          return mplus(eq(args[0], norm(v) as Term)(s), () => (takeUp ? next(up + 1n, down, false) : next(up, down - 1n, true)));
+        };
+        return lo > 0n ? next(lo, lo - 1n, true) : hi < 0n ? next(hi + 1n, hi, true) : next(0n, -1n, true);
+      };
+    }
     if (NUMERIC[id]) {
       const op = NUMERIC[id];
       return (s) => {
