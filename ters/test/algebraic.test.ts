@@ -93,3 +93,17 @@ test("polynomial equations run backwards at Algebraic: x · x = 2 gives √2 and
   // x⁴ − 10x² = −1: ±√2 ± √3, the four of them, the closest to 0 first.
   assert.deepEqual(solve(quartic, -1).map((s) => s.slice(0, 8)), ["0.317837", "−0.31783", "3.146264", "−3.14626"]);
 });
+
+// L320: a fraction at Algebraic shows as a Rational's does (L299): its
+// digits when they end, top/bottom when they don't.
+test("an Algebraic that is a fraction shows its digits when they end", () => {
+  const shown = (n: bigint, d: bigint) => A.show(A.fraction(n, d));
+  assert.equal(shown(1n, 2n), "0.5");
+  assert.equal(shown(-5n, 2n), "-2.5");
+  assert.equal(shown(1n, 8n), "0.125");
+  assert.equal(shown(1n, 1000n), "0.001");
+  assert.equal(shown(7n, 20n), "0.35");
+  assert.equal(shown(1n, 3n), "1/3");
+  assert.equal(shown(-7n, 6n), "-7/6");
+  assert.equal(shown(3n, 1n), "3");
+});

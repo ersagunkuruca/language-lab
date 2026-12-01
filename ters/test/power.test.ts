@@ -48,7 +48,7 @@ test("typed: a power is exact in the base's own type", () => {
   assert.equal(did("eval", { text: "first(power(root(2, 2), 2) = 2, else false)" }), "= true : Bool");
   assert.equal(did("eval", { text: 'first(show(power(root(2, 2), 3)), else "")' }), '= "√8" : Text');
   assert.equal(did("eval", { text: 'first(show(power(root(2, 2), 100)), else "")' }), '= "1125899906842624" : Text');
-  assert.equal(did("eval", { text: 'first(show(power(root(2, 3), −3)), else "")' }), '= "1/2" : Text');
+  assert.equal(did("eval", { text: 'first(show(power(root(2, 3), −3)), else "")' }), '= "0.5" : Text');
   assert.equal(did("eval", { text: 'first(show(power(root(2, 2), 0)), else "")' }), '= "1" : Text');
 });
 

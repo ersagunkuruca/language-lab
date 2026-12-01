@@ -210,11 +210,23 @@ export function toNumber(x: Algebraic): number {
   return Number(n >> shift) / Number(d >> shift);
 }
 
-// How it reads: a fraction as one, √n or −√n for those, else ten digits
+// A fraction's digits when they end (the bottom is made of 2s and 5s), as
+// a Rational shows them (L299): 1/2 is 0.5, −5/2 is -2.5, 1/3 has none.
+function ending([n, d]: [bigint, bigint]): string | null {
+  let rest = d, twos = 0, fives = 0;
+  while (rest % 2n === 0n) { rest /= 2n; twos++; }
+  while (rest % 5n === 0n) { rest /= 5n; fives++; }
+  if (rest !== 1n) return null;
+  const places = Math.max(twos, fives), top = ((n < 0n ? -n : n) * 10n ** BigInt(places)) / d;
+  const text = top.toString().padStart(places + 1, "0");
+  return `${n < 0n ? "-" : ""}${text.slice(0, text.length - places)}.${text.slice(text.length - places)}`;
+}
+
+// How it reads: a fraction as a Rational shows it, √n or −√n for those, else ten digits
 // and an ellipsis.
 export function show(x: Algebraic): string {
   const f = asFraction(x);
-  if (f) return f[1] === 1n ? String(f[0]) : `${f[0]}/${f[1]}`;
+  if (f) return f[1] === 1n ? String(f[0]) : ending(f) ?? `${f[0]}/${f[1]}`;
   if (degree(x.p) === 2 && x.p[1] === 0n && x.p[2] === 1n && x.p[0] < 0n) return `${x.k ? "" : "−"}√${-x.p[0]}`;
   return `${digits(x, 10)}…`;
 }
