@@ -1539,15 +1539,17 @@ function typedInspector(namer: Namer, p: Presentation, info: T.Info): HTMLElemen
     // A text gets a box that keeps its lines: Shift+Enter starts a new one,
     // and once it has several, Enter does too. A long text starts taller.
     const text = typeof n.value === "string" && n.of !== INT;
-    const lines = String(n.value).split("\n").length;
+    // A number whose digits a Float64 doesn't hold is edited as written (L299g).
+    const shown = n.digits ?? String(n.value);
+    const lines = shown.split("\n").length;
     const multi = text && lines > 1;
     const input = (text
       ? h("textarea", { id: "f-lit", rows: String(multi || String(n.value).length > 60 ? Math.min(16, lines + 1) : 1), spellcheck: "false", class: "lit-text", title: multi ? "" : "Shift+Enter for a new line" }, String(n.value))
-      : h("input", { id: "f-lit", type: "text", value: String(n.value), autocomplete: "off" })) as HTMLInputElement;
+      : h("input", { id: "f-lit", type: "text", value: shown, autocomplete: "off" })) as HTMLInputElement;
     const next = () => { const h = T.nextHole(doc.code, ui.def, id); if (h) select(h); };
     let done = false;
-    const commit = () => { if (done) return; done = true; if (input.value === String(n.value)) next(); else if (applyT(T.setLit(doc.code, doc.names.short, info, id, input.value))) next(); };
-    input.addEventListener("change", () => { if (input.value !== String(n.value)) commit(); });
+    const commit = () => { if (done) return; done = true; if (input.value === shown) next(); else if (applyT(T.setLit(doc.code, doc.names.short, info, id, input.value))) next(); };
+    input.addEventListener("change", () => { if (input.value !== shown) commit(); });
     // Enter on an unchanged value (an empty text, say) moves on too.
     input.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.shiftKey || multi) return;

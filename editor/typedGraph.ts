@@ -711,7 +711,7 @@ function build(code: Code, pres: Presentation, info: Info | null, defId: Id, hoo
     switch (n.kind) {
       // A text node is clipped shorter than in the blocks: a node is read
       // at a glance, and the whole text is on hover (Ersagun 2026-10-29).
-      case "lit": { const l = litLabel(n.value, 18); return pill(id, l.short, "lit", undefined, l.full); }
+      case "lit": { const l = n.digits !== undefined ? { short: n.digits, full: undefined } : litLabel(n.value, 18); return pill(id, l.short, "lit", undefined, l.full); }
       case "hole": return pill(id, `□ ${holeType(id)}`.trim(), "hole");
       case "ref": {
         const t = node(n.target);
