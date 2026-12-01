@@ -373,6 +373,7 @@ function unknownsIn(ts: Term[], s: State): number[] {
 // A few stay awake, so a small search runs as it always did, and the
 // solver can still take up to six equations together.
 const AWAKE = 6;
+const TOGETHER = 32;
 function doze(s: State): State {
   const z = s.asleep ?? { items: new Sub<Sleeper>(), watch: new Sub<Ids>(), eqs: 0, waits: 0 };
   const sleepEqs = s.eqs.length + z.eqs > AWAKE, sleepWaits = s.waits.length + z.waits > AWAKE;
@@ -577,6 +578,20 @@ function settle(s: State): Stream {
   s = { ...s, eqs: open };
   const solved = solveSome(s);
   if (solved !== undefined) return solved; // null: no solution, a failure
+  // With some asleep, those awake are never the whole of a system past
+  // six: five factors' product run backwards is eleven equations of one
+  // unknown, and had no answer (L301). A few dozen are still looked at
+  // together, for the one equation they come to (solveSome's inlined) or
+  // a polynomial's roots.
+  if (s.eqs.length && s.asleep?.eqs && s.eqs.length + s.asleep.eqs <= TOGETHER) {
+    const all = wakeEqs(s);
+    try {
+      const whole = solveSome({ ...all, eqs: all.eqs.map((e) => ({ ...e, lhs: substExpr(e.lhs, all, e.ratio), rhs: substExpr(e.rhs, all, e.ratio) })) });
+      if (whole !== undefined) return whole;
+    } catch (e) {
+      if (!(e instanceof TypeMismatch)) throw e;
+    }
+  }
   for (let i = 0; i < s.waits.length; i++) {
     const g = wake(s.waits[i], s);
     // A check that passes changes nothing, so what else woke with it is
