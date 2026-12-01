@@ -762,3 +762,26 @@ test("abs run backwards: both sizes' numbers, the positive first", () => {
   assert.deepEqual(run("shifted"), [2, -2]);
   assert.deepEqual(run("fraction"), ["2", "-3"]);
 });
+
+// L311: an Int polynomial went to the scan, which reaches a thousand
+// either way and can't tell a double root from none.
+test("an Int polynomial run backwards finds every whole root, however far", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const i = INT_OPS, quadratic = (b: number, c0: number) => k.fn(["x"], (x) => k.call(i.add, k.call(i.sub, k.call(i.mul, x, x), k.call(i.mul, k.int(b), x)), k.int(c0)));
+    k.define(k.def("double"), all(quadratic(2000, 1000000), k.int(0)));
+    k.define(k.def("far"), all(quadratic(3000, 2000000), k.int(0)));
+    k.define(k.def("near"), all(quadratic(1, 0), k.int(12)));
+    k.define(k.def("cube"), all(k.fn(["x"], (x) => k.call(i.mul, k.call(i.mul, x, x), x)), k.int(8000000000)));
+    k.define(k.def("not whole"), all(k.fn(["x"], (x) => k.call(i.mul, k.int(2), x)), k.int(7)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("double"), [1000]);
+  assert.deepEqual(run("far"), [1000, 2000]);
+  assert.deepEqual(run("near"), [-3, 4]);
+  assert.deepEqual(run("cube"), [2000]);
+  assert.deepEqual(run("not whole"), []);
+});

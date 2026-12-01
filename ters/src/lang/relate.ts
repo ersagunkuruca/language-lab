@@ -671,6 +671,17 @@ function solveSome(s: State): Stream | undefined {
     return disj(...roots.map((r) => eq(new LVar(+found.x.slice(1)), r)))({ ...s, eqs: s.eqs.filter((e) => !exact.includes(e)) });
   }
   if (s.eqs.every((e) => e.exact)) return undefined;
+  // An Int's equations that are one polynomial of one unknown (L311): its
+  // whole roots, exactly, in the same order. The scan below reaches a
+  // thousand either way and can't tell a double root from none, so
+  // x · x − 3000 · x + 2000000 = 0 and x · x · x = 8000000000 had no answer.
+  const wholes = s.eqs.filter((e) => e.whole && !e.exact);
+  const whole = wholes.length ? exactRoots(wholes) : null;
+  if (whole) {
+    const zero = Alg.fraction(0n, 1n), sized = whole.roots.map((r) => ({ r, size: Alg.compare(r, zero) < 0 ? Alg.negate(r) : r, under: Alg.compare(r, zero) < 0 }));
+    const roots = sized.sort((p, q) => Alg.compare(p.size, q.size) || +p.under - +q.under).flatMap((p) => { const f = Alg.asFraction(p.r); return f && f[1] === 1n ? [norm(f[0])] : []; });
+    return disj(...roots.map((r) => eq(new LVar(+whole.x.slice(1)), r as Term)))({ ...s, eqs: s.eqs.filter((e) => !wholes.includes(e)) });
+  }
   // An equation that holds whatever its unknown is (0 = 0 · angle, at the
   // origin) says nothing about it: it's dropped, and the unknown stays free.
   const vars = (e: Eq) => [...new Set([...varsOf(e.lhs), ...varsOf(e.rhs)])];
