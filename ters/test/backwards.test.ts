@@ -1374,3 +1374,24 @@ test("length of a list with an unknown item in it is worked out from its shape",
   assert.deepEqual(run("both"), [3]);
   assert.deepEqual(run("times"), [4]);
 });
+
+// L359b: flat map over a list with an item not yet known, run backwards,
+// never ended. The answer is cut into a run for each item.
+test("flat map over a list with an unknown item in it run backwards finds the item", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), flatMap = find("flat map");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const twice = () => k.fn(["y"], (y) => k.call(S.listOf, y, y));
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("one"), all((x) => k.call(flatMap, k.call(S.listOf, x), twice()), items(4, 4)));
+    k.define(k.def("second"), all((x) => k.call(flatMap, k.call(S.listOf, k.int(1), x), twice()), items(1, 1, 5, 5)));
+    k.define(k.def("not so"), all((x) => k.call(flatMap, k.call(S.listOf, x, k.int(2)), twice()), items(4, 4, 3, 3)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("one"), [4]);
+  assert.deepEqual(run("second"), [5]);
+  assert.deepEqual(run("not so"), []);
+});
