@@ -609,6 +609,33 @@ function settle(s: State): Stream {
 const PERIODS = 64;
 // The largest whole power written out as a product (L299n).
 const POWER_MOST = 16;
+// The whole powers n with aⁿ = o, a and o fractions as [top, bottom] (L329):
+// power(2, n) = 8 is 3. One at most, found by multiplying up until the
+// answer is passed, unless a is 0, 1 or −1, whose endlessly many come
+// nearest 0 first, PERIODS rounds of them. Negative ones only where asked
+// for (an Int has no negative power).
+function exponents([p, q]: [bigint, bigint], [r, t]: [bigint, bigint], negatives: boolean): bigint[] {
+  const size = (v: bigint) => (v < 0n ? -v : v), is = (v: bigint) => r === v && t === 1n;
+  const rounds = (keep: (n: bigint) => boolean) => {
+    const ns: bigint[] = keep(0n) ? [0n] : [];
+    for (let n = 1n; n <= BigInt(2 * PERIODS); n++) { if (keep(n)) ns.push(n); if (negatives && keep(-n)) ns.push(-n); }
+    return ns.slice(0, 2 * PERIODS + 1);
+  };
+  if (p === 0n) return is(1n) ? [0n] : is(0n) ? rounds((n) => n > 0n) : [];
+  if (size(p) === q) return p > 0n ? (is(1n) ? rounds(() => true) : []) : is(1n) ? rounds((n) => n % 2n === 0n) : is(-1n) ? rounds((n) => n % 2n !== 0n) : [];
+  if (r === 0n) return [];
+  // Over a base larger than 1 and an answer at least 1 in size: the others
+  // are those turned over, the power's sign with them.
+  let sign = 1n, [bp, bq] = [p, q], [op, oq] = [r, t];
+  if (size(bp) < bq) { [bp, bq] = bp < 0n ? [-bq, -bp] : [bq, bp]; sign = -sign; }
+  if (size(op) < oq) { [op, oq] = op < 0n ? [-oq, -op] : [oq, op]; sign = -sign; }
+  let [xp, xq] = [1n, 1n];
+  for (let n = 0n; size(xp) * oq <= size(op) * xq; n++) {
+    if (xp * oq === op * xq) return sign < 0n && n > 0n && !negatives ? [] : [sign * n];
+    [xp, xq] = [xp * bp, xq * bq];
+  }
+  return [];
+}
 
 // 0 = a · b · …, one unknown: each factor's own roots, where the others are
 // numbers. The solver's scan of the whole product reaches a thousand either
@@ -1679,6 +1706,10 @@ export function interpreter(given: Code, opts: Options = {}) {
       return (s) => {
         const x = walk(args[0], s), n = walk(args[1], s), o = walk(out, s);
         const times = typeof n === "number" || typeof n === "bigint" ? Number(n) : 0;
+        // The power unknown, the fraction and the answer known (L329).
+        const parts = (t: Term): [bigint, bigint] | undefined => { const g = ground(t, s); return isData(g) && g.tag === ratio ? [BigInt(g.fields[0] as Int), BigInt(g.fields[1] as Int)] : undefined; };
+        const base = parts(args[0]), answer = parts(out);
+        if (n instanceof LVar && base && answer) return disj(...exponents(base, answer, true).map((e) => eq(args[1], norm(e) as Term)))(s);
         const oe = o instanceof LVar ? evar(`?${o.n}`) as Expr : isRatio(o) ? ratioExpr(o, s) : null;
         if (!(x instanceof LVar) || !oe || (typeof n !== "number" && typeof n !== "bigint") || Math.abs(times) > POWER_MOST) return usual(s);
         const xe = evar(`?${x.n}`) as Expr;
@@ -1862,6 +1893,10 @@ export function interpreter(given: Code, opts: Options = {}) {
       return (s) => {
         const x = walk(args[0], s), n = walk(args[1], s);
         const times = typeof n === "number" || typeof n === "bigint" ? Number(n) : 0;
+        // The power unknown, the Int and the answer known (L329).
+        const whole = (v: unknown): v is Int => typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint";
+        const ov = walk(out, s);
+        if (n instanceof LVar && whole(x) && whole(ov)) return disj(...exponents([BigInt(x), 1n], [BigInt(ov), 1n], false).map((e) => eq(args[1], norm(e) as Term)))(s);
         const o = toExpr(out, s);
         if (!(x instanceof LVar) || !o || times < 1 || times > POWER_MOST) return usual(s);
         const xe = evar(`?${x.n}`) as Expr;
