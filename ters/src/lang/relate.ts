@@ -2180,6 +2180,19 @@ export function interpreter(given: Code, opts: Options = {}) {
       });
       return (s) => {
         if (args.every((t) => !(walk(t, s) instanceof LVar))) return g(s);
+        // With one input unknown and the rest known the input is worked out
+        // from the answer, exactly (L328): the equation's solver reads
+        // fractions, and 0 − x = √2 has none in its answer.
+        const at = args.findIndex((t) => !known(t, s));
+        if (known(out, s) && args.every((t, i) => i === at || known(t, s))) {
+          const v = (t: Term) => toValue(deep(t, s))!, ov = v(out), other = args.length === 2 ? v(args[1 - at]) : undefined;
+          const run = (op: Id, ...xs: Value[]) => STD_IMPL[op](...xs) as Value;
+          const xs: Value[] = algOp === "neg" ? [run(ALGEBRAIC_OPS.neg, ov)]
+            : algOp === "add" ? [run(ALGEBRAIC_OPS.sub, ov, other!)]
+            : algOp === "sub" ? [at === 0 ? run(ALGEBRAIC_OPS.add, ov, other!) : run(ALGEBRAIC_OPS.sub, other!, ov)]
+            : STD_MANY[ALGEBRAIC_OPS.divide](ov, other!) as Value[];
+          return disj(...xs.map((x) => eq(args[at], fromValue(x))))(s);
+        }
         const es = args.map((a) => toExpr(a, s)), o = toExpr(out, s);
         if (!o || es.some((e) => !e)) return g(s);
         return g({ ...s, eqs: [...s.eqs, { lhs: o, rhs: ecall(algOp, ...es) as Expr, exact: true }] });
