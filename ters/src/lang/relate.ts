@@ -1536,7 +1536,14 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (e.k === "call") {
       const n = nodes[e.node] as Call;
       const ins = n.args.map((a) => sl(f, a)), out = sl(f, n.id);
-      return (s) => ins.every((t) => known(t, s)) || known(out, s);
+      // A function that doesn't call itself runs once something of its
+      // inputs or its value is known (L379): its body is so many steps
+      // and no more, each waiting for what it needs. Waiting for all of
+      // an input, front of(queue of([x, 2])) = 1 listed nothing: the
+      // queue of a list with an unknown item was never made.
+      const h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
+      const open = t?.kind === "def" && !!t.body && nodes[t.body]?.kind === "lambda" && !isRecursive(t.body);
+      return (s) => ins.every((t) => known(t, s)) || known(out, s) || (open && (ins.some((t) => !(walk(t, s) instanceof LVar)) || !(walk(out, s) instanceof LVar)));
     }
     if (e.k === "solve") {
       const ins = Object.values((nodes[e.node] as Use).given).map((x) => sl(f, x));
