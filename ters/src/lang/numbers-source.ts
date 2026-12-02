@@ -15,7 +15,7 @@ import { merge, type Id, type NodeOf } from "../model.ts";
 import { B, prelude } from "../prelude.ts";
 import { Lang } from "./dsl.ts";
 import { makeModule, publish, type Module } from "./modules.ts";
-import { ALGEBRAIC_OPS, REAL_OPS, ABORT_OP, ARITH, ARITHMETIC_V, CHECK_OP, ORDERED_V, CONS, LIST, NIL, PAIR_V, DIVISION_V, ROUNDING_V, POWERS_V, EMBEDDING_V, INT_OPS, LITERAL_V, S, SHOWN_V, TIMES_V, TRIG_POLAR, TRIG_UNPOLAR, TRIG_V, std, stdNames, COST, JOBS, REPRESENTATION_V, TEXT_OPS, TRUE } from "./std.ts";
+import { ALGEBRAIC_OPS, REAL_OPS, ABORT_OP, ARITH, ARITHMETIC_V, CHECK_OP, ORDERED_V, CONS, LIST, NIL, PAIR_V, DIVISION_V, ROUNDING_V, POWERS_V, READING_V, EMBEDDING_V, INT_OPS, LITERAL_V, S, SHOWN_V, TIMES_V, TRIG_POLAR, TRIG_UNPOLAR, TRIG_V, std, stdNames, COST, JOBS, REPRESENTATION_V, TEXT_OPS, TRUE } from "./std.ts";
 import { tupleType } from "./std-values.ts";
 import { INT, NUMBER } from "./types.ts";
 import { infer } from "./infer.ts";
@@ -700,6 +700,12 @@ export function buildNumbers(pre: Module): Module {
   k.define(embedRF, k.call(EMBEDDING_V, k.x(toNum)));
   const embedC = k.def("float64 in complex");
   k.define(embedC, k.call(EMBEDDING_V, k.x(asC)));
+  // Reading (L330): a decimal's text as the fraction it spells, exactly,
+  // and as an Int where that is whole (the prelude's decimal read).
+  const readF = k.def("read fraction");
+  k.define(readF, k.fn(["text"], (t) => pair(k.call(lib("decimal read"), t), (a, b) => k.call(RV, a, b))));
+  const readI = k.def("read int");
+  k.define(readI, k.fn(["text"], (t) => pair(k.call(lib("decimal read"), t), (a, b) => k.if(k.call(S.equal, b, k.int(1)), a, k.call(S.fail)))));
   const impls: Id[] = [
     impl("arithmetic at rational", ARITHMETIC_V, [addF, subF, mulF, negF]),
     impl("ordered at rational", ORDERED_V, [lessF]),
@@ -707,6 +713,8 @@ export function buildNumbers(pre: Module): Module {
     impl("division at rational", DIVISION_V, [divF]),
     impl("rounding at rational", ROUNDING_V, [floorF, wholeF, decimalsF, modF]),
     impl("rounding at int", ROUNDING_V, [floorI, floorI, decimalsI, modI]),
+    impl("reading at rational", READING_V, [readF]),
+    impl("reading at int", READING_V, [readI]),
     impl("power at rational", POWERS_V, [powerF]),
     impl("shown at rational", SHOWN_V, [showF]),
     impl("arithmetic at complex", ARITHMETIC_V, [addC, subC, mulC, negC]),
@@ -937,21 +945,25 @@ export function buildNumbers(pre: Module): Module {
   k.results(unpolarG, "length", "angle");
   const trigG = k.def("trig at float32");
   k.define(trigG, k.call(TRIG_V, ...[sinG, cosG, tanG, expG, logG, polarG, unpolarG, S.byItsWays, S.byItsWays].map((d) => k.x(d))));
+  // Reading (L330): the nearest Float32 to the decimal, rounded once.
+  const readG = k.def("read float32");
+  k.define(readG, k.fn(["text"], (t) => pair(k.call(lib("decimal read"), t), (a, b) => k.call(float32Literal, a, b))));
   const float32Impls = [
     impl("arithmetic at float32", ARITHMETIC_V, [addG, subG, mulG, negG]),
     impl("ordered at float32", ORDERED_V, [lessG]),
     impl("division at float32", DIVISION_V, [divG]),
     impl("power at float32", POWERS_V, [powerG]),
     impl("literal at float32", LITERAL_V, [float32Literal]),
+    impl("reading at float32", READING_V, [readG]),
     impl("shown at float32", SHOWN_V, [showG]),
     trigG,
   ];
   impls.push(...float32Impls);
-  const float32Helpers = [addG, subG, mulG, divG, powerG, lessG, negG, nearestG, float32Literal, laidOut, shortestG, showG, sinG, cosG, tanG, expG, logG, polarG, unpolarG];
+  const float32Helpers = [addG, subG, mulG, divG, powerG, lessG, negG, nearestG, float32Literal, readG, laidOut, shortestG, showG, sinG, cosG, tanG, expG, logG, polarG, unpolarG];
 
   const offered = [RT.def, embedIR, embedRF, fraction, whole, toNum, ratAlg, ratReal, algRat, TC.def, embedC, asC, unitI, conjC, modulus, angle, polar, expC, csqrt, clog, cpow, casin, cacos, complexTable, T.def, embedD, asD, slopeAt, dualTable, ...mats.map((m) => m.def), MX.def, LU.def, matrixOfRows, rowsOf, rowCount, columnCount, matrixEntry, transposed, identityMatrix, matrixScaled, matrixSum, matrixProduct, matrixTimesVector, solved, factored, solvedWith, determinant, inverted, leastSquares, FX.def, asFixed, fixedF, sqrtX, asF64, F32.def, asG, gF, sqrtG, NT.def, natural, integer, addN, mulN, IT.def];
   const laws = [lawFromPolar, lawPolar];
-  const helpers = [addF, subF, mulF, negF, lessF, divF, floorF, wholeF, decimalsF, modF, decimalsI, modI, powerF, showF, showDecimal, rationalLiteral, addC, subC, mulC, negC, divC, showC, addD, subD, mulD, negD, divD, sinD, cosD, tanD, expD, logD, unpolarD, showD, ...matTables, addParts, subParts, negParts, ...matProducts, listDot, eliminated, backSubstituted, determinantOf, addX, subX, mulX, lessX, negX, divX, showX, zeroI, succI, matchI, foldI, naturalI, integerI, ...natReps, fractionDigits, showSteps, cordic, sinCos, sinX, cosX, tanX, expX, bits, logX, vector, unpolarX, asinX, acosX, polarX, fixedLiteral, natLiteral, natLiteralI, intFrom, intMinus, ...float32Helpers];
+  const helpers = [addF, subF, mulF, negF, lessF, divF, floorF, wholeF, decimalsF, modF, decimalsI, modI, readF, readI, powerF, showF, showDecimal, rationalLiteral, addC, subC, mulC, negC, divC, showC, addD, subD, mulD, negD, divD, sinD, cosD, tanD, expD, logD, unpolarD, showD, ...matTables, addParts, subParts, negParts, ...matProducts, listDot, eliminated, backSubstituted, determinantOf, addX, subX, mulX, lessX, negX, divX, showX, zeroI, succI, matchI, foldI, naturalI, integerI, ...natReps, fractionDigits, showSteps, cordic, sinCos, sinX, cosX, tanX, expX, bits, logX, vector, unpolarX, asinX, acosX, polarX, fixedLiteral, natLiteral, natLiteralI, intFrom, intMinus, ...float32Helpers];
   const comments: Record<Id, string> = {
     [RT.def]: "An exact fraction, top/bottom, always in lowest terms. The same + − · < work on it. Make one with fraction(1, 3) or as fraction(n); its constructor ratio is private to the library, which keeps the rule.",
     [embedIR]: "Int in Rational: n as the fraction n/1, the one map that keeps + − · and <.",

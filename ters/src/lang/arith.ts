@@ -34,7 +34,7 @@ import { bodyFacts, codeChecked, implementationOf, joinBodyFacts, sccs, terminat
 import { keptAcrossRuns } from "./kept.ts";
 import { TYPED_COPY_OF } from "./prelude-ids.ts";
 import { interfaceOps, leftToWays, NEUTRAL, pickWays, waysIn, type BuiltinCost } from "./ways.ts";
-import { ARITH, ARITH_FIELD, BOOL, CONS, DIVISION, EMBEDDING, EMBEDDING_MAP, FALSE, INT_OPS, LIST, LITERAL, LITERAL_V, NIL, S, TRUE } from "./std.ts";
+import { ARITH, ARITH_FIELD, BOOL, CONS, DIVISION, EMBEDDING, EMBEDDING_MAP, FALSE, INT_OPS, LIST, LITERAL, LITERAL_V, NIL, READING, S, TRUE } from "./std.ts";
 import { INT, NUMBER, OverMap, type Row, type Scheme, type Type } from "./types.ts";
 import { PRELUDE_DEFS } from "./prelude-ids.ts";
 import { decimal, ratioParts, writtenParts, writtenWhole } from "./int.ts";
@@ -323,14 +323,19 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
   // a whole literal's variable that needs Division, which Int hasn't, is
   // Rational where it was Float64, so 1 divided by 3 is 1/3.
   const exact: Type = { t: "con", id: RATIONAL_TYPE, args: [] };
-  const otherwise = (v: number): Type => ((s.whole.has(v) && !s.fractional.has(v) && !s.numbers.has(v) && s.arith.has(v)) || !fitsAt(v, num)) && intFits(v) ? int
-    : !floats && (s.decimal.has(v) || (s.whole.has(v) && !s.fractional.has(v) && !!s.needs.get(v)?.has(DIVISION))) && !s.numbers.has(v) && fitsAt(v, exact) ? exact : num;
+  // A number read from text is one too (L330, Ersagun 2026-12-02: like a
+  // literal, and left open an exact fraction): a variable that needs
+  // Reading is Rational, beside a whole literal as well, since the text
+  // may spell a fraction (read number("0.5") + 1 had no answer at Int).
+  const read = (v: number) => !!s.needs.get(v)?.has(READING);
+  const otherwise = (v: number): Type => ((s.whole.has(v) && !s.fractional.has(v) && !s.numbers.has(v) && s.arith.has(v) && !read(v)) || !fitsAt(v, num)) && intFits(v) ? int
+    : !floats && (s.decimal.has(v) || read(v) || (s.whole.has(v) && !s.fractional.has(v) && !!s.needs.get(v)?.has(DIVISION))) && !s.numbers.has(v) && fitsAt(v, exact) ? exact : num;
   // A type with the definition's variables replaced, and every number-type
   // variable left open made its default.
   // (A part with nothing to close is the one given, as `open` below.)
   const close = (t: Type, env: Env): Type => {
     const r = s.resolve(t);
-    if (r.t === "var") return env.has(r.v) ? env.get(r.v)! : s.arith.has(r.v) ? otherwise(r.v) : r;
+    if (r.t === "var") return env.has(r.v) ? env.get(r.v)! : s.arith.has(r.v) || read(r.v) ? otherwise(r.v) : r;
     if (r.t === "con") { const args = closed(r.args, env); return args === r.args ? r : { t: "con", id: r.id, args }; }
     const params = closed(r.params, env), ret = close(r.ret, env), eff = s.resolveRow(r.eff);
     return params === r.params && ret === r.ret && eff === r.eff ? r : { t: "fn", params, ret, eff };

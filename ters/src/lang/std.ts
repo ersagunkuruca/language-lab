@@ -837,7 +837,7 @@ export const TEXT_OPS = {
   less: builtin("text.less", "comes before", pure([str, str], bool)),
   code: choice("text.code", "character code", [str], int),
   fromCode: choice("text.fromCode", "character", [int], str),
-  readNumber: choice("text.readNumber", "read number", [str], num),
+  readNumber: choice("text.readNumber", "read float64", [str], num),
   // NFC (L214a): text from the world already is; text built from pieces
   // may not be ("e" ++ "\u0301").
   normalized: builtin("text.normalized", "normalized", pure([str], str)),
@@ -1526,7 +1526,19 @@ export const POWERS = typedef("std.power", "Power", ["a"], [
 ], false, true);
 export const POWERS_V = "std.power.power";
 export const WHOLE_POWER = `${POWERS_V}.power`;
-export const std: Code = { nodes: Object.fromEntries(nodes.map((n) => [n.id, n])), defs: [BOOL, UNIT, LIST, OPTIONAL, ABORT, LOG, RANDOM, CHECK, TIME, WAIT, EVENT, INPUT, ATTRIBUTE, HTML, ORDER, OUTCOME, MAP, SET_TYPE, TABLE_ENTRY, ALGEBRA, EXTENDED, TICKET, AWAIT, BRANCH, ALGEBRAIC, TRIG, ARITHMETIC, ORDERED, COST, REPRESENTATION, CONSOLE_TYPE, FILES_TYPE, NETWORK_TYPE, VIEW_ROW, HANDLER_ROW, SOUND_ROW, ROW_TYPE, ...TUPLES, DIVISION, QUEUE, PRIORITY_QUEUE, STATE, SEND, RECEIVE, PIPE, SHOWN, WORD8, WORD32, WORD64, BITS, WORD16, TENSOR, BYTES, JSON_TYPE, DATE, TIME_OF_DAY, INSTANT, EMBEDDING, REQUEST, RESPONSE, LOCALE, SETTINGS, PERMISSIONS, ENVIRONMENT, RELEASE, OPEN_FILE, KEPT_FILES, LITERAL, REAL, POOL, POOL_KEY, MARK, MESH, PLACED, TARGET, DRAW, PASS, FRAME, TEXEL, FILE_KIND, FILE_INFO, IMAGE, ROUNDING, POWERS] };
+// A number read from text for every number type (L330, Ersagun's card
+// 2026-12-02: like a literal, its type from where it is used): an
+// interface, as Rounding is. Float64's is its own read number (the
+// nearest Float64 to the decimal); an exact fraction's is the decimal
+// itself, so read number("0.1") + 0.2 = 0.3; an Int's reads a decimal
+// that is whole. No answer for a text that isn't a number, so Choice. The
+// last type made, so no id above moves.
+export const READING = typedef("std.reading", "Reading", ["a"], [
+  ["reading", [["read number", ([a]) => tfun([tref(STRING)], tref(a), [CHOICE])]]],
+], false, true);
+export const READING_V = "std.reading.reading";
+export const READ_NUMBER = `${READING_V}.read number`;
+export const std: Code = { nodes: Object.fromEntries(nodes.map((n) => [n.id, n])), defs: [BOOL, UNIT, LIST, OPTIONAL, ABORT, LOG, RANDOM, CHECK, TIME, WAIT, EVENT, INPUT, ATTRIBUTE, HTML, ORDER, OUTCOME, MAP, SET_TYPE, TABLE_ENTRY, ALGEBRA, EXTENDED, TICKET, AWAIT, BRANCH, ALGEBRAIC, TRIG, ARITHMETIC, ORDERED, COST, REPRESENTATION, CONSOLE_TYPE, FILES_TYPE, NETWORK_TYPE, VIEW_ROW, HANDLER_ROW, SOUND_ROW, ROW_TYPE, ...TUPLES, DIVISION, QUEUE, PRIORITY_QUEUE, STATE, SEND, RECEIVE, PIPE, SHOWN, WORD8, WORD32, WORD64, BITS, WORD16, TENSOR, BYTES, JSON_TYPE, DATE, TIME_OF_DAY, INSTANT, EMBEDDING, REQUEST, RESPONSE, LOCALE, SETTINGS, PERMISSIONS, ENVIRONMENT, RELEASE, OPEN_FILE, KEPT_FILES, LITERAL, REAL, POOL, POOL_KEY, MARK, MESH, PLACED, TARGET, DRAW, PASS, FRAME, TEXEL, FILE_KIND, FILE_INFO, IMAGE, ROUNDING, POWERS, READING] };
 // What the signatures say that a run needs, as data (C251), so the
 // evaluator and a page don't carry the signatures: each builtin's number
 // of inputs, and the builtins that only compute (their row has at most

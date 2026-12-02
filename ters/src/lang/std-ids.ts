@@ -759,6 +759,9 @@ export const QUEUE: typeof Std.QUEUE = "std.queue";
 export const QUEUE_V: typeof Std.QUEUE_V = "std.queue.queue";
 export const RANDOM: typeof Std.RANDOM = "std.random";
 export const RANDOM_OP: typeof Std.RANDOM_OP = "std.random.random";
+export const READING: typeof Std.READING = "std.reading";
+export const READING_V: typeof Std.READING_V = "std.reading.reading";
+export const READ_NUMBER: typeof Std.READ_NUMBER = "std.reading.reading.read number";
 export const REAL: typeof Std.REAL = "std.real";
 export const REAL_OPS: typeof Std.REAL_OPS = {
   "add": "builtin.real.add",
@@ -1308,7 +1311,7 @@ export const stdNames: typeof Std.stdNames = {
   "builtin.text.less": "comes before",
   "builtin.text.code": "character code",
   "builtin.text.fromCode": "character",
-  "builtin.text.readNumber": "read number",
+  "builtin.text.readNumber": "read float64",
   "builtin.text.normalized": "normalized",
   "builtin.text.graphemes": "graphemes",
   "builtin.text.graphemeCount": "grapheme count",
@@ -1749,6 +1752,10 @@ export const stdNames: typeof Std.stdNames = {
   "std.power.power.power": "power",
   "std.power.power": "power",
   "std.power": "Power",
+  "std.reading.a": "a",
+  "std.reading.reading.read number": "read number",
+  "std.reading.reading": "reading",
+  "std.reading": "Reading",
   "builtin.sqrt": "sqrt",
   "builtin.pow": "power"
 };
