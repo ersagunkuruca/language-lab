@@ -40,6 +40,8 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "starts with": "@31u9lao3nsinfas8l79mbl5i5j",
  "ends with": "@5spbl9n0242le2go76pak262k3",
  "contains text": "@jlusj9pahb8jugi95l7c09o6tn",
+ "padded start": "@p9oec8ns0priahlo1970brkupl",
+ "padded end": "@adaj9q1ooe34kuk98lmdsju99l",
  "has item": "@3dgh95hgsvuaeji4luu1mq1imc",
  "value at": "@3c7r8ujk3ii28tegpnpo8f02l5",
  "drop": "@dt2075i1us8bjg5lbfu671c4g3",

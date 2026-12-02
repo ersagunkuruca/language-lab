@@ -1609,3 +1609,28 @@ test("split and join all run backwards find the separator", () => {
   assert.deepEqual(run("join none between"), [""]);
   assert.deepEqual(run("join wrong"), []);
 });
+
+// L369: padded start and padded end run backwards for the width listed
+// nothing (the padding waited for it). A longer answer's length, where
+// padding to it gives the answer; the text itself, each width up to its
+// length.
+test("padded start and padded end run backwards find the width", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), start = find("padded start"), end = find("padded end");
+  const c = program((k) => {
+    const all = (f: Id, t: string, fill: string, y: string) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["n"], (n) => k.call(f, k.lit(t), n, k.lit(fill))), k.lit(y)))));
+    k.define(k.def("start"), all(start, "7", "0", "007"));
+    k.define(k.def("end"), all(end, "ab", ".", "ab.."));
+    k.define(k.def("as it was"), all(start, "ab", "0", "ab"));
+    k.define(k.def("other fill"), all(start, "7", "0", "x07"));
+    k.define(k.def("shorter"), all(start, "abc", "0", "ab"));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("start"), [3]);
+  assert.deepEqual(run("end"), [4]);
+  assert.deepEqual(run("as it was"), [0, 1, 2]);
+  assert.deepEqual(run("other fill"), []);
+  assert.deepEqual(run("shorter"), []);
+});
