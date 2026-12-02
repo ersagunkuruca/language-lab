@@ -142,3 +142,12 @@ test("date text and date read run backwards as each other, and keep a date's rul
   for (const bad of ["2026-13-40", "2026-02-29", "2026-3-4", "2026-00-10", "soon"]) assert.equal(dates(bad), "[]", bad);
   assert.equal(all("date read", (k) => k.call(lib("date of"), k.int(2026), k.int(3), k.int(4))), '["2026-03-04"]');
 });
+
+// L372: time text and time read run backwards listed nothing. Each is
+// the other backwards, as a date's are (L371).
+test("time text and time read run backwards as each other (L372)", () => {
+  const all = (f: string, y: (k: Lang) => Id, shown: string) => ran(program((k) => k.call(lib("map"), k.call(S.all, k.thunk(() => k.call(lib("inverse"), k.fn(["x"], (x) => k.call(lib(f), x)), y(k)))), k.fn(["x"], (x) => (shown ? k.call(lib(shown), x) : x)))));
+  assert.equal(all("time text", (k) => k.lit("13:07:42"), "seconds of day"), `[${13 * 3600 + 7 * 60 + 42}]`);
+  for (const bad of ["24:00:00", "9:05:00", "09:05", "09:60:00", "noon"]) assert.equal(all("time text", (k) => k.lit(bad), "seconds of day"), "[]", bad);
+  assert.equal(all("time read", (k) => k.call(lib("time of"), k.int(9), k.int(5), k.int(0)), ""), '["09:05:00"]');
+});
