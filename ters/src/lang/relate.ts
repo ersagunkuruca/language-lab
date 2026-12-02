@@ -998,6 +998,12 @@ const list = (xs: Term[]): DataT => xs.reduceRight<DataT>((tail, x) => dataT(CON
 
 const wait = (w: Wait): Goal => (s) => settle({ ...s, waits: [...s.waits, w] });
 
+// A goal over a map or a set that waits until there is one (L362): a
+// search for a map from what it holds has no end, a map of any other keys
+// besides.
+const whenHeld = (holder: Term, text: string, go: Goal): Goal => (s) =>
+  (walk(holder, s) instanceof LVar ? wait({ k: "later", text, on: [holder], ready: (st) => !(walk(holder, st) instanceof LVar), then: go })(s) : go(s));
+
 // ---------------------------------------------------------------- the interpreter
 
 export interface Options {
@@ -1154,6 +1160,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const startsWithDef = bodyOf("starts with"), endsWithDef = bodyOf("ends with");
   // remove key and remove item (L361): their lambdas.
   const removeKeyDef = bodyOf("remove key"), removeItemDef = bodyOf("remove item");
+  // map size and set size (L362): their lambdas.
+  const mapSizeDef = bodyOf("map size"), setSizeDef = bodyOf("set size");
   // has key (L348): its lambda.
   const hasKeyDef = bodyOf("has key");
   // floor at a fraction and at an Algebraic, and round (L349): their
@@ -1436,7 +1444,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // unknown it is an equation as Int's are (L299j).
   const isBuiltinCall = (id: Id) => {
     const h = nodes[(nodes[id] as Call).fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
-    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && (fractionOps.has(t.body) || t.body === fractionPower || t.body === lengthDef));
+    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && (fractionOps.has(t.body) || t.body === fractionPower || t.body === lengthDef || t.body === asMapDef || t.body === mapSizeDef || t.body === setSizeDef));
   };
 
   // What a waiting goal needs: a call its inputs or its value, a solve
@@ -2065,8 +2073,36 @@ export function interpreter(given: Code, opts: Options = {}) {
     // end of answers, a key any number of times, and is left to it.)
     if (f.k === "closure" && f.lambda === asMapDef && asMapDef !== undefined && args.length === 1) {
       const usual = called(f);
-      return (s) => {
+      const go: Goal = (s) => {
         const m = walk(out, s);
+        // Neither the list nor the map known yet: it waits for one (the
+        // search for both has no end, L362).
+        if (!known(args[0], s) && m instanceof LVar) {
+          // Its keys all known, the map is made around the values: the
+          // keys' map is made with each tuple's place for its value, and
+          // the values put where their places came out.
+          const given: Term[] = [];
+          for (let d = walk(args[0], s); ; d = walk(d.fields[1] as Term, s)) {
+            if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) { given.length = 0; break; }
+            if (d.tag === NIL) break;
+            given.push(d.fields[0] as Term);
+          }
+          const pairs = given.map((t) => walk(t, s));
+          if (given.length && pairs.every((p) => isData(p) && p.tag === PAIR_V && known(p.fields[0] as Term, s))) {
+            const placed = list(pairs.map((p, i) => dataT(PAIR_V, [(p as DataT).fields[0] as Term, norm(BigInt(i)) as Term])));
+            const made = forward(f, [placed], s);
+            if (made?.length === 1) {
+              const put = (t: Term): Term => {
+                const w = walk(t, s);
+                if (!isData(w)) return w;
+                if (w.tag === PAIR_V) return dataT(PAIR_V, [w.fields[0] as Term, (pairs[Number(w.fields[1])] as DataT).fields[1] as Term]);
+                return dataT(w.tag, w.fields.map((x) => put(x as Term)));
+              };
+              return eq(out, put(fromValue(made[0])))(s);
+            }
+          }
+          return wait({ k: "later", text: "as map", on: [args[0], out], ready: (st) => known(args[0], st) || !(walk(out, st) instanceof LVar), then: go })(s);
+        }
         if (known(args[0], s) || !isData(m) || m.tag !== MAP_V) return usual(s);
         const spine = (t: Term): Term[] | null => {
           const xs: Term[] = [];
@@ -2089,6 +2125,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         // A value written over can be anything, and stays unlisted.
         return conj(...tuples.map((t, i) => disj(...entries.map((e) => eq(t, e)), ...over(i))), (st) => (known(args[0], st) ? usual(st) : null))(s);
       };
+      return go;
     }
     // value at run backwards for the key (L345): each entry of the map in
     // turn, its key where its value is the answer (so the keys that hold a
@@ -2096,7 +2133,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // the comparisons with the key waited for it.
     if (f.k === "closure" && f.lambda === valueAtDef && valueAtDef !== undefined && args.length === 2) {
       const usual = called(f);
-      return (s) => {
+      return whenHeld(args[0], "value at", (s) => {
         const m = walk(args[0], s);
         if (!(walk(args[1], s) instanceof LVar) || !isData(m) || m.tag !== MAP_V) return usual(s);
         const entries: DataT[] = [];
@@ -2109,7 +2146,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         }
         const from = (i: number): Stream => (i >= entries.length ? null : mplus(conj(eq(args[1], entries[i].fields[0]), eq(out, entries[i].fields[1]))(s), () => from(i + 1)));
         return from(0);
-      };
+      });
     }
     // has item run backwards for the item (L346): where the answer is
     // true, the set's items, each in turn in the set's order, as contains
@@ -2118,7 +2155,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // have is everything else, and stays unlisted.)
     if (f.k === "closure" && f.lambda === hasItemDef && hasItemDef !== undefined && args.length === 2) {
       const usual = called(f);
-      return (s) => {
+      return whenHeld(args[0], "has item", (s) => {
         const set = walk(args[0], s), o = walk(out, s);
         if (!(walk(args[1], s) instanceof LVar) || !isData(set) || set.tag !== SET_V || !isData(o) || o.tag !== TRUE) return usual(s);
         const items: Term[] = [];
@@ -2129,7 +2166,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         }
         const from = (i: number): Stream => (i >= items.length ? null : mplus(eq(args[1], items[i])(s), () => from(i + 1)));
         return from(0);
-      };
+      });
     }
     // starts with and ends with run backwards for the part (L347): where
     // the answer is true, the text's starts (its ends), the shortest
@@ -2168,7 +2205,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // comparisons with the key waited for it.
     if (f.k === "closure" && f.lambda === hasKeyDef && hasKeyDef !== undefined && args.length === 2) {
       const usual = called(f);
-      return (s) => {
+      return whenHeld(args[0], "has key", (s) => {
         const m = walk(args[0], s), o = walk(out, s);
         if (!(walk(args[1], s) instanceof LVar) || !isData(m) || m.tag !== MAP_V || !isData(o) || o.tag !== TRUE) return usual(s);
         const keys: Term[] = [];
@@ -2181,7 +2218,32 @@ export function interpreter(given: Code, opts: Options = {}) {
         }
         const from = (i: number): Stream => (i >= keys.length ? null : mplus(eq(args[1], keys[i])(s), () => from(i + 1)));
         return from(0);
+      });
+    }
+    // map size and set size run backwards (L362): the one map with no
+    // entries is listed for 0, and any other size waits for the map (a
+    // map of any keys has it, and they stay unlisted). Run as their own
+    // code the search made longer and longer maps of unknowns, with no
+    // end.
+    if (f.k === "closure" && (f.lambda === mapSizeDef || f.lambda === setSizeDef) && f.lambda !== undefined && args.length === 1) {
+      const usual = called(f), tag = f.lambda === mapSizeDef ? MAP_V : SET_V;
+      const go: Goal = (s) => {
+        const held = walk(args[0], s);
+        if (!(held instanceof LVar)) {
+          // How many it holds is known once its keys are, whatever their
+          // values (as a list's length is from its shape, L359a).
+          if (!isData(held) || held.tag !== tag) return usual(s);
+          let n = 0;
+          for (let d = walk(held.fields[0] as Term, s); ; d = walk(d.fields[1] as Term, s), n++) {
+            if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
+            if (d.tag === NIL) return eq(out, norm(BigInt(n)) as Term)(s);
+          }
+        }
+        const o = walk(out, s);
+        if (!(o instanceof LVar) && !isData(o) && typeof o !== "string" && BigInt(o as Int) === 0n) return eq(args[0], dataT(tag, [dataT(NIL)]))(s);
+        return wait({ k: "later", text: tag === MAP_V ? "map size" : "set size", on: [args[0]], ready: (st) => !(walk(args[0], st) instanceof LVar), then: go })(s);
       };
+      return go;
     }
     // remove key and remove item run backwards for what was removed
     // (L361): the map's keys (the set's items), each in turn in its order,
