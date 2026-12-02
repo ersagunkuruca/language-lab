@@ -66,7 +66,7 @@ import { seededGenerator } from "./random.ts";
 import { decimal, needsResolving, preludeDef, resolveArithmetic } from "./arith.ts";
 import { fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
-import { ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, MAP_V, PAIR_V, SET_V } from "./std.ts";
+import { ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, DATE_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V } from "./std.ts";
 import { sortedBy, type ArrayValue } from "./array-view.ts";
 import { ofAlg, toAlg } from "./std-values.ts";
 import * as Alg from "./algebraic.ts";
@@ -998,6 +998,18 @@ const list = (xs: Term[]): DataT => xs.reduceRight<DataT>((tail, x) => dataT(CON
 
 const wait = (w: Wait): Goal => (s) => settle({ ...s, waits: [...s.waits, w] });
 
+// The rule a library type keeps for its values (L374), by its private
+// constructor: the days a month has, the seconds one day has. A program
+// builds one only with the library's functions, which check it; the
+// search builds one where a value not yet known is taken apart, and
+// keeps to the rule by these.
+const whole = (v: unknown): v is number | bigint => (typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint");
+const daysIn = (year: bigint, month: number): number => [31, year % 4n === 0n && (year % 100n !== 0n || year % 400n === 0n) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+const KEPT: Record<Id, (fields: unknown[]) => boolean> = {
+  [DATE_V]: ([y, m, d]) => whole(y) && whole(m) && whole(d) && m >= 1 && m <= 12 && d >= 1 && Number(d) <= daysIn(BigInt(y), Number(m)),
+  [TIME_OF_DAY_V]: ([n]) => whole(n) && n >= 0 && n < 86400,
+};
+
 // A goal over a map or a set that waits until there is one (L362): a
 // search for a map from what it holds has no end, a map of any other keys
 // besides.
@@ -1169,9 +1181,8 @@ export function interpreter(given: Code, opts: Options = {}) {
     reads: (t) => {
       const m = typeof t === "string" && /^(\d{4,})-(\d\d)-(\d\d)$/.exec(t);
       if (!m) return false;
-      const year = BigInt(m[1]), month = Number(m[2]), day = Number(m[3]);
-      const leap = year % 4n === 0n && (year % 100n !== 0n || year % 400n === 0n);
-      return month >= 1 && month <= 12 && day >= 1 && day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+      const month = Number(m[2]), day = Number(m[3]);
+      return month >= 1 && month <= 12 && day >= 1 && day <= daysIn(BigInt(m[1]), month);
     },
   }, {
     // A time of day's (L372): hour:minute:second, two digits each.
@@ -1463,7 +1474,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       }
       case "call": return callGoal(nodes[e.node] as Call, f, e.callee);
       case "same": return e.a === e.b ? succeed : eq(sl(f, e.a), sl(f, e.b));
-      case "case": return eq(sl(f, e.value), dataT(e.variant, e.binds.map((b) => sl(f, b))));
+      case "case": return built(sl(f, e.value), dataT(e.variant, e.binds.map((b) => sl(f, b))));
       case "unfold": return unfoldGoal(e, f);
       case "solve": return solveGoal(nodes[e.node] as Use, f, e.callee);
       case "hole": return () => { throw new NotInvertible("the program has a hole here"); };
@@ -1574,6 +1585,17 @@ export function interpreter(given: Code, opts: Options = {}) {
 
   // A choice of arms (a match, or a fold's first level). The value
   // examined known: its arm. Else each arm is a branch.
+  // A value taken apart as a case with these parts. One of a library
+  // type built here, the value not yet known, is kept to the type's rule
+  // (L374) once its parts are known: taking a date apart and asking for
+  // (2026, 2, 30) built a 30th of February.
+  function built(v: Term, made: DataT): Goal {
+    const rule = KEPT[made.tag];
+    if (!rule) return eq(v, made);
+    const kept = wait({ k: "later", text: "the type's rule", on: [made], ready: (s) => known(made, s), then: (s) => (rule(made.fields.map((x) => walk(x, s))) ? succeed(s) : null) });
+    return (s) => (isData(walk(v, s)) ? eq(v, made)(s) : conj(eq(v, made), kept)(s));
+  }
+
   function choose(c: Choice, f: Frame): Goal {
     const node = nodes[c.node] as NodeOf<"match"> | NodeOf<"fold">;
     const v = sl(f, c.value);
@@ -1593,7 +1615,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           }))(s);
         };
       }
-      return c.exclusive ? conj(eq(v, dataT(a.variant, a.binds.map((b) => sl(f, b)))), rest) : rest;
+      return c.exclusive ? conj(built(v, dataT(a.variant, a.binds.map((b) => sl(f, b)))), rest) : rest;
     };
     return (s) => {
       const d = walk(v, s);
