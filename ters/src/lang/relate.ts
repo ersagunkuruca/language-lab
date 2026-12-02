@@ -1127,6 +1127,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const sortDef = bodyOf("sort");
   // repeated (L335): its lambda.
   const repeatedDef = bodyOf("repeated");
+  // copies (L340): its lambda.
+  const copiesDef = bodyOf("copies");
   // Rational's case (L207f2), so this file names no number type of the
   // library's.
   const ratio = fractionCase(code)?.variant;
@@ -1828,6 +1830,24 @@ export function interpreter(given: Code, opts: Options = {}) {
           return t.repeat(times) === o ? eq(args[1], times)(s) : null;
         }
         return usual(s);
+      };
+    }
+    // copies run backwards for how many (L340): the answer's length, with
+    // each item the one copied (checked by running it). No items is 0 and
+    // every negative, the nearer to 0 first, as a range's are (L336). Run
+    // as its own code the search counted down from an unknown with no end.
+    if (f.k === "closure" && f.lambda === copiesDef && copiesDef !== undefined && args.length === 2) {
+      const usual = called(f);
+      return (s) => {
+        if (!(walk(args[0], s) instanceof LVar)) return usual(s);
+        let length = 0;
+        for (let d = walk(out, s); ; d = walk(d.fields[1], s), length++) {
+          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
+          if (d.tag === NIL) break;
+        }
+        if (length > 0) return conj(eq(args[0], norm(BigInt(length)) as Term), usual)(s);
+        const from = (k: number): Stream => (k > PERIODS ? null : mplus(eq(args[0], norm(BigInt(-k)) as Term)(s), () => from(k + 1)));
+        return from(0);
       };
     }
     if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {

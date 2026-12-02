@@ -1038,3 +1038,28 @@ test("character code and character run backwards are each other", () => {
   assert.deepEqual(run("two characters"), []);
   assert.deepEqual(run("the one before"), ["a"]);
 });
+
+// L340: copies run backwards for how many never ended (the search
+// counted down from an unknown). It is the answer's length, checked by
+// running it; no items has 0 and the negatives, the nearest.
+test("copies run backwards for how many is the answer's length", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), copies = find("copies");
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const items = (...xs: string[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.lit(x), tail), NIL);
+    const many = k.fn(["n"], (n) => k.call(copies, n, k.lit("a")));
+    k.define(k.def("two"), all(many, items("a", "a")));
+    k.define(k.def("another item"), all(many, items("a", "b")));
+    k.define(k.def("none"), all(many, items()));
+    k.define(k.def("which"), all(k.fn(["x"], (x) => k.call(copies, k.int(2), x)), items("a", "a")));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]) as Value[];
+  assert.deepEqual(run("two").map(Number), [2]);
+  assert.deepEqual(run("another item"), []);
+  assert.deepEqual(run("none").slice(0, 3).map(Number), [0, -1, -2]);
+  assert.equal(run("none").length, 65);
+  assert.deepEqual(run("which"), ["a"]);
+});
