@@ -1139,6 +1139,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const valueAtDef = bodyOf("value at");
   // has item (L346): its lambda.
   const hasItemDef = bodyOf("has item");
+  // is digit and is letter (L355), with the characters each holds of.
+  const kinds: [unknown, string][] = [[bodyOf("is digit"), "0123456789"], [bodyOf("is letter"), "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]];
   // starts with and ends with (L347): their lambdas.
   const startsWithDef = bodyOf("starts with"), endsWithDef = bodyOf("ends with");
   // has key (L348): its lambda.
@@ -2026,6 +2028,20 @@ export function interpreter(given: Code, opts: Options = {}) {
         const from = (n: number): Stream => (n > cs.length ? null
           : mplus(eq(args[1], (starts ? cs.slice(0, n) : cs.slice(cs.length - n)).join(""))(s), () => from(n + 1)));
         return from(0);
+      };
+    }
+    // is digit and is letter run backwards (L355): where the answer is
+    // true, the ten digits (the letters a to z, then A to Z), each in
+    // turn. Run as their own code they listed nothing: the comparisons
+    // waited for the character. (What isn't one is everything else, and
+    // stays unlisted.)
+    const kind = f.k === "closure" ? kinds.find(([d]) => !!d && d === f.lambda) : undefined;
+    if (f.k === "closure" && kind && args.length === 1) {
+      const usual = called(f);
+      return (s) => {
+        const o = walk(out, s);
+        if (!(walk(args[0], s) instanceof LVar) || !isData(o) || o.tag !== TRUE) return usual(s);
+        return disj(...[...kind[1]].map((c) => eq(args[0], c)))(s);
       };
     }
     // has key run backwards for the key (L348): where the answer is true,

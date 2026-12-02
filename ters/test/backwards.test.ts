@@ -1272,3 +1272,22 @@ test("ascii uppercase and ascii lowercase run backwards list each case of the le
   assert.deepEqual(run("moved"), []);
   assert.deepEqual(run("empty"), [""]);
 });
+
+// L355: is digit and is letter run backwards listed nothing. Where the
+// answer is true they list the characters that are one, each in turn.
+test("is digit and is letter run backwards list the digits and the letters", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), digit = find("is digit"), letter = find("is letter");
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["t"], (t) => k.call(f, t)), y))));
+    k.define(k.def("digits"), all(digit, k.true));
+    k.define(k.def("letters"), all(letter, k.true));
+    k.define(k.def("others"), all(digit, k.false));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("digits"), [..."0123456789"]);
+  assert.deepEqual(run("letters"), [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]);
+  assert.deepEqual(run("others"), []);
+});
