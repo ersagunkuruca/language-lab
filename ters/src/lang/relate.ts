@@ -66,7 +66,7 @@ import { seededGenerator } from "./random.ts";
 import { decimal, needsResolving, preludeDef, resolveArithmetic } from "./arith.ts";
 import { fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
-import { ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, MAP_V, PAIR_V } from "./std.ts";
+import { ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, MAP_V, PAIR_V, SET_V } from "./std.ts";
 import { sortedBy, type ArrayValue } from "./array-view.ts";
 import { ofAlg, toAlg } from "./std-values.ts";
 import * as Alg from "./algebraic.ts";
@@ -1137,6 +1137,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const zippedDef = bodyOf("zipped");
   // value at (L345): its lambda.
   const valueAtDef = bodyOf("value at");
+  // has item (L346): its lambda.
+  const hasItemDef = bodyOf("has item");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
   // Rational's case (L207f2), so this file names no number type of the
@@ -1966,6 +1968,26 @@ export function interpreter(given: Code, opts: Options = {}) {
           entries.push(pair);
         }
         const from = (i: number): Stream => (i >= entries.length ? null : mplus(conj(eq(args[1], entries[i].fields[0]), eq(out, entries[i].fields[1]))(s), () => from(i + 1)));
+        return from(0);
+      };
+    }
+    // has item run backwards for the item (L346): where the answer is
+    // true, the set's items, each in turn in the set's order, as contains
+    // lists a list's. Run as its own code it listed nothing: the
+    // comparisons with the item waited for it. (Which items a set doesn't
+    // have is everything else, and stays unlisted.)
+    if (f.k === "closure" && f.lambda === hasItemDef && hasItemDef !== undefined && args.length === 2) {
+      const usual = called(f);
+      return (s) => {
+        const set = walk(args[0], s), o = walk(out, s);
+        if (!(walk(args[1], s) instanceof LVar) || !isData(set) || set.tag !== SET_V || !isData(o) || o.tag !== TRUE) return usual(s);
+        const items: Term[] = [];
+        for (let d = walk(set.fields[0], s); ; d = walk(d.fields[1], s)) {
+          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
+          if (d.tag === NIL) break;
+          items.push(d.fields[0]);
+        }
+        const from = (i: number): Stream => (i >= items.length ? null : mplus(eq(args[1], items[i])(s), () => from(i + 1)));
         return from(0);
       };
     }
