@@ -11,7 +11,7 @@ import { infer } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { Aborted, runMain } from "../src/lang/run.ts";
-import { SHOW_ANY } from "../src/lang/std.ts";
+import { S, SHOW_ANY } from "../src/lang/std.ts";
 
 const lib = (name: string) => LIBRARY.modules.flatMap((m) => m.exports).find((d) => LIBRARY.names[d] === name)!;
 
@@ -61,4 +61,14 @@ test("base64 of and hex of match Node's Buffer, and hex is read in capitals too 
   }
   const p = program((k) => k.call(lib("byte items"), k.call(lib("bytes of hex"), k.lit("abc"))));
   assert.throws(() => runMain(p.code, p.info, p.main, { print: () => {}, names: p.names }), /bytes of hex/);
+});
+
+// L375: byte items run backwards built Bytes of any items asked for
+// ([1, 300] gave a byte of 300). The search keeps Bytes it builds to the
+// type's rule, as it does a date (L374).
+test("bytes the search builds from their items keep the type's rule (L375)", () => {
+  const made = (xs: number[]) => ran(program((k) => k.call(lib("map"), k.call(S.all, k.thunk(() => k.call(lib("inverse"), k.fn(["b"], (b) => k.call(lib("byte items"), b)), ints(k, xs)))), lib("hex of"))));
+  assert.equal(made([1, 255]), '["01ff"]');
+  assert.equal(made([]), '[""]');
+  for (const bad of [[1, 300], [-1], [0, 256, 0]]) assert.equal(made(bad), "[]", String(bad));
 });

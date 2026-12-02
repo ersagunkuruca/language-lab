@@ -66,7 +66,7 @@ import { seededGenerator } from "./random.ts";
 import { decimal, needsResolving, preludeDef, resolveArithmetic } from "./arith.ts";
 import { fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
-import { ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, DATE_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V } from "./std.ts";
+import { ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V } from "./std.ts";
 import { sortedBy, type ArrayValue } from "./array-view.ts";
 import { ofAlg, toAlg } from "./std-values.ts";
 import * as Alg from "./algebraic.ts";
@@ -1008,6 +1008,15 @@ const daysIn = (year: bigint, month: number): number => [31, year % 4n === 0n &&
 const KEPT: Record<Id, (fields: unknown[]) => boolean> = {
   [DATE_V]: ([y, m, d]) => whole(y) && whole(m) && whole(d) && m >= 1 && m <= 12 && d >= 1 && Number(d) <= daysIn(BigInt(y), Number(m)),
   [TIME_OF_DAY_V]: ([n]) => whole(n) && n >= 0 && n < 86400,
+  // Bytes (L375): each item a whole number from 0 to 255.
+  [BYTES_V]: ([items]) => {
+    let d: unknown = items;
+    for (; isData(d) && d.tag === CONS; d = d.fields[1]) {
+      const x: unknown = d.fields[0];
+      if (!whole(x) || x < 0 || x > 255) return false;
+    }
+    return isData(d) && d.tag === NIL;
+  },
 };
 
 // A goal over a map or a set that waits until there is one (L362): a
@@ -1592,7 +1601,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   function built(v: Term, made: DataT): Goal {
     const rule = KEPT[made.tag];
     if (!rule) return eq(v, made);
-    const kept = wait({ k: "later", text: "the type's rule", on: [made], ready: (s) => known(made, s), then: (s) => (rule(made.fields.map((x) => walk(x, s))) ? succeed(s) : null) });
+    const kept = wait({ k: "later", text: "the type's rule", on: [made], ready: (s) => known(made, s), then: (s) => (rule(made.fields.map((x) => deep(x, s))) ? succeed(s) : null) });
     return (s) => (isData(walk(v, s)) ? eq(v, made)(s) : conj(eq(v, made), kept)(s));
   }
 
