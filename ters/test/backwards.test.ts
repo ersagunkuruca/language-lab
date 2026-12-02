@@ -941,3 +941,33 @@ test("sort run backwards lists the orders of the answer", () => {
   assert.deepEqual(run("none"), [[]]);
   assert.equal(Number([...r.call(r.value(c.named("six")))][0]), 720);
 });
+
+// L335: repeated run backwards, for the text and for how many times.
+test("repeated run backwards finds the text, or how many times", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), repeated = find("repeated");
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const text = (n: number) => k.fn(["x"], (x) => k.call(repeated, x, k.int(n)));
+    const times = k.fn(["n"], (n) => k.call(repeated, k.lit("ab"), n));
+    k.define(k.def("twice"), all(text(2), k.lit("abab")));
+    k.define(k.def("three times"), all(text(3), k.lit("ababab")));
+    k.define(k.def("not twice"), all(text(2), k.lit("abc")));
+    k.define(k.def("no times"), all(text(0), k.lit("")));
+    k.define(k.def("inside"), all(k.fn(["x"], (x) => k.call(S.concat, k.call(repeated, x, k.int(2)), k.lit("!"))), k.lit("haha!")));
+    k.define(k.def("how many"), all(times, k.lit("ababab")));
+    k.define(k.def("none of it"), all(times, k.lit("")));
+    k.define(k.def("not of it"), all(times, k.lit("aba")));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map((v) => (typeof v === "bigint" ? Number(v) : v));
+  assert.deepEqual(run("twice"), ["ab"]);
+  assert.deepEqual(run("three times"), ["ab"]);
+  assert.deepEqual(run("not twice"), []);
+  assert.deepEqual(run("no times"), []);
+  assert.deepEqual(run("inside"), ["ha"]);
+  assert.deepEqual(run("how many"), [3]);
+  assert.deepEqual(run("none of it"), [0]);
+  assert.deepEqual(run("not of it"), []);
+});
