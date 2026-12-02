@@ -1141,6 +1141,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const hasItemDef = bodyOf("has item");
   // starts with and ends with (L347): their lambdas.
   const startsWithDef = bodyOf("starts with"), endsWithDef = bodyOf("ends with");
+  // has key (L348): its lambda.
+  const hasKeyDef = bodyOf("has key");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
   // Rational's case (L207f2), so this file names no number type of the
@@ -2007,6 +2009,27 @@ export function interpreter(given: Code, opts: Options = {}) {
         const cs = Array.from(t);
         const from = (n: number): Stream => (n > cs.length ? null
           : mplus(eq(args[1], (starts ? cs.slice(0, n) : cs.slice(cs.length - n)).join(""))(s), () => from(n + 1)));
+        return from(0);
+      };
+    }
+    // has key run backwards for the key (L348): where the answer is true,
+    // the map's keys, each in turn in the map's order, as has item lists a
+    // set's items (L346). Run as its own code it listed nothing: the
+    // comparisons with the key waited for it.
+    if (f.k === "closure" && f.lambda === hasKeyDef && hasKeyDef !== undefined && args.length === 2) {
+      const usual = called(f);
+      return (s) => {
+        const m = walk(args[0], s), o = walk(out, s);
+        if (!(walk(args[1], s) instanceof LVar) || !isData(m) || m.tag !== MAP_V || !isData(o) || o.tag !== TRUE) return usual(s);
+        const keys: Term[] = [];
+        for (let d = walk(m.fields[0], s); ; d = walk(d.fields[1], s)) {
+          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
+          if (d.tag === NIL) break;
+          const pair = walk(d.fields[0], s);
+          if (!isData(pair) || pair.tag !== PAIR_V) return usual(s);
+          keys.push(pair.fields[0]);
+        }
+        const from = (i: number): Stream => (i >= keys.length ? null : mplus(eq(args[1], keys[i])(s), () => from(i + 1)));
         return from(0);
       };
     }
