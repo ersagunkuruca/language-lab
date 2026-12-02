@@ -164,3 +164,17 @@ test("seconds of day and day number run backwards as their makers, and keep a ti
   assert.equal(all("day number", (k) => k.int(-1), "date text"), '["1969-12-31"]');
   assert.equal(all("date of day number", (k) => k.call(lib("date of"), k.int(1970), k.int(1), k.int(2)), ""), "[1]");
 });
+
+// L374: a date taken apart backwards was built of any parts asked for
+// ((2026, 2, 30) gave a 30th of February), and a time of any hour. The
+// search keeps a value it builds to its type's rule.
+test("a date or a time the search builds from its parts keeps the type's rule (L374)", () => {
+  const parts = (y: number, m: number, d: number) => ran(program((k) => k.call(lib("map"), k.call(S.all, k.thunk(() => k.call(lib("inverse"),
+    k.fn(["x"], (x) => k.listOf(k.call(lib("date year"), x), k.call(lib("date month"), x), k.call(lib("date day"), x))), k.listOf(k.int(y), k.int(m), k.int(d))))), lib("date text"))));
+  assert.equal(parts(2026, 3, 4), '["2026-03-04"]');
+  assert.equal(parts(2024, 2, 29), '["2024-02-29"]');
+  for (const [y, m, d] of [[2026, 2, 30], [2026, 13, 1], [2026, 0, 1], [2025, 2, 29], [2026, 4, 31]]) assert.equal(parts(y, m, d), "[]", `${y}-${m}-${d}`);
+  const seconds = (n: number) => ran(program((k) => k.call(lib("map"), k.call(S.all, k.thunk(() => k.call(lib("inverse"), k.fn(["x"], (x) => k.call(ARITH.add, k.call(lib("seconds of day"), x), k.int(1))), k.int(n + 1)))), lib("time text"))));
+  assert.equal(seconds(3723), '["01:02:03"]');
+  assert.equal(seconds(86400), "[]");
+});
