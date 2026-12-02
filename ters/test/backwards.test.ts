@@ -1560,3 +1560,26 @@ test("slice run backwards finds where it starts and where it ends", () => {
   assert.deepEqual(run("not there"), []);
   assert.deepEqual(run("empty"), [2, 3]);
 });
+
+// L367: find run backwards for the part listed nothing. The text known,
+// its parts, each once, the shortest first, kept where each first is at
+// the place asked for.
+test("find run backwards lists the parts first found at a place", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (t: string, at: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["p"], (p) => k.call(TEXT_OPS.find, k.lit(t), p)), k.int(at)))));
+    k.define(k.def("at 1"), all("hello", 1));
+    k.define(k.def("first only"), all("hello", 3));
+    k.define(k.def("at 0"), all("ab", 0));
+    k.define(k.def("past it"), all("hello", 9));
+    k.define(k.def("forward"), k.thunk(() => k.call(S.all, k.thunk(() => k.call(TEXT_OPS.find, k.lit("hello"), k.lit("l"))))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("at 1"), ["e", "el", "ell", "ello"]);
+  assert.deepEqual(run("first only"), ["lo"]);
+  assert.deepEqual(run("at 0"), ["", "a", "ab"]);
+  assert.deepEqual(run("past it"), []);
+  assert.deepEqual((run("forward") as Value[]).map(Number), [2]);
+});
