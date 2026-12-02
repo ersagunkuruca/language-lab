@@ -2550,10 +2550,12 @@ export function interpreter(given: Code, opts: Options = {}) {
     // characters, backwards (L338): the items joined, when each is one
     // character (so taking the text's characters gives the same list). It
     // listed nothing, as nothing made a text of the list.
-    if (id === TEXT_OPS.characters) {
+    // graphemes the same (L353): the items joined, when each is one
+    // character as a reader sees them.
+    if (id === TEXT_OPS.characters || id === TEXT_OPS.graphemes) {
       const [t] = args, forward = STD_IMPL[id] as (t: string) => Value;
       return wait({
-        k: "later", text: "characters", on: [t, out], ready: (s) => known(t, s) || known(out, s), then: (s) => {
+        k: "later", text: id === TEXT_OPS.characters ? "characters" : "graphemes", on: [t, out], ready: (s) => known(t, s) || known(out, s), then: (s) => {
           if (known(t, s)) return eq(out, fromValue(forward(walk(t, s) as string)))(s);
           const items = toValue(deep(out, s))!, text = (fromList(items) as string[]).join("");
           return valueEqual(forward(text), items) ? eq(t, text)(s) : null;

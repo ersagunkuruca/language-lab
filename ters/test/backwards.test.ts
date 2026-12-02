@@ -1006,6 +1006,10 @@ test("characters run backwards joins them, when each is one character", () => {
     k.define(k.def("not one each"), all(chars, items("ab", "c")));
     k.define(k.def("none"), all(chars, items()));
     k.define(k.def("turned"), all(k.fn(["t"], (t) => k.call(reverse, k.call(TEXT_OPS.characters, t))), items("c", "b", "a")));
+    // graphemes the same (L353): a letter and its accent are one, so not two.
+    const seen = k.fn(["t"], (t) => k.call(TEXT_OPS.graphemes, t));
+    k.define(k.def("seen"), all(seen, items("a", "e\u0301")));
+    k.define(k.def("accent apart"), all(seen, items("e", "\u0301")));
   }, LIBRARY.code);
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
   const r = makeRunner(c.code, c.info, { print: () => {} });
@@ -1014,6 +1018,8 @@ test("characters run backwards joins them, when each is one character", () => {
   assert.deepEqual(run("not one each"), []);
   assert.deepEqual(run("none"), [""]);
   assert.deepEqual(run("turned"), ["abc"]);
+  assert.deepEqual(run("seen"), ["ae\u0301"]);
+  assert.deepEqual(run("accent apart"), []);
 });
 
 // L339: character code and character run backwards listed nothing. Each
