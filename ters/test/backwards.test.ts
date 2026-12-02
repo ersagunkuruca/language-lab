@@ -876,3 +876,23 @@ test("an Int's quotient run backwards lists what divides to it", () => {
   assert.deepEqual(run("negative"), [-6, -7, -8]);
   assert.deepEqual(run("by nothing"), []);
 });
+
+// L314: an equation that isn't a polynomial has no exact roots to look
+// past the scan with; where the scan finds nothing it looks once more,
+// much further.
+test("a Float64 equation that isn't a polynomial is looked for past the scan when it finds nothing", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const rooted = k.fn(["x"], (x) => k.call(B.add, k.call(B.sqrt, x), x));
+    k.define(k.def("far"), all(rooted, k.lit(1002000)));
+    k.define(k.def("near"), all(rooted, k.lit(6)));
+    k.define(k.def("none"), all(rooted, k.lit(-5)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]) as number[];
+  assert.deepEqual(run("far").map((x) => +x.toFixed(3)), [1000999.5]);
+  assert.deepEqual(run("near"), [4]);
+  assert.deepEqual(run("none"), []);
+});
