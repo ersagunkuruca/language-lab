@@ -67,7 +67,7 @@ The meaning is the same:
 
 ## Steps
 
-- **C376a.** A made site found and its kernel emitted (gpu-resident.ts,
+- **C376a** (done). A made site found and its kernel emitted (gpu-resident.ts,
   gpu-maps.ts), listed by a test on rain and rain-page, with no change
   at run time.
 - **C376b.** core-js and the runtime make the list on the GPU. A browser
