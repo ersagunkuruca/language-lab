@@ -2026,6 +2026,25 @@ export function interpreter(given: Code, opts: Options = {}) {
         return o == 0 ? eq(args[0], o)(s) : disj(eq(args[0], o), eq(args[0], -o))(s);
       };
     }
+    // An Int's range run backwards (L336): range(x) = [0, 1, 2] is 3, the
+    // answer's length, checked by running it (so [0, 2] has none). An
+    // empty answer has 0 and every negative: the nearer to 0 first,
+    // PERIODS of them, as a periodic family's are. It listed nothing: the
+    // Float64 range's rule read only a Float64.
+    if (id === INT_OPS.range && !plain && args.length === 1) {
+      const usual = builtin(id, args, out, true);
+      return (s) => {
+        if (!(walk(args[0], s) instanceof LVar)) return usual(s);
+        let length = 0;
+        for (let d = walk(out, s); ; d = walk(d.fields[1], s), length++) {
+          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
+          if (d.tag === NIL) break;
+        }
+        if (length > 0) return conj(eq(args[0], norm(BigInt(length)) as Term), usual)(s);
+        const from = (k: number): Stream => (k > PERIODS ? null : mplus(eq(args[0], norm(BigInt(-k)) as Term)(s), () => from(k + 1)));
+        return from(0);
+      };
+    }
     // An Int's remainder run backwards (L310): remainder(x, 3) = 1 is 1,
     // −2, 4, −5, … Endlessly many, so as a periodic family's are: the
     // nearer to 0 first, the positive first, PERIODS rounds of them. None

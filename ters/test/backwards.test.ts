@@ -971,3 +971,24 @@ test("repeated run backwards finds the text, or how many times", () => {
   assert.deepEqual(run("none of it"), [0]);
   assert.deepEqual(run("not of it"), []);
 });
+
+// L336: an Int's range run backwards listed nothing (only the Float64
+// range's rule read its answer). It is the answer's length, checked by
+// running it; an empty answer has 0 and the negatives, the nearest.
+test("an Int's range run backwards is the answer's length", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], (x) => k.call(INT_OPS.range, x)), y))));
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    k.define(k.def("three"), all(items(0, 1, 2)));
+    k.define(k.def("not a range"), all(items(0, 2)));
+    k.define(k.def("none"), all(items()));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("three"), [3]);
+  assert.deepEqual(run("not a range"), []);
+  assert.deepEqual(run("none").slice(0, 3), [0, -1, -2]);
+  assert.equal(run("none").length, 65);
+});
