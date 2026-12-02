@@ -2819,8 +2819,18 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (id === TEXT_OPS.split) {
       const [t, by] = args;
       return wait({
-        k: "later", text: "split", on: [t, by, out], ready: (s) => known(by, s) && (known(t, s) || known(out, s)), then: (s) => {
-          const sep = walk(by, s) as string, split = STD_IMPL[id] as (t: string, by: string) => Value;
+        k: "later", text: "split", on: [t, by, out], ready: (s) => (known(by, s) ? known(t, s) || known(out, s) : known(t, s) && known(out, s)), then: (s) => {
+          const split = STD_IMPL[id] as (t: string, by: string) => Value;
+          // Backwards for the separator (L368), the text and its pieces
+          // known: what stands between the first two pieces, where
+          // splitting at it gives them all. It listed nothing, waiting
+          // for the separator. (One piece is the text split at anything
+          // it doesn't hold, which stays unlisted.)
+          if (!known(by, s)) {
+            const text = walk(t, s) as string, items = toValue(deep(out, s))!, between = separator(text, fromList(items) as string[]);
+            return between !== undefined && between !== "" && valueEqual(split(text, between), items) ? eq(by, between)(s) : null;
+          }
+          const sep = walk(by, s) as string;
           if (known(t, s)) return eq(out, fromValue(split(walk(t, s) as string, sep)))(s);
           const pieces = fromList(toValue(deep(out, s))!) as string[];
           const text = pieces.join(sep);
@@ -2834,7 +2844,15 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (id === TEXT_OPS.joinAll) {
       const [parts, by] = args;
       return wait({
-        k: "later", text: "join all", on: [parts, by, out], ready: (s) => known(by, s) && (known(parts, s) || known(out, s)), then: (s) => {
+        k: "later", text: "join all", on: [parts, by, out], ready: (s) => (known(by, s) ? known(parts, s) || known(out, s) : known(parts, s) && known(out, s)), then: (s) => {
+          // Backwards for the separator (L368), the parts and the text
+          // known: what stands between the first two parts, where
+          // joining with it gives the text. (Fewer than two parts join
+          // the same with anything, which stays unlisted.)
+          if (!known(by, s)) {
+            const text = walk(out, s) as string, items = fromList(toValue(deep(parts, s))!) as string[], between = separator(text, items);
+            return between !== undefined && items.join(between) === text ? eq(by, between)(s) : null;
+          }
           const sep = walk(by, s) as string;
           if (known(parts, s)) return eq(out, fromValue(STD_IMPL[id](toValue(deep(parts, s))!, sep)))(s);
           return eq(parts, fromValue((STD_IMPL[TEXT_OPS.split] as (t: string, by: string) => Value)(walk(out, s) as string, sep)))(s);
@@ -3180,6 +3198,15 @@ export function interpreter(given: Code, opts: Options = {}) {
         return conj(...goals)(s);
       },
     });
+  }
+
+  // What stands between the first two of a text's pieces, were the
+  // same between each two (L368): none for fewer than two pieces, or
+  // where the lengths don't fit.
+  function separator(text: string, pieces: string[]): string | undefined {
+    if (pieces.length < 2) return undefined;
+    const size = (text.length - pieces.reduce((n, p) => n + p.length, 0)) / (pieces.length - 1);
+    return Number.isInteger(size) && size >= 0 ? text.slice(pieces[0].length, pieces[0].length + size) : undefined;
   }
 
   function aggregate(id: Id, args: Term[], out: Term): Goal {
