@@ -261,3 +261,19 @@ test("an Algebraic number rounds down, shows decimals and has a mod", () => {
     ["first(() => mod(square root(2), 0), () => 9)", "9 : Algebraic"],
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
+
+// L325: an Algebraic's ÷, root and square root run backwards from a known
+// answer, exactly.
+test("an Algebraic's divide and roots run backwards", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["all(() => inverse((x) => square root(x), 3))", "[9]"],
+    ["all(() => inverse((x) => square root(x) + 1, 3))", "[4]"],
+    ["all(() => inverse((x) => square root(x), square root(2)))", "[2]"],
+    ["all(() => inverse((x) => square root(x), as algebraic(−3)))", "[]"],
+    ["all(() => inverse((x) => root(x, 3), 2))", "[8]"],
+    ["all(() => inverse((x) => root(x, 3), as algebraic(−2)))", "[-8]"],
+    ["all(() => inverse((x) => x / square root(2), 3))", "[√18]"],
+    ["all(() => inverse((x) => square root(x · x), 3))", "[3, -3]"],
+  ]) assert.equal(did("eval", { text }), `= ${value} : List Algebraic`, text);
+});
