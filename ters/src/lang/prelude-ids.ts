@@ -47,6 +47,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "copies": "@m4qu3h549ak79a6maqs1g9pc3i",
  "ascii lowercase": "@n58n0psu4gm2r12rl3bh6qp2t1",
  "ascii uppercase": "@56o2pfe0n315brvod5p69gdb1j",
+ "as map": "@0g331hr3hu2cfmis11qhp41fsg",
  "together": "@1o5g8v7mf0toapgikplsnlelu1",
  "map": "@9902gjnadddgv3jrh6ir29nf4q",
  "flat map": "@h7nla8kekh6mepta8fskumeb6k",
