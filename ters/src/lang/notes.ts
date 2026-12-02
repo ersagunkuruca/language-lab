@@ -97,7 +97,7 @@ export const NOTES: Comments = {
   "std.power.power.power": "x to a whole power, in x's own type: power(0.1, 2) is 0.01 exactly, power(2, 100) a whole number of 31 digits, and a fraction to a negative power its inverse's (power(0.5, −2) is 4). No answer, so Choice, for an Int to a negative power and for 0 to one; none is needed when the exponent is known not to be negative.",
   "std.reading": "An interface: read number, the number a text spells, for any number that implements it. Int, Float64, Float32, an exact fraction (Rational) and an exact root (Algebraic) do, each in its own type, as a number written in the program is in the type of where it is used.",
   "std.reading.reading": "A Reading: one function, read number.",
-  "std.reading.reading.read number": "The number a text spells, in the type of where it is used: read number(\"30.5\") is 30.5, and \"-2\", \".5\" and \"1e-3\" read too. Where nothing settles the type it is an exact fraction, so read number(\"0.1\") + 0.2 = 0.3; as a Float64 it is the nearest one, and as an Int only a whole number reads. No answer when the text isn't a number.",
+  "std.reading.reading.read number": "The number a text spells, in the type of where it is used: read number(\"30.5\") is 30.5, and \"-2\", \".5\" and \"1e-3\" read too, and so does a fraction as show writes it, \"1/3\" (not as a Float64). Where nothing settles the type it is an exact fraction, so read number(\"0.1\") + 0.2 = 0.3; as a Float64 it is the nearest one, and as an Int only a whole number reads. No answer when the text isn't a number.",
   "std.rounding.rounding.mod": "What is left of a after whole steps of b, with b's sign: mod(7.5, 2) is 1.5 and mod(−7.5, 2) is 0.5. Exact on an exact fraction: mod(0.3, 0.1) is 0. No answer by 0, so Choice; none is needed when b is known not to be 0.",
   "std.division.division.divide": "a ÷ b, at any number but Int: exact at Rational, Fixed and Algebraic, floating point at Float64, the complex quotient at Complex. Dividing by 0 has no answer, so it has Choice.",
   "std.ordered": "An interface: the one <, for any type that implements it. The prelude's at most, smaller, sort and the rest then work on that type too. A type of your own joins with a definition of type Ordered T, written ordered(its <).",
@@ -276,7 +276,7 @@ export const NOTES: Comments = {
   "builtin.text.less": "Whether one text comes before another alphabetically (by character code).",
   "builtin.text.code": "The character's number (its Unicode code point). No answer unless the text is one character.",
   "builtin.text.fromCode": "The character with this number. No answer when there's none.",
-  "builtin.text.readNumber": "The Float64 a text spells: read float64(\"30.5\") is 30.5, and \"-2\", \".5\" and \"1e-3\" read too. No answer for anything else, or for a number too big for a Float64. (read whole number reads an Int.)",
+  "builtin.text.readNumber": "The Float64 a text spells: read float64(\"30.5\") is 30.5, and \"-2\", \".5\" and \"1e-3\" read too, and so does a fraction as show writes it, \"1/3\" (not as a Float64). No answer for anything else, or for a number too big for a Float64. (read whole number reads an Int.)",
 
   // --- searching: Choice
   "builtin.oneOf": "Any item of the list: a Choice with one answer per item. all, first or count decide what to do with them.",
