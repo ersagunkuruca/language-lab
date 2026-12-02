@@ -1706,3 +1706,27 @@ test("divided or runs backwards for either number", () => {
   assert.deepEqual(run("otherwise"), [1.5, 0]);
   assert.deepEqual(run("by zero"), []);
 });
+
+// L384: padded start and padded end run backwards for the fill listed
+// nothing. The fills no longer than the padding are listed, the
+// shortest first.
+test("padded start and padded end run backwards for the fill", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const fills = (name: string, text: string, width: number, answer: string) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["f"], (f) => k.call(find(name), k.lit(text), k.int(width), f)), k.lit(answer)))));
+    k.define(k.def("zeros"), fills("padded start", "7", 3, "007"));
+    k.define(k.def("cycle"), fills("padded start", "7", 5, "abab7"));
+    k.define(k.def("end"), fills("padded end", "7", 4, "7aba"));
+    k.define(k.def("other text"), fills("padded start", "7", 3, "008"));
+    k.define(k.def("unpadded"), fills("padded start", "007", 3, "007"));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]) as Value[];
+  assert.deepEqual(run("zeros"), ["0", "00"]);
+  assert.deepEqual(run("cycle"), ["ab", "abab"]);
+  assert.deepEqual(run("end"), ["ab", "aba"]);
+  assert.deepEqual(run("other text"), []);
+  assert.deepEqual(run("unpadded"), []);
+});
