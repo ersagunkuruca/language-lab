@@ -228,3 +228,15 @@ test("square root of a number known not negative is exact, with nothing to handl
   assert.match(call("eval", { text: "square root(−2)" }).text, /unhandled effect: Choice/);
   assert.match(call("eval", { text: "square root(as algebraic(−2))" }).text, /unhandled effect: Choice/);
 });
+
+// L322: an Algebraic's k-th root, k written, has an answer for a whole k
+// of 1 or more (and, for an even one, a number known not negative).
+test("a written root that has an answer needs nothing handled", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["root(8, 3)", "2 : Algebraic"],
+    ["root(−8, 3)", "-2 : Algebraic"],
+    ["root(2, 2) · root(2, 2)", "2 : Algebraic"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+  for (const text of ["root(−2, 2)", "root(2, 0)", "root(2, −1)"]) assert.match(call("eval", { text }).text, /unhandled effect: Choice/, text);
+});
