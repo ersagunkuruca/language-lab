@@ -1143,6 +1143,9 @@ export function interpreter(given: Code, opts: Options = {}) {
   const startsWithDef = bodyOf("starts with"), endsWithDef = bodyOf("ends with");
   // has key (L348): its lambda.
   const hasKeyDef = bodyOf("has key");
+  // floor at a fraction and at an Algebraic, and round (L349): their
+  // lambdas.
+  const wholeDown = [bodyOf("floor of fraction"), bodyOf("floor of algebraic"), bodyOf("round")].filter((d) => d !== undefined);
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
   // Rational's case (L207f2), so this file names no number type of the
@@ -2033,6 +2036,18 @@ export function interpreter(given: Code, opts: Options = {}) {
         return from(0);
       };
     }
+    // floor at a fraction and at an Algebraic, and round, run backwards
+    // (L349): as a Float64's floor, the whole one of the numbers that give
+    // the answer is listed, the answer itself, checked by running it (so
+    // an answer that isn't whole has none). ceiling is made of floor, and
+    // follows. Run as their own code they listed nothing.
+    if (f.k === "closure" && wholeDown.includes(f.lambda) && args.length === 1) {
+      const usual = called(f);
+      return wait({
+        k: "later", text: "round down", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
+        then: (s) => (known(args[0], s) ? usual(s) : conj(eq(args[0], out), usual)(s)),
+      });
+    }
     if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {
       const usual = called(f), nearest = builtin(INT_OPS.remainder, args, out, false);
       return (s) => {
@@ -2314,11 +2329,23 @@ export function interpreter(given: Code, opts: Options = {}) {
       case S.listOf: return eq(out, list(args));
       case S.concat: return wait({ k: "concat", a, b, c: out });
       case S.show: return wait({ k: "show", n: a, s: out });
-      case S.floor: case S.mod: case S.float32:
-        // Many inputs give the same output (a whole interval, every multiple
-        // of b, every number rounding to one f32): there's nothing to
-        // enumerate, so these only run forward.
-        return wait({ k: "compute", args, out, f: STD_IMPL[id] as (...x: Value[]) => Value, text: id === S.floor ? "floor" : id === S.mod ? "mod" : "round to Float32" });
+      // floor run backwards (L349, Ersagun's card 2026-12-02): every number
+      // from the answer up to the next whole one rounds down to it, and the
+      // whole one is listed, the answer itself; none for an answer that
+      // isn't whole.
+      case S.floor:
+        return wait({
+          k: "later", text: "floor", on: [a, out], ready: (s) => known(a, s) || known(out, s), then: (s) => {
+            if (known(a, s)) return eq(out, fromValue((STD_IMPL[id] as (x: Value) => Value)(toValue(deep(a, s))!)))(s);
+            const o = walk(out, s);
+            return typeof o === "number" && Number.isInteger(o) ? eq(a, o)(s) : null;
+          },
+        });
+      case S.mod: case S.float32:
+        // Many inputs give the same output (every multiple of b, every
+        // number rounding to one f32): there's nothing to enumerate, so
+        // these only run forward.
+        return wait({ k: "compute", args, out, f: STD_IMPL[id] as (...x: Value[]) => Value, text: id === S.mod ? "mod" : "round to Float32" });
       case S.range: return wait({ k: "range", n: a, out });
       case S.less: return compare(args, out, both<number>((x, y) => x < y), both<number>((x, y) => x >= y));
       case S.equal:

@@ -131,3 +131,20 @@ test("ceiling and round, typed, and compiled as evaluated", () => {
   const value = (v: unknown) => (typeof v === "function" ? (v as () => unknown)() : v);
   assert.deepEqual(Object.fromEntries(Object.keys(want).map((n) => [n, value(made[n])])), want);
 });
+
+// L349 (Ersagun's card, 2026-12-02): floor run backwards. Every number
+// from the answer up to the next whole one fits, and the whole one is
+// listed; round and ceiling follow.
+test("typed: floor, ceiling and round run backwards list the whole one", () => {
+  did("open", { path: fresh() });
+  const all = (text: string) => did("eval", { text: `all(() => inverse((x) => ${text}))` }).replace(/ : .*$/, "");
+  assert.equal(all("floor(x + 0.5), 3"), "= [2.5]");
+  assert.equal(all("ceiling(x + 0.5), 3"), "= [2.5]");
+  assert.equal(all("round(x + 0.5), 3"), "= [2.5]");
+  assert.equal(all("floor(as float64(x)), 3"), "= [3]");
+  assert.equal(all("floor(x + as algebraic(0.5)), 3"), "= [2.5]");
+  assert.equal(all("floor(x / 2), 3"), "= [6]");
+  // An answer that isn't whole is no number's floor.
+  assert.equal(all("floor(x) + 0.5, 3"), "= []");
+  assert.equal(all("floor(as float64(x)), 2.5"), "= []");
+});
