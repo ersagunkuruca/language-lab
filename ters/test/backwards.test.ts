@@ -1291,3 +1291,25 @@ test("is digit and is letter run backwards list the digits and the letters", () 
   assert.deepEqual(run("letters"), [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]);
   assert.deepEqual(run("others"), []);
 });
+
+// L356: replace at run backwards for the position listed nothing, as item
+// at did. The places where putting the item gives the answer, then those
+// outside the list when the answer is the list as it was.
+test("replace at run backwards finds the positions", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), replaceAt = find("replace at");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (xs: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["i"], (i) => k.call(replaceAt, xs, i, k.int(9))), y))));
+    k.define(k.def("one place"), all(items(1, 2, 3), items(1, 9, 3)));
+    k.define(k.def("not so"), all(items(1, 2, 3), items(1, 2, 4)));
+    k.define(k.def("as it was"), all(items(9, 9, 3), items(9, 9, 3)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("one place"), [1]);
+  assert.deepEqual(run("not so"), []);
+  assert.deepEqual(run("as it was").slice(0, 6), [0, 1, -1, 3, -2, 4]);
+  assert.equal(run("as it was").length, 130);
+});

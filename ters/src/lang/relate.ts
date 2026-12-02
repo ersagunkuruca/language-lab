@@ -1131,6 +1131,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const afterPrefixDef = bodyOf("after prefix");
   // item at (L342): its lambda.
   const itemAtDef = bodyOf("item at");
+  // replace at (L356): its lambda.
+  const replaceAtDef = bodyOf("replace at");
   // take and drop (L343): their lambdas.
   const takeDef = bodyOf("take"), dropDef = bodyOf("drop");
   // zipped (L344): its lambda.
@@ -1148,11 +1150,11 @@ export function interpreter(given: Code, opts: Options = {}) {
   // floor at a fraction and at an Algebraic, and round (L349): their
   // lambdas.
   const wholeDown = [bodyOf("floor of fraction"), bodyOf("floor of algebraic"), bodyOf("round")].filter((d) => d !== undefined);
-  // read number at an exact fraction, an Int, a Float32 and an Algebraic
-  // (L350): their lambdas.
   // ascii lowercase and ascii uppercase, with the letters each moves (from
   // lo to hi) and by how far (L354).
   const asciiCase: [unknown, string, string, number][] = [[bodyOf("ascii lowercase"), "A", "Z", 32], [bodyOf("ascii uppercase"), "a", "z", -32]];
+  // read number at an exact fraction, an Int, a Float32 and an Algebraic
+  // (L350): their lambdas.
   const readers = [bodyOf("read fraction"), bodyOf("read int"), bodyOf("read float32"), bodyOf("read algebraic")].filter((d) => d !== undefined);
   // show decimals at each number type, with the reader of its type
   // (L350; a Float64's is the builtin's, so none here).
@@ -1904,7 +1906,10 @@ export function interpreter(given: Code, opts: Options = {}) {
     // and PERIODS rounds of them, as a periodic family's are. Each is
     // checked by running it. Run as its own code it listed nothing: the
     // comparisons waited for the position.
-    if (f.k === "closure" && f.lambda === itemAtDef && itemAtDef !== undefined && args.length === 3) {
+    // replace at the same (L356): each place of the list in turn, kept
+    // where putting the item there gives the answer; then the places
+    // outside it, which leave the list as it was.
+    if (f.k === "closure" && (f.lambda === itemAtDef || f.lambda === replaceAtDef) && f.lambda !== undefined && args.length === 3) {
       const usual = called(f);
       return (s) => {
         if (!(walk(args[1], s) instanceof LVar)) return usual(s);
