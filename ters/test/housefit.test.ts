@@ -7,7 +7,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { Session } from "../mcp/session.ts";
+import { LIMIT, Session } from "../mcp/session.ts";
+
+// The slopes take about 5 s here and passed the session's 10 s on a slow
+// runner (main red after #3760, L337), where the eval then says "stopped"
+// and the test read no list. What is under test is the numbers, not the
+// time.
+LIMIT.seconds = 120;
 
 const dir = join(import.meta.dirname, "../examples/housefit");
 const ones = "params(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0)";
