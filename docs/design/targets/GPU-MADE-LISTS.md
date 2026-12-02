@@ -85,8 +85,9 @@ The meaning is the same:
     (`GpuItems.cpu`, raster.ts).
   - Here on SwiftShader at 2,000,000 drops: no start task over 50 ms
     and no drops sent, with the first frame at about 400 ms.
-- **C376c.** Measure the first frame at 2,000,000 drops on SwiftShader
-  here, then on Ersagun's GPU. The aim is near the hand-written 283 ms.
+- **C376c** (done). Ersagun's run after #3777, 2,000,000 drops: the
+  first frame at 260 to 307 ms against 257 ms by hand, no start task over
+  50 ms, no drops sent, the GPU's steady time 4.3 to 4.5 ms.
 
-The tick's own start task (about 157 ms on his run) is separate and is
-measured after C376b.
+The tick's own start task (about 157 ms before) no longer shows as a
+long task on that run.
