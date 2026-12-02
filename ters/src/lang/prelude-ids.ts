@@ -13,6 +13,8 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "negate fraction": "@eppaub2taguojmq48plarj5fov",
  "power of fraction": "@jtodb430pp0flrm9becu04k7qd",
  "fraction less than": "@182j6c81nfun7a5sadds2plafu",
+ "mod of fractions": "@fnsn9jkekvjk7l1os71u4k0sp7",
+ "mod of ints": "@gb9f4f7vhc0km98e8qi3me99oc",
  "rational literal": "@1oifcj7epdceiptk7pi6dqjm7d",
  "spaced": "@73jvjh0jhh9419otae0ldk6jb1",
  "optional parens": "@9hjf7ci8fb8h0lvmnpjq3go6a2",
