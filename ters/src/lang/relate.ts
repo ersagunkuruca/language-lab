@@ -2287,6 +2287,19 @@ export function interpreter(given: Code, opts: Options = {}) {
         },
       });
     }
+    // character code and character, backwards (L339): each is the other,
+    // so the text of a known code is its character and the code of a known
+    // one-character text its number; none where the other has none. They
+    // listed nothing, each waiting for its own input.
+    if ((id === TEXT_OPS.code || id === TEXT_OPS.fromCode) && args.length === 1) {
+      const [x] = args, other = id === TEXT_OPS.code ? TEXT_OPS.fromCode : TEXT_OPS.code;
+      return wait({
+        k: "later", text: id === TEXT_OPS.code ? "character code" : "character", on: [x, out], ready: (s) => known(x, s) || known(out, s), then: (s) => {
+          const [from, to, f] = known(x, s) ? [x, out, STD_MANY[id]] : [out, x, STD_MANY[other]];
+          return disj(...(f(toValue(deep(from, s))!) as Value[]).map((v) => eq(to, fromValue(v))))(s);
+        },
+      });
+    }
     // An Int's show, backwards: the digits read back, only in the one
     // spelling show writes (no leading zeros or plus sign, no "-0"), as
     // Float64's show is (L70b: a printer's numbers read back).
