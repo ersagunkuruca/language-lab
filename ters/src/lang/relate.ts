@@ -1133,6 +1133,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const itemAtDef = bodyOf("item at");
   // take and drop (L343): their lambdas.
   const takeDef = bodyOf("take"), dropDef = bodyOf("drop");
+  // zipped (L344): its lambda.
+  const zippedDef = bodyOf("zipped");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
   // Rational's case (L207f2), so this file names no number type of the
@@ -1920,6 +1922,28 @@ export function interpreter(given: Code, opts: Options = {}) {
         else counts.push(kept);
         const from = (i: number): Stream => (i >= counts.length ? null : mplus(conj(eq(args[1], norm(BigInt(counts[i])) as Term), usual)(s), () => from(i + 1)));
         return from(0);
+      };
+    }
+    // zipped run backwards for one of its lists (L344): the answer's
+    // pairs' sides, in order: the shortest list that gives it (a longer
+    // one against a known list that ends there gives it too; the nearest
+    // is listed). Checked by running it. Run as its own code the second
+    // list, unknown, was left open past the first one's end, and nothing
+    // was listed, where the first list unknown gave its answer.
+    if (f.k === "closure" && f.lambda === zippedDef && zippedDef !== undefined && args.length === 2) {
+      const usual = called(f);
+      return (s) => {
+        const side = walk(args[0], s) instanceof LVar ? 0 : walk(args[1], s) instanceof LVar ? 1 : -1;
+        if (side < 0) return usual(s);
+        const sides: Term[] = [];
+        for (let d = walk(out, s); ; d = walk(d.fields[1], s)) {
+          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
+          if (d.tag === NIL) break;
+          const pair = walk(d.fields[0], s);
+          if (!isData(pair) || pair.tag !== PAIR_V) return usual(s);
+          sides.push(pair.fields[side]);
+        }
+        return conj(eq(args[side], list(sides)), usual)(s);
       };
     }
     if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {
