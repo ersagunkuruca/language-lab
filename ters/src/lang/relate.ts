@@ -1379,7 +1379,12 @@ export function interpreter(given: Code, opts: Options = {}) {
   }
 
   function runPlan(p: Plan, f: Frame): Goal {
-    const goals = p.steps.map((e) => exec(e, f));
+    // A value built from its parts, or taken apart into them, is those
+    // parts whether or not they are known yet, so it goes first (L357):
+    // the plan, which knows a value only whole, put all pass([x], test)
+    // before the list [x] was made, and searched for a list without end.
+    const built = (e: Exec) => e.k === "case" || (e.k === "call" && isConstruction(e.node));
+    const goals = [...p.steps.filter(built), ...p.steps.filter((e) => !built(e))].map((e) => exec(e, f));
     if (p.branch) goals.push(choose(p.branch, f));
     return conj(...goals);
   }
@@ -1413,6 +1418,10 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
   }
 
+  const isConstruction = (id: Id) => {
+    const h = nodes[(nodes[id] as Call).fn];
+    return h.kind === "ref" && (nodes[h.target]?.kind === "variant" || h.target === S.listOf);
+  };
   // So does a fraction operation (fractionGoal), and with its inputs
   // unknown it is an equation as Int's are (L299j).
   const isBuiltinCall = (id: Id) => {

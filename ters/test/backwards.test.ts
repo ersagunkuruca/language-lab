@@ -1313,3 +1313,25 @@ test("replace at run backwards finds the positions", () => {
   assert.deepEqual(run("as it was").slice(0, 6), [0, 1, -1, 3, -2, 4]);
   assert.equal(run("as it was").length, 130);
 });
+
+// L357: all pass([1, x], test) = true run backwards never ended. The plan
+// knows a value only whole, so it ran all pass before the list [1, x] was
+// made, and searched for a list. A value built from its parts (or taken
+// apart) now goes first, known or not.
+test("a function over a list with an unknown item in it run backwards ends", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), allPass = find("all pass"), anyPass = find("any pass");
+  const c = program((k) => {
+    const is1 = () => k.fn(["y"], (y) => k.equal(y, k.int(1)));
+    const all = (f: (x: Id) => Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), k.true))));
+    k.define(k.def("every"), all((x) => k.call(allPass, k.call(S.listOf, k.int(1), x), is1())));
+    k.define(k.def("some"), all((x) => k.call(anyPass, k.call(S.listOf, k.int(5), x), is1())));
+    k.define(k.def("never"), all((x) => k.call(allPass, k.call(S.listOf, k.int(2), x), is1())));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("every"), [1]);
+  assert.deepEqual(run("some"), [1]);
+  assert.deepEqual(run("never"), []);
+});
