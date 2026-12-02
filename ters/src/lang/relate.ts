@@ -1158,6 +1158,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const kinds: [unknown, string][] = [[bodyOf("is digit"), "0123456789"], [bodyOf("is letter"), "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]];
   // starts with and ends with (L347): their lambdas.
   const startsWithDef = bodyOf("starts with"), endsWithDef = bodyOf("ends with");
+  // padded start and padded end (L369): their lambdas.
+  const paddedDefs = [bodyOf("padded start"), bodyOf("padded end")];
   // contains text (L366): its lambda.
   const containsTextDef = bodyOf("contains text");
   // remove key and remove item (L361): their lambdas.
@@ -2189,6 +2191,22 @@ export function interpreter(given: Code, opts: Options = {}) {
         const from = (n: number): Stream => (n > cs.length ? null
           : mplus(eq(args[1], (starts ? cs.slice(0, n) : cs.slice(cs.length - n)).join(""))(s), () => from(n + 1)));
         return from(0);
+      };
+    }
+    // padded start and padded end run backwards for the width (L369),
+    // the text, the fill and the answer known: a longer answer's length,
+    // kept where padding to it gives the answer; and where the answer is
+    // the text itself, each width from 0 to its length. Run as their own
+    // code they listed nothing: the padding waited for the width. (A
+    // width below 0 gives what 0 does, and stays unlisted.)
+    if (f.k === "closure" && f.lambda !== undefined && paddedDefs.includes(f.lambda) && args.length === 3) {
+      const usual = called(f);
+      return (s) => {
+        const t = walk(args[0], s), o = walk(out, s);
+        if (typeof t !== "string" || typeof o !== "string" || !(walk(args[1], s) instanceof LVar) || !known(args[2], s)) return usual(s);
+        const had = Array.from(t).length, wide = Array.from(o).length;
+        if (wide < had) return null;
+        return disj(...(wide > had ? [wide] : Array.from({ length: had + 1 }, (_, n) => n)).map((n) => conj(eq(args[1], norm(BigInt(n)) as Term), usual)))(s);
       };
     }
     // contains text run backwards for the part (L366): where the answer
