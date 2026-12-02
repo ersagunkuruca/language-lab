@@ -2830,6 +2830,40 @@ export function interpreter(given: Code, opts: Options = {}) {
         },
       });
     }
+    // slice run backwards for where it starts or where it ends (L365),
+    // the text and the other end known: each place from 0 to the text's
+    // length in turn, kept where the slice is the answer. It listed
+    // nothing, waiting for both ends. With both ends open, each start
+    // with each end from it on. (An end past the text's length gives
+    // what the length does, and stays unlisted.)
+    if (id === TEXT_OPS.slice && args.length === 3) {
+      const forward = STD_IMPL[id] as (t: string, from: Int, to: Int) => Value;
+      const open = (s: State) => [1, 2].filter((i) => !known(args[i], s));
+      return wait({
+        k: "later", text: "slice", on: [...args, out], ready: (s) => known(args[0], s) && (open(s).length === 0 || known(out, s)), then: (s) => {
+          const t = walk(args[0], s) as string, at = open(s)[0];
+          const run = (from: Term, to: Term) => forward(t, walk(from, s) as Int, walk(to, s) as Int);
+          if (at === undefined) return eq(out, fromValue(run(args[1], args[2])))(s);
+          const want = walk(out, s), length = [...t].length;
+          // Both ends open: each start with each end from it on.
+          if (open(s).length === 2) {
+            const both = (i: number, j: number): Stream => {
+              if (i > length) return null;
+              if (j > length) return both(i + 1, i + 1);
+              const a = norm(BigInt(i)) as Term, b = norm(BigInt(j)) as Term;
+              return run(a, b) === want ? mplus(conj(eq(args[1], a), eq(args[2], b))(s), () => both(i, j + 1)) : both(i, j + 1);
+            };
+            return both(0, 0);
+          }
+          const from = (n: number): Stream => {
+            if (n > length) return null;
+            const place = norm(BigInt(n)) as Term, got = at === 1 ? run(place, args[2]) : run(args[1], place);
+            return got === want ? mplus(eq(args[at], place)(s), () => from(n + 1)) : from(n + 1);
+          };
+          return from(0);
+        },
+      });
+    }
     // character code and character, backwards (L339): each is the other,
     // so the text of a known code is its character and the code of a known
     // one-character text its number; none where the other has none. They
