@@ -1,10 +1,10 @@
-// Baked lightmaps (G17, LIGHTMAPS.md): rain-page's back wall is lit by its
-// lamps, soft shadows and occlusion traced for each texel, about 2.4 s of
+// Baked lightmaps (G17, LIGHTMAPS.md): lights-page's back wall is lit by its
+// lamps, soft shadows and occlusion traced for each texel, seconds of
 // work compiled. The compiler weighs it (bake-file.ts bakedPage) and bakes
 // it to a file the page carries; held at start, the page traces it as it
 // loads. Either way the picture is the same, pixel for pixel. The picture
 // is read in headless Chromium (SwiftShader's WebGPU); skipped where there
-// is none. The drops' probes (G18a) and the leaves' distance (G18d) too.
+// is none. The pillars' distance (G18d) too.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -26,16 +26,16 @@ const chromiumPath = (): string | undefined => {
 };
 const exe = chromiumPath();
 
-// rain-page's first picture, drawn once at the start, its wall and probes
+// lights-page's first picture, drawn once at the start, its wall and field
 // baked or, every answer held at start, traced as the page loads.
 function still(held: boolean): { html: string; decisions: string[] } {
-  const program = join(dir, held ? "rain-held" : "rain"), out = `${program}.html`;
-  cpSync(join(import.meta.dirname, "../../ters/examples/rain-page"), program, { recursive: true });
+  const program = join(dir, held ? "lights-held" : "lights"), out = `${program}.html`;
+  cpSync(join(import.meta.dirname, "../../ters/examples/lights-page"), program, { recursive: true });
   const s = new Session(program);
   s.remove("main");
   s.define("main", "function", []);
   const hole = /□#(\w+)/.exec(s.view("main"))![1];
-  s.replace(hole, `with([attribute("width", "320"), attribute("height", "240"), render(() => frame of(start pane, 1.0))], tag("canvas", nil))`);
+  s.replace(hole, `with([attribute("width", "320"), attribute("height", "240"), render(() => frame of(start room))], tag("canvas", nil))`);
   s.save();
   assert.equal(spawnSync(process.execPath, [lab, "decisions", program], { encoding: "utf8" }).status, 0);
   const decisions = readFileSync(`${program}.decisions`, "utf8").split("\n");
@@ -46,36 +46,35 @@ function still(held: boolean): { html: string; decisions: string[] } {
 }
 const baked = still(false), traced = still(true);
 
-test("rain-page's back wall is baked to a file its page carries, the compiler's choice (G17)", () => {
+test("lights-page's back wall is baked to a file its page carries, the compiler's choice (G17)", () => {
   assert.deepEqual(baked.decisions.filter((l) => / way: back wall's answer: /.test(l)).map((l) => l.replace(/^\S+ /, "")), ["way: back wall's answer: baked to a file; among at start, baked to a file; target JavaScript page"]);
-  // And the drops' probes (G18a, PROBES.md): 85 ms of work against a
-  // few to read back.
-  assert.deepEqual(baked.decisions.filter((l) => / way: probe light's answer: /.test(l)).map((l) => l.replace(/^\S+ /, "")), ["way: probe light's answer: baked to a file; among at start, baked to a file; target JavaScript page"]);
   assert.match(readFileSync(baked.html, "utf8"), /baked\/[0-9a-f]{24}\.bin/);
   assert.doesNotMatch(readFileSync(traced.html, "utf8"), /baked\/[0-9a-f]{24}\.bin/);
-  // Every draw stays on the GPU, however many the frame has (the glass,
-  // the fronds, the fireflies, the drops, the hail, the fronds in each
-  // lamp's shadow map, so far): the fireflies' within reach is one loop
+  // Every draw stays on the GPU, however many the frame has (the room,
+  // the panes, the sparks, the panes in each lamp's shadow map): the
+  // sparks' within reach is one loop
   // over a list kept as written (library-reps.ts), not an array of List.
-  const draws = drawsIn(join(import.meta.dirname, "../../ters/examples/rain-page"), "frame of");
+  const draws = drawsIn(join(import.meta.dirname, "../../ters/examples/lights-page"), "frame of");
   for (const p of [baked.html, traced.html]) assert.equal((readFileSync(p, "utf8").match(/@fragment/g) ?? []).length, draws);
 });
 
-// The fireflies' soft shadows (G18c, G18d, PROBES.md): the glass marches
-// the leaves' distance, read from a field of 256 × 192 samples of it. The
-// distance is exact: less than 0 inside a leaf, the way to the nearest
+// The sparks' soft shadows (G18c, G18d, PROBES.md): the room marches
+// the pillars' distance, read from a field of 256 × 192 samples of it. The
+// distance is exact: less than 0 inside a pillar, the way to the nearest
 // edge outside. The field is computed (or baked) as the weighing says, and
-// the glass stays on the GPU (above: two fragments).
-test("rain-page's fireflies' shadows march the leaves' distance, kept as samples (G18c, G18d)", () => {
-  const s = new Session(join(import.meta.dirname, "../../ters/examples/rain-page"));
+// the room stays on the GPU (above: every draw's fragment).
+test("lights-page's sparks' shadows march the pillars' distance, kept as samples (G18c, G18d)", () => {
+  const s = new Session(join(import.meta.dirname, "../../ters/examples/lights-page"));
   const value = (e: string) => /= (.+) : (Float64|Int)$/m.exec(s.eval(e))![1];
-  assert.equal(value("leaf distance(leaves, 0.27, 0.42)"), "-0.035");
-  assert.equal(value("leaf distance(leaves, 0.27, 0.5)"), "0.045");
-  assert.equal(value("length(leaf field.texels)"), String(256 * 192));
-  assert.equal(baked.decisions.filter((l) => / way: leaf field's answer: /.test(l)).length, 1);
+  // Inside the pillar at 0.3 (0.035 each side of its middle), and 0.1
+  // above the top of it (0.62 high).
+  assert.equal(value("pillar distance(pillars, 0.3, 0.3)"), "-0.035");
+  assert.ok(Math.abs(Number(value("pillar distance(pillars, 0.3, 0.72)")) - 0.1) < 1e-9);
+  assert.equal(value("length(pillar field.texels)"), String(256 * 192));
+  assert.equal(baked.decisions.filter((l) => / way: pillar field's answer: /.test(l)).length, 1);
 });
 
-test("rain-page's picture is the same with its wall baked or traced at start (G17)", { skip: !exe && "no Chromium" }, async () => {
+test("lights-page's picture is the same with its wall baked or traced at start (G17)", { skip: !exe && "no Chromium" }, async () => {
   const { chromium } = await import("../../ters/node_modules/playwright-core/index.mjs");
   const browser = await chromium.launch({ executablePath: exe, args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader"] });
   const picture = async (html: string) => {

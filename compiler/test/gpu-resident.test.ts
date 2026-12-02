@@ -56,14 +56,18 @@ test("rain-page's drops stay on the GPU between ticks: only the slide's kernel a
 // call is sent away after the map, so the answers wait in the join
 // closure it continues with, captured, until the record is made. They
 // still go only into the field, so the drops still stay.
-test("rain-page's drops stay on the GPU when the hail is ticked after the slide, in the record's making (C368)", () => {
+test("rain-page's drops stay on the GPU when a call follows the slide, in the record's making (C368)", () => {
   const dir = join(mkdtempSync(join(tmpdir(), "gpu-resident-")), "rain");
   cpSync(root + "rain-page", dir, { recursive: true });
   const s = new Session(dir);
-  const body = /\n(\w{4})    w#\w+ = p\.wipe/.exec(s.view("ticked"))![1];
-  s.replace(body, "w = p.wipe; pane(map(p.drops, (d) => slid(d, w)), w, p.spare, p.tick + 1, hail ticked(p.hail, p.tick, w))");
+  // A call the tick makes after the slide: a fold, so it isn't inlined
+  // (it was the hail ticked until the rain split, G28).
+  s.define("tick after", "function", ["t"]);
+  s.replace("tick after", "fold range(1); nil → t; cons(i, r) with c → c + 1", "□");
+  const body = /\n(\w{4})    pane\(drops#\w+, w#\w+, spare#\w+, tick#\w+\) = p/.exec(s.view("ticked"))![1];
+  s.replace(body, "pane(drops, w, spare, tick) = p; pane(map(drops, (d) => slid(d, w)), w, spare, tick after(tick))");
   s.save();
-  assert.doesNotMatch(s.view("ticked"), /h#\w+ = /);
+  assert.match(s.view("ticked"), /‹tick after›\(tick\)/);
   const r = resident("rain", new Set(), dir);
   assert.deepEqual(r.fields.map((f) => `${f.type}'s ${f.field}`), ["Pane's drops"]);
   assert.deepEqual(r.sites, r.kernels);
