@@ -1127,6 +1127,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const sortDef = bodyOf("sort");
   // repeated (L335): its lambda.
   const repeatedDef = bodyOf("repeated");
+  // after prefix (L341): its lambda.
+  const afterPrefixDef = bodyOf("after prefix");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
   // Rational's case (L207f2), so this file names no number type of the
@@ -1848,6 +1850,20 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (length > 0) return conj(eq(args[0], norm(BigInt(length)) as Term), usual)(s);
         const from = (k: number): Stream => (k > PERIODS ? null : mplus(eq(args[0], norm(BigInt(-k)) as Term)(s), () => from(k + 1)));
         return from(0);
+      };
+    }
+    // after prefix run backwards (L341): the text is the prefix and then
+    // the answer; and the prefix of a known text is what stands before the
+    // answer at its end, none when it doesn't end so. Run as its own code
+    // it listed nothing: starts with waited for the text.
+    if (f.k === "closure" && f.lambda === afterPrefixDef && afterPrefixDef !== undefined && args.length === 2) {
+      const usual = called(f);
+      return (s) => {
+        const t = walk(args[0], s), p = walk(args[1], s), o = walk(out, s);
+        if (typeof o !== "string") return usual(s);
+        if (t instanceof LVar && typeof p === "string") return eq(args[0], p + o)(s);
+        if (typeof t === "string" && p instanceof LVar) return t.endsWith(o) ? eq(args[1], t.slice(0, t.length - o.length))(s) : null;
+        return usual(s);
       };
     }
     if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {
