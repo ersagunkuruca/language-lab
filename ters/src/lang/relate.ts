@@ -3116,6 +3116,20 @@ export function interpreter(given: Code, opts: Options = {}) {
         },
       });
     }
+    // read whole number, backwards (L378): the text show writes, as read
+    // number's is (L350). It listed nothing, waiting for the text. (The
+    // other texts that read as the number, "+42" and "042", stay
+    // unlisted.)
+    if (id === INT_OPS.read) {
+      const [t] = args, read = STD_MANY[id] as (t: string) => Value[];
+      return wait({
+        k: "later", text: "read whole number", on: [t, out], ready: (s) => known(t, s) || known(out, s), then: (s) => {
+          if (known(t, s)) return disj(...read(walk(t, s) as string).map((v) => eq(out, fromValue(v))))(s);
+          const o = walk(out, s);
+          return whole(o) ? eq(t, intShow(o as Int))(s) : null;
+        },
+      });
+    }
     // An Int's show, backwards: the digits read back, only in the one
     // spelling show writes (no leading zeros or plus sign, no "-0"), as
     // Float64's show is (L70b: a printer's numbers read back).

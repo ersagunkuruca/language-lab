@@ -159,6 +159,9 @@ test("typed: read number and show decimals run backwards", () => {
   assert.equal(all('(t) => read number(t), 0.5'), '= ["0.5"]');
   assert.equal(all('(t) => read number(t) + 1, 4'), '= ["3"]');
   assert.equal(all('(t) => read float64(t), 0.5'), '= ["0.5"]');
+  // read whole number the same (L378).
+  assert.equal(all('(t) => read whole number(t), 42'), '= ["42"]');
+  assert.equal(all('(t) => read whole number(t) + 1, 0'), '= ["-1"]');
   // A third is shown 1/3, and that reads (L352).
   assert.equal(all('(t) => read number(t) · 3, 1'), '= ["1/3"]');
   assert.equal(all('(x) => show decimals(x + 0.5, 2), "3.14"'), "= [2.64]");
