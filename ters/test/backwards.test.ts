@@ -1109,3 +1109,31 @@ test("item at run backwards finds the positions", () => {
   assert.deepEqual(run("the otherwise").slice(0, 5), [1, -1, 3, -2, 4]);
   assert.equal(run("the otherwise").length, 129);
 });
+
+// L343: take and drop run backwards for how many listed nothing (the
+// comparison waited for the count). The one count that leaves so many,
+// or, past an end, the nearest of those that do.
+test("take and drop run backwards find how many", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), take = find("take"), drop = find("drop");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["n"], (n) => k.call(f, items(1, 2, 3), n)), y))));
+    k.define(k.def("take two"), all(take, items(1, 2)));
+    k.define(k.def("drop two"), all(drop, items(3)));
+    k.define(k.def("not its start"), all(take, items(2, 3)));
+    k.define(k.def("take all"), all(take, items(1, 2, 3)));
+    k.define(k.def("take none"), all(take, items()));
+    k.define(k.def("drop all"), all(drop, items()));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("take two"), [2]);
+  assert.deepEqual(run("drop two"), [2]);
+  assert.deepEqual(run("not its start"), []);
+  assert.deepEqual(run("take all").slice(0, 3), [3, 4, 5]);
+  assert.equal(run("take all").length, 65);
+  assert.deepEqual(run("take none").slice(0, 3), [0, -1, -2]);
+  assert.deepEqual(run("drop all").slice(0, 3), [3, 4, 5]);
+});
