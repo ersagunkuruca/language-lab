@@ -10,7 +10,7 @@ import { Lang } from "./dsl.ts";
 import { makeModule, publish, type Module } from "./modules.ts";
 import { library } from "./programs.ts";
 import { INT } from "./types.ts";
-import { ARRAY_OPS, ROUNDING_V, ROUNDING_OPS, POWERS_V, LITERAL_V, FILE_OPS, NEXT_LINE_OP, WRITE_LINE_OP, NEXT_BYTES_OP, ADD_BYTES_OP, ZONE_OPS, ABORT_OP, ARITH, CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, MAP_V, NIL, NONE, ORDER_V, OUTCOME_V, PAIR_V, S, SET_V, SOME, TEXT_OPS, TIMES_V, ALGEBRA_V, TRIG_V, TRIG_POLAR, TRIG_UNPOLAR, TRIG_ASIN, TRIG_ACOS, TRUE, TICKET_V, AWAIT_OP, START_TIMER_OP, NOW_OP, WAIT_OP, BRANCH_V, ARITHMETIC_V, TRIG_OPS, ORDERED_V, DIVISION_V, SHOWN_V, SHOW_ANY, BITS_V, WORD_SIZES, WORD_V, EXTENDED_V, ALGEBRAIC_OPS, REAL_OPS, CHECK_OP, RANDOM_OP, QUEUE_V, PRIORITY_QUEUE_V, POOL_V, POOL_KEY_V, TENSOR_V, BYTES_V, JSON_V, DATE_V, TIME_OF_DAY_V, INSTANT_V, EMBEDDING_V, STATE_OPS, PIPE_OPS, std } from "./std.ts";
+import { ARRAY_OPS, ROUNDING_V, ROUNDING_OPS, POWERS_V, READING_V, LITERAL_V, FILE_OPS, NEXT_LINE_OP, WRITE_LINE_OP, NEXT_BYTES_OP, ADD_BYTES_OP, ZONE_OPS, ABORT_OP, ARITH, CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, MAP_V, NIL, NONE, ORDER_V, OUTCOME_V, PAIR_V, S, SET_V, SOME, TEXT_OPS, TIMES_V, ALGEBRA_V, TRIG_V, TRIG_POLAR, TRIG_UNPOLAR, TRIG_ASIN, TRIG_ACOS, TRUE, TICKET_V, AWAIT_OP, START_TIMER_OP, NOW_OP, WAIT_OP, BRANCH_V, ARITHMETIC_V, TRIG_OPS, ORDERED_V, DIVISION_V, SHOWN_V, SHOW_ANY, BITS_V, WORD_SIZES, WORD_V, EXTENDED_V, ALGEBRAIC_OPS, REAL_OPS, CHECK_OP, RANDOM_OP, QUEUE_V, PRIORITY_QUEUE_V, POOL_V, POOL_KEY_V, TENSOR_V, BYTES_V, JSON_V, DATE_V, TIME_OF_DAY_V, INSTANT_V, EMBEDDING_V, STATE_OPS, PIPE_OPS, std } from "./std.ts";
 
 export function buildPrelude(): Module {
   const k = new Lang();
@@ -1108,6 +1108,55 @@ export function buildPrelude(): Module {
   const modOfAlgebraic = k.def("mod of algebraics");
   k.define(modOfAlgebraic, k.fn(["a", "b"], (a, b) => k.call(ALGEBRAIC_OPS.sub, a, k.call(ALGEBRAIC_OPS.mul, b, k.call(floorOfAlgebraic, k.call(ALGEBRAIC_OPS.divide, a, b))))));
   divisions.push(sizeWhole, wholeOfAlgebraic, floorOfAlgebraic, decimalsOfAlgebraic, modOfAlgebraic, impl("rounding at algebraic", ROUNDING_V, [floorOfAlgebraic, wholeOfAlgebraic, decimalsOfAlgebraic, modOfAlgebraic]));
+  // Reading (L330, Ersagun's card 2026-12-02): read number at each number
+  // type, like a literal. A decimal's text as a fraction in lowest terms,
+  // (top, bottom): what read number reads ("30.5", "-2", ".5", "1e-3"),
+  // exactly, however many digits. Digits are read as the Int "1" and then
+  // they spell, less that 1's power of ten: the Int reader takes only what
+  // show writes, so no leading zeros, and so anything but digits has no
+  // answer.
+  const digitsRead = k.def("digits read");
+  k.define(digitsRead, k.fn(["digits"], (d) => k.let("count", k.call(TEXT_OPS.length, d), (c) =>
+    k.if(k.equal(c, k.int(0)), k.call(S.fail),
+      k.call(INT_OPS.sub, k.call(INT_OPS.read, k.call(S.concat, k.lit("1"), d)), k.call(INT_OPS.power, k.int(10), c))))));
+  // A text's sign, 1 or −1, and what follows it.
+  const signOf = (t: Id, then: (sign: Id, rest: Id) => Id) => k.let("first", k.call(TEXT_OPS.slice, t, k.int(0), k.int(1)), (f) =>
+    k.if(k.equal(f, k.lit("-")), then(k.int(-1), k.call(TEXT_OPS.slice, t, k.int(1), k.call(TEXT_OPS.length, t))),
+      k.if(k.equal(f, k.lit("+")), then(k.int(1), k.call(TEXT_OPS.slice, t, k.int(1), k.call(TEXT_OPS.length, t))), then(k.int(1), t))));
+  const decimalOfParts = k.def("decimal of parts");
+  k.define(decimalOfParts, k.fn(["sign", "before", "after", "exponent"], (sg, w, f, e) =>
+    k.let("top", k.call(INT_OPS.mul, sg, k.call(digitsRead, k.call(S.concat, w, f))), (top) =>
+      k.let("tens", k.call(INT_OPS.sub, e, k.call(TEXT_OPS.length, f)), (t) =>
+        k.if(k.call(INT_OPS.less, t, k.int(0)), k.call(INT_OPS.lowestTerms, top, k.call(INT_OPS.power, k.int(10), k.call(INT_OPS.neg, t))),
+          k.call(PAIR_V, k.call(INT_OPS.mul, top, k.call(INT_OPS.power, k.int(10), t)), k.int(1)))))));
+  const decimalMantissa = k.def("decimal mantissa read");
+  k.define(decimalMantissa, k.fn(["sign", "text", "exponent"], (sg, t, e) => k.match(k.call(TEXT_OPS.split, t, k.lit(".")), [
+    { variant: NIL, names: [], body: () => k.call(S.fail) },
+    { variant: CONS, names: ["before", "more"], body: ([w, more]) => k.match(more, [
+      { variant: NIL, names: [], body: () => k.call(decimalOfParts, sg, w, k.lit(""), e) },
+      { variant: CONS, names: ["after", "others"], body: ([f, others]) => k.match(others, [
+        { variant: NIL, names: [], body: () => k.call(decimalOfParts, sg, w, f, e) },
+        { variant: CONS, names: ["another", "rest"], body: () => k.call(S.fail) },
+      ]) },
+    ]) },
+  ])));
+  const signedDigits = k.def("signed digits read");
+  k.define(signedDigits, k.fn(["text"], (t) => signOf(t, (sg, rest) => k.call(INT_OPS.mul, sg, k.call(digitsRead, rest)))));
+  const decimalRead = k.def("decimal read");
+  k.define(decimalRead, k.fn(["text"], (t) => k.match(k.call(TEXT_OPS.split, k.call(TEXT_OPS.joinAll, k.call(TEXT_OPS.split, t, k.lit("E")), k.lit("e")), k.lit("e")), [
+    { variant: NIL, names: [], body: () => k.call(S.fail) },
+    { variant: CONS, names: ["mantissa", "more"], body: ([m, more]) => k.match(more, [
+      { variant: NIL, names: [], body: () => signOf(m, (sg, rest) => k.call(decimalMantissa, sg, rest, k.int(0))) },
+      { variant: CONS, names: ["exponent", "others"], body: ([e, others]) => k.match(others, [
+        { variant: NIL, names: [], body: () => k.let("tens", k.call(signedDigits, e), (tens) => signOf(m, (sg, rest) => k.call(decimalMantissa, sg, rest, tens))) },
+        { variant: CONS, names: ["another", "rest"], body: () => k.call(S.fail) },
+      ]) },
+    ]) },
+  ])));
+  const readAlgebraic = k.def("read algebraic");
+  k.define(readAlgebraic, k.fn(["text"], (t) => k.match(k.call(decimalRead, t), [{ variant: PAIR_V, names: ["top", "bottom"], body: ([a, b]) => k.call(ALGEBRAIC_OPS.fraction, a, b) }])));
+  divisions.push(digitsRead, decimalOfParts, decimalMantissa, signedDigits, decimalRead, readAlgebraic,
+    impl("reading at float64", READING_V, [TEXT_OPS.readNumber]), impl("reading at algebraic", READING_V, [readAlgebraic]));
   // Each item's key worked out once (I376: larder's shopping asked key 2n
   // log n times, its keys sums of packs): the items paired with their keys
   // in order, the pairs merge sorted by their keys as sort by sorts, then
@@ -2993,7 +3042,7 @@ export function buildPrelude(): Module {
     [cliffordProduct]: "a · b, the geometric product in the algebra (clifford algebra makes one): table product with the algebra's table.",
     [cliffordAlgebra]: "A Clifford algebra from its signature, built once: its basis vectors square to `squares` (1, −1 or 0 each; Cl(p, q, r) is p ones, q minus ones, r zeros), and your record type's parts are its blades in clifford table's order. It holds the multiplication table, so clifford sandwich, reflect, exp and the others take it and don't build a table on every call. Make it once, as a definition with its type: pga : Algebra Pga = clifford algebra([1, 1, 1, 0]).",
     [cliffordTable]: "The multiplication table of a Clifford algebra, for table product: its basis vectors square to `squares` (1, −1 or 0 each; Cl(p, q, r) is p ones, q minus ones, r zeros), and your record type's parts are its blades in the order 1, e₁, e₂, e₁e₂, e₃, e₁e₃, e₂e₃, e₁e₂e₃, … . clifford table([−1]) is the complex numbers, [0] the dual numbers, [1] the split-complex ones, [−1, −1] the quaternions (i = e₁, j = e₂, k = e₁e₂), [1, 1, 1] Cl(3, 0) and [1, 1, 1, 0] projective geometric algebra (ALGEBRA-TABLES.md).",
-    ...Object.fromEntries(divisions.map((d) => [d, "How this number type divides (Division), rounds down (Rounding) or takes a whole power (Power): its own. Found by its type, so not offered: divide, floor, whole part and power are."])),
+    ...Object.fromEntries(divisions.map((d) => [d, "How this number type divides (Division), rounds down (Rounding), takes a whole power (Power) or is read from text (Reading): its own. Found by its type, so not offered: divide, floor, whole part and power are."])),
     ...Object.fromEntries(showns.map((d) => [d, "How this number type shows (Shown): `show any` uses it. Found by its type, so not offered."])),
     ...Object.fromEntries(bitses.map((d) => [d, "This type's and, or, xor and shifts (Bits). Found by its type, so not offered: bits and, bits or, bits xor, shifted up and shifted down are."])),
     ...Object.fromEntries(wordHelpers.map((d) => [d, "One of a word's own operations, kept to its n bits. Found by its type through Arithmetic, Ordered, Bits or Shown, so not offered."])),
