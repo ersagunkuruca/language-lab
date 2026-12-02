@@ -1182,3 +1182,24 @@ test("value at run backwards finds the keys that hold the value", () => {
   assert.deepEqual(run("two keys"), [1, 3]);
   assert.deepEqual(run("no key"), []);
 });
+
+// L346: has item run backwards for the item listed nothing (its
+// comparisons waited for the item). Where the answer is true, the set's
+// items.
+test("has item run backwards lists the set's items", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), hasItem = find("has item"), asSet = find("as set");
+  const c = program((k) => {
+    const set = (...xs: number[]) => k.call(asSet, xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL));
+    const all = (st: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], (x) => k.call(hasItem, st, x)), y))));
+    k.define(k.def("in it"), all(set(2, 1), k.true));
+    k.define(k.def("in none"), all(set(), k.true));
+    k.define(k.def("not in it"), all(set(1, 2), k.false));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("in it"), [1, 2]);
+  assert.deepEqual(run("in none"), []);
+  assert.deepEqual(run("not in it"), []);
+});
