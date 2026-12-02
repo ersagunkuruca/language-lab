@@ -1419,3 +1419,26 @@ test("sort by run backwards lists the orders that sort to the answer", () => {
   assert.deepEqual(lists("out of order"), []);
   assert.deepEqual((fromList([...r.call(r.value(c.named("an item")))][0]) as Value[]).map(Number), [5]);
 });
+
+// L360: as map of a list with a tuple not all known, run backwards, never
+// ended. Each tuple is one of the map's entries, or is written over by a
+// later tuple with its key.
+test("as map of a list with an unknown in a tuple run backwards finds it", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), asMap = find("as map");
+  const c = program((k) => {
+    const pair = (a: Id, b: Id) => k.call(PAIR_V, a, b), n = (x: number) => k.int(x);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("a value"), all((x) => k.call(asMap, k.call(S.listOf, pair(n(1), x))), k.call(asMap, k.call(S.listOf, pair(n(1), n(5))))));
+    k.define(k.def("a key"), all((x) => k.call(asMap, k.call(S.listOf, pair(n(1), n(2)), pair(x, n(4)))), k.call(asMap, k.call(S.listOf, pair(n(1), n(2)), pair(n(3), n(4))))));
+    k.define(k.def("written over"), all((x) => k.call(asMap, k.call(S.listOf, pair(x, n(9)), pair(n(2), n(2)), pair(n(3), n(3)))), k.call(asMap, k.call(S.listOf, pair(n(2), n(2)), pair(n(3), n(3))))));
+    k.define(k.def("not there"), all((x) => k.call(asMap, k.call(S.listOf, pair(n(1), x), pair(n(2), n(3)))), k.call(asMap, k.call(S.listOf, pair(n(1), n(3))))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("a value"), [5]);
+  assert.deepEqual(run("a key"), [3]);
+  assert.deepEqual(run("written over"), [2, 3]);
+  assert.deepEqual(run("not there"), []);
+});

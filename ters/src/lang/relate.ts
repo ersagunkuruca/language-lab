@@ -1142,6 +1142,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const takeDef = bodyOf("take"), dropDef = bodyOf("drop");
   // zipped (L344): its lambda.
   const zippedDef = bodyOf("zipped");
+  // as map (L360): its lambda.
+  const asMapDef = bodyOf("as map");
   // value at (L345): its lambda.
   const valueAtDef = bodyOf("value at");
   // has item (L346): its lambda.
@@ -1397,7 +1399,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   function exec(e: Exec, f: Frame): Goal {
     // A goal the mode never got to: it waits for what it needs.
     // A builtin waits on its own for what it needs, so it goes in as it is.
-    if (e.waits && (e.k === "call" && !isBuiltinCall(e.node) || e.k === "solve" || e.k === "unfold")) {
+    // Nor does a value built from its parts wait for them (L360).
+    if (e.waits && (e.k === "call" && !isBuiltinCall(e.node) && !isConstruction(e.node) || e.k === "solve" || e.k === "unfold")) {
       // When it runs, it runs in the mode it's in then.
       const g = exec({ ...e, waits: undefined, ...("callee" in e ? { callee: undefined } : {}) }, f);
       const ready = needs(e, f);
@@ -2050,6 +2053,39 @@ export function interpreter(given: Code, opts: Options = {}) {
           sides.push(pair.fields[side]);
         }
         return conj(eq(args[side], list(sides)), usual)(s);
+      };
+    }
+    // as map of a list whose tuples aren't all known, backwards (L360):
+    // each tuple is one of the map's entries, or has the key of a later
+    // tuple that is, so each is tried as each entry in the map's order and
+    // then under each later key, and the list checked by making its map.
+    // As its own code it never ended. (A list not known at all has no
+    // end of answers, a key any number of times, and is left to it.)
+    if (f.k === "closure" && f.lambda === asMapDef && asMapDef !== undefined && args.length === 1) {
+      const usual = called(f);
+      return (s) => {
+        const m = walk(out, s);
+        if (known(args[0], s) || !isData(m) || m.tag !== MAP_V) return usual(s);
+        const spine = (t: Term): Term[] | null => {
+          const xs: Term[] = [];
+          for (;;) {
+            const w = walk(t, s);
+            if (isData(w) && w.tag === NIL) return xs;
+            if (!isData(w) || w.tag !== CONS) return null;
+            xs.push(w.fields[0] as Term);
+            t = w.fields[1] as Term;
+          }
+        };
+        const tuples = spine(args[0]), entries = spine(m.fields[0] as Term);
+        if (!tuples || !entries) return usual(s);
+        // Or it is written over: its key is a later tuple's.
+        const keyOf = (t: Term): Term | null => { const w = walk(t, s); return isData(w) && w.tag === PAIR_V ? w.fields[0] as Term : null; };
+        const over = (i: number): Goal[] => {
+          const key = keyOf(tuples[i]);
+          return key === null ? [] : tuples.slice(i + 1).flatMap((t) => { const later = keyOf(t); return later === null ? [] : [eq(key, later)]; });
+        };
+        // A value written over can be anything, and stays unlisted.
+        return conj(...tuples.map((t, i) => disj(...entries.map((e) => eq(t, e)), ...over(i))), (st) => (known(args[0], st) ? usual(st) : null))(s);
       };
     }
     // value at run backwards for the key (L345): each entry of the map in
