@@ -96,3 +96,38 @@ test("the same evaluated and compiled", () => {
   const value = (v: unknown) => (typeof v === "function" ? (v as () => unknown)() : v);
   assert.deepEqual(Object.fromEntries(Object.keys(want).map((n) => [n, value(made[n])])), want);
 });
+
+// L332: ceiling and round, for every number that rounds down: from its
+// floor, so exactly on an exact number, a half going away from 0.
+// Evaluated and compiled the same.
+test("ceiling and round, typed, and compiled as evaluated", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["round(2.5) = 3", "true : Bool"], ["round(−2.5) = −3", "true : Bool"], ["round(2.4) = 2", "true : Bool"], ["round(−2.4) = −2", "true : Bool"],
+    ["round(0.1 + 0.2 + 0.2) = 1", "true : Bool"],
+    ["ceiling(2.1) = 3", "true : Bool"], ["ceiling(−2.5) = −2", "true : Bool"], ["ceiling(3) = 3", "true : Bool"],
+    ["round(as float64(2.5))", "3 : Float64"], ["ceiling(as float64(−0.5))", "0 : Float64"],
+    ["round(square root(2))", "1 : Algebraic"], ["ceiling(square root(2))", "2 : Algebraic"],
+    ["round(length([1, 2, 3]))", "3 : Int"],
+    ["first(whole part(round(7 / 2)), else 0)", "4 : Int"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+  const k = new Lang(LIBRARY.code);
+  const lib = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name)!;
+  const shown = (name: string, body: () => Id) => { const d = k.def(name); k.define(d, k.call(SHOW_ANY, body())); return d; };
+  const defs: Record<string, Id> = {
+    half: shown("half", () => k.call(lib("round"), k.lit(2.5))),
+    "half under": shown("half under", () => k.call(lib("round"), k.lit(-2.5))),
+    up: shown("up", () => k.call(lib("ceiling"), k.lit(2.1))),
+    "float half": shown("float half", () => k.call(lib("round"), k.at(NUMBER, 2.5))),
+    "float up": shown("float up", () => k.call(lib("ceiling"), k.at(NUMBER, -2.5))),
+  };
+  const code = base(k.code), names = baseNames(k.names);
+  const info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const want = { half: "3", "half under": "-3", up: "3", "float half": "3", "float up": "-2" };
+  const r = makeRunner(code, info, { print: () => {}, names });
+  assert.deepEqual(Object.fromEntries(Object.entries(defs).map(([n, d]) => [n, r.value(d)])), want);
+  const made = compiledDefs(code, info, names, Object.keys(want)) as Record<string, unknown>;
+  const value = (v: unknown) => (typeof v === "function" ? (v as () => unknown)() : v);
+  assert.deepEqual(Object.fromEntries(Object.keys(want).map((n) => [n, value(made[n])])), want);
+});
