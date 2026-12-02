@@ -2368,12 +2368,24 @@ export function interpreter(given: Code, opts: Options = {}) {
     // kept where padding to it gives the answer; and where the answer is
     // the text itself, each width from 0 to its length. Run as their own
     // code they listed nothing: the padding waited for the width. (A
-    // width below 0 gives what 0 does, and stays unlisted.)
+    // width below 0 gives what 0 does, and stays unlisted.) And for the
+    // fill (L384).
     if (f.k === "closure" && f.lambda !== undefined && paddedDefs.includes(f.lambda) && args.length === 3) {
       const usual = called(f);
       return (s) => {
-        const t = walk(args[0], s), o = walk(out, s);
-        if (typeof t !== "string" || typeof o !== "string" || !(walk(args[1], s) instanceof LVar) || !known(args[2], s)) return usual(s);
+        const t = walk(args[0], s), o = walk(out, s), w = walk(args[1], s);
+        // For the fill (L384), the text, the width and a longer answer
+        // known: each start of the padding that, repeated, is the
+        // padding, the shortest first. (A fill longer than the padding
+        // gives it too, and stays unlisted, as does every fill where
+        // nothing was padded.)
+        if (typeof t === "string" && typeof o === "string" && (typeof w === "number" || typeof w === "bigint") && walk(args[2], s) instanceof LVar) {
+          const cs = Array.from(o), n = cs.length - Array.from(t).length;
+          if (n <= 0 || Number(w) !== cs.length) return null;
+          const pad = f.lambda === paddedDefs[0] ? cs.slice(0, n) : cs.slice(cs.length - n);
+          return disj(...pad.map((_, i) => conj(eq(args[2], pad.slice(0, i + 1).join("")), usual)))(s);
+        }
+        if (typeof t !== "string" || typeof o !== "string" || !(w instanceof LVar) || !known(args[2], s)) return usual(s);
         const had = Array.from(t).length, wide = Array.from(o).length;
         if (wide < had) return null;
         return disj(...(wide > had ? [wide] : Array.from({ length: had + 1 }, (_, n) => n)).map((n) => conj(eq(args[1], norm(BigInt(n)) as Term), usual)))(s);
