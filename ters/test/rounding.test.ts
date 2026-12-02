@@ -167,6 +167,11 @@ test("typed: read number and show decimals run backwards", () => {
   assert.equal(all('(x) => show decimals(x + 1, 0), "7"'), "= [6]");
   // A text of other than so many places is no number's.
   assert.equal(all('(x) => show decimals(x + 0.5, 2), "3.1"'), "= []");
+  // For the places (L370): as many as the text has digits after its
+  // point, where showing so many gives the text.
+  assert.equal(all('(n) => show decimals(1.5, n), "1.50"'), "= [2]");
+  assert.equal(all('(n) => show decimals(as float64(2), n), "2"'), "= [0]");
+  assert.equal(all('(n) => show decimals(1.5, n), "1.6"'), "= []");
 });
 
 // L351: whole part at an exact number run backwards, as floor (L349):
