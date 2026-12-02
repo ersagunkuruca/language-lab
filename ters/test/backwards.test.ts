@@ -1250,3 +1250,109 @@ test("has key run backwards lists the map's keys", () => {
   assert.deepEqual(run("of none"), []);
   assert.deepEqual(run("not keys"), []);
 });
+
+// L354: ascii uppercase and ascii lowercase run backwards listed the
+// answer alone. Each letter was itself or the other case's, so every such
+// text is listed, the answer first; none where a letter would have moved.
+test("ascii uppercase and ascii lowercase run backwards list each case of the letters", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), upper = find("ascii uppercase"), lower = find("ascii lowercase");
+  const c = program((k) => {
+    const all = (f: Id, y: string) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["t"], (t) => k.call(f, t)), k.lit(y)))));
+    k.define(k.def("up"), all(upper, "AB"));
+    k.define(k.def("down"), all(lower, "a-1ç"));
+    k.define(k.def("moved"), all(lower, "Ab"));
+    k.define(k.def("empty"), all(upper, ""));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("up"), ["AB", "Ab", "aB", "ab"]);
+  assert.deepEqual(run("down"), ["a-1ç", "A-1ç"]);
+  assert.deepEqual(run("moved"), []);
+  assert.deepEqual(run("empty"), [""]);
+});
+
+// L355: is digit and is letter run backwards listed nothing. Where the
+// answer is true they list the characters that are one, each in turn.
+test("is digit and is letter run backwards list the digits and the letters", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), digit = find("is digit"), letter = find("is letter");
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["t"], (t) => k.call(f, t)), y))));
+    k.define(k.def("digits"), all(digit, k.true));
+    k.define(k.def("letters"), all(letter, k.true));
+    k.define(k.def("others"), all(digit, k.false));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("digits"), [..."0123456789"]);
+  assert.deepEqual(run("letters"), [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]);
+  assert.deepEqual(run("others"), []);
+});
+
+// L356: replace at run backwards for the position listed nothing, as item
+// at did. The places where putting the item gives the answer, then those
+// outside the list when the answer is the list as it was.
+test("replace at run backwards finds the positions", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), replaceAt = find("replace at");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (xs: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["i"], (i) => k.call(replaceAt, xs, i, k.int(9))), y))));
+    k.define(k.def("one place"), all(items(1, 2, 3), items(1, 9, 3)));
+    k.define(k.def("not so"), all(items(1, 2, 3), items(1, 2, 4)));
+    k.define(k.def("as it was"), all(items(9, 9, 3), items(9, 9, 3)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("one place"), [1]);
+  assert.deepEqual(run("not so"), []);
+  assert.deepEqual(run("as it was").slice(0, 6), [0, 1, -1, 3, -2, 4]);
+  assert.equal(run("as it was").length, 130);
+});
+
+// L357: all pass([1, x], test) = true run backwards never ended. The plan
+// knows a value only whole, so it ran all pass before the list [1, x] was
+// made, and searched for a list. A value built from its parts (or taken
+// apart) now goes first, known or not.
+test("a function over a list with an unknown item in it run backwards ends", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), allPass = find("all pass"), anyPass = find("any pass");
+  const c = program((k) => {
+    const is1 = () => k.fn(["y"], (y) => k.equal(y, k.int(1)));
+    const all = (f: (x: Id) => Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), k.true))));
+    k.define(k.def("every"), all((x) => k.call(allPass, k.call(S.listOf, k.int(1), x), is1())));
+    k.define(k.def("some"), all((x) => k.call(anyPass, k.call(S.listOf, k.int(5), x), is1())));
+    k.define(k.def("never"), all((x) => k.call(allPass, k.call(S.listOf, k.int(2), x), is1())));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("every"), [1]);
+  assert.deepEqual(run("some"), [1]);
+  assert.deepEqual(run("never"), []);
+});
+
+// L358: sort of a list with an item not yet known, run backwards, never
+// ended once the list was made before the call (L357): the rule took any
+// list for a known one. Each order is tried against what is known of it.
+test("sort of a list with an unknown item in it run backwards finds the item", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), sort = find("sort");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], (x) => k.call(sort, k.call(S.listOf, k.int(3), x, k.int(1)))), y))));
+    k.define(k.def("between"), all(items(1, 2, 3)));
+    k.define(k.def("a pair"), all(items(1, 3, 3)));
+    k.define(k.def("not these"), all(items(1, 2, 4)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("between"), [2]);
+  assert.deepEqual(run("a pair"), [3]);
+  assert.deepEqual(run("not these"), []);
+});

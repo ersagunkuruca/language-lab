@@ -1131,6 +1131,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const afterPrefixDef = bodyOf("after prefix");
   // item at (L342): its lambda.
   const itemAtDef = bodyOf("item at");
+  // replace at (L356): its lambda.
+  const replaceAtDef = bodyOf("replace at");
   // take and drop (L343): their lambdas.
   const takeDef = bodyOf("take"), dropDef = bodyOf("drop");
   // zipped (L344): its lambda.
@@ -1139,6 +1141,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const valueAtDef = bodyOf("value at");
   // has item (L346): its lambda.
   const hasItemDef = bodyOf("has item");
+  // is digit and is letter (L355), with the characters each holds of.
+  const kinds: [unknown, string][] = [[bodyOf("is digit"), "0123456789"], [bodyOf("is letter"), "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]];
   // starts with and ends with (L347): their lambdas.
   const startsWithDef = bodyOf("starts with"), endsWithDef = bodyOf("ends with");
   // has key (L348): its lambda.
@@ -1146,6 +1150,9 @@ export function interpreter(given: Code, opts: Options = {}) {
   // floor at a fraction and at an Algebraic, and round (L349): their
   // lambdas.
   const wholeDown = [bodyOf("floor of fraction"), bodyOf("floor of algebraic"), bodyOf("round")].filter((d) => d !== undefined);
+  // ascii lowercase and ascii uppercase, with the letters each moves (from
+  // lo to hi) and by how far (L354).
+  const asciiCase: [unknown, string, string, number][] = [[bodyOf("ascii lowercase"), "A", "Z", 32], [bodyOf("ascii uppercase"), "a", "z", -32]];
   // read number at an exact fraction, an Int, a Float32 and an Algebraic
   // (L350): their lambdas.
   const readers = [bodyOf("read fraction"), bodyOf("read int"), bodyOf("read float32"), bodyOf("read algebraic")].filter((d) => d !== undefined);
@@ -1372,7 +1379,12 @@ export function interpreter(given: Code, opts: Options = {}) {
   }
 
   function runPlan(p: Plan, f: Frame): Goal {
-    const goals = p.steps.map((e) => exec(e, f));
+    // A value built from its parts, or taken apart into them, is those
+    // parts whether or not they are known yet, so it goes first (L357):
+    // the plan, which knows a value only whole, put all pass([x], test)
+    // before the list [x] was made, and searched for a list without end.
+    const built = (e: Exec) => e.k === "case" || (e.k === "call" && isConstruction(e.node));
+    const goals = [...p.steps.filter(built), ...p.steps.filter((e) => !built(e))].map((e) => exec(e, f));
     if (p.branch) goals.push(choose(p.branch, f));
     return conj(...goals);
   }
@@ -1406,6 +1418,10 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
   }
 
+  const isConstruction = (id: Id) => {
+    const h = nodes[(nodes[id] as Call).fn];
+    return h.kind === "ref" && (nodes[h.target]?.kind === "variant" || h.target === S.listOf);
+  };
   // So does a fraction operation (fractionGoal), and with its inputs
   // unknown it is an equation as Int's are (L299j).
   const isBuiltinCall = (id: Id) => {
@@ -1812,7 +1828,9 @@ export function interpreter(given: Code, opts: Options = {}) {
             t = w.fields[1];
           }
         };
-        const answer = items(args[0]) ? null : items(out)?.map((x) => ground(x, s));
+        // A list with an item not yet known is searched for too (L358):
+        // each order is tried against what is known of it.
+        const answer = known(args[0], s) ? null : items(out)?.map((x) => ground(x, s));
         if (!answer || answer.some((x) => x === undefined)) return usual(s);
         const keys = answer.map((x) => JSON.stringify(x, (_, v) => (typeof v === "bigint" ? `${v}n` : v)));
         // The orders after `taken`, each place's item one not taken yet and
@@ -1899,7 +1917,10 @@ export function interpreter(given: Code, opts: Options = {}) {
     // and PERIODS rounds of them, as a periodic family's are. Each is
     // checked by running it. Run as its own code it listed nothing: the
     // comparisons waited for the position.
-    if (f.k === "closure" && f.lambda === itemAtDef && itemAtDef !== undefined && args.length === 3) {
+    // replace at the same (L356): each place of the list in turn, kept
+    // where putting the item there gives the answer; then the places
+    // outside it, which leave the list as it was.
+    if (f.k === "closure" && (f.lambda === itemAtDef || f.lambda === replaceAtDef) && f.lambda !== undefined && args.length === 3) {
       const usual = called(f);
       return (s) => {
         if (!(walk(args[1], s) instanceof LVar)) return usual(s);
@@ -2025,6 +2046,20 @@ export function interpreter(given: Code, opts: Options = {}) {
         return from(0);
       };
     }
+    // is digit and is letter run backwards (L355): where the answer is
+    // true, the ten digits (the letters a to z, then A to Z), each in
+    // turn. Run as their own code they listed nothing: the comparisons
+    // waited for the character. (What isn't one is everything else, and
+    // stays unlisted.)
+    const kind = f.k === "closure" ? kinds.find(([d]) => !!d && d === f.lambda) : undefined;
+    if (f.k === "closure" && kind && args.length === 1) {
+      const usual = called(f);
+      return (s) => {
+        const o = walk(out, s);
+        if (!(walk(args[0], s) instanceof LVar) || !isData(o) || o.tag !== TRUE) return usual(s);
+        return disj(...[...kind[1]].map((c) => eq(args[0], c)))(s);
+      };
+    }
     // has key run backwards for the key (L348): where the answer is true,
     // the map's keys, each in turn in the map's order, as has item lists a
     // set's items (L346). Run as its own code it listed nothing: the
@@ -2062,13 +2097,38 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
     // read number run backwards (L350): many texts spell one number
     // ("0.5", ".5", "5e-1"), and the one show writes is listed, checked by
-    // reading it (so a third, shown 1/3, has none). Run as their own code
+    // reading it. Run as their own code
     // the readers listed nothing: the text's pieces waited for the text.
     if (f.k === "closure" && readers.includes(f.lambda) && args.length === 1) {
       const usual = called(f);
       return wait({
         k: "later", text: "read number", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
         then: (s) => (known(args[0], s) ? usual(s) : conj(eq(args[0], showValue(toValue(deep(out, s))!, code, opts.names ?? stdNames, true, opts.shown)), usual)(s)),
+      });
+    }
+    // ascii lowercase and ascii uppercase, backwards (L354): each letter
+    // of the answer was itself or the same letter in the other case, so
+    // every such text is listed, the answer itself first, and none when
+    // the answer holds a letter the function moves. Run as their own code
+    // they listed the answer alone: a character's move run backwards gave
+    // the one it started from only.
+    const cased = f.k === "closure" ? asciiCase.find(([d]) => !!d && d === f.lambda) : undefined;
+    if (f.k === "closure" && cased && args.length === 1) {
+      const usual = called(f), [, lo, hi, by] = cased;
+      return wait({
+        k: "later", text: "ascii case", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
+        then: (s) => {
+          const text = walk(out, s);
+          if (known(args[0], s) || typeof text !== "string") return usual(s);
+          const letters = [...text];
+          const from = (i: number, made: string): Goal => (st) => {
+            if (i === letters.length) return eq(args[0], made)(st);
+            const c = letters[i], other = String.fromCodePoint(c.codePointAt(0)! - by);
+            if (c >= lo && c <= hi) return null;
+            return disj(...(other >= lo && other <= hi ? [c, other] : [c]).map((x) => from(i + 1, made + x)))(st);
+          };
+          return from(0, "")(s);
+        },
       });
     }
     // show decimals run backwards for the number (L350): every number
