@@ -2251,7 +2251,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       const [a, b] = args, mul = STD_IMPL[ALGEBRAIC_OPS.mul], zero = STD_IMPL[ALGEBRAIC_OPS.fraction](0, 1);
       const isTrue = (v: Value) => (v as { tag: string }).tag === TRUE;
       const less = (x: Value, y: Value) => isTrue(STD_IMPL[ALGEBRAIC_OPS.less](x, y));
-      return wait({
+      const worked = wait({
         k: "later", text: id, on: [...args, out], ready: (s) => args.filter((t) => known(t, s)).length + (known(out, s) ? 1 : 0) >= args.length, then: (s) => {
           const value = (t: Term) => (known(t, s) ? toValue(deep(t, s))! : undefined);
           const x = value(a), y = b && value(b), o = value(out);
@@ -2268,6 +2268,15 @@ export function interpreter(given: Code, opts: Options = {}) {
           return eq(a, fromValue(power))(s);
         },
       });
+      // With more than one of them unknown a ÷ is also an equation, as a
+      // fraction's is (L331): 1 ÷ x + x = 3 has its two roots.
+      if (id !== ALGEBRAIC_OPS.divide) return worked;
+      return (s) => {
+        if (args.every((t) => known(t, s)) || (known(out, s) && args.some((t) => known(t, s)))) return worked(s);
+        const es = args.map((t) => toExpr(t, s)), o = toExpr(out, s);
+        if (!o || es.some((e) => !e)) return worked(s);
+        return worked({ ...s, eqs: [...s.eqs, { lhs: o, rhs: ecall("div", ...es) as Expr, exact: true }] });
+      };
     }
     if (many) {
       return wait({

@@ -339,3 +339,15 @@ test("a power run backwards for its exponent", () => {
     ["all(() => inverse((x) => power(length([1, 2]), x), length([])))", "[] : List Int"],
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
+
+// L331: an Algebraic's ÷ with more than one side unknown is an equation,
+// as a fraction's is.
+test("an Algebraic's divide beside the unknown again is an equation", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["all(() => inverse((x) => 1 / x + x, as algebraic(3)))", "[0.3819660112…, 2.6180339887…]"],
+    ["all(() => inverse((x) => x / (x + 1), as algebraic(0.5)))", "[1]"],
+    ["all(() => inverse((x) => 1 / x, as algebraic(4)))", "[0.25]"],
+    ["all(() => inverse((x) => 1 / x + x, as algebraic(1)))", "[]"],
+  ]) assert.equal(did("eval", { text }), `= ${value} : List Algebraic`, text);
+});
