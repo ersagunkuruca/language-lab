@@ -39,6 +39,7 @@
     { "program": "flock-page", "label": "Page: flock, 3D boids", "folders": ["flock-page"], "page": true },
     { "program": "rain-page", "label": "Page: rain, drops on the greenhouse glass", "folders": ["rain-page"], "page": true },
     { "program": "shapes-page", "label": "Page: shapes, circles and bars in a box", "folders": ["shapes-page"], "page": true },
+    { "program": "lights-page", "label": "Page: lights and panes", "folders": ["lights-page"], "page": true },
     { "program": "mnist-page", "label": "Page: digits, a network learning MNIST", "folders": ["mnist-page"], "page": true },
     { "program": "sheet", "label": "Bigger program: sheet, a spreadsheet", "folders": ["sheet"], "run": { "args": ["budget.txt"], "names": ["sheet"], "files": ["budget.txt"] } },
     { "program": "board", "label": "Bigger program: board, a task board page", "folders": ["compiler/gaps/board"] },
