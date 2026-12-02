@@ -1153,6 +1153,9 @@ export function interpreter(given: Code, opts: Options = {}) {
   // (L350; a Float64's is the builtin's, so none here).
   const decimalsDefs: [Id | null | undefined, Id | null | undefined][] = [[bodyOf("show decimals of fraction"), bodyOf("read fraction")], [bodyOf("show decimals of int"), bodyOf("read int")],
     [bodyOf("show decimals of algebraic"), bodyOf("read algebraic")], [bodyOf("show decimals"), null]];
+  // whole part at an exact fraction and at an Algebraic (L351): their
+  // lambdas, and the fraction a whole number is.
+  const wholeOfFraction = bodyOf("whole part of fraction"), wholeOfAlgebraic = bodyOf("whole part of algebraic"), asFraction = bodyOf("as fraction");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
   // Rational's case (L207f2), so this file names no number type of the
@@ -2080,6 +2083,20 @@ export function interpreter(given: Code, opts: Options = {}) {
       return wait({
         k: "later", text: "show decimals", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
         then: (s) => (known(args[0], s) ? usual(s) : conj(read, usual)(s)),
+      });
+    }
+    // whole part at an exact number run backwards (L351): as floor (L349,
+    // Ersagun's card), every number from the answer up to the next whole
+    // one has it, and the whole one is listed, the answer as a number of
+    // the input's type, checked by running it. Run as their own code they
+    // listed nothing.
+    if (f.k === "closure" && ((f.lambda === wholeOfFraction && !!wholeOfFraction && !!asFraction) || (f.lambda === wholeOfAlgebraic && !!wholeOfAlgebraic)) && args.length === 1) {
+      const usual = called(f);
+      const same = f.lambda === wholeOfFraction ? apply({ k: "closure", lambda: asFraction!, env: new Map() }, [out], args[0])
+        : builtin(ALGEBRAIC_OPS.fraction, [out, 1], args[0], true);
+      return wait({
+        k: "later", text: "whole part", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
+        then: (s) => (known(args[0], s) ? usual(s) : conj(same, usual)(s)),
       });
     }
     if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {
