@@ -896,3 +896,23 @@ test("a Float64 equation that isn't a polynomial is looked for past the scan whe
   assert.deepEqual(run("near"), [4]);
   assert.deepEqual(run("none"), []);
 });
+
+// L333: reverse run backwards is reverse. As its own code the search
+// found the list and then tried every longer one, with no end.
+test("reverse run backwards ends: the list is the answer turned round", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), reverse = find("reverse"), append = find("append");
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.lit(x), tail), NIL);
+    k.define(k.def("three"), all(k.fn(["xs"], (xs) => k.call(reverse, xs)), items(1, 2, 3)));
+    k.define(k.def("none"), all(k.fn(["xs"], (xs) => k.call(reverse, xs)), items()));
+    k.define(k.def("inside"), all(k.fn(["xs"], (xs) => k.call(append, k.call(reverse, xs), items(4))), items(3, 2, 1, 4)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map((v) => fromList(v));
+  assert.deepEqual(run("three"), [[3, 2, 1]]);
+  assert.deepEqual(run("none"), [[]]);
+  assert.deepEqual(run("inside"), [[1, 2, 3]]);
+});

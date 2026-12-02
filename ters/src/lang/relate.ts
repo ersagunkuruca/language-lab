@@ -1121,6 +1121,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   // mod at a fraction and at an Int (L326): their lambdas.
   const bodyOf = (name: string) => { const d = preludeDef(name), n = d ? nodes[d] : undefined; return n?.kind === "def" ? n.body : undefined; };
   const fractionMod = bodyOf("mod of fractions"), intMod = bodyOf("mod of ints");
+  // reverse (L333): its lambda.
+  const reverseDef = bodyOf("reverse");
   // Rational's case (L207f2), so this file names no number type of the
   // library's.
   const ratio = fractionCase(code)?.variant;
@@ -1736,6 +1738,27 @@ export function interpreter(given: Code, opts: Options = {}) {
     // number of the steps either way. Endlessly many, so the nearer to 0
     // first, the positive first, PERIODS rounds of them; none where what
     // is left couldn't be (by 0, the wrong sign, too big).
+    // reverse run backwards is reverse (L333): with the answer's length
+    // known and the list's not, the list is the answer turned round. Run
+    // as its own code the search found that and then tried every longer
+    // list, with no end: all(inverse(reverse, [1, 2, 3])) never came back.
+    if (f.k === "closure" && f.lambda === reverseDef && reverseDef !== undefined && args.length === 1) {
+      const usual = called(f);
+      return (s) => {
+        const items = (t: Term): Term[] | null => {
+          const xs: Term[] = [];
+          for (;;) {
+            const w = walk(t, s);
+            if (isData(w) && w.tag === NIL) return xs;
+            if (!isData(w) || w.tag !== CONS) return null;
+            xs.push(w.fields[0]);
+            t = w.fields[1];
+          }
+        };
+        const answer = items(args[0]) ? null : items(out);
+        return answer ? eq(args[0], list(answer.reverse()))(s) : usual(s);
+      };
+    }
     if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {
       const usual = called(f), nearest = builtin(INT_OPS.remainder, args, out, false);
       return (s) => {
