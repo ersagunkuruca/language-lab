@@ -1819,6 +1819,12 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           // one, whose row nothing has fixed yet: settled with the group
           // (insideCalls).
           else if (!search && given?.kind === "ref" && mixedCalls.has(id) && lambdaParams.has(given.target) && !letBinders.has(given.target) && (fr.t === "var" || (fr.t === "fn" && (() => { const r = s.resolveRow(fr.eff); return r.tail !== null && !r.effs.length; })()))) { here = s.freshRow(); insideCalls.push({ e: here, around: callRow, at: id }); }
+          // An interface's operation used inside an input, its type settled
+          // since (inverse((x) => square root(2) / x, y), the ÷ an
+          // Algebraic's once y is read): what it does goes in its row before
+          // this call takes the input, or a search here (all, first) let it
+          // through and the Choice was left unhandled (L327).
+          if (s.effectsAt.length) usesDo(false);
           try {
             try { s.unify(fr, { t: "fn", params, ret, eff: here }); }
             catch (e) { if (!(e instanceof TypeError) || e.constructor !== TypeError || back || fr.t !== "fn" || fr.params.length !== params.length || !liftLate(n, fr, params)) throw e; s.unify(fr, { t: "fn", params, ret, eff: here }); }

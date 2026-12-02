@@ -293,3 +293,17 @@ test("mod run backwards lists the nearest answers", () => {
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
   assert.match(did("eval", { text: "all(() => inverse((x) => mod(x, 0.5), 0.2))" }), /^= \[0\.2, -0\.3, 0\.7, -0\.8, 1\.2, /);
 });
+
+// L327: a ÷ inside a function given to inverse, its number type settled by
+// the answer asked for, is handled by the search around it.
+test("a divide by the unknown inside inverse is handled by the search around it", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["all(() => inverse((x) => square root(2) / x, as algebraic(3)))", "[0.4714045207…] : List Algebraic"],
+    ["all(() => inverse((x) => as algebraic(6) / x, 3))", "[2] : List Algebraic"],
+    ["all(() => inverse((x) => 6.0 / x, as float64(3)))", "[2] : List Float64"],
+    ["all(() => inverse((x) => 6 / x, as float64(3)))", "[2] : List Float64"],
+    ["optional(() => inverse((x) => 6 / x, as float64(3)))", "some(2) : Optional Float64"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+  assert.match(call("eval", { text: "inverse((x) => 6 / x, as float64(3))" }).text, /unhandled effect: Choice/);
+});
