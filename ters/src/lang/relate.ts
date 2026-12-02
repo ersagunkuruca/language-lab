@@ -1125,8 +1125,6 @@ export function interpreter(given: Code, opts: Options = {}) {
   const reverseDef = bodyOf("reverse");
   // sort (L334): its lambda.
   const sortDef = bodyOf("sort");
-  // repeated (L335): its lambda.
-  const repeatedDef = bodyOf("repeated");
   // Rational's case (L207f2), so this file names no number type of the
   // library's.
   const ratio = fractionCase(code)?.variant;
@@ -1801,33 +1799,6 @@ export function interpreter(given: Code, opts: Options = {}) {
           return at(0);
         };
         return orders([], () => null);
-      };
-    }
-    // repeated run backwards (L335): the text that many times over is the
-    // answer is its first part of that many, when the rest repeats it
-    // (repeated(x, 2) = "abab" is "ab"); and how many times a known text
-    // makes the answer is their lengths' quotient, when it does. Run as
-    // its own code it listed nothing: the parts join only once known.
-    if (f.k === "closure" && f.lambda === repeatedDef && repeatedDef !== undefined && args.length === 2) {
-      const usual = called(f);
-      return (s) => {
-        const t = walk(args[0], s), n = walk(args[1], s), o = walk(out, s);
-        const whole = (v: unknown): v is Int => typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint";
-        if (typeof o !== "string" || (typeof t === "string" && whole(n))) return usual(s);
-        if (t instanceof LVar && whole(n)) {
-          const times = Number(n);
-          // No times, or fewer: any text gives "", so none is listed.
-          if (times < 1 || o.length % times !== 0) return null;
-          const part = o.slice(0, o.length / times);
-          return part.repeat(times) === o ? eq(args[0], part)(s) : null;
-        }
-        if (typeof t === "string" && n instanceof LVar) {
-          // Nothing repeated is "" however many times: none is listed.
-          if (t === "" || o.length % t.length !== 0) return null;
-          const times = o.length / t.length;
-          return t.repeat(times) === o ? eq(args[1], times)(s) : null;
-        }
-        return usual(s);
       };
     }
     if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {
