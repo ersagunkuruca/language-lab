@@ -56,8 +56,11 @@ export class GpuItems {
   cells = 0;
   gone = false;
   private readonly back?: (buffer: unknown) => void;
-  constructor(buffer: unknown, n: number, words: number, items: () => Promise<unknown[]>, back?: (buffer: unknown) => void) {
-    this.buffer = buffer; this.n = n; this.words = words; this.back = back;
+  // A list made on the GPU (C376b): made again as written, for a frame
+  // drawn without WebGPU, which can't wait for `items()`.
+  readonly cpu?: () => unknown;
+  constructor(buffer: unknown, n: number, words: number, items: () => Promise<unknown[]>, back?: (buffer: unknown) => void, cpu?: () => unknown) {
+    this.buffer = buffer; this.n = n; this.words = words; this.back = back; this.cpu = cpu;
     this.items = () => (this.gone ? Promise.reject(new Error("a list kept on the GPU was written over: no cell holds it")) : items());
     freed?.register(this, buffer as Freed, this);
     if (back) { live++; loose.add(this); }

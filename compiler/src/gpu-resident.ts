@@ -27,6 +27,7 @@
 import type { Id } from "../../ters/src/model.ts";
 import type { CoreIR, LType, RType, SExpr } from "./scalar.ts";
 import { kids } from "./scalar.ts";
+import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 import type { GpuMap } from "./gpu-maps.ts";
 import { gpuDraws, type DrawSite } from "./gpu-draws.ts";
 
@@ -239,4 +240,29 @@ export function keptOnGpu(ir: CoreIR, kernels: Record<number, GpuMap>, held: Rea
   const same = (a: { path: number[]; kind: string }[], b: { path: number[]; kind: string }[]) => a.length === b.length && a.every((x, j) => x.kind === b[j].kind && x.path.join() === b[j].path.join());
   const ok = resident.sites.every((s) => kernels[s]?.words && resident.draws.every((d) => draws[d] && draws[d].kept && same(draws[d].kept!.leaves, kernels[s].words!.out) && same(kernels[s].words!.item, kernels[s].words!.out)));
   return ok ? { resident, draws } : { resident: none, draws: ir.drawSites ? gpuDraws(ir).sites : {} };
+}
+
+// A list kept on the GPU made there (C376, GPU-MADE-LISTS.md): a resident
+// field written with `map(int range(n), f)`, `f` a closure of a lambda. Its
+// kernel (gpu-maps.ts, `made`) takes item i as i, so neither the range's
+// list nor the items are made on the CPU. `site` follows the page's
+// away maps'.
+export interface MadeSite { site: number; call: Extract<SExpr, { k: "call" }>; n: SExpr; fn: Id; caps: Id[] }
+export function madeLists(ir: CoreIR, resident: Resident): MadeSite[] {
+  const out: MadeSite[] = [];
+  if (!resident.fields.length) return out;
+  let site = Math.max(-1, ...(ir.awayMaps ?? []).map((m) => m.site)) + 1;
+  const isMap = (fn: number) => { const d = ir.funcs[fn]?.def; return d !== undefined && typedOriginalOf(originalOf(d)) === PRELUDE_DEFS.map; };
+  const walk = (e: SExpr) => {
+    if (e.k === "make") e.args.forEach((a, i) => {
+      if (!resident.fields.some((f) => f.key === e.t.key && f.i === i) || a.k !== "call" || !isMap(a.fn) || a.args.length !== 2) return;
+      const [xs, f] = a.args;
+      if (xs.k !== "rt" || xs.fn !== "int.range" || xs.args.length !== 1 || f.k !== "closure" || !f.src || !("lambda" in f.src) || !("binders" in f.src)) return;
+      if (f.caps.length !== f.src.binders.length) return;
+      out.push({ site: site++, call: a, n: xs.args[0], fn: f.src.lambda as Id, caps: f.src.binders as Id[] });
+    });
+    kids(e).forEach(walk);
+  };
+  ir.funcs.forEach((f) => walk(f.body));
+  return out;
 }

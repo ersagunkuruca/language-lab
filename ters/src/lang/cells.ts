@@ -472,6 +472,18 @@ export class Pending extends Error {
   }
 }
 
+// Whether a run may wait (a Pending asked again from the start, C376b: a
+// list made on the GPU): a handler's may, and a compiled page's main as
+// the page starts (core-page.ts startCorePage); the editor's preview
+// mounting one (mountCorePage) can't yet.
+let waits = true;
+export const mayWait = () => waits;
+export function mountedWaiting<T>(may: boolean, f: () => T): T {
+  const was = waits;
+  waits = may;
+  try { return f(); } finally { waits = was; }
+}
+
 // What a page's attempt (Cells.attempt) undoes if taken back, and does if kept.
 interface Journal { undo: (() => void)[]; later: (() => void)[] }
 

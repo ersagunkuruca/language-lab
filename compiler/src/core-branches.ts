@@ -8,7 +8,7 @@ import { arrayOf } from "../../ters/src/lang/array-view.ts";
 import { toList, type Value } from "../../ters/src/lang/run-values.ts";
 import type * as I from "../../ters/src/lang/int.ts";
 import { allEvery, countEvery, FAIL, firstOf, rangeCount, RUNTIME, type Branches } from "./core-rt.ts";
-import { bothOn, bothPure, bothSecond, branchesFrom, branchWorker, pageBranches, pageGpu, pageWorker, mapAway, searchAway, chooseSplit, rangeSplit, firstInOrder, searchesBy, searchPure, splitGive, splitHold, firstPure, foldInOrder, foldPure, inOrder, mapInOrder, mapPure, mapWorth, testInOrder, testPure, togetherPure } from "./branches-rt.ts";
+import { bothOn, bothPure, madeOnGpu, bothSecond, branchesFrom, branchWorker, pageBranches, pageGpu, pageWorker, mapAway, searchAway, chooseSplit, rangeSplit, firstInOrder, searchesBy, searchPure, splitGive, splitHold, firstPure, foldInOrder, foldPure, inOrder, mapInOrder, mapPure, mapWorth, testInOrder, testPure, togetherPure } from "./branches-rt.ts";
 
 // The runtime's names a printed program calls these by (R.rt), and the
 // world's operations (core-js.ts reads them to know a script needs this).
@@ -81,4 +81,4 @@ function world(op: string): Fn | undefined {
 }
 
 searchesBy({ count: countEvery, all: allEvery, first: firstOf });
-export const branches: Branches = { rt, world, branchesFrom, branchWorker, pageBranches, pageGpu, pageWorker };
+export const branches: Branches = { rt, world, branchesFrom, branchWorker, pageBranches, pageGpu, pageWorker, madeOnGpu };

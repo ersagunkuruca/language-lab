@@ -28,7 +28,7 @@ import { ArrayView, arrayOf } from "../../ters/src/lang/array-view.ts";
 import { PairMap, Table } from "../../ters/src/lang/table.ts";
 import { counted, OutOfSteps, setStepsLeft, stepsLeft, toList } from "../../ters/src/lang/run-values.ts";
 import { add, type Int } from "../../ters/src/lang/int.ts";
-import { Pending } from "../../ters/src/lang/cells.ts";
+import { mayWait, Pending } from "../../ters/src/lang/cells.ts";
 import { framesOnGpu, GpuItems, isGpuItems, pageDevice } from "../../ters/src/lang/gpu-device.ts";
 
 type Fn = (...xs: unknown[]) => unknown;
@@ -1039,7 +1039,7 @@ export function mapAway(xs: unknown, f: Fn, fuel: unknown, site: number, how: Aw
 // and what an item took there and on the CPU, to keep the quicker.
 // `words` (G12): a map or keep of records, each leaf a 4-byte word.
 type Leaf = { path: number[]; kind: "f32" | "i32" | "bool" };
-interface GpuMap { how: "map" | "keep" | "add" | "max" | "min" | "with"; result: "int" | "bool" | "words"; wgsl: string; caps: ("int" | "bool")[]; hows?: ("add" | "max" | "min")[]; words?: { item: Leaf[]; caps: Leaf[][]; out: Leaf[] }; resident?: true }
+interface GpuMap { how: "map" | "keep" | "add" | "max" | "min" | "with"; result: "int" | "bool" | "words"; wgsl: string; caps: ("int" | "bool")[]; hows?: ("add" | "max" | "min")[]; words?: { item: Leaf[]; caps: Leaf[][]; out: Leaf[] }; resident?: true; made?: true; pool?: number }
 // A fold's kernel is its item's arm, given the rest's Int as the join's
 // identity, first among what it captured (C42f, gpu-maps.ts); a record
 // of Ints's each field's (C42g).
@@ -1325,6 +1325,71 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
   p.resume = () => [finish()];
   p.hold = true;
   throw p;
+}
+// A list kept on the GPU made there (C376b, GPU-MADE-LISTS.md): the list of
+// f(i) for i below n, written into its field kept on the GPU, made by the
+// site's kernel (gpu-maps.ts `made`) with no item on the CPU, as one
+// dispatch. The page waits for it once (the device, the kernel, and the
+// 12 bytes saying whether an item was given back), then runs again from
+// its start and is given the list made. Where it can't be made there (no
+// WebGPU, few items, an item given back), `cpu` makes it as written. The
+// list made keeps `cpu`, so a frame drawn without WebGPU reads its items
+// here.
+const madeDone = new Map<number, { n: number; v: GpuItems | null }>(), madeGoing = new Map<number, { n: number; p: Promise<void> }>();
+export function madeOnGpu(site: number, n: unknown, f: Fn, like: unknown, cpu: () => unknown): unknown {
+  const m = gpuSites[site], count = Number(n);
+  if (!m?.made || !m.words || typeof document === "undefined" || !(count >= GPU_ITEMS) || !(globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu || !mayWait()) return cpu();
+  const was = madeDone.get(site);
+  if (was && was.n === count) {
+    madeDone.delete(site);
+    return was.v ?? cpu();
+  }
+  const going = madeGoing.get(site);
+  if (going && going.n === count) throw new Pending(going.p, "the GPU's list", true);
+  const caps = capWords(f, m.words.caps);
+  if (!caps) return cpu();
+  const k = m.words.out.length, left = stepsLeft(), budget = Math.min(left ?? 16777216, 16777216);
+  const made = (async (): Promise<GpuItems | null> => {
+    const g = await gpuOf();
+    if (!g) return null;
+    const { dev } = g;
+    dev.pushErrorScope("validation");
+    const pipe = await pipeOf(g, site, m.wgsl) as { getBindGroupLayout(i: number): unknown };
+    const outs = bufferOf(g, m.pool ?? site, Math.max(4, count * 4) * k, STORAGE | COPY_SRC), steps = bufferOf(g, site, 4, STORAGE | COPY_SRC);
+    const job = bufferOf(g, site, 16, UNIFORM | COPY_DST), sum = bufferOf(g, site, 12, STORAGE | COPY_SRC | COPY_DST), back = bufferOf(g, site, 12, MAP_READ | COPY_DST);
+    const capped = bufferOf(g, site, caps.byteLength, STORAGE | COPY_DST);
+    dev.queue.writeBuffer(capped, 0, caps);
+    const head = new ArrayBuffer(16);
+    new Float32Array(head, 0, 1)[0] = budget; new Uint32Array(head, 4, 2).set([count, 0]);
+    dev.queue.writeBuffer(job, 0, new Uint8Array(head));
+    const bound: [number, GpuBuf][] = [[1, outs], [2, steps], [3, job], [5, sum]];
+    if (m.words!.caps.some((c) => c.length)) bound.push([4, capped]);
+    const bg = dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: bound.map(([binding, b]) => ({ binding, resource: { buffer: b } })) });
+    const enc = dev.createCommandEncoder(), groups = Math.ceil(count / 64);
+    enc.clearBuffer(sum);
+    const p = enc.beginComputePass();
+    p.setPipeline(pipe); p.setBindGroup(0, bg); p.dispatchWorkgroups(Math.min(groups, 65535), Math.ceil(groups / 65535)); p.end();
+    enc.copyBufferToBuffer(sum, 0, back, 0, 12);
+    dev.queue.submit([enc.finish()]);
+    const mine = [job, capped, steps, sum];
+    if (await dev.popErrorScope()) { for (const b of [...mine, back, outs]) b.destroy(); return null; }
+    await back.mapAsync(MAP_READ);
+    const [given, lo, hi] = new Uint32Array(back.getMappedRange().slice(0));
+    back.unmap();
+    for (const b of [...mine, back]) returned(g, b);
+    // An item given back, or more steps than the handler has: made as
+    // written, which says so as the CPU does.
+    if (given > 0 || (left !== null && hi * 4294967296 + lo > left)) { returned(g, outs); return null; }
+    if (left !== null) setStepsLeft(left - (hi * 4294967296 + lo));
+    gpuMapsRun++;
+    const v = new GpuItems(outs, count, k, () => readItems(outs, count, k, m.words!.out, like), (b) => returned(g, b as GpuBuf), cpu);
+    // For a test: each list made, read back at once (its buffer is
+    // written over once no cell holds it), and made again as written.
+    (globalThis as { tersMadeLists?: { items: Promise<unknown[]>; cpu: () => unknown }[] }).tersMadeLists?.push({ items: v.items(), cpu });
+    return v;
+  })().catch(() => null).then((v) => { madeGoing.delete(site); madeDone.set(site, { n: count, v }); });
+  madeGoing.set(site, { n: count, p: made });
+  throw new Pending(made, "the GPU's list", true);
 }
 // A buffer's words, mapped back.
 async function bufferWords(b: GpuBuf, bytes: number): Promise<ArrayBuffer> {

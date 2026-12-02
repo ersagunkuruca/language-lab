@@ -11,7 +11,7 @@ import { representationsIn } from "../../ters/src/lang/represent.ts";
 import { represented, type Program } from "../../ters/cli/represented.ts";
 import { lowerCore } from "../src/core-js.ts";
 import { gpuMaps } from "../src/gpu-maps.ts";
-import { keptOnGpu, residentLists } from "../src/gpu-resident.ts";
+import { keptOnGpu, madeLists, residentLists } from "../src/gpu-resident.ts";
 import { cpSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +24,8 @@ const resident = (name: string, held: ReadonlySet<string> = new Set(), at = root
   const given: Program = { title: name, code: p.code, own: p.own.defs, names, info, reps: representationsIn(p.code, info, names, p.own.defs), options: p.options };
   const r = represented(given, main, true), ir = lowerCore(r.code, r.info, r.names, [main]);
   const kernels = gpuMaps(ir), out = residentLists(ir, kernels, held);
-  return { ...out, kernels: Object.keys(kernels).map(Number), kept: keptOnGpu(ir, kernels, held), out: (s: number) => kernels[s].words?.out };
+  const kept = keptOnGpu(ir, kernels, held), made = madeLists(ir, kept.resident);
+  return { ...out, kernels: Object.keys(kernels).map(Number), kept, out: (s: number) => kernels[s].words?.out, made, madeKernels: gpuMaps(ir, undefined, made) };
 };
 
 test("rain-page's drops stay on the GPU between ticks: only the slide's kernel and the draw read them (G13a)", () => {
@@ -77,3 +78,25 @@ for (const [name, kernels] of [["moths-page", 1], ["flock-page", 0], ["greenhous
     assert.deepEqual(r.fields, []);
   });
 }
+
+// rain's starting drops, `map(int range(n), scattered)` written into the
+// kept field, are made on the GPU (C376, GPU-MADE-LISTS.md): a site after
+// the away maps', whose kernel takes item i as i and writes a drop's
+// leaves as the slide's kernel does, so the slide and the draw take its
+// buffer as it is.
+test("rain's starting drops are a list made on the GPU, its kernel's leaves the slide's (C376a)", () => {
+  for (const at of [root + "rain-page", fileURLToPath(new URL("../gaps/rain", import.meta.url))]) {
+    const r = resident("rain", new Set(), at);
+    assert.equal(r.made.length, 1, at);
+    const [m] = r.made, k = r.madeKernels[m.site];
+    assert.ok(m.site > Math.max(...r.kernels), at);
+    assert.equal(m.n.k, "int");
+    assert.ok(k?.made && k.how === "map", at);
+    assert.deepEqual(k.words?.item, [{ path: [], kind: "i32" }]);
+    assert.deepEqual(k.words?.out, r.out(r.sites[0]));
+    assert.match(k.wgsl, /\(i32\(i\)\)/);
+    assert.doesNotMatch(k.wgsl, /lab_xs/);
+    // Held on the CPU, nothing is made on the GPU.
+    assert.deepEqual(resident("rain", new Set([r.fields[0].at]), at).made, []);
+  }
+});

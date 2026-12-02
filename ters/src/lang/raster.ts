@@ -37,7 +37,9 @@ const part = (o: Value, i: number): Value => {
 // shape as gpu-frame.ts's are; any other list walked.
 const items = (v: Value): Value[] => {
   if (Array.isArray(v)) return v;
-  const o = v as unknown as { items?: () => Value[]; buf?: { items: Value[] }; start?: number; n?: number; onGpu?: true };
+  const o = v as unknown as { items?: () => Value[]; buf?: { items: Value[] }; start?: number; n?: number; onGpu?: true; cpu?: () => Value };
+  // A list made on the GPU (C376b) is made again here, as written.
+  if (o.onGpu && o.cpu) return items(o.cpu());
   if (o.onGpu) throw new Error("a list kept on the GPU has no items on the CPU");
   if (typeof o.items === "function") return o.items();
   if (o.buf && typeof o.n === "number") return o.buf.items.slice(o.start!, o.start! + o.n);
