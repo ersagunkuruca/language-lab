@@ -1129,6 +1129,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const repeatedDef = bodyOf("repeated");
   // after prefix (L341): its lambda.
   const afterPrefixDef = bodyOf("after prefix");
+  // item at (L342): its lambda.
+  const itemAtDef = bodyOf("item at");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
   // Rational's case (L207f2), so this file names no number type of the
@@ -1864,6 +1866,27 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (t instanceof LVar && typeof p === "string") return eq(args[0], p + o)(s);
         if (typeof t === "string" && p instanceof LVar) return t.endsWith(o) ? eq(args[1], t.slice(0, t.length - o.length))(s) : null;
         return usual(s);
+      };
+    }
+    // item at run backwards for the position (L342): each place of the
+    // list in turn, kept where its item is the answer; then the places
+    // outside it, where the answer is the otherwise, the nearer to 0 first
+    // and PERIODS rounds of them, as a periodic family's are. Each is
+    // checked by running it. Run as its own code it listed nothing: the
+    // comparisons waited for the position.
+    if (f.k === "closure" && f.lambda === itemAtDef && itemAtDef !== undefined && args.length === 3) {
+      const usual = called(f);
+      return (s) => {
+        if (!(walk(args[1], s) instanceof LVar)) return usual(s);
+        let length = 0;
+        for (let d = walk(args[0], s); ; d = walk(d.fields[1], s), length++) {
+          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
+          if (d.tag === NIL) break;
+        }
+        const places = Array.from({ length }, (_, i) => i);
+        for (let k = 1; k <= PERIODS; k++) places.push(-k, length + k - 1);
+        const from = (i: number): Stream => (i >= places.length ? null : mplus(conj(eq(args[1], norm(BigInt(places[i])) as Term), usual)(s), () => from(i + 1)));
+        return from(0);
       };
     }
     if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {

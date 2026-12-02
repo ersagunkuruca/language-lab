@@ -1085,3 +1085,27 @@ test("after prefix run backwards finds the text, or the prefix", () => {
   assert.deepEqual(run("not its end"), []);
   assert.deepEqual(run("all of it"), [""]);
 });
+
+// L342: item at run backwards for the position listed nothing (its
+// comparisons waited for the position). The places holding the answer,
+// then those outside the list when the answer is the otherwise.
+test("item at run backwards finds the positions", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), itemAt = find("item at");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (xs: Id, y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["i"], (i) => k.call(itemAt, xs, i, k.int(0))), k.int(y)))));
+    k.define(k.def("one place"), all(items(5, 6, 7), 6));
+    k.define(k.def("two places"), all(items(5, 6, 5), 5));
+    k.define(k.def("not there"), all(items(5, 6, 7), 9));
+    k.define(k.def("the otherwise"), all(items(5, 0, 7), 0));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("one place"), [1]);
+  assert.deepEqual(run("two places"), [0, 2]);
+  assert.deepEqual(run("not there"), []);
+  assert.deepEqual(run("the otherwise").slice(0, 5), [1, -1, 3, -2, 4]);
+  assert.equal(run("the otherwise").length, 129);
+});
