@@ -69,19 +69,20 @@ test("lights: each lamp's shadow map keeps the panes' depth and tint, and colour
 
 test("lights: dragging takes the nearest lamp and moves it, and it stays where it is left (G28d)", () => {
   const start = r.value(named("start room")) as Rec;
+  const v = (x: Rec) => x as unknown as Value;
   const spot = (room: Rec, k: number) => (room.fields[2 + k] as Rec).fields.map(num);
   // Down near lamp one (0.7 along, 0.62 up, on a 640 × 480 canvas), then
   // moved to the top middle and lifted.
-  const down = call("touched", start, 0.68 * 640, (1 - 0.6) * 480) as Rec;
+  const down = call("touched", v(start), 0.68 * 640, (1 - 0.6) * 480) as Rec;
   assert.equal(num(down.fields[5]), 1);
-  const moved = call("lifted", call("moved", down, 320, 0.15 * 480)) as Rec;
+  const moved = call("lifted", call("moved", v(down), 320, 0.15 * 480)) as Rec;
   assert.equal(num(moved.fields[5]), 0);
   assert.deepEqual(spot(moved, 0).map((x) => x.toFixed(2)), ["0.50", "0.85"]);
   assert.deepEqual([spot(moved, 1), spot(moved, 2)], [spot(start, 1), spot(start, 2)]);
   // Moving with the pointer up moves no lamp.
-  assert.deepEqual(spot(call("moved", moved, 10, 10) as Rec, 0), spot(moved, 0));
+  assert.deepEqual(spot(call("moved", v(moved), 10, 10) as Rec, 0), spot(moved, 0));
   // Its light follows it: the wall right of the pillars, where it hung, is
   // darker with the lamp moved away.
-  const lit = (room: Rec) => { const img = rasterize(call("frame of", room), 32, 24, evaluatorCall).rgba; let t = 0; for (let y = 6; y < 12; y++) for (let x = 24; x < 30; x++) t += img[(y * 32 + x) * 4]; return t; };
+  const lit = (room: Rec) => { const img = rasterize(call("frame of", v(room)), 32, 24, evaluatorCall).rgba; let t = 0; for (let y = 6; y < 12; y++) for (let x = 24; x < 30; x++) t += img[(y * 32 + x) * 4]; return t; };
   assert.ok(lit(moved) < 0.8 * lit(start), `${lit(moved)} with the lamp moved, ${lit(start)} where it hung`);
 });
