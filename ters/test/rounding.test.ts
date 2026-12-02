@@ -149,3 +149,22 @@ test("typed: floor, ceiling and round run backwards list the whole one", () => {
   // edge, where a Float64 worked out to be it can fall off.
   assert.equal(all("floor(as float64(x)), 3"), "= []");
 });
+
+// L350: read number and show decimals run backwards. Many texts spell a
+// number and many numbers round to a text; the text show writes and the
+// number the text spells are listed, each checked by running it.
+test("typed: read number and show decimals run backwards", () => {
+  did("open", { path: fresh() });
+  const all = (text: string) => did("eval", { text: `all(() => inverse(${text}))` }).replace(/ : .*$/, "");
+  assert.equal(all('(t) => read number(t), 0.5'), '= ["0.5"]');
+  assert.equal(all('(t) => read number(t) + 1, 4'), '= ["3"]');
+  assert.equal(all('(t) => read float64(t), 0.5'), '= ["0.5"]');
+  // A third is shown 1/3, which isn't a decimal to read.
+  assert.equal(all('(t) => read number(t) · 3, 1'), "= []");
+  assert.equal(all('(x) => show decimals(x + 0.5, 2), "3.14"'), "= [2.64]");
+  assert.equal(all('(x) => show decimals(as float64(x), 1), "2.5"'), "= [2.5]");
+  assert.equal(all('(x) => show decimals(x + as algebraic(0), 3), "0.125"'), "= [0.125]");
+  assert.equal(all('(x) => show decimals(x + 1, 0), "7"'), "= [6]");
+  // A text of other than so many places is no number's.
+  assert.equal(all('(x) => show decimals(x + 0.5, 2), "3.1"'), "= []");
+});

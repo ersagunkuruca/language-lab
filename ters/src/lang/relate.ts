@@ -1146,6 +1146,13 @@ export function interpreter(given: Code, opts: Options = {}) {
   // floor at a fraction and at an Algebraic, and round (L349): their
   // lambdas.
   const wholeDown = [bodyOf("floor of fraction"), bodyOf("floor of algebraic"), bodyOf("round")].filter((d) => d !== undefined);
+  // read number at an exact fraction, an Int, a Float32 and an Algebraic
+  // (L350): their lambdas.
+  const readers = [bodyOf("read fraction"), bodyOf("read int"), bodyOf("read float32"), bodyOf("read algebraic")].filter((d) => d !== undefined);
+  // show decimals at each number type, with the reader of its type
+  // (L350; a Float64's is the builtin's, so none here).
+  const decimalsDefs: [Id | null | undefined, Id | null | undefined][] = [[bodyOf("show decimals of fraction"), bodyOf("read fraction")], [bodyOf("show decimals of int"), bodyOf("read int")],
+    [bodyOf("show decimals of algebraic"), bodyOf("read algebraic")], [bodyOf("show decimals"), null]];
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
   // Rational's case (L207f2), so this file names no number type of the
@@ -2050,6 +2057,31 @@ export function interpreter(given: Code, opts: Options = {}) {
         then: (s) => (known(args[0], s) ? usual(s) : conj(eq(args[0], out), usual)(s)),
       });
     }
+    // read number run backwards (L350): many texts spell one number
+    // ("0.5", ".5", "5e-1"), and the one show writes is listed, checked by
+    // reading it (so a third, shown 1/3, has none). Run as their own code
+    // the readers listed nothing: the text's pieces waited for the text.
+    if (f.k === "closure" && readers.includes(f.lambda) && args.length === 1) {
+      const usual = called(f);
+      return wait({
+        k: "later", text: "read number", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
+        then: (s) => (known(args[0], s) ? usual(s) : conj(eq(args[0], showValue(toValue(deep(out, s))!, code, opts.names ?? stdNames, true, opts.shown)), usual)(s)),
+      });
+    }
+    // show decimals run backwards for the number (L350): every number
+    // that rounds to the text gives it, and the one the text spells is
+    // listed (as floor lists the whole one, L349), read at the number's
+    // own type and checked by showing it, so "3.1" at 2 places has none.
+    // Run as their own code they listed nothing.
+    const reads = f.k === "closure" ? decimalsDefs.find(([d]) => !!d && d === f.lambda) : undefined;
+    if (f.k === "closure" && reads && args.length === 2) {
+      const usual = called(f), reader = reads[1];
+      const read = reader ? apply({ k: "closure", lambda: reader, env: new Map() }, [out], args[0]) : builtin(TEXT_OPS.readNumber, [out], args[0], false);
+      return wait({
+        k: "later", text: "show decimals", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
+        then: (s) => (known(args[0], s) ? usual(s) : conj(read, usual)(s)),
+      });
+    }
     if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {
       const usual = called(f), nearest = builtin(INT_OPS.remainder, args, out, false);
       return (s) => {
@@ -2521,6 +2553,18 @@ export function interpreter(given: Code, opts: Options = {}) {
         k: "later", text: id === TEXT_OPS.code ? "character code" : "character", on: [x, out], ready: (s) => known(x, s) || known(out, s), then: (s) => {
           const [from, to, f] = known(x, s) ? [x, out, STD_MANY[id]] : [out, x, STD_MANY[other]];
           return disj(...(f(toValue(deep(from, s))!) as Value[]).map((v) => eq(to, fromValue(v))))(s);
+        },
+      });
+    }
+    // A Float64's read number, backwards (L350): the text show writes,
+    // as the other number types' readers list theirs.
+    if (id === TEXT_OPS.readNumber) {
+      const [t] = args, read = STD_MANY[id] as (t: string) => Value[], show = STD_IMPL[S.show] as (x: number) => string;
+      return wait({
+        k: "later", text: "read number", on: [t, out], ready: (s) => known(t, s) || known(out, s), then: (s) => {
+          if (known(t, s)) return disj(...read(walk(t, s) as string).map((v) => eq(out, fromValue(v))))(s);
+          const o = walk(out, s);
+          return typeof o === "number" ? eq(t, show(o))(s) : null;
         },
       });
     }
