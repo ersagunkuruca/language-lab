@@ -1583,3 +1583,29 @@ test("find run backwards lists the parts first found at a place", () => {
   assert.deepEqual(run("past it"), []);
   assert.deepEqual((run("forward") as Value[]).map(Number), [2]);
 });
+
+// L368: split and join all run backwards for the separator listed
+// nothing. The text and its pieces known, it is what stands between the
+// first two, where splitting (joining) with it gives them all.
+test("split and join all run backwards find the separator", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const texts = (...ts: string[]) => ts.reduceRight<Id>((tail, t) => k.call(CONS, k.lit(t), tail), NIL);
+    const all = (f: (p: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["p"], f), y))));
+    k.define(k.def("split"), all((p) => k.call(TEXT_OPS.split, k.lit("a, b, c"), p), texts("a", "b", "c")));
+    k.define(k.def("split wrong"), all((p) => k.call(TEXT_OPS.split, k.lit("a, b; c"), p), texts("a", "b", "c")));
+    k.define(k.def("split one"), all((p) => k.call(TEXT_OPS.split, k.lit("abc"), p), texts("abc")));
+    k.define(k.def("join"), all((p) => k.call(TEXT_OPS.joinAll, texts("a", "b", "c"), p), k.lit("a--b--c")));
+    k.define(k.def("join none between"), all((p) => k.call(TEXT_OPS.joinAll, texts("a", "b"), p), k.lit("ab")));
+    k.define(k.def("join wrong"), all((p) => k.call(TEXT_OPS.joinAll, texts("a", "b"), p), k.lit("a-c")));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("split"), [", "]);
+  assert.deepEqual(run("split wrong"), []);
+  assert.deepEqual(run("split one"), []);
+  assert.deepEqual(run("join"), ["--"]);
+  assert.deepEqual(run("join none between"), [""]);
+  assert.deepEqual(run("join wrong"), []);
+});
