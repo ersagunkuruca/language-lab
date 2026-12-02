@@ -2890,6 +2890,31 @@ export function interpreter(given: Code, opts: Options = {}) {
         },
       });
     }
+    // find run backwards for the part (L367), the text known: the text's
+    // parts, each once, the shortest first, with where each first is (so
+    // a known place keeps the parts first found there). It listed
+    // nothing, waiting for the part.
+    if (id === TEXT_OPS.find && args.length === 2) {
+      const forward = STD_MANY[id] as (t: string, part: string) => Value[];
+      return wait({
+        k: "later", text: "find", on: [...args], ready: (s) => known(args[0], s), then: (s) => {
+          const t = walk(args[0], s) as string;
+          if (known(args[1], s)) return disj(...forward(t, walk(args[1], s) as string).map((v) => eq(out, fromValue(v))))(s);
+          const cs = Array.from(t), seen = new Set<string>();
+          const from = (n: number, i: number): Stream => {
+            for (; n <= cs.length; n++, i = 0) for (; i + n <= cs.length; i++) {
+              const part = cs.slice(i, i + n).join("");
+              if (seen.has(part)) continue;
+              seen.add(part);
+              const at = n, next = i + 1;
+              return mplus(conj(eq(args[1], part), disj(...forward(t, part).map((v) => eq(out, fromValue(v)))))(s), () => from(at, next));
+            }
+            return null;
+          };
+          return from(0, 0);
+        },
+      });
+    }
     // character code and character, backwards (L339): each is the other,
     // so the text of a known code is its character and the code of a known
     // one-character text its number; none where the other has none. They
