@@ -1466,3 +1466,30 @@ test("remove key and remove item run backwards find what was removed", () => {
   assert.deepEqual(run("item"), [1]);
   assert.deepEqual(run("as it was"), []);
 });
+
+// L362: a map with a value not yet known in it. map size and set size run
+// backwards never ended (the search made maps of unknowns); as map waited
+// for every value, so value at searched for a map without end. The map is
+// made around the values once its keys are known, its size is known from
+// its keys, and what reads a map waits for one.
+test("a map with an unknown value in it is made, sized and read", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), asMap = find("as map"), mapSize = find("map size"), setSize = find("set size"), valueAt = find("value at"), entriesOf = find("entries of"), itemsOf = find("items of");
+  const c = program((k) => {
+    const n = (x: number) => k.int(x), pair = (a: Id, b: Id) => k.call(PAIR_V, a, b);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("read"), all((x) => k.call(INT_OPS.add, k.call(valueAt, k.call(asMap, k.call(S.listOf, pair(n(1), x))), n(1)), n(1)), n(5)));
+    k.define(k.def("sized"), all((x) => k.call(INT_OPS.add, k.call(mapSize, k.call(asMap, k.call(S.listOf, pair(n(1), x), pair(n(2), n(3)), pair(n(1), n(0))))), x), n(6)));
+    k.define(k.def("empty map"), k.thunk(() => k.call(S.all, k.thunk(() => k.call(entriesOf, k.call(inverse, k.fn(["m"], (m) => k.call(mapSize, m)), n(0)))))));
+    k.define(k.def("empty set"), k.thunk(() => k.call(S.all, k.thunk(() => k.call(itemsOf, k.call(inverse, k.fn(["s"], (s) => k.call(setSize, s)), n(0)))))));
+    k.define(k.def("one entry"), k.thunk(() => k.call(S.count, k.thunk(() => k.call(inverse, k.fn(["m"], (m) => k.call(mapSize, m)), n(1))))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]);
+  assert.deepEqual(run("read").map(Number), [4]);
+  assert.deepEqual(run("sized").map(Number), [4]);
+  assert.deepEqual(run("empty map").map((l) => fromList(l)), [[]]);
+  assert.deepEqual(run("empty set").map((l) => fromList(l)), [[]]);
+  assert.equal(Number([...r.call(r.value(c.named("one entry")))][0]), 0);
+});

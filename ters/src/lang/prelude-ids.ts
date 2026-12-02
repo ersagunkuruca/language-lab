@@ -48,6 +48,8 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "ascii lowercase": "@n58n0psu4gm2r12rl3bh6qp2t1",
  "ascii uppercase": "@56o2pfe0n315brvod5p69gdb1j",
  "as map": "@0g331hr3hu2cfmis11qhp41fsg",
+ "map size": "@nn39irhpmvt7ana9g9leo86a88",
+ "set size": "@pqn498b0mmfeu7u24t4b02rslk",
  "remove key": "@chhe5ip7c93q4vnmukpr3ui14n",
  "remove item": "@bm180rr26nm2i4rbvv9nfare56",
  "together": "@1o5g8v7mf0toapgikplsnlelu1",
