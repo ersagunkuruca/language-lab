@@ -178,3 +178,24 @@ test("a date or a time the search builds from its parts keeps the type's rule (L
   assert.equal(seconds(3723), '["01:02:03"]');
   assert.equal(seconds(86400), "[]");
 });
+
+// L377: instant read and duration read run backwards broke the search
+// with JavaScript's own error ("Cannot convert [object Object] to a
+// BigInt"): where a reader stops the program, the search had built a
+// value of the stop's message, and it went into arithmetic. A path that
+// stops gives no answer, and each reader and its text run backwards as
+// each other; instant text and duration text had listed nothing.
+test("an instant's and a duration's text and reader run backwards as each other (L377)", () => {
+  const all = (f: string, y: (k: Lang) => Id, shown: string) => ran(program((k) => k.call(lib("map"), k.call(S.all, k.thunk(() => k.call(lib("inverse"), k.fn(["x"], (x) => k.call(lib(f), x)), y(k)))), k.fn(["x"], (x) => (shown ? k.call(lib(shown), x) : x)))));
+  assert.equal(all("duration read", (k) => k.call(lib("seconds"), k.lit(5400)), ""), '["PT1H30M"]');
+  assert.equal(all("duration text", (k) => k.lit("PT1H30M"), ""), "[5400]");
+  assert.equal(all("duration text", (k) => k.lit("-PT45S"), ""), "[-45]");
+  // PT90M reads as a duration, and no duration's text is it.
+  for (const bad of ["PT90M", "PT", "PT1M1H", "1H", "PT1.5S"]) assert.equal(all("duration text", (k) => k.lit(bad), ""), "[]", bad);
+  const at = Date.UTC(2026, 2, 4, 1, 2, 3) / 1000;
+  assert.equal(all("instant text", (k) => k.lit("2026-03-04T01:02:03Z"), "seconds since 1970"), `[${at}]`);
+  for (const bad of ["2026-02-30T01:02:03Z", "2026-03-04T24:00:00Z", "2026-03-04 01:02:03", "2026-03-04T01:02:03+02:00"]) assert.equal(all("instant text", (k) => k.lit(bad), "seconds since 1970"), "[]", bad);
+  assert.equal(all("instant read", (k) => k.call(lib("instant of"), k.lit(at)), ""), '["2026-03-04T01:02:03Z"]');
+  // Half a second in is no text's instant.
+  assert.equal(all("instant read", (k) => k.call(lib("instant of"), k.lit(at + 0.5)), ""), "[]");
+});

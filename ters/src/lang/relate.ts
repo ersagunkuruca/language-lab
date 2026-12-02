@@ -66,7 +66,7 @@ import { seededGenerator } from "./random.ts";
 import { decimal, needsResolving, preludeDef, resolveArithmetic } from "./arith.ts";
 import { fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
-import { ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V } from "./std.ts";
+import { ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V } from "./std.ts";
 import { sortedBy, type ArrayValue } from "./array-view.ts";
 import { ofAlg, toAlg } from "./std-values.ts";
 import * as Alg from "./algebraic.ts";
@@ -1185,7 +1185,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // and a date's day number, each with the function that makes the
   // value of it.
   const wholeNumber = (v: unknown): v is Int => (typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint");
-  const written: { names: [string, string]; text: Id | null | undefined; read: Id | null | undefined; reads: (t: unknown) => boolean }[] = [{
+  const written: { names: [string, string]; text: Id | null | undefined; read: Id | null | undefined; reads: (t: unknown) => boolean; whole?: (v: unknown) => boolean }[] = [{
     names: ["date text", "date read"], text: bodyOf("date text"), read: bodyOf("date read"),
     reads: (t) => {
       const m = typeof t === "string" && /^(\d{4,})-(\d\d)-(\d\d)$/.exec(t);
@@ -1220,6 +1220,18 @@ export function interpreter(given: Code, opts: Options = {}) {
       for (; isData(d) && d.tag === CONS; d = d.fields[1]) items.push(Number(d.fields[0]));
       try { new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(items)); return true; } catch { return false; }
     },
+  }, {
+    // An instant's text and a duration's (L377): a date, T, a time and Z
+    // as instant text writes them, and PT with whole hours, minutes and
+    // seconds.
+    names: ["instant text", "instant read"], text: bodyOf("instant text"), read: bodyOf("instant read"),
+    reads: (t) => { const m = typeof t === "string" && /^(.*)T(.*)Z$/.exec(t); return !!m && written[0].reads(m[1]) && written[1].reads(m[2]); },
+    // Their texts are of whole seconds.
+    whole: (i) => isData(i) && i.fields.length === 1 && Number.isInteger(i.fields[0]),
+  }, {
+    names: ["duration text", "duration read"], text: bodyOf("duration text"), read: bodyOf("duration read"),
+    reads: (t) => typeof t === "string" && /^-?PT(?=\d)(\d+H)?(\d+M)?(\d+S)?$/.test(t),
+    whole: (d) => Number.isInteger(d),
   }];
   // padded start and padded end (L369): their lambdas.
   const paddedDefs = [bodyOf("padded start"), bodyOf("padded end")];
@@ -2270,6 +2282,9 @@ export function interpreter(given: Code, opts: Options = {}) {
     // time text and time read the same (L372): run as their own code
     // they listed nothing, the hour, minute and second waiting for the
     // time's seconds.
+    // instant text with instant read and duration text with duration
+    // read the same (L377): the texts listed nothing run backwards, and
+    // the readers broke the search (their stops, below).
     // hex of with bytes of hex, base64 of with bytes of base64 and utf8
     // of with text of utf8 the same (L376): the first two listed nothing
     // run backwards, and utf8 of never ended.
@@ -2296,6 +2311,9 @@ export function interpreter(given: Code, opts: Options = {}) {
           if (writes && !pair.reads(deep(out, s))) return null;
           // Read, and checked by writing it: capitals read as hex, and
           // no bytes' hex has them.
+          // A value its text doesn't hold all of is no text's: an instant
+          // of half a second.
+          if (!writes && pair.whole && !pair.whole(deep(out, s))) return null;
           const other = apply({ k: "closure", lambda: (writes ? pair.read : pair.text)!, env: new Map() }, [out], args[0]);
           return (writes ? conj(other, usual) : other)(s);
         },
@@ -2553,6 +2571,13 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
     if (f.k === "closure") return called(f);
     const t = nodes[f.id];
+    // A path of the search that stops the program gives no answer
+    // (L377). abort was built as a value of its message, and where that
+    // went into arithmetic the search broke with JavaScript's own error
+    // (duration read run backwards: "Cannot convert [object Object] to a
+    // BigInt"). A call with its inputs known runs forwards, and stops
+    // the program as ever.
+    if (f.id === ABORT_OP) return () => null;
     if (t.kind === "variant") return eq(out, dataT(f.id, args));
     if (t.kind === "field") {
       // A projection run backwards builds a record with that field known.
