@@ -1660,3 +1660,27 @@ test("queues and priority queues run backwards for an item", () => {
   assert.deepEqual(run("soonest"), [1]);
   assert.deepEqual(run("not there"), []);
 });
+
+// L359d: keep over a list with an item not yet known listed nothing (it
+// waited for the list). Each item is kept where the test gives true for
+// it, or dropped where it gives false.
+test("keep runs backwards over a list with an unknown item", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), keep = find("keep");
+  const c = program((k) => {
+    const ints = (...xs: Id[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, x, tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const over = (xs: (x: Id) => Id, least: number) => (x: Id) => k.call(keep, xs(x), k.fn(["y"], (y) => k.call(S.less, k.int(least), y)));
+    k.define(k.def("kept"), all(over((x) => ints(k.int(1), x, k.int(3)), 1), ints(k.int(2), k.int(3))));
+    k.define(k.def("twice"), all((x) => k.call(keep, ints(x, k.int(5)), k.fn(["y"], (y) => k.call(S.equal, y, k.int(5)))), ints(k.int(5), k.int(5))));
+    k.define(k.def("counted"), all((x) => k.call(INT_OPS.add, k.call(find("length"), over((y) => ints(y, k.int(4)), 3)(x)), x), k.int(7)));
+    k.define(k.def("not kept"), all(over((x) => ints(k.int(1), x, k.int(3)), 1), ints(k.int(2), k.int(9))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("kept"), [2]);
+  assert.deepEqual(run("twice"), [5]);
+  assert.deepEqual(run("counted"), [5]);
+  assert.deepEqual(run("not kept"), []);
+});
