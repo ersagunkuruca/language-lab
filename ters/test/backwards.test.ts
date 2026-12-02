@@ -916,3 +916,28 @@ test("reverse run backwards ends: the list is the answer turned round", () => {
   assert.deepEqual(run("none"), [[]]);
   assert.deepEqual(run("inside"), [[1, 2, 3]]);
 });
+
+// L334: sort run backwards lists the answer's orders, each once, and
+// ends. As its own code the search tried longer lists with no end.
+test("sort run backwards lists the orders of the answer", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), sort = find("sort");
+  const c = program((k) => {
+    const sorted = k.fn(["xs"], (xs) => k.call(sort, xs));
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.lit(x), tail), NIL);
+    const all = (y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, sorted, y))));
+    k.define(k.def("two"), all(items(1, 2)));
+    k.define(k.def("a pair in it"), all(items(1, 1, 2)));
+    k.define(k.def("out of order"), all(items(2, 1)));
+    k.define(k.def("none"), all(items()));
+    k.define(k.def("six"), k.thunk(() => k.call(S.count, k.thunk(() => k.call(inverse, sorted, items(1, 2, 3, 4, 5, 6))))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map((v) => fromList(v));
+  assert.deepEqual(run("two"), [[1, 2], [2, 1]]);
+  assert.deepEqual(run("a pair in it"), [[1, 1, 2], [1, 2, 1], [2, 1, 1]]);
+  assert.deepEqual(run("out of order"), []);
+  assert.deepEqual(run("none"), [[]]);
+  assert.equal(Number([...r.call(r.value(c.named("six")))][0]), 720);
+});

@@ -1123,6 +1123,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const fractionMod = bodyOf("mod of fractions"), intMod = bodyOf("mod of ints");
   // reverse (L333): its lambda.
   const reverseDef = bodyOf("reverse");
+  // sort (L334): its lambda.
+  const sortDef = bodyOf("sort");
   // Rational's case (L207f2), so this file names no number type of the
   // library's.
   const ratio = fractionCase(code)?.variant;
@@ -1757,6 +1759,46 @@ export function interpreter(given: Code, opts: Options = {}) {
         };
         const answer = items(args[0]) ? null : items(out);
         return answer ? eq(args[0], list(answer.reverse()))(s) : usual(s);
+      };
+    }
+    // sort run backwards (L334): the lists that sort to the answer are
+    // its orders, each once (equal items make the same list), the answer's
+    // own order first; none when the answer isn't in order. One at a time,
+    // each a step and checked by sorting it: a long answer has many. Run
+    // as its own code the search tried longer lists with no end.
+    if (f.k === "closure" && f.lambda === sortDef && sortDef !== undefined && args.length === 1) {
+      const usual = called(f);
+      return (s) => {
+        const items = (t: Term): Term[] | null => {
+          const xs: Term[] = [];
+          for (;;) {
+            const w = walk(t, s);
+            if (isData(w) && w.tag === NIL) return xs;
+            if (!isData(w) || w.tag !== CONS) return null;
+            xs.push(w.fields[0]);
+            t = w.fields[1];
+          }
+        };
+        const answer = items(args[0]) ? null : items(out)?.map((x) => ground(x, s));
+        if (!answer || answer.some((x) => x === undefined)) return usual(s);
+        const keys = answer.map((x) => JSON.stringify(x, (_, v) => (typeof v === "bigint" ? `${v}n` : v)));
+        // The orders after `taken`, each place's item one not taken yet and
+        // not equal to one tried at that place already.
+        const orders = (taken: number[], then: () => Stream): Stream => {
+          if (taken.length === answer.length) {
+            if (s.spend && !s.spend()) return null;
+            return mplus(conj(eq(args[0], list(taken.map((i) => answer[i] as Term))), usual)(s), then);
+          }
+          const tried = new Set<string>();
+          const at = (i: number): Stream => {
+            if (i >= answer.length) return then();
+            if (taken.includes(i) || tried.has(keys[i])) return at(i + 1);
+            tried.add(keys[i]);
+            return orders([...taken, i], () => at(i + 1));
+          };
+          return at(0);
+        };
+        return orders([], () => null);
       };
     }
     if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {
