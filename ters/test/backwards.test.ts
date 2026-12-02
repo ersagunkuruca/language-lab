@@ -1516,3 +1516,25 @@ test("a set read whole with an unknown item in it run backwards ends", () => {
   for (const name of ["difference", "intersection", "smallest", "a set of it"]) assert.ok(Number([...r.call(r.value(c.named(name)))][0]) <= 1, name);
   assert.deepEqual((fromList([...r.call(r.value(c.named("known")))][0]) as Value[]).map(Number), [2]);
 });
+
+// L365: slice run backwards for where it starts or ends listed nothing.
+// The text known, each place in turn, kept where the slice is the answer.
+test("slice run backwards finds where it starts and where it ends", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: (n: Id) => Id, y: string) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["n"], f), k.lit(y)))));
+    k.define(k.def("end"), all((n) => k.call(TEXT_OPS.slice, k.lit("abcdef"), k.int(1), n), "bc"));
+    k.define(k.def("start"), all((n) => k.call(TEXT_OPS.slice, k.lit("abcdef"), n, k.int(4)), "cd"));
+    k.define(k.def("both"), all((n) => k.call(TEXT_OPS.slice, k.lit("abab"), n, k.call(INT_OPS.add, n, k.int(2))), "ab"));
+    k.define(k.def("not there"), all((n) => k.call(TEXT_OPS.slice, k.lit("abc"), k.int(0), n), "z"));
+    k.define(k.def("empty"), all((n) => k.call(TEXT_OPS.slice, k.lit("abc"), n, k.int(2)), ""));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("end"), [3]);
+  assert.deepEqual(run("start"), [2]);
+  assert.deepEqual(run("both"), [0, 2]);
+  assert.deepEqual(run("not there"), []);
+  assert.deepEqual(run("empty"), [2, 3]);
+});
