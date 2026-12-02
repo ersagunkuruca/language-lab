@@ -3213,6 +3213,16 @@ export function interpreter(given: Code, opts: Options = {}) {
         },
       });
     }
+    // An array of a list, and an array's items (L385): either way round
+    // once one side is known, the other the same items. So `tensor of`
+    // runs backwards for its items, which go through an array.
+    if (id === ARRAY_OPS.of || id === ARRAY_OPS.items) {
+      const there = STD_IMPL[id], back = STD_IMPL[id === ARRAY_OPS.of ? ARRAY_OPS.items : ARRAY_OPS.of];
+      return wait({
+        k: "later", text: id === ARRAY_OPS.of ? "array of" : "items of array", on: [a, out], ready: (s) => ground(a, s) !== undefined || ground(out, s) !== undefined,
+        then: (s) => (ground(a, s) !== undefined ? eq(out, fromValue(there(toValue(deep(a, s)))))(s) : eq(a, fromValue(back(toValue(deep(out, s)))))(s)),
+      });
+    }
     // An array's front (C137 s3e): forward once the array is known;
     // backwards, once the Option is known, the array made from its first
     // item and rest, or the empty array. So `array of List`'s match runs

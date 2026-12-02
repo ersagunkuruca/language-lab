@@ -1730,3 +1730,28 @@ test("padded start and padded end run backwards for the fill", () => {
   assert.deepEqual(run("other text"), []);
   assert.deepEqual(run("unpadded"), []);
 });
+
+// L385: tensor of run backwards for its items listed nothing: the
+// items go through an array, and array of had no way backwards. An
+// array of a list and an array's items each run the other way once one
+// side is known.
+test("tensor of runs backwards for its items", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), tensorOf = find("tensor of");
+  const c = program((k) => {
+    const ints = (...xs: Id[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, x, tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const made = (shape: number[], items: number[]) => k.call(tensorOf, ints(...shape.map((n) => k.int(n))), ints(...items.map((n) => k.int(n))));
+    k.define(k.def("items"), all((t) => k.call(tensorOf, ints(k.int(2), k.int(2)), t), made([2, 2], [1, 2, 3, 4])));
+    k.define(k.def("one item"), all((x) => k.call(tensorOf, ints(k.int(2)), ints(x, k.int(2))), made([2], [1, 2])));
+    k.define(k.def("other item"), all((x) => k.call(tensorOf, ints(k.int(2)), ints(x, k.int(2))), made([2], [1, 3])));
+    k.define(k.def("other shape"), all((t) => k.call(tensorOf, ints(k.int(3)), t), made([2], [1, 2])));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]) as Value[];
+  assert.deepEqual(run("items").map((l) => (fromList(l) as Value[]).map(Number)), [[1, 2, 3, 4]]);
+  assert.deepEqual(run("one item").map(Number), [1]);
+  assert.deepEqual(run("other item"), []);
+  assert.deepEqual(run("other shape"), []);
+});
