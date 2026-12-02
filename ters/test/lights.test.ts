@@ -1,0 +1,68 @@
+// Lights and panes (examples/lights-page, G28b): tinted panes at their
+// depths and sparks among them, each lamp's shadow map keeping the panes'
+// depth and tint. Interpreted here: the panes and sparks, the passes, and
+// light through a pane coloured by it. These were rain-page's fronds tests
+// (G26b, G15c) until the rain split (G28).
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { infer } from "../src/lang/infer.ts";
+import { loadProgram } from "../src/lang/load.ts";
+import { makeRunner, type Value } from "../src/lang/run.ts";
+import { evaluatorCall } from "../src/lang/html.ts";
+import { rasterize } from "../src/lang/raster.ts";
+import { FRAME_V } from "../src/lang/std.ts";
+import { listOf } from "../src/lang/std-values.ts";
+
+const p = loadProgram(join(import.meta.dirname, "../examples/lights-page"));
+// The back wall's lightmap and the pillars' field traced small: the
+// evaluator takes about 25 ms a texel, and no test here reads them.
+for (const [n, v] of [["wall width", 16], ["wall height", 12], ["field width", 16], ["field height", 12]] as const) {
+  const d = p.own.defs.find((d) => p.pres.names[d] === n)!;
+  (p.code.nodes[(p.code.nodes[d] as { body: string }).body] as { value: number }).value = v;
+}
+const info = infer(p.code, p.pres.names, undefined, p.options);
+const named = (n: string) => p.own.defs.find((d) => p.pres.names[d] === n)!;
+const r = makeRunner(p.code, info, { print: () => {} });
+const call = (f: string, ...xs: Value[]) => [...r.call(r.value(named(f)), ...xs)][0] as Value;
+type Rec = { fields: Value[] };
+const num = (v: Value) => (typeof v === "number" ? v : (v as Rec).fields[0] as number);
+const items = (l: Value) => { const out: Rec[] = []; for (let c = l as Rec; c.fields.length; c = c.fields[1] as Rec) out.push(c.fields[0] as Rec); return out; };
+const frame = call("frame of", r.value(named("start room"))) as Rec;
+const passes = items(frame.fields[0]).filter((p) => (p as unknown as { tag: string }).tag === FRAME_V.pass);
+
+test("lights: checked; panes at their depths, farthest first, with the sparks among them (G26b)", () => {
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const panes = items(call("panes at", 0));
+  assert.equal(panes.length, 12);
+  // How far back: panes from 0.22 to 0.88, made farthest first so each is
+  // drawn over those behind it; sparks 0.3 to 0.9.
+  const far = panes.map((f) => num(f.fields[1]));
+  for (const f of far) assert.ok(f >= 0.2 && f <= 0.9);
+  for (let i = 1; i < far.length; i++) assert.ok(far[i] < far[i - 1]);
+  const sparks = items(call("sparks at", 0));
+  assert.equal(sparks.length, 300);
+  for (const f of sparks) assert.ok(num(f.fields[2]) >= 0.3 && num(f.fields[2]) <= 0.9);
+  assert.ok(sparks.some((f) => num(f.fields[2]) < 0.4) && sparks.some((f) => num(f.fields[2]) > 0.8));
+  const pass = passes.at(-1)!;
+  assert.equal(items(pass.fields[3]).length, 3, "room, panes, sparks");
+});
+
+test("lights: each lamp's shadow map keeps the panes' depth and tint, and colours the light through them (G15c)", () => {
+  // Three shadow maps, one a lamp, then the picture.
+  const into = passes.map((p) => p.fields[0] as unknown as { tag: string; fields: Value[] });
+  assert.deepEqual(into.map((t) => (t.tag === FRAME_V.texture ? String(t.fields[0]) : "screen")), ["shadow one", "shadow two", "shadow three", "screen"]);
+  // A shadow map keeps the panes' depth from its lamp: some texels nearer than the front.
+  const one = rasterize({ ...frame, fields: [listOf([passes[0]])] } as unknown as Value, 48, 36, evaluatorCall).rgba;
+  let near = 0;
+  for (let i = 0; i < one.length; i += 4) if (one[i] < 250) near++;
+  assert.ok(near > 20, `${near} texels with a pane`);
+  // With the maps kept empty (no pane in the way of any lamp) the panes
+  // are lit by white light: the light through a nearer pane is dimmer.
+  const empty = { ...frame, fields: [listOf(items(frame.fields[0]).map((p) => (passes.slice(0, 3).includes(p) ? { ...p, fields: [p.fields[0], p.fields[1], p.fields[2], listOf([])] } : p)))] };
+  const a = rasterize(frame as unknown as Value, 32, 24, evaluatorCall).rgba, b = rasterize(empty as unknown as Value, 32, 24, evaluatorCall).rgba;
+  let darker = 0, lighter = 0;
+  for (let i = 0; i < a.length; i += 4) { const da = a[i] + a[i + 1] + a[i + 2], db = b[i] + b[i + 1] + b[i + 2]; if (da < db) darker++; if (da > db) lighter++; }
+  assert.ok(darker > 20 && darker > 2 * lighter, `${darker} darker, ${lighter} lighter in shadow`);
+});

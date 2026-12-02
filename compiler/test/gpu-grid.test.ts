@@ -1,8 +1,8 @@
-// The grid (G15b2, LIGHTS.md): rain-page's glass sums the glow of the
-// fireflies within reach of each place on it. Its fragment reads only the
-// fireflies filed in its place's cell of a grid over their places, which
-// two compute passes build when the fireflies move (gpu-draws.ts,
-// gpu-frame.ts). The picture is the one drawn reading every firefly,
+// The grid (G15b2, LIGHTS.md): lights-page's room sums the glow of the
+// sparks within reach of each place on it. Its fragment reads only the
+// sparks filed in its place's cell of a grid over their places, which
+// two compute passes build when the sparks move (gpu-draws.ts,
+// gpu-frame.ts). The picture is the one drawn reading every spark,
 // pixel for pixel. Run in headless Chromium (SwiftShader's WebGPU);
 // skipped where there is none.
 
@@ -25,16 +25,16 @@ const chromiumPath = (): string | undefined => {
 };
 const exe = chromiumPath();
 
-// rain-page's first glass, drawn once at the start: no ticks, so both
-// pages draw the same fireflies.
+// lights-page's first picture, drawn once at the start: no ticks, so both
+// pages draw the same sparks.
 function still(held?: (lines: string[]) => void): string {
-  const program = join(dir, held ? "rain-held" : "rain"), out = `${program}.html`;
-  cpSync(join(import.meta.dirname, "../../ters/examples/rain-page"), program, { recursive: true });
+  const program = join(dir, held ? "lights-held" : "lights"), out = `${program}.html`;
+  cpSync(join(import.meta.dirname, "../../ters/examples/lights-page"), program, { recursive: true });
   const s = new Session(program);
   s.remove("main");
   s.define("main", "function", []);
   const hole = /□#(\w+)/.exec(s.view("main"))![1];
-  s.replace(hole, `with([attribute("width", "320"), attribute("height", "240"), render(() => frame of(start pane, 1.0))], tag("canvas", nil))`);
+  s.replace(hole, `with([attribute("width", "320"), attribute("height", "240"), render(() => frame of(start room))], tag("canvas", nil))`);
   s.save();
   if (held) {
     assert.equal(spawnSync(process.execPath, [lab, "decisions", program], { encoding: "utf8" }).status, 0);
@@ -48,7 +48,7 @@ function still(held?: (lines: string[]) => void): string {
 }
 const html = still();
 
-test("rain-page's glass reads its fireflies by cell of a grid two passes build (G15b2)", () => {
+test("lights-page's room reads its sparks by cell of a grid two passes build (G15b2)", () => {
   const page = readFileSync(html, "utf8");
   assert.equal((page.match(/fn lab_grid\d+_bounds\(/g) ?? []).length, 1);
   assert.equal((page.match(/fn lab_grid\d+_main\(/g) ?? []).length, 1);
@@ -59,25 +59,25 @@ test("rain-page's glass reads its fireflies by cell of a grid two passes build (
 // The grid is the compiler's choice, written in the program's decisions
 // (G15b2b) by the within reach call as written: a person may hold it to
 // every item, no grid.
-test("rain-page's within reach is a decisions entry, held to every item it has no grid (G15b2b)", () => {
+test("lights-page's within reach is a decisions entry, held to every item it has no grid (G15b2b)", () => {
   let entry = "";
   const page = readFileSync(still((lines) => {
-    const at = lines.findIndex((l) => / way: glass colour's items within reach: /.test(l));
+    const at = lines.findIndex((l) => / way: room colour's items within reach: /.test(l));
     assert.ok(at >= 0, lines.join("\n"));
-    assert.match(lines[at], /^\S+ way: glass colour's items within reach: grid; among every item, grid; target JavaScript page$/);
+    assert.match(lines[at], /^\S+ way: room colour's items within reach: grid; among every item, grid; target JavaScript page$/);
     assert.equal(lines.filter((l) => /items within reach/.test(l)).length, 1);
     const call = lines[at].split(" ")[0];
     // The call as written, not a copy lowering made.
-    assert.equal(JSON.parse(readFileSync(join(dir, "rain-held", "code.json"), "utf8")).nodes[call]?.kind, "call");
+    assert.equal(JSON.parse(readFileSync(join(dir, "lights-held", "code.json"), "utf8")).nodes[call]?.kind, "call");
     lines[at] = entry = `held ${lines[at].replace(": grid;", ": every item;")}`;
   }), "utf8");
   assert.doesNotMatch(page, /fn lab_grid\d+_main\(/);
   assert.doesNotMatch(page, /grids:\[/);
-  const said = spawnSync(process.execPath, [lab, "check", join(dir, "rain-held")], { encoding: "utf8" }).stdout.split("\n").filter((l) => /^(held   |stale  |new    )/.test(l));
+  const said = spawnSync(process.execPath, [lab, "check", join(dir, "lights-held")], { encoding: "utf8" }).stdout.split("\n").filter((l) => /^(held   |stale  |new    )/.test(l));
   assert.deepEqual(said, [`held   ${entry.split(" ")[1]} (JavaScript page): every item read, where the compiler would read them by a grid`]);
 });
 
-test("rain-page's glass by the grid is the picture drawn reading every firefly (G15b2)", { skip: !exe && "no Chromium" }, async () => {
+test("lights-page's room by the grid is the picture drawn reading every spark (G15b2)", { skip: !exe && "no Chromium" }, async () => {
   const { chromium } = await import("../../ters/node_modules/playwright-core/index.mjs");
   const browser = await chromium.launch({ executablePath: exe, args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader"] });
   const picture = async (off: boolean) => {
@@ -136,27 +136,27 @@ test("rain-page's glass by the grid is the picture drawn reading every firefly (
   } finally { await browser.close(); }
 });
 
-// A main of its own that ticks rain-page's hail, whose touches are found
+// A main of its own that ticks shapes-page's pile, whose touches are found
 // by `neighbours` on a grid, compiled to a module (not a page): the
 // grid's runtime gives up where it can't take the places, so the checks
 // of what may fail count it so, not by a runtime table it isn't in
-// (G19e, which measured the hail so).
-test("rain-page's hail compiles to a module and ticks as the evaluator does (G19e)", () => {
-  const program = join(dir, "rain-hail");
-  cpSync(join(import.meta.dirname, "../../ters/examples/rain-page"), program, { recursive: true });
+// (G19e, which measured rain-page's hail so before the rain split, G28).
+test("shapes-page's pile compiles to a module and ticks as the evaluator does (G19e)", () => {
+  const program = join(dir, "shapes-pile");
+  cpSync(join(import.meta.dirname, "../../ters/examples/shapes-page"), program, { recursive: true });
   const s = new Session(program);
-  s.define("hail after", "function", ["n"]);
-  s.replace("hail after", "fold range(n); nil → no hail; cons(i, r) with h → hail ticked(h, 120 + n - 1 - i, wipe(false, half, half))", "□");
-  // The stones' neighbours counted in a fold, as G19e's measure does: a
+  s.define("pile after", "function", ["n"]);
+  s.replace("pile after", "fold range(n); nil → no shapes; cons(i, r) with h → pile ticked(h, 120 + n - 1 - i, pointer(false, half, half))", "□");
+  // The shapes' neighbours counted in a fold, as G19e's measure does: a
   // fold's arm is asked what may fail, the grid in it too.
   s.define("near sum", "function", ["ss", "k"]);
-  s.replace("near sum", "fold range(k); nil → 0; cons(i, r) with c → c + length(neighbours(ss, stone place, 0.06))", "□");
+  s.replace("near sum", "fold range(k); nil → 0; cons(i, r) with c → c + length(neighbours(ss, shape place, 0.15))", "□");
   s.remove("main");
   s.define("main", "function", []);
   const hole = /□#(\w+)/.exec(s.view("main"))![1];
-  s.replace(hole, "print(show((near sum(hail after(80).stones, 3), map(hail after(80).stones, (t) => t.x + t.y))))");
+  s.replace(hole, "print(show((near sum(pile after(80).stones, 3), map(pile after(80).stones, (t) => t.x + t.y))))");
   s.save();
-  const out = join(dir, "rain-hail.mjs");
+  const out = join(dir, "shapes-pile.mjs");
   const c = spawnSync(process.execPath, [lab, "compile", program, "-o", out], { encoding: "utf8" });
   assert.equal(c.status, 0, c.stderr);
   const compiled = spawnSync(process.execPath, [out], { encoding: "utf8" });

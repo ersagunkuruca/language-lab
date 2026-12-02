@@ -2,8 +2,7 @@
 
 Circles and bars fall into a box, one every half second, bounce, roll
 and settle into a pile. Drag across the box to push them; a fast push
-throws them about, and a push along the floor sweeps them out over its
-end. Each shape stays forty seconds, then fades, so the box never fills.
+throws them about. Each shape stays forty seconds, then fades, so the box never fills.
 
 It shows rigid bodies written as plain records and lists (BACKLOG G19,
 RIGID-BODIES.md). Each tick finds which shapes may touch by std's
