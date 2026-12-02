@@ -1634,3 +1634,29 @@ test("padded start and padded end run backwards find the width", () => {
   assert.deepEqual(run("other fill"), []);
   assert.deepEqual(run("shorter"), []);
 });
+
+// L379: a queue run backwards listed nothing: front of(queue of([x, 2]))
+// = 1 waited for all of the list before making its queue. A function
+// that doesn't call itself runs once something of its inputs or its
+// value is known.
+test("queues and priority queues run backwards for an item", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const ints = (...xs: Id[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, x, tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("front"), all((x) => k.call(find("front of"), k.call(find("queue of"), ints(x, k.int(2)))), k.int(1)));
+    k.define(k.def("queued"), all((x) => k.call(find("queue items"), k.call(find("queued"), k.call(find("queue of"), ints(k.int(1))), x)), ints(k.int(1), k.int(2))));
+    k.define(k.def("sized"), all((x) => k.call(INT_OPS.add, k.call(find("queue size"), k.call(find("queue of"), ints(x, k.int(2)))), x), k.int(3)));
+    k.define(k.def("soonest"), all((x) => k.call(find("soonest"), k.call(find("priority queue of"), ints(k.call(PAIR_V, x, k.lit("a")), k.call(PAIR_V, k.int(2), k.lit("b"))))), k.call(PAIR_V, k.int(1), k.lit("a"))));
+    k.define(k.def("not there"), all((x) => k.call(find("queue items"), k.call(find("queued"), k.call(find("queue of"), ints(k.int(1))), x)), ints(k.int(5), k.int(2))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("front"), [1]);
+  assert.deepEqual(run("queued"), [2]);
+  assert.deepEqual(run("sized"), [1]);
+  assert.deepEqual(run("soonest"), [1]);
+  assert.deepEqual(run("not there"), []);
+});
