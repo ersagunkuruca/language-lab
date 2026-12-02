@@ -1129,6 +1129,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const repeatedDef = bodyOf("repeated");
   // after prefix (L341): its lambda.
   const afterPrefixDef = bodyOf("after prefix");
+  // flat map (L359b): its lambda.
+  const flatMapDef = bodyOf("flat map");
   // length (L359a): its lambda.
   const lengthDef = bodyOf("length");
   // item at (L342): its lambda.
@@ -1810,6 +1812,35 @@ export function interpreter(given: Code, opts: Options = {}) {
         };
         const answer = items(args[0]) ? null : items(out);
         return answer ? eq(args[0], list(answer.reverse()))(s) : usual(s);
+      };
+    }
+    // flat map over a list whose items aren't all known, backwards
+    // (L359b): the answer is cut into as many runs as the list has items,
+    // each run what the function gives for its item, the shorter first
+    // runs first. As its own code it never ended: flatten was searched
+    // for a list of lists before map had given that list its length.
+    if (f.k === "closure" && f.lambda === flatMapDef && flatMapDef !== undefined && args.length === 2) {
+      const usual = called(f);
+      return (s) => {
+        const spine = (t: Term): Term[] | null => {
+          const xs: Term[] = [];
+          for (;;) {
+            const w = walk(t, s);
+            if (isData(w) && w.tag === NIL) return xs;
+            if (!isData(w) || w.tag !== CONS) return null;
+            xs.push(w.fields[0] as Term);
+            t = w.fields[1] as Term;
+          }
+        };
+        const xs = known(args[0], s) ? null : spine(args[0]), ys = xs && spine(out), fn = walk(args[1], s);
+        if (!xs || !ys || fn instanceof LVar) return usual(s);
+        const runs = (i: number, from: number): Goal => (st) => {
+          if (i === xs.length) return from === ys.length ? unit(st) : null;
+          const cut = (n: number): Stream => (n > ys.length ? null
+            : mplus(conj(apply(fn, [xs[i]], list(ys.slice(from, n))), runs(i + 1, n))(st), () => cut(n + 1)));
+          return i === xs.length - 1 ? conj(apply(fn, [xs[i]], list(ys.slice(from))), runs(i + 1, ys.length))(st) : cut(from);
+        };
+        return runs(0, 0)(s);
       };
     }
     // length of a list whose items aren't all known (L359a): how many
