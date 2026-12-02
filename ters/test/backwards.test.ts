@@ -1356,3 +1356,21 @@ test("sort of a list with an unknown item in it run backwards finds the item", (
   assert.deepEqual(run("a pair"), [3]);
   assert.deepEqual(run("not these"), []);
 });
+
+// L359a: length of a list with an item not yet known waited for the item,
+// so sum([x, 2]) + length([x, 2]) = 7 listed nothing. How many items there
+// are is known once the list's shape is.
+test("length of a list with an unknown item in it is worked out from its shape", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), length = find("length"), sum = find("sum");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), k.int(y)))));
+    k.define(k.def("both"), all((x) => k.call(INT_OPS.add, k.call(sum, k.call(S.listOf, x, k.int(2))), k.call(length, k.call(S.listOf, x, k.int(2)))), 7));
+    k.define(k.def("times"), all((x) => k.call(INT_OPS.mul, x, k.call(length, k.call(S.listOf, x, k.int(2), k.int(5)))), 12));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("both"), [3]);
+  assert.deepEqual(run("times"), [4]);
+});

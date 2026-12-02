@@ -1129,6 +1129,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const repeatedDef = bodyOf("repeated");
   // after prefix (L341): its lambda.
   const afterPrefixDef = bodyOf("after prefix");
+  // length (L359a): its lambda.
+  const lengthDef = bodyOf("length");
   // item at (L342): its lambda.
   const itemAtDef = bodyOf("item at");
   // replace at (L356): its lambda.
@@ -1426,7 +1428,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // unknown it is an equation as Int's are (L299j).
   const isBuiltinCall = (id: Id) => {
     const h = nodes[(nodes[id] as Call).fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
-    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && (fractionOps.has(t.body) || t.body === fractionPower));
+    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && (fractionOps.has(t.body) || t.body === fractionPower || t.body === lengthDef));
   };
 
   // What a waiting goal needs: a call its inputs or its value, a solve
@@ -1809,6 +1811,26 @@ export function interpreter(given: Code, opts: Options = {}) {
         const answer = items(args[0]) ? null : items(out);
         return answer ? eq(args[0], list(answer.reverse()))(s) : usual(s);
       };
+    }
+    // length of a list whose items aren't all known (L359a): how many
+    // there are is known once the list's shape is, so it is worked out
+    // then, and waits as its own code would until the shape or the answer
+    // is known. `sum([x, 2]) + length([x, 2]) = 7` listed nothing: length
+    // waited for x.
+    if (f.k === "closure" && f.lambda === lengthDef && lengthDef !== undefined && args.length === 1) {
+      const usual = called(f);
+      const count = (s: State): number | null => {
+        let n = 0;
+        for (let t = walk(args[0], s); ; n++) {
+          if (isData(t) && t.tag === NIL) return n;
+          if (!isData(t) || t.tag !== CONS) return null;
+          t = walk(t.fields[1] as Term, s);
+        }
+      };
+      return wait({
+        k: "later", text: "length", on: [args[0], out], ready: (s) => count(s) !== null || known(out, s),
+        then: (s) => { const n = count(s); return n === null ? usual(s) : eq(out, norm(BigInt(n)) as Term)(s); },
+      });
     }
     // sort run backwards (L334): the lists that sort to the answer are
     // its orders, each once (equal items make the same list), the answer's
