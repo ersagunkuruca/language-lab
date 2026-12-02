@@ -1142,8 +1142,24 @@ export function buildPrelude(): Module {
   ])));
   const signedDigits = k.def("signed digits read");
   k.define(signedDigits, k.fn(["text"], (t) => signOf(t, (sg, rest) => k.call(INT_OPS.mul, sg, k.call(digitsRead, rest)))));
+  // A fraction's text as show writes it ("1/3", "-7/2", L352): a whole
+  // top over a whole bottom that is not 0, in lowest terms.
+  const fractionRead = k.def("fraction text read");
+  k.define(fractionRead, k.fn(["top", "bottom"], (a, b) => k.let("below", k.call(digitsRead, b), (d) =>
+    k.if(k.equal(d, k.int(0)), k.call(S.fail), k.call(INT_OPS.lowestTerms, k.call(signedDigits, a), d)))));
+  const decimalText = k.def("decimal text read");
   const decimalRead = k.def("decimal read");
-  k.define(decimalRead, k.fn(["text"], (t) => k.match(k.call(TEXT_OPS.split, k.call(TEXT_OPS.joinAll, k.call(TEXT_OPS.split, t, k.lit("E")), k.lit("e")), k.lit("e")), [
+  k.define(decimalRead, k.fn(["text"], (t) => k.match(k.call(TEXT_OPS.split, t, k.lit("/")), [
+    { variant: NIL, names: [], body: () => k.call(S.fail) },
+    { variant: CONS, names: ["top", "more"], body: ([a, more]) => k.match(more, [
+      { variant: NIL, names: [], body: () => k.call(decimalText, t) },
+      { variant: CONS, names: ["bottom", "others"], body: ([b, others]) => k.match(others, [
+        { variant: NIL, names: [], body: () => k.call(fractionRead, a, b) },
+        { variant: CONS, names: ["another", "rest"], body: () => k.call(S.fail) },
+      ]) },
+    ]) },
+  ])));
+  k.define(decimalText, k.fn(["text"], (t) => k.match(k.call(TEXT_OPS.split, k.call(TEXT_OPS.joinAll, k.call(TEXT_OPS.split, t, k.lit("E")), k.lit("e")), k.lit("e")), [
     { variant: NIL, names: [], body: () => k.call(S.fail) },
     { variant: CONS, names: ["mantissa", "more"], body: ([m, more]) => k.match(more, [
       { variant: NIL, names: [], body: () => signOf(m, (sg, rest) => k.call(decimalMantissa, sg, rest, k.int(0))) },
@@ -1155,7 +1171,7 @@ export function buildPrelude(): Module {
   ])));
   const readAlgebraic = k.def("read algebraic");
   k.define(readAlgebraic, k.fn(["text"], (t) => k.match(k.call(decimalRead, t), [{ variant: PAIR_V, names: ["top", "bottom"], body: ([a, b]) => k.call(ALGEBRAIC_OPS.fraction, a, b) }])));
-  divisions.push(digitsRead, decimalOfParts, decimalMantissa, signedDigits, decimalRead, readAlgebraic,
+  divisions.push(digitsRead, decimalOfParts, decimalMantissa, signedDigits, fractionRead, decimalText, decimalRead, readAlgebraic,
     impl("reading at float64", READING_V, [TEXT_OPS.readNumber]), impl("reading at algebraic", READING_V, [readAlgebraic]));
   // Each item's key worked out once (I376: larder's shopping asked key 2n
   // log n times, its keys sums of packs): the items paired with their keys

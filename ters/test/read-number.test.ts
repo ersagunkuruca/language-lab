@@ -41,9 +41,11 @@ test("L176: read number reads decimals, signs and exponents, and nothing else", 
 // from where it is used, as a literal does, and left open it is an exact
 // fraction. Evaluated and compiled.
 test("L330: read number is read at the type of where it is used, exactly when left open", async () => {
-  const texts = ["30.5", "-2", ".5", "1e-3", "+7.25E2", "0.10", "-0", "5.", "007", "", "1,5", "abc", "--1", "1e", ".", "1.5.2", "1e2e3", "+-5"];
-  const open = ["30.5", "-2", "0.5", "0.001", "725", "0.1", "0", "5", "7", "none", "none", "none", "none", "none", "none", "none", "none", "none"];
-  const whole = ["none", "-1", "none", "none", "726", "none", "1", "6", "8", "none", "none", "none", "none", "none", "none", "none", "none", "none"];
+  const texts = ["30.5", "-2", ".5", "1e-3", "+7.25E2", "0.10", "-0", "5.", "007", "", "1,5", "abc", "--1", "1e", ".", "1.5.2", "1e2e3", "+-5", "1/3", "-7/2", "4/2", "1/0", "1/2/3", "/3", "1/", "0.5/2", "1/-3"];
+  const open = ["30.5", "-2", "0.5", "0.001", "725", "0.1", "0", "5", "7", "none", "none", "none", "none", "none", "none", "none", "none", "none",
+    // A fraction as show writes it (L352): whole over whole, not over 0.
+    "1/3", "-3.5", "2", "none", "none", "none", "none", "none", "none"];
+  const whole = ["none", "-1", "none", "none", "726", "none", "1", "6", "8", "none", "none", "none", "none", "none", "none", "none", "none", "none", "none", "none", "3", "none", "none", "none", "none", "none", "none"];
   const or = (k: Lang, v: () => Id) => k.call(S.first, k.thunk(() => k.call(SHOW_ANY, v())), k.thunk(() => k.lit("none")));
   const [ran, compiled] = await both((k) => [
     // Left open: the decimal itself.
