@@ -1395,3 +1395,27 @@ test("flat map over a list with an unknown item in it run backwards finds the it
   assert.deepEqual(run("second"), [5]);
   assert.deepEqual(run("not so"), []);
 });
+
+// L359c: sort by run backwards never ended. With its key known it lists
+// the answer's orders as sort does, each checked by sorting it by the key
+// (a stable sort: equal keys stay in their order).
+test("sort by run backwards lists the orders that sort to the answer", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), sortBy = find("sort by");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const down = () => k.fn(["y"], (y) => k.call(INT_OPS.neg, y)), square = () => k.fn(["y"], (y) => k.call(INT_OPS.mul, y, y));
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("orders"), all((xs) => k.call(sortBy, xs, down()), items(2, 1)));
+    k.define(k.def("equal keys"), all((xs) => k.call(sortBy, xs, square()), items(1, -1, 2)));
+    k.define(k.def("out of order"), all((xs) => k.call(sortBy, xs, down()), items(1, 2)));
+    k.define(k.def("an item"), all((x) => k.call(sortBy, k.call(S.listOf, k.int(3), x), down()), items(5, 3)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const lists = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map((l) => (fromList(l) as Value[]).map(Number));
+  assert.deepEqual(lists("orders"), [[2, 1], [1, 2]]);
+  assert.deepEqual(lists("equal keys"), [[1, -1, 2], [1, 2, -1], [2, 1, -1]]);
+  assert.deepEqual(lists("out of order"), []);
+  assert.deepEqual((fromList([...r.call(r.value(c.named("an item")))][0]) as Value[]).map(Number), [5]);
+});
