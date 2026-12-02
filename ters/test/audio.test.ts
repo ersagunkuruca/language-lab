@@ -464,9 +464,16 @@ test("a tape in a cell, overdubbed with write at: the same both ways, and a bloc
   const blocks = async (n: number) => {
     const { p, main } = tapeSound(n), play = await soundOf(p, main, "core"), block = sine(128, 0.5);
     play(block, 48000);
-    const t = performance.now();
-    for (let b = 0; b < 20; b++) play(block, 48000);
-    return performance.now() - t;
+    // The best of three timings: one alone was once slow on a busy
+    // runner (short 13 ms, long 114 ms on main, 2026-12-02), and a pause
+    // only ever adds.
+    let best = Infinity;
+    for (let turn = 0; turn < 3; turn++) {
+      const t = performance.now();
+      for (let b = 0; b < 20; b++) play(block, 48000);
+      best = Math.min(best, performance.now() - t);
+    }
+    return best;
   };
   const [short, long] = [await blocks(48000), await blocks(480000)];
   assert.ok(long < 5 * short + 20, JSON.stringify({ short, long }));
