@@ -1152,6 +1152,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const kinds: [unknown, string][] = [[bodyOf("is digit"), "0123456789"], [bodyOf("is letter"), "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]];
   // starts with and ends with (L347): their lambdas.
   const startsWithDef = bodyOf("starts with"), endsWithDef = bodyOf("ends with");
+  // remove key and remove item (L361): their lambdas.
+  const removeKeyDef = bodyOf("remove key"), removeItemDef = bodyOf("remove item");
   // has key (L348): its lambda.
   const hasKeyDef = bodyOf("has key");
   // floor at a fraction and at an Algebraic, and round (L349): their
@@ -2178,6 +2180,29 @@ export function interpreter(given: Code, opts: Options = {}) {
           keys.push(pair.fields[0]);
         }
         const from = (i: number): Stream => (i >= keys.length ? null : mplus(eq(args[1], keys[i])(s), () => from(i + 1)));
+        return from(0);
+      };
+    }
+    // remove key and remove item run backwards for what was removed
+    // (L361): the map's keys (the set's items), each in turn in its order,
+    // kept where the map without it is the answer. Run as their own code
+    // they listed nothing: the comparisons waited for the key. (Where the
+    // answer is the map as it was, every key it hasn't got fits, and
+    // stays unlisted.)
+    if (f.k === "closure" && (f.lambda === removeKeyDef || f.lambda === removeItemDef) && f.lambda !== undefined && args.length === 2) {
+      const usual = called(f), map = f.lambda === removeKeyDef;
+      return (s) => {
+        const m = walk(args[0], s);
+        if (!(walk(args[1], s) instanceof LVar) || !known(args[0], s) || !known(out, s) || !isData(m) || m.tag !== (map ? MAP_V : SET_V)) return usual(s);
+        const held: Term[] = [];
+        for (let d = walk(m.fields[0], s); ; d = walk(d.fields[1], s)) {
+          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
+          if (d.tag === NIL) break;
+          const x = walk(d.fields[0], s);
+          if (map && (!isData(x) || x.tag !== PAIR_V)) return usual(s);
+          held.push(map ? (x as DataT).fields[0] : x);
+        }
+        const from = (i: number): Stream => (i >= held.length ? null : mplus(conj(eq(args[1], held[i]), usual)(s), () => from(i + 1)));
         return from(0);
       };
     }
