@@ -1162,3 +1162,23 @@ test("zipped run backwards for either list is the pairs' sides", () => {
   assert.deepEqual(run("first too short"), []);
   assert.deepEqual(run("first").map((xs) => (xs as Value[]).map(Number)), [[1, 2]]);
 });
+
+// L345: value at run backwards for the key listed nothing (its
+// comparisons waited for the key). The keys whose value is the answer.
+test("value at run backwards finds the keys that hold the value", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), valueAt = find("value at"), asMap = find("as map");
+  const c = program((k) => {
+    const entries = (...ps: [number, string][]) => k.call(asMap, ps.reduceRight<Id>((tail, [n, t]) => k.call(CONS, k.call(PAIR_V, k.int(n), k.lit(t)), tail), NIL));
+    const all = (m: Id, y: string) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["key"], (key) => k.call(valueAt, m, key)), k.lit(y)))));
+    k.define(k.def("one key"), all(entries([1, "a"], [2, "b"]), "b"));
+    k.define(k.def("two keys"), all(entries([1, "a"], [2, "b"], [3, "a"]), "a"));
+    k.define(k.def("no key"), all(entries([1, "a"]), "z"));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("one key"), [2]);
+  assert.deepEqual(run("two keys"), [1, 3]);
+  assert.deepEqual(run("no key"), []);
+});
