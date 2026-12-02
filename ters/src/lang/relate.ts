@@ -1143,6 +1143,9 @@ export function interpreter(given: Code, opts: Options = {}) {
   const startsWithDef = bodyOf("starts with"), endsWithDef = bodyOf("ends with");
   // has key (L348): its lambda.
   const hasKeyDef = bodyOf("has key");
+  // floor at a fraction and at an Algebraic, and round (L349): their
+  // lambdas.
+  const wholeDown = [bodyOf("floor of fraction"), bodyOf("floor of algebraic"), bodyOf("round")].filter((d) => d !== undefined);
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
   // Rational's case (L207f2), so this file names no number type of the
@@ -2033,6 +2036,20 @@ export function interpreter(given: Code, opts: Options = {}) {
         return from(0);
       };
     }
+    // floor at a fraction and at an Algebraic, and round, run backwards
+    // (L349, Ersagun's card 2026-12-02): every number from the answer up
+    // to the next whole one rounds down to it, and the whole one is
+    // listed, the answer itself, checked by running it (so an answer that
+    // isn't whole has none). ceiling is made of floor, and follows. Run as
+    // their own code they listed nothing. (A Float64's floor stays as it
+    // was: see S.floor below.)
+    if (f.k === "closure" && wholeDown.includes(f.lambda) && args.length === 1) {
+      const usual = called(f);
+      return wait({
+        k: "later", text: "round down", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
+        then: (s) => (known(args[0], s) ? usual(s) : conj(eq(args[0], out), usual)(s)),
+      });
+    }
     if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {
       const usual = called(f), nearest = builtin(INT_OPS.remainder, args, out, false);
       return (s) => {
@@ -2317,7 +2334,11 @@ export function interpreter(given: Code, opts: Options = {}) {
       case S.floor: case S.mod: case S.float32:
         // Many inputs give the same output (a whole interval, every multiple
         // of b, every number rounding to one f32): there's nothing to
-        // enumerate, so these only run forward.
+        // enumerate, so these only run forward. An exact number's floor
+        // lists the whole one of its interval (L349); a Float64's doesn't,
+        // as that one is the interval's edge, and a Float64 worked out to
+        // be it falls off: conjugate-page's grey, floor(v · 255 + 0.5)
+        // shown, found v = −0.5 / 255 for "0", which runs forward to −1.
         return wait({ k: "compute", args, out, f: STD_IMPL[id] as (...x: Value[]) => Value, text: id === S.floor ? "floor" : id === S.mod ? "mod" : "round to Float32" });
       case S.range: return wait({ k: "range", n: a, out });
       case S.less: return compare(args, out, both<number>((x, y) => x < y), both<number>((x, y) => x >= y));
