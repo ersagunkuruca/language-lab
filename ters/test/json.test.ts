@@ -139,3 +139,13 @@ test("json read joins a \\u surrogate pair into the one character it spells, as 
   const p = program((k) => k.call(lib("json read"), k.lit("\"\\ud83d x\"")));
   assert.throws(() => ran(p), (e: unknown) => /not JSON/.test(String((e as Error).message ?? e)));
 });
+
+// L380: csv rows run backwards never ended. It is the text csv printed
+// prints of the rows, where reading that gives the rows.
+test("csv rows run backwards is the text csv printed prints (L380)", () => {
+  const text = (rows: string[][]) => ran(program((k) => k.call(S.all, k.thunk(() => k.call(lib("inverse"), k.fn(["t"], (t) => k.call(lib("csv rows"), t)), k.listOf(...rows.map((r) => k.listOf(...r.map((x) => k.lit(x))))))))));
+  assert.equal(text([["a", "b"]]), '["a,b"]');
+  assert.equal(text([["a", "b"], ["c,d", "e"]]), JSON.stringify(['a,b\n"c,d",e']));
+  // No text printed reads as a last row of one empty field.
+  assert.equal(text([["a", "b"], [""]]), "[]");
+});

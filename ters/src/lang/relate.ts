@@ -1185,7 +1185,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // and a date's day number, each with the function that makes the
   // value of it.
   const wholeNumber = (v: unknown): v is Int => (typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint");
-  const written: { names: [string, string]; text: Id | null | undefined; read: Id | null | undefined; reads: (t: unknown) => boolean; whole?: (v: unknown) => boolean }[] = [{
+  const written: { names: [string, string]; text: Id | null | undefined; read: Id | null | undefined; reads: (t: unknown) => boolean; whole?: (v: unknown) => boolean; readerOnly?: boolean }[] = [{
     names: ["date text", "date read"], text: bodyOf("date text"), read: bodyOf("date read"),
     reads: (t) => {
       const m = typeof t === "string" && /^(\d{4,})-(\d\d)-(\d\d)$/.exec(t);
@@ -1232,6 +1232,11 @@ export function interpreter(given: Code, opts: Options = {}) {
     names: ["duration text", "duration read"], text: bodyOf("duration text"), read: bodyOf("duration read"),
     reads: (t) => typeof t === "string" && /^-?PT(?=\d)(\d+H)?(\d+M)?(\d+S)?$/.test(t),
     whole: (d) => Number.isInteger(d),
+  }, {
+    // CSV's reader only (L380): csv printed runs backwards as its own
+    // code. The text printed of the rows is checked by reading it, since
+    // not every list of rows is one a text reads as (a last empty row).
+    names: ["csv printed", "csv rows"], text: bodyOf("csv printed"), read: bodyOf("csv rows"), reads: () => false, readerOnly: true,
   }];
   // padded start and padded end (L369): their lambdas.
   const paddedDefs = [bodyOf("padded start"), bodyOf("padded end")];
@@ -2289,6 +2294,8 @@ export function interpreter(given: Code, opts: Options = {}) {
     // time text and time read the same (L372): run as their own code
     // they listed nothing, the hour, minute and second waiting for the
     // time's seconds.
+    // csv rows run backwards is the text csv printed prints of the rows
+    // (L380): as its own code it never ended.
     // instant text with instant read and duration text with duration
     // read the same (L377): the texts listed nothing run backwards, and
     // the readers broke the search (their stops, below).
@@ -2308,7 +2315,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // "2026-13-40" gave a 40th of a 13th month, outside the rule the
     // library keeps for Date; and date read never ended. A text date
     // read doesn't take is no date's.
-    const pair = f.k === "closure" ? written.find((w) => !!w.text && !!w.read && (w.text === f.lambda || w.read === f.lambda)) : undefined;
+    const pair = f.k === "closure" ? written.find((w) => !!w.text && !!w.read && ((w.text === f.lambda && !w.readerOnly) || w.read === f.lambda)) : undefined;
     if (f.k === "closure" && pair && args.length === 1) {
       const usual = called(f), writes = f.lambda === pair.text;
       return wait({
@@ -2322,7 +2329,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           // of half a second.
           if (!writes && pair.whole && !pair.whole(deep(out, s))) return null;
           const other = apply({ k: "closure", lambda: (writes ? pair.read : pair.text)!, env: new Map() }, [out], args[0]);
-          return (writes ? conj(other, usual) : other)(s);
+          return (writes || pair.readerOnly ? conj(other, usual) : other)(s);
         },
       });
     }
