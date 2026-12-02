@@ -1160,10 +1160,14 @@ export function interpreter(given: Code, opts: Options = {}) {
   const startsWithDef = bodyOf("starts with"), endsWithDef = bodyOf("ends with");
   // A text of a library type and its reader (L371): their lambdas, and
   // which texts the reader takes (it stops the program on any other).
-  const written: { name: string; text: Id | null | undefined; read: Id | null | undefined; reads: (t: string) => boolean }[] = [{
-    name: "date", text: bodyOf("date text"), read: bodyOf("date read"),
+  // The same for a number of one (L373): a time's seconds from midnight
+  // and a date's day number, each with the function that makes the
+  // value of it.
+  const wholeNumber = (v: unknown): v is Int => (typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint");
+  const written: { names: [string, string]; text: Id | null | undefined; read: Id | null | undefined; reads: (t: unknown) => boolean }[] = [{
+    names: ["date text", "date read"], text: bodyOf("date text"), read: bodyOf("date read"),
     reads: (t) => {
-      const m = /^(\d{4,})-(\d\d)-(\d\d)$/.exec(t);
+      const m = typeof t === "string" && /^(\d{4,})-(\d\d)-(\d\d)$/.exec(t);
       if (!m) return false;
       const year = BigInt(m[1]), month = Number(m[2]), day = Number(m[3]);
       const leap = year % 4n === 0n && (year % 100n !== 0n || year % 400n === 0n);
@@ -1171,8 +1175,14 @@ export function interpreter(given: Code, opts: Options = {}) {
     },
   }, {
     // A time of day's (L372): hour:minute:second, two digits each.
-    name: "time", text: bodyOf("time text"), read: bodyOf("time read"),
-    reads: (t) => { const m = /^(\d\d):(\d\d):(\d\d)$/.exec(t); return !!m && Number(m[1]) <= 23 && Number(m[2]) <= 59 && Number(m[3]) <= 59; },
+    names: ["time text", "time read"], text: bodyOf("time text"), read: bodyOf("time read"),
+    reads: (t) => { const m = typeof t === "string" && /^(\d\d):(\d\d):(\d\d)$/.exec(t); return !!m && Number(m[1]) <= 23 && Number(m[2]) <= 59 && Number(m[3]) <= 59; },
+  }, {
+    // A time of day is the seconds of one day, 0 to 86399.
+    names: ["seconds of day", "time of seconds"], text: bodyOf("seconds of day"), read: bodyOf("time of seconds"),
+    reads: (n) => wholeNumber(n) && BigInt(n) >= 0n && BigInt(n) < 86400n,
+  }, {
+    names: ["day number", "date of day number"], text: bodyOf("day number"), read: bodyOf("date of day number"), reads: wholeNumber,
   }];
   // padded start and padded end (L369): their lambdas.
   const paddedDefs = [bodyOf("padded start"), bodyOf("padded end")];
@@ -2212,6 +2222,12 @@ export function interpreter(given: Code, opts: Options = {}) {
     // time text and time read the same (L372): run as their own code
     // they listed nothing, the hour, minute and second waiting for the
     // time's seconds.
+    // seconds of day with time of seconds, and day number with date of
+    // day number, the same (L373). Run as its own code seconds of day
+    // made a time of any seconds, so 90000 gave a time past the day's
+    // end, outside the rule the library keeps for Time of day; the other
+    // three listed nothing. (time of seconds takes the seconds of any
+    // day, and the one day's are listed.)
     // date text and date read run backwards as each other (L371): the
     // date a text spells is the one date read reads, and the text read
     // as a date is the one date text writes. Run as its own code date
@@ -2223,11 +2239,10 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (f.k === "closure" && pair && args.length === 1) {
       const usual = called(f), writes = f.lambda === pair.text;
       return wait({
-        k: "later", text: `${pair.name} ${writes ? "text" : "read"}`, on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
+        k: "later", text: pair.names[writes ? 0 : 1], on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
         then: (s) => {
           if (known(args[0], s)) return usual(s);
-          const o = walk(out, s);
-          if (writes && !(typeof o === "string" && pair.reads(o))) return null;
+          if (writes && !pair.reads(walk(out, s))) return null;
           return apply({ k: "closure", lambda: (writes ? pair.read : pair.text)!, env: new Map() }, [out], args[0])(s);
         },
       });

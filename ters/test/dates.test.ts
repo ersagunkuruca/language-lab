@@ -151,3 +151,16 @@ test("time text and time read run backwards as each other (L372)", () => {
   for (const bad of ["24:00:00", "9:05:00", "09:05", "09:60:00", "noon"]) assert.equal(all("time text", (k) => k.lit(bad), "seconds of day"), "[]", bad);
   assert.equal(all("time read", (k) => k.call(lib("time of"), k.int(9), k.int(5), k.int(0)), ""), '["09:05:00"]');
 });
+
+// L373: seconds of day run backwards made a time of any seconds (90000,
+// past the day's end); time of seconds, day number and date of day
+// number listed nothing. Each is its other backwards.
+test("seconds of day and day number run backwards as their makers, and keep a time's rule (L373)", () => {
+  const all = (f: string, y: (k: Lang) => Id, shown: string) => ran(program((k) => k.call(lib("map"), k.call(S.all, k.thunk(() => k.call(lib("inverse"), k.fn(["x"], (x) => k.call(lib(f), x)), y(k)))), k.fn(["x"], (x) => (shown ? k.call(lib(shown), x) : x)))));
+  assert.equal(all("seconds of day", (k) => k.int(3723), "time text"), '["01:02:03"]');
+  for (const bad of [90000, 86400, -1]) assert.equal(all("seconds of day", (k) => k.int(bad), "time text"), "[]", String(bad));
+  assert.equal(all("time of seconds", (k) => k.call(lib("time of"), k.int(1), k.int(2), k.int(3)), ""), "[3723]");
+  assert.equal(all("day number", (k) => k.int(20395), "date text"), `["${iso(20395 * day)}"]`);
+  assert.equal(all("day number", (k) => k.int(-1), "date text"), '["1969-12-31"]');
+  assert.equal(all("date of day number", (k) => k.call(lib("date of"), k.int(1970), k.int(1), k.int(2)), ""), "[1]");
+});
