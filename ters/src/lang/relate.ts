@@ -753,7 +753,16 @@ function solveSome(s: State): Stream | undefined {
     const whole = new Set(group.filter((e) => e.whole).flatMap(vars));
     const determined = p.steps.flatMap((st) => st.type === "solve" ? [st.x!] : st.type === "check" ? [] : st.xs ?? []).filter((x) => x.startsWith("?"));
     if (!determined.length) continue;
-    const sols = (group.length === 1 && ports.length === 1 && productRoots(group[0], ports[0])) || stream(rel as never, p as never, {} as never) as Iterable<{ values: Record<string, number | null> }>;
+    // The scan reaches a thousand either way. Where it finds nothing it
+    // looks once more, as far as a million million (L314): sqrt(x) + x =
+    // 1002000 is 1000000. Its samples are spread by size, so the far ones
+    // are found as the near ones are, a little less finely.
+    const scanned = function* (): Iterable<{ values: Record<string, number | null> }> {
+      let found = 0;
+      for (const sol of stream(rel as never, p as never, {} as never) as Iterable<{ values: Record<string, number | null> }>) { found++; yield sol; }
+      if (!found) yield* stream(rel as never, p as never, {} as never, { tearRange: 1e12 } as never) as Iterable<{ values: Record<string, number | null> }>;
+    };
+    const sols = (group.length === 1 && ports.length === 1 && productRoots(group[0], ports[0])) || scanned();
     const it = sols[Symbol.iterator]();
     // An answer that leaves every unknown free (0 = 2 · a · b, solved for a
     // with b unknown) pins nothing down: settling it again would be the same
