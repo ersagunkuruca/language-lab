@@ -42,6 +42,8 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "contains text": "@jlusj9pahb8jugi95l7c09o6tn",
  "date text": "@3ocku6i2rgmm849mu8ptrv3osm",
  "date read": "@4qetcnooqesmt5eg06h3u6kke1",
+ "time text": "@a497sm0mi6enaft1btld07p2m6",
+ "time read": "@p5n63bfvt939jnuhts8a2pfckd",
  "padded start": "@p9oec8ns0priahlo1970brkupl",
  "padded end": "@adaj9q1ooe34kuk98lmdsju99l",
  "has item": "@3dgh95hgsvuaeji4luu1mq1imc",

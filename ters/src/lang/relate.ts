@@ -1169,6 +1169,10 @@ export function interpreter(given: Code, opts: Options = {}) {
       const leap = year % 4n === 0n && (year % 100n !== 0n || year % 400n === 0n);
       return month >= 1 && month <= 12 && day >= 1 && day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
     },
+  }, {
+    // A time of day's (L372): hour:minute:second, two digits each.
+    name: "time", text: bodyOf("time text"), read: bodyOf("time read"),
+    reads: (t) => { const m = /^(\d\d):(\d\d):(\d\d)$/.exec(t); return !!m && Number(m[1]) <= 23 && Number(m[2]) <= 59 && Number(m[3]) <= 59; },
   }];
   // padded start and padded end (L369): their lambdas.
   const paddedDefs = [bodyOf("padded start"), bodyOf("padded end")];
@@ -2205,6 +2209,9 @@ export function interpreter(given: Code, opts: Options = {}) {
         return from(0);
       };
     }
+    // time text and time read the same (L372): run as their own code
+    // they listed nothing, the hour, minute and second waiting for the
+    // time's seconds.
     // date text and date read run backwards as each other (L371): the
     // date a text spells is the one date read reads, and the text read
     // as a date is the one date text writes. Run as its own code date
