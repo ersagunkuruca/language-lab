@@ -992,3 +992,26 @@ test("an Int's range run backwards is the answer's length", () => {
   assert.deepEqual(run("none").slice(0, 3), [0, -1, -2]);
   assert.equal(run("none").length, 65);
 });
+
+// L338: characters run backwards listed nothing. It is the items joined,
+// when each is one character.
+test("characters run backwards joins them, when each is one character", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), reverse = find("reverse");
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const items = (...xs: string[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.lit(x), tail), NIL);
+    const chars = k.fn(["t"], (t) => k.call(TEXT_OPS.characters, t));
+    k.define(k.def("two"), all(chars, items("a", "é")));
+    k.define(k.def("not one each"), all(chars, items("ab", "c")));
+    k.define(k.def("none"), all(chars, items()));
+    k.define(k.def("turned"), all(k.fn(["t"], (t) => k.call(reverse, k.call(TEXT_OPS.characters, t))), items("c", "b", "a")));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("two"), ["aé"]);
+  assert.deepEqual(run("not one each"), []);
+  assert.deepEqual(run("none"), [""]);
+  assert.deepEqual(run("turned"), ["abc"]);
+});
