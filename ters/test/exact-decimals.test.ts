@@ -351,3 +351,16 @@ test("an Algebraic's divide beside the unknown again is an equation", () => {
     ["all(() => inverse((x) => 1 / x + x, as algebraic(1)))", "[]"],
   ]) assert.equal(did("eval", { text }), `= ${value} : List Algebraic`, text);
 });
+
+// A name typed means what's offered: larger is the generic one over the
+// one <, not the hidden Float64-only copy kept so old files open (I398).
+test("larger(0.1, 0.2) + 0.1 = 0.3 typed is true", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["larger(0.1, 0.2) + 0.1 = 0.3", "true : Bool"],
+    ["smaller(1, 2)", "1 : a where a is a Number with <"],
+    ["at most(0.1 + 0.2, 0.3)", "true : Bool"],
+    ["more than(0.3, 0.1 + 0.2)", "false : Bool"],
+    ["at least(0.3, 0.1 + 0.2)", "true : Bool"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+});
