@@ -66,7 +66,7 @@ import { seededGenerator } from "./random.ts";
 import { decimal, needsResolving, preludeDef, resolveArithmetic } from "./arith.ts";
 import { fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
-import { ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, PAIR_V } from "./std.ts";
+import { ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, MAP_V, PAIR_V } from "./std.ts";
 import { sortedBy, type ArrayValue } from "./array-view.ts";
 import { ofAlg, toAlg } from "./std-values.ts";
 import * as Alg from "./algebraic.ts";
@@ -1135,6 +1135,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const takeDef = bodyOf("take"), dropDef = bodyOf("drop");
   // zipped (L344): its lambda.
   const zippedDef = bodyOf("zipped");
+  // value at (L345): its lambda.
+  const valueAtDef = bodyOf("value at");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
   // Rational's case (L207f2), so this file names no number type of the
@@ -1944,6 +1946,27 @@ export function interpreter(given: Code, opts: Options = {}) {
           sides.push(pair.fields[side]);
         }
         return conj(eq(args[side], list(sides)), usual)(s);
+      };
+    }
+    // value at run backwards for the key (L345): each entry of the map in
+    // turn, its key where its value is the answer (so the keys that hold a
+    // value, in the map's order). Run as its own code it listed nothing:
+    // the comparisons with the key waited for it.
+    if (f.k === "closure" && f.lambda === valueAtDef && valueAtDef !== undefined && args.length === 2) {
+      const usual = called(f);
+      return (s) => {
+        const m = walk(args[0], s);
+        if (!(walk(args[1], s) instanceof LVar) || !isData(m) || m.tag !== MAP_V) return usual(s);
+        const entries: DataT[] = [];
+        for (let d = walk(m.fields[0], s); ; d = walk(d.fields[1], s)) {
+          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
+          if (d.tag === NIL) break;
+          const pair = walk(d.fields[0], s);
+          if (!isData(pair) || pair.tag !== PAIR_V) return usual(s);
+          entries.push(pair);
+        }
+        const from = (i: number): Stream => (i >= entries.length ? null : mplus(conj(eq(args[1], entries[i].fields[0]), eq(out, entries[i].fields[1]))(s), () => from(i + 1)));
+        return from(0);
       };
     }
     if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {
