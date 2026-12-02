@@ -1082,6 +1082,9 @@ export function interpreter(given: Code, opts: Options = {}) {
   // A fraction's < (L316): its lambda.
   const lessDef = preludeDef("fraction less than"), lessNode = lessDef ? nodes[lessDef] : undefined;
   const fractionLess = lessNode?.kind === "def" ? lessNode.body : undefined;
+  // mod at a fraction and at an Int (L326): their lambdas.
+  const bodyOf = (name: string) => { const d = preludeDef(name), n = d ? nodes[d] : undefined; return n?.kind === "def" ? n.body : undefined; };
+  const fractionMod = bodyOf("mod of fractions"), intMod = bodyOf("mod of ints");
   // Rational's case (L207f2), so this file names no number type of the
   // library's.
   const ratio = fractionCase(code)?.variant;
@@ -1686,6 +1689,36 @@ export function interpreter(given: Code, opts: Options = {}) {
         const rhs = times < 0 ? ecall("div", one, product) as Expr : product;
         const checked = wait({ k: "later", text: "a power checked", on: [args[0]], ready: (st) => !(walk(args[0], st) instanceof LVar), then: usual });
         return checked({ ...s, eqs: [...s.eqs, { lhs: oe, rhs, exact: true, ratio: true }] });
+      };
+    }
+    // mod run backwards (L326), as an Int's remainder is (L310): mod(x, 3)
+    // = 1 is 1, −2, 4, −5, … at an Int and at a fraction alike, a whole
+    // number of the steps either way. Endlessly many, so the nearer to 0
+    // first, the positive first, PERIODS rounds of them; none where what
+    // is left couldn't be (by 0, the wrong sign, too big).
+    if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {
+      const usual = called(f), nearest = builtin(INT_OPS.remainder, args, out, false);
+      return (s) => {
+        const int = (t: Term) => { const v = walk(t, s); return typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint"; };
+        return walk(args[0], s) instanceof LVar && int(args[1]) && int(out) ? nearest(s) : usual(s);
+      };
+    }
+    if (f.k === "closure" && f.lambda === fractionMod && fractionMod !== undefined && args.length === 2) {
+      const usual = called(f);
+      return (s) => {
+        const value = (t: Term): [bigint, bigint] | undefined => { const g = ground(t, s); return isData(g) && g.tag === ratio ? [BigInt(g.fields[0] as Int), BigInt(g.fields[1] as Int)] : undefined; };
+        const by = value(args[1]), o = value(out);
+        if (!(walk(args[0], s) instanceof LVar) || !by || !o) return usual(s);
+        // Over one bottom: what is left r, a step b.
+        const bottom = o[1] * by[1], r = o[0] * by[1], b = by[0] * o[1], size = (v: bigint) => (v < 0n ? -v : v);
+        if (b === 0n || (r !== 0n && r < 0n !== b < 0n) || size(r) >= size(b)) return null;
+        const tops = [r];
+        for (let k = 1n; k <= BigInt(PERIODS); k++) tops.push(r + k * b, r - k * b);
+        tops.sort((p, q) => (size(p) < size(q) ? -1 : size(p) > size(q) ? 1 : p > q ? -1 : p < q ? 1 : 0));
+        const gcd = (x: bigint, y: bigint): bigint => (y === 0n ? x : gcd(y, x % y));
+        const lowest = (top: bigint) => { const g = gcd(size(top), bottom); return dataT(ratioTag!, [norm(top / g) as Term, norm(bottom / g) as Term]); };
+        const from = (i: number): Stream => (i >= tops.length ? null : mplus(eq(args[0], lowest(tops[i]))(s), () => from(i + 1)));
+        return from(0);
       };
     }
     if (f.k === "closure") return called(f);

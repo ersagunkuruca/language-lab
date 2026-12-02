@@ -277,3 +277,19 @@ test("an Algebraic's divide and roots run backwards", () => {
     ["all(() => inverse((x) => square root(x · x), 3))", "[3, -3]"],
   ]) assert.equal(did("eval", { text }), `= ${value} : List Algebraic`, text);
 });
+
+// L326: mod run backwards lists the nearest answers, as an Int's
+// remainder does (L310), at an Int and at a fraction.
+test("mod run backwards lists the nearest answers", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["count(() => inverse((x) => mod(x, 3), 1))", "129 : Int"],
+    ["optional(() => inverse((x) => mod(x, 0.5), 0.2))", "some(0.2) : Optional a where a is a Number, and a has Rounding"],
+    ["count(() => inverse((x) => mod(x, 3), 5))", "0 : Int"],
+    ["count(() => inverse((x) => mod(x, 0), 0))", "0 : Int"],
+    ["optional(() => inverse((x) => mod(x, −3), −1))", "some(-1) : Optional a where a is a Number, and a has Rounding"],
+    ["count(() => inverse((x) => mod(x, length([1, 2, 3])), length([1])))", "129 : Int"],
+    ["optional(() => inverse((x) => mod(x, length([1, 2, 3])), length([1])))", "some(1) : Optional Int"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+  assert.match(did("eval", { text: "all(() => inverse((x) => mod(x, 0.5), 0.2))" }), /^= \[0\.2, -0\.3, 0\.7, -0\.8, 1\.2, /);
+});
