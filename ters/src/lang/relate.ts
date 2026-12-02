@@ -1828,7 +1828,9 @@ export function interpreter(given: Code, opts: Options = {}) {
             t = w.fields[1];
           }
         };
-        const answer = items(args[0]) ? null : items(out)?.map((x) => ground(x, s));
+        // A list with an item not yet known is searched for too (L358):
+        // each order is tried against what is known of it.
+        const answer = known(args[0], s) ? null : items(out)?.map((x) => ground(x, s));
         if (!answer || answer.some((x) => x === undefined)) return usual(s);
         const keys = answer.map((x) => JSON.stringify(x, (_, v) => (typeof v === "bigint" ? `${v}n` : v)));
         // The orders after `taken`, each place's item one not taken yet and
