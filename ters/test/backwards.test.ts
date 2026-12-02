@@ -1015,3 +1015,26 @@ test("characters run backwards joins them, when each is one character", () => {
   assert.deepEqual(run("none"), [""]);
   assert.deepEqual(run("turned"), ["abc"]);
 });
+
+// L339: character code and character run backwards listed nothing. Each
+// is the other.
+test("character code and character run backwards are each other", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const code = k.fn(["t"], (t) => k.call(TEXT_OPS.code, t)), char = k.fn(["n"], (n) => k.call(TEXT_OPS.fromCode, n));
+    k.define(k.def("of 97"), all(code, k.int(97)));
+    k.define(k.def("of none"), all(code, k.int(-1)));
+    k.define(k.def("a"), all(char, k.lit("a")));
+    k.define(k.def("two characters"), all(char, k.lit("ab")));
+    k.define(k.def("the one before"), all(k.fn(["t"], (t) => k.call(TEXT_OPS.fromCode, k.call(INT_OPS.add, k.call(TEXT_OPS.code, t), k.int(1)))), k.lit("b")));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("of 97"), ["a"]);
+  assert.deepEqual(run("of none"), []);
+  assert.deepEqual((run("a") as Value[]).map(Number), [97]);
+  assert.deepEqual(run("two characters"), []);
+  assert.deepEqual(run("the one before"), ["a"]);
+});
