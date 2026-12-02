@@ -1157,6 +1157,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const repeatedDef = bodyOf("repeated");
   // after prefix (L341): its lambda.
   const afterPrefixDef = bodyOf("after prefix");
+  // keep (L359d): its lambda.
+  const keepDef = bodyOf("keep");
   // flat map (L359b): its lambda.
   const flatMapDef = bodyOf("flat map");
   // length (L359a): its lambda.
@@ -1932,6 +1934,33 @@ export function interpreter(given: Code, opts: Options = {}) {
         };
         const answer = items(args[0]) ? null : items(out);
         return answer ? eq(args[0], list(answer.reverse()))(s) : usual(s);
+      };
+    }
+    // keep over a list with an item not yet known (L359d): each item in
+    // turn is kept, where the test gives true for it and it is the
+    // answer's next item, or dropped, where the test gives false. As its
+    // own code it listed nothing: keep([x], (y) => y) = [true] waited
+    // for the list.
+    if (f.k === "closure" && f.lambda === keepDef && keepDef !== undefined && args.length === 2) {
+      const usual = called(f);
+      return (s) => {
+        const xs: Term[] = [];
+        for (let t = args[0]; ; ) {
+          const w = walk(t, s);
+          if (isData(w) && w.tag === NIL) break;
+          if (!isData(w) || w.tag !== CONS) return usual(s);
+          xs.push(w.fields[0] as Term);
+          t = w.fields[1] as Term;
+        }
+        const fn = walk(args[1], s);
+        if (known(args[0], s) || fn instanceof LVar) return usual(s);
+        const kept = (i: number, o: Term): Goal => (st) => {
+          if (i === xs.length) return eq(o, dataT(NIL))(st);
+          const [[rest], st2] = freshVars(st, 1);
+          return mplus(conj(eq(o, dataT(CONS, [xs[i], rest])), apply(fn, [xs[i]], dataT(TRUE)), kept(i + 1, rest))(st2),
+            () => conj(apply(fn, [xs[i]], dataT(FALSE)), kept(i + 1, o))(st));
+        };
+        return kept(0, out)(s);
       };
     }
     // flat map over a list whose items aren't all known, backwards
