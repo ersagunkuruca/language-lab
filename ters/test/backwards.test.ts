@@ -1063,3 +1063,25 @@ test("copies run backwards for how many is the answer's length", () => {
   assert.equal(run("none").length, 65);
   assert.deepEqual(run("which"), ["a"]);
 });
+
+// L341: after prefix run backwards listed nothing (starts with waited for
+// the text). The text is the prefix and then the answer; the prefix is
+// what stands before the answer at the text's end.
+test("after prefix run backwards finds the text, or the prefix", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), after = find("after prefix");
+  const c = program((k) => {
+    const all = (f: Id, y: string) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, k.lit(y)))));
+    k.define(k.def("the text"), all(k.fn(["t"], (t) => k.call(after, t, k.lit("ab"))), "c"));
+    k.define(k.def("the prefix"), all(k.fn(["p"], (p) => k.call(after, k.lit("abc"), p)), "c"));
+    k.define(k.def("not its end"), all(k.fn(["p"], (p) => k.call(after, k.lit("abc"), p)), "b"));
+    k.define(k.def("all of it"), all(k.fn(["p"], (p) => k.call(after, k.lit("abc"), p)), "abc"));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("the text"), ["abc"]);
+  assert.deepEqual(run("the prefix"), ["ab"]);
+  assert.deepEqual(run("not its end"), []);
+  assert.deepEqual(run("all of it"), [""]);
+});
