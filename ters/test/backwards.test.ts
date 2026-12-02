@@ -1442,3 +1442,27 @@ test("as map of a list with an unknown in a tuple run backwards finds it", () =>
   assert.deepEqual(run("written over"), [2, 3]);
   assert.deepEqual(run("not there"), []);
 });
+
+// L361: remove key and remove item run backwards for what was removed
+// listed nothing. The map's keys (the set's items), kept where the map
+// without it is the answer.
+test("remove key and remove item run backwards find what was removed", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), asMap = find("as map"), asSet = find("as set"), removeKey = find("remove key"), removeItem = find("remove item");
+  const c = program((k) => {
+    const n = (x: number) => k.int(x), pair = (a: number, b: number) => k.call(PAIR_V, n(a), n(b));
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const map = () => k.call(asMap, k.call(S.listOf, pair(1, 2), pair(3, 4))), set = () => k.call(asSet, k.call(S.listOf, n(1), n(2)));
+    k.define(k.def("key"), all((x) => k.call(removeKey, map(), x), k.call(asMap, k.call(S.listOf, pair(3, 4)))));
+    k.define(k.def("no key"), all((x) => k.call(removeKey, map(), x), k.call(asMap, k.call(S.listOf, pair(5, 6)))));
+    k.define(k.def("item"), all((x) => k.call(removeItem, set(), x), k.call(asSet, k.call(S.listOf, n(2)))));
+    k.define(k.def("as it was"), all((x) => k.call(removeItem, set(), x), set()));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("key"), [1]);
+  assert.deepEqual(run("no key"), []);
+  assert.deepEqual(run("item"), [1]);
+  assert.deepEqual(run("as it was"), []);
+});
