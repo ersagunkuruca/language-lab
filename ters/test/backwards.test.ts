@@ -1684,3 +1684,25 @@ test("keep runs backwards over a list with an unknown item", () => {
   assert.deepEqual(run("counted"), [5]);
   assert.deepEqual(run("not kept"), []);
 });
+
+// L383: divided or run backwards listed nothing: its body is a first
+// over the division, which waits for b. Either number is found from the
+// other and the answer, and b is 0 too where the answer is the otherwise.
+test("divided or runs backwards for either number", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), dividedOr = find("divided or");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("bottom"), all((x) => k.call(dividedOr, k.lit(6), x, k.lit(0)), k.lit(2)));
+    k.define(k.def("top"), all((x) => k.call(dividedOr, x, k.lit(3), k.lit(0)), k.lit(2)));
+    k.define(k.def("otherwise"), all((x) => k.call(dividedOr, k.lit(6), x, k.lit(4)), k.lit(4)));
+    k.define(k.def("by zero"), all((x) => k.call(dividedOr, x, k.lit(0), k.lit(0)), k.lit(2)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("bottom"), [3]);
+  assert.deepEqual(run("top"), [6]);
+  assert.deepEqual(run("otherwise"), [1.5, 0]);
+  assert.deepEqual(run("by zero"), []);
+});

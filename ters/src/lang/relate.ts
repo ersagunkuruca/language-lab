@@ -1269,6 +1269,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     [bodyOf("show decimals of algebraic"), bodyOf("read algebraic")], [bodyOf("show decimals"), null]];
   // whole part at an exact fraction and at an Algebraic (L351): their
   // lambdas, and the fraction a whole number is.
+  const dividedOr = bodyOf("divided or");
   const wholeOfFraction = bodyOf("whole part of fraction"), wholeOfAlgebraic = bodyOf("whole part of algebraic"), asFraction = bodyOf("as fraction");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
@@ -2585,6 +2586,17 @@ export function interpreter(given: Code, opts: Options = {}) {
       return wait({
         k: "later", text: "whole part", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
         then: (s) => (known(args[0], s) ? usual(s) : conj(same, usual)(s)),
+      });
+    }
+    // divided or run backwards for either number (L383): the one with
+    // a / b the answer, or b 0 where the answer is the otherwise, each
+    // checked by running it. Its body is a first over the division, which waits
+    // for b, so `divided or(6, x, 0) = 2` listed nothing.
+    if (f.k === "closure" && f.lambda === dividedOr && dividedOr !== undefined && args.length === 3) {
+      const usual = called(f), found = conj(disj(builtin(B.div, [args[0], args[1]], out), eq(args[1], 0)), usual);
+      return wait({
+        k: "later", text: "divided or", on: [args[1], args[0], out], ready: (s) => (known(args[0], s) ? known(args[1], s) || known(out, s) : known(args[1], s) && known(out, s)),
+        then: (s) => (known(args[0], s) && known(args[1], s) ? usual(s) : found(s)),
       });
     }
     if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {
