@@ -27,7 +27,7 @@ import * as T from "../../ters/src/lang/text.ts";
 import type { Code, Id } from "../../ters/src/model.ts";
 import { reasonOf, STOPS } from "./stops.ts";
 import { neighboursFound } from "../../ters/library/near.ts";
-import type { branchesFrom, branchWorker, pageBranches, pageGpu, pageWorker } from "./branches-rt.ts";
+import type { branchesFrom, branchWorker, madeOnGpu, pageBranches, pageGpu, pageWorker } from "./branches-rt.ts";
 
 // The builtins a printed program calls, by id (C251b): what std-run.ts
 // runs, given by the program's script, which imports only the ones it
@@ -56,7 +56,7 @@ export const firstOf = (search: unknown): unknown[] => { let out: unknown[] = []
 export type Branches = {
   rt: (name: string) => ((...xs: unknown[]) => unknown) | undefined;
   world: (op: string) => ((...xs: unknown[]) => unknown) | undefined;
-  branchesFrom: typeof branchesFrom; branchWorker: typeof branchWorker; pageBranches: typeof pageBranches; pageGpu: typeof pageGpu; pageWorker: typeof pageWorker;
+  branchesFrom: typeof branchesFrom; branchWorker: typeof branchWorker; pageBranches: typeof pageBranches; pageGpu: typeof pageGpu; pageWorker: typeof pageWorker; madeOnGpu: typeof madeOnGpu;
 };
 let BRANCHES: Branches | undefined;
 export const useBranches = (b: Branches) => { BRANCHES = b; };
@@ -731,6 +731,7 @@ export const RUNTIME = {
   branchWorker: ((...a) => branched().branchWorker(...a)) as typeof branchWorker,
   pageBranches: ((...a) => branched().pageBranches(...a)) as typeof pageBranches,
   pageGpu: ((...a) => branched().pageGpu(...a)) as typeof pageGpu,
+  madeOnGpu: ((...a) => branched().madeOnGpu(...a)) as typeof madeOnGpu,
   pageWorker: ((...a) => branched().pageWorker(...a)) as typeof pageWorker,
   fail: (): never => { throw FAIL; },
   // A step of a definition that may not finish: free, except under a
