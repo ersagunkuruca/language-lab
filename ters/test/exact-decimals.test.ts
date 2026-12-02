@@ -364,3 +364,13 @@ test("larger(0.1, 0.2) + 0.1 = 0.3 typed is true", () => {
     ["at least(0.3, 0.1 + 0.2)", "true : Bool"],
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
+
+// show of an interface's operation is show for any value: read number is
+// up to where it goes, so its text isn't read at Int (L330, I399).
+test("all(() => show(read number(\"0.10\"))) typed shows 0.1", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ['all(() => show(read number("0.10")))', '["0.1"] : List Text'],
+    ['all(() => show(read number("3")))', '["3"] : List Text'],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+});

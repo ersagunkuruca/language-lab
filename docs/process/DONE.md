@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I399 | Typed show of an interface operation's call is show for any value (editor/typed.ts leaveOpen `openField`): `all(() => show(read number("0.10")))` read an Int's show, so the text was read at Int and gave no answer; now ["0.1"]. Found by the Language lane after L330, 12-02 | #3780 |
 | I398 | A typed name leaves out the library's hidden copies where another definition has the name (editor/typed.ts `offered`): `larger(0.1, 0.2) + 0.1 = 0.3` read the Float64-only larger kept so old files open (false); now the generic one over the one < (true), and so smaller, at most, more than, at least. Found by the Language lane, 12-02 | #3755 |
 | I397 | A program rewritten for its chosen representations (a List as an array) stays on the library's layer (ters/cli/represented.ts), so resolving its arithmetic takes the library's kept resolving: the editor's Run of `length([1, 2])` as main took 3 s, all of the library resolved again (sum([1, 2]) 0.25 s); now 0.3 s. Found in the Editor lane's QA, 12-01 | #3726 |
 | I396 | Typed `/` is the one divide unless a side is surely a Float64 (a unit, a Float64 name, a call whose every meaning gives one such as sqrt): `power(length([1, 2]), 3) / 3` read Float64's (2.666666667) because Float64's power fit too; now 8/3, as an Int divided is (L299t). show of such a divide shows the fraction (editor/typed.ts leaveOpen `surelyFloat`). Reported by the Language lane, 12-01 | #3723 |
