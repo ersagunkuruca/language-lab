@@ -38,7 +38,7 @@ export const SECTIONS: Section[] = [
     ids: [...b("arith.add", "arith.sub", "arith.mul", "arith.neg", "arith.less", "arith.abs"), ...t("arithmetic", "ordered", "literal"), ...b("byItsWays"), ...prelude("at most", "more than", "at least", "smaller", "larger"),
       ...t("trig"), ...["sin", "cos", "tan", "exp", "log"].map((op) => `std.trig.trig.${op}`),
       ...t("division"), DIVIDE,
-      ...t("rounding"), ROUNDING_OPS.floor, ROUNDING_OPS.wholePart, ROUNDING_OPS.showDecimals, ROUNDING_OPS.mod,
+      ...t("rounding"), ROUNDING_OPS.floor, ROUNDING_OPS.wholePart, ROUNDING_OPS.showDecimals, ROUNDING_OPS.mod, ...prelude("ceiling", "round"),
       ...t("power"), WHOLE_POWER,
       ...b("div", "sqrt", "pow", "atan2", "abs", "floor", "mod", "float32", "show", "range"), ...prelude("show decimals", "near"), numberAsFloat,
       ...b("int.quotient", "int.remainder", "int.power", "int.lowestTerms", "int.read", "int.toNumber", "int.wholePart", "int.abs", "int.shiftDown", "int.show", "int.range"), ...prelude("whole of", "divided or", "as int"), ...prelude("range from"),
