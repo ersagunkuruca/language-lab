@@ -307,3 +307,18 @@ test("a divide by the unknown inside inverse is handled by the search around it"
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
   assert.match(call("eval", { text: "inverse((x) => 6 / x, as float64(3))" }).text, /unhandled effect: Choice/);
 });
+
+// L328: an Algebraic's + − · run backwards from an answer that isn't a
+// fraction: the unknown input is worked out from it, exactly.
+test("an Algebraic's + − · run backwards from an irrational answer", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["all(() => inverse((x) => 0 − x, square root(2)))", "[−√2]"],
+    ["all(() => inverse((x) => abs(x), square root(2)))", "[√2, −√2]"],
+    ["all(() => inverse((x) => x · square root(2), 2))", "[√2]"],
+    ["all(() => inverse((x) => x + square root(2), square root(8)))", "[√2]"],
+    ["all(() => inverse((x) => square root(3) − x, square root(2)))", "[0.3178372451…]"],
+    ["all(() => inverse((x) => x · x, as algebraic(2)))", "[√2, −√2]"],
+    ["all(() => inverse((x) => x · 0, as algebraic(0)))", "[]"],
+  ]) assert.equal(did("eval", { text }), `= ${value} : List Algebraic`, text);
+});
