@@ -97,9 +97,10 @@ test("a backwards search that never ends runs out of an eval's steps", async () 
   assert.equal(call("eval", { text: "all(inverse((x) => x · x, 9))" }).text, "= [3, -3] : List a where a is a Number");
 });
 
-// L318: a step costs more as the search holds more (a reverse run
-// backwards goes on to longer lists), so the count alone never ran out
-// and the eval held the session; it stops on time too.
+// L318: a step costs more as the search holds more (a sum run backwards
+// goes on to longer lists), so the count alone never ran out and the
+// eval held the session; it stops on time too. (It was a reverse run
+// backwards until that came to end, L333.)
 test("a backwards search whose steps grow slower stops an eval on time", async () => {
   const { mkdtempSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -113,7 +114,7 @@ test("a backwards search whose steps grow slower stops an eval on time", async (
   LIMIT.seconds = 2;
   try {
     const t = performance.now();
-    assert.equal(call("eval", { text: "all(inverse((x) => reverse(x), [1, 2, 3]))" }).text, "stopped: still running after 2 s");
+    assert.equal(call("eval", { text: "all(inverse((x) => sum(x), 3))" }).text, "stopped: still running after 2 s");
     assert.ok(performance.now() - t < 20000, `${Math.round(performance.now() - t)} ms`);
     assert.equal(call("eval", { text: "first(inverse((x) => reverse(x), [1, 2, 3]), else [])" }).text, "= [3, 2, 1] : List a where a is a Number");
   } finally { LIMIT.seconds = was; }
