@@ -1203,6 +1203,23 @@ export function interpreter(given: Code, opts: Options = {}) {
     reads: (n) => wholeNumber(n) && BigInt(n) >= 0n && BigInt(n) < 86400n,
   }, {
     names: ["day number", "date of day number"], text: bodyOf("day number"), read: bodyOf("date of day number"), reads: wholeNumber,
+  }, {
+    // Bytes as text and back (L376): hex in pairs of digits, base64 in
+    // fours with its padding, and UTF-8, which text of utf8 reads where
+    // the bytes are a text's.
+    names: ["hex of", "bytes of hex"], text: bodyOf("hex of"), read: bodyOf("bytes of hex"), reads: (t) => typeof t === "string" && /^([0-9a-fA-F]{2})*$/.test(t),
+  }, {
+    names: ["base64 of", "bytes of base64"], text: bodyOf("base64 of"), read: bodyOf("bytes of base64"),
+    reads: (t) => typeof t === "string" && /^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(t),
+  }, {
+    names: ["utf8 of", "text of utf8"], text: bodyOf("utf8 of"), read: bodyOf("text of utf8"),
+    reads: (b) => {
+      if (!isData(b) || b.fields.length !== 1) return false;
+      const items: number[] = [];
+      let d: unknown = b.fields[0];
+      for (; isData(d) && d.tag === CONS; d = d.fields[1]) items.push(Number(d.fields[0]));
+      try { new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(items)); return true; } catch { return false; }
+    },
   }];
   // padded start and padded end (L369): their lambdas.
   const paddedDefs = [bodyOf("padded start"), bodyOf("padded end")];
@@ -2253,6 +2270,9 @@ export function interpreter(given: Code, opts: Options = {}) {
     // time text and time read the same (L372): run as their own code
     // they listed nothing, the hour, minute and second waiting for the
     // time's seconds.
+    // hex of with bytes of hex, base64 of with bytes of base64 and utf8
+    // of with text of utf8 the same (L376): the first two listed nothing
+    // run backwards, and utf8 of never ended.
     // seconds of day with time of seconds, and day number with date of
     // day number, the same (L373). Run as its own code seconds of day
     // made a time of any seconds, so 90000 gave a time past the day's
@@ -2273,8 +2293,11 @@ export function interpreter(given: Code, opts: Options = {}) {
         k: "later", text: pair.names[writes ? 0 : 1], on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
         then: (s) => {
           if (known(args[0], s)) return usual(s);
-          if (writes && !pair.reads(walk(out, s))) return null;
-          return apply({ k: "closure", lambda: (writes ? pair.read : pair.text)!, env: new Map() }, [out], args[0])(s);
+          if (writes && !pair.reads(deep(out, s))) return null;
+          // Read, and checked by writing it: capitals read as hex, and
+          // no bytes' hex has them.
+          const other = apply({ k: "closure", lambda: (writes ? pair.read : pair.text)!, env: new Map() }, [out], args[0]);
+          return (writes ? conj(other, usual) : other)(s);
         },
       });
     }

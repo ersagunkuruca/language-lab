@@ -72,3 +72,20 @@ test("bytes the search builds from their items keep the type's rule (L375)", () 
   assert.equal(made([]), '[""]');
   for (const bad of [[1, 300], [-1], [0, 256, 0]]) assert.equal(made(bad), "[]", String(bad));
 });
+
+// L376: hex of, base64 of and their readers run backwards listed nothing,
+// and utf8 of run backwards never ended. Each is its other backwards.
+test("hex, base64 and UTF-8 run backwards as their readers (L376)", () => {
+  const all = (f: string, y: (k: Lang) => Id, shown: string) => ran(program((k) => k.call(lib("map"), k.call(S.all, k.thunk(() => k.call(lib("inverse"), k.fn(["x"], (x) => k.call(lib(f), x)), y(k)))), k.fn(["x"], (x) => (shown ? k.call(lib(shown), x) : x)))));
+  const bytes = (xs: number[]) => (k: Lang) => k.call(lib("bytes of"), ints(k, xs));
+  assert.equal(all("hex of", (k) => k.lit("0aff"), "byte items"), "[[10, 255]]");
+  // Capitals read as hex, and no bytes' hex has them.
+  for (const bad of ["0AFF", "0af", "zz"]) assert.equal(all("hex of", (k) => k.lit(bad), "byte items"), "[]", bad);
+  assert.equal(all("bytes of hex", bytes([10, 255]), ""), '["0aff"]');
+  assert.equal(all("base64 of", (k) => k.lit("aGk="), "byte items"), "[[104, 105]]");
+  for (const bad of ["aGk", "aGl=", "a?k="]) assert.equal(all("base64 of", (k) => k.lit(bad), "byte items"), "[]", bad);
+  assert.equal(all("bytes of base64", bytes([104, 105]), ""), '["aGk="]');
+  assert.equal(all("utf8 of", bytes([...new TextEncoder().encode(text)]), ""), JSON.stringify([text]));
+  assert.equal(all("utf8 of", bytes([255, 104]), ""), "[]");
+  assert.equal(all("text of utf8", (k) => k.lit("hé"), "byte items"), "[[104, 195, 169]]");
+});
