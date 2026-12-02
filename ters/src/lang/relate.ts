@@ -1158,6 +1158,18 @@ export function interpreter(given: Code, opts: Options = {}) {
   const kinds: [unknown, string][] = [[bodyOf("is digit"), "0123456789"], [bodyOf("is letter"), "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]];
   // starts with and ends with (L347): their lambdas.
   const startsWithDef = bodyOf("starts with"), endsWithDef = bodyOf("ends with");
+  // A text of a library type and its reader (L371): their lambdas, and
+  // which texts the reader takes (it stops the program on any other).
+  const written: { name: string; text: Id | null | undefined; read: Id | null | undefined; reads: (t: string) => boolean }[] = [{
+    name: "date", text: bodyOf("date text"), read: bodyOf("date read"),
+    reads: (t) => {
+      const m = /^(\d{4,})-(\d\d)-(\d\d)$/.exec(t);
+      if (!m) return false;
+      const year = BigInt(m[1]), month = Number(m[2]), day = Number(m[3]);
+      const leap = year % 4n === 0n && (year % 100n !== 0n || year % 400n === 0n);
+      return month >= 1 && month <= 12 && day >= 1 && day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+    },
+  }];
   // padded start and padded end (L369): their lambdas.
   const paddedDefs = [bodyOf("padded start"), bodyOf("padded end")];
   // contains text (L366): its lambda.
@@ -2192,6 +2204,26 @@ export function interpreter(given: Code, opts: Options = {}) {
           : mplus(eq(args[1], (starts ? cs.slice(0, n) : cs.slice(cs.length - n)).join(""))(s), () => from(n + 1)));
         return from(0);
       };
+    }
+    // date text and date read run backwards as each other (L371): the
+    // date a text spells is the one date read reads, and the text read
+    // as a date is the one date text writes. Run as its own code date
+    // text built a date of the text's numbers whatever they were, so
+    // "2026-13-40" gave a 40th of a 13th month, outside the rule the
+    // library keeps for Date; and date read never ended. A text date
+    // read doesn't take is no date's.
+    const pair = f.k === "closure" ? written.find((w) => !!w.text && !!w.read && (w.text === f.lambda || w.read === f.lambda)) : undefined;
+    if (f.k === "closure" && pair && args.length === 1) {
+      const usual = called(f), writes = f.lambda === pair.text;
+      return wait({
+        k: "later", text: `${pair.name} ${writes ? "text" : "read"}`, on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
+        then: (s) => {
+          if (known(args[0], s)) return usual(s);
+          const o = walk(out, s);
+          if (writes && !(typeof o === "string" && pair.reads(o))) return null;
+          return apply({ k: "closure", lambda: (writes ? pair.read : pair.text)!, env: new Map() }, [out], args[0])(s);
+        },
+      });
     }
     // padded start and padded end run backwards for the width (L369),
     // the text, the fill and the answer known: a longer answer's length,

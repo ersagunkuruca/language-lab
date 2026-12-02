@@ -11,7 +11,7 @@ import { infer } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { runMain } from "../src/lang/run.ts";
-import { ARITH, SHOW_ANY } from "../src/lang/std.ts";
+import { ARITH, S, SHOW_ANY } from "../src/lang/std.ts";
 
 const lib = (name: string) => LIBRARY.modules.flatMap((m) => m.exports).find((d) => LIBRARY.names[d] === name)!;
 
@@ -128,4 +128,17 @@ test("durations as ISO 8601 text, both ways (L188e)", async () => {
     const p = program((k) => k.call(lib("duration read"), k.lit(bad)));
     assert.throws(() => runMain(p.code, p.info, p.main, { print: () => {}, names: p.names }), /duration read:/, bad);
   }
+});
+
+// L371: date text run backwards built a date of the text's numbers
+// whatever they were ("2026-13-40" gave a 40th of a 13th month), and
+// date read run backwards never ended. Each is the other backwards, so
+// only the dates date read reads come out.
+test("date text and date read run backwards as each other, and keep a date's rule (L371)", () => {
+  const all = (f: string, y: (k: Lang) => Id) => ran(program((k) => k.call(S.all, k.thunk(() => k.call(lib("inverse"), k.fn(["x"], (x) => k.call(lib(f), x)), y(k))))));
+  const dates = (text: string) => ran(program((k) => k.call(lib("map"), k.call(S.all, k.thunk(() => k.call(lib("inverse"), k.fn(["x"], (x) => k.call(lib("date text"), x)), k.lit(text)))), k.fn(["d"], (d) => k.call(lib("day number"), d)))));
+  assert.equal(dates("2026-03-04"), `[${Date.UTC(2026, 2, 4) / day}]`);
+  assert.equal(dates("2024-02-29"), `[${Date.UTC(2024, 1, 29) / day}]`);
+  for (const bad of ["2026-13-40", "2026-02-29", "2026-3-4", "2026-00-10", "soon"]) assert.equal(dates(bad), "[]", bad);
+  assert.equal(all("date read", (k) => k.call(lib("date of"), k.int(2026), k.int(3), k.int(4))), '["2026-03-04"]');
 });
