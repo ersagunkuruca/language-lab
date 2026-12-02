@@ -1162,6 +1162,10 @@ export function interpreter(given: Code, opts: Options = {}) {
   const removeKeyDef = bodyOf("remove key"), removeItemDef = bodyOf("remove item");
   // map size and set size (L362): their lambdas.
   const mapSizeDef = bodyOf("map size"), setSizeDef = bodyOf("set size");
+  const asSetDef = bodyOf("as set");
+  // What reads a set or a map whole (L363): their lambdas, and how many
+  // of their inputs are the sets.
+  const wholeReaders: [unknown, number][] = [[bodyOf("set difference"), 2], [bodyOf("set intersection"), 2], [bodyOf("smallest item"), 1], [bodyOf("largest item"), 1], [bodyOf("smallest key"), 1], [bodyOf("largest key"), 1]];
   // has key (L348): its lambda.
   const hasKeyDef = bodyOf("has key");
   // floor at a fraction and at an Algebraic, and round (L349): their
@@ -1444,7 +1448,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // unknown it is an equation as Int's are (L299j).
   const isBuiltinCall = (id: Id) => {
     const h = nodes[(nodes[id] as Call).fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
-    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && (fractionOps.has(t.body) || t.body === fractionPower || t.body === lengthDef || t.body === asMapDef || t.body === mapSizeDef || t.body === setSizeDef));
+    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && (fractionOps.has(t.body) || t.body === fractionPower || t.body === lengthDef || t.body === asMapDef || t.body === asSetDef || t.body === mapSizeDef || t.body === setSizeDef));
   };
 
   // What a waiting goal needs: a call its inputs or its value, a solve
@@ -2244,6 +2248,23 @@ export function interpreter(given: Code, opts: Options = {}) {
         return wait({ k: "later", text: tag === MAP_V ? "map size" : "set size", on: [args[0]], ready: (st) => !(walk(args[0], st) instanceof LVar), then: go })(s);
       };
       return go;
+    }
+    // as set of a list not all known, its set not known either, waits
+    // for one of them (L363), as as map does: the search for both has no
+    // end.
+    if (f.k === "closure" && f.lambda === asSetDef && asSetDef !== undefined && args.length === 1) {
+      const usual = called(f);
+      return (s) => (known(args[0], s) || !(walk(out, s) instanceof LVar) ? usual(s)
+        : wait({ k: "later", text: "as set", on: [args[0], out], ready: (st) => known(args[0], st) || !(walk(out, st) instanceof LVar), then: usual })(s));
+    }
+    // set difference, set intersection, and the smallest and largest of
+    // a set or a map wait for their sets (L363): run backwards they
+    // searched for a set that gives the answer, and of those there is no
+    // end (any more items the other set hasn't got, any larger items).
+    const whole = f.k === "closure" ? wholeReaders.find(([d]) => !!d && d === f.lambda) : undefined;
+    if (f.k === "closure" && whole && args.length === whole[1]) {
+      const usual = called(f), text = "a set";
+      return args.reduceRight<Goal>((go, a) => whenHeld(a, text, go), usual);
     }
     // remove key and remove item run backwards for what was removed
     // (L361): the map's keys (the set's items), each in turn in its order,
