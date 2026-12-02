@@ -1493,3 +1493,26 @@ test("a map with an unknown value in it is made, sized and read", () => {
   assert.deepEqual(run("empty set").map((l) => fromList(l)), [[]]);
   assert.equal(Number([...r.call(r.value(c.named("one entry")))][0]), 0);
 });
+
+// L363: set difference, set intersection and smallest item over a set
+// with an item not yet known never ended run backwards: a set was
+// searched for, and of those there is no end. They wait for their sets
+// now, so the search ends (the item itself is not found yet: L364).
+test("a set read whole with an unknown item in it run backwards ends", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), asSet = find("as set"), difference = find("set difference"), intersection = find("set intersection"), smallest = find("smallest item"), largest = find("largest item");
+  const c = program((k) => {
+    const n = (x: number) => k.int(x), set = (...xs: Id[]) => k.call(asSet, k.call(S.listOf, ...xs));
+    const count = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.count, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("difference"), count((x) => k.call(difference, set(n(1), n(2)), set(x)), set(n(2))));
+    k.define(k.def("intersection"), count((x) => k.call(intersection, set(n(1), n(2)), set(x, n(3))), set(n(2))));
+    k.define(k.def("smallest"), count((x) => k.call(smallest, set(n(3), x)), n(2)));
+    k.define(k.def("a set of it"), count((s) => k.call(largest, s), n(2)));
+    // Known sets are read as before.
+    k.define(k.def("known"), k.thunk(() => k.call(S.all, k.thunk(() => k.call(smallest, k.call(difference, set(n(1), n(2), n(3)), set(n(1))))))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  for (const name of ["difference", "intersection", "smallest", "a set of it"]) assert.ok(Number([...r.call(r.value(c.named(name)))][0]) <= 1, name);
+  assert.deepEqual((fromList([...r.call(r.value(c.named("known")))][0]) as Value[]).map(Number), [2]);
+});
