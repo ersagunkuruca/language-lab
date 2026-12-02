@@ -1335,3 +1335,24 @@ test("a function over a list with an unknown item in it run backwards ends", () 
   assert.deepEqual(run("some"), [1]);
   assert.deepEqual(run("never"), []);
 });
+
+// L358: sort of a list with an item not yet known, run backwards, never
+// ended once the list was made before the call (L357): the rule took any
+// list for a known one. Each order is tried against what is known of it.
+test("sort of a list with an unknown item in it run backwards finds the item", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), sort = find("sort");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], (x) => k.call(sort, k.call(S.listOf, k.int(3), x, k.int(1)))), y))));
+    k.define(k.def("between"), all(items(1, 2, 3)));
+    k.define(k.def("a pair"), all(items(1, 3, 3)));
+    k.define(k.def("not these"), all(items(1, 2, 4)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("between"), [2]);
+  assert.deepEqual(run("a pair"), [3]);
+  assert.deepEqual(run("not these"), []);
+});
