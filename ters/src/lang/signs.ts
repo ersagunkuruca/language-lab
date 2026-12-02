@@ -69,6 +69,9 @@ export const PARTIAL: Record<Id, (s: (i: number) => Signs, lit: (i: number) => n
   [B.sqrt]: (s) => !(s(0) & NEG),
   // An Algebraic's square root, the same (L319): square root(2) needs no first.
   [ALGEBRAIC_OPS.sqrt]: (s) => !(s(0) & NEG),
+  // Its k-th root, k written (L322): a whole k of 1 or more, and for an
+  // even one a number known not negative. root(8, 3) needs no first.
+  [ALGEBRAIC_OPS.root]: (s, lit) => { const k = lit(1); return k !== null && Number.isInteger(k) && k >= 1 && (k % 2 === 1 || !(s(0) & NEG)); },
   [B.log]: (s) => s(0) === POS || !(s(0) & ~POS),
   // 0 to a negative power, or a negative one to a fractional power.
   [B.pow]: (s, lit) => {
