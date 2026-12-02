@@ -1131,6 +1131,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const afterPrefixDef = bodyOf("after prefix");
   // item at (L342): its lambda.
   const itemAtDef = bodyOf("item at");
+  // take and drop (L343): their lambdas.
+  const takeDef = bodyOf("take"), dropDef = bodyOf("drop");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
   // Rational's case (L207f2), so this file names no number type of the
@@ -1886,6 +1888,37 @@ export function interpreter(given: Code, opts: Options = {}) {
         const places = Array.from({ length }, (_, i) => i);
         for (let k = 1; k <= PERIODS; k++) places.push(-k, length + k - 1);
         const from = (i: number): Stream => (i >= places.length ? null : mplus(conj(eq(args[1], norm(BigInt(places[i])) as Term), usual)(s), () => from(i + 1)));
+        return from(0);
+      };
+    }
+    // take and drop run backwards for how many (L343): by the lengths of
+    // the list and the answer, the one count that leaves so many; where
+    // any count past an end does (all of the list, or none of it), those,
+    // the nearer first and PERIODS of them, as a periodic family's are.
+    // Each is checked by running it. Run as their own code they listed
+    // nothing: the comparison waited for the count.
+    if (f.k === "closure" && (f.lambda === takeDef || f.lambda === dropDef) && f.lambda !== undefined && args.length === 2) {
+      const usual = called(f), taking = f.lambda === takeDef;
+      return (s) => {
+        if (!(walk(args[1], s) instanceof LVar)) return usual(s);
+        const lengthOf = (t: Term): number | null => {
+          let n = 0;
+          for (let d = walk(t, s); ; d = walk(d.fields[1], s), n++) {
+            if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return null;
+            if (d.tag === NIL) return n;
+          }
+        };
+        const all = lengthOf(args[0]), left = lengthOf(out);
+        if (all === null || left === null) return usual(s);
+        if (left > all) return null;
+        // How many to take: for drop, what is left over is what isn't dropped.
+        const kept = taking ? left : all - left, counts: number[] = [];
+        const rounds = Array.from({ length: PERIODS }, (_, k) => k + 1);
+        if (all === 0) counts.push(0, ...rounds.flatMap((k) => [k, -k]));
+        else if (kept === 0) counts.push(0, ...rounds.map((k) => -k));
+        else if (kept === all) counts.push(all, ...rounds.map((k) => all + k));
+        else counts.push(kept);
+        const from = (i: number): Stream => (i >= counts.length ? null : mplus(conj(eq(args[1], norm(BigInt(counts[i])) as Term), usual)(s), () => from(i + 1)));
         return from(0);
       };
     }
