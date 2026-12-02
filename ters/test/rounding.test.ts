@@ -168,3 +168,15 @@ test("typed: read number and show decimals run backwards", () => {
   // A text of other than so many places is no number's.
   assert.equal(all('(x) => show decimals(x + 0.5, 2), "3.1"'), "= []");
 });
+
+// L351: whole part at an exact number run backwards, as floor (L349):
+// the whole one of the numbers that have it.
+test("typed: whole part at an exact number run backwards lists the whole one", () => {
+  did("open", { path: fresh() });
+  const all = (text: string) => did("eval", { text: `all(() => inverse((x) => ${text}))` }).replace(/ : .*$/, "");
+  assert.equal(all("whole part(x + 0.5), 3"), "= [2.5]");
+  assert.equal(all("whole part(x + as algebraic(0.5)), 3"), "= [2.5]");
+  assert.equal(all("whole part(x + 0.5) + 1, 0"), "= [-1.5]");
+  // A Float64's stays forward only, as its floor does.
+  assert.equal(all("whole part(as float64(x)), 3"), "= []");
+});
