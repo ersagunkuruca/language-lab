@@ -107,3 +107,15 @@ test("an Algebraic that is a fraction shows its digits when they end", () => {
   assert.equal(shown(-7n, 6n), "-7/6");
   assert.equal(shown(3n, 1n), "3");
 });
+
+// L323: digits are cut off, so a negative number's are its size's.
+test("the digits of a negative Algebraic are cut off toward zero", () => {
+  const r2 = A.root(A.fraction(2n, 1n), 2)!, minus = A.negate(r2);
+  assert.equal(A.digits(minus, 1), "−1.4");
+  assert.equal(A.digits(minus, 0), "−1");
+  assert.equal(A.digits(minus, 3), "−1.414");
+  assert.equal(A.digits(r2, 3), "1.414");
+  assert.equal(A.digits(A.fraction(-5n, 2n), 0), "−2");
+  assert.equal(A.digits(A.fraction(-2n, 1n), 2), "−2.00");
+  assert.equal(A.digits(A.fraction(-1n, 1000n), 2), "0.00");
+});

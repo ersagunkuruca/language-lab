@@ -187,18 +187,20 @@ function nthRoot(a: bigint, k: number): bigint {
 export function digits(x: Algebraic, n: number): string {
   const scale = 10n ** BigInt(Math.max(0, n));
   const floorQ = ([a, b]: Q) => { const q = a / b; return a < 0n && q * b !== a ? q - 1n : q; };
+  // Cut off, so of its size: −√2 to one digit is −1.4, where rounding the
+  // negative number down gave −1.5 (L323).
+  const negative = compare(x, fraction(0n, 1n)) < 0, size = negative ? negate(x) : x;
   let whole: bigint;
-  const f = asFraction(x);
+  const f = asFraction(size);
   if (f) whole = floorQ([f[0] * scale, f[1]]);
   else for (let bits = 8; ; bits += 8) {
-    const [lo, hi] = interval(x, bits);
+    const [lo, hi] = interval(size, bits);
     const a = floorQ([lo[0] * scale, lo[1]]), b = floorQ([hi[0] * scale, hi[1]]);
     if (a === b) { whole = a; break; }
   }
-  const negative = whole < 0n;
-  const abs = (negative ? -whole : whole).toString().padStart(n + 1, "0");
+  const abs = whole.toString().padStart(n + 1, "0");
   const text = n > 0 ? `${abs.slice(0, abs.length - n)}.${abs.slice(abs.length - n)}` : abs;
-  return negative ? `−${text}` : text;
+  return negative && whole !== 0n ? `−${text}` : text;
 }
 
 // The nearest Float64, near enough: the interval narrowed past a double's
