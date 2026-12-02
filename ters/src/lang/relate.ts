@@ -2152,6 +2152,33 @@ export function interpreter(given: Code, opts: Options = {}) {
         return g({ ...s, eqs: [...s.eqs, { lhs: o, rhs: ecall(algOp, ...es) as Expr, exact: true }] });
       };
     }
+    // An Algebraic ÷, root and square root backwards, exactly (L325): with
+    // the answer known and one input not, the input is worked out from it.
+    // x ÷ b = o is o · b and a ÷ x = o is a ÷ o (none when o is 0, where x
+    // is any number or none); the k-th root of x is o for x = oᵏ, and for
+    // an even k only an o that isn't negative, since a root never is.
+    if (many && (id === ALGEBRAIC_OPS.divide || id === ALGEBRAIC_OPS.root || id === ALGEBRAIC_OPS.sqrt)) {
+      const [a, b] = args, mul = STD_IMPL[ALGEBRAIC_OPS.mul], zero = STD_IMPL[ALGEBRAIC_OPS.fraction](0, 1);
+      const isTrue = (v: Value) => (v as { tag: string }).tag === TRUE;
+      const less = (x: Value, y: Value) => isTrue(STD_IMPL[ALGEBRAIC_OPS.less](x, y));
+      return wait({
+        k: "later", text: id, on: [...args, out], ready: (s) => args.filter((t) => known(t, s)).length + (known(out, s) ? 1 : 0) >= args.length, then: (s) => {
+          const value = (t: Term) => (known(t, s) ? toValue(deep(t, s))! : undefined);
+          const x = value(a), y = b && value(b), o = value(out);
+          if (x !== undefined && (!b || y !== undefined)) return disj(...many(...(b ? [x, y!] : [x])).map((v: Value) => eq(out, fromValue(v))))(s);
+          if (o === undefined) return null;
+          if (id === ALGEBRAIC_OPS.divide) {
+            if (x === undefined) return less(y!, zero) || less(zero, y!) ? eq(a, fromValue(mul(o, y!)))(s) : null;
+            return disj(...(less(o, zero) || less(zero, o) ? many(x, o) : []).filter((v: Value) => less(v, zero) || less(zero, v)).map((v: Value) => eq(b, fromValue(v))))(s);
+          }
+          const k = b ? Number(y) : 2;
+          if (x !== undefined || !Number.isInteger(k) || k < 1 || k > 64 || (k % 2 === 0 && less(o, zero))) return null;
+          let power = o;
+          for (let i = 1; i < k; i++) power = mul(power, o);
+          return eq(a, fromValue(power))(s);
+        },
+      });
+    }
     if (many) {
       return wait({
         k: "later", text: id, on: args, ready: (s) => args.every((a) => known(a, s)), then: (s) => {
