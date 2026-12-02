@@ -2394,7 +2394,14 @@ export function interpreter(given: Code, opts: Options = {}) {
       const read = reader ? apply({ k: "closure", lambda: reader, env: new Map() }, [out], args[0]) : builtin(TEXT_OPS.readNumber, [out], args[0], false);
       return wait({
         k: "later", text: "show decimals", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
-        then: (s) => (known(args[0], s) ? usual(s) : conj(read, usual)(s)),
+        // For the places too (L370): as many as the text has digits
+        // after its point, none without one. It listed nothing, the
+        // digits waiting for how many.
+        then: (s) => {
+          const o = walk(out, s);
+          const places = walk(args[1], s) instanceof LVar && typeof o === "string" ? eq(args[1], norm(BigInt(o.includes(".") ? o.length - o.indexOf(".") - 1 : 0)) as Term) : succeed;
+          return conj(places, known(args[0], s) ? usual : conj(read, usual))(s);
+        },
       });
     }
     // whole part at an exact number run backwards (L351): as floor (L349,
