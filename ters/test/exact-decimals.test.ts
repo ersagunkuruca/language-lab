@@ -322,3 +322,20 @@ test("an Algebraic's + − · run backwards from an irrational answer", () => {
     ["all(() => inverse((x) => x · 0, as algebraic(0)))", "[]"],
   ]) assert.equal(did("eval", { text }), `= ${value} : List Algebraic`, text);
 });
+
+// L329: the whole power unknown, the number and the answer known: found
+// by multiplying up, at an Int and at a fraction (whose can be negative).
+test("a power run backwards for its exponent", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["all(() => inverse((x) => power(2, x), 8))", "[3] : List Int"],
+    ["all(() => inverse((x) => power(2, x), 0.25))", "[-2] : List Int"],
+    ["all(() => inverse((x) => power(0.5, x), 0.125))", "[3] : List Int"],
+    ["all(() => inverse((x) => power(−0.5, x), −8))", "[-3] : List Int"],
+    ["all(() => inverse((x) => power(2, x), 7))", "[] : List Int"],
+    ["all(() => inverse((x) => power(0, x), 1))", "[0] : List Int"],
+    ["count(() => inverse((x) => power(1, x), 1))", "129 : Int"],
+    ["all(() => inverse((x) => power(length([1, 2]), x), length([1, 2, 3, 4, 5, 6, 7, 8])))", "[3] : List Int"],
+    ["all(() => inverse((x) => power(length([1, 2]), x), length([])))", "[] : List Int"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+});
