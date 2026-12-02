@@ -141,10 +141,11 @@ test("typed: floor, ceiling and round run backwards list the whole one", () => {
   assert.equal(all("floor(x + 0.5), 3"), "= [2.5]");
   assert.equal(all("ceiling(x + 0.5), 3"), "= [2.5]");
   assert.equal(all("round(x + 0.5), 3"), "= [2.5]");
-  assert.equal(all("floor(as float64(x)), 3"), "= [3]");
   assert.equal(all("floor(x + as algebraic(0.5)), 3"), "= [2.5]");
   assert.equal(all("floor(x / 2), 3"), "= [6]");
   // An answer that isn't whole is no number's floor.
   assert.equal(all("floor(x) + 0.5, 3"), "= []");
-  assert.equal(all("floor(as float64(x)), 2.5"), "= []");
+  // A Float64's floor stays forward only: the whole one is its interval's
+  // edge, where a Float64 worked out to be it can fall off.
+  assert.equal(all("floor(as float64(x)), 3"), "= []");
 });

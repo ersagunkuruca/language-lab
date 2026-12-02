@@ -2037,10 +2037,12 @@ export function interpreter(given: Code, opts: Options = {}) {
       };
     }
     // floor at a fraction and at an Algebraic, and round, run backwards
-    // (L349): as a Float64's floor, the whole one of the numbers that give
-    // the answer is listed, the answer itself, checked by running it (so
-    // an answer that isn't whole has none). ceiling is made of floor, and
-    // follows. Run as their own code they listed nothing.
+    // (L349, Ersagun's card 2026-12-02): every number from the answer up
+    // to the next whole one rounds down to it, and the whole one is
+    // listed, the answer itself, checked by running it (so an answer that
+    // isn't whole has none). ceiling is made of floor, and follows. Run as
+    // their own code they listed nothing. (A Float64's floor stays as it
+    // was: see S.floor below.)
     if (f.k === "closure" && wholeDown.includes(f.lambda) && args.length === 1) {
       const usual = called(f);
       return wait({
@@ -2329,23 +2331,15 @@ export function interpreter(given: Code, opts: Options = {}) {
       case S.listOf: return eq(out, list(args));
       case S.concat: return wait({ k: "concat", a, b, c: out });
       case S.show: return wait({ k: "show", n: a, s: out });
-      // floor run backwards (L349, Ersagun's card 2026-12-02): every number
-      // from the answer up to the next whole one rounds down to it, and the
-      // whole one is listed, the answer itself; none for an answer that
-      // isn't whole.
-      case S.floor:
-        return wait({
-          k: "later", text: "floor", on: [a, out], ready: (s) => known(a, s) || known(out, s), then: (s) => {
-            if (known(a, s)) return eq(out, fromValue((STD_IMPL[id] as (x: Value) => Value)(toValue(deep(a, s))!)))(s);
-            const o = walk(out, s);
-            return typeof o === "number" && Number.isInteger(o) ? eq(a, o)(s) : null;
-          },
-        });
-      case S.mod: case S.float32:
-        // Many inputs give the same output (every multiple of b, every
-        // number rounding to one f32): there's nothing to enumerate, so
-        // these only run forward.
-        return wait({ k: "compute", args, out, f: STD_IMPL[id] as (...x: Value[]) => Value, text: id === S.mod ? "mod" : "round to Float32" });
+      case S.floor: case S.mod: case S.float32:
+        // Many inputs give the same output (a whole interval, every multiple
+        // of b, every number rounding to one f32): there's nothing to
+        // enumerate, so these only run forward. An exact number's floor
+        // lists the whole one of its interval (L349); a Float64's doesn't,
+        // as that one is the interval's edge, and a Float64 worked out to
+        // be it falls off: conjugate-page's grey, floor(v · 255 + 0.5)
+        // shown, found v = −0.5 / 255 for "0", which runs forward to −1.
+        return wait({ k: "compute", args, out, f: STD_IMPL[id] as (...x: Value[]) => Value, text: id === S.floor ? "floor" : id === S.mod ? "mod" : "round to Float32" });
       case S.range: return wait({ k: "range", n: a, out });
       case S.less: return compare(args, out, both<number>((x, y) => x < y), both<number>((x, y) => x >= y));
       case S.equal:
