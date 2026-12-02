@@ -1137,3 +1137,28 @@ test("take and drop run backwards find how many", () => {
   assert.deepEqual(run("take none").slice(0, 3), [0, -1, -2]);
   assert.deepEqual(run("drop all").slice(0, 3), [3, 4, 5]);
 });
+
+// L344: zipped run backwards for its second list listed nothing where
+// the first known list ends with the answer (the unknown stayed open past
+// it); the first list unknown had its answer. The shortest is listed.
+test("zipped run backwards for either list is the pairs' sides", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), zipped = find("zipped");
+  const c = program((k) => {
+    const items = (...xs: Id[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, x, tail), NIL);
+    const ints = (...xs: number[]) => items(...xs.map((x) => k.int(x)));
+    const pairs = (...ps: [number, string][]) => items(...ps.map(([n, t]) => k.call(PAIR_V, k.int(n), k.lit(t))));
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    k.define(k.def("second"), all(k.fn(["ys"], (ys) => k.call(zipped, ints(1, 2), ys)), pairs([1, "a"], [2, "b"])));
+    k.define(k.def("second, first longer"), all(k.fn(["ys"], (ys) => k.call(zipped, ints(1, 2, 3), ys)), pairs([1, "a"], [2, "b"])));
+    k.define(k.def("first too short"), all(k.fn(["ys"], (ys) => k.call(zipped, ints(1), ys)), pairs([1, "a"], [2, "b"])));
+    k.define(k.def("first"), all(k.fn(["xs"], (xs) => k.call(zipped, xs, items(k.lit("a"), k.lit("b")))), pairs([1, "a"], [2, "b"])));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map((v) => fromList(v));
+  assert.deepEqual(run("second"), [["a", "b"]]);
+  assert.deepEqual(run("second, first longer"), [["a", "b"]]);
+  assert.deepEqual(run("first too short"), []);
+  assert.deepEqual(run("first").map((xs) => (xs as Value[]).map(Number)), [[1, 2]]);
+});
