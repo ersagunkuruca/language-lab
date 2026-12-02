@@ -1139,6 +1139,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const valueAtDef = bodyOf("value at");
   // has item (L346): its lambda.
   const hasItemDef = bodyOf("has item");
+  // starts with and ends with (L347): their lambdas.
+  const startsWithDef = bodyOf("starts with"), endsWithDef = bodyOf("ends with");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
   // Rational's case (L207f2), so this file names no number type of the
@@ -1988,6 +1990,23 @@ export function interpreter(given: Code, opts: Options = {}) {
           items.push(d.fields[0]);
         }
         const from = (i: number): Stream => (i >= items.length ? null : mplus(eq(args[1], items[i])(s), () => from(i + 1)));
+        return from(0);
+      };
+    }
+    // starts with and ends with run backwards for the part (L347): where
+    // the answer is true, the text's starts (its ends), the shortest
+    // first, from "" to all of it, a character at a time. Run as their own
+    // code they listed nothing: the part's length waited for the part.
+    // (What a text doesn't start with is everything else, and stays
+    // unlisted.)
+    if (f.k === "closure" && (f.lambda === startsWithDef || f.lambda === endsWithDef) && f.lambda !== undefined && args.length === 2) {
+      const usual = called(f), starts = f.lambda === startsWithDef;
+      return (s) => {
+        const t = walk(args[0], s), o = walk(out, s);
+        if (typeof t !== "string" || !(walk(args[1], s) instanceof LVar) || !isData(o) || o.tag !== TRUE) return usual(s);
+        const cs = Array.from(t);
+        const from = (n: number): Stream => (n > cs.length ? null
+          : mplus(eq(args[1], (starts ? cs.slice(0, n) : cs.slice(cs.length - n)).join(""))(s), () => from(n + 1)));
         return from(0);
       };
     }
