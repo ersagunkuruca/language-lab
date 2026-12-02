@@ -1223,3 +1223,24 @@ test("starts with and ends with run backwards list the text's starts and ends", 
   assert.deepEqual(run("ends"), ["", "c", "bc", "abc"]);
   assert.deepEqual(run("not a start"), []);
 });
+
+// L348: has key run backwards for the key listed nothing (its
+// comparisons waited for the key). Where the answer is true, the map's
+// keys.
+test("has key run backwards lists the map's keys", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), hasKey = find("has key"), asMap = find("as map");
+  const c = program((k) => {
+    const entries = (...ps: [number, string][]) => k.call(asMap, ps.reduceRight<Id>((tail, [n, t]) => k.call(CONS, k.call(PAIR_V, k.int(n), k.lit(t)), tail), NIL));
+    const all = (m: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["key"], (key) => k.call(hasKey, m, key)), y))));
+    k.define(k.def("keys"), all(entries([2, "b"], [1, "a"]), k.true));
+    k.define(k.def("of none"), all(entries(), k.true));
+    k.define(k.def("not keys"), all(entries([1, "a"]), k.false));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("keys"), [1, 2]);
+  assert.deepEqual(run("of none"), []);
+  assert.deepEqual(run("not keys"), []);
+});

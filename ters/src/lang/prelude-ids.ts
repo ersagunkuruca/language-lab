@@ -22,6 +22,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "sort": "@ffvjl4eq3ftk38cuspridvto96",
  "reverse": "@egedg16di7hp3kq2u7ghqi8dbd",
  "repeated": "@irism94h4628kck5lvrg8jo5as",
+ "has key": "@lc9gr1r4jre13s5m1pu4gashgj",
  "starts with": "@31u9lao3nsinfas8l79mbl5i5j",
  "ends with": "@5spbl9n0242le2go76pak262k3",
  "has item": "@3dgh95hgsvuaeji4luu1mq1imc",
