@@ -1230,6 +1230,28 @@ test("starts with and ends with run backwards list the text's starts and ends", 
   assert.deepEqual(run("not a start"), []);
 });
 
+// L366: contains text run backwards for the part listed nothing (find
+// waited for the part). Where the answer is true, the text's parts, each
+// once, the shortest first.
+test("contains text run backwards lists the text's parts", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), containsText = find("contains text");
+  const c = program((k) => {
+    const all = (t: string, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["p"], (p) => k.call(containsText, k.lit(t), p)), y))));
+    k.define(k.def("parts"), all("abé", k.true));
+    k.define(k.def("once each"), all("aba", k.true));
+    k.define(k.def("of none"), all("", k.true));
+    k.define(k.def("not a part"), all("abc", k.false));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("parts"), ["", "a", "b", "é", "ab", "bé", "abé"]);
+  assert.deepEqual(run("once each"), ["", "a", "b", "ab", "ba", "aba"]);
+  assert.deepEqual(run("of none"), [""]);
+  assert.deepEqual(run("not a part"), []);
+});
+
 // L348: has key run backwards for the key listed nothing (its
 // comparisons waited for the key). Where the answer is true, the map's
 // keys.

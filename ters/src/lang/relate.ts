@@ -1158,6 +1158,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const kinds: [unknown, string][] = [[bodyOf("is digit"), "0123456789"], [bodyOf("is letter"), "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]];
   // starts with and ends with (L347): their lambdas.
   const startsWithDef = bodyOf("starts with"), endsWithDef = bodyOf("ends with");
+  // contains text (L366): its lambda.
+  const containsTextDef = bodyOf("contains text");
   // remove key and remove item (L361): their lambdas.
   const removeKeyDef = bodyOf("remove key"), removeItemDef = bodyOf("remove item");
   // map size and set size (L362): their lambdas.
@@ -2187,6 +2189,30 @@ export function interpreter(given: Code, opts: Options = {}) {
         const from = (n: number): Stream => (n > cs.length ? null
           : mplus(eq(args[1], (starts ? cs.slice(0, n) : cs.slice(cs.length - n)).join(""))(s), () => from(n + 1)));
         return from(0);
+      };
+    }
+    // contains text run backwards for the part (L366): where the answer
+    // is true, the text's parts, each once, the shortest first from "" to
+    // all of it, and those as long in the order they start. Run as its own
+    // code it listed nothing: find waited for the part. (What a text
+    // doesn't contain is everything else, and stays unlisted.)
+    if (f.k === "closure" && f.lambda === containsTextDef && containsTextDef !== undefined && args.length === 2) {
+      const usual = called(f);
+      return (s) => {
+        const t = walk(args[0], s), o = walk(out, s);
+        if (typeof t !== "string" || !(walk(args[1], s) instanceof LVar) || !isData(o) || o.tag !== TRUE) return usual(s);
+        const cs = Array.from(t), seen = new Set<string>();
+        const from = (n: number, i: number): Stream => {
+          for (; n <= cs.length; n++, i = 0) for (; i + n <= cs.length; i++) {
+            const part = cs.slice(i, i + n).join("");
+            if (seen.has(part)) continue;
+            seen.add(part);
+            const at = n, next = i + 1;
+            return mplus(eq(args[1], part)(s), () => from(at, next));
+          }
+          return null;
+        };
+        return from(0, 0);
       };
     }
     // is digit and is letter run backwards (L355): where the answer is
