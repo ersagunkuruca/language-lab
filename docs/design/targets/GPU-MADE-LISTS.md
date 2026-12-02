@@ -70,9 +70,21 @@ The meaning is the same:
 - **C376a** (done). A made site found and its kernel emitted (gpu-resident.ts,
   gpu-maps.ts), listed by a test on rain and rain-page, with no change
   at run time.
-- **C376b.** core-js and the runtime make the list on the GPU. A browser
-  test (gpu-maps.test.ts) checks that rain's first frame draws the same
-  drops as the CPU's, read back, with nothing sent but the caps.
+- **C376b** (done). core-js and the runtime make the list on the GPU. A
+  browser test (gpu-maps.test.ts G13b) checks that rain-page's starting
+  drops made there, read back, are the CPU's bit for bit, and that no
+  drop is ever sent. How it landed:
+  - The page waits for the list as it starts: main throws a Pending,
+    which is asked again from the start (core-page.ts `startCorePage`
+    runs main in `cells.attempt` and mounts once it's ready). The
+    editor's preview, which can't wait yet, makes the list on the CPU
+    (cells.ts `mountedWaiting`).
+  - The list's buffer is from the slide's pool (`pool`), so the next
+    tick writes into it (G27b).
+  - A frame drawn without WebGPU reads the list made again as written
+    (`GpuItems.cpu`, raster.ts).
+  - Here on SwiftShader at 2,000,000 drops: no start task over 50 ms
+    and no drops sent, with the first frame at about 400 ms.
 - **C376c.** Measure the first frame at 2,000,000 drops on SwiftShader
   here, then on Ersagun's GPU. The aim is near the hand-written 283 ms.
 

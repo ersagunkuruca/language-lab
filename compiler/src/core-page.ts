@@ -4,7 +4,7 @@
 // the printed functions called as core-js.ts calls them.
 
 import { equal, type Value } from "../../ters/src/lang/run-values.ts";
-import { Cells, handOver, nodeOf } from "../../ters/src/lang/cells.ts";
+import { Cells, handOver, mountedWaiting, nodeOf, Pending } from "../../ters/src/lang/cells.ts";
 import { browserWorld, carriedFiles, pageStorage, withFiles, type PickedFolder, type Store } from "../../ters/src/lang/browser.ts";
 import { mountHtml, type Doc, type Node_ } from "../../ters/src/lang/html.ts";
 import type { recordingWorld, soundPlayer } from "../../ters/src/lang/audio-page.ts";
@@ -61,7 +61,15 @@ export function startCorePage(tables: TableSpec[], worlds: string[], defs: (R: R
   const doc = document as unknown as Doc & { body: { append(n: Node_): void } };
   const run = () => fns[main]() as Value;
   const sound = worklet ? SOUND!.soundPlayer(cells, worklet, run, undefined, recorded!, latency) : null;
-  doc.body.append(mountHtml((sound ? sound.page : run()) as never, { cells, doc, call: coreCall, listen: sound?.listen, heard: log && heardInto(log, undefined, cap) }));
+  // Main may wait for the GPU as the page starts (C376b, a list made
+  // there): taken back, and run again once it's ready.
+  const mount = (): void => {
+    let v: Value;
+    try { v = sound ? sound.page : cells.attempt(run, (e) => e instanceof Pending && e.again); }
+    catch (e) { if (e instanceof Pending && e.again) { void e.ready.then(mount, mount); return; } throw e; }
+    doc.body.append(mountHtml(v as never, { cells, doc, call: coreCall, listen: sound?.listen, heard: log && heardInto(log, undefined, cap) }));
+  };
+  mount();
 }
 
 // The same page mounted where the caller says (E244): the editor's
@@ -101,7 +109,7 @@ export function mountCorePage(tables: TableSpec[], worlds: string[], defs: (R: R
   // Given a time (the editor's preview), that's its bound, not the
   // interpreter's steps: compiled code takes a million of them in a few
   // milliseconds (break's frame ran out of them every frame).
-  const root = mountHtml((sound ? sound.page : run()) as never, { cells, doc: o.doc, call: coreCall, within: o.within, ...(o.within ? { steps: Number.MAX_SAFE_INTEGER } : {}), ran: o.ran, listen: sound?.listen, stopped: o.stopped, heard: heard && ((...a: Parameters<typeof heard>) => { if (!stopped) heard(...a); }) });
+  const root = mountHtml((sound ? sound.page : mountedWaiting(false, run)) as never, { cells, doc: o.doc, call: coreCall, within: o.within, ...(o.within ? { steps: Number.MAX_SAFE_INTEGER } : {}), ran: o.ran, listen: sound?.listen, stopped: o.stopped, heard: heard && ((...a: Parameters<typeof heard>) => { if (!stopped) heard(...a); }) });
   const kept = cells.kept;
   made = kept;
   cells.kept = null;

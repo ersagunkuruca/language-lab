@@ -304,6 +304,7 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
       type W = { reads: number[]; sent: number[]; log: number[]; made: number[]; kernels: number; ctx?: unknown; GPUDevice?: { prototype: { createBuffer(d: { size: number }): unknown; createComputePipelineAsync(d: object): unknown } }; GPUBuffer?: { prototype: { getMappedRange(...a: unknown[]): ArrayBuffer } }; GPUQueue?: { prototype: { writeBuffer(b: unknown, o: number, d: ArrayBufferView | ArrayBuffer): void } } };
       const w = window as unknown as W;
       w.reads = []; w.sent = []; w.log = []; w.made = []; w.kernels = 0;
+      (w as unknown as { tersMadeLists: unknown[] }).tersMadeLists = [];
       // Each buffer made, at how many reads had come.
       const d = w.GPUDevice?.prototype;
       if (d) { const make = d.createBuffer; d.createBuffer = function (x: { size: number }) { w.made.push(w.reads.length); return make.call(this, x); }; const kernel = d.createComputePipelineAsync; d.createComputePipelineAsync = function (x: object) { w.kernels++; return kernel.call(this, x); }; }
@@ -329,6 +330,12 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
       const w = window as unknown as { reads: number[]; sent: number[]; log: number[]; made: number[]; kernels: number; ctx: { dev: { createBuffer(d: object): { mapAsync(m: number): Promise<void>; getMappedRange(): ArrayBuffer }; createCommandEncoder(): { copyTextureToBuffer(a: object, b: object, s: number[]): void; finish(): unknown }; queue: { submit(c: unknown[]): void } }; tex: { width: number; height: number } } };
       const { dev, tex } = w.ctx, row = Math.ceil(tex.width * 4 / 256) * 256;
       const reads = [...w.reads], sent = [...w.sent], log = [...w.log], made = [...w.made];
+      // The starting drops made on the GPU (C376b), read back, and made
+      // again as written on the CPU: each drop's fields.
+      const lists = (w as unknown as { tersMadeLists: { items: Promise<unknown[]>; cpu(): unknown }[] }).tersMadeLists;
+      const fieldsOf = (x: unknown): unknown => (typeof x === "object" && x !== null ? Array.from({ length: 8 }, (_, i) => (x as Record<string, unknown>)[`f${i}`]).filter((v) => v !== undefined).map(fieldsOf) : x);
+      const listed = (l: unknown): unknown[] => { const out: unknown[] = []; for (let c = l as Record<string, unknown> | null; c && "f1" in c; c = c.f1 as Record<string, unknown>) out.push(c.f0); return Array.isArray(l) ? l : out; };
+      const madeLists = await Promise.all(lists.map(async (l) => ({ gpu: (await l.items).map(fieldsOf), cpu: listed(l.cpu()).map(fieldsOf) })));
       const buf = dev.createBuffer({ size: row * tex.height, usage: 0x01 | 0x08 }), enc = dev.createCommandEncoder();
       enc.copyTextureToBuffer({ texture: tex }, { buffer: buf, bytesPerRow: row }, [tex.width, tex.height]);
       dev.queue.submit([enc.finish()]);
@@ -336,7 +343,7 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
       const px = new Uint8Array(buf.getMappedRange());
       const colours = new Set<number>();
       for (let y = 0; y < tex.height; y += 4) for (let x = 0; x < tex.width; x += 4) { const i = y * row + x * 4; colours.add((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]); }
-      return { reads, sent, log, made, kernels: w.kernels, colours: colours.size };
+      return { reads, sent, log, made, kernels: w.kernels, colours: colours.size, madeLists };
     });
     await page.close();
     return seen;
@@ -350,21 +357,23 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
     // steps (G13c): only the first tick's drops, once. The first run may
     // come before the frames draw with WebGPU, and then brings its drops
     // back as an ordinary list.
-    assert.deepEqual(kept.reads.slice(1).filter((n) => n !== 12), [], kept.reads.join(" "));
-    assert.ok([12, all + steps].includes(kept.reads[0]), kept.reads.join(" "));
-    const first = kept.log.indexOf(-12), since = kept.log.slice(first);
-    // Before it, the frames drew ordinary lists of drops, sending only the
-    // 4 leaves a drop's vertex reads (where, how big, and how fast, for a
-    // running drop's tail), not all 5 (G13c); the kernel was sent all 5.
-    assert.deepEqual([...new Set(kept.log.slice(0, first).filter((n) => n >= steps))].sort(), [drops * 4 * 4, all], kept.log.join(" "));
-    assert.deepEqual(since.filter((n) => n >= steps), [], kept.log.join(" "));
+    // (The one read of all the drops is this test's, of the starting drops.)
+    assert.deepEqual(kept.reads.filter((n) => n !== 12), [all], kept.reads.join(" "));
+    // The starting drops are made on the GPU (C376b), so no drop is ever
+    // sent: neither by the frames nor to the kernel.
+    assert.deepEqual(kept.log.filter((n) => n >= steps), [], kept.log.join(" "));
+    // Made there, they are the drops made on the CPU as written, bit for bit.
+    assert.equal(kept.madeLists.length, 1);
+    assert.equal(kept.madeLists[0].gpu.length, drops);
+    assert.deepEqual(kept.madeLists[0].gpu, kept.madeLists[0].cpu);
+    assert.deepEqual(onCpu.madeLists, []);
     // Kept, a tick makes no buffer once the first few have run (G27b): it
     // writes its drops into the buffer of the list before last, which no
     // cell holds, and its small buffers are the last tick's.
     assert.deepEqual(kept.made.filter((r) => r >= 4 && r < kept.reads.length), [], kept.made.join(" "));
     // Kept, the slide's kernel sums its drops' steps as it runs (G27c): one
-    // kernel, no second pass summing them.
-    assert.equal(kept.kernels, 1);
+    // kernel, no second pass summing them; and one makes the starting drops.
+    assert.equal(kept.kernels, 2);
     // Held on the CPU: each run brings the drops back, and frames send them.
     assert.ok(onCpu.reads.every((n) => n === all + steps), onCpu.reads.join(" "));
     assert.ok(onCpu.sent.filter((n) => n >= all).length > 6, onCpu.sent.join(" "));

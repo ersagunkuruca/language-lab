@@ -58,7 +58,7 @@ import { effectOfOperation, hostOp, ownOperations } from "../../ters/src/lang/ho
 import * as I from "../../ters/src/lang/int.ts";
 import { gpuMaps } from "./gpu-maps.ts";
 import { packsOf } from "./gpu-draws.ts";
-import { keptOnGpu } from "./gpu-resident.ts";
+import { keptOnGpu, madeLists } from "./gpu-resident.ts";
 import { rangeArrays, rangeChoices } from "./range-choices.ts";
 import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 import { earlyAnd } from "./early-and.ts";
@@ -586,6 +586,17 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           return t;
         }
         case "call": {
+          // A list kept on the GPU made there (C376b, GPU-MADE-LISTS.md):
+          // `map(int range(n), f)` made by the site's kernel, the map as
+          // written where it can't be; its items read back made like a
+          // zero of the item type.
+          const mk = madeCalls.get(e);
+          if (mk !== undefined && e.args[0].k === "rt") {
+            const n = ex(e.args[0].args[0], pre, d), f = named(ex(e.args[1], pre, d), pre, d);
+            const inner: string[] = [], c = call(e.fn, filledFrom(e, exs(e.args, inner, d), inner, d));
+            const lt = ir.funcs[e.fn].result, item = isData(lt) ? lt.cases.find((x) => x.fields.length === 2)?.fields[0].t : isArray(lt) ? lt.item : undefined;
+            return `R.madeOnGpu(${mk}, ${n}, ${f}, ${item ? zero(item, made) : "null"}, () => { ${inner.map((x) => x.trim()).join(" ")} return ${c}; })`;
+          }
           // Its inputs computed first: a call's own statements must not
           // come between them.
           const c = call(e.fn, filledFrom(e, exs(e.args, pre, d), pre, d));
@@ -1733,6 +1744,9 @@ const wrapped = (from: string, lines: string[]) => (from.startsWith("$") ? ["(()
 // tab, and every other target, steps only where a definition may not
 // finish (C179).
 let everyStep = false;
+// The calls that make a list kept on the GPU there (C376b), by their site,
+// while a page's script is printed.
+let madeCalls = new Map<SExpr, number>();
 export function stepEverywhere<T>(f: () => T): T {
   const was = everyStep;
   everyStep = true;
@@ -1744,17 +1758,25 @@ export function corePageScript(ir: CoreIR, name: string, page: string, title: st
   if (fi < 0 || ir.funcs[fi].params.length) throw new Error(`${name}: not compiled, or not a page's main`);
   // Only what main reaches.
   const only = reachedFuncs(ir, [fi]);
-  const { names, worlds, js: all } = emitCoreJs(ir, only);
-  const js0 = bare ? moduleTags(ir, !!hosts || worklet !== undefined, only).js : all;
-  // A map on the page's workers (C61 c′): the functions by name, and the
-  // page's own script, which each worker runs (core-page.ts).
-  const js1 = worlds.includes("mapAway") || worlds.includes("searchAway") ? withFunctionsNamed(js0, "R.pageBranches(typeof document === \"undefined\" ? undefined : document.currentScript?.textContent ?? undefined, ", poolHeld("JavaScript page")) : js0;
   // Its maps the GPU may run, each as a kernel (C61 d′, gpu-maps.ts).
   // And its draws the GPU takes, each as a site (G9c, gpu-draws.ts); a
   // list only kernels and draws read kept on the GPU between ticks (G13b,
-  // gpu-resident.ts), the kernels whose answers it is marked so.
-  const away = worlds.includes("mapAway") ? gpuMaps(ir) : {}, kept = keptOnGpu(ir, away);
-  const kernels = Object.fromEntries(Object.entries(away).map(([s, m]) => [s, kept.resident.sites.includes(Number(s)) ? { ...m, resident: true as const } : m]));
+  // gpu-resident.ts), the kernels whose answers it is marked so; and a
+  // kept list made by a map over a range made there (C376b).
+  const away = ir.awayMaps?.length ? gpuMaps(ir) : {}, kept = keptOnGpu(ir, away);
+  const madeSites = madeLists(ir, kept.resident), madeK = madeSites.length ? gpuMaps(ir, undefined, madeSites) : {};
+  const madeHere = madeSites.filter((m) => madeK[m.site]?.made);
+  madeCalls = new Map(madeHere.map((m) => [m.call, m.site]));
+  let emitted: ReturnType<typeof emitCoreJs>, js0: string;
+  try {
+    emitted = emitCoreJs(ir, only);
+    js0 = bare ? moduleTags(ir, !!hosts || worklet !== undefined, only).js : emitted.js;
+  } finally { madeCalls = new Map(); }
+  const { names, worlds } = emitted;
+  // A map on the page's workers (C61 c′): the functions by name, and the
+  // page's own script, which each worker runs (core-page.ts).
+  const js1 = worlds.includes("mapAway") || worlds.includes("searchAway") ? withFunctionsNamed(js0, "R.pageBranches(typeof document === \"undefined\" ? undefined : document.currentScript?.textContent ?? undefined, ", poolHeld("JavaScript page")) : js0;
+  const kernels = Object.fromEntries([...Object.entries(worlds.includes("mapAway") ? away : {}).map(([s, m]) => [s, kept.resident.sites.includes(Number(s)) ? { ...m, resident: true as const } : m]), ...madeHere.map((m) => [String(m.site), { ...madeK[m.site], resident: true as const, ...(kept.resident.sites.length ? { pool: kept.resident.sites[0] } : {}) }])]);
   const js = Object.keys(kernels).length ? `R.pageGpu(${JSON.stringify(kernels)});\n${js1}` : js1;
   const code = codeFor(ir, js);
   const draws = kept.draws;
