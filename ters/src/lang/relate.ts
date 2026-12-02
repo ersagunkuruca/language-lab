@@ -1148,6 +1148,9 @@ export function interpreter(given: Code, opts: Options = {}) {
   const wholeDown = [bodyOf("floor of fraction"), bodyOf("floor of algebraic"), bodyOf("round")].filter((d) => d !== undefined);
   // read number at an exact fraction, an Int, a Float32 and an Algebraic
   // (L350): their lambdas.
+  // ascii lowercase and ascii uppercase, with the letters each moves (from
+  // lo to hi) and by how far (L354).
+  const asciiCase: [unknown, string, string, number][] = [[bodyOf("ascii lowercase"), "A", "Z", 32], [bodyOf("ascii uppercase"), "a", "z", -32]];
   const readers = [bodyOf("read fraction"), bodyOf("read int"), bodyOf("read float32"), bodyOf("read algebraic")].filter((d) => d !== undefined);
   // show decimals at each number type, with the reader of its type
   // (L350; a Float64's is the builtin's, so none here).
@@ -2062,13 +2065,38 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
     // read number run backwards (L350): many texts spell one number
     // ("0.5", ".5", "5e-1"), and the one show writes is listed, checked by
-    // reading it (so a third, shown 1/3, has none). Run as their own code
+    // reading it. Run as their own code
     // the readers listed nothing: the text's pieces waited for the text.
     if (f.k === "closure" && readers.includes(f.lambda) && args.length === 1) {
       const usual = called(f);
       return wait({
         k: "later", text: "read number", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
         then: (s) => (known(args[0], s) ? usual(s) : conj(eq(args[0], showValue(toValue(deep(out, s))!, code, opts.names ?? stdNames, true, opts.shown)), usual)(s)),
+      });
+    }
+    // ascii lowercase and ascii uppercase, backwards (L354): each letter
+    // of the answer was itself or the same letter in the other case, so
+    // every such text is listed, the answer itself first, and none when
+    // the answer holds a letter the function moves. Run as their own code
+    // they listed the answer alone: a character's move run backwards gave
+    // the one it started from only.
+    const cased = f.k === "closure" ? asciiCase.find(([d]) => !!d && d === f.lambda) : undefined;
+    if (f.k === "closure" && cased && args.length === 1) {
+      const usual = called(f), [, lo, hi, by] = cased;
+      return wait({
+        k: "later", text: "ascii case", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
+        then: (s) => {
+          const text = walk(out, s);
+          if (known(args[0], s) || typeof text !== "string") return usual(s);
+          const letters = [...text];
+          const from = (i: number, made: string): Goal => (st) => {
+            if (i === letters.length) return eq(args[0], made)(st);
+            const c = letters[i], other = String.fromCodePoint(c.codePointAt(0)! - by);
+            if (c >= lo && c <= hi) return null;
+            return disj(...(other >= lo && other <= hi ? [c, other] : [c]).map((x) => from(i + 1, made + x)))(st);
+          };
+          return from(0, "")(s);
+        },
       });
     }
     // show decimals run backwards for the number (L350): every number

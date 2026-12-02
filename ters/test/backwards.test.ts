@@ -1250,3 +1250,25 @@ test("has key run backwards lists the map's keys", () => {
   assert.deepEqual(run("of none"), []);
   assert.deepEqual(run("not keys"), []);
 });
+
+// L354: ascii uppercase and ascii lowercase run backwards listed the
+// answer alone. Each letter was itself or the other case's, so every such
+// text is listed, the answer first; none where a letter would have moved.
+test("ascii uppercase and ascii lowercase run backwards list each case of the letters", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), upper = find("ascii uppercase"), lower = find("ascii lowercase");
+  const c = program((k) => {
+    const all = (f: Id, y: string) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["t"], (t) => k.call(f, t)), k.lit(y)))));
+    k.define(k.def("up"), all(upper, "AB"));
+    k.define(k.def("down"), all(lower, "a-1ç"));
+    k.define(k.def("moved"), all(lower, "Ab"));
+    k.define(k.def("empty"), all(upper, ""));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("up"), ["AB", "Ab", "aB", "ab"]);
+  assert.deepEqual(run("down"), ["a-1ç", "A-1ç"]);
+  assert.deepEqual(run("moved"), []);
+  assert.deepEqual(run("empty"), [""]);
+});
