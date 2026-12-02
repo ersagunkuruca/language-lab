@@ -1125,6 +1125,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   const reverseDef = bodyOf("reverse");
   // sort (L334): its lambda.
   const sortDef = bodyOf("sort");
+  const sortByDef = bodyOf("sort by");
   // repeated (L335): its lambda.
   const repeatedDef = bodyOf("repeated");
   // after prefix (L341): its lambda.
@@ -1868,7 +1869,9 @@ export function interpreter(given: Code, opts: Options = {}) {
     // own order first; none when the answer isn't in order. One at a time,
     // each a step and checked by sorting it: a long answer has many. Run
     // as its own code the search tried longer lists with no end.
-    if (f.k === "closure" && f.lambda === sortDef && sortDef !== undefined && args.length === 1) {
+    // sort by the same (L359c), its key known: each order is checked by
+    // sorting it by the key, so the one it gives back is listed.
+    if (f.k === "closure" && f.lambda !== undefined && ((f.lambda === sortDef && args.length === 1) || (f.lambda === sortByDef && args.length === 2))) {
       const usual = called(f);
       return (s) => {
         const items = (t: Term): Term[] | null => {
@@ -1883,7 +1886,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         };
         // A list with an item not yet known is searched for too (L358):
         // each order is tried against what is known of it.
-        const answer = known(args[0], s) ? null : items(out)?.map((x) => ground(x, s));
+        const answer = known(args[0], s) || (args.length === 2 && walk(args[1], s) instanceof LVar) ? null : items(out)?.map((x) => ground(x, s));
         if (!answer || answer.some((x) => x === undefined)) return usual(s);
         const keys = answer.map((x) => JSON.stringify(x, (_, v) => (typeof v === "bigint" ? `${v}n` : v)));
         // The orders after `taken`, each place's item one not taken yet and
@@ -1891,7 +1894,15 @@ export function interpreter(given: Code, opts: Options = {}) {
         const orders = (taken: number[], then: () => Stream): Stream => {
           if (taken.length === answer.length) {
             if (s.spend && !s.spend()) return null;
-            return mplus(conj(eq(args[0], list(taken.map((i) => answer[i] as Term))), usual)(s), then);
+            // sort by is run forward on the order (its answer not yet
+            // looked at: with it known, its own code is searched from the
+            // answer back, without end), then the two compared.
+            const order = eq(args[0], list(taken.map((i) => answer[i] as Term)));
+            if (args.length === 2) {
+              const [[sorted], s1] = freshVars(s, 1);
+              return mplus(conj(order, apply(f, args, sorted), eq(sorted, out))(s1), then);
+            }
+            return mplus(conj(order, usual)(s), then);
           }
           const tried = new Set<string>();
           const at = (i: number): Stream => {
