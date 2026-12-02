@@ -240,3 +240,24 @@ test("a written root that has an answer needs nothing handled", () => {
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
   for (const text of ["root(−2, 2)", "root(2, 0)", "root(2, −1)"]) assert.match(call("eval", { text }).text, /unhandled effect: Choice/, text);
 });
+
+// L324: Algebraic rounds exactly, as a fraction does: its whole part is
+// found by comparing, however large it is.
+test("an Algebraic number rounds down, shows decimals and has a mod", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["floor(square root(2))", "1 : Algebraic"],
+    ["whole part(square root(2))", "1 : Int"],
+    ["floor(0 − square root(2))", "-2 : Algebraic"],
+    ["whole part(0 − square root(4))", "-2 : Int"],
+    ["floor(square root(2) · square root(2))", "2 : Algebraic"],
+    ["whole part(square root(2) · 100000000000000000000000000000)", "141421356237309504880168872420 : Int"],
+    ["show decimals(square root(2), 3)", '"1.414" : Text'],
+    ["show decimals(0 − square root(2), 2)", '"-1.41" : Text'],
+    ["show decimals(square root(2), 0)", '"1" : Text'],
+    ["show decimals((0 − square root(2)) / 1000, 2)", '"0.00" : Text'],
+    ["mod(square root(50), 2)", "1.0710678118… : Algebraic"],
+    ["mod(0 − square root(2), 1)", "0.5857864376… : Algebraic"],
+    ["first(() => mod(square root(2), 0), () => 9)", "9 : Algebraic"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+});

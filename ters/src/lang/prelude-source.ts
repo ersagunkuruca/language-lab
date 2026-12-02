@@ -1061,6 +1061,42 @@ export function buildPrelude(): Module {
     k.call(ALGEBRAIC_OPS.divide, algebraicOne(), k.call(timesAlgebraic, a, k.call(INT_OPS.neg, e))),
     k.call(timesAlgebraic, a, e))));
   divisions.push(timesAlgebraic, powerOfAlgebraic, impl("power at algebraic", POWERS_V, [powerOfAlgebraic]));
+  // Rounding at Algebraic (L324), exactly: floor(square root(2)) is 1.
+  // The whole part of a number that isn't negative is built a binary
+  // place at a time, the highest first, each kept when the number isn't
+  // under the whole with it: four places for each digit before its point
+  // are enough. A negative number's is its size's, one further down unless
+  // the size is whole. show decimals rounds half away from 0 as a
+  // fraction's does, and mod is a − b · floor(a ÷ b).
+  const algebraicWhole = (n: Id) => k.call(ALGEBRAIC_OPS.fraction, n, k.int(1));
+  const sizeWhole = k.def("whole part of algebraic size");
+  k.define(sizeWhole, k.fn(["size"], (x) =>
+    k.fold(k.call(INT_OPS.range, k.call(INT_OPS.mul, k.int(4), k.call(TEXT_OPS.length, k.call(ALGEBRAIC_OPS.digits, x, k.int(0))))), [
+      { variant: NIL, names: [], body: () => k.int(0) },
+      { variant: CONS, names: ["place", "rest"], results: [null, "higher places"], body: ([i], [, r]) => k.let("with place", k.call(INT_OPS.add, r!, k.call(intShiftUp, k.int(1), i)), (w) =>
+        k.if(k.call(ALGEBRAIC_OPS.less, x, algebraicWhole(w)), r!, w)) },
+    ])));
+  const wholeOfAlgebraic = k.def("whole part of algebraic");
+  k.define(wholeOfAlgebraic, k.fn(["x"], (x) => k.if(k.call(ALGEBRAIC_OPS.less, x, algebraicWhole(k.int(0))),
+    k.let("size", k.call(ALGEBRAIC_OPS.neg, x), (size) => k.let("whole", k.call(sizeWhole, size), (w) =>
+      k.call(INT_OPS.neg, k.if(k.call(ALGEBRAIC_OPS.less, algebraicWhole(w), size), k.call(INT_OPS.add, w, k.int(1)), w)))),
+    k.call(sizeWhole, x))));
+  const floorOfAlgebraic = k.def("floor of algebraic");
+  k.define(floorOfAlgebraic, k.fn(["x"], (x) => algebraicWhole(k.call(wholeOfAlgebraic, x))));
+  const decimalsOfAlgebraic = k.def("show decimals of algebraic");
+  k.define(decimalsOfAlgebraic, k.fn(["x", "places"], (x, places) =>
+    k.let("scale", k.if(k.call(INT_OPS.less, k.int(0), places), k.call(S.first, k.thunk(() => k.call(INT_OPS.power, k.int(10), places)), k.thunk(() => k.int(1))), k.int(1)), (scale) =>
+      k.let("negative", k.call(ALGEBRAIC_OPS.less, x, algebraicWhole(k.int(0))), (negative) =>
+        k.let("steps", k.call(sizeWhole, k.call(ALGEBRAIC_OPS.add, k.call(ALGEBRAIC_OPS.mul, k.if(negative, k.call(ALGEBRAIC_OPS.neg, x), x), algebraicWhole(scale)), k.call(ALGEBRAIC_OPS.fraction, k.int(1), k.int(2)))), (m) =>
+          k.let("whole", k.call(S.first, k.thunk(() => k.call(INT_OPS.quotient, m, scale)), k.thunk(() => k.int(0))), (w) =>
+            k.let("text", k.if(k.call(INT_OPS.less, k.int(0), places),
+              k.let("under one", k.call(INT_OPS.show, k.call(INT_OPS.add, scale, k.call(INT_OPS.sub, m, k.call(INT_OPS.mul, w, scale)))), (u) =>
+                k.call(S.concat, k.call(INT_OPS.show, w), k.call(S.concat, k.lit("."), k.call(TEXT_OPS.slice, u, k.int(1), k.call(TEXT_OPS.length, u))))),
+              k.call(INT_OPS.show, w)), (text) =>
+              k.if(k.call(S.and, negative, k.call(INT_OPS.less, k.int(0), m)), k.call(S.concat, k.lit("-"), text), text))))))));
+  const modOfAlgebraic = k.def("mod of algebraics");
+  k.define(modOfAlgebraic, k.fn(["a", "b"], (a, b) => k.call(ALGEBRAIC_OPS.sub, a, k.call(ALGEBRAIC_OPS.mul, b, k.call(floorOfAlgebraic, k.call(ALGEBRAIC_OPS.divide, a, b))))));
+  divisions.push(sizeWhole, wholeOfAlgebraic, floorOfAlgebraic, decimalsOfAlgebraic, modOfAlgebraic, impl("rounding at algebraic", ROUNDING_V, [floorOfAlgebraic, wholeOfAlgebraic, decimalsOfAlgebraic, modOfAlgebraic]));
   // Each item's key worked out once (I376: larder's shopping asked key 2n
   // log n times, its keys sums of packs): the items paired with their keys
   // in order, the pairs merge sorted by their keys as sort by sorts, then
