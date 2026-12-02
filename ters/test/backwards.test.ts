@@ -1203,3 +1203,23 @@ test("has item run backwards lists the set's items", () => {
   assert.deepEqual(run("in none"), []);
   assert.deepEqual(run("not in it"), []);
 });
+
+// L347: starts with and ends with run backwards for the part listed
+// nothing (the part's length waited for it). Where the answer is true,
+// the text's starts and ends, the shortest first.
+test("starts with and ends with run backwards list the text's starts and ends", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), startsWith = find("starts with"), endsWith = find("ends with");
+  const c = program((k) => {
+    const all = (f: Id, t: string, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["p"], (p) => k.call(f, k.lit(t), p)), y))));
+    k.define(k.def("starts"), all(startsWith, "abé", k.true));
+    k.define(k.def("ends"), all(endsWith, "abc", k.true));
+    k.define(k.def("not a start"), all(startsWith, "abc", k.false));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
+  assert.deepEqual(run("starts"), ["", "a", "ab", "abé"]);
+  assert.deepEqual(run("ends"), ["", "c", "bc", "abc"]);
+  assert.deepEqual(run("not a start"), []);
+});
