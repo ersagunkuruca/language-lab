@@ -750,6 +750,10 @@ const libraryNumber = (info: Info, t: Type | undefined): boolean =>
 export const spelledByLiteral = (info: Info, t: Type | undefined): t is Type & { t: "con" } =>
   t?.t === "con" && t.id !== NUMBER && t.id !== INT && !!implementationOf(info, LITERAL, t);
 const fromLibrary = (id: Id) => !!LIBRARY.code.nodes[id] || !!SIGS[id];
+// What a name typed means leaves out the library's hidden copies (the
+// Float64-only larger kept so old files open) where anything else has the
+// name: the generic one is meant, as the palette offers it (I398).
+const offered = (ids: Id[]) => { const shown = ids.filter((id) => !LIBRARY.hidden.has(id)); return shown.length ? shown : ids; };
 function leaveOpen(info: Info, t: Typed): Typed {
   const open = (x: Typed): boolean => {
     // A builtin's own type: n + 1 is as open as n's (E226).
@@ -1341,8 +1345,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // A case the library keeps private is never one of a program's
     // meanings (E220: clinic's ratio(a, b) was read as Rational's ratio);
     // the program's own come first (fromLibrary, leaveOpen).
-    const alts = [...new Set([...(named ? [named] : []), ...Object.keys(names).filter((id) => names[id] === call[1] && callable(id))])]
-      .filter((id) => !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant"> | undefined)?.private))
+    const alts = offered([...new Set([...(named ? [named] : []), ...Object.keys(names).filter((id) => names[id] === call[1] && callable(id))])]
+      .filter((id) => !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant"> | undefined)?.private)))
       .sort((x, y) => +fromLibrary(x) - +fromLibrary(y) || +isOperation(code, y) - +isOperation(code, x));
     // A use as the view prints a definition run another way, its ports
     // named: greet(result = greeting) (I377, GAPS round 25 L5). Read so
@@ -1407,8 +1411,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   if (cases.length) return { ref: cases[0] };
   // A function out of scope named alone, given as a value: map(ns, show)
   // (I187), as it reads when called, an operation first.
-  const fns = Object.keys(names).filter((id) => names[id] === t && (isOperation(code, id) || code.nodes[id]?.kind === "builtin" || code.nodes[id]?.kind === "def"))
-    .filter((id) => !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant"> | undefined)?.private))
+  const fns = offered(Object.keys(names).filter((id) => names[id] === t && (isOperation(code, id) || code.nodes[id]?.kind === "builtin" || code.nodes[id]?.kind === "def"))
+    .filter((id) => !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant"> | undefined)?.private)))
     .sort((x, y) => +fromLibrary(x) - +fromLibrary(y) || +isOperation(code, y) - +isOperation(code, x));
   if (fns.length) return { ref: fns[0] };
   if (/^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !/^(if|then|else)$/.test(t)) return { error: `nothing is named ${t} here${closest(t, scope.keys(), scope)}` };
@@ -1469,7 +1473,7 @@ function solveOf(t: string, steps: string[] | undefined): SolveText | null {
 }
 function solveRead(s: SolveText, code: Code, names: Names, scope: Map<string, Id>): Typed | { error: string } {
   const named = scope.get(s.name);
-  const fn = [...(named ? [named] : []), ...Object.keys(names).filter((id) => names[id] === s.name && !["binder", "field", "variant"].includes(code.nodes[id]?.kind))]
+  const fn = offered([...(named ? [named] : []), ...Object.keys(names).filter((id) => names[id] === s.name && !["binder", "field", "variant"].includes(code.nodes[id]?.kind))])
     .sort((x, y) => +fromLibrary(x) - +fromLibrary(y))[0];
   if (!fn) return { error: `nothing is named ${s.name} here${closest(s.name, Object.values(names), scope)}` };
   const given = usedAs(code, names, fn, s.parts, scope, true);
