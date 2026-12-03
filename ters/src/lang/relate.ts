@@ -1284,6 +1284,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // add item (L388): its lambda.
   const addItemDef = bodyOf("add item");
   // instant at (L386): its lambda, and the makers of its date and time.
+  const dateYearDef = bodyOf("date year");
   const instantAtDef = bodyOf("instant at"), dateOfDayNumber = bodyOf("date of day number"), timeOfSeconds = bodyOf("time of seconds");
   const wholeOfFraction = bodyOf("whole part of fraction"), wholeOfAlgebraic = bodyOf("whole part of algebraic"), asFraction = bodyOf("as fraction");
   // copies (L340): its lambda.
@@ -2927,6 +2928,25 @@ export function interpreter(given: Code, opts: Options = {}) {
           const date = apply({ k: "closure", lambda: dateOf, env: new Map() }, [norm(BigInt(day)) as Term], args[0]);
           const time = apply({ k: "closure", lambda: timeOf, env: new Map() }, [norm(BigInt(n - day * 86400)) as Term], args[1]);
           return conj(date, conj(time, usual))(s);
+        },
+      });
+    }
+    // date year run backwards (L382): the year's dates, each in turn from
+    // its first day, made from their day numbers and checked by running
+    // it. Run as its own code it listed nothing: the date was taken apart
+    // into a month and a day nothing gave.
+    if (f.k === "closure" && f.lambda === dateYearDef && !!dateYearDef && !!dateOfDayNumber && args.length === 1) {
+      const usual = called(f), dateOf = dateOfDayNumber;
+      return wait({
+        k: "later", text: "date year", on: [args[0], out], ready: (s) => !(walk(args[0], s) instanceof LVar) || known(out, s),
+        then: (s) => {
+          const o = walk(out, s);
+          if (!(walk(args[0], s) instanceof LVar) || (typeof o !== "bigint" && !(typeof o === "number" && Number.isInteger(o)))) return usual(s);
+          // The day number of 1 January (days from civil, as day number's).
+          const first = (year: bigint) => { const y = year - 1n, era = (y >= 0n ? y : y - 399n) / 400n, yoe = y - era * 400n; return era * 146097n + yoe * 365n + yoe / 4n - yoe / 100n + 306n - 719468n; };
+          const y = BigInt(o), from = first(y), to = first(y + 1n);
+          const day = (n: bigint): Stream => (n >= to ? null : mplus(conj(apply({ k: "closure", lambda: dateOf, env: new Map() }, [norm(n) as Term], args[0]), usual)(s), () => day(n + 1n)));
+          return day(from);
         },
       });
     }
