@@ -1520,13 +1520,18 @@ export function interpreter(given: Code, opts: Options = {}) {
     // without end.
     const makers = new Map<Term, Term[]>();
     for (const e of p.steps) if (e.k === "call" && !built(e)) { const n = nodes[e.node] as Call; makers.set(sl(f, n.id), n.args.map((a) => sl(f, a))); }
+    // A range is made from its count alone (L395), so what reads it waits
+    // for it whether or not the count is there: sum(range(x)) = 6 searched
+    // for a list to sum without end.
+    const counted = new Set<Term>();
+    for (const e of p.steps) if (e.k === "call" && !built(e)) { const n = nodes[e.node] as Call, h = nodes[n.fn]; if (h.kind === "ref" && h.target === INT_OPS.range) counted.add(sl(f, n.id)); }
     const reading = (e: Exec, g: Goal): Goal => {
       // (A builtin waits on its own for what it needs.)
       if (e.k !== "call" || built(e) || isBuiltinCall(e.node)) return g;
       const from = (nodes[e.node] as Call).args.map((a) => sl(f, a)).filter((a) => makers.has(a));
       if (!from.length) return g;
       // Something of each of its inputs is there, or will be made so.
-      const made = (a: Term, s: State, deep = 0): boolean => !(walk(a, s) instanceof LVar) || (deep < 20 && !!makers.get(a)?.every((i) => made(i, s, deep + 1)));
+      const made = (a: Term, s: State, deep = 0): boolean => !(walk(a, s) instanceof LVar) || counted.has(a) || (deep < 20 && !!makers.get(a)?.every((i) => made(i, s, deep + 1)));
       const ready = (s: State) => from.every((a) => !(walk(a, s) instanceof LVar));
       return (s) => (ready(s) || !from.every((a) => made(a, s)) ? g(s) : wait({ k: "later", text: "a call waiting for its input to be made", on: from, ready, then: g })(s));
     };
