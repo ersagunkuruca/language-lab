@@ -1545,7 +1545,13 @@ export function interpreter(given: Code, opts: Options = {}) {
     // [3, 4]])) = 10` searched for the list to sum without end).
     // It goes before the first other call, after what is given.
     const shaped = (e: Exec) => e.k === "call" && isFlatten(e.node);
-    const rest = p.steps.filter((e) => !built(e) && !shaped(e)), at = rest.findIndex((e) => e.k !== "given" && e.k !== "closure" && e.k !== "same");
+    // A function written in place goes first too (L400): it is made from
+    // what it reads whether or not that is known, and the plan, finding
+    // sum(map([1], (y) => y + x)) = 9's function from map's answer, put
+    // it last, so map ran with no function and sum searched for its list
+    // without end.
+    const written = (e: Exec) => e.k === "closure" && !e.waits;
+    const rest = p.steps.filter((e) => !built(e) && !shaped(e) && !written(e)), at = rest.findIndex((e) => e.k !== "given" && e.k !== "closure" && e.k !== "same");
     // What reads a value another call of the plan makes waits for it
     // (L392), where that call has something of its inputs to make it
     // from: the plan, running backwards from the answer, put sum before
@@ -1587,7 +1593,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       const ready = (s: State) => from.every((a) => !(walk(a, s) instanceof LVar));
       return (s) => (ready(s) || !from.every((a) => made(a, s)) ? g(s) : wait({ k: "later", text: "a call waiting for its input to be made", on: from, ready, then: g })(s));
     };
-    const goals = [...p.steps.filter(built), ...rest.slice(0, at < 0 ? rest.length : at), ...p.steps.filter(shaped), ...rest.slice(at < 0 ? rest.length : at)].map((e) => reading(e, exec(e, f)));
+    const goals = [...p.steps.filter(written), ...p.steps.filter(built), ...rest.slice(0, at < 0 ? rest.length : at), ...p.steps.filter(shaped), ...rest.slice(at < 0 ? rest.length : at)].map((e) => reading(e, exec(e, f)));
     if (p.branch) goals.push(choose(p.branch, f));
     return conj(...goals);
   }
