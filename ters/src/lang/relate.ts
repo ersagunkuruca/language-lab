@@ -1594,7 +1594,12 @@ export function interpreter(given: Code, opts: Options = {}) {
       if (!from.length) return g;
       // Something of each of its inputs is there, or will be made so.
       const made = (a: Term, s: State, deep = 0): boolean => !(walk(a, s) instanceof LVar) || counted.has(a) || (deep < 20 && cut.has(a) && made(cut.get(a)!, s, deep + 1)) || (deep < 20 && !!makers.get(a)?.every((i, at) => made(i, s, deep + 1) || !!carries.get(a)?.[at]) && !!makers.get(a)?.some((i) => made(i, s, deep + 1)));
-      const ready = (s: State) => from.every((a) => !(walk(a, s) instanceof LVar));
+      // Nor does a call whose input its answer gives, one list or a few
+      // (L403), wait once its answer is there: reverse(range(x)) = [2, 1,
+      // 0] waited for range, and range for its count.
+      const n = nodes[e.node] as Call, h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
+      const undone = t?.kind === "def" && !!t.body && (t.body === reverseDef || t.body === sortDef) && n.args.length === 1, answer = sl(f, n.id);
+      const ready = (s: State) => from.every((a) => !(walk(a, s) instanceof LVar)) || (undone && !(walk(answer, s) instanceof LVar));
       return (s) => (ready(s) || !from.every((a) => made(a, s)) ? g(s) : wait({ k: "later", text: "a call waiting for its input to be made", on: from, ready, then: g })(s));
     };
     const goals = [...p.steps.filter(written), ...p.steps.filter(built), ...rest.slice(0, at < 0 ? rest.length : at), ...p.steps.filter(shaped), ...rest.slice(at < 0 ? rest.length : at)].map((e) => reading(e, exec(e, f)));
