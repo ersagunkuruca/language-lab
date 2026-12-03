@@ -2335,3 +2335,18 @@ test("drop and zipped of a range run from their answer", () => {
   // The shortest range (L344: zipped lists the nearest).
   assert.deepEqual(run("zipped"), [2]);
 });
+
+// L408: as take and drop (L398), replace at and item at of a known list
+// are made from the list, their place listed by their rule: sum(replace
+// at(range(3), x, 9)) = 11 searched for a list to sum without end.
+test("what reads replace at of an unknown place waits for it", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("replaced"), all((x) => k.call(find("sum"), k.call(find("replace at"), k.call(INT_OPS.range, k.int(3)), x, k.int(9))), k.int(11)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  assert.deepEqual((fromList([...r.call(r.value(c.named("replaced")))][0]) as Value[]).map(Number), [1]);
+});
