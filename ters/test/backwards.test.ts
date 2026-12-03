@@ -1777,3 +1777,28 @@ test("instant at runs backwards for the date and the time", () => {
   assert.deepEqual(run("date"), [[1969, 12, 31]]);
   assert.deepEqual(run("other day"), []);
 });
+
+// L387: merge maps run backwards with its second map not known never
+// ended (its fold was searched for a list of every length). It waits for
+// the second map, or lists it from the first and the answer.
+test("merge maps runs backwards for its second map", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), asMap = find("as map"), merge = find("merge maps"), entriesOf = find("entries of");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const made = (...ps: [number, Id][]) => k.call(asMap, ps.reduceRight<Id>((tail, [n, t]) => k.call(CONS, k.call(PAIR_V, k.int(n), t), tail), NIL));
+    const map = (...ps: [number, string][]) => made(...ps.map(([n, t]): [number, Id] => [n, k.lit(t)]));
+    k.define(k.def("value"), all((x) => k.call(merge, map([1, "a"]), made([2, x])), map([1, "a"], [2, "b"])));
+    k.define(k.def("inside"), all((x) => k.call(entriesOf, k.call(merge, map([1, "a"]), made([2, x]))), k.call(entriesOf, map([1, "a"], [2, "b"]))));
+    k.define(k.def("second"), all((m) => k.call(merge, map([1, "a"]), m), map([1, "a"], [2, "b"])));
+    k.define(k.def("none"), all((m) => k.call(merge, map([3, "c"]), m), map([1, "a"], [2, "b"])));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]) as Value[];
+  const shown = (m: Value) => (fromList((m as Data).fields[0] as Value) as Data[]).map((e) => [Number(e.fields[0]), e.fields[1]]);
+  assert.deepEqual(run("value"), ["b"]);
+  assert.deepEqual(run("inside"), ["b"]);
+  assert.deepEqual(run("second").map(shown), [[[2, "b"]], [[1, "a"], [2, "b"]]]);
+  assert.deepEqual(run("none"), []);
+});
