@@ -1501,6 +1501,36 @@ export function interpreter(given: Code, opts: Options = {}) {
       (f) => (s) => runPlan(plans.planOf({ k: "lambda", id: c.lambda }, mode ?? modeNow(args, out, s)), f)(s));
   }
 
+  // Whether a function only carries a parameter into the value it makes:
+  // every use of it is an input of a construction, the function's own
+  // value, or an input another definition only carries. (Asked again
+  // while being worked out, it holds: a walk passes its item on to itself.)
+  const carriedKept = new Map<string, boolean>();
+  function carried(lam: Id, i: number): boolean {
+    const key = `${lam} ${i}`, kept = carriedKept.get(key);
+    if (kept !== undefined) return kept;
+    carriedKept.set(key, true);
+    const l = nodes[lam] as NodeOf<"lambda">, b = l.params[i];
+    const isIt = (id: Id) => { const n = nodes[id]; return n?.kind === "ref" && n.target === b; };
+    let ok = true;
+    for (const x of subtree(code, lam)) {
+      const n = nodes[x];
+      if (!children(n).some(isIt)) continue;
+      if (n.kind === "lambda" || n.kind === "arm") { if (!isIt(n.body) || children(n).filter(isIt).length > 1) ok = false; }
+      else if (n.kind === "call" && n.args) {
+        const h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
+        if (isIt(n.fn)) ok = false;
+        else if (h.kind === "lambda") { if (!n.args.every((a, j) => !isIt(a) || carried(h.id, j))) ok = false; }
+        else if (t?.kind === "variant" || (h.kind === "ref" && h.target === S.listOf)) { /* built into a value */ }
+        else if (t?.kind === "def" && t.body && nodes[t.body].kind === "lambda") { const inner = t.body; if (!n.args.every((a, j) => !isIt(a) || carried(inner, j))) ok = false; }
+        else ok = false;
+      } else ok = false;
+      if (!ok) break;
+    }
+    carriedKept.set(key, ok);
+    return ok;
+  }
+
   function runPlan(p: Plan, f: Frame): Goal {
     // A value built from its parts, or taken apart into them, is those
     // parts whether or not they are known yet, so it goes first (L357):
@@ -1525,13 +1555,20 @@ export function interpreter(given: Code, opts: Options = {}) {
     // for a list to sum without end.
     const counted = new Set<Term>();
     for (const e of p.steps) if (e.k === "call" && !built(e)) { const n = nodes[e.node] as Call, h = nodes[n.fn]; if (h.kind === "ref" && h.target === INT_OPS.range) counted.add(sl(f, n.id)); }
+    // Nor does a maker need an input it only carries into what it makes
+    // (L396): added at end([1, 2], x) is [1, 2, x] whatever x is.
+    const carries = new Map<Term, boolean[]>();
+    for (const e of p.steps) if (e.k === "call" && !built(e)) {
+      const n = nodes[e.node] as Call, h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined, lam = t?.kind === "def" && t.body ? nodes[t.body] : undefined;
+      if (lam?.kind === "lambda" && lam.params.length === n.args.length) carries.set(sl(f, n.id), n.args.map((_, i) => carried(lam.id, i)));
+    }
     const reading = (e: Exec, g: Goal): Goal => {
       // (A builtin waits on its own for what it needs.)
       if (e.k !== "call" || built(e) || isBuiltinCall(e.node)) return g;
       const from = (nodes[e.node] as Call).args.map((a) => sl(f, a)).filter((a) => makers.has(a));
       if (!from.length) return g;
       // Something of each of its inputs is there, or will be made so.
-      const made = (a: Term, s: State, deep = 0): boolean => !(walk(a, s) instanceof LVar) || counted.has(a) || (deep < 20 && !!makers.get(a)?.every((i) => made(i, s, deep + 1)));
+      const made = (a: Term, s: State, deep = 0): boolean => !(walk(a, s) instanceof LVar) || counted.has(a) || (deep < 20 && !!makers.get(a)?.every((i, at) => made(i, s, deep + 1) || !!carries.get(a)?.[at]) && !!makers.get(a)?.some((i) => made(i, s, deep + 1)));
       const ready = (s: State) => from.every((a) => !(walk(a, s) instanceof LVar));
       return (s) => (ready(s) || !from.every((a) => made(a, s)) ? g(s) : wait({ k: "later", text: "a call waiting for its input to be made", on: from, ready, then: g })(s));
     };
