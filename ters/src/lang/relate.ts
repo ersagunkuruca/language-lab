@@ -1272,6 +1272,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const dividedOr = bodyOf("divided or");
   // merge maps (L387): its lambda.
   const mergeMapsDef = bodyOf("merge maps");
+  // add item (L388): its lambda.
+  const addItemDef = bodyOf("add item");
   // instant at (L386): its lambda, and the makers of its date and time.
   const instantAtDef = bodyOf("instant at"), dateOfDayNumber = bodyOf("date of day number"), timeOfSeconds = bodyOf("time of seconds");
   const wholeOfFraction = bodyOf("whole part of fraction"), wholeOfAlgebraic = bodyOf("whole part of algebraic"), asFraction = bodyOf("as fraction");
@@ -2495,6 +2497,31 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (f.k === "closure" && whole && args.length === whole[1]) {
       const usual = called(f), text = "a set";
       return args.reduceRight<Goal>((go, a) => whenHeld(a, text, go), usual);
+    }
+    // add item run backwards for the item (L388), the set and the answer
+    // known: each of the answer's items in its order, kept where adding
+    // it gives the answer. So the set as it was lists every item of it,
+    // where as its own code it listed nothing (the comparisons waited for
+    // the item), and a set one larger lists the new one, as before.
+    if (f.k === "closure" && f.lambda === addItemDef && !!addItemDef && args.length === 2) {
+      const usual = called(f);
+      const go: Goal = (s) => {
+        const o = walk(out, s);
+        // The item not known, nor all of the answer: it waits for one. As
+        // its own code the search had no end (`set size(add item(s, x))
+        // = 2`).
+        if (walk(args[1], s) instanceof LVar && !known(out, s)) return wait({ k: "later", text: "add item", on: [args[1], out], ready: (st) => !(walk(args[1], st) instanceof LVar) || known(out, st), then: go })(s);
+        if (!(walk(args[1], s) instanceof LVar) || !known(args[0], s) || !known(out, s) || !isData(o) || o.tag !== SET_V) return usual(s);
+        const held: Term[] = [];
+        for (let d = walk(o.fields[0], s); ; d = walk(d.fields[1], s)) {
+          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
+          if (d.tag === NIL) break;
+          held.push(d.fields[0]);
+        }
+        const from = (i: number): Stream => (i >= held.length ? null : mplus(conj(eq(args[1], held[i]), usual)(s), () => from(i + 1)));
+        return from(0);
+      };
+      return go;
     }
     // merge maps with its second map not known (L387). As its own code
     // it never ended: its fold over the second map's entries was searched

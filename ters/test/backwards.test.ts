@@ -1802,3 +1802,28 @@ test("merge maps runs backwards for its second map", () => {
   assert.deepEqual(run("second").map(shown), [[[2, "b"]], [[1, "a"], [2, "b"]]]);
   assert.deepEqual(run("none"), []);
 });
+
+// L388: add item run backwards for the item, where the answer is the
+// set as it was, listed nothing. Every item of the set is listed.
+test("add item runs backwards for an item the set already holds", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), asSet = find("as set"), addItem = find("add item");
+  const c = program((k) => {
+    const set = (...xs: number[]) => k.call(asSet, xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL));
+    const all = (from: Id, to: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], (x) => k.call(addItem, from, x)), to))));
+    k.define(k.def("held"), all(set(1, 2), set(1, 2)));
+    k.define(k.def("new"), all(set(1, 2), set(1, 2, 3)));
+    k.define(k.def("two new"), all(set(1), set(1, 2, 3)));
+    k.define(k.def("fewer"), all(set(1, 2), set(1)));
+    // The item and the answer both unknown: it waits, where it had no end.
+    k.define(k.def("sized"), k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], (x) => k.call(find("set size"), k.call(addItem, set(1, 2), x))), k.int(2))))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("held"), [1, 2]);
+  assert.deepEqual(run("new"), [3]);
+  assert.deepEqual(run("two new"), []);
+  assert.deepEqual(run("fewer"), []);
+  assert.deepEqual(run("sized"), []);
+});
