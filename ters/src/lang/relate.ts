@@ -2594,8 +2594,43 @@ export function interpreter(given: Code, opts: Options = {}) {
     // end.
     if (f.k === "closure" && f.lambda === asSetDef && asSetDef !== undefined && args.length === 1) {
       const usual = called(f);
-      return (s) => (known(args[0], s) || !(walk(out, s) instanceof LVar) ? usual(s)
-        : wait({ k: "later", text: "as set", on: [args[0], out], ready: (st) => known(args[0], st) || !(walk(out, st) instanceof LVar), then: usual })(s));
+      // Its list there in shape, with up to three items not known
+      // (L364): the set is made once for each place an unknown item can
+      // fall among the others (the same as one of them, or in a gap), each
+      // checked by its own code when the item is known. So what reads the
+      // set finds the item: has item(as set([1, x]), 5) = true lists 5.
+      const cases = (s: State): Stream | undefined => {
+        const have: Term[] = [], open: Term[] = [];
+        for (let l = walk(args[0], s); ; l = walk(l.fields[1] as Term, s)) {
+          if (!isData(l) || (l.tag !== NIL && l.tag !== CONS)) return undefined;
+          if (l.tag === NIL) break;
+          const item = l.fields[0] as Term;
+          if (known(item, s)) have.push(deep(item, s));
+          else if (walk(item, s) instanceof LVar) { if (!open.includes(walk(item, s))) open.push(walk(item, s)); }
+          else return undefined;
+        }
+        if (!open.length || open.length > 3) return undefined;
+        const made = forward(f, [list(have)], s);
+        const base = made?.length === 1 ? fromValue(made[0]) : undefined;
+        if (!base || !isData(base) || base.tag !== SET_V) return undefined;
+        const sorted: Term[] = [];
+        for (let d = base.fields[0] as Term; isData(d) && d.tag === CONS; d = d.fields[1] as Term) sorted.push(d.fields[0] as Term);
+        // Each unknown in turn: one of the items so far, or in a gap.
+        const place = (i: number, items: Term[], same: Goal[]): Stream => {
+          if (i === open.length) return conj(...same, eq(out, dataT(SET_V, [list(items)])), usual)(s);
+          const u = open[i];
+          const gap = (j: number): Stream => (j > items.length ? null : mplus(place(i + 1, [...items.slice(0, j), u, ...items.slice(j)], same), () => gap(j + 1)));
+          const one = (j: number): Stream => (j >= items.length ? gap(0) : mplus(place(i + 1, items, [...same, eq(u, items[j])]), () => one(j + 1)));
+          return one(0);
+        };
+        return place(0, sorted, []);
+      };
+      return (s) => {
+        if (known(args[0], s) || !(walk(out, s) instanceof LVar)) return usual(s);
+        const found = cases(s);
+        return found !== undefined ? found
+          : wait({ k: "later", text: "as set", on: [args[0], out], ready: (st) => known(args[0], st) || !(walk(out, st) instanceof LVar), then: usual })(s);
+      };
     }
     // set difference, set intersection, and the smallest and largest of
     // a set or a map wait for their sets (L363): run backwards they
@@ -2618,6 +2653,17 @@ export function interpreter(given: Code, opts: Options = {}) {
         // The item not known, nor all of the answer: it waits for one. As
         // its own code the search had no end (`set size(add item(s, x))
         // = 2`).
+        // The set known, and nothing of the answer (L364): the item is
+        // one of the set's (the answer the set as it was) or falls in one
+        // of its gaps, each checked by its own code when the item is known.
+        const had = walk(args[0], s);
+        if (walk(args[1], s) instanceof LVar && walk(out, s) instanceof LVar && known(args[0], s) && isData(had) && had.tag === SET_V) {
+          const items: Term[] = [], u = args[1];
+          for (let d = deep(had.fields[0], s); isData(d) && d.tag === CONS; d = d.fields[1] as Term) items.push(d.fields[0] as Term);
+          const gap = (j: number): Stream => (j > items.length ? null : mplus(conj(eq(out, dataT(SET_V, [list([...items.slice(0, j), u, ...items.slice(j)])])), usual)(s), () => gap(j + 1)));
+          const one = (j: number): Stream => (j >= items.length ? gap(0) : mplus(conj(eq(u, items[j]), usual)(s), () => one(j + 1)));
+          return one(0);
+        }
         if (walk(args[1], s) instanceof LVar && !known(out, s)) return wait({ k: "later", text: "add item", on: [args[1], out], ready: (st) => !(walk(args[1], st) instanceof LVar) || known(out, st), then: go })(s);
         if (!(walk(args[1], s) instanceof LVar) || !known(args[0], s) || !known(out, s) || !isData(o) || o.tag !== SET_V) return usual(s);
         const held: Term[] = [];
@@ -3015,6 +3061,16 @@ export function interpreter(given: Code, opts: Options = {}) {
         for (let i = 1; i < times; i++) product = ecall("mul", product, xe) as Expr;
         const checked = wait({ k: "later", text: "a power checked", on: [args[0]], ready: (st) => !(walk(args[0], st) instanceof LVar), then: usual });
         return checked({ ...s, eqs: [...s.eqs, { lhs: o, rhs: product, whole: true }] });
+      };
+    }
+    // compare run backwards from "same" (L364): the two are one value,
+    // so the one not known is the other (has item(as set([1, x]), 5) =
+    // true finds 5). It waited for both before.
+    if (id === COMPARE && !plain && args.length === 2) {
+      const usual = builtin(id, args, out, true);
+      return (s) => {
+        const o = walk(out, s);
+        return isData(o) && o.tag === ORDER_VALUES[1].tag && (!known(args[0], s) || !known(args[1], s)) ? eq(args[0], args[1])(s) : usual(s);
       };
     }
     // An Int's size run backwards (L308): abs(x) = 2 is 2 and −2, the
