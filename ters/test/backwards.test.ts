@@ -2042,3 +2042,32 @@ test("a value read after put with an unknown value or key is found", () => {
   const want: Record<string, number[]> = { value: [9], "value beside": [9], key: [3], "has key": [4], whole: [9] };
   for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
 });
+
+// L394: a map with a key not known is made once for each place the key
+// can fall among the others, so what reads the map finds the key.
+test("a map with an unknown key is read backwards", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), asMap = find("as map"), at = find("value at"), size = find("map size");
+  const c = program((k) => {
+    const items = (...xs: Id[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, x, tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const pair = (key: number | Id, v: number) => k.call(PAIR_V, typeof key === "number" ? k.int(key) : key, k.int(v));
+    const map = (...ps: Id[]) => k.call(asMap, items(...ps));
+    k.define(k.def("has key"), all((x) => k.call(find("has key"), map(pair(x, 1)), k.int(4)), k.x(TRUE)));
+    k.define(k.def("keys"), all((x) => k.call(find("keys of"), map(pair(1, 1), pair(x, 2))), items(k.int(1), k.int(5))));
+    k.define(k.def("keys before"), all((x) => k.call(find("keys of"), map(pair(3, 1), pair(x, 2))), items(k.int(2), k.int(3))));
+    k.define(k.def("value"), all((x) => k.call(at, map(pair(1, 5), pair(x, 9)), k.int(4)), k.int(9)));
+    // The later tuple's value is kept where the key is another's: x = 1
+    // gives one entry, holding 2.
+    k.define(k.def("sized"), all((x) => k.call(INT_OPS.add, k.call(size, map(pair(1, 1), pair(x, 2))), x), k.int(2)));
+    k.define(k.def("written over"), all((x) => k.call(INT_OPS.add, k.call(at, map(pair(1, 5), pair(x, 9)), k.int(1)), x), k.int(10)));
+    k.define(k.def("written over first"), all((x) => k.call(INT_OPS.add, k.call(at, map(pair(x, 9), pair(1, 5)), k.int(1)), x), k.int(6)));
+    k.define(k.def("smallest"), all((x) => k.call(find("smallest key"), map(pair(3, 1), pair(x, 2))), k.int(2)));
+    k.define(k.def("same"), all((x) => map(pair(1, 1), pair(x, 2)), map(pair(1, 1), pair(4, 2))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  const want: Record<string, number[]> = { "has key": [4], keys: [5], "keys before": [2], value: [4], sized: [1, 0], "written over": [1, 5], "written over first": [1], smallest: [2], same: [4] };
+  for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
+});
