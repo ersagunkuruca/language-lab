@@ -63,6 +63,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "divided or": "@no6atci7fqgfpmm1c8bj00gvg3",
  "instant at": "@t1ou64cl7avac07nm62aru3tjc",
  "merge maps": "@fib8ofgd99nagdvl5avsbqnibn",
+ "add item": "@mqlp0j7psgdbb4tsh7952j5jh6",
  "padded start": "@p9oec8ns0priahlo1970brkupl",
  "padded end": "@adaj9q1ooe34kuk98lmdsju99l",
  "has item": "@3dgh95hgsvuaeji4luu1mq1imc",
