@@ -2113,3 +2113,28 @@ test("a call waits for the list another call makes around an unknown item", () =
   const want: Record<string, number[]> = { "added at end": [5], "inserted at": [5], "replace at": [5], copies: [3], place: [1] };
   for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
 });
+
+// L397: keep over a list with an item not known, its answer not there
+// yet, makes the answer whole. Made an item at a time, what read it was
+// woken by the first item and searched for the rest without end.
+test("what reads keep over an unknown item finds it", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), sum = find("sum"), keep = find("keep"), map = find("map");
+  const c = program((k) => {
+    const items = (...xs: (number | Id)[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, typeof x === "number" ? k.int(x) : x, tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const big = () => k.fn(["y"], (y) => k.call(INT_OPS.less, k.int(2), y)), more = () => k.fn(["y"], (y) => k.call(INT_OPS.add, y, k.int(1)));
+    k.define(k.def("kept"), all((x) => k.call(sum, k.call(keep, items(1, x), big())), k.int(5)));
+    k.define(k.def("mapped then kept"), all((x) => k.call(sum, k.call(keep, k.call(map, items(1, x), more()), big())), k.int(6)));
+    k.define(k.def("kept then mapped"), all((x) => k.call(sum, k.call(map, k.call(keep, items(1, x), big()), more())), k.int(6)));
+    // None kept sums to 0, and every x the test refuses fits: unlisted.
+    k.define(k.def("none"), all((x) => k.call(sum, k.call(keep, items(1, x), big())), k.int(0)));
+    // The answer known: backwards from it, as before.
+    k.define(k.def("whole"), all((x) => k.call(keep, items(1, x, 4), big()), items(7, 4)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  const want: Record<string, number[]> = { kept: [5], "mapped then kept": [5], "kept then mapped": [5], none: [], whole: [7] };
+  for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
+});
