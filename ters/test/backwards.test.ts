@@ -2315,3 +2315,23 @@ test("append, map and numbered of a range run from their answer", () => {
   assert.deepEqual(run("numbered"), [3]);
   assert.deepEqual(run("squares"), [3]);
 });
+
+// L406: drop with its count there and zipped with its other list there
+// waited for a range too: drop(range(x), 1) = [1, 2] listed nothing.
+test("drop and zipped of a range run from their answer", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const pairs = (...ps: [number, number][]) => ps.reduceRight<Id>((tail, [a, b]) => k.call(CONS, k.call(PAIR_V, k.int(a), k.int(b)), tail), NIL);
+    k.define(k.def("dropped"), all((x) => k.call(find("drop"), k.call(INT_OPS.range, x), k.int(1)), items(1, 2)));
+    k.define(k.def("zipped"), all((x) => k.call(find("zipped"), k.call(INT_OPS.range, x), items(5, 6)), pairs([0, 5], [1, 6])));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("dropped"), [3]);
+  // The shortest range (L344: zipped lists the nearest).
+  assert.deepEqual(run("zipped"), [2]);
+});
