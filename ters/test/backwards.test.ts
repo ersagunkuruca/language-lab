@@ -2271,3 +2271,22 @@ test("a function written in place goes first even where the plan waits", () => {
   const r = makeRunner(c.code, c.info, { print: () => {} });
   assert.deepEqual((fromList([...r.call(r.value(c.named("kept")))][0]) as Value[]).map(Number), []);
 });
+
+// L403: reverse(range(x)) = [2, 1, 0] listed nothing: reverse waited for
+// range to make its list, and range for its count. A call whose answer
+// gives its input (reverse, sort) runs once its answer is there.
+test("reverse or sort of a range runs from its answer", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("reversed"), all((x) => k.call(find("reverse"), k.call(INT_OPS.range, x)), items(2, 1, 0)));
+    k.define(k.def("sorted"), all((x) => k.call(find("sort"), k.call(find("reverse"), k.call(INT_OPS.range, x))), items(0, 1)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("reversed"), [3]);
+  assert.deepEqual(run("sorted"), [2]);
+});
