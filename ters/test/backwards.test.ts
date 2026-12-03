@@ -2236,3 +2236,21 @@ test("a function written in place is made before what calls it", () => {
   assert.deepEqual(run("added"), [3]);
   assert.deepEqual(run("scaled"), [2]);
 });
+
+// L401: length(flatten(copies(x, [1, 2]))) = 6 searched without end:
+// flatten, its answer's length known, searched for lists of lists that
+// make it. It waits for copies to make its list, and copies for its
+// count, so the run ends (the count stays unlisted, as in L395).
+test("flatten waits for a list another call makes", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("flattened copies"), all((x) => k.call(PRELUDE_DEFS.length, k.call(find("flatten"), k.call(PRELUDE_DEFS.copies, x, items(1, 2)))), k.int(6)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("flattened copies"), []);
+});
