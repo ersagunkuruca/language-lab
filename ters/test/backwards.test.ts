@@ -2071,3 +2071,22 @@ test("a map with an unknown key is read backwards", () => {
   const want: Record<string, number[]> = { "has key": [4], keys: [5], "keys before": [2], value: [4], sized: [1, 0], "written over": [1, 5], "written over first": [1], smallest: [2], same: [4] };
   for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
 });
+
+// L395: sum(range(x)) = 6 searched for a list to sum without end. What
+// reads a range waits for it, as it does for a list a call makes from
+// what it has (L392a): a range is made from its count alone.
+test("what reads a range of an unknown count waits for it", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), sum = find("sum");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    // It ends; the count stays unlisted.
+    k.define(k.def("summed"), all((x) => k.call(sum, k.call(INT_OPS.range, x)), k.int(6)));
+    k.define(k.def("length"), all((x) => k.call(PRELUDE_DEFS.length, k.call(INT_OPS.range, x)), k.int(4)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("summed"), []);
+  assert.deepEqual(run("length"), [4]);
+});
