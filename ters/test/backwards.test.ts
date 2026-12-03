@@ -13,7 +13,7 @@ import { base, baseNames, loadProgram } from "../src/lang/load.ts";
 import { differentiate, NotDifferentiable } from "../src/lang/derive.ts";
 import { portLabel } from "../src/lang/equations.ts";
 import { NotInvertible, relate, showTerm, type Answer } from "../src/lang/relate.ts";
-import { bool, fromList, makeRunner, runMain, toList, type Value } from "../src/lang/run.ts";
+import { bool, fromList, makeRunner, runMain, toList, type Data, type Value } from "../src/lang/run.ts";
 import { ARITH, CONS, HTML_V, INT_OPS, NIL, PAIR_V, S, SHOW_ANY, TEXT_OPS } from "../src/lang/std.ts";
 import { NUMBER, showType } from "../src/lang/types.ts";
 import { B } from "../src/prelude.ts";
@@ -1754,4 +1754,26 @@ test("tensor of runs backwards for its items", () => {
   assert.deepEqual(run("one item").map(Number), [1]);
   assert.deepEqual(run("other item"), []);
   assert.deepEqual(run("other shape"), []);
+});
+
+// L386: instant at run backwards listed nothing: the product with the
+// second waited for the day number and the seconds of day. An instant of
+// whole seconds is one date and one time of day.
+test("instant at runs backwards for the date and the time", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), instantAt = find("instant at");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const date = (y: number, m: number, d: number) => k.call(find("date of"), k.int(y), k.int(m), k.int(d));
+    const time = (h: number, m: number, s: number) => k.call(find("time of"), k.int(h), k.int(m), k.int(s));
+    k.define(k.def("time"), all((t) => k.call(instantAt, date(2026, 3, 4), t), k.call(instantAt, date(2026, 3, 4), time(1, 2, 3))));
+    k.define(k.def("date"), all((d) => k.call(instantAt, d, time(1, 2, 3)), k.call(instantAt, date(1969, 12, 31), time(1, 2, 3))));
+    k.define(k.def("other day"), all((t) => k.call(instantAt, date(2026, 3, 5), t), k.call(instantAt, date(2026, 3, 4), time(1, 2, 3))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Data[]).map((v) => v.fields.map(Number));
+  assert.deepEqual(run("time"), [[3723]]);
+  assert.deepEqual(run("date"), [[1969, 12, 31]]);
+  assert.deepEqual(run("other day"), []);
 });

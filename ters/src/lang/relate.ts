@@ -66,7 +66,7 @@ import { seededGenerator } from "./random.ts";
 import { decimal, needsResolving, preludeDef, resolveArithmetic } from "./arith.ts";
 import { fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
-import { ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V } from "./std.ts";
+import { ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, INSTANT_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V } from "./std.ts";
 import { sortedBy, type ArrayValue } from "./array-view.ts";
 import { ofAlg, toAlg } from "./std-values.ts";
 import * as Alg from "./algebraic.ts";
@@ -1270,6 +1270,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   // whole part at an exact fraction and at an Algebraic (L351): their
   // lambdas, and the fraction a whole number is.
   const dividedOr = bodyOf("divided or");
+  // instant at (L386): its lambda, and the makers of its date and time.
+  const instantAtDef = bodyOf("instant at"), dateOfDayNumber = bodyOf("date of day number"), timeOfSeconds = bodyOf("time of seconds");
   const wholeOfFraction = bodyOf("whole part of fraction"), wholeOfAlgebraic = bodyOf("whole part of algebraic"), asFraction = bodyOf("as fraction");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
@@ -2598,6 +2600,25 @@ export function interpreter(given: Code, opts: Options = {}) {
       return wait({
         k: "later", text: "whole part", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
         then: (s) => (known(args[0], s) ? usual(s) : conj(same, usual)(s)),
+      });
+    }
+    // instant at run backwards (L386): an instant of whole seconds is
+    // one date and one time of day, its seconds split at 86400, checked by
+    // running it. Run as its own code it listed nothing: the product
+    // with the second waited for the day number and the seconds of day.
+    if (f.k === "closure" && f.lambda === instantAtDef && !!instantAtDef && !!dateOfDayNumber && !!timeOfSeconds && args.length === 2) {
+      const usual = called(f), dateOf = dateOfDayNumber, timeOf = timeOfSeconds;
+      return wait({
+        k: "later", text: "instant at", on: [args[0], args[1], out], ready: (s) => (known(args[0], s) && known(args[1], s)) || known(out, s),
+        then: (s) => {
+          if (known(args[0], s) && known(args[1], s)) return usual(s);
+          const o = deep(out, s), n = isData(o) && o.tag === INSTANT_V ? o.fields[0] : undefined;
+          if (typeof n !== "number" || !Number.isInteger(n)) return null;
+          const day = Math.floor(n / 86400);
+          const date = apply({ k: "closure", lambda: dateOf, env: new Map() }, [norm(BigInt(day)) as Term], args[0]);
+          const time = apply({ k: "closure", lambda: timeOf, env: new Map() }, [norm(BigInt(n - day * 86400)) as Term], args[1]);
+          return conj(date, conj(time, usual))(s);
+        },
       });
     }
     // divided or run backwards for either number (L383): the one with
