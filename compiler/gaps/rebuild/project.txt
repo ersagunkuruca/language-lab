@@ -1,0 +1,32 @@
+# A small compiler's project: its sources (a name and its words; a word
+# that starts with a capital is public), its modules (a name, its source,
+# the modules it imports), the targets to show, then edits and builds.
+source text   Span Position slice column
+source lex    Token Lexer tokenize scan number
+source syntax Expr Stmt node
+source parse  Parser parse expr stmt precedence
+source types  Type Scheme unify generalize
+source check  Checker check infer instantiate
+source emit   Emitter emit write indent
+
+module text   text
+module lexer  lex    text
+module syntax syntax text
+module parser parse  lexer syntax
+module types  types  syntax
+module checker check parser types
+module backend emit  checker syntax
+
+target backend
+target parser
+
+# a private change: only the lexer's object is built again
+edit lex Token Lexer tokenize scan number peek
+build
+# a public change: everything that imports the lexer is built again
+edit lex Token Lexer Cursor tokenize scan number peek
+build
+# two edits in one step, one of them undoing nothing
+edit types Type Scheme unify generalize
+edit check Checker check infer instantiate solve
+build
