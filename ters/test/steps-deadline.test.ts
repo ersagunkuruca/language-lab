@@ -92,7 +92,7 @@ test("a backwards search that never ends runs out of an eval's steps", async () 
   writeFileSync(join(dir, "names.default.json"), "{}\n");
   call("open", { path: dir });
   const t = performance.now();
-  assert.equal(call("eval", { text: "all(inverse((x) => length(x), 2))" }).text, "stopped: still running after 20,000,000 steps");
+  assert.equal(call("eval", { text: "all(inverse((x) => sum(x), 3))" }).text, "stopped: still running after 20,000,000 steps");
   assert.ok(performance.now() - t < 30000, `${Math.round(performance.now() - t)} ms`);
   assert.equal(call("eval", { text: "all(inverse((x) => x · x, 9))" }).text, "= [3, -3] : List a where a is a Number");
 });
