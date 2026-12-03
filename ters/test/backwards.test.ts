@@ -1853,3 +1853,27 @@ test("length run backwards for an unknown list ends", () => {
   assert.deepEqual(run("found"), [[1, 2]]);
   assert.deepEqual(run("other length"), []);
 });
+
+// L390: transposed run backwards never ended (its items were taken and
+// dropped from a list of every length). The matrix is the answer
+// transposed.
+test("transposed runs backwards", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), transposed = find("transposed"), ofRows = find("matrix of rows"), rowsOf = find("matrix rows");
+  const c = program((k) => {
+    const items = (xs: Id[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, x, tail), NIL);
+    const rows = (...rs: (number | Id)[][]) => k.call(ofRows, items(rs.map((r) => items(r.map((x) => (typeof x === "number" ? k.int(x) : x))))));
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("entry"), all((x) => k.call(transposed, rows([1, x], [3, 4])), rows([1, 3], [2, 4])));
+    k.define(k.def("other entry"), all((x) => k.call(transposed, rows([1, x], [3, 4])), rows([1, 3], [2, 5])));
+    k.define(k.def("inside"), all((x) => k.call(rowsOf, k.call(transposed, rows([1, x, 3]))), k.call(rowsOf, rows([1], [2], [3]))));
+    k.define(k.def("whole"), k.thunk(() => k.call(find("map"), k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["m"], (m) => k.call(transposed, m)), rows([1, 3, 5], [2, 4, 6])))), k.x(rowsOf))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]) as Value[];
+  assert.deepEqual(run("entry").map(Number), [2]);
+  assert.deepEqual(run("other entry"), []);
+  assert.deepEqual(run("inside").map(Number), [2]);
+  assert.deepEqual(run("whole").map((m) => (fromList(m) as Value[]).map((row) => (fromList(row) as Value[]).map(Number))), [[[1, 2], [3, 4], [5, 6]]]);
+});
