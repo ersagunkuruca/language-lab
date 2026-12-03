@@ -752,7 +752,7 @@ static void lab__host_abort(const char *name, const char *what, const char *deta
 // was last run again (C199f): a part runs again on each change, but html.ts
 // mounts it again only when a cell it read was written, and then its
 // elements are new (their animations start again, c-layout.ts).
-const READS_C = String.raw`
+const readsC = (page: boolean) => String.raw`
 static void **lab_rd, **lab_wr;
 static int lab_nrd, lab_crd, lab_rding, lab_nwr, lab_cwr;
 static void *lab_touch(void *c) {
@@ -761,7 +761,7 @@ static void *lab_touch(void *c) {
 }
 // Each cell's last write, by a count of writes (C300), for a kept
 // formula: a table by the cell's address.
-#define LAB_KEEP_FORMULAS 1
+#define LAB_KEEP_FORMULAS 1${page ? "\n#define LAB_PAGE_READS 1" : ""}
 static uint64_t lab_epoch = 1, *lab__ev;
 static void **lab__ek;
 static size_t lab__ecap, lab__en;
@@ -783,11 +783,12 @@ static void lab__eset(void *p, uint64_t e) {
   if (!lab__ek[i]) { lab__ek[i] = p; lab__en++; }
   lab__ev[i] = e;
 }
+// A page also lists what was written since it last ran its parts again.
 static void lab_wrote(void *c) {
-  lab__eset(c, ++lab_epoch);
+  lab__eset(c, ++lab_epoch);${page ? String.raw`
   for (int j = 0; j < lab_nwr; j++) if (lab_wr[j] == c) return;
   if (lab_nwr == lab_cwr) { lab_cwr = lab_cwr ? 2 * lab_cwr : 16; lab_wr = realloc(lab_wr, sizeof *lab_wr * (size_t)lab_cwr); }
-  lab_wr[lab_nwr++] = c;
+  lab_wr[lab_nwr++] = c;` : ""}
 }
 `;
 
@@ -932,6 +933,11 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
     return j >= 0 && strict.slice(0, j).every(pure) ? strict[j] : m;
   };
   const funcs = lowered.funcs.map((f) => ({ ...f, locals: [...f.locals], body: settle(f.body) }));
+  // Formulas kept by the cells they read (C300), on a page and in a
+  // command program that has a formula (I407): its cells' reads noted and
+  // their writes counted (readsC). Without it a read of a formula ran it
+  // again, its own reads of formulas too, exponential in a graph's depth.
+  const keeps = !!opts.page || funcs.some((f) => f.name === "formula.kept");
   // A file's Bytes kept as the bytes they are (C350, c-rt.ts world.rawBytes):
   // a Bytes's list read through lab__bytes_list, and `array of` its items
   // (the library's `byte array of bytes`) a byte a slot straight from them.
@@ -1536,7 +1542,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
     ...types,
     ...([...data.values()].some(stackOf) ? [stackC(TL)] : []),
     ...counts,
-    ...(opts.page ? [READS_C] : []),
+    ...(keeps ? [readsC(!!opts.page)] : []),
     ...(cells ? [`static void lab_fields(lab_cell *c) { switch (c->type) { ${fieldsOf.filter(Boolean).join(" ")} default: break; } }`] : []),
     ...(threads ? [...[...tables.values()].filter(tableUsed).map((t) => `static void lab__share_t${t.index}(lab_cell *c);`), `static void lab_shares(lab_cell *c) { switch (c->type) { ${sharesOf.filter(Boolean).join(" ")} default: break; } }`, `static void lab__holds(lab_cell *c) { switch (c->type) { ${holdsOf.filter(Boolean).join(" ")} default: break; } }`] : []),
     ...(text.some((t) => t.includes("lab_none")) ? [`static ${TL}int lab_none = 0; // no answer inside a search (C166)`] : []),
@@ -3293,8 +3299,8 @@ int main(int argc, char **argv) {
           return v;
         }
         case "get": {
-          // A page's cell read is noted, for the part reading it (READS_C).
-          const touch = opts.page && e.t.mutable && e.t.key.startsWith("cell:");
+          // A page's cell read is noted, for the part reading it (readsC).
+          const touch = keeps && e.t.mutable && e.t.key.startsWith("cell:");
           // A file's Bytes's list (C350): made from its bytes when first read.
           if (rawBytes && e.t.key === BYTES_T) return borrow(e.rec, e.t.fields[e.i].t, (r) => `lab__bytes_list(${r}.f${e.i})`, pre, d, after);
           return borrow(e.rec, e.t.fields[e.i].t, (r) => (e.t.mutable ? `((${sname.get(e.t.key)} *)${touch ? `lab_touch(${r})` : r})->f${e.i}` : `${r}.f${e.i}`), pre, d, after);
@@ -3404,7 +3410,7 @@ int main(int argc, char **argv) {
           pending.pop();
           if (counted(ft)) { const old = temp(ft); pre.push(`${d}${old} = ((${n} *)${b})->f${e.i};`, `${d}((${n} *)${b})->f${e.i} = ${v};`, `${d}${drop(ft, old)}`); }
           else pre.push(`${d}((${n} *)${b})->f${e.i} = ${v};`);
-          if (opts.page && e.t.key.startsWith("cell:")) pre.push(`${d}lab_wrote(${b});`);
+          if (keeps && e.t.key.startsWith("cell:")) pre.push(`${d}lab_wrote(${b});`);
           pre.push(`${d}${drop(e.t, b)}`);
           return ex(e.then, pre, d, after);
         }
