@@ -2090,3 +2090,26 @@ test("what reads a range of an unknown count waits for it", () => {
   assert.deepEqual(run("summed"), []);
   assert.deepEqual(run("length"), [4]);
 });
+
+// L396: what reads a list waits for the call that makes it where that
+// call only carries its unknown input into the list: sum(added at
+// end([1, 2], x)) = 8 searched for a list to sum without end.
+test("a call waits for the list another call makes around an unknown item", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), sum = find("sum");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("added at end"), all((x) => k.call(sum, k.call(find("added at end"), items(1, 2), x)), k.int(8)));
+    k.define(k.def("inserted at"), all((x) => k.call(sum, k.call(find("inserted at"), items(1, 3), k.int(1), x)), k.int(9)));
+    k.define(k.def("replace at"), all((x) => k.call(sum, k.call(find("replace at"), items(1, 2, 3), k.int(1), x)), k.int(9)));
+    k.define(k.def("copies"), all((x) => k.call(sum, k.call(find("copies"), k.int(4), x)), k.int(12)));
+    // The place not known, the list is found from the answer as before.
+    k.define(k.def("place"), all((x) => k.call(find("inserted at"), items(1, 3), x, k.int(7)), items(1, 7, 3)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  const want: Record<string, number[]> = { "added at end": [5], "inserted at": [5], "replace at": [5], copies: [3], place: [1] };
+  for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
+});
