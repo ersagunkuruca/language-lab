@@ -1042,15 +1042,43 @@ static char *lab__path(lab_cell *t) {
   },
   // A formula kept (C300): its number, whether what it gave still holds
   // (no cell it read written since: the page's write epochs, c.ts
-  // READS_C), and its reads noted while it runs, then told to whatever
-  // reads it. Outside a page nothing notes writes, so it always runs.
-  "formula.new": { uses: ["formula.kept"], c: "static int32_t lab_formula_new(void) { if (lab_nkp == lab_ckp) { lab_ckp = lab_ckp ? 2 * lab_ckp : 16; lab_kp = realloc(lab_kp, sizeof *lab_kp * (size_t)lab_ckp); if (!lab_kp) lab_oom(); } lab_kp[lab_nkp] = (lab_kept){ 0, 0, 0, 0 }; return lab_nkp++; }" },
-  "formula.fresh": { uses: ["formula.kept"], c: `static int32_t lab_formula_fresh(int32_t id) {
-#ifdef LAB_KEEP_FORMULAS
-  lab_kept *k = &lab_kp[id];
+  // readsC), and its reads noted while it runs, then told to whatever
+  // reads it: on a page, and in a command program with a formula (I407).
+  "formula.new": { uses: ["formula.kept"], c: "static int32_t lab_formula_new(void) { if (lab_nkp == lab_ckp) { lab_ckp = lab_ckp ? 2 * lab_ckp : 16; lab_kp = realloc(lab_kp, sizeof *lab_kp * (size_t)lab_ckp); if (!lab_kp) lab_oom(); } lab_kp[lab_nkp] = (lab_kept){ 0 }; return lab_nkp++; }" },
+  "formula.fresh": { uses: ["formula.kept"], c: `#ifdef LAB_KEEP_FORMULAS
+#ifdef LAB_PAGE_READS
+// On a page what it read is every cell under it, told to the part that
+// reads it (c.ts readsC).
+static int lab__fresh(lab_kept *k) {
   if (!k->ok) return 0;
   for (int j = 0; j < k->nrd; j++) if (lab__eget(k->rd[j]) > k->at) return 0;
-  for (int j = 0; j < k->nrd; j++) lab_touch(k->rd[j]);
+  return 1;
+}
+static void lab__read_kept(int32_t id) { lab_kept *k = &lab_kp[id]; for (int j = 0; j < k->nrd; j++) lab_touch(k->rd[j]); }
+#else
+// In a command program (I407) what it read is the cells it read itself,
+// and the formulas it read, each noted by its number (odd, where a cell's
+// address is even): it holds if none of those cells was written since it
+// ran and each of those formulas holds and ran before it. Asked once a
+// write at most (checked).
+static int lab__fresh(lab_kept *k) {
+  if (!k->ok) return 0;
+  if (k->checked == lab_epoch) return 1;
+  for (int j = 0; j < k->nrd; j++) {
+    uintptr_t r = (uintptr_t)k->rd[j];
+    if (r & 1) { lab_kept *g = &lab_kp[r >> 1]; if (!lab__fresh(g) || g->at > k->at) return 0; }
+    else if (lab__eget(k->rd[j]) > k->at) return 0;
+  }
+  k->checked = lab_epoch;
+  return 1;
+}
+static void lab__read_kept(int32_t id) { lab_touch((void *)(((uintptr_t)id << 1) | 1)); }
+#endif
+#endif
+static int32_t lab_formula_fresh(int32_t id) {
+#ifdef LAB_KEEP_FORMULAS
+  if (!lab__fresh(&lab_kp[id])) return 0;
+  lab__read_kept(id);
   return 1;
 #else
   (void)id; return 0;
@@ -1068,19 +1096,30 @@ static char *lab__path(lab_cell *t) {
 #endif
   return 0;
 }` },
-  "formula.end": { uses: ["formula.kept"], c: `static int32_t lab_formula_end(int32_t id) {
+  "formula.end": { uses: ["formula.kept", "formula.fresh"], c: `#ifdef LAB_KEEP_FORMULAS
+// Each it read once (I407): read twice, a formula is noted twice.
+static int lab__ptr_order(const void *a, const void *b) { uintptr_t x = (uintptr_t)*(void *const *)a, y = (uintptr_t)*(void *const *)b; return x < y ? -1 : x > y; }
+static int lab__distinct(void **rd, int n) {
+  if (n < 2) return n;
+  qsort(rd, (size_t)n, sizeof *rd, lab__ptr_order);
+  int m = 1;
+  for (int j = 1; j < n; j++) if (rd[j] != rd[m - 1]) rd[m++] = rd[j];
+  return m;
+}
+#endif
+static int32_t lab_formula_end(int32_t id) {
 #ifdef LAB_KEEP_FORMULAS
   lab_kept *k = &lab_kp[id];
-  free(k->rd); k->rd = lab_rd; k->nrd = lab_nrd; k->ok = 1;
+  free(k->rd); k->rd = lab_rd; k->nrd = lab__distinct(lab_rd, lab_nrd); k->ok = 1; k->checked = lab_epoch;
   lab_rdsave o = lab_ks[--lab_nks];
   lab_rd = o.rd; lab_nrd = o.nrd; lab_crd = o.crd; lab_rding = o.rding;
-  for (int j = 0; j < k->nrd; j++) lab_touch(k->rd[j]);
+  lab__read_kept(id);
 #else
   (void)id;
 #endif
   return 0;
 }` },
-  "formula.kept": { uses: [], c: `typedef struct { void **rd; int nrd, ok; uint64_t at; } lab_kept;
+  "formula.kept": { uses: [], c: `typedef struct { void **rd; int nrd, ok; uint64_t at, checked; } lab_kept;
 static lab_kept *lab_kp;
 static int lab_nkp, lab_ckp;
 #ifdef LAB_KEEP_FORMULAS
@@ -1112,7 +1151,7 @@ static double lab_world_now(void) {
   // a native app's screen sets it once a sound plays
   // (ters_page_sound_latency).
   "world.mySoundLatency": { uses: [], c: `static double lab_sound_latency;
-// A page notes it read like a cell's (c.ts READS_C), so what read it runs
+// A page notes it read like a cell's (c.ts readsC), so what read it runs
 // again when the screen measures it.
 static double lab_world_mySoundLatency(void) {
 #ifdef LAB_KEEP_FORMULAS

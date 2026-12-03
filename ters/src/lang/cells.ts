@@ -32,6 +32,19 @@ import { cellHolds, cellsQuiet } from "./gpu-device.ts";
 
 const CLEAN = 0, CHECK = 1, DIRTY = 2;
 
+// How many formulas may run one inside another's run before a read of one
+// more out of date goes back to the outermost read (I408): a chain of 2000
+// formulas, each reading the one before, ran each inside the next and
+// overflowed the stack. Deeper takes the run back to that read, which
+// brings the formula it names up to date first and then runs the one it
+// was reading again; a formula's run is pure, so running it again gives
+// the same. Each formula is taken back at most once a read.
+const DEEPEST = 100;
+class Deeper extends Error {
+  node: CellNode;
+  constructor(node: CellNode) { super("a formula read deeper than the stack goes"); this.node = node; }
+}
+
 export interface CellNode {
   value: Value | undefined;
   state: number;
@@ -492,6 +505,8 @@ export class Cells {
   private owner: CellNode | null = null;
   private queue: CellNode[] = [];
   private batching = 0;
+  // How many formulas' runs are going, one inside another (DEEPEST).
+  private depth = 0;
   // Every formula and watcher run, for showing what work was done.
   runs = 0;
   // Every row each made, the same (L99).
@@ -620,7 +635,10 @@ export class Cells {
         else r.kept?.delete(n);
       } else { r.paths?.delete(n); r.kept?.delete(n); }
     }
-    if (n.compute) this.update(n);
+    if (n.compute && n.state !== CLEAN) {
+      if (this.depth >= DEEPEST) throw new Deeper(n);
+      this.update(n);
+    }
     if (n.error !== undefined) throw n.error;
   }
 
@@ -1142,11 +1160,23 @@ export class Cells {
     n.owned = [];
   }
 
+  // n is out of date (state), and what reads it may be: the readers in the
+  // order a walk down from n meets them, with a stack of its own (I408).
   private mark(n: CellNode, state: number): void {
     if (n.state >= state) return;
     if (n.state === CLEAN && n.watcher) this.queue.push(n);
     n.state = state;
-    for (const o of n.observers) this.mark(o, CHECK);
+    if (!n.observers.size) return;
+    const walk = [n.observers.values()];
+    while (walk.length) {
+      const next = walk[walk.length - 1].next();
+      if (next.done) { walk.pop(); continue; }
+      const o = next.value;
+      if (o.state >= CHECK) continue;
+      if (o.state === CLEAN && o.watcher) this.queue.push(o);
+      o.state = CHECK;
+      if (o.observers.size) walk.push(o.observers.values());
+    }
   }
 
   private flush(): void {
@@ -1161,21 +1191,56 @@ export class Cells {
 
   // Bring a formula or watcher up to date: a "check" one asks its sources
   // first, and recomputes only if one of them really changed.
+  // Outside any formula's run, a read that went deeper than DEEPEST comes
+  // back here (Deeper): the formula it names is brought up to date, then
+  // the one before it again, down to n.
   private update(n: CellNode): void {
     const event = this.event;
     this.event = null;
-    try { this.updating(n); } finally { this.event = event; }
+    try {
+      if (this.depth > 0) { this.updating(n); return; }
+      const todo = [n];
+      while (todo.length) {
+        const top = todo[todo.length - 1];
+        try { this.updating(top); } catch (e) {
+          if (e instanceof Deeper) {
+            if (todo.includes(e.node)) throw new RangeError("a formula reads itself");
+            todo.push(e.node);
+            continue;
+          }
+          // One brought up to date for another that stopped: the other
+          // reads it again and stops the same way, inside its own run.
+          if (top === n || e instanceof Pending) throw e;
+        }
+        todo.pop();
+      }
+    } finally { this.event = event; }
   }
-  private updating(n: CellNode): void {
-    if (n.state === CHECK) {
-      for (const s of n.sources) {
+  // A "check" one asks its sources first, in order, until one of them
+  // really changed, each source's own sources before it: a walk with a
+  // stack of its own (I408), as Reactively's later versions do.
+  private updating(root: CellNode): void {
+    if (root.state !== CHECK) { this.updated(root); return; }
+    const walk: { n: CellNode; i: number }[] = [{ n: root, i: 0 }];
+    while (walk.length) {
+      const top = walk[walk.length - 1], n = top.n;
+      let deeper: CellNode | null = null;
+      while (n.state === CHECK && top.i < n.sources.length) {
+        const s = n.sources[top.i++];
+        if (!s.compute || s.state === CLEAN) continue;
+        if (s.state === CHECK) { deeper = s; break; }
         // A source that stops makes this one run again, and stop the same
         // way inside its own run, where a page can say so.
-        if (s.compute) try { this.update(s); } catch { n.state = DIRTY; }
-        // update(s) may have marked n dirty, which the type checker can't see.
-        if ((n.state as number) === DIRTY) break;
+        try { this.updated(s); } catch (e) { if (e instanceof Deeper) throw e; n.state = DIRTY; }
       }
+      if (deeper) { walk.push({ n: deeper, i: 0 }); continue; }
+      walk.pop();
+      if (n === root) { this.updated(n); return; }
+      try { this.updated(n); } catch (e) { if (e instanceof Deeper) throw e; walk[walk.length - 1].n.state = DIRTY; }
     }
+  }
+  // n's sources are up to date, or it is dirty: it runs again if dirty.
+  private updated(n: CellNode): void {
     if (n.state === DIRTY) {
       const stopped = n.error !== undefined;
       try {
@@ -1183,7 +1248,7 @@ export class Cells {
         // It has a value again: whoever read it last saw it stop.
         if (stopped) { n.error = undefined; for (const o of n.observers) o.state = DIRTY; }
       } catch (e) {
-        if (e instanceof Pending) throw e;
+        if (e instanceof Pending || e instanceof Deeper) throw e;
         n.error = e;
         n.state = CLEAN;
         throw e;
@@ -1234,7 +1299,8 @@ export class Cells {
     this.current = n;
     this.owner = n;
     let v: Value;
-    try { v = n.compute!(); } finally { this.current = current; this.owner = owner; }
+    this.depth++;
+    try { v = n.compute!(); } finally { this.current = current; this.owner = owner; this.depth--; }
     n.runs++;
     this.runs++;
     this.onRun?.(n);
