@@ -2926,7 +2926,14 @@ export function interpreter(given: Code, opts: Options = {}) {
         // [[1, x], [3, 4]] as not known, and listed nothing.
         const g = invoke(c, args, out, mode), now = invoke(c, args, out, mode && { known: args.map((_, i) => String(i)), spec: mode.spec });
         const shapedNow: Goal = (s) => invoke(c, args, out, { known: [...args.map((_, i) => String(i)), ...(known(out, s) ? ["out"] : [])], spec: modeNow(args, out, s).spec })(s);
-        const pick: Goal = (s) => (args.every((a) => !(walk(a, s) instanceof LVar)) ? (mode?.known.includes("out") && walk(out, s) instanceof LVar ? now : !mode && args.some((a) => !known(a, s)) ? shapedNow : g) : g)(s);
+        // And where an input isn't there either (L393), it is the mode
+        // without the value: value at(put(m, 2, x), 2) = 9 ran put as if
+        // its map were known, made a map of unknown entries, and value at
+        // searched those without end.
+        const ins = mode ? mode.known.filter((x) => x !== "out") : [];
+        const less = invoke(c, args, out, mode && { known: ins, spec: mode.spec });
+        const pick: Goal = (s) => (args.every((a) => !(walk(a, s) instanceof LVar)) ? (mode?.known.includes("out") && walk(out, s) instanceof LVar ? now : !mode && args.some((a) => !known(a, s)) ? shapedNow : g)
+          : mode?.known.includes("out") && walk(out, s) instanceof LVar && ins.length > 0 && ins.every((x) => !(walk(args[Number(x)], s) instanceof LVar)) ? less : g)(s);
         return isRecursive(c.lambda) ? step((s) => (outOfReach(c, args, out, s) ? null : pick(s))) : pick;
       };
       return (s) => {
