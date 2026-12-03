@@ -309,3 +309,27 @@ test("a rendered canvas keeps its frame's pick, and a list on the GPU is named, 
   assert.deepEqual(unread, [{ pass: 0, draw: 0 }]);
   assert.throws(() => rasterize(kept, 4, 4, evaluatorCall), /kept on the GPU/, "drawing it on the CPU says why");
 });
+
+// I400: a frame that runs out of its time on the CPU is drawn next at half
+// the size, scaled up to the canvas.
+test("a CPU frame that runs out of time is drawn next smaller and scaled up", () => {
+  const { frame } = program((k, t) => {
+    const main = k.def("main");
+    k.define(main, k.thunk(() => k.call(FRAME_V.frame, k.list(t.pass("#000", false,
+      k.call(FRAME_OPS.draw, t.square(), k.list(k.unitValue), k.fn(["_", "c"], (_, c) => k.call(FRAME_V.placed, t.point(t.cx(c), t.cy(c), k.lit(0.5)), k.lit(0))), k.fn(["_"], () => t.colour(k.lit(1), k.lit(0), k.lit(0)))))))));
+    return { main };
+  });
+  const f = frame();
+  const drawn: string[] = [];
+  const context = (name: string) => ({
+    createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData: (img: { width: number; height: number; data: Uint8ClampedArray }) => drawn.push(`${name} ${img.width}×${img.height} ${img.data[0]}`),
+    drawImage: (_: unknown, x: number, y: number, w: number, h: number) => drawn.push(`scaled to ${w}×${h}`),
+  });
+  const canvas = { width: 8, height: 6, getContext: () => context("canvas"), ownerDocument: { createElement: () => ({ getContext: () => context("small") }) } } as unknown as Parameters<typeof renderFrame>[0];
+  const outOfTime: typeof evaluatorCall = () => { throw new Error("out of time"); };
+  // It says it can be drawn again smaller, and the page runs it again (html.ts watch).
+  assert.throws(() => renderFrame(canvas, f, outOfTime), (e: Error & { again?: boolean }) => /out of time/.test(e.message) && e.again === true);
+  renderFrame(canvas, f, evaluatorCall);
+  assert.deepEqual(drawn, ["small 4×3 255", "scaled to 8×6"]);
+});

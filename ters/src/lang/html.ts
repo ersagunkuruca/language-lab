@@ -45,6 +45,9 @@ export interface Context2D {
   // For a rendered frame (G9b), drawn on the CPU.
   createImageData?(w: number, h: number): { data: Uint8ClampedArray };
   putImageData?(image: { data: Uint8ClampedArray }, x: number, y: number): void;
+  // A frame drawn smaller on the CPU, scaled up to the canvas (I400).
+  imageSmoothingEnabled?: boolean;
+  drawImage?(image: unknown, x: number, y: number, w: number, h: number): void;
 }
 export interface Doc {
   createElement(tag: string): El;
@@ -274,7 +277,7 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
     m.stopped?.(Object.assign(new Error(`The picture ${why} to draw, so it stopped.${where} Open in a tab draws it with no limit.`), { name: "PictureLate" }));
   };
   const watch = (e: Node_, label: string, run: () => void, stuck: (byTime: boolean) => void = () => {}, made: () => Node_[] = () => [e]) => {
-    let first = true, again: Value | undefined, tries = 0;
+    let first = true, again: Value | undefined, tries = 0, runs = 0;
     const node: CellNode = cells.watch(() => {
       if (again) cells.read(again);
       const timed = timedOut;
@@ -283,6 +286,14 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
       // that ran out of steps says so; it runs again when a cell it read
       // before stopping changes.
       try { budget(run); } catch (e) {
+        // A frame past its time that will be drawn smaller next (I400,
+        // frame-render.ts) runs again at once, and says nothing yet.
+        if (e instanceof OutOfSteps && (e as { again?: boolean }).again && timedOut !== timed) {
+          const cell = (again ??= cells.cell(0, "again"));
+          cells.read(cell);
+          setTimeout(() => { if (!node.disposed) cells.write(cell, ++runs); }, 0);
+          return;
+        }
         if (e instanceof OutOfSteps) {
           stuck(timedOut !== timed);
           // A first draw past its time, not its steps, runs again once the
@@ -295,7 +306,7 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
             tries++;
             const cell = (again ??= cells.cell(0, "again"));
             cells.read(cell);
-            setTimeout(() => { if (!node.disposed) cells.write(cell, tries); }, 0);
+            setTimeout(() => { if (!node.disposed) cells.write(cell, ++runs); }, 0);
           }
           return;
         }

@@ -422,9 +422,12 @@ export class Session {
     if (semi > 0 && !head.includes("\n") && (apart || (step && text.slice(semi + 1).includes("\n")))) return this.fillIn(code, names, hole, `${head.trim()}\n${text.slice(semi + 1).replace(/^[ \t]+/, "")}`, def, as);
     const steps = this.stepsIn(code, names, hole, text, def, as);
     if (steps) return steps;
-    if (/^\s*match\s/.test(text)) return this.matchIn(code, names, hole, text, def, as);
-    if (/^\s*handle\s/.test(text)) return this.handleIn(code, names, hole, text, def, as);
-    if (/^\s*fold\s/.test(text)) return this.foldIn(code, names, hole, text, def, as);
+    // A name that starts with the keyword, `fold edits(xs)`, is the name
+    // (I410), unless cases follow, `fold edits; nil → 0; …`.
+    const keyword = (k: string) => new RegExp(`^\\s*${k}\\s`).test(text) && (casesOf(text, k).cases.length > 0 || !Object.values(names).some((n) => n.startsWith(`${k} `) && nameFirst(text, n)));
+    if (keyword("match")) return this.matchIn(code, names, hole, text, def, as);
+    if (keyword("handle")) return this.handleIn(code, names, hole, text, def, as);
+    if (keyword("fold")) return this.foldIn(code, names, hole, text, def, as);
     const block = this.blockIn(code, names, hole, text, def, as);
     if (block) return block;
     const solve = this.solveIn(code, names, hole, text);
@@ -1362,6 +1365,11 @@ function topLevel(text: string, sep: string): string[] {
 // every pattern still going is the cons's field; else the field is
 // `item k` and each pattern names it with a step.
 // Where a text's first `;` outside brackets and quotes is, or -1.
+// The text starts with the name, the next character not one a name goes on with.
+function nameFirst(t: string, name: string): boolean {
+  const words = t.trimStart().replace(/[ \t]+/g, " ");
+  return words.startsWith(name) && !/^[\p{L}\p{N}_']/u.test(words.slice(name.length));
+}
 function firstSemicolon(t: string): number {
   let depth = 0, quoted = false;
   for (let i = 0; i < t.length; i++) {

@@ -576,6 +576,29 @@ test("a fold is written as the view prints it, each folded value named after wit
   assert.match(call("replace", { at: "count", find: "0", text: "fold xs; nil → 0" }).text, /a fold writes every case/);
 });
 
+// A name that starts with a keyword stays a name (I410, GAPS round 26 R4:
+// `fold edits` was read as the keyword `fold`).
+test("a name that starts with fold, match or handle is read as the name (I410)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "pond");
+  cpSync("../compiler/gaps/pond", dir, { recursive: true });
+  text("open", { path: dir });
+  for (const [name, params, body] of [["fold edits", ["xs"], "fold xs; nil → 0; cons(h, t) with n → n + 1"], ["match up", ["n"], "n * 2"], ["handle size", ["n"], "n + 1"]] as const) {
+    text("define", { name, kind: "function", params });
+    text("replace", { at: name, find: "□", text: body });
+  }
+  text("define", { name: "uses", kind: "function", params: ["xs"] });
+  const uses = text("replace", { at: "uses", find: "□", text: "fold edits(xs) + match up(3) + handle size(1)" });
+  assert.match(uses, /‹fold edits›\(xs/);
+  assert.match(text("eval", { text: "uses([4, 4, 4])" }), /^= 11 :/);
+  // The keyword itself still reads as one, over a value named like the rest of the name too.
+  text("define", { name: "twice", kind: "function", params: ["edits"] });
+  text("replace", { at: "twice", find: "□", text: "fold edits; nil → 0; cons(h, t) with n → n + 2" });
+  assert.match(text("eval", { text: "twice([1, 1])" }), /^= 4 :/);
+});
+
 // Round 15's text-reader gaps (GAPS.md, I248 to I250): three shows joined
 // by ++ (each show of every type, more ways to read it than were tried),
 // `as` for a field read inside a match's case, and a call of a call's
