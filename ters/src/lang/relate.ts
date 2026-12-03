@@ -1584,8 +1584,10 @@ export function interpreter(given: Code, opts: Options = {}) {
       if (lam?.kind === "lambda" && lam.params.length === n.args.length) carries.set(sl(f, n.id), n.args.map((_, i) => carried(lam.id, i)));
     }
     const reading = (e: Exec, g: Goal): Goal => {
-      // (A builtin waits on its own for what it needs.)
-      if (e.k !== "call" || built(e) || isBuiltinCall(e.node)) return g;
+      // (A builtin waits on its own for what it needs. Not flatten (L401):
+      // with its answer's length known it searched for lists of lists
+      // that make it, where copies would make its list.)
+      if (e.k !== "call" || built(e) || (isBuiltinCall(e.node) && !isFlatten(e.node))) return g;
       const from = (nodes[e.node] as Call).args.map((a) => sl(f, a)).filter((a) => makers.has(a));
       if (!from.length) return g;
       // Something of each of its inputs is there, or will be made so.
