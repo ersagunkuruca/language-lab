@@ -2083,12 +2083,17 @@ test("what reads a range of an unknown count waits for it", () => {
     // It ends; the count stays unlisted.
     k.define(k.def("summed"), all((x) => k.call(sum, k.call(INT_OPS.range, x)), k.int(6)));
     k.define(k.def("length"), all((x) => k.call(PRELUDE_DEFS.length, k.call(INT_OPS.range, x)), k.int(4)));
+    // copies too (L395b): its count not known, it waits for its list.
+    k.define(k.def("copied"), all((x) => k.call(sum, k.call(PRELUDE_DEFS.copies, x, k.int(3))), k.int(12)));
+    k.define(k.def("copies' length"), all((x) => k.call(PRELUDE_DEFS.length, k.call(PRELUDE_DEFS.copies, x, k.int(3))), k.int(4)));
   }, LIBRARY.code);
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
   const r = makeRunner(c.code, c.info, { print: () => {} });
   const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
   assert.deepEqual(run("summed"), []);
   assert.deepEqual(run("length"), [4]);
+  assert.deepEqual(run("copied"), []);
+  assert.deepEqual(run("copies' length"), [4]);
 });
 
 // L396: what reads a list waits for the call that makes it where that

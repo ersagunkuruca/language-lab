@@ -1555,9 +1555,13 @@ export function interpreter(given: Code, opts: Options = {}) {
     for (const e of p.steps) if (e.k === "call" && !built(e)) { const n = nodes[e.node] as Call; makers.set(sl(f, n.id), n.args.map((a) => sl(f, a))); }
     // A range is made from its count alone (L395), so what reads it waits
     // for it whether or not the count is there: sum(range(x)) = 6 searched
-    // for a list to sum without end.
+    // for a list to sum without end. So are copies (L395b), from their
+    // count and an item they only carry.
     const counted = new Set<Term>();
-    for (const e of p.steps) if (e.k === "call" && !built(e)) { const n = nodes[e.node] as Call, h = nodes[n.fn]; if (h.kind === "ref" && h.target === INT_OPS.range) counted.add(sl(f, n.id)); }
+    for (const e of p.steps) if (e.k === "call" && !built(e)) {
+      const n = nodes[e.node] as Call, h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
+      if ((h.kind === "ref" && h.target === INT_OPS.range) || (t?.kind === "def" && !!t.body && t.body === copiesDef)) counted.add(sl(f, n.id));
+    }
     // Nor does a maker need an input it only carries into what it makes
     // (L396): added at end([1, 2], x) is [1, 2, x] whatever x is.
     const carries = new Map<Term, boolean[]>();
@@ -2268,8 +2272,12 @@ export function interpreter(given: Code, opts: Options = {}) {
     // as its own code the search counted down from an unknown with no end.
     if (f.k === "closure" && f.lambda === copiesDef && copiesDef !== undefined && args.length === 2) {
       const usual = called(f);
-      return (s) => {
+      const go: Goal = (s) => {
         if (!(walk(args[0], s) instanceof LVar)) return usual(s);
+        // Neither the count nor the list there (L395b): it waits for one.
+        // Its own code counted down from the unknown without end
+        // (sum(copies(x, 3)) = 12).
+        if (walk(out, s) instanceof LVar) return wait({ k: "later", text: "copies", on: [args[0], out], ready: (st) => !(walk(args[0], st) instanceof LVar) || !(walk(out, st) instanceof LVar), then: go })(s);
         let length = 0;
         for (let d = walk(out, s); ; d = walk(d.fields[1], s), length++) {
           if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
@@ -2279,6 +2287,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         const from = (k: number): Stream => (k > PERIODS ? null : mplus(eq(args[0], norm(BigInt(-k)) as Term)(s), () => from(k + 1)));
         return from(0);
       };
+      return go;
     }
     // after prefix run backwards (L341): the text is the prefix and then
     // the answer; and the prefix of a known text is what stands before the
