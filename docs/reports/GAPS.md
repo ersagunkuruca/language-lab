@@ -9,7 +9,7 @@ gap below gets its evidence, a fix and a rank.
 
 The programs are original, written for this purpose.
 
-**Rounds so far (2026-11-26):** 1 calc, 2 Countdown and chapters, 3
+**Rounds so far (2026-12-03):** 1 calc, 2 Countdown and chapters, 3
 ledger, 4 the guitar pedal, 5 routes, 6 notebook, 7 sheet (written in the
 editor), 8 board (a page, written in the editor), 9 machine (an assembler
 and interpreter, on every target), 10 clinic (a simulation, written in
@@ -18,8 +18,9 @@ MCP), 13 pond (stable references, free lists and threads), 14 rota (a
 search written with Choice), 15 fit (gradients of functions chosen at
 run time), 16 trek (a hiking track with units), 17 depot, 18 pack, 19
 scan (regular expressions made automata), 20 strings, 21 mini, 22 mnist,
-23 bazaar, 24 typeset and 25 larder (exact fractions, and lines read by
-running their printers backwards). Each round's gaps are
+23 bazaar, 24 typeset, 25 larder (exact fractions, and lines read by
+running their printers backwards) and 26 rebuild (an incremental build as
+Cells formulas). Each round's gaps are
 below, as written then. The gaps still open are rows in BACKLOG.md, lane
 C (C30, C31, C59, C63, C64, C70 to C73, C85 to C88, C91 to C96), and the next round's
 program is chosen when the weekly round is due.
@@ -6269,3 +6270,133 @@ runs. At 60 ticks a second on a GPU that is 24 MB a second. For G13d
 this means the Ters rows may stop within minutes at 200,000 drops; run
 20,000 first.
 
+
+## Round 26: rebuild, an incremental build as Cells formulas (2026-12-03)
+
+`compiler/gaps/rebuild` keeps a small compiler's build up to date:
+- a project names sources (a name and its words; a capitalised word is
+  public), modules (a source and the modules imported), targets, and then
+  edits and builds;
+- the modules are ordered a layer at a time (Kahn, 1962), and each has
+  three Cells formulas: its interface (the public words, sorted), its
+  object (an Adler-32 hash of its source and its imports' interfaces) and
+  its link (a hash of its object and its imports' links);
+- each step writes the edited sources' cells and reads every formula,
+  and says which interfaces, objects and links changed: a private edit
+  should stop at the module's interface, and a step builds only what it
+  reaches;
+- the last build is made again from scratch and compared.
+
+It was chosen to try what no round had: Cells reactivity (`cell`,
+`formula`, `read`, `write`) in a command program, as a dependency graph
+hundreds of formulas deep, with Maps of cells, layered sorting and
+hashing over Ints. **66 definitions** (7 types, 59 functions and values).
+
+It was written through the MCP (`gaps-round26/drive.ts` in the project's
+files). No `replace` was refused once the text was right; three `as`
+answers were given (all `Tuple2`), and two things had to be written
+another way first (R4).
+
+Files:
+- `compiler/gaps/rebuild/`: the program, its README (credits) and a sample
+  `project.txt`.
+- `compiler/gaps/rebuild.ideal.js`: the same by hand. No cells: a step
+  marks the sources it changes, and one pass in the order of building
+  computes a value again only when something it reads changed, stopping
+  where it comes out the same (early cutoff, as in Mokhov, Mitchell and
+  Peyton Jones, "Build systems à la carte", ICFP 2018).
+- `compiler/gaps/rebuild.ts`: the evaluator, the core IR's module and the
+  ideal, in one process, and `project`, a made-up project of any size
+  (each module imports one to three of the twenty before it, a step edits
+  one word of one source).
+- `compiler/test/rebuild.test.ts`: the three print the same on the sample,
+  on steps with no edit and an edit back, on every error; the core IR and
+  the ideal on 300 modules and 40 steps.
+- `compiler/gaps/bench-rebuild.ts`: the table below.
+
+**Correctness.** The evaluator, the core IR's module, `ters native` and
+`ters wasi` print what the ideal prints on every project they finish.
+Native and WASI finish only small ones (R1).
+
+### Results
+
+```
+project    way        report     against the ideal
+50x20      evaluator  494.7 ms    414x
+50x20      core        14.1 ms   11.8x
+50x20      ideal        1.2 ms
+500x100    core         186 ms    4.6x
+500x100    ideal       40.4 ms
+2000x200   core        1626 ms    6.7x
+2000x200   ideal        241 ms
+```
+
+`RUNS=3 node compiler/gaps/bench-rebuild.ts 50x20 500x100 2000x200` on
+main of 2026-12-03 (660f01e9): modules by steps.
+
+Native and WASI, run as processes (start-up included; the ideal about 50
+ms each):
+
+```
+project   native     wasi
+50x20     128 ms     243 ms
+100x20    3079 ms    5180 ms
+100x40    6007 ms    9837 ms
+200x20    > 100 s    > 60 s
+```
+
+### The gaps, ranked
+
+**R1. On native and WASI a formula runs again at every read outside a
+page.** c-rt.ts keeps a formula's value (C300a) only under
+`LAB_KEEP_FORMULAS`, which only a page defines ("outside a page nothing
+notes writes, so it always runs"); the WASM runtime is the same. So
+`read` of a formula is call by name: a link reads its imports' links,
+each of which reads theirs again, and the build is exponential in the
+graph's depth. A probe of a chain where each formula is `read(c) +
+read(c)` of the one before: native 23 ms at 20 links, 81 ms at 22, 381
+ms at 24, and 200 never finishes (WASI the same; core JS 0.9 s at 200,
+most of it start-up). LANGUAGE.md promises values on demand and computed
+once; a command program gets neither. The fix: a command program that
+uses `formula` and `write` notes writes (an epoch a cell, as the page
+does) and keeps formulas the same way; the same in the WASM runtime.
+The chain probe is its test. (I407)
+
+**R2. Core JS overflows the stack on a deep chain of formulas.** A
+chain of 2000 formulas, each reading the one before, ends in `RangeError:
+Maximum call stack size exceeded` in cells.ts (`track`, `readNode`,
+`read`): checking whether a formula is stale recurses down every source.
+A build graph, a spreadsheet column or a long pipeline of views is that
+deep. The fix: walk the staleness check with an explicit stack, as
+Reactively's later versions do. (I408)
+
+**R3. The core IR's time goes to the general Cells runtime and to
+`first(…, else abort)`** (a profile of the compiled module at 2000x200,
+2.39 s, inclusive and overlapping):
+- running the steps, 1133 ms; reading every formula for a step's
+  snapshot, 846 ms of it, and the Cells runtime (`read`, `track`,
+  `recompute`, `update`) about 630 ms. The ideal's pass over flags costs
+  a fraction: a formula whose sources are all cells written in a known
+  order could be a flag pass like it, but first the runtime's own costs
+  (a Set of observers a node, an array of sources rebuilt at each run);
+- reading the project, 732 ms, of it checking modules 433 ms, the
+  `first where` per module that the ideal does as well (quadratic in
+  both);
+- `firstDeciding`, `firstPure` and `testPure`, about 416 ms: `first(value
+  at(m, k), else abort(…))` in `cell at` and the checks goes through the
+  general `first` over a Choice rather than a Map lookup with a branch;
+- `itemsOf2` 332 ms self, from `items of(as set(…))` in `interface`: a
+  set made only to be listed again in order;
+- the collector 364 ms; `keep`, `map` and `zipped` about 100 ms each.
+(I409)
+
+**R4. Writing it through the MCP.**
+- A definition whose name starts with `fold` (`fold edits`) is read as
+  the `fold` keyword; it had to be named `edits made`. (I410)
+- A function used before it is defined is refused (`no function named
+  distinct names`) until the order is changed; already known, no row.
+- `as` was asked three times for a `Tuple2` the use made plain (a list
+  of pairs given to `map` and a `Map`).
+
+**R5. The driver needed a 7 GB heap.** As in round 25; not measured
+again at a smaller heap this round. No row.
