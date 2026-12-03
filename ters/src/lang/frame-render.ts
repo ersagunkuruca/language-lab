@@ -13,7 +13,12 @@ import { FRAME_V } from "./std-ids.ts";
 // site the compiled page printed (gpu-frame.ts), and with raster.ts on the
 // CPU otherwise: a canvas keeps the one kind of context it first gave. While
 // WebGPU starts, the latest frame waits and is drawn once it can be.
-const rendering = new WeakMap<El, { gpu: GpuFrames | null | "opening"; latest: Value | null }>();
+// `scale`: on the CPU, how many of the canvas's pixels one drawn pixel
+// covers on each side. A frame that runs out of its time (the editor's
+// second) is drawn next at half the size and scaled up (I400: Lights and
+// panes took 1.6 to 2.1 s a frame without WebGPU and never drew; the cost
+// goes with the pixels).
+const rendering = new WeakMap<El, { gpu: GpuFrames | null | "opening"; latest: Value | null; scale: number }>();
 // Every draw with a site (a copy pass has none to have).
 const listed = (v: Value): Value[] => (Array.isArray(v) ? v : fromList(v));
 // A Float32 that compiled code holds as its number (C373) is its own field.
@@ -41,7 +46,7 @@ export function renderFrame(e: El, v: Value | null, call: Mount["call"]): void {
   if (v === null) return;
   let r = rendering.get(e);
   if (!r) {
-    r = { gpu: null, latest: null };
+    r = { gpu: null, latest: null, scale: 1 };
     rendering.set(e, r);
     if ((globalThis.navigator as Navigator | undefined)?.gpu && allSited(v)) {
       const state = r;
@@ -72,8 +77,28 @@ export function renderFrame(e: El, v: Value | null, call: Mount["call"]): void {
   const c = e.getContext?.("2d");
   if (!c?.createImageData || !c.putImageData || v === null) return;
   const w = e.width || 300, h = e.height || 150;
-  const img = rasterize(v, w, h, call), out = c.createImageData(w, h);
+  // Smaller needs somewhere to draw it first, to scale up from.
+  const doc = (e as unknown as { ownerDocument?: { createElement?: (t: string) => unknown } }).ownerDocument;
+  const small = c.drawImage && doc?.createElement ? () => doc.createElement!("canvas") as HTMLCanvasElement : null;
+  const s = small ? r.scale : 1, sw = Math.max(1, Math.round(w / s)), sh = Math.max(1, Math.round(h / s));
+  let img: ReturnType<typeof rasterize>;
+  try { img = rasterize(v, sw, sh, call); } catch (err) {
+    // Out of its time, it says it can be drawn again smaller (html.ts watch).
+    if (small && r.scale < 8 && err && typeof err === "object") { r.scale *= 2; (err as { again?: boolean }).again = true; }
+    throw err;
+  }
+  if (s === 1) {
+    const out = c.createImageData(w, h);
+    out.data.set(img.rgba);
+    c.putImageData(out, 0, 0);
+    return;
+  }
+  const into = small!();
+  into.width = sw, into.height = sh;
+  const ic = into.getContext("2d")!, out = ic.createImageData(sw, sh);
   out.data.set(img.rgba);
-  c.putImageData(out, 0, 0);
+  ic.putImageData(out, 0, 0);
+  c.imageSmoothingEnabled = true;
+  c.drawImage!(into, 0, 0, w, h);
 }
 
