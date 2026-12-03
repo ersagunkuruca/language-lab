@@ -1178,6 +1178,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const takeDef = bodyOf("take"), dropDef = bodyOf("drop");
   // zipped (L344): its lambda.
   const zippedDef = bodyOf("zipped");
+  // range from (L409): its lambda.
+  const rangeFromDef = bodyOf("range from");
   // append, map and numbered (L405): their lambdas.
   const appendDef = bodyOf("append"), mapDef = bodyOf("map"), numberedDef = bodyOf("numbered");
   // as map (L360): its lambda.
@@ -1567,10 +1569,11 @@ export function interpreter(given: Code, opts: Options = {}) {
     // for it whether or not the count is there: sum(range(x)) = 6 searched
     // for a list to sum without end. So are copies (L395b), from their
     // count and an item they only carry.
+    // So is range from (L409): sum(range from(2, x)) = 9 searched too.
     const counted = new Set<Term>();
     for (const e of p.steps) if (e.k === "call" && !built(e)) {
       const n = nodes[e.node] as Call, h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
-      if ((h.kind === "ref" && h.target === INT_OPS.range) || (t?.kind === "def" && !!t.body && t.body === copiesDef)) counted.add(sl(f, n.id));
+      if ((h.kind === "ref" && h.target === INT_OPS.range) || (t?.kind === "def" && !!t.body && (t.body === copiesDef || t.body === rangeFromDef))) counted.add(sl(f, n.id));
     }
     // take and drop of a list are made from the list alone (L398): their
     // rule lists each count a list of known length can take, so what reads
@@ -3102,8 +3105,16 @@ export function interpreter(given: Code, opts: Options = {}) {
         // searched those without end.
         const ins = mode ? mode.known.filter((x) => x !== "out") : [];
         const less = invoke(c, args, out, mode && { known: ins, spec: mode.spec });
+        // And where the value is there in shape and an input isn't
+        // (L409), a call whose value fixes its list's length runs from the
+        // value too: map in range from(2, x), its answer three unknown
+        // items from length, ran as if its answer weren't there, and
+        // searched for its list without end.
+        const fixes = (c.lambda === mapDef || c.lambda === appendDef) && args.length === 2 || (c.lambda === reverseDef || c.lambda === sortDef || c.lambda === numberedDef) && args.length === 1;
+        const more = fixes && mode && !mode.known.includes("out") ? invoke(c, args, out, { known: [...mode.known, "out"], spec: mode.spec }) : g;
         const pick: Goal = (s) => (args.every((a) => !(walk(a, s) instanceof LVar)) ? (mode?.known.includes("out") && walk(out, s) instanceof LVar ? now : !mode && args.some((a) => !known(a, s)) ? shapedNow : g)
-          : mode?.known.includes("out") && walk(out, s) instanceof LVar && ins.length > 0 && ins.every((x) => !(walk(args[Number(x)], s) instanceof LVar)) ? less : g)(s);
+          : mode?.known.includes("out") && walk(out, s) instanceof LVar && ins.length > 0 && ins.every((x) => !(walk(args[Number(x)], s) instanceof LVar)) ? less
+          : !(walk(out, s) instanceof LVar) ? more : g)(s);
         return isRecursive(c.lambda) ? step((s) => (outOfReach(c, args, out, s) ? null : pick(s))) : pick;
       };
       return (s) => {
