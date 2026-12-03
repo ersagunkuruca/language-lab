@@ -2192,3 +2192,28 @@ test("json printed run backwards reads the text", () => {
   assert.deepEqual(run("spaced"), []);
   assert.deepEqual(run("not json"), []);
 });
+
+// L398: take and drop of a list with an unknown count, read by another
+// call, searched without end: sum(drop(range(5), x)) = 9. A known list
+// is cut at each count it has room for, so what reads the cut waits for
+// it, and the cut lists its counts.
+test("what reads take or drop of an unknown count waits for it", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), sum = find("sum");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const upTo5 = () => k.call(INT_OPS.range, k.int(5));
+    k.define(k.def("dropped"), all((x) => k.call(sum, k.call(find("drop"), upTo5(), x)), k.int(9)));
+    k.define(k.def("taken"), all((x) => k.call(sum, k.call(find("take"), upTo5(), x)), k.int(3)));
+    k.define(k.def("none left"), all((x) => k.call(PRELUDE_DEFS.length, k.call(find("drop"), upTo5(), x)), k.int(0)));
+    k.define(k.def("none taken"), all((x) => k.call(PRELUDE_DEFS.length, k.call(find("take"), upTo5(), x)), k.int(0)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("dropped"), [2]);
+  assert.deepEqual(run("taken"), [3]);
+  // Past an end a cut is all or none of the list, nearer first.
+  assert.deepEqual(run("none left").slice(0, 3), [5, 6, 7]);
+  assert.deepEqual(run("none taken").slice(0, 3), [0, -1, -2]);
+});
