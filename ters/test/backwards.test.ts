@@ -2018,3 +2018,27 @@ test("for each over an unknown item ends, and a made sum is solved with the one 
   assert.deepEqual(run("reversed"), [2]);
   assert.deepEqual(run("taken"), [2]);
 });
+
+// L393: a call the plan gave a mode with its value known, where neither
+// the value nor one of the other inputs is there yet, runs in the mode
+// without the value. put ran as if its map were known, made a map of
+// unknown entries, and what read it searched those without end.
+test("a value read after put with an unknown value or key is found", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), put = find("put"), at = find("value at"), asMap = find("as map");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const none = k.call(asMap, NIL), one = k.call(asMap, k.call(CONS, k.call(PAIR_V, k.int(1), k.int(5)), NIL));
+    k.define(k.def("value"), all((x) => k.call(at, k.call(put, none, k.int(1), x), k.int(1)), k.int(9)));
+    k.define(k.def("value beside"), all((x) => k.call(at, k.call(put, one, k.int(2), x), k.int(2)), k.int(9)));
+    k.define(k.def("key"), all((x) => k.call(at, k.call(put, none, x, k.int(7)), k.int(3)), k.int(7)));
+    k.define(k.def("has key"), all((x) => k.call(find("has key"), k.call(put, one, x, k.int(2)), k.int(4)), k.x(TRUE)));
+    // The whole map known: backwards from it, as before.
+    k.define(k.def("whole"), all((x) => k.call(put, one, k.int(2), x), k.call(asMap, k.call(CONS, k.call(PAIR_V, k.int(1), k.int(5)), k.call(CONS, k.call(PAIR_V, k.int(2), k.int(9)), NIL)))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  const want: Record<string, number[]> = { value: [9], "value beside": [9], key: [3], "has key": [4], whole: [9] };
+  for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
+});
