@@ -15,7 +15,7 @@ import { portLabel } from "../src/lang/equations.ts";
 import { NotInvertible, relate, showTerm, type Answer } from "../src/lang/relate.ts";
 import { PRELUDE_DEFS } from "../src/lang/prelude-ids.ts";
 import { bool, fromList, makeRunner, runMain, toList, type Data, type Value } from "../src/lang/run.ts";
-import { ARITH, CONS, HTML_V, INT_OPS, NIL, PAIR_V, S, SHOW_ANY, TEXT_OPS } from "../src/lang/std.ts";
+import { ARITH, CONS, HTML_V, INT_OPS, NIL, PAIR_V, S, SHOW_ANY, TEXT_OPS, TRUE } from "../src/lang/std.ts";
 import { NUMBER, showType } from "../src/lang/types.ts";
 import { B } from "../src/prelude.ts";
 
@@ -1816,7 +1816,8 @@ test("add item runs backwards for an item the set already holds", () => {
     k.define(k.def("new"), all(set(1, 2), set(1, 2, 3)));
     k.define(k.def("two new"), all(set(1), set(1, 2, 3)));
     k.define(k.def("fewer"), all(set(1, 2), set(1)));
-    // The item and the answer both unknown: it waits, where it had no end.
+    // The item and the answer both unknown: each item of the set, and
+    // each gap between them (L364), where it had no end.
     k.define(k.def("sized"), k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], (x) => k.call(find("set size"), k.call(addItem, set(1, 2), x))), k.int(2))))));
   }, LIBRARY.code);
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
@@ -1826,7 +1827,7 @@ test("add item runs backwards for an item the set already holds", () => {
   assert.deepEqual(run("new"), [3]);
   assert.deepEqual(run("two new"), []);
   assert.deepEqual(run("fewer"), []);
-  assert.deepEqual(run("sized"), []);
+  assert.deepEqual(run("sized"), [1, 2]);
 });
 
 // L390: transposed run backwards never ended (its items were taken and
@@ -1960,4 +1961,37 @@ test("a matrix with an unknown entry is read backwards", () => {
   const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]) as Value[];
   for (const n of ["entry", "count", "rows", "turned", "determinant", "product", "vector", "scaled", "summed", "whole product", "whole vector"]) assert.deepEqual(run(n).map(Number), [2], n);
   assert.deepEqual(run("ragged"), []);
+});
+
+// L364: a set with an item not known is made once for each place the
+// item can fall among the others, and compare run backwards from "same"
+// makes the two one value, so what reads the set finds the item.
+test("a set with an unknown item is read backwards", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), asSet = find("as set"), add = find("add item"), size = find("set size");
+  const c = program((k) => {
+    const items = (...xs: (number | Id)[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, typeof x === "number" ? k.int(x) : x, tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const set = (...xs: (number | Id)[]) => k.call(asSet, items(...xs));
+    const yes = k.x(TRUE);
+    k.define(k.def("difference"), all((x) => k.call(find("set difference"), set(1, 2), set(x)), set(2)));
+    k.define(k.def("intersection"), all((x) => k.call(find("set intersection"), set(1, 2, 3), set(x, 3)), set(2, 3)));
+    k.define(k.def("smallest"), all((x) => k.call(find("smallest item"), set(3, x)), k.int(2)));
+    k.define(k.def("largest"), all((x) => k.call(find("largest item"), set(3, x)), k.int(5)));
+    k.define(k.def("has"), all((x) => k.call(find("has item"), set(1, x), k.int(5)), yes));
+    k.define(k.def("same"), all((x) => set(1, x), set(1, 4)));
+    k.define(k.def("twice"), all((x) => k.call(find("smallest item"), set(x, 7, x)), k.int(4)));
+    k.define(k.def("removed"), all((x) => k.call(find("remove item"), set(1, x), k.int(1)), set(4)));
+    // Its size depends on where the item falls: 1 with x = 1, 2 otherwise.
+    k.define(k.def("sized"), all((x) => k.call(INT_OPS.add, k.call(size, set(1, x)), x), k.int(2)));
+    k.define(k.def("sized more"), all((x) => k.call(INT_OPS.add, k.call(size, set(1, x)), x), k.int(5)));
+    // The same with the item added.
+    k.define(k.def("added has"), all((x) => k.call(find("has item"), k.call(add, set(1, 2), x), k.int(5)), yes));
+    k.define(k.def("added smallest"), all((x) => k.call(find("smallest item"), k.call(add, set(1, 2), x)), k.int(0)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  const want: Record<string, number[]> = { difference: [1], intersection: [2], smallest: [2], largest: [5], has: [5], same: [4], twice: [4], removed: [4], sized: [1, 0], "sized more": [3], "added has": [5], "added smallest": [0] };
+  for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
 });
