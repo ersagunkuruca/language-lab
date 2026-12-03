@@ -2290,3 +2290,28 @@ test("reverse or sort of a range runs from its answer", () => {
   assert.deepEqual(run("reversed"), [3]);
   assert.deepEqual(run("sorted"), [2]);
 });
+
+// L405: as reverse and sort (L403), append, map and numbered of a range
+// waited for it, and range for its count: map(range(x), (y) => y * 2) =
+// [0, 2, 4] listed nothing. Their answer fixes their list's length, so
+// they run once it is there.
+test("append, map and numbered of a range run from their answer", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const upTo = (x: Id) => k.call(INT_OPS.range, x);
+    k.define(k.def("mapped"), all((x) => k.call(find("map"), upTo(x), k.fn(["y"], (y) => k.call(INT_OPS.mul, y, k.int(2)))), items(0, 2, 4)));
+    k.define(k.def("appended"), all((x) => k.call(find("reverse"), k.call(find("append"), upTo(x), items(7))), items(7, 1, 0)));
+    k.define(k.def("numbered"), all((x) => k.call(PRELUDE_DEFS.length, k.call(find("numbered"), upTo(x))), k.int(3)));
+    k.define(k.def("squares"), all((x) => k.call(PRELUDE_DEFS.length, k.call(find("map"), upTo(x), k.fn(["y"], (y) => k.call(INT_OPS.mul, y, y)))), k.int(3)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("mapped"), [3]);
+  assert.deepEqual(run("appended"), [2]);
+  assert.deepEqual(run("numbered"), [3]);
+  assert.deepEqual(run("squares"), [3]);
+});
