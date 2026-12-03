@@ -2005,8 +2005,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // there are is known once the list's shape is, so it is worked out
     // then, and waits as its own code would until the shape or the answer
     // is known. `sum([x, 2]) + length([x, 2]) = 7` listed nothing: length
-    // waited for x. With the answer known and the list not, the list is
-    // that many unknown items (L389).
+    // waited for x.
     if (f.k === "closure" && f.lambda === lengthDef && lengthDef !== undefined && args.length === 1) {
       const usual = called(f);
       const count = (s: State): number | null => {
@@ -2019,22 +2018,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       };
       return wait({
         k: "later", text: "length", on: [args[0], out], ready: (s) => count(s) !== null || known(out, s),
-        then: (s) => {
-          const n = count(s);
-          if (n !== null) return eq(out, norm(BigInt(n)) as Term)(s);
-          // The answer known and the list's end not (L389): the end is
-          // that many more items, none of them known. As its own code the
-          // search tried longer lists with no end.
-          const o = walk(out, s);
-          if (typeof o !== "bigint" && !(typeof o === "number" && Number.isInteger(o))) return usual(s);
-          let had = 0, t = walk(args[0], s);
-          for (; isData(t) && t.tag === CONS; had++) t = walk(t.fields[1] as Term, s);
-          const more = Number(o) - had;
-          if (!(t instanceof LVar)) return usual(s);
-          if (more < 0 || more > 100000) return null;
-          const [vs, s1] = freshVars(s, more);
-          return eq(t, list(vs))(s1);
-        },
+        then: (s) => { const n = count(s); return n === null ? usual(s) : eq(out, norm(BigInt(n)) as Term)(s); },
       });
     }
     // sort run backwards (L334): the lists that sort to the answer are
