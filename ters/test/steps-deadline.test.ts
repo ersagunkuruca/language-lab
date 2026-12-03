@@ -91,9 +91,16 @@ test("a backwards search that never ends runs out of an eval's steps", async () 
   writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
   writeFileSync(join(dir, "names.default.json"), "{}\n");
   call("open", { path: dir });
+  // The steps are what stop it here, not the eval's seconds: a slow
+  // runner reached 10 s first (L389).
+  const { LIMIT } = await import("../mcp/session.ts");
+  const was = LIMIT.seconds;
+  LIMIT.seconds = 120;
   const t = performance.now();
-  assert.equal(call("eval", { text: "all(inverse((x) => length(x), 2))" }).text, "stopped: still running after 20,000,000 steps");
-  assert.ok(performance.now() - t < 30000, `${Math.round(performance.now() - t)} ms`);
+  try {
+    assert.equal(call("eval", { text: "all(inverse((x) => sum(x), 3))" }).text, "stopped: still running after 20,000,000 steps");
+  } finally { LIMIT.seconds = was; }
+  assert.ok(performance.now() - t < 60000, `${Math.round(performance.now() - t)} ms`);
   assert.equal(call("eval", { text: "all(inverse((x) => x · x, 9))" }).text, "= [3, -3] : List a where a is a Number");
 });
 
