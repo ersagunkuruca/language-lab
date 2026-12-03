@@ -1903,3 +1903,30 @@ test("flatten of lists with an unknown item is made from their shape", () => {
   assert.deepEqual(run("other"), []);
   assert.deepEqual(run("counted"), [5]);
 });
+
+// L392a: a call that reads a list another call makes was put first by
+// the plan (it runs backwards from the answer), and searched for its
+// list without end where the maker had an item not known:
+// sum(take([1, x, 3], 2)) = 3. The reader waits for the list where the
+// maker has something of its inputs, and the maker runs forwards on them.
+test("a call waits for the list another call makes from an unknown item", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), sum = find("sum"), take = find("take"), drop = find("drop"), append = find("append"), reverse = find("reverse");
+  const c = program((k) => {
+    const items = (...xs: (number | Id)[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, typeof x === "number" ? k.int(x) : x, tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("taken"), all((x) => k.call(sum, k.call(take, items(1, x, 3), k.int(2))), k.int(3)));
+    k.define(k.def("dropped"), all((x) => k.call(sum, k.call(drop, items(1, x, 3), k.int(1))), k.int(5)));
+    k.define(k.def("appended"), all((x) => k.call(sum, k.call(append, items(1, x), items(3))), k.int(6)));
+    k.define(k.def("reversed"), all((x) => k.call(sum, k.call(reverse, items(1, x, 3))), k.int(6)));
+    k.define(k.def("chain"), all((x) => k.call(sum, k.call(take, k.call(drop, k.call(PRELUDE_DEFS.flatten, items(items(1, x), items(3, 4))), k.int(1)), k.int(1))), k.int(2)));
+    k.define(k.def("two"), all((x) => k.call(INT_OPS.add, k.call(sum, k.call(take, items(1, x, 3), k.int(2))), k.call(sum, k.call(drop, items(x, 5), k.int(1)))), k.int(8)));
+    // The list not known at all: backwards from the answer, as before.
+    k.define(k.def("whole"), all((x) => k.call(reverse, k.call(take, x, k.int(2))), items(2, 1)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]) as Value[];
+  for (const n of ["taken", "dropped", "appended", "reversed", "chain", "two"]) assert.deepEqual(run(n).map(Number), [2], n);
+  assert.deepEqual(run("whole").map((l) => (fromList(l) as Value[]).map(Number)), [[1, 2]]);
+});

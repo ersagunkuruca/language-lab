@@ -1508,7 +1508,24 @@ export function interpreter(given: Code, opts: Options = {}) {
     // It goes before the first other call, after what is given.
     const shaped = (e: Exec) => e.k === "call" && isFlatten(e.node);
     const rest = p.steps.filter((e) => !built(e) && !shaped(e)), at = rest.findIndex((e) => e.k !== "given" && e.k !== "closure" && e.k !== "same");
-    const goals = [...p.steps.filter(built), ...rest.slice(0, at < 0 ? rest.length : at), ...p.steps.filter(shaped), ...rest.slice(at < 0 ? rest.length : at)].map((e) => exec(e, f));
+    // What reads a value another call of the plan makes waits for it
+    // (L392), where that call has something of its inputs to make it
+    // from: the plan, running backwards from the answer, put sum before
+    // take in sum(take([1, x, 3], 2)) = 3, and sum searched for its list
+    // without end.
+    const makers = new Map<Term, Term[]>();
+    for (const e of p.steps) if (e.k === "call" && !built(e)) { const n = nodes[e.node] as Call; makers.set(sl(f, n.id), n.args.map((a) => sl(f, a))); }
+    const reading = (e: Exec, g: Goal): Goal => {
+      // (A builtin waits on its own for what it needs.)
+      if (e.k !== "call" || built(e) || isBuiltinCall(e.node)) return g;
+      const from = (nodes[e.node] as Call).args.map((a) => sl(f, a)).filter((a) => makers.has(a));
+      if (!from.length) return g;
+      // Something of each of its inputs is there, or will be made so.
+      const made = (a: Term, s: State, deep = 0): boolean => !(walk(a, s) instanceof LVar) || (deep < 20 && !!makers.get(a)?.every((i) => made(i, s, deep + 1)));
+      const ready = (s: State) => from.every((a) => !(walk(a, s) instanceof LVar));
+      return (s) => (ready(s) || !from.every((a) => made(a, s)) ? g(s) : wait({ k: "later", text: "a call waiting for its input to be made", on: from, ready, then: g })(s));
+    };
+    const goals = [...p.steps.filter(built), ...rest.slice(0, at < 0 ? rest.length : at), ...p.steps.filter(shaped), ...rest.slice(at < 0 ? rest.length : at)].map((e) => reading(e, exec(e, f)));
     if (p.branch) goals.push(choose(p.branch, f));
     return conj(...goals);
   }
@@ -2816,8 +2833,14 @@ export function interpreter(given: Code, opts: Options = {}) {
     return builtin(f.id, args, out);
     function called(c: Extract<typeof f, { k: "closure" }>): Goal {
       const searched = (): Goal => {
-        const g = invoke(c, args, out, mode);
-        return isRecursive(c.lambda) ? step((s) => (outOfReach(c, args, out, s) ? null : g(s))) : g;
+        // A mode the plan chose with the value known, where the value
+        // isn't there yet (L392: what reads it waited for this call to
+        // make it), is not the mode it is in.
+        // Forwards, that is: its inputs are there in shape, and the steps
+        // that need an item not known yet wait for it.
+        const g = invoke(c, args, out, mode), now = invoke(c, args, out, mode && { known: args.map((_, i) => String(i)), spec: mode.spec });
+        const pick: Goal = (s) => (mode?.known.includes("out") && walk(out, s) instanceof LVar && args.every((a) => !(walk(a, s) instanceof LVar)) ? now : g)(s);
+        return isRecursive(c.lambda) ? step((s) => (outOfReach(c, args, out, s) ? null : pick(s))) : pick;
       };
       return (s) => {
         const known = forward(c, args, s);
