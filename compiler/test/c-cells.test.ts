@@ -74,11 +74,12 @@ test("a cell of texts written over, and a cell holding a cell, read as the evalu
 // GAPS round 26 R1 (I407): outside a page a read of a formula ran it
 // again, and its reads of formulas too, so a chain of formulas each
 // reading the one before twice took 2^n runs (200 never finished). A
-// command program with a formula keeps them as a page does.
+// command program with a formula keeps them as a page does, in C and in
+// WebAssembly.
 test("a chain of 200 formulas, each reading the one before three times, read from its end and again after a write (I407)", { skip }, () => {
   let chain = 0 as Id;
   const p = run((k, show) => k.let("c", k.call(CELL_OPS.cell, k.int(1)), (c) => k.let("top", k.call(chain, c, k.int(200)), (top) =>
-    k.seq(show(k.call(CELL_OPS.read, top)), k.call(CELL_OPS.write, c, k.int(2)), show(k.call(CELL_OPS.read, top))))), false, (k) => {
+    k.seq(show(k.call(CELL_OPS.read, top)), k.call(CELL_OPS.write, c, k.int(2)), show(k.call(CELL_OPS.read, top))))), true, (k) => {
     chain = k.def("chain");
     k.define(chain, k.fn(["c", "n"], (c, n) => k.if(k.call(INT_OPS.less, n, k.int(1)), c,
       k.call(chain, k.call(CELL_OPS.formula, k.thunk(() => k.call(INT_OPS.bitAnd,
@@ -87,4 +88,5 @@ test("a chain of 200 formulas, each reading the one before three times, read fro
   const want = [1, 2].map((x) => { for (let i = 0; i < 200; i++) x = (3 * x + 1) & 1023; return `${x}\n`; }).join("");
   assert.equal(p.evaluator, want);
   assert.equal(p.c, want);
+  assert.equal(p.wasm, want);
 });

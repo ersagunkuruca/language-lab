@@ -9278,10 +9278,13 @@ const WASI: Record<string, Omit<RtFn, "name">> = {
       global.set $reason
       i32.const 2`,
   },
-  // A formula kept (C300) in C; WebAssembly runs its function at each read.
+  // A formula kept (C300, I407): it holds while no cell was written since
+  // it last ran (at), by the count of writes ($epoch, wasm.ts); so a read
+  // of formulas reading formulas runs each once, though a write to any
+  // cell runs them all again (C notes the cells each one read).
   "formula.new": { params: [], result: "i32", locals: [], uses: [], body: "i32.const 0" },
-  "formula.fresh": { params: [["id", "i32"]], result: "i32", locals: [], uses: [], body: "i32.const 0" },
-  "formula.begin": { params: [["id", "i32"]], result: "i32", locals: [], uses: [], body: "i32.const 0" },
+  "formula.fresh": { params: [["id", "i32"], ["at", "f64"]], result: "i32", locals: [], uses: [], body: "local.get $at\nglobal.get $epoch\nf64.eq" },
+  "formula.begin": { params: [["id", "i32"]], result: "f64", locals: [], uses: [], body: "global.get $epoch" },
   "formula.end": { params: [["id", "i32"]], result: "i32", locals: [], uses: [], body: "i32.const 0" },
   "wasi.reason": { params: [], result: "text", locals: [], uses: [], body: "global.get $reason" },
   // What's at path: 0 nothing, 1 a file (or anything but a folder), 2 a folder.

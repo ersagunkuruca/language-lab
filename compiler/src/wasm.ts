@@ -979,7 +979,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
       const h = helpers.findIndex((x) => x.name === n);
       return h >= 0 ? fnIndex(funcs.length + h) : rtIndex(n);
     },
-    global: (n: string) => (typeof f?.types?.[`global ${n}`] === "number" ? f.types[`global ${n}`] as number : n === "reason" ? reasonG : n === "pow5" ? pow5G : n === "msp" ? mspG : n === "none" ? noneG : n === "hs" ? stackG : n === "hn" ? stackG + 1 : /^r[0-3]$/.test(n) ? randG + Number(n[1]) : 0),
+    global: (n: string) => (typeof f?.types?.[`global ${n}`] === "number" ? f.types[`global ${n}`] as number : n === "reason" ? reasonG : n === "epoch" ? epochG : n === "pow5" ? pow5G : n === "msp" ? mspG : n === "none" ? noneG : n === "hs" ? stackG : n === "hn" ? stackG + 1 : /^r[0-3]$/.test(n) ? randG + Number(n[1]) : 0),
     memory: (n: string) => ({ index: 0, base: n === "math" ? MATH_AT : 0 }),
     at: (n: string) => { if (n !== "buf") throw new Error(`no address @${n}`); return math ? MATH_AT + 65536 : MATH_AT; },
     valtype: (t: VT) => {
@@ -1072,6 +1072,9 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
   const escapes = lowered.escapes.length > 0, escapeG = mspG + (math ? 1 : 0), noneG = escapeG + (escapes ? 1 : 0);
   // Random's generator under `seeded` (C106): four words, $r0 to $r3.
   const rand = rtNames.some((n) => n.startsWith("rand.")), randG = noneG + (flags ? 1 : 0);
+  // The count of cells' writes, from 1 (I407): a formula holds while it
+  // is what it was when the formula last ran (wasm-rt.ts formula.fresh).
+  const epochs = rtNames.includes("formula.fresh"), epochG = randG + (rand ? 4 : 0), keptG = epochG + (epochs ? 1 : 0);
   // A definition's value worked out once (C173): what a function of no
   // inputs gives is kept in a global of its own the first time it is
   // called, as the core IR's JavaScript keeps it (core-js.ts, `$v ??=`);
@@ -1088,8 +1091,8 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
   const writes = (e: SExpr): void => { if (e.k === "rt") { const m = /^array\.(replaceOwned|pushFrontOwned|pushOwned)\.a(\d+)$/.exec(e.fn); if (m) written.add(Number(m[2])); } kids(e).forEach(writes); };
   funcs.forEach((f) => writes(f.body));
   const kept = new Map<number, number>();
-  funcs.forEach((f, i) => { if (f.value && !f.params.length && !f.partial && !f.spends && (f.result === "text" || isRecord(f.result) || isData(f.result) || (isArray(f.result) && (!written.has(f.result.index) || emptyArray(f.body))))) kept.set(i, randG + (rand ? 4 : 0) + kept.size); });
-  const stackG = randG + (rand ? 4 : 0) + kept.size;
+  funcs.forEach((f, i) => { if (f.value && !f.params.length && !f.partial && !f.spends && (f.result === "text" || isRecord(f.result) || isData(f.result) || (isArray(f.result) && (!written.has(f.result.index) || emptyArray(f.body))))) kept.set(i, keptG + kept.size); });
+  const stackG = keptG + kept.size;
   // Each fold stack's two (C327d): the one waiting, and done.
   const stackGlobals = stackG + (stack ? 2 : 0);
   if (aborts) helpers.push({ name: "Abort.reason", key: "", params: [], result: "text", code: [0x23, ...u(reasonG)], wat: ["global.get $reason"] });
@@ -1193,6 +1196,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
     ...(escapes ? [[0x6d, 0x01, 0xd0, 0x6d, 0x0b]] : []),
     ...(flags ? [[0x7f, 0x01, 0x41, 0x00, 0x0b]] : []),
     ...(rand ? [0, 1, 2, 3].map(() => [0x7f, 0x01, 0x41, 0x00, 0x0b]) : []),
+    ...(epochs ? [[0x7c, 0x01, 0x44, ...f64(1), 0x0b]] : []),
     ...[...kept.keys()].map((i) => { const t = funcs[i].result as MType; return [...typeOf(t), 0x01, 0xd0, ...s(t === "text" ? textIndex : refIndex(t as RType)), 0x0b]; }),
     ...(stack ? [[0x64, ...s(hstackIndex), 0x00, 0x41, ...s(SLOTS), 0xfb, 0x07, ...u(hstackIndex), 0x0b], [0x7f, 0x01, 0x41, 0x00, 0x0b]] : []),
     ...stacks.flatMap((d) => { const k = caseIndex(d, 1), z = caseIndex(d, 0); return [[0x63, ...s(k), 0x01, 0xd0, ...s(k), 0x0b], [0x64, ...s(z), 0x00, 0x41, 0x00, 0xfb, 0x00, ...u(z), 0x0b]]; }),
@@ -1202,6 +1206,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
   const madeBase = globalsBefore.length, spareBase = madeBase - spares.length, nilBase = spareBase - nils.length;
   if (spareBase !== stackGlobals + 2 * stacks.length + nils.length) throw new Error("the frames' spare globals aren't where their functions read them");
   const globalSec = vec([...globalsBefore, ...made.map(() => [0x7e, 0x01, 0x42, 0x00, 0x0b])]);
+  const wrote = (t: RType): number[] => (epochs && t.key.startsWith("cell:") ? [0x23, ...u(epochG), 0x44, ...f64(1), 0xa0, 0x24, ...u(epochG)] : []);
   // A made struct counted: made.<k> += 1, the struct left on the stack.
   const count = (e: SExpr, f: SFunc): number[] => { const k = counting ? madeAt.get(site(e, f) ?? "") : undefined; if (k === undefined) return []; const g = u(madeBase + k); return [0x23, ...g, 0x42, 0x01, 0x7c, 0x24, ...g]; };
   const zero = (t: MType) => (t === "text" ? [0xd0, ...s(textIndex)] : isRec(t) ? [0xd0, ...s(refIndex(t))] : t === "f64" ? [0x44, ...f64(0)] : t === "int" || t === "host" ? [0xd0, 0x6d] : t === "mag" ? [0xd0, ...s(u32sIndex)] : t === "i64" ? [0x42, 0x00] : [0x41, 0x00]);
@@ -1437,7 +1442,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
         return [...call, ...failed, ...(isUnit(e.t) ? [0xfb, 0x00, ...u(recIndex.get((e.t as RType).key)!)] : [])];
       }
       // A box's field set (W4d), then what comes after.
-      case "set": return [...code1(e.rec), ...code1(e.value), 0xfb, 0x05, ...u(recIndex.get(e.t.key)!), ...u(e.i), ...code1(e.then)];
+      case "set": return [...code1(e.rec), ...code1(e.value), 0xfb, 0x05, ...u(recIndex.get(e.t.key)!), ...u(e.i), ...wrote(e.t), ...code1(e.then)];
       case "zero": return [...(flagging && e.none ? [0x41, 0x01, 0x24, ...u(noneG)] : []), ...zero(e.t)];
       case "choose": case "search": throw new Error(`${f.name}: ${e.k} is lowered away before WebAssembly`);
       case "op": {
@@ -1476,7 +1481,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
     ...section(1, typeSec), ...(imports ? section(2, importSec) : []), ...section(3, funcSec),
     // WASI's memory, with the math functions' page when they're used.
     ...(wasi ? section(5, vec([[0x00, math ? 0x02 : 0x01]])) : []),
-    ...(fuel || aborts || ryu || math || escapes || flags || rand || kept.size || stack || stacks.length || nils.length || spares.length || made.length ? section(6, globalSec) : []), ...section(7, exportSecOf()),
+    ...(fuel || aborts || ryu || math || escapes || flags || rand || kept.size || stack || stacks.length || nils.length || spares.length || made.length || epochs ? section(6, globalSec) : []), ...section(7, exportSecOf()),
     // ref.func needs the functions declared: one declarative segment.
     ...(declared.length ? section(9, vec([[0x03, 0x00, ...vec(declared.map((i) => u(fnIndex(i))))]])) : []),
     ...section(10, codeSec),
@@ -1617,7 +1622,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
         ...(!e.aborts ? [] : fl < 0 ? [`${d}(if (then unreachable)) ;; failed, nowhere to go`] : [`${d}local.set ${st}`, `${d}local.get ${st}`, `${d}(if (then call $${wasi ? "wasi" : "world"}.reason global.set $reason i32.const 2 br ${to(ld + 1)})) ;; failed`]),
         ...(isUnit(e.t) ? [`${d}struct.new ${recName(e.t as RType)}`] : []),
       ].join("\n");
-      case "set": return [w(e.rec), w(e.value), `${d}struct.set ${recName(e.t)} ${e.i}`, w(e.then)].join("\n");
+      case "set": return [w(e.rec), w(e.value), `${d}struct.set ${recName(e.t)} ${e.i}`, ...(wrote(e.t).length ? [`${d}global.get $epoch`, `${d}f64.const 1`, `${d}f64.add`, `${d}global.set $epoch`] : []), w(e.then)].join("\n");
       case "zero": return `${flagging && e.none ? `${d}i32.const 1\n${d}global.set $none\n` : ""}${d}${zeroText(e.t)}`;
       case "choose": case "search": throw new Error(`${f.name}: ${e.k} is lowered away before WebAssembly`);
       case "op": return [...e.args.map(w), `${d}${INT32_RT.includes(e.op) ? `call $int32.${e.op}` : hostIndex.has(e.op) ? `call $Math.${e.op}` : e.op === "stop" ? "call $wasi.stop" : math && HOST[e.op] ? `call $math.${e.op}` : e.op === "mod" ? "call $number.mod" : INSTR[e.op]![1]}`].join("\n");
@@ -1651,6 +1656,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
     ...(escapes ? ["  (global $escape (mut eqref) (ref.null eq))"] : []),
     ...(flags ? ["  (global $none (mut i32) (i32.const 0))"] : []),
     ...(rand ? [0, 1, 2, 3].map((k) => `  (global $r${k} (mut i32) (i32.const 0))`) : []),
+    ...(epochs ? ["  (global $epoch (mut f64) (f64.const 1))"] : []),
     ...[...kept.keys()].map((i) => `  (global $kept${i} (mut ${ty(funcs[i].result as MType)}) (${zeroText(funcs[i].result as MType)}))`),
     ...(stack ? [`  (global $hs (ref $hstack) (array.new_default $hstack (i32.const ${SLOTS})))`, "  (global $hn (mut i32) (i32.const 0))"] : []),
     ...stacks.flatMap((d, j) => { const k = sname(caseIndex(d, 1)), z = sname(caseIndex(d, 0)); return [`  (global $spare${j} (mut (ref null ${k})) (ref.null ${k}))`, `  (global $done${j} (ref ${z}) (struct.new ${z} (i32.const 0)))`]; }),

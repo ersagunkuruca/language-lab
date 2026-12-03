@@ -1075,7 +1075,8 @@ static int lab__fresh(lab_kept *k) {
 static void lab__read_kept(int32_t id) { lab_touch((void *)(((uintptr_t)id << 1) | 1)); }
 #endif
 #endif
-static int32_t lab_formula_fresh(int32_t id) {
+static int32_t lab_formula_fresh(int32_t id, double at) {
+  (void)at; // when it ran, which WebAssembly keeps (wasm-rt.ts)
 #ifdef LAB_KEEP_FORMULAS
   if (!lab__fresh(&lab_kp[id])) return 0;
   lab__read_kept(id);
@@ -1084,7 +1085,7 @@ static int32_t lab_formula_fresh(int32_t id) {
   (void)id; return 0;
 #endif
 }` },
-  "formula.begin": { uses: ["formula.kept"], c: `static int32_t lab_formula_begin(int32_t id) {
+  "formula.begin": { uses: ["formula.kept"], c: `static double lab_formula_begin(int32_t id) {
 #ifdef LAB_KEEP_FORMULAS
   if (lab_nks == lab_cks) { lab_cks = lab_cks ? 2 * lab_cks : 8; lab_ks = realloc(lab_ks, sizeof *lab_ks * (size_t)lab_cks); if (!lab_ks) lab_oom(); }
   lab_ks[lab_nks++] = (lab_rdsave){ lab_rd, lab_nrd, lab_crd, lab_rding };
