@@ -13,6 +13,7 @@ import { base, baseNames, loadProgram } from "../src/lang/load.ts";
 import { differentiate, NotDifferentiable } from "../src/lang/derive.ts";
 import { portLabel } from "../src/lang/equations.ts";
 import { NotInvertible, relate, showTerm, type Answer } from "../src/lang/relate.ts";
+import { PRELUDE_DEFS } from "../src/lang/prelude-ids.ts";
 import { bool, fromList, makeRunner, runMain, toList, type Data, type Value } from "../src/lang/run.ts";
 import { ARITH, CONS, HTML_V, INT_OPS, NIL, PAIR_V, S, SHOW_ANY, TEXT_OPS } from "../src/lang/std.ts";
 import { NUMBER, showType } from "../src/lang/types.ts";
@@ -1876,4 +1877,29 @@ test("length run backwards for an unknown list ends", () => {
   assert.deepEqual(run("after"), []);
   assert.deepEqual(run("found"), [[1, 2]]);
   assert.deepEqual(run("other length"), []);
+});
+
+// L391: flatten of lists with an item not known waited for every item,
+// and the plan ran what reads its answer first: sum(flatten([[1, x], [3,
+// 4]])) = 10 searched for the list to sum without end. flatten's answer
+// is made once its lists' shape is known, before what reads it.
+test("flatten of lists with an unknown item is made from their shape", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), flatten = PRELUDE_DEFS.flatten, sum = find("sum");
+  const c = program((k) => {
+    const items = (xs: Id[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, x, tail), NIL);
+    const lists = (x: Id) => items([items([k.int(1), x]), items([k.int(3), k.int(4)])]);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("summed"), all((x) => k.call(sum, k.call(flatten, lists(x))), k.int(10)));
+    k.define(k.def("flat"), all((x) => k.call(flatten, lists(x)), items([1, 2, 3, 4].map((n) => k.int(n)))));
+    k.define(k.def("other"), all((x) => k.call(flatten, lists(x)), items([1, 2, 3, 5].map((n) => k.int(n)))));
+    k.define(k.def("counted"), all((x) => k.call(INT_OPS.add, k.call(find("length"), k.call(flatten, lists(x))), x), k.int(9)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("summed"), [2]);
+  assert.deepEqual(run("flat"), [2]);
+  assert.deepEqual(run("other"), []);
+  assert.deepEqual(run("counted"), [5]);
 });
