@@ -47,6 +47,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "seconds of day": "@13umq8bgl00dvfol98hcrvitg9",
  "time of seconds": "@2b5ekg52hqfr1gec79sl67hh2o",
  "day number": "@3odk99ftbkh7s97uvvv288fpqj",
+ "date year": "@rh5r2fmc1rcjranmbg2ufo7qs7",
  "date of day number": "@h4rl8subbd4pecr860ov6gvbep",
  "hex of": "@eql9sok9cm4dmm6a541e48vb9d",
  "bytes of hex": "@367qg7p3tegl027lc95l3l9k18",
