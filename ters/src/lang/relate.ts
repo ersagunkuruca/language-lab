@@ -1562,6 +1562,14 @@ export function interpreter(given: Code, opts: Options = {}) {
       const n = nodes[e.node] as Call, h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
       if ((h.kind === "ref" && h.target === INT_OPS.range) || (t?.kind === "def" && !!t.body && t.body === copiesDef)) counted.add(sl(f, n.id));
     }
+    // take and drop of a list are made from the list alone (L398): their
+    // rule lists each count a list of known length can take, so what reads
+    // them waits: sum(drop(range(5), x)) = 9 searched without end.
+    const cut = new Map<Term, Term>();
+    for (const e of p.steps) if (e.k === "call" && !built(e)) {
+      const n = nodes[e.node] as Call, h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
+      if (t?.kind === "def" && !!t.body && (t.body === takeDef || t.body === dropDef) && n.args.length === 2) cut.set(sl(f, n.id), sl(f, n.args[0]));
+    }
     // Nor does a maker need an input it only carries into what it makes
     // (L396): added at end([1, 2], x) is [1, 2, x] whatever x is.
     const carries = new Map<Term, boolean[]>();
@@ -1575,7 +1583,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       const from = (nodes[e.node] as Call).args.map((a) => sl(f, a)).filter((a) => makers.has(a));
       if (!from.length) return g;
       // Something of each of its inputs is there, or will be made so.
-      const made = (a: Term, s: State, deep = 0): boolean => !(walk(a, s) instanceof LVar) || counted.has(a) || (deep < 20 && !!makers.get(a)?.every((i, at) => made(i, s, deep + 1) || !!carries.get(a)?.[at]) && !!makers.get(a)?.some((i) => made(i, s, deep + 1)));
+      const made = (a: Term, s: State, deep = 0): boolean => !(walk(a, s) instanceof LVar) || counted.has(a) || (deep < 20 && cut.has(a) && made(cut.get(a)!, s, deep + 1)) || (deep < 20 && !!makers.get(a)?.every((i, at) => made(i, s, deep + 1) || !!carries.get(a)?.[at]) && !!makers.get(a)?.some((i) => made(i, s, deep + 1)));
       const ready = (s: State) => from.every((a) => !(walk(a, s) instanceof LVar));
       return (s) => (ready(s) || !from.every((a) => made(a, s)) ? g(s) : wait({ k: "later", text: "a call waiting for its input to be made", on: from, ready, then: g })(s));
     };
@@ -2345,6 +2353,14 @@ export function interpreter(given: Code, opts: Options = {}) {
           }
         };
         const all = lengthOf(args[0]), left = lengthOf(out);
+        // The answer open too (L398): each count from none to all, then
+        // those past either end, nearer first, PERIODS of each.
+        if (all !== null && left === null && walk(out, s) instanceof LVar) {
+          const rounds = Array.from({ length: PERIODS }, (_, k) => k + 1);
+          const counts = [...Array.from({ length: all + 1 }, (_, k) => k), ...rounds.flatMap((k) => [-k, all + k])];
+          const from = (i: number): Stream => (i >= counts.length ? null : mplus(conj(eq(args[1], norm(BigInt(counts[i])) as Term), usual)(s), () => from(i + 1)));
+          return from(0);
+        }
         if (all === null || left === null) return usual(s);
         if (left > all) return null;
         // How many to take: for drop, what is left over is what isn't dropped.
