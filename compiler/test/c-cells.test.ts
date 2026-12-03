@@ -21,8 +21,10 @@ import { compile, skip } from "./c-harness.ts";
 import { wasiImports } from "../src/wasi-imports.ts";
 
 // main's printed lines from the evaluator, C and WebAssembly.
-function run(body: (k: Lang, show: (x: Id) => Id) => Id) {
-  const k = new Lang(), main = k.def("main");
+function run(body: (k: Lang, show: (x: Id) => Id) => Id, wasm = true, defs: (k: Lang) => void = () => {}) {
+  const k = new Lang();
+  defs(k);
+  const main = k.def("main");
   k.define(main, k.thunk(() => body(k, (x) => k.call(S.print, k.call(SHOW_ANY, x)))));
   const code = base(k.code), names = baseNames(k.names), info = infer(code, names, undefined, checkOptions);
   assert.deepEqual(info.errors.map((e) => e.message), []);
@@ -33,6 +35,7 @@ function run(body: (k: Lang, show: (x: Id) => Id) => Id) {
   assert.deepEqual([...l.refused.values()], []);
   const r = spawnSync(compile(emitC(l, { main }).c), []);
   assert.equal(r.status, 0, r.stderr.toString());
+  if (!wasm) return { evaluator, c: r.stdout.toString(), wasm: "" };
   const io = mkdtempSync(join(tmpdir(), "cells-")), out = openSync(join(io, "out"), "w");
   const wasi = new WASI({ version: "preview1", args: ["main"], stdout: out, returnOnExit: true });
   wasi.start(new WebAssembly.Instance(new WebAssembly.Module(emitWasm(lowerScalar(code, info, names, [main], opts), { wasi: true, main }).bytes), wasiImports(wasi)));
@@ -66,4 +69,22 @@ test("a cell of texts written over, and a cell holding a cell, read as the evalu
   assert.equal(p.evaluator, "\"abc!\"\n\"other!\"\n\"abc\"\n");
   assert.equal(p.c, p.evaluator);
   assert.equal(p.wasm, p.evaluator);
+});
+
+// GAPS round 26 R1 (I407): outside a page a read of a formula ran it
+// again, and its reads of formulas too, so a chain of formulas each
+// reading the one before twice took 2^n runs (200 never finished). A
+// command program with a formula keeps them as a page does.
+test("a chain of 200 formulas, each reading the one before three times, read from its end and again after a write (I407)", { skip }, () => {
+  let chain = 0 as Id;
+  const p = run((k, show) => k.let("c", k.call(CELL_OPS.cell, k.int(1)), (c) => k.let("top", k.call(chain, c, k.int(200)), (top) =>
+    k.seq(show(k.call(CELL_OPS.read, top)), k.call(CELL_OPS.write, c, k.int(2)), show(k.call(CELL_OPS.read, top))))), false, (k) => {
+    chain = k.def("chain");
+    k.define(chain, k.fn(["c", "n"], (c, n) => k.if(k.call(INT_OPS.less, n, k.int(1)), c,
+      k.call(chain, k.call(CELL_OPS.formula, k.thunk(() => k.call(INT_OPS.bitAnd,
+        k.call(INT_OPS.add, k.call(INT_OPS.add, k.call(CELL_OPS.read, c), k.call(CELL_OPS.read, c)), k.call(INT_OPS.add, k.call(CELL_OPS.read, c), k.int(1))), k.int(1023)))), k.call(INT_OPS.sub, n, k.int(1))))));
+  });
+  const want = [1, 2].map((x) => { for (let i = 0; i < 200; i++) x = (3 * x + 1) & 1023; return `${x}\n`; }).join("");
+  assert.equal(p.evaluator, want);
+  assert.equal(p.c, want);
 });
