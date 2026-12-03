@@ -1270,6 +1270,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   // whole part at an exact fraction and at an Algebraic (L351): their
   // lambdas, and the fraction a whole number is.
   const dividedOr = bodyOf("divided or");
+  // merge maps (L387): its lambda.
+  const mergeMapsDef = bodyOf("merge maps");
   // instant at (L386): its lambda, and the makers of its date and time.
   const instantAtDef = bodyOf("instant at"), dateOfDayNumber = bodyOf("date of day number"), timeOfSeconds = bodyOf("time of seconds");
   const wholeOfFraction = bodyOf("whole part of fraction"), wholeOfAlgebraic = bodyOf("whole part of algebraic"), asFraction = bodyOf("as fraction");
@@ -2493,6 +2495,42 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (f.k === "closure" && whole && args.length === whole[1]) {
       const usual = called(f), text = "a set";
       return args.reduceRight<Goal>((go, a) => whenHeld(a, text, go), usual);
+    }
+    // merge maps with its second map not known (L387). As its own code
+    // it never ended: its fold over the second map's entries was searched
+    // for a list of every length. It waits for the second map, or for the
+    // first and the answer; from those the second map is the answer's
+    // entries the first hasn't got, with or without each entry they share,
+    // the fewest first, each checked by merging.
+    if (f.k === "closure" && f.lambda === mergeMapsDef && !!mergeMapsDef && args.length === 2) {
+      const usual = called(f);
+      const go: Goal = (s) => {
+        if (!(walk(args[1], s) instanceof LVar)) return usual(s);
+        if (!known(args[0], s) || !known(out, s)) return wait({ k: "later", text: "merge maps", on: [args[0], args[1], out], ready: (st) => !(walk(args[1], st) instanceof LVar) || (known(args[0], st) && known(out, st)), then: go })(s);
+        const entries = (m: Term): [Term, Term][] | null => {
+          if (!isData(m) || m.tag !== MAP_V) return null;
+          const es: [Term, Term][] = [];
+          for (let d = m.fields[0] as Term; ; d = d.fields[1] as Term) {
+            if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return null;
+            if (d.tag === NIL) return es;
+            const e = d.fields[0];
+            if (!isData(e) || e.tag !== PAIR_V) return null;
+            es.push([e.fields[0] as Term, e.fields[1] as Term]);
+          }
+        };
+        const had = entries(deep(args[0], s)), got = entries(deep(out, s));
+        if (!had || !got) return usual(s);
+        const same = (x: Term, y: Term) => valueEqual(toValue(x)!, toValue(y)!);
+        if (had.some(([key]) => !got.some(([g]) => same(g, key)))) return null;
+        const shared = got.map(([key, v]) => had.some(([h, hv]) => same(h, key) && same(hv, v)));
+        const from = (i: number, chosen: Term[]): Stream => {
+          if (i === got.length) return conj(eq(args[1], dataT(MAP_V, [list(chosen)])), usual)(s);
+          const e = dataT(PAIR_V, [got[i][0], got[i][1]]);
+          return shared[i] ? mplus(from(i + 1, chosen), () => from(i + 1, [...chosen, e])) : from(i + 1, [...chosen, e]);
+        };
+        return from(0, []);
+      };
+      return go;
     }
     // remove key and remove item run backwards for what was removed
     // (L361): the map's keys (the set's items), each in turn in its order,
