@@ -1161,6 +1161,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const keepDef = bodyOf("keep");
   // flat map (L359b): its lambda.
   const flatMapDef = bodyOf("flat map");
+  // flatten (L391): its lambda.
+  const flattenDef = bodyOf("flatten");
   // length (L359a): its lambda.
   const lengthDef = bodyOf("length");
   // item at (L342): its lambda.
@@ -1500,7 +1502,13 @@ export function interpreter(given: Code, opts: Options = {}) {
     // the plan, which knows a value only whole, put all pass([x], test)
     // before the list [x] was made, and searched for a list without end.
     const built = (e: Exec) => e.k === "case" || (e.k === "call" && isConstruction(e.node));
-    const goals = [...p.steps.filter(built), ...p.steps.filter((e) => !built(e))].map((e) => exec(e, f));
+    // flatten goes next (L391): it only waits for its lists' shape, and
+    // the plan put what reads its answer before it (`sum(flatten([[1, x],
+    // [3, 4]])) = 10` searched for the list to sum without end).
+    // It goes before the first other call, after what is given.
+    const shaped = (e: Exec) => e.k === "call" && isFlatten(e.node);
+    const rest = p.steps.filter((e) => !built(e) && !shaped(e)), at = rest.findIndex((e) => e.k !== "given" && e.k !== "closure" && e.k !== "same");
+    const goals = [...p.steps.filter(built), ...rest.slice(0, at < 0 ? rest.length : at), ...p.steps.filter(shaped), ...rest.slice(at < 0 ? rest.length : at)].map((e) => exec(e, f));
     if (p.branch) goals.push(choose(p.branch, f));
     return conj(...goals);
   }
@@ -1541,9 +1549,13 @@ export function interpreter(given: Code, opts: Options = {}) {
   };
   // So does a fraction operation (fractionGoal), and with its inputs
   // unknown it is an equation as Int's are (L299j).
+  const isFlatten = (id: Id) => {
+    const h = nodes[(nodes[id] as Call).fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
+    return t?.kind === "def" && !!t.body && t.body === flattenDef;
+  };
   const isBuiltinCall = (id: Id) => {
     const h = nodes[(nodes[id] as Call).fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
-    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && (fractionOps.has(t.body) || t.body === fractionPower || t.body === lengthDef || t.body === asMapDef || t.body === asSetDef || t.body === mapSizeDef || t.body === setSizeDef));
+    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && (fractionOps.has(t.body) || t.body === fractionPower || t.body === lengthDef || t.body === flattenDef || t.body === asMapDef || t.body === asSetDef || t.body === mapSizeDef || t.body === setSizeDef));
   };
 
   // What a waiting goal needs: a call its inputs or its value, a solve
@@ -1971,6 +1983,30 @@ export function interpreter(given: Code, opts: Options = {}) {
         };
         return kept(0, out)(s);
       };
+    }
+    // flatten of lists whose items aren't all known (L391): the answer is
+    // known once every list's shape is, its items theirs in order, so it
+    // is made then, as length is from a shape (L359a). As its own code
+    // it waited for every item, and what read the answer was searched
+    // with no end: `sum(flatten([[1, x], [3, 4]])) = 10`.
+    if (f.k === "closure" && f.lambda === flattenDef && !!flattenDef && args.length === 1) {
+      const usual = called(f);
+      const items = (s: State): Term[] | null => {
+        const all: Term[] = [];
+        for (let ls = walk(args[0], s); ; ls = walk(ls.fields[1] as Term, s)) {
+          if (isData(ls) && ls.tag === NIL) return all;
+          if (!isData(ls) || ls.tag !== CONS) return null;
+          for (let l = walk(ls.fields[0] as Term, s); ; l = walk(l.fields[1] as Term, s)) {
+            if (isData(l) && l.tag === NIL) break;
+            if (!isData(l) || l.tag !== CONS) return null;
+            all.push(l.fields[0] as Term);
+          }
+        }
+      };
+      return wait({
+        k: "later", text: "flatten", on: [args[0], out], ready: (s) => items(s) !== null || !(walk(out, s) instanceof LVar),
+        then: (s) => { const all = items(s); return all === null ? usual(s) : eq(out, list(all))(s); },
+      });
     }
     // flat map over a list whose items aren't all known, backwards
     // (L359b): the answer is cut into as many runs as the list has items,
