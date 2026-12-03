@@ -1163,6 +1163,11 @@ export function interpreter(given: Code, opts: Options = {}) {
   const flatMapDef = bodyOf("flat map");
   // flatten (L391): its lambda.
   const flattenDef = bodyOf("flatten");
+  // matrix of rows (L392b): its lambda.
+  const matrixOfRowsDef = bodyOf("matrix of rows");
+  // The matrix's case: the one case matrix of rows makes that takes a row
+  // count, a column count and the items.
+  const matrixCase = matrixOfRowsDef ? subtree(code, matrixOfRowsDef).flatMap((x) => { const n = nodes[x]; const t = n.kind === "ref" ? nodes[n.target] : undefined; return t?.kind === "variant" && t.fields.length === 3 ? [n.kind === "ref" ? n.target : x] : []; })[0] : undefined;
   // length (L359a): its lambda.
   const lengthDef = bodyOf("length");
   // item at (L342): its lambda.
@@ -1568,11 +1573,11 @@ export function interpreter(given: Code, opts: Options = {}) {
   // unknown it is an equation as Int's are (L299j).
   const isFlatten = (id: Id) => {
     const h = nodes[(nodes[id] as Call).fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
-    return t?.kind === "def" && !!t.body && t.body === flattenDef;
+    return t?.kind === "def" && !!t.body && (t.body === flattenDef || t.body === matrixOfRowsDef);
   };
   const isBuiltinCall = (id: Id) => {
     const h = nodes[(nodes[id] as Call).fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
-    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && (fractionOps.has(t.body) || t.body === fractionPower || t.body === lengthDef || t.body === flattenDef || t.body === asMapDef || t.body === asSetDef || t.body === mapSizeDef || t.body === setSizeDef));
+    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && (fractionOps.has(t.body) || t.body === fractionPower || t.body === lengthDef || t.body === flattenDef || t.body === matrixOfRowsDef || t.body === asMapDef || t.body === asSetDef || t.body === mapSizeDef || t.body === setSizeDef));
   };
 
   // What a waiting goal needs: a call its inputs or its value, a solve
@@ -2023,6 +2028,38 @@ export function interpreter(given: Code, opts: Options = {}) {
       return wait({
         k: "later", text: "flatten", on: [args[0], out], ready: (s) => items(s) !== null || !(walk(out, s) instanceof LVar),
         then: (s) => { const all = items(s); return all === null ? usual(s) : eq(out, list(all))(s); },
+      });
+    }
+    // matrix of rows whose entries aren't all known (L392b): the matrix
+    // is known once every row's shape is, its items the rows' in order
+    // (none where the rows aren't all one length). As its own code its
+    // check of the rows' lengths waited for every entry, so the matrix was
+    // never made and what read it listed nothing.
+    if (f.k === "closure" && f.lambda === matrixOfRowsDef && !!matrixOfRowsDef && args.length === 1) {
+      const usual = called(f);
+      const rows = (s: State): Term[][] | null => {
+        const all: Term[][] = [];
+        for (let ls = walk(args[0], s); ; ls = walk(ls.fields[1] as Term, s)) {
+          if (isData(ls) && ls.tag === NIL) return all;
+          if (!isData(ls) || ls.tag !== CONS) return null;
+          const row: Term[] = [];
+          for (let l = walk(ls.fields[0] as Term, s); ; l = walk(l.fields[1] as Term, s)) {
+            if (isData(l) && l.tag === NIL) break;
+            if (!isData(l) || l.tag !== CONS) return null;
+            row.push(l.fields[0] as Term);
+          }
+          all.push(row);
+        }
+      };
+      return wait({
+        k: "later", text: "matrix of rows", on: [args[0], out], ready: (s) => rows(s) !== null || !(walk(out, s) instanceof LVar),
+        then: (s) => {
+          const all = rows(s);
+          if (!all || !matrixCase) return usual(s);
+          const wide = all[0]?.length ?? 0;
+          if (all.some((r) => r.length !== wide)) return null;
+          return eq(out, dataT(matrixCase, [norm(BigInt(all.length)) as Term, norm(BigInt(wide)) as Term, list(all.flat())]))(s);
+        },
       });
     }
     // flat map over a list whose items aren't all known, backwards
@@ -2838,8 +2875,12 @@ export function interpreter(given: Code, opts: Options = {}) {
         // make it), is not the mode it is in.
         // Forwards, that is: its inputs are there in shape, and the steps
         // that need an item not known yet wait for it.
+        // Nor, where the plan gave no mode, is an input that is there in
+        // shape one to search for (L392b): matrix entry read the matrix
+        // [[1, x], [3, 4]] as not known, and listed nothing.
         const g = invoke(c, args, out, mode), now = invoke(c, args, out, mode && { known: args.map((_, i) => String(i)), spec: mode.spec });
-        const pick: Goal = (s) => (mode?.known.includes("out") && walk(out, s) instanceof LVar && args.every((a) => !(walk(a, s) instanceof LVar)) ? now : g)(s);
+        const shapedNow: Goal = (s) => invoke(c, args, out, { known: [...args.map((_, i) => String(i)), ...(known(out, s) ? ["out"] : [])], spec: modeNow(args, out, s).spec })(s);
+        const pick: Goal = (s) => (args.every((a) => !(walk(a, s) instanceof LVar)) ? (mode?.known.includes("out") && walk(out, s) instanceof LVar ? now : !mode && args.some((a) => !known(a, s)) ? shapedNow : g) : g)(s);
         return isRecursive(c.lambda) ? step((s) => (outOfReach(c, args, out, s) ? null : pick(s))) : pick;
       };
       return (s) => {
