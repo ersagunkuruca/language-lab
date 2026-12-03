@@ -15,7 +15,7 @@ import { portLabel } from "../src/lang/equations.ts";
 import { NotInvertible, relate, showTerm, type Answer } from "../src/lang/relate.ts";
 import { PRELUDE_DEFS } from "../src/lang/prelude-ids.ts";
 import { bool, fromList, makeRunner, runMain, toList, type Data, type Value } from "../src/lang/run.ts";
-import { ARITH, CONS, HTML_V, INT_OPS, NIL, PAIR_V, S, SHOW_ANY, TEXT_OPS, TRUE } from "../src/lang/std.ts";
+import { ARITH, CONS, HTML_V, INT_OPS, NIL, PAIR_V, S, SHOW_ANY, TEXT_OPS, TRUE, UNIT_V } from "../src/lang/std.ts";
 import { NUMBER, showType } from "../src/lang/types.ts";
 import { B } from "../src/prelude.ts";
 
@@ -1994,4 +1994,27 @@ test("a set with an unknown item is read backwards", () => {
   const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
   const want: Record<string, number[]> = { difference: [1], intersection: [2], smallest: [2], largest: [5], has: [5], same: [4], twice: [4], removed: [4], sized: [1, 0], "sized more": [3], "added has": [5], "added smallest": [0] };
   for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
+});
+
+// Two finds that later rows cured (L391's flatten made from its lists'
+// shape, L392b's call on inputs there in shape), kept here so they stay
+// cured: for each over a list with an unknown item never ended (L359),
+// and a sum made forwards wasn't solved with the sum outside it (L392).
+test("for each over an unknown item ends, and a made sum is solved with the one outside", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), sum = find("sum");
+  const c = program((k) => {
+    const items = (...xs: (number | Id)[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, typeof x === "number" ? k.int(x) : x, tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    // Every x fits, so none is listed; it ends.
+    k.define(k.def("each"), all((x) => k.call(find("for each"), items(x), k.fn(["y"], () => k.x(UNIT_V))), k.x(UNIT_V)));
+    k.define(k.def("reversed"), all((x) => k.call(INT_OPS.add, k.call(sum, k.call(find("reverse"), items(1, x, 3))), x), k.int(8)));
+    k.define(k.def("taken"), all((x) => k.call(INT_OPS.add, k.call(sum, k.call(find("take"), items(1, x, 3), k.int(2))), x), k.int(5)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("each"), []);
+  assert.deepEqual(run("reversed"), [2]);
+  assert.deepEqual(run("taken"), [2]);
 });
