@@ -1272,6 +1272,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const dividedOr = bodyOf("divided or");
   // merge maps (L387): its lambda.
   const mergeMapsDef = bodyOf("merge maps");
+  // transposed (L390): its lambda.
+  const transposedDef = bodyOf("transposed");
   // add item (L388): its lambda.
   const addItemDef = bodyOf("add item");
   // instant at (L386): its lambda, and the makers of its date and time.
@@ -2538,6 +2540,22 @@ export function interpreter(given: Code, opts: Options = {}) {
         return from(0);
       };
       return go;
+    }
+    // transposed run backwards (L390): the matrix is the answer
+    // transposed, so it is made from a known answer by running it
+    // forwards, and until the matrix or the answer is there it waits. As
+    // its own code it never ended: the items were taken and dropped from a
+    // list of every length.
+    if (f.k === "closure" && f.lambda === transposedDef && !!transposedDef && args.length === 1) {
+      const usual = called(f);
+      return wait({
+        k: "later", text: "transposed", on: [args[0], out], ready: (s) => !(walk(args[0], s) instanceof LVar) || known(out, s),
+        then: (s) => {
+          if (known(args[0], s) || !known(out, s)) return usual(s);
+          const made = forward(f, [deep(out, s)], s);
+          return made?.length === 1 ? eq(args[0], fromValue(made[0]))(s) : null;
+        },
+      });
     }
     // merge maps with its second map not known (L387). As its own code
     // it never ended: its fold over the second map's entries was searched
