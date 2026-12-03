@@ -1285,6 +1285,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const addItemDef = bodyOf("add item");
   // instant at (L386): its lambda, and the makers of its date and time.
   const dateYearDef = bodyOf("date year");
+  // json printed and json read (L381): their lambdas.
+  const jsonPrintedDef = bodyOf("json printed"), jsonReadDef = bodyOf("json read");
   const instantAtDef = bodyOf("instant at"), dateOfDayNumber = bodyOf("date of day number"), timeOfSeconds = bodyOf("time of seconds");
   const wholeOfFraction = bodyOf("whole part of fraction"), wholeOfAlgebraic = bodyOf("whole part of algebraic"), asFraction = bodyOf("as fraction");
   // copies (L340): its lambda.
@@ -1864,7 +1866,9 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
     return true;
   };
-  function forward(c: Closure, args: Term[], s: State, gradient = false): Value[] | null {
+  // `aborts`: the caller has checked the inputs are ones it doesn't stop
+  // the program on (L381), so a function that may is run too.
+  function forward(c: Closure, args: Term[], s: State, gradient = false, aborts = false): Value[] | null {
     const prep = ready!;
     if (prep.runner === undefined) {
       // Every hundred functions the evaluator enters cost a step of the
@@ -1880,6 +1884,9 @@ export function interpreter(given: Code, opts: Options = {}) {
       try {
         const info = (prep.info ??= infer(code));
         prep.runner = makeRunner(code, info, {
+          // Its readers find a grammar's definitions by name (json read
+          // reads by descent, L381): without them it searched.
+          names: opts.names,
           print: () => {},
           entered: () => { if (!valuing && ++entries % 100 === 0 && !prep.spend!()) throw new OutOfSteps(); },
           valuing: (d, on) => { if (!info.divergent.has(d)) valuing += on ? 1 : -1; },
@@ -1887,7 +1894,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       } catch { prep.runner = null; }
     }
     const r = prep.runner;
-    if (!r || (!gradient && !performsOnlyChoice(c.lambda))) return null;
+    if (!r || (!gradient && !aborts && !performsOnlyChoice(c.lambda))) return null;
     const known = (t: Term): Value | undefined => { try { return toValue(deep(t, s)); } catch (e) { if (e instanceof NotInvertible) return undefined; throw e; } };
     const ins: Value[] = [];
     for (const a of args) { const v = known(a); if (v === undefined || !plain(v)) return null; ins.push(v); }
@@ -2928,6 +2935,25 @@ export function interpreter(given: Code, opts: Options = {}) {
           const date = apply({ k: "closure", lambda: dateOf, env: new Map() }, [norm(BigInt(day)) as Term], args[0]);
           const time = apply({ k: "closure", lambda: timeOf, env: new Map() }, [norm(BigInt(n - day * 86400)) as Term], args[1]);
           return conj(date, conj(time, usual))(s);
+        },
+      });
+    }
+    // json printed run backwards (L381): the text read by json read,
+    // run forwards (it reads by descent), where JSON's own reader takes
+    // it, and checked by printing it, so only the text json printed
+    // writes is listed ("[1, true]" with its space is not). As its own
+    // code it listed nothing, and json read run inside the search
+    // searched the grammar without end.
+    if (f.k === "closure" && f.lambda === jsonPrintedDef && !!jsonPrintedDef && !!jsonReadDef && args.length === 1) {
+      const usual = called(f), reader: Closure = { k: "closure", lambda: jsonReadDef, env: new Map() };
+      return wait({
+        k: "later", text: "json printed", on: [args[0], out], ready: (s) => !(walk(args[0], s) instanceof LVar) || known(out, s),
+        then: (s) => {
+          const o = walk(out, s);
+          if (!(walk(args[0], s) instanceof LVar) || typeof o !== "string") return usual(s);
+          try { JSON.parse(o); } catch { return null; }
+          const read = forward(reader, [o], s, false, true);
+          return read?.length === 1 ? conj(eq(args[0], fromValue(read[0])), usual)(s) : usual(s);
         },
       });
     }
