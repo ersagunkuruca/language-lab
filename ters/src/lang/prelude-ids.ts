@@ -135,6 +135,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  // A map over a list numbered that replaces one item, read as replace at (compiler/src/replace-reads.ts, C330).
  "numbered": "@ssemhlqkj8mqo139vtu32vk2ji",
  "replace at": "@35sedp97bd5r0h3hrka4eg489k",
+ "range from": "@b79rmbj8j5i50lftl5a2gocpm7",
  // Neighbours on a grid's lists, which C and WebAssembly write by hand (compiler/src/c.ts gridC, wasm.ts gridWat, C293).
  "grid found": "@becuel3pf83eurot308g7d1sd8",
  // A sorted list read only for its first item: the first by key, no sort (compiler/src/first-sorted.ts, C356).

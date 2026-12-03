@@ -2350,3 +2350,22 @@ test("what reads replace at of an unknown place waits for it", () => {
   const r = makeRunner(c.code, c.info, { print: () => {} });
   assert.deepEqual((fromList([...r.call(r.value(c.named("replaced")))][0]) as Value[]).map(Number), [1]);
 });
+
+// L409: range from(2, x) is a map over a range. sum(range from(2, x)) = 9
+// searched for a list without end; it waits as for a range (L395a).
+// length(range from(2, x)) = 3 searched too: map, its answer three
+// unknown items, ran as if it had none, and now runs from them.
+test("range from of an unknown end", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("summed"), all((x) => k.call(find("sum"), k.call(PRELUDE_DEFS["range from"], k.int(2), x)), k.int(9)));
+    k.define(k.def("length"), all((x) => k.call(PRELUDE_DEFS.length, k.call(PRELUDE_DEFS["range from"], k.int(2), x)), k.int(3)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("summed"), []);
+  assert.deepEqual(run("length"), [5]);
+});
