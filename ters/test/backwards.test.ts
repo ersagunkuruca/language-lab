@@ -2254,3 +2254,20 @@ test("flatten waits for a list another call makes", () => {
   const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
   assert.deepEqual(run("flattened copies"), []);
 });
+
+// L402: a function written in place that the plan had waiting went
+// last, so keep had no function and sum searched for its list without
+// end: sum(keep([1, 2, 3, 4], (y) => x < y)) = 7. It ends (its answer,
+// x unknown in a comparison, stays unlisted: BACKLOG L404).
+test("a function written in place goes first even where the plan waits", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("kept"), all((x) => k.call(find("sum"), k.call(find("keep"), items(1, 2, 3, 4), k.fn(["y"], (y) => k.call(INT_OPS.less, x, y)))), k.int(7)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  assert.deepEqual((fromList([...r.call(r.value(c.named("kept")))][0]) as Value[]).map(Number), []);
+});
