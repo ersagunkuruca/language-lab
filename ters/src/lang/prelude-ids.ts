@@ -65,6 +65,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "merge maps": "@fib8ofgd99nagdvl5avsbqnibn",
  "add item": "@mqlp0j7psgdbb4tsh7952j5jh6",
  "flatten": "@9jf2t6u7u41ic33e26eotbapan",
+ "matrix of rows": "@apiasllmenocb8teg19uuqtej5",
  "transposed": "@mhiur7jcl5cp6vc2lnqr49122n",
  "padded start": "@p9oec8ns0priahlo1970brkupl",
  "padded end": "@adaj9q1ooe34kuk98lmdsju99l",

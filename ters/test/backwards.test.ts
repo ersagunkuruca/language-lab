@@ -1930,3 +1930,34 @@ test("a call waits for the list another call makes from an unknown item", () => 
   for (const n of ["taken", "dropped", "appended", "reversed", "chain", "two"]) assert.deepEqual(run(n).map(Number), [2], n);
   assert.deepEqual(run("whole").map((l) => (fromList(l) as Value[]).map(Number)), [[1, 2]]);
 });
+
+// L392b: a matrix with an entry not known is made from its rows' shape,
+// and what reads it (the plan gave those calls no mode) takes a matrix
+// that is there in shape as known, not as one to search for.
+test("a matrix with an unknown entry is read backwards", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), sum = find("sum"), of = find("matrix of rows"), entry = find("matrix entry");
+  const c = program((k) => {
+    const items = (...xs: (number | Id)[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, typeof x === "number" ? k.int(x) : x, tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const m = (x: Id) => k.call(of, items(items(1, x), items(3, 4)));
+    k.define(k.def("entry"), all((x) => k.call(entry, m(x), k.int(0), k.int(1)), k.int(2)));
+    k.define(k.def("count"), all((x) => k.call(INT_OPS.add, k.call(find("row count"), m(x)), x), k.int(4)));
+    k.define(k.def("rows"), all((x) => k.call(sum, k.call(PRELUDE_DEFS.flatten, k.call(find("matrix rows"), m(x)))), k.int(10)));
+    k.define(k.def("turned"), all((x) => k.call(entry, k.call(find("transposed"), m(x)), k.int(1), k.int(0)), k.int(2)));
+    k.define(k.def("determinant"), all((x) => k.call(find("determinant"), k.call(of, items(items(k.lit(1), x), items(k.lit(3), k.lit(4))))), k.lit(-2)));
+    k.define(k.def("product"), all((x) => k.call(entry, k.call(find("matrix product"), m(x), m(k.int(0))), k.int(0), k.int(0)), k.int(7)));
+    k.define(k.def("vector"), all((x) => k.call(sum, k.call(find("matrix times vector"), m(x), items(1, 1))), k.int(10)));
+    k.define(k.def("scaled"), all((x) => k.call(entry, k.call(find("matrix scaled"), m(x), k.int(2)), k.int(0), k.int(1)), k.int(4)));
+    k.define(k.def("summed"), all((x) => k.call(entry, k.call(find("matrix sum"), m(x), m(x)), k.int(0), k.int(1)), k.int(4)));
+    k.define(k.def("whole product"), all((x) => k.call(find("matrix product"), k.call(of, items(items(1, x))), k.call(of, items(items(1), items(1)))), k.call(of, items(items(3)))));
+    k.define(k.def("whole vector"), all((x) => k.call(find("matrix times vector"), m(x), items(1, 1)), items(3, 7)));
+    // Rows not all one length make no matrix.
+    k.define(k.def("ragged"), all((x) => k.call(find("row count"), k.call(of, items(items(1, x), items(3)))), k.int(2)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]) as Value[];
+  for (const n of ["entry", "count", "rows", "turned", "determinant", "product", "vector", "scaled", "summed", "whole product", "whole vector"]) assert.deepEqual(run(n).map(Number), [2], n);
+  assert.deepEqual(run("ragged"), []);
+});
