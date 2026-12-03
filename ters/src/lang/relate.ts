@@ -1549,8 +1549,10 @@ export function interpreter(given: Code, opts: Options = {}) {
     // what it reads whether or not that is known, and the plan, finding
     // sum(map([1], (y) => y + x)) = 9's function from map's answer, put
     // it last, so map ran with no function and sum searched for its list
-    // without end.
-    const written = (e: Exec) => e.k === "closure" && !e.waits;
+    // without end. So does one the plan has waiting (L402): a closure
+    // is bound at once whatever the plan says, and placed last,
+    // sum(keep([1, 2, 3, 4], (y) => x < y)) = 7 searched without end.
+    const written = (e: Exec) => e.k === "closure";
     const rest = p.steps.filter((e) => !built(e) && !shaped(e) && !written(e)), at = rest.findIndex((e) => e.k !== "given" && e.k !== "closure" && e.k !== "same");
     // What reads a value another call of the plan makes waits for it
     // (L392), where that call has something of its inputs to make it
