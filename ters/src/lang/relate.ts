@@ -1178,6 +1178,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const takeDef = bodyOf("take"), dropDef = bodyOf("drop");
   // zipped (L344): its lambda.
   const zippedDef = bodyOf("zipped");
+  // append, map and numbered (L405): their lambdas.
+  const appendDef = bodyOf("append"), mapDef = bodyOf("map"), numberedDef = bodyOf("numbered");
   // as map (L360): its lambda.
   const asMapDef = bodyOf("as map");
   // value at (L345): its lambda.
@@ -1596,9 +1598,10 @@ export function interpreter(given: Code, opts: Options = {}) {
       const made = (a: Term, s: State, deep = 0): boolean => !(walk(a, s) instanceof LVar) || counted.has(a) || (deep < 20 && cut.has(a) && made(cut.get(a)!, s, deep + 1)) || (deep < 20 && !!makers.get(a)?.every((i, at) => made(i, s, deep + 1) || !!carries.get(a)?.[at]) && !!makers.get(a)?.some((i) => made(i, s, deep + 1)));
       // Nor does a call whose input its answer gives, one list or a few
       // (L403), wait once its answer is there: reverse(range(x)) = [2, 1,
-      // 0] waited for range, and range for its count.
-      const n = nodes[e.node] as Call, h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
-      const undone = t?.kind === "def" && !!t.body && (t.body === reverseDef || t.body === sortDef) && n.args.length === 1, answer = sl(f, n.id);
+      // 0] waited for range, and range for its count. So do append, map
+      // and numbered (L405), whose answer fixes their list's length.
+      const n = nodes[e.node] as Call, h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined, body = t?.kind === "def" ? t.body : undefined;
+      const undone = !!body && (((body === reverseDef || body === sortDef || body === numberedDef) && n.args.length === 1) || ((body === appendDef || body === mapDef) && n.args.length === 2)), answer = sl(f, n.id);
       const ready = (s: State) => from.every((a) => !(walk(a, s) instanceof LVar)) || (undone && !(walk(answer, s) instanceof LVar));
       return (s) => (ready(s) || !from.every((a) => made(a, s)) ? g(s) : wait({ k: "later", text: "a call waiting for its input to be made", on: from, ready, then: g })(s));
     };
