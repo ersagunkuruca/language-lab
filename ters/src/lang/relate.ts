@@ -2351,6 +2351,32 @@ export function interpreter(given: Code, opts: Options = {}) {
               return eq(out, put(fromValue(made[0])))(s);
             }
           }
+          // Up to three keys not known (L394): the map is made once for
+          // each place such a key can fall among the others (the same as
+          // one of them, the later tuple's value kept, or in a gap), each
+          // checked by its own code when the key is known. So what reads
+          // the map finds the key: has key(as map([(x, 1)]), 4) = true
+          // lists 4.
+          const open = [...new Set(pairs.flatMap((p) => { const key = isData(p) && p.tag === PAIR_V ? walk(p.fields[0] as Term, s) : undefined; return key instanceof LVar ? [key as Term] : []; }))];
+          if (given.length && open.length > 0 && open.length <= 3 && pairs.every((p) => isData(p) && p.tag === PAIR_V && (known(p.fields[0] as Term, s) || walk(p.fields[0] as Term, s) instanceof LVar))) {
+            const at = pairs.map((p, i) => [p as DataT, i] as const);
+            const placed = list(at.filter(([p]) => known(p.fields[0] as Term, s)).map(([p, i]) => dataT(PAIR_V, [p.fields[0] as Term, norm(BigInt(i)) as Term])));
+            const made = forward(f, [placed], s), base = made?.length === 1 ? fromValue(made[0]) : undefined;
+            if (base && isData(base) && base.tag === MAP_V) {
+              // Each entry: its key, and which tuple's value it holds.
+              const first: [Term, number][] = [];
+              for (let d = base.fields[0] as Term; isData(d) && d.tag === CONS; d = d.fields[1] as Term) { const e = d.fields[0] as DataT; first.push([e.fields[0] as Term, Number(e.fields[1])]); }
+              const mine = at.filter(([p]) => walk(p.fields[0] as Term, s) instanceof LVar);
+              const place = (n: number, entries: [Term, number][], same: Goal[]): Stream => {
+                if (n === mine.length) return conj(...same, eq(out, dataT(MAP_V, [list(entries.map(([key, i]) => dataT(PAIR_V, [key, pairs[i] === undefined ? key : (pairs[i] as DataT).fields[1] as Term])))])), usual)(s);
+                const [p, i] = mine[n], u = p.fields[0] as Term;
+                const gap = (j: number): Stream => (j > entries.length ? null : mplus(place(n + 1, [...entries.slice(0, j), [u, i], ...entries.slice(j)], same), () => gap(j + 1)));
+                const one = (j: number): Stream => (j >= entries.length ? gap(0) : mplus(place(n + 1, entries.map((e, x): [Term, number] => (x === j ? [e[0], Math.max(e[1], i)] : e)), [...same, eq(u, entries[j][0])]), () => one(j + 1)));
+                return one(0);
+              };
+              return place(0, first, []);
+            }
+          }
           return wait({ k: "later", text: "as map", on: [args[0], out], ready: (st) => known(args[0], st) || !(walk(out, st) instanceof LVar), then: go })(s);
         }
         if (known(args[0], s) || !isData(m) || m.tag !== MAP_V) return usual(s);
