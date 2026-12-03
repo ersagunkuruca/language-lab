@@ -1827,3 +1827,29 @@ test("add item runs backwards for an item the set already holds", () => {
   assert.deepEqual(run("fewer"), []);
   assert.deepEqual(run("sized"), []);
 });
+
+// L389: length run backwards for a list not known never ended (longer
+// and longer lists were tried). The list is that many unknown items, so
+// the search ends, and what else is said of the list finds them.
+test("length run backwards for an unknown list ends", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), length = find("length");
+  const c = program((k) => {
+    const ints = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("open"), all((x) => k.call(length, x), k.int(1)));
+    k.define(k.def("below"), all((x) => k.call(length, x), k.int(-1)));
+    k.define(k.def("after"), all((x) => k.call(length, k.call(CONS, k.int(1), x)), k.int(3)));
+    k.define(k.def("found"), all((x) => k.call(PAIR_V, k.call(length, x), k.call(find("map"), x, k.fn(["y"], (y) => k.call(INT_OPS.add, y, k.int(1))))), k.call(PAIR_V, k.int(2), ints(2, 3))));
+    k.define(k.def("other length"), all((x) => k.call(PAIR_V, k.call(length, x), k.call(find("map"), x, k.fn(["y"], (y) => k.call(INT_OPS.add, y, k.int(1))))), k.call(PAIR_V, k.int(3), ints(2, 3))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map((l) => (fromList(l) as Value[]).map(Number));
+  // A list of unknown items isn't an answer to list.
+  assert.deepEqual(run("open"), []);
+  assert.deepEqual(run("below"), []);
+  assert.deepEqual(run("after"), []);
+  assert.deepEqual(run("found"), [[1, 2]]);
+  assert.deepEqual(run("other length"), []);
+});
