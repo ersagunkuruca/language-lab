@@ -1284,6 +1284,9 @@ export function interpreter(given: Code, opts: Options = {}) {
   // add item (L388): its lambda.
   const addItemDef = bodyOf("add item");
   // instant at (L386): its lambda, and the makers of its date and time.
+  const dateYearDef = bodyOf("date year");
+  // json printed and json read (L381): their lambdas.
+  const jsonPrintedDef = bodyOf("json printed"), jsonReadDef = bodyOf("json read");
   const instantAtDef = bodyOf("instant at"), dateOfDayNumber = bodyOf("date of day number"), timeOfSeconds = bodyOf("time of seconds");
   const wholeOfFraction = bodyOf("whole part of fraction"), wholeOfAlgebraic = bodyOf("whole part of algebraic"), asFraction = bodyOf("as fraction");
   // copies (L340): its lambda.
@@ -1863,7 +1866,9 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
     return true;
   };
-  function forward(c: Closure, args: Term[], s: State, gradient = false): Value[] | null {
+  // `aborts`: the caller has checked the inputs are ones it doesn't stop
+  // the program on (L381), so a function that may is run too.
+  function forward(c: Closure, args: Term[], s: State, gradient = false, aborts = false): Value[] | null {
     const prep = ready!;
     if (prep.runner === undefined) {
       // Every hundred functions the evaluator enters cost a step of the
@@ -1879,6 +1884,9 @@ export function interpreter(given: Code, opts: Options = {}) {
       try {
         const info = (prep.info ??= infer(code));
         prep.runner = makeRunner(code, info, {
+          // Its readers find a grammar's definitions by name (json read
+          // reads by descent, L381): without them it searched.
+          names: opts.names,
           print: () => {},
           entered: () => { if (!valuing && ++entries % 100 === 0 && !prep.spend!()) throw new OutOfSteps(); },
           valuing: (d, on) => { if (!info.divergent.has(d)) valuing += on ? 1 : -1; },
@@ -1886,7 +1894,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       } catch { prep.runner = null; }
     }
     const r = prep.runner;
-    if (!r || (!gradient && !performsOnlyChoice(c.lambda))) return null;
+    if (!r || (!gradient && !aborts && !performsOnlyChoice(c.lambda))) return null;
     const known = (t: Term): Value | undefined => { try { return toValue(deep(t, s)); } catch (e) { if (e instanceof NotInvertible) return undefined; throw e; } };
     const ins: Value[] = [];
     for (const a of args) { const v = known(a); if (v === undefined || !plain(v)) return null; ins.push(v); }
@@ -2927,6 +2935,44 @@ export function interpreter(given: Code, opts: Options = {}) {
           const date = apply({ k: "closure", lambda: dateOf, env: new Map() }, [norm(BigInt(day)) as Term], args[0]);
           const time = apply({ k: "closure", lambda: timeOf, env: new Map() }, [norm(BigInt(n - day * 86400)) as Term], args[1]);
           return conj(date, conj(time, usual))(s);
+        },
+      });
+    }
+    // json printed run backwards (L381): the text read by json read,
+    // run forwards (it reads by descent), where JSON's own reader takes
+    // it, and checked by printing it, so only the text json printed
+    // writes is listed ("[1, true]" with its space is not). As its own
+    // code it listed nothing, and json read run inside the search
+    // searched the grammar without end.
+    if (f.k === "closure" && f.lambda === jsonPrintedDef && !!jsonPrintedDef && !!jsonReadDef && args.length === 1) {
+      const usual = called(f), reader: Closure = { k: "closure", lambda: jsonReadDef, env: new Map() };
+      return wait({
+        k: "later", text: "json printed", on: [args[0], out], ready: (s) => !(walk(args[0], s) instanceof LVar) || known(out, s),
+        then: (s) => {
+          const o = walk(out, s);
+          if (!(walk(args[0], s) instanceof LVar) || typeof o !== "string") return usual(s);
+          try { JSON.parse(o); } catch { return null; }
+          const read = forward(reader, [o], s, false, true);
+          return read?.length === 1 ? conj(eq(args[0], fromValue(read[0])), usual)(s) : usual(s);
+        },
+      });
+    }
+    // date year run backwards (L382): the year's dates, each in turn from
+    // its first day, made from their day numbers and checked by running
+    // it. Run as its own code it listed nothing: the date was taken apart
+    // into a month and a day nothing gave.
+    if (f.k === "closure" && f.lambda === dateYearDef && !!dateYearDef && !!dateOfDayNumber && args.length === 1) {
+      const usual = called(f), dateOf = dateOfDayNumber;
+      return wait({
+        k: "later", text: "date year", on: [args[0], out], ready: (s) => !(walk(args[0], s) instanceof LVar) || known(out, s),
+        then: (s) => {
+          const o = walk(out, s);
+          if (!(walk(args[0], s) instanceof LVar) || (typeof o !== "bigint" && !(typeof o === "number" && Number.isInteger(o)))) return usual(s);
+          // The day number of 1 January (days from civil, as day number's).
+          const first = (year: bigint) => { const y = year - 1n, era = (y >= 0n ? y : y - 399n) / 400n, yoe = y - era * 400n; return era * 146097n + yoe * 365n + yoe / 4n - yoe / 100n + 306n - 719468n; };
+          const y = BigInt(o), from = first(y), to = first(y + 1n);
+          const day = (n: bigint): Stream => (n >= to ? null : mplus(conj(apply({ k: "closure", lambda: dateOf, env: new Map() }, [norm(n) as Term], args[0]), usual)(s), () => day(n + 1n)));
+          return day(from);
         },
       });
     }

@@ -14,7 +14,7 @@ import { differentiate, NotDifferentiable } from "../src/lang/derive.ts";
 import { portLabel } from "../src/lang/equations.ts";
 import { NotInvertible, relate, showTerm, type Answer } from "../src/lang/relate.ts";
 import { PRELUDE_DEFS } from "../src/lang/prelude-ids.ts";
-import { bool, fromList, makeRunner, runMain, toList, type Data, type Value } from "../src/lang/run.ts";
+import { bool, fromList, makeRunner, runMain, showValue, toList, type Data, type Value } from "../src/lang/run.ts";
 import { ARITH, CONS, HTML_V, INT_OPS, NIL, PAIR_V, S, SHOW_ANY, TEXT_OPS, TRUE, UNIT_V } from "../src/lang/std.ts";
 import { NUMBER, showType } from "../src/lang/types.ts";
 import { B } from "../src/prelude.ts";
@@ -2137,4 +2137,53 @@ test("what reads keep over an unknown item finds it", () => {
   const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
   const want: Record<string, number[]> = { kept: [5], "mapped then kept": [5], "kept then mapped": [5], none: [], whole: [7] };
   for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
+});
+
+// L382: date year run backwards lists the year's dates in order, 366 of
+// them in a leap year. It listed nothing.
+test("date year run backwards lists the year's dates", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), year = find("date year"), text = find("date text"), map = find("map");
+  const c = program((k) => {
+    const dates = (y: number) => k.thunk(() => k.call(map, k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["d"], (d) => k.call(year, d)), k.int(y)))), k.fn(["d"], (d) => k.call(text, d))));
+    k.define(k.def("2026"), dates(2026));
+    k.define(k.def("2024"), dates(2024));
+    k.define(k.def("1900"), dates(1900));
+    k.define(k.def("-1"), dates(-1));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(String);
+  const y26 = run("2026");
+  assert.equal(y26.length, 365);
+  assert.deepEqual([y26[0], y26[58], y26[59], y26[364]], ["2026-01-01", "2026-02-28", "2026-03-01", "2026-12-31"]);
+  const y24 = run("2024");
+  assert.equal(y24.length, 366);
+  assert.deepEqual([y24[0], y24[59], y24[365]], ["2024-01-01", "2024-02-29", "2024-12-31"]);
+  assert.equal(run("1900").length, 365);
+  assert.equal(run("-1").length, 365);
+});
+
+// L381: json printed run backwards reads the text with json read, run
+// forwards, and lists the Json where printing it gives the text back.
+// json read run inside the search, without the names it reads by,
+// searched the grammar without end.
+test("json printed run backwards reads the text", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), printed = find("json printed");
+  const c = program((k) => {
+    const back = (text: string) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["j"], (j) => k.call(printed, j)), k.lit(text)))));
+    k.define(k.def("list"), back("[1,true]"));
+    k.define(k.def("object"), back('{"a":[2,null],"b":"x"}'));
+    // Not what json printed writes (a space, a text that isn't JSON).
+    k.define(k.def("spaced"), back("[1, true]"));
+    k.define(k.def("not json"), back("nope"));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {}, names: c.names });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map((v) => showValue(v, c.code, c.names));
+  assert.deepEqual(run("list"), ["json list([json number(1), json bool(true)])"]);
+  assert.equal(run("object").length, 1);
+  assert.deepEqual(run("spaced"), []);
+  assert.deepEqual(run("not json"), []);
 });
