@@ -40,8 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I410 | The MCP's text reads a name that starts with a keyword as the name: `fold edits(xs)`, `match up(3)`, `handle size(1)` call those definitions, and the keyword is read only when no name starts the text that way or cases follow (mcp/session.ts fillIn `keyword`, `nameFirst`); mcp.test. GAPS round 26 R4 | #PR |
-| G28 | Rain split into three demos, one idea each: Rain, Shapes, Lights and panes (G28a to G28d2), on main; split asked by Ersagun 12-02 | #PR |
+| I410 | The MCP's text reads a name that starts with a keyword as the name: `fold edits(xs)`, `match up(3)`, `handle size(1)` call those definitions, and the keyword is read only when no name starts the text that way or cases follow (mcp/session.ts fillIn `keyword`, `nameFirst`); mcp.test. GAPS round 26 R4 | #3853 |
+| G28 | Rain split into three demos, one idea each: Rain, Shapes, Lights and panes (G28a to G28d2), on main; split asked by Ersagun 12-02 | #3853 |
 | I400 | Lights and panes draws in the editor without a GPU: a CPU frame that runs out of its time is drawn next at half the size and scaled up to the canvas, down to an eighth (frame-render.ts `scale`), and runs again at once instead of stopping the page (html.ts watch, the error's `again`); frames.test. Found by QA 12-03 | #3850 |
 | I399 | Typed show of an interface operation's call is show for any value (editor/typed.ts leaveOpen `openField`): `all(() => show(read number("0.10")))` read an Int's show, so the text was read at Int and gave no answer; now ["0.1"]. Found by the Language lane after L330, 12-02 | #3780 |
 | I398 | A typed name leaves out the library's hidden copies where another definition has the name (editor/typed.ts `offered`): `larger(0.1, 0.2) + 0.1 = 0.3` read the Float64-only larger kept so old files open (false); now the generic one over the one < (true), and so smaller, at most, more than, at least. Found by the Language lane, 12-02 | #3755 |
