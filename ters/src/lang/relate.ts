@@ -2042,7 +2042,13 @@ export function interpreter(given: Code, opts: Options = {}) {
         const kept = (i: number, o: Term): Goal => (st) => {
           if (i === xs.length) return eq(o, dataT(NIL))(st);
           const [[rest], st2] = freshVars(st, 1);
-          return mplus(conj(eq(o, dataT(CONS, [xs[i], rest])), apply(fn, [xs[i]], dataT(TRUE)), kept(i + 1, rest))(st2),
+          // The answer not there yet (L397), it is made whole, after the
+          // test: what reads it would be woken by its first item, and
+          // search for the rest (sum(keep([1, x], test)) = 5 had no end).
+          const taken = walk(o, st) instanceof LVar
+            ? conj(apply(fn, [xs[i]], dataT(TRUE)), kept(i + 1, rest), eq(o, dataT(CONS, [xs[i], rest])))
+            : conj(eq(o, dataT(CONS, [xs[i], rest])), apply(fn, [xs[i]], dataT(TRUE)), kept(i + 1, rest));
+          return mplus(taken(st2),
             () => conj(apply(fn, [xs[i]], dataT(FALSE)), kept(i + 1, o))(st));
         };
         return kept(0, out)(s);

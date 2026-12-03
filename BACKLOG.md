@@ -117,7 +117,6 @@ New targets and speed rank below every language item (Ersagun,
 | L382 | `date year(d) = 2026` and `weekday(d) = 3` run backwards list nothing: many dates fit and none is listed (a year's dates could be, in order; a weekday's have no end). The other finds of this row are done: L383 to L386. | Language lane probe, 2026-12-02 | low | S each | open |
 | L392 | An array isn't made around an unknown item: `sum(tensor items(tensor of([2], [x, 2]))) = 5` lists nothing (wants 3). An array is a whole value to the search, so it waits for every item; a list with an unknown item is made at once. | Language lane probe, 2026-12-03 | low | M | open |
 | L395 | `sum(range(x)) = 6` run backwards ends (L395a) but lists nothing, where 4 fits; `length(range(x)) = 4` lists 4. `sum(copies(x, 3)) = 12` (the count not known, wants 4) still never ends. Listing it needs range tried for each count from 0 while the sum can still reach the answer (the sums of longer ranges only grow, which the search doesn't know). | Language lane probe, 2026-12-03 | low | M | open |
-| L397 | `sum(keep(map([1, x], (y) => y + 1), (y) => 2 < y)) = 6` run backwards never ends (wants 5). keep over a list with an unknown item has its own rule (L359d); here the list comes from map. | Language lane probe, 2026-12-03 | med | M | open |
 
 ### Speed of the interpreter, round 2 (Ersagun 2026-11-22: flock ran interpreted at 0.5 fps after an edit whose compile failed; "Why is the interpreter THAT much slower though?")
 
