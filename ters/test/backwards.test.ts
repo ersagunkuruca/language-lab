@@ -2080,19 +2080,21 @@ test("what reads a range of an unknown count waits for it", () => {
   const inverse = find("inverse"), sum = find("sum");
   const c = program((k) => {
     const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
-    // It ends; the count stays unlisted.
-    k.define(k.def("summed"), all((x) => k.call(sum, k.call(INT_OPS.range, x)), k.int(6)));
+    const once = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.first, k.thunk(() => k.call(inverse, k.fn(["x"], f), y)), k.thunk(() => k.call(S.fail))))));
+    // Its count is tried 0, 1, 2 and on without end (L395, Ersagun's
+    // card): the first that fits is 4.
+    k.define(k.def("summed"), once((x) => k.call(sum, k.call(INT_OPS.range, x)), k.int(6)));
     k.define(k.def("length"), all((x) => k.call(PRELUDE_DEFS.length, k.call(INT_OPS.range, x)), k.int(4)));
     // copies too (L395b): its count not known, it waits for its list.
-    k.define(k.def("copied"), all((x) => k.call(sum, k.call(PRELUDE_DEFS.copies, x, k.int(3))), k.int(12)));
+    k.define(k.def("copied"), once((x) => k.call(sum, k.call(PRELUDE_DEFS.copies, x, k.int(3))), k.int(12)));
     k.define(k.def("copies' length"), all((x) => k.call(PRELUDE_DEFS.length, k.call(PRELUDE_DEFS.copies, x, k.int(3))), k.int(4)));
   }, LIBRARY.code);
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
   const r = makeRunner(c.code, c.info, { print: () => {} });
   const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
-  assert.deepEqual(run("summed"), []);
+  assert.deepEqual(run("summed"), [4]);
   assert.deepEqual(run("length"), [4]);
-  assert.deepEqual(run("copied"), []);
+  assert.deepEqual(run("copied"), [4]);
   assert.deepEqual(run("copies' length"), [4]);
 });
 
@@ -2240,19 +2242,20 @@ test("a function written in place is made before what calls it", () => {
 // L401: length(flatten(copies(x, [1, 2]))) = 6 searched without end:
 // flatten, its answer's length known, searched for lists of lists that
 // make it. It waits for copies to make its list, and copies for its
-// count, so the run ends (the count stays unlisted, as in L395).
+// count, so the run ends; the count is then tried from 0 up (L395).
 test("flatten waits for a list another call makes", () => {
   const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
   const inverse = find("inverse");
   const c = program((k) => {
     const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
     const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
-    k.define(k.def("flattened copies"), all((x) => k.call(PRELUDE_DEFS.length, k.call(find("flatten"), k.call(PRELUDE_DEFS.copies, x, items(1, 2)))), k.int(6)));
+    const once = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.first, k.thunk(() => k.call(inverse, k.fn(["x"], f), y)), k.thunk(() => k.call(S.fail))))));
+    k.define(k.def("flattened copies"), once((x) => k.call(PRELUDE_DEFS.length, k.call(find("flatten"), k.call(PRELUDE_DEFS.copies, x, items(1, 2)))), k.int(6)));
   }, LIBRARY.code);
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
   const r = makeRunner(c.code, c.info, { print: () => {} });
   const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
-  assert.deepEqual(run("flattened copies"), []);
+  assert.deepEqual(run("flattened copies"), [3]);
 });
 
 // L402: a function written in place that the plan had waiting went
@@ -2360,13 +2363,14 @@ test("range from of an unknown end", () => {
   const inverse = find("inverse");
   const c = program((k) => {
     const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
-    k.define(k.def("summed"), all((x) => k.call(find("sum"), k.call(PRELUDE_DEFS["range from"], k.int(2), x)), k.int(9)));
+    const once = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.first, k.thunk(() => k.call(inverse, k.fn(["x"], f), y)), k.thunk(() => k.call(S.fail))))));
+    k.define(k.def("summed"), once((x) => k.call(find("sum"), k.call(PRELUDE_DEFS["range from"], k.int(2), x)), k.int(9)));
     k.define(k.def("length"), all((x) => k.call(PRELUDE_DEFS.length, k.call(PRELUDE_DEFS["range from"], k.int(2), x)), k.int(3)));
   }, LIBRARY.code);
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
   const r = makeRunner(c.code, c.info, { print: () => {} });
   const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
-  assert.deepEqual(run("summed"), []);
+  assert.deepEqual(run("summed"), [5]);
   assert.deepEqual(run("length"), [5]);
 });
 
@@ -2489,4 +2493,30 @@ test("reverse onto an unknown list", () => {
   const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map((l) => (fromList(l) as Value[]).map(Number));
   assert.deepEqual(run("split"), [[1, 5]]);
   assert.deepEqual(run("none"), []);
+});
+
+// L395 and L407: a count of a range or of copies that nothing pinned,
+// with the answer open, is tried 0, 1, 2 and on without end (Ersagun's
+// card, 12-04: every count, no bound), so the first that fits is listed
+// first and asking for every answer keeps searching.
+test("an open count is tried from 0 up", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const once = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.first, k.thunk(() => k.call(inverse, k.fn(["x"], f), y)), k.thunk(() => k.call(S.fail))))));
+    const upTo = (x: Id) => k.call(INT_OPS.range, x);
+    k.define(k.def("flat"), once((x) => k.call(find("flat map"), upTo(x), k.fn(["y"], (y) => k.call(CONS, y, k.call(CONS, y, NIL)))), items(0, 0, 1, 1)));
+    k.define(k.def("taken"), once((x) => k.call(find("take"), upTo(x), k.int(2)), items(0, 1)));
+    k.define(k.def("appended"), once((x) => k.call(find("sum"), k.call(find("append"), upTo(x), items(5))), k.int(8)));
+    // Past 64 too: there is no bound.
+    k.define(k.def("far"), once((x) => k.call(find("sum"), upTo(x)), k.int(4950)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("flat"), [2]);
+  assert.deepEqual(run("taken"), [2]);
+  assert.deepEqual(run("appended"), [3]);
+  assert.deepEqual(run("far"), [100]);
 });
