@@ -2217,3 +2217,22 @@ test("what reads take or drop of an unknown count waits for it", () => {
   assert.deepEqual(run("none left").slice(0, 3), [5, 6, 7]);
   assert.deepEqual(run("none taken").slice(0, 3), [0, -1, -2]);
 });
+
+// L400: a function written in place that reads the unknown went last in
+// the plan, which found it from map's answer: map ran with no function,
+// and sum(map([1, 2], (y) => y + x)) = 9 searched for its list without end.
+test("a function written in place is made before what calls it", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse"), sum = find("sum"), map = find("map");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("added"), all((x) => k.call(sum, k.call(map, items(1, 2), k.fn(["y"], (y) => k.call(INT_OPS.add, y, x)))), k.int(9)));
+    k.define(k.def("scaled"), all((x) => k.call(sum, k.call(map, k.call(INT_OPS.range, k.int(3)), k.fn(["y"], (y) => k.call(INT_OPS.mul, y, x)))), k.int(6)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("added"), [3]);
+  assert.deepEqual(run("scaled"), [2]);
+});
