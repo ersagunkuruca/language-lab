@@ -1574,11 +1574,14 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
     // take and drop of a list are made from the list alone (L398): their
     // rule lists each count a list of known length can take, so what reads
-    // them waits: sum(drop(range(5), x)) = 9 searched without end.
-    const cut = new Map<Term, Term>();
+    // them waits: sum(drop(range(5), x)) = 9 searched without end. So
+    // are item at and replace at (L408), whose rule lists each place in
+    // the list: sum(replace at(range(3), x, 9)) = 11 searched too. Each
+    // with the place of its count, which need not be made.
+    const cut = new Map<Term, number>();
     for (const e of p.steps) if (e.k === "call" && !built(e)) {
       const n = nodes[e.node] as Call, h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
-      if (t?.kind === "def" && !!t.body && (t.body === takeDef || t.body === dropDef) && n.args.length === 2) cut.set(sl(f, n.id), sl(f, n.args[0]));
+      if (t?.kind === "def" && !!t.body && (((t.body === takeDef || t.body === dropDef) && n.args.length === 2) || ((t.body === itemAtDef || t.body === replaceAtDef) && n.args.length === 3))) cut.set(sl(f, n.id), 1);
     }
     // Nor does a maker need an input it only carries into what it makes
     // (L396): added at end([1, 2], x) is [1, 2, x] whatever x is.
@@ -1595,7 +1598,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       const from = (nodes[e.node] as Call).args.map((a) => sl(f, a)).filter((a) => makers.has(a));
       if (!from.length) return g;
       // Something of each of its inputs is there, or will be made so.
-      const made = (a: Term, s: State, deep = 0): boolean => !(walk(a, s) instanceof LVar) || counted.has(a) || (deep < 20 && cut.has(a) && made(cut.get(a)!, s, deep + 1)) || (deep < 20 && !!makers.get(a)?.every((i, at) => made(i, s, deep + 1) || !!carries.get(a)?.[at]) && !!makers.get(a)?.some((i) => made(i, s, deep + 1)));
+      const made = (a: Term, s: State, deep = 0): boolean => !(walk(a, s) instanceof LVar) || counted.has(a) || (deep < 20 && cut.has(a) && !!makers.get(a)?.every((i, at) => at === cut.get(a) || made(i, s, deep + 1) || !!carries.get(a)?.[at])) || (deep < 20 && !!makers.get(a)?.every((i, at) => made(i, s, deep + 1) || !!carries.get(a)?.[at]) && !!makers.get(a)?.some((i) => made(i, s, deep + 1)));
       // Nor does a call whose input its answer gives, one list or a few
       // (L403), wait once its answer is there: reverse(range(x)) = [2, 1,
       // 0] waited for range, and range for its count. So do append, map
