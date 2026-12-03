@@ -1520,7 +1520,7 @@ test("a map with an unknown value in it is made, sized and read", () => {
 // L363: set difference, set intersection and smallest item over a set
 // with an item not yet known never ended run backwards: a set was
 // searched for, and of those there is no end. They wait for their sets
-// now, so the search ends (the item itself is not found yet: L364).
+// now, so the search ends (the item itself is found since L364).
 test("a set read whole with an unknown item in it run backwards ends", () => {
   const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
   const inverse = find("inverse"), asSet = find("as set"), difference = find("set difference"), intersection = find("set intersection"), smallest = find("smallest item"), largest = find("largest item");
