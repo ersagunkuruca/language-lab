@@ -9,7 +9,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { folder, project, ways } from "../gaps/rebuild.ts";
+import { folder, program, project, ways } from "../gaps/rebuild.ts";
+import { emitCoreJs, lowerCore } from "../src/core-js.ts";
 
 const w = await ways();
 const all = (args: string[], files: Record<string, string>, slow = false) => {
@@ -57,4 +58,18 @@ test("rebuild: what goes wrong, and the exit codes", () => {
 test("rebuild: a made-up project of 300 modules, from the core IR", () => {
   const r = all(["p"], { p: project(300, 40) }, true);
   assert.equal(r.out[0], "300 sources, 300 modules, 3 targets, 40 steps");
+});
+
+// differ's keep: its test `(p) => not (…)` always has an answer, though
+// its closure's type says a test may have none (I409). The keep's loop
+// calls it unchecked and tries no item.
+test("rebuild: differ's keep calls its test unchecked, with no try an item (I409)", () => {
+  const p = program(), ir = lowerCore(p.code, p.info, p.names, [p.main]), js = emitCoreJs(ir).js;
+  const loops = ir.funcs.flatMap((f, i) => (f.name === "keep.choose·differ.λ" ? [i] : []));
+  assert.ok(loops.length);
+  for (const i of loops) {
+    const body = js.slice(js.indexOf(`function f${i}$b(`), js.indexOf(`function* f${i}$h(`));
+    assert.ok(body.length > 0);
+    assert.doesNotMatch(body, /\btry\b|R\.ck\(/);
+  }
 });
