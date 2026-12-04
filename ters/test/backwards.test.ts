@@ -15,7 +15,7 @@ import { portLabel } from "../src/lang/equations.ts";
 import { NotInvertible, relate, showTerm, type Answer } from "../src/lang/relate.ts";
 import { PRELUDE_DEFS } from "../src/lang/prelude-ids.ts";
 import { bool, fromList, makeRunner, runMain, showValue, toList, type Data, type Value } from "../src/lang/run.ts";
-import { ARITH, CONS, HTML_V, INT_OPS, NIL, PAIR_V, S, SHOW_ANY, TEXT_OPS, TRUE, UNIT_V } from "../src/lang/std.ts";
+import { ARITH, ARRAY_OPS, CONS, HTML_V, INT_OPS, NIL, PAIR_V, S, SHOW_ANY, TEXT_OPS, TRUE, UNIT_V } from "../src/lang/std.ts";
 import { NUMBER, showType } from "../src/lang/types.ts";
 import { B } from "../src/prelude.ts";
 
@@ -2410,4 +2410,20 @@ test("an array around an unknown item", () => {
   const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
   assert.deepEqual(run("summed"), [3]);
   assert.deepEqual(run("same"), [3]);
+});
+
+// L410: a held array's length is its list's (L392 held it): array
+// length(array of([x, 2])) + x = 5 listed nothing, the length waiting
+// for x.
+test("the length of an array around an unknown item", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const arr = (x: Id) => k.call(ARRAY_OPS.of, k.call(CONS, x, k.call(CONS, k.int(2), NIL)));
+    k.define(k.def("sized"), all((x) => k.call(INT_OPS.add, k.call(ARRAY_OPS.length, arr(x)), x), k.int(5)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  assert.deepEqual((fromList([...r.call(r.value(c.named("sized")))][0]) as Value[]).map(Number), [3]);
 });
