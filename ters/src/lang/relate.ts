@@ -1195,6 +1195,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const fractionMod = bodyOf("mod of fractions"), intMod = bodyOf("mod of ints");
   // reverse (L333): its lambda.
   const reverseDef = bodyOf("reverse");
+  // reverse onto (L413): its lambda.
+  const reverseOntoDef = bodyOf("reverse onto");
   // sort (L334): its lambda.
   const sortDef = bodyOf("sort");
   const sortByDef = bodyOf("sort by");
@@ -2114,6 +2116,30 @@ export function interpreter(given: Code, opts: Options = {}) {
         };
         const answer = items(args[0]) ? null : items(out);
         return answer ? eq(args[0], list(answer.reverse()))(s) : usual(s);
+      };
+    }
+    // reverse onto run backwards (L413): the answer is the list turned
+    // round and then the one it went onto, so each split of a known
+    // answer is tried, the shortest list first. Run as its own code with
+    // the list not known it tried every longer list without end
+    // (reverse onto(x, [9]) = [5, 1, 9]).
+    if (f.k === "closure" && f.lambda === reverseOntoDef && reverseOntoDef !== undefined && args.length === 2) {
+      const usual = called(f);
+      return (s) => {
+        const spine = (t: Term): Term[] | null => {
+          const xs: Term[] = [];
+          for (;;) {
+            const w = walk(t, s);
+            if (isData(w) && w.tag === NIL) return xs;
+            if (!isData(w) || w.tag !== CONS) return null;
+            xs.push(w.fields[0]);
+            t = w.fields[1];
+          }
+        };
+        const answer = spine(args[0]) ? null : spine(out);
+        if (!answer) return usual(s);
+        const from = (k: number): Stream => (k > answer.length ? null : mplus(conj(eq(args[0], list(answer.slice(0, k).reverse())), eq(args[1], list(answer.slice(k))))(s), () => from(k + 1)));
+        return from(0);
       };
     }
     // keep over a list with an item not yet known (L359d): each item in
