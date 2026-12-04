@@ -381,3 +381,54 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
     assert.ok(kept.colours > 3 && onCpu.colours > 3, `${kept.colours} ${onCpu.colours}`);
   } finally { await browser.close(); }
 });
+
+// A sure kernel (G27a1, gpu-maps.ts): rain-page's drops slid by Floats
+// alone, the seed copied, spend no steps and never say no answer, so once
+// the slide has run, a tick dispatches it and reads nothing back.
+test("a slide that checks nothing ticks on the GPU with nothing read back after its first run (G27a1)", { skip: !exe && "no Chromium" }, async () => {
+  const { chromium } = await import("../../ters/node_modules/playwright-core/index.mjs");
+  const browser = await chromium.launch({ executablePath: exe, args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader"] });
+  try {
+    const program = join(dir, "rain-sure"), out = join(dir, "rain-sure.html");
+    cpSync(join(import.meta.dirname, "../../ters/examples/rain-page"), program, { recursive: true });
+    const s = new Session(program);
+    s.replace("ticked", "drop(d.x, d.y − d.size, d.speed, d.size, d.seed)", "slid(d, w)");
+    s.save();
+    assert.equal(spawnSync(process.execPath, [lab, "decisions", program], { encoding: "utf8" }).status, 0);
+    const file = `${program}.decisions`, lines = readFileSync(file, "utf8").split("\n");
+    const slide = lines.findIndex((l) => / place: ticked's map: /.test(l));
+    lines[slide] = `held ${lines[slide].replace(/: workers when slow, the GPU where the browser has WebGPU;/, ": GPU;")}`;
+    writeFileSync(file, lines.join("\n"));
+    const r = spawnSync(process.execPath, [lab, "build-web", program, "-o", out], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(readFileSync(out, "utf8"), /resident:!0/);
+    const page = await browser.newPage();
+    await page.addInitScript(() => {
+      type W = { maps: number[]; runs: number; GPUBuffer?: { prototype: { size: number; mapAsync(...a: unknown[]): Promise<void> } }; GPUComputePassEncoder?: { prototype: { dispatchWorkgroups(...a: unknown[]): void } } };
+      const w = window as unknown as W;
+      w.maps = []; w.runs = 0;
+      (w as unknown as { tersMadeLists: unknown[] }).tersMadeLists = [];
+      const b = w.GPUBuffer?.prototype, c = w.GPUComputePassEncoder?.prototype;
+      if (b) { const map = b.mapAsync; b.mapAsync = function (...x: unknown[]) { w.maps.push(this.size); return map.apply(this, x); }; }
+      if (c) { const run = c.dispatchWorkgroups; c.dispatchWorkgroups = function (...x: unknown[]) { w.runs++; return run.apply(this, x); }; }
+      const now = performance.now.bind(performance);
+      performance.now = () => now() * 100;
+      const ctx = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, t: string, ...x: unknown[]) => unknown;
+      (HTMLCanvasElement.prototype as unknown as { getContext: typeof ctx }).getContext = function (t, ...x) {
+        if (t !== "webgpu") return ctx.call(this, t, ...x);
+        const canvas = this;
+        const c = { tex: null as unknown, configure(cfg: { device: { createTexture(d: object): unknown }; format: string }) { c.tex = cfg.device.createTexture({ size: [canvas.width, canvas.height], format: cfg.format, usage: 0x10 | 0x01 }); }, getCurrentTexture: () => c.tex, unconfigure() {} };
+        return c;
+      };
+    });
+    await page.goto(`file://${out}`);
+    if (!(await page.evaluate(() => !!(navigator as { gpu?: unknown }).gpu))) return;
+    // Till the slide has run on the GPU many times.
+    await page.waitForFunction(() => (window as unknown as { runs: number }).runs >= 40, undefined, { timeout: 30000 });
+    const seen = await page.evaluate(() => { const w = window as unknown as { maps: number[]; runs: number }; return { maps: [...w.maps], runs: w.runs }; });
+    // Only the first runs (the starting drops' kernel, the slide's first,
+    // which may come before the frames draw with WebGPU) read anything
+    // back: no tick after waits on the GPU.
+    assert.ok(seen.maps.length <= 3, `${seen.runs} runs, read back: ${seen.maps.join(" ")}`);
+  } finally { await browser.close(); }
+});

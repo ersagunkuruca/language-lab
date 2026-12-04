@@ -36,7 +36,9 @@ import { vectorWidth } from "./wgsl.ts";
 // draw's do (gpu-draws.ts): a Float32 an f32, an Int an i32, a Bool 0 or 1.
 // `close` (G12): why its arithmetic is only close to the CPU's, a kernel
 // made only where the program's decisions hold its map on the GPU so.
-export interface GpuMap { how: "map" | "keep" | "add" | "max" | "min" | "with"; result: "int" | "bool" | "words"; wgsl: string; caps: ("int" | "bool")[]; hows?: ("add" | "max" | "min")[]; words?: { item: Leaf[]; caps: Leaf[][]; out: Leaf[] }; close?: string; resident?: true; made?: true; pool?: number }
+export interface GpuMap { how: "map" | "keep" | "add" | "max" | "min" | "with"; result: "int" | "bool" | "words"; wgsl: string; caps: ("int" | "bool")[]; hows?: ("add" | "max" | "min")[]; words?: { item: Leaf[]; caps: Leaf[][]; out: Leaf[] }; close?: string; resident?: true; made?: true; pool?: number; sure?: true }
+// `sure`: its code never says no answer (no lab_none) and spends no steps
+// (no lab_fuel), so it gives no item back (G27a1, GPU-DATA.md).
 // `resident`: its answers stay on the GPU as the list they go into, a
 // draw's instances or the next tick's items (G13b, gpu-resident.ts).
 // `made`: a list made on the GPU (C376, gpu-resident.ts `madeLists`), its
@@ -243,7 +245,7 @@ export function gpuMaps(ir: CoreIR, close: "all" | ReadonlySet<Id> = closeHeld, 
         if (why && close !== "all" && !close.has(m.fn)) continue;
         const sh = emitWgsl(l, { kernel: true }), entry = sh.entries.get(fi);
         if (!entry || sh.matrices.size) continue;
-        out[m.site] = { how: m.how, result: "words", caps: [], words: { item: leaves[0]!, caps: leaves.slice(1) as Leaf[][], out: outs }, wgsl: sh.wgsl + recordKernel(entry, sh.wgsl.includes("var<private> lab_fuel"), sh.wgsl.includes("var<private> lab_none"), item, caps, result, outs, sh.structs, m.made), ...(why ? { close: why } : {}), ...(m.made ? { made: true as const } : {}) };
+        out[m.site] = { how: m.how, result: "words", caps: [], words: { item: leaves[0]!, caps: leaves.slice(1) as Leaf[][], out: outs }, wgsl: sh.wgsl + recordKernel(entry, sh.wgsl.includes("var<private> lab_fuel"), sh.wgsl.includes("var<private> lab_none"), item, caps, result, outs, sh.structs, m.made), ...(why ? { close: why } : {}), ...(m.made ? { made: true as const } : {}), ...(!sh.wgsl.includes("var<private> lab_fuel") && !sh.wgsl.includes("var<private> lab_none") ? { sure: true as const } : {}) };
         continue;
       }
       // A record of Ints's fold (C42g): the rest and the answer that
