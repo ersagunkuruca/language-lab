@@ -157,7 +157,10 @@ type Wait =
 // equation solver, which runs outside the interpreter, spends from it too.
 // `work`: what settle spends from (budgeted, below), which a `with fuel`
 // inside doesn't replace, as the program's fuel counts its own steps.
-interface State { sub: Sub; eqs: Eq[]; waits: Wait[]; next: number; spend?: () => boolean; work?: () => boolean; asleep?: Asleep; read?: Reading }
+// bounds: what Int comparisons with one side unknown said of it (L404),
+// so an unknown left between two of them is tried at the end.
+interface State { sub: Sub; eqs: Eq[]; waits: Wait[]; next: number; spend?: () => boolean; work?: () => boolean; asleep?: Asleep; read?: Reading; bounds?: Bound[] }
+interface Bound { v: LVar; lo?: bigint; hi?: bigint }
 
 // How far a backward read of a text got (BACKLOG L70c, GRAMMARS-2026-11-02
 // step 3): running a function backwards from a known text, each piece the
@@ -607,6 +610,35 @@ function settle(s: State): Stream {
 }
 
 const PERIODS = 64;
+// An Int unknown said to be at least lo or at most hi (L404); no state
+// where the two cross.
+function bounding(t: Term, lo: bigint | undefined, hi: bigint | undefined, s: State): State | null {
+  const v = walk(t, s);
+  if (!(v instanceof LVar)) return s;
+  let l = lo, h = hi;
+  for (const b of s.bounds ?? []) {
+    if (walk(b.v, s) !== v) continue;
+    if (b.lo !== undefined && (l === undefined || b.lo > l)) l = b.lo;
+    if (b.hi !== undefined && (h === undefined || b.hi < h)) h = b.hi;
+  }
+  if (l !== undefined && h !== undefined && l > h) return null;
+  return { ...s, bounds: [...(s.bounds ?? []), { v, lo: l, hi: h }] };
+}
+// Past this many, an unknown between two bounds isn't tried one by one.
+const BOUNDED = 4096n;
+// An answer left open with an Int unknown between two bounds has each
+// Int between them tried, the least first: keep([1, 2, 3, 4], (y) => x <
+// y) = [3, 4] lists 2.
+function* boundsTried(st: State, open: (s: State) => boolean): Generator<State> {
+  if (!open(st)) { yield st; return; }
+  for (const b of [...(st.bounds ?? [])].reverse()) {
+    const v = walk(b.v, st);
+    if (!(v instanceof LVar) || b.lo === undefined || b.hi === undefined || b.hi - b.lo >= BOUNDED) continue;
+    for (let k = b.lo; k <= b.hi; k++) for (const s of pull(eq(v, norm(k) as Term)(st))) yield* boundsTried(s, open);
+    return;
+  }
+  yield st;
+}
 // The largest whole power written out as a product (L299n).
 const POWER_MOST = 16;
 // The whole powers n with aⁿ = o, a and o fractions as [top, bottom] (L329):
@@ -2086,7 +2118,10 @@ export function interpreter(given: Code, opts: Options = {}) {
           t = w.fields[1] as Term;
         }
         const fn = walk(args[1], s);
-        if (known(args[0], s) || fn instanceof LVar) return usual(s);
+        // So is a known list whose test reads an unknown (L404): its own
+        // code's if waited for the test, which waited for the unknown.
+        const opens = (t: Term) => typeof t === "object" && t !== null && "k" in t && t.k === "closure" && [...t.env.values()].some((v) => hasVars(deep(v as Term, s)));
+        if ((known(args[0], s) && !opens(fn)) || fn instanceof LVar) return usual(s);
         const kept = (i: number, o: Term): Goal => (st) => {
           if (i === xs.length) return eq(o, dataT(NIL))(st);
           const [[rest], st2] = freshVars(st, 1);
@@ -3283,6 +3318,26 @@ export function interpreter(given: Code, opts: Options = {}) {
     // empty answer has 0 and every negative: the nearer to 0 first,
     // PERIODS of them, as a periodic family's are. It listed nothing: the
     // Float64 range's rule read only a Float64.
+    // An Int comparison with its answer known and one side not (L404):
+    // that side is bounded, for the end to try what is left between two
+    // bounds, and it waits as ever. keep([1, 2, 3, 4], (y) => x < y)
+    // listed nothing, where the tests said 2 <= x < 3.
+    if (id === INT_OPS.less && !plain && args.length === 2) {
+      const usual = builtin(id, args, out, true);
+      const go: Goal = (s) => {
+        const [a, b] = args.map((t) => walk(t, s)), o = walk(out, s);
+        const int = (v: unknown): v is Int => typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint";
+        // Its answer not there yet (an if's test, which the arm chosen
+        // gives): it waits for it.
+        if (o instanceof LVar && (a instanceof LVar) !== (b instanceof LVar)) return wait({ k: "later", text: "less than", on: [out, ...args], ready: (st) => !(walk(out, st) instanceof LVar) || args.every((t) => !(walk(t, st) instanceof LVar)), then: go })(s);
+        if (!isData(o) || (o.tag !== TRUE && o.tag !== FALSE) || (a instanceof LVar) === (b instanceof LVar)) return usual(s);
+        const yes = o.tag === TRUE;
+        if (a instanceof LVar && int(b)) { const st = yes ? bounding(a, undefined, BigInt(b) - 1n, s) : bounding(a, BigInt(b), undefined, s); return st ? usual(st) : null; }
+        if (b instanceof LVar && int(a)) { const st = yes ? bounding(b, BigInt(a) + 1n, undefined, s) : bounding(b, undefined, BigInt(a), s); return st ? usual(st) : null; }
+        return usual(s);
+      };
+      return go;
+    }
     if (id === INT_OPS.range && !plain && args.length === 1) {
       const usual = builtin(id, args, out, true);
       return (s) => {
@@ -4120,7 +4175,7 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
   let answers = 0;
   const [vs, s] = freshVars(start, ports.length);
   ports.forEach((p, i) => { if (!(p in at)) at[p] = vs[i]; });
-  for (const st of pull(it.relationGoal(fn, at)(s))) {
+  for (const st of (function* () { for (const t of pull(it.relationGoal(fn, at)(s))) yield* boundsTried(t, (u) => ports.some((p) => hasVars(deep(at[p], u)))); })()) {
     const values = Object.fromEntries(ports.map((p) => [p, deep(at[p], st)]));
     const name = (n: number) => `_${n}`;
     const shown = (e: Expr): string => eshow(rn(e));

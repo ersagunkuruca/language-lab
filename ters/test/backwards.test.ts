@@ -2257,8 +2257,8 @@ test("flatten waits for a list another call makes", () => {
 
 // L402: a function written in place that the plan had waiting went
 // last, so keep had no function and sum searched for its list without
-// end: sum(keep([1, 2, 3, 4], (y) => x < y)) = 7. It ends (its answer,
-// x unknown in a comparison, stays unlisted: BACKLOG L404).
+// end: sum(keep([1, 2, 3, 4], (y) => x < y)) = 7. It ends, and lists 2
+// since L404 (the tests bound x between 2 and 2).
 test("a function written in place goes first even where the plan waits", () => {
   const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
   const inverse = find("inverse");
@@ -2269,7 +2269,7 @@ test("a function written in place goes first even where the plan waits", () => {
   }, LIBRARY.code);
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
   const r = makeRunner(c.code, c.info, { print: () => {} });
-  assert.deepEqual((fromList([...r.call(r.value(c.named("kept")))][0]) as Value[]).map(Number), []);
+  assert.deepEqual((fromList([...r.call(r.value(c.named("kept")))][0]) as Value[]).map(Number), [2]);
 });
 
 // L403: reverse(range(x)) = [2, 1, 0] listed nothing: reverse waited for
@@ -2368,4 +2368,24 @@ test("range from of an unknown end", () => {
   const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
   assert.deepEqual(run("summed"), []);
   assert.deepEqual(run("length"), [5]);
+});
+
+// L404: keep's test reading an unknown: its own code's if waited for the
+// test, the test for the unknown, and nothing was listed. keep's rule
+// takes the test item by item, and each Int comparison with one side
+// unknown bounds it; an unknown left between two bounds is tried.
+test("keep whose test reads an unknown", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("counted"), all((x) => k.call(PRELUDE_DEFS.length, k.call(find("keep"), k.call(INT_OPS.range, k.int(10)), k.fn(["y"], (y) => k.call(INT_OPS.less, y, x)))), k.int(4)));
+    // Only bounded on one side: the answers have no end, and none is listed.
+    k.define(k.def("over"), all((x) => k.call(PRELUDE_DEFS.length, k.call(find("keep"), k.call(INT_OPS.range, k.int(3)), k.fn(["y"], (y) => k.call(INT_OPS.less, y, x)))), k.int(3)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("counted"), [4]);
+  assert.deepEqual(run("over"), []);
 });
