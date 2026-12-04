@@ -159,7 +159,10 @@ type Wait =
 // inside doesn't replace, as the program's fuel counts its own steps.
 // bounds: what Int comparisons with one side unknown said of it (L404),
 // so an unknown left between two of them is tried at the end.
-interface State { sub: Sub; eqs: Eq[]; waits: Wait[]; next: number; spend?: () => boolean; work?: () => boolean; asleep?: Asleep; read?: Reading; bounds?: Bound[] }
+// counts: the unknown counts of ranges and copies left waiting with
+// neither their count nor their list there (L395), tried in turn at the
+// end where nothing else pinned them.
+interface State { sub: Sub; eqs: Eq[]; waits: Wait[]; next: number; spend?: () => boolean; work?: () => boolean; asleep?: Asleep; read?: Reading; bounds?: Bound[]; counts?: LVar[] }
 interface Bound { v: LVar; lo?: bigint; hi?: bigint }
 
 // How far a backward read of a text got (BACKLOG L70c, GRAMMARS-2026-11-02
@@ -651,6 +654,21 @@ function* boundsTried(st: State, open: (s: State) => boolean): Generator<State> 
     return;
   }
   yield st;
+}
+// A count left to be tried at the end (L395).
+const counting = (n: Term, s: State): State => { const v = walk(n, s); return v instanceof LVar ? { ...s, counts: [...(s.counts ?? []), v] } : s; };
+// An answer that leaves a count of a range or of copies open, and with it
+// the answer itself, has it tried 0, 1, 2 and on with no bound
+// (Ersagun's card, 12-04): sum(range(x)) = 6 lists 4 first, and asking
+// for every answer keeps searching. Each count tried spends a step of the
+// run, so a run's budget still stops it.
+function* countsTried(st: State, open: (s: State) => boolean): Generator<State> {
+  const n = open(st) ? st.counts?.find((c) => walk(c, st) instanceof LVar) : undefined;
+  if (!n) { yield st; return; }
+  for (let k = 0n; ; k++) {
+    if (st.spend && !st.spend()) return;
+    for (const s of pull(eq(n, norm(k) as Term)(st))) yield* countsTried(s, open);
+  }
 }
 // The largest whole power written out as a product (L299n).
 const POWER_MOST = 16;
@@ -2389,7 +2407,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         // Neither the count nor the list there (L395b): it waits for one.
         // Its own code counted down from the unknown without end
         // (sum(copies(x, 3)) = 12).
-        if (walk(out, s) instanceof LVar) return wait({ k: "later", text: "copies", on: [args[0], out], ready: (st) => !(walk(args[0], st) instanceof LVar) || !(walk(out, st) instanceof LVar), then: go })(s);
+        if (walk(out, s) instanceof LVar) return wait({ k: "later", text: "copies", on: [args[0], out], ready: (st) => !(walk(args[0], st) instanceof LVar) || !(walk(out, st) instanceof LVar), then: go })(counting(args[0], s));
         let length = 0;
         for (let d = walk(out, s); ; d = walk(d.fields[1], s), length++) {
           if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
@@ -3403,6 +3421,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       const usual = builtin(id, args, out, true);
       return (s) => {
         if (!(walk(args[0], s) instanceof LVar)) return usual(s);
+        if (walk(out, s) instanceof LVar) return usual(counting(args[0], s));
         let length = 0;
         for (let d = walk(out, s); ; d = walk(d.fields[1], s), length++) {
           if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
@@ -4274,7 +4293,7 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
   let answers = 0;
   const [vs, s] = freshVars(start, ports.length);
   ports.forEach((p, i) => { if (!(p in at)) at[p] = vs[i]; });
-  for (const st of (function* () { for (const t of pull(it.relationGoal(fn, at)(s))) yield* boundsTried(t, (u) => ports.some((p) => hasVars(deep(at[p], u)))); })()) {
+  for (const st of (function* () { for (const t of pull(it.relationGoal(fn, at)(s))) for (const u of boundsTried(t, (u) => ports.some((p) => hasVars(deep(at[p], u))))) yield* countsTried(u, (u) => ports.some((p) => hasVars(deep(at[p], u)))); })()) {
     const values = Object.fromEntries(ports.map((p) => [p, deep(at[p], st)]));
     const name = (n: number) => `_${n}`;
     const shown = (e: Expr): string => eshow(rn(e));
