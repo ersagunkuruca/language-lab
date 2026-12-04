@@ -2450,3 +2450,23 @@ test("an item of an array around an unknown item", () => {
   assert.deepEqual(run("first"), [4]);
   assert.deepEqual(run("past"), []);
 });
+
+// L412: copies onto with an unknown count, its answer there, tries each
+// count up to the answer's length: copies onto(x, 7, [1]) = [7, 7, 1]
+// counted down from x without end.
+test("copies onto an unknown count", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("two"), all((x) => k.call(find("copies onto"), x, k.int(7), items(1)), items(7, 7, 1)));
+    // Not the list it went onto: none.
+    k.define(k.def("none"), all((x) => k.call(find("copies onto"), x, k.int(7), items(1)), items(7, 1, 1)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("two"), [2]);
+  assert.deepEqual(run("none"), []);
+});
