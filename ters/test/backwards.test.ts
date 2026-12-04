@@ -2389,3 +2389,25 @@ test("keep whose test reads an unknown", () => {
   assert.deepEqual(run("counted"), [4]);
   assert.deepEqual(run("over"), []);
 });
+
+// L392: an array around an unknown item is held as its list until the
+// item is known, so what reads its items reads that list: sum(tensor
+// items(tensor of([2], [x, 2]))) = 5 listed nothing, the array waiting
+// for every item.
+test("an array around an unknown item", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const items = (...xs: (number | Id)[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, typeof x === "number" ? k.int(x) : x, tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    const tensor = (x: Id) => k.call(find("tensor of"), items(2), items(x, 2));
+    k.define(k.def("summed"), all((x) => k.call(find("sum"), k.call(find("tensor items"), tensor(x))), k.int(5)));
+    // Held, it is still the array it stands for.
+    k.define(k.def("same"), all((x) => tensor(x), k.call(find("tensor of"), items(2), items(3, 2))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("summed"), [3]);
+  assert.deepEqual(run("same"), [3]);
+});
