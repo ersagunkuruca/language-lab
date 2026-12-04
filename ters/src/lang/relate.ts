@@ -3748,6 +3748,19 @@ export function interpreter(given: Code, opts: Options = {}) {
     // An array of a list, and an array's items (L385): either way round
     // once one side is known, the other the same items. So `tensor of`
     // runs backwards for its items, which go through an array.
+    // A held array's length (L410) is its list's: array length(array
+    // of([x, 2])) + x = 5 listed nothing, the length waiting for x.
+    if (id === ARRAY_OPS.length && !plain && args.length === 1) {
+      const usual = builtin(id, args, out, true);
+      const held = (s: State) => isHeld(walk(a, s));
+      const go: Goal = (s) => {
+        if (!held(s)) return walk(a, s) instanceof LVar ? wait({ k: "later", text: "array length", on: [a], ready: (st) => !(walk(a, st) instanceof LVar), then: go })(s) : usual(s);
+        let n = 0;
+        for (let d = walk((walk(a, s) as DataT).fields[0], s); isData(d) && d.tag === CONS; d = walk(d.fields[1], s)) n++;
+        return eq(out, norm(BigInt(n)) as Term)(s);
+      };
+      return go;
+    }
     if (id === ARRAY_OPS.of || id === ARRAY_OPS.items) {
       const there = STD_IMPL[id], back = STD_IMPL[id === ARRAY_OPS.of ? ARRAY_OPS.items : ARRAY_OPS.of];
       const whole = wait({
