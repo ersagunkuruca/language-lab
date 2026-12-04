@@ -1060,16 +1060,16 @@ export function pageGpu(sites: Record<number, GpuMap>): void {
 // `done`: the pipelines made, by site; `sure`: the sites whose kernel can't
 // give an item back and spends no steps (gpu-maps.ts `sure`), once a run
 // of theirs went through (G27a1).
-type Gpu = { dev: GPUDeviceLike; pipes: Map<number, Promise<unknown>>; ready: Set<number>; spare: Map<string, GpuBuf[]>; done: Map<number, { getBindGroupLayout(i: number): unknown }>; sure: Set<number> };
+type Gpu = { dev: GPUDeviceLike; pipes: Map<number, Promise<unknown>>; ready: Set<number>; spare: Map<string, GpuBuf[]>; done: Map<number, { getBindGroupLayout(i: number): unknown }>; sure: Set<number>; ahead: number };
 // What of WebGPU this uses, typed loosely (the compiler has no DOM types).
-type GPUDeviceLike = { pushErrorScope(f: string): void; popErrorScope(): Promise<unknown>; createBuffer(d: object): GpuBuf; createShaderModule(d: object): unknown; createComputePipelineAsync(d: object): Promise<{ getBindGroupLayout(i: number): unknown }>; createBindGroup(d: object): unknown; createCommandEncoder(): { beginComputePass(): { setPipeline(p: unknown): void; setBindGroup(i: number, g: unknown): void; dispatchWorkgroups(x: number, y: number): void; end(): void }; copyBufferToBuffer(a: GpuBuf, ao: number, b: GpuBuf, bo: number, n: number): void; clearBuffer(b: GpuBuf): void; finish(): unknown }; queue: { writeBuffer(b: GpuBuf, o: number, d: ArrayBufferView): void; submit(c: unknown[]): void } };
+type GPUDeviceLike = { pushErrorScope(f: string): void; popErrorScope(): Promise<unknown>; createBuffer(d: object): GpuBuf; createShaderModule(d: object): unknown; createComputePipelineAsync(d: object): Promise<{ getBindGroupLayout(i: number): unknown }>; createBindGroup(d: object): unknown; createCommandEncoder(): { beginComputePass(): { setPipeline(p: unknown): void; setBindGroup(i: number, g: unknown): void; dispatchWorkgroups(x: number, y: number): void; end(): void }; copyBufferToBuffer(a: GpuBuf, ao: number, b: GpuBuf, bo: number, n: number): void; clearBuffer(b: GpuBuf): void; finish(): unknown }; queue: { writeBuffer(b: GpuBuf, o: number, d: ArrayBufferView): void; submit(c: unknown[]): void; onSubmittedWorkDone(): Promise<void> } };
 type GpuBuf = { mapAsync(m: number): Promise<void>; getMappedRange(): ArrayBuffer; unmap(): void; destroy(): void };
 let gpu: Promise<Gpu | null> | undefined, gpuNow: Gpu | null = null;
 // The page's one device, its frames' too (gpu-device.ts, G13); in hand
 // once it came (gpuNow).
 const gpuOf = (): Promise<Gpu | null> => (gpu ??= (async () => {
   const dev = await pageDevice<GPUDeviceLike>();
-  return (gpuNow = dev ? { dev, pipes: new Map(), ready: new Set(), spare: new Map(), done: new Map(), sure: new Set() } : null);
+  return (gpuNow = dev ? { dev, pipes: new Map(), ready: new Set(), spare: new Map(), done: new Map(), sure: new Set(), ahead: 0 } : null);
 })());
 // A kernel's pipeline, asked for once; in hand once made (done).
 const pipeOf = (g: Gpu, key: number, code: string): Promise<unknown> => {
@@ -1210,6 +1210,7 @@ function gpuWorth(site: number, n: number): boolean {
 // answers stay on the GPU as such a list, given to kept, where none was
 // given back, and the frames draw with WebGPU: then only each item's steps
 // come back.
+const AHEAD = 2;
 function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | GpuItems, caps: Int32Array | Uint32Array, f: Fn, site: number, done: (vs: unknown[]) => unknown, inTurn: (items: unknown[]) => unknown, like?: unknown, kept?: (g: GpuItems) => unknown): unknown {
   // Each item's budget at most 2²⁴, which an f32 counts down exactly; one
   // that takes more is given back.
@@ -1220,7 +1221,9 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
   // answers kept (G27a1, GPU-DATA.md): nothing comes back, so the tick
   // goes on at once with them, once a run of it went through.
   const now = gpuNow, ready = now?.done.get(site);
-  if (now && ready && now.sure.has(site) && kept && m.words && framesOnGpu()) {
+  // At most AHEAD such runs not yet done on the GPU: past them a tick
+  // waits as any does, so ticks never pile work onto a slower GPU.
+  if (now && ready && now.sure.has(site) && now.ahead < AHEAD && kept && m.words && framesOnGpu()) {
     const { dev } = now, bytes = Math.max(4, n * 4);
     dev.pushErrorScope("validation");
     let ins: GpuBuf;
@@ -1239,6 +1242,8 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
     const p = enc.beginComputePass();
     p.setPipeline(ready); p.setBindGroup(0, bg); p.dispatchWorkgroups(Math.min(groups, 65535), Math.ceil(groups / 65535)); p.end();
     dev.queue.submit([enc.finish()]);
+    now.ahead++;
+    void dev.queue.onSubmittedWorkDone().then(() => now.ahead--, () => now.ahead--);
     // The queue runs in order: the next run's writes into these come after.
     for (const b of [job, capped, sum, steps, ...(held ? [] : [ins])]) returned(now, b);
     // A mistake shows after the tick went on: said, and the site's later

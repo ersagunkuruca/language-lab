@@ -457,7 +457,10 @@ export type SExpr =
   | { k: "rt"; fn: string; args: SExpr[]; host?: { t: LType; partial: boolean; always?: true; runs?: number }; own?: true; cached?: true }
   | { k: "bool"; v: boolean }
   | { k: "local"; i: number }
-  | { k: "op"; op: Op; args: SExpr[] }
+  // `small`: an Int operation whose inputs and answer a kernel's ranges
+  // show stay in 32 bits, and a remainder's answer there (G27d,
+  // int-ranges.ts `kernelRanges`): wgsl.ts writes the plain operator.
+  | { k: "op"; op: Op; args: SExpr[]; small?: true }
   // `check`: a finiteness check (L125c2), `then` the stop, `else` the
   // value; a shader takes `else` alone (unchecked).
   | { k: "if"; cond: SExpr; then: SExpr; else: SExpr; t: LType; check?: true }
@@ -611,7 +614,7 @@ export interface SFunc { def: Id; name: string; params: LType[]; result: LType; 
 // written, and the binders they read, given to the compiled draw after
 // its site so the GPU's uniform gets their values (gpu-draws.ts).
 export interface DrawSite { site: number; at: Id; vertex: Id; fragment: Id; caps: Id[] }
-export interface CoreIR { stops?: { node: Id; def: Id; name?: string }[]; funcs: SFunc[]; refused: Map<Id, string>; records: RType[]; data: DType[]; arrays: AType[]; tables: TType[]; fns: FType[]; shapes: Shape[]; code: Code; info: Info; escapes: DType[]; rounded: Set<Id>; shader?: true; int32?: true; awayMaps?: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[] }[]; drawSites?: DrawSite[]; sharedSites?: { site: number; at: Id; how: string }[]; nearSites?: { at: Id; by: "grid" | "k-d tree" }[]; threadSites?: { e: SExpr; at: Id; how: string }[]; derived?: Map<string, FType> }
+export interface CoreIR { stops?: { node: Id; def: Id; name?: string }[]; funcs: SFunc[]; refused: Map<Id, string>; records: RType[]; data: DType[]; arrays: AType[]; tables: TType[]; fns: FType[]; shapes: Shape[]; code: Code; info: Info; escapes: DType[]; rounded: Set<Id>; shader?: true; int32?: true; awayMaps?: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[] }[]; drawSites?: DrawSite[]; sharedSites?: { site: number; at: Id; how: string }[]; nearSites?: { at: Id; by: "grid" | "k-d tree" }[]; threadSites?: { e: SExpr; at: Id; how: string }[]; derived?: Map<string, FType>; intFields?: Map<string, (readonly [number, number] | null)[]> }
 
 class Refused extends Error {}
 // A closure of a function type, at `key`, gives several answers: lowering

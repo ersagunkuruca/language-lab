@@ -176,8 +176,11 @@ test("rain-page's map of drops gets a WebGPU kernel of words: its drops as recor
   assert.match(html, /bitcast<i32>\(lab_xs\[i \* 5u \+ 4u\]\)/);
   assert.match(html, /\(lab_caps\[0\] != 0u\)/);
   assert.match(html, /lab_out\[i \* 5u \+ 4u\] = bitcast<u32>\(/);
-  // An Int made a number gives up past 2²⁴.
-  assert.match(html, /if \(x > 16777216i \|\| x < -16777216i\) \{ lab_fuel = -1\.0; \}/);
+  // The seed's next and the seed made a number with no checks: the
+  // program's drops' seeds stay in [−1, 65535] (G27d).
+  assert.match(html, /return \(\(75i \* \(p0 \+ 1i\)\) % 65537i\) - 1i;/);
+  assert.match(html, /f32\(p0\)/);
+  assert.doesNotMatch(html, /fn lab_itof/);
 });
 
 // rain-page as written, ticked on every frame (G12d): its drops are lists,
@@ -301,13 +304,15 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
     assert.equal(/resident:!0/.test(readFileSync(out, "utf8")), !held);
     const page = await browser.newPage();
     await page.addInitScript(() => {
-      type W = { reads: number[]; sent: number[]; log: number[]; made: number[]; kernels: number; ctx?: unknown; GPUDevice?: { prototype: { createBuffer(d: { size: number }): unknown; createComputePipelineAsync(d: object): unknown } }; GPUBuffer?: { prototype: { getMappedRange(...a: unknown[]): ArrayBuffer } }; GPUQueue?: { prototype: { writeBuffer(b: unknown, o: number, d: ArrayBufferView | ArrayBuffer): void } } };
+      type W = { reads: number[]; sent: number[]; log: number[]; made: number[]; kernels: number; runs: number; ctx?: unknown; GPUComputePassEncoder?: { prototype: { dispatchWorkgroups(...a: unknown[]): void } }; GPUDevice?: { prototype: { createBuffer(d: { size: number }): unknown; createComputePipelineAsync(d: object): unknown } }; GPUBuffer?: { prototype: { getMappedRange(...a: unknown[]): ArrayBuffer } }; GPUQueue?: { prototype: { writeBuffer(b: unknown, o: number, d: ArrayBufferView | ArrayBuffer): void } } };
       const w = window as unknown as W;
-      w.reads = []; w.sent = []; w.log = []; w.made = []; w.kernels = 0;
+      w.reads = []; w.sent = []; w.log = []; w.made = []; w.kernels = 0; w.runs = 0;
+      const pass = w.GPUComputePassEncoder?.prototype;
+      if (pass) { const run = pass.dispatchWorkgroups; pass.dispatchWorkgroups = function (...x: unknown[]) { w.runs++; return run.apply(this, x); }; }
       (w as unknown as { tersMadeLists: unknown[] }).tersMadeLists = [];
-      // Each buffer made, at how many reads had come.
+      // Each buffer made, at how many kernels had run.
       const d = w.GPUDevice?.prototype;
-      if (d) { const make = d.createBuffer; d.createBuffer = function (x: { size: number }) { w.made.push(w.reads.length); return make.call(this, x); }; const kernel = d.createComputePipelineAsync; d.createComputePipelineAsync = function (x: object) { w.kernels++; return kernel.call(this, x); }; }
+      if (d) { const make = d.createBuffer; d.createBuffer = function (x: { size: number }) { w.made.push(w.runs); return make.call(this, x); }; const kernel = d.createComputePipelineAsync; d.createComputePipelineAsync = function (x: object) { w.kernels++; return kernel.call(this, x); }; }
       const now = performance.now.bind(performance);
       performance.now = () => now() * 100;
       const b = w.GPUBuffer?.prototype, q = w.GPUQueue?.prototype;
@@ -325,11 +330,11 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
     await page.goto(`file://${out}`);
     if (!(await page.evaluate(() => !!(navigator as { gpu?: unknown }).gpu))) { await page.close(); return null; }
     // Till the slide has run on the GPU a few times.
-    await page.waitForFunction(() => (window as unknown as { reads: number[] }).reads.length >= 10, undefined, { timeout: 30000 });
+    await page.waitForFunction(() => (window as unknown as { runs: number }).runs >= 30, undefined, { timeout: 30000 });
     const seen = await page.evaluate(async () => {
-      const w = window as unknown as { reads: number[]; sent: number[]; log: number[]; made: number[]; kernels: number; ctx: { dev: { createBuffer(d: object): { mapAsync(m: number): Promise<void>; getMappedRange(): ArrayBuffer }; createCommandEncoder(): { copyTextureToBuffer(a: object, b: object, s: number[]): void; finish(): unknown }; queue: { submit(c: unknown[]): void } }; tex: { width: number; height: number } } };
+      const w = window as unknown as { reads: number[]; sent: number[]; log: number[]; made: number[]; kernels: number; runs: number; ctx: { dev: { createBuffer(d: object): { mapAsync(m: number): Promise<void>; getMappedRange(): ArrayBuffer }; createCommandEncoder(): { copyTextureToBuffer(a: object, b: object, s: number[]): void; finish(): unknown }; queue: { submit(c: unknown[]): void } }; tex: { width: number; height: number } } };
       const { dev, tex } = w.ctx, row = Math.ceil(tex.width * 4 / 256) * 256;
-      const reads = [...w.reads], sent = [...w.sent], log = [...w.log], made = [...w.made];
+      const reads = [...w.reads], sent = [...w.sent], log = [...w.log], made = [...w.made], runs = w.runs;
       // The starting drops made on the GPU (C376b), read back, and made
       // again as written on the CPU: each drop's fields.
       const lists = (w as unknown as { tersMadeLists: { items: Promise<unknown[]>; cpu(): unknown }[] }).tersMadeLists;
@@ -343,7 +348,7 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
       const px = new Uint8Array(buf.getMappedRange());
       const colours = new Set<number>();
       for (let y = 0; y < tex.height; y += 4) for (let x = 0; x < tex.width; x += 4) { const i = y * row + x * 4; colours.add((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]); }
-      return { reads, sent, log, made, kernels: w.kernels, colours: colours.size, madeLists };
+      return { reads, sent, log, made, runs, kernels: w.kernels, colours: colours.size, madeLists };
     });
     await page.close();
     return seen;
@@ -352,7 +357,7 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
     const kept = await run(false), onCpu = await run(true);
     if (!kept || !onCpu) return;
     const drops = 20000, steps = drops * 4, all = drops * 5 * 4;
-    // Kept: every run brings back only the sum of its steps (G13c3), and
+    // Kept: a run brings back at most the sum of its steps (G13c3), and
     // nothing of the drops is sent, neither by the frames nor for their
     // steps (G13c): only the first tick's drops, once. The first run may
     // come before the frames draw with WebGPU, and then brings its drops
@@ -369,8 +374,13 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
     assert.deepEqual(onCpu.madeLists, []);
     // Kept, a tick makes no buffer once the first few have run (G27b): it
     // writes its drops into the buffer of the list before last, which no
-    // cell holds, and its small buffers are the last tick's.
-    assert.deepEqual(kept.made.filter((r) => r >= 4 && r < kept.reads.length), [], kept.made.join(" "));
+    // cell holds, and its small buffers are the last tick's (a few more
+    // while runs go ahead of the GPU, G27a1).
+    assert.deepEqual(kept.made.filter((r) => r >= 12 && r < kept.runs), [], kept.made.join(" "));
+    // Kept, the slide is sure (G27d: its seeds' ranges show its Int checks
+    // can't trip), so a tick reads nothing back (G27a1): only the first, and
+    // one that waits as two runs are still on the GPU.
+    assert.ok(kept.reads.filter((n) => n === 12).length < kept.runs / 4, `${kept.runs} runs, read back: ${kept.reads.join(" ")}`);
     // Kept, the slide's kernel sums its drops' steps as it runs (G27c): one
     // kernel, no second pass summing them; and one makes the starting drops.
     assert.equal(kept.kernels, 2);
@@ -428,7 +438,7 @@ test("a slide that checks nothing ticks on the GPU with nothing read back after 
     const seen = await page.evaluate(() => { const w = window as unknown as { maps: number[]; runs: number }; return { maps: [...w.maps], runs: w.runs }; });
     // Only the first runs (the starting drops' kernel, the slide's first,
     // which may come before the frames draw with WebGPU) read anything
-    // back: no tick after waits on the GPU.
-    assert.ok(seen.maps.length <= 3, `${seen.runs} runs, read back: ${seen.maps.join(" ")}`);
+    // back, and a tick that waits as two runs are still on the GPU.
+    assert.ok(seen.maps.length < seen.runs / 4, `${seen.runs} runs, read back: ${seen.maps.join(" ")}`);
   } finally { await browser.close(); }
 });

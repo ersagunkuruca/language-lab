@@ -12,6 +12,7 @@
 // again on the CPU: it ran out of its budget, an Int went past 32 bits,
 // or a search in it had no answer.
 
+import { kernelRanges } from "./int-ranges.ts";
 import type { Code, Id } from "../../ters/src/model.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
 import { DIVERGE, type Type } from "../../ters/src/lang/types.ts";
@@ -231,6 +232,9 @@ export function gpuMaps(ir: CoreIR, close: "all" | ReadonlySet<Id> = closeHeld, 
       if (l.refused.has(id)) continue;
       const fi = l.funcs.findIndex((g) => g.def === id && !g.inner);
       const f = l.funcs[fi];
+      // Int checks left out where the program's records' fields show they
+      // can't trip (G27d, int-ranges.ts).
+      if (fi >= 0 && ir.intFields?.size) kernelRanges(l.funcs, new Set([fi]), ir.intFields);
       const before = arm ? 2 : 1;
       // A map or keep of records (G12), where every leaf crosses as a word
       // and the GPU's arithmetic is the CPU's.

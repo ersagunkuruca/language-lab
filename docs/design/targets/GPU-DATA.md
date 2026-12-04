@@ -200,7 +200,7 @@ Steps:
   sets `lab_none` (branches-rt.ts `gpuMap`; gpu-maps.ts says which
   kernels those are). A test kernel with no checks ticks with no
   `mapAsync`.
-- **G27d:** a range per record field (int-ranges.ts), and the kernel's
+- **G27d (done):** a range per record field (int-ranges.ts), and the kernel's
   checks left out where a range shows they can't trip. Rain-page's
   ticks then read nothing back.
 
