@@ -1039,7 +1039,7 @@ export function mapAway(xs: unknown, f: Fn, fuel: unknown, site: number, how: Aw
 // and what an item took there and on the CPU, to keep the quicker.
 // `words` (G12): a map or keep of records, each leaf a 4-byte word.
 type Leaf = { path: number[]; kind: "f32" | "i32" | "bool" };
-interface GpuMap { how: "map" | "keep" | "add" | "max" | "min" | "with"; result: "int" | "bool" | "words"; wgsl: string; caps: ("int" | "bool")[]; hows?: ("add" | "max" | "min")[]; words?: { item: Leaf[]; caps: Leaf[][]; out: Leaf[] }; resident?: true; made?: true; pool?: number }
+interface GpuMap { how: "map" | "keep" | "add" | "max" | "min" | "with"; result: "int" | "bool" | "words"; wgsl: string; caps: ("int" | "bool")[]; hows?: ("add" | "max" | "min")[]; words?: { item: Leaf[]; caps: Leaf[][]; out: Leaf[] }; resident?: true; made?: true; pool?: number; sure?: true }
 // A fold's kernel is its item's arm, given the rest's Int as the join's
 // identity, first among what it captured (C42f, gpu-maps.ts); a record
 // of Ints's each field's (C42g).
@@ -1057,19 +1057,27 @@ export function pageGpu(sites: Record<number, GpuMap>): void {
   if (typeof document === "undefined" || !(globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu) return;
   for (const [site, m] of Object.entries(sites)) if (m.resident) void gpuOf().then((g) => { if (g) pipeOf(g, Number(site), m.wgsl); });
 }
-type Gpu = { dev: GPUDeviceLike; pipes: Map<number, Promise<unknown>>; ready: Set<number>; spare: Map<string, GpuBuf[]> };
+// `done`: the pipelines made, by site; `sure`: the sites whose kernel can't
+// give an item back and spends no steps (gpu-maps.ts `sure`), once a run
+// of theirs went through (G27a1).
+type Gpu = { dev: GPUDeviceLike; pipes: Map<number, Promise<unknown>>; ready: Set<number>; spare: Map<string, GpuBuf[]>; done: Map<number, { getBindGroupLayout(i: number): unknown }>; sure: Set<number> };
 // What of WebGPU this uses, typed loosely (the compiler has no DOM types).
 type GPUDeviceLike = { pushErrorScope(f: string): void; popErrorScope(): Promise<unknown>; createBuffer(d: object): GpuBuf; createShaderModule(d: object): unknown; createComputePipelineAsync(d: object): Promise<{ getBindGroupLayout(i: number): unknown }>; createBindGroup(d: object): unknown; createCommandEncoder(): { beginComputePass(): { setPipeline(p: unknown): void; setBindGroup(i: number, g: unknown): void; dispatchWorkgroups(x: number, y: number): void; end(): void }; copyBufferToBuffer(a: GpuBuf, ao: number, b: GpuBuf, bo: number, n: number): void; clearBuffer(b: GpuBuf): void; finish(): unknown }; queue: { writeBuffer(b: GpuBuf, o: number, d: ArrayBufferView): void; submit(c: unknown[]): void } };
 type GpuBuf = { mapAsync(m: number): Promise<void>; getMappedRange(): ArrayBuffer; unmap(): void; destroy(): void };
-let gpu: Promise<Gpu | null> | undefined;
-// The page's one device, its frames' too (gpu-device.ts, G13).
+let gpu: Promise<Gpu | null> | undefined, gpuNow: Gpu | null = null;
+// The page's one device, its frames' too (gpu-device.ts, G13); in hand
+// once it came (gpuNow).
 const gpuOf = (): Promise<Gpu | null> => (gpu ??= (async () => {
   const dev = await pageDevice<GPUDeviceLike>();
-  return dev ? { dev, pipes: new Map(), ready: new Set(), spare: new Map() } : null;
+  return (gpuNow = dev ? { dev, pipes: new Map(), ready: new Set(), spare: new Map(), done: new Map(), sure: new Set() } : null);
 })());
-// A kernel's pipeline, asked for once.
+// A kernel's pipeline, asked for once; in hand once made (done).
 const pipeOf = (g: Gpu, key: number, code: string): Promise<unknown> => {
-  if (!g.pipes.has(key)) g.pipes.set(key, g.dev.createComputePipelineAsync({ layout: "auto", compute: { module: g.dev.createShaderModule({ code }), entryPoint: "lab_main" } }));
+  if (!g.pipes.has(key)) {
+    const p = g.dev.createComputePipelineAsync({ layout: "auto", compute: { module: g.dev.createShaderModule({ code }), entryPoint: "lab_main" } });
+    g.pipes.set(key, p);
+    void p.then((x) => { g.done.set(key, x); }, () => undefined);
+  }
   return g.pipes.get(key)!;
 };
 // The buffers a site's runs use, made once (G27b): each run takes what it
@@ -1208,6 +1216,38 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
   const held = isGpuItems(given) ? given : null, m = gpuSites[site], left = stepsLeft(), budget = Math.min(left ?? 16777216, 16777216), n = held ? held.n : (given as { items: unknown[] }).items.length, t0 = performance.now(), k = m.words?.out.length ?? m.hows?.length ?? 1;
   let items: unknown[] | null = held ? null : (given as { items: unknown[] }).items;
   let out: Int32Array | undefined, spent: Float32Array | undefined, stayed: GpuItems | undefined, total = 0, ran = false, setup = 0, again = false;
+  // A kernel that can't give an item back and spends no steps, its
+  // answers kept (G27a1, GPU-DATA.md): nothing comes back, so the tick
+  // goes on at once with them, once a run of it went through.
+  const now = gpuNow, ready = now?.done.get(site);
+  if (now && ready && now.sure.has(site) && kept && m.words && framesOnGpu()) {
+    const { dev } = now, bytes = Math.max(4, n * 4);
+    dev.pushErrorScope("validation");
+    let ins: GpuBuf;
+    if (held) ins = held.buffer as GpuBuf;
+    else { const w = (given as { words: Int32Array | Uint32Array }).words; ins = bufferOf(now, site, Math.max(4, w.byteLength), STORAGE | COPY_DST); dev.queue.writeBuffer(ins, 0, w); }
+    const outs = bufferOf(now, site, bytes * k, STORAGE | COPY_SRC), steps = bufferOf(now, site, 4, STORAGE | COPY_SRC);
+    const capped = bufferOf(now, site, caps.byteLength, STORAGE | COPY_DST), job = bufferOf(now, site, 16, UNIFORM | COPY_DST), sum = bufferOf(now, site, 12, STORAGE | COPY_SRC | COPY_DST);
+    dev.queue.writeBuffer(capped, 0, caps);
+    const head = new ArrayBuffer(16);
+    new Float32Array(head, 0, 1)[0] = budget; new Uint32Array(head, 4, 2).set([n, 0]);
+    dev.queue.writeBuffer(job, 0, new Uint8Array(head));
+    const bound: [number, GpuBuf][] = [[0, ins], [1, outs], [2, steps], [3, job], ...(m.words.caps.some((c) => c.length) ? [[4, capped] as [number, GpuBuf]] : []), [5, sum]];
+    const bg = dev.createBindGroup({ layout: ready.getBindGroupLayout(0), entries: bound.map(([binding, b]) => ({ binding, resource: { buffer: b } })) });
+    const enc = dev.createCommandEncoder(), groups = Math.ceil(n / 64);
+    enc.clearBuffer(sum);
+    const p = enc.beginComputePass();
+    p.setPipeline(ready); p.setBindGroup(0, bg); p.dispatchWorkgroups(Math.min(groups, 65535), Math.ceil(groups / 65535)); p.end();
+    dev.queue.submit([enc.finish()]);
+    // The queue runs in order: the next run's writes into these come after.
+    for (const b of [job, capped, sum, steps, ...(held ? [] : [ins])]) returned(now, b);
+    // A mistake shows after the tick went on: said, and the site's later
+    // runs wait again.
+    void dev.popErrorScope().then((wrong) => { if (wrong) { now.sure.delete(site); console.error(`the GPU's run of a map went wrong: ${(wrong as { message?: string }).message ?? wrong}`); } });
+    gpuMapsRun++;
+    const first = held ? null : items![0];
+    return kept(new GpuItems(outs, n, k, async () => readItems(outs, n, k, m.words!.out, first ?? (await held!.items())[0]), (b) => returned(now, b as GpuBuf)));
+  }
   // Each item's words in, each answer's out (a record's leaves, G12).
   const answered = (async () => {
     const g = await gpuOf();
@@ -1281,7 +1321,11 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
     // Kept: the answers as a list on the GPU, made of the first item's
     // kind when read back.
     const first = held ? null : items![0];
-    if (!gave) { stayed = new GpuItems(outs, n, k, async () => readItems(outs, n, k, m.words!.out, first ?? (await held!.items())[0]), (b) => returned(g, b as GpuBuf)); return; }
+    if (!gave) {
+      if (m.sure) g.sure.add(site);
+      stayed = new GpuItems(outs, n, k, async () => readItems(outs, n, k, m.words!.out, first ?? (await held!.items())[0]), (b) => returned(g, b as GpuBuf));
+      return;
+    }
     // An item given back: no item's steps were written, so the run is
     // done again on the CPU, from the items read back.
     returned(g, outs);

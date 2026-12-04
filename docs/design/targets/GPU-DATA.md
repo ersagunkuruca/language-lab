@@ -196,7 +196,7 @@ is an attempt across events that the page doesn't have. No example needs
 it once G27d lands, so it waits for one.
 
 Steps:
-- **G27a1:** no readback for a kernel that spends no steps and never
+- **G27a1 (done):** no readback for a kernel that spends no steps and never
   sets `lab_none` (branches-rt.ts `gpuMap`; gpu-maps.ts says which
   kernels those are). A test kernel with no checks ticks with no
   `mapAsync`.
