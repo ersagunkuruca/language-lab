@@ -94,6 +94,8 @@ const INFIX: Partial<Record<Op, string>> = {
 // outside a budget anywhere). The overflow tests are Hacker's Delight's
 // (Warren, 2-13): a sum overflows when both inputs' signs differ from its.
 const INT_CALL: Partial<Record<Op, string>> = { iadd: "lab_iadd", isub: "lab_isub", imul: "lab_imul", ineg: "lab_ineg", iabs: "lab_iabs", iquot: "lab_iquot", irem: "lab_irem", ipow: "lab_ipow", iwhole: "lab_iwhole", ishr: "lab_ishr" };
+// An Int operation known in range (G27d, `small`): the operator.
+const SMALL_OP: Partial<Record<Op, (xs: string[]) => string>> = { iadd: (x) => `(${x[0]} + ${x[1]})`, isub: (x) => `(${x[0]} - ${x[1]})`, imul: (x) => `(${x[0]} * ${x[1]})`, ineg: (x) => `(-${x[0]})`, iabs: (x) => `abs(${x[0]})`, irem: (x) => `(${x[0]} % ${x[1]})`, itof: (x) => `f32(${x[0]})` };
 // The ones that may have no answer, which set lab_none (scalar.ts `shader`).
 const NONE_OPS = new Set<Op>(["iquot", "irem", "ipow", "iwhole"]);
 const INT_HELPERS: Partial<Record<Op, string>> = {
@@ -692,7 +694,7 @@ export function emitWgsl(lowered: CoreIR, opts: { frame?: number; frameCount?: n
   const needsItof = kept.some((i) => usesOp(funcs[i].body, "itof"));
   // power multiplies with lab_imul.
   const intOps = (Object.keys(INT_HELPERS) as Op[]).filter((op) => kept.some((i) => usesOp(funcs[i].body, op) || (op === "imul" && usesOp(funcs[i].body, "ipow"))));
-  const flags = (e: SExpr): boolean => e.k === "attempt" || (e.k === "zero" && !!e.none) || (e.k === "op" && NONE_OPS.has(e.op)) || (e.k === "rt" && /^array\.at\./.test(e.fn)) || kids(e).some(flags);
+  const flags = (e: SExpr): boolean => e.k === "attempt" || (e.k === "zero" && !!e.none) || (e.k === "op" && NONE_OPS.has(e.op) && !e.small) || (e.k === "rt" && /^array\.at\./.test(e.fn)) || kids(e).some(flags);
   const needsNone = kept.some((i) => flags(funcs[i].body));
   const needsFuel = intOps.length > 0 || (needsItof && !!opts.kernel) || kept.some((i) => funcs[i].spends || budgets(funcs[i].body));
   const wgsl = [
@@ -882,6 +884,8 @@ export function emitWgsl(lowered: CoreIR, opts: { frame?: number; frameCount?: n
           if (INFIX[e.op]) return `(${xs[0]} ${INFIX[e.op]} ${xs[1]})`;
           if (e.op === "neg") return `(-${xs[0]})`;
           if (e.op === "not") return `(!${xs[0]})`;
+          // Known in range (G27d): the plain operator.
+          if (e.small && SMALL_OP[e.op]) return SMALL_OP[e.op]!(xs);
           if (e.op === "itof") return `lab_itof(${bare(xs[0])})`;
           if (INT_CALL[e.op]) return `${INT_CALL[e.op]}(${xs.map(bare).join(", ")})`;
           if (e.op === "pow") {
@@ -1001,8 +1005,9 @@ function numbers(e: SExpr): number[] {
 function budgets(e: SExpr): boolean {
   return e.k === "budget" || kids(e).some(budgets);
 }
+// (A `small` Int operation is the plain operator: no helper.)
 function usesOp(e: SExpr, op: Op): boolean {
-  return (e.k === "op" && e.op === op) || kids(e).some((k) => usesOp(k, op));
+  return (e.k === "op" && e.op === op && !(e.small && SMALL_OP[op])) || kids(e).some((k) => usesOp(k, op));
 }
 // smaller and larger, written as `if a < b then a else b` (or b, a).
 function minmax(e: SExpr): { op: "min" | "max"; args: SExpr[] } | null {

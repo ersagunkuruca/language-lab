@@ -107,17 +107,21 @@ test("rain's starting drops are a list made on the GPU, its kernel's leaves the 
 
 // A kernel that spends no steps and never says no answer is sure (G27a1):
 // once its site has run, each tick dispatches it with nothing read back
-// (branches-rt.ts `gpuMap`). rain-page's slide checks its seed's Ints, so
-// it reads back its steps; a slide of Floats alone, copying the seed, is
-// sure.
-test("a slide that checks nothing is a sure kernel, and rain-page's, checking its seed, is not (G27a1)", () => {
-  assert.deepEqual(resident("rain-page").sure, []);
+// (branches-rt.ts `gpuMap`). rain-page's slide checks its seed's Ints, but
+// every make of a drop gives a seed in [−1, 65535] (G27d, int-ranges.ts),
+// so the checks can't trip and are left out; without the ranges they stay.
+// A slide of Floats alone, copying the seed, is sure either way.
+test("rain-page's slide is a sure kernel: its seeds' range leaves out its Int checks (G27a1, G27d)", () => {
+  const r = resident("rain-page");
+  assert.deepEqual(r.sure, r.kernels);
+  process.env.NO_INT_RANGES = "1";
+  try { assert.deepEqual(resident("rain-page").sure, []); } finally { delete process.env.NO_INT_RANGES; }
   const at = join(mkdtempSync(join(tmpdir(), "gpu-sure-")), "rain");
   cpSync(root + "rain-page", at, { recursive: true });
   const s = new Session(at);
   s.replace("ticked", "drop(d.x, d.y − d.size, d.speed, d.size, d.seed)", "slid(d, w)");
   s.save();
-  const r = resident("rain", new Set(), at);
-  assert.equal(r.kernels.length, 1);
-  assert.deepEqual(r.sure, r.kernels);
+  const copied = resident("rain", new Set(), at);
+  assert.equal(copied.kernels.length, 1);
+  assert.deepEqual(copied.sure, copied.kernels);
 });

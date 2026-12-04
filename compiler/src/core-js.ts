@@ -29,7 +29,7 @@ import { knownClosures } from "./known-closures.ts";
 import { itemPaths } from "./item-paths.ts";
 import { chosenParts } from "./chosen-parts.ts";
 import { keptItems, pushedInOrder } from "./kept-items.ts";
-import { intRanges } from "./int-ranges.ts";
+import { fieldRanges, intRanges } from "./int-ranges.ts";
 import { loopRecords } from "./loop-records.ts";
 import { boundedReads, countedInts, keptArraysOf, keptColumns } from "./kept-arrays.ts";
 import { ownedArrays } from "./owned-arrays.ts";
@@ -1123,8 +1123,12 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
     if (!envSet("NO_CHOSEN_PARTS")) chosenParts(ir);
     return ir;
   });
+  // Where a page has GPU kernels, its records' Int fields' ranges, so a
+  // kernel leaves out checks that can't trip (int-ranges.ts, G27d).
+  const rootSet = new Set(ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : [])));
+  if (ir.awayMaps?.length && !envSet("NO_INT_RANGES")) ir.intFields = fieldRanges(ir, rootSet);
   // Ints known small worked out as numbers (int-ranges.ts, C267).
-  if (!envSet("NO_INT_RANGES")) intRanges(ir, new Set(ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : []))));
+  if (!envSet("NO_INT_RANGES")) intRanges(ir, rootSet);
   // An Int operation's inputs as locals, so its small case is written out
   // (int-args.ts, C361).
   if (!envSet("NO_INT_ARGS")) intArgs(ir);
