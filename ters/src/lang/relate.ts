@@ -1340,6 +1340,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   const wholeOfFraction = bodyOf("whole part of fraction"), wholeOfAlgebraic = bodyOf("whole part of algebraic"), asFraction = bodyOf("as fraction");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
+  // copies onto (L412): its lambda.
+  const copiesOntoDef = bodyOf("copies onto");
   // Rational's case (L207f2), so this file names no number type of the
   // library's.
   const ratio = fractionCase(code)?.variant;
@@ -2369,6 +2371,26 @@ export function interpreter(given: Code, opts: Options = {}) {
         }
         if (length > 0) return conj(eq(args[0], norm(BigInt(length)) as Term), usual)(s);
         const from = (k: number): Stream => (k > PERIODS ? null : mplus(eq(args[0], norm(BigInt(-k)) as Term)(s), () => from(k + 1)));
+        return from(0);
+      };
+      return go;
+    }
+    // copies onto run backwards for how many (L412): the answer's length
+    // bounds the count, each from 0 up to it tried (the run checks the
+    // list it went onto), then the negatives, which put nothing on, the
+    // nearer to 0 first. Run as its own code it counted down from the
+    // unknown without end (copies onto(x, 7, [1]) = [7, 7, 1]).
+    if (f.k === "closure" && f.lambda === copiesOntoDef && copiesOntoDef !== undefined && args.length === 3) {
+      const usual = called(f);
+      const go: Goal = (s) => {
+        if (!(walk(args[0], s) instanceof LVar)) return usual(s);
+        if (walk(out, s) instanceof LVar) return wait({ k: "later", text: "copies onto", on: [args[0], out], ready: (st) => !(walk(args[0], st) instanceof LVar) || !(walk(out, st) instanceof LVar), then: go })(s);
+        let length = 0;
+        for (let d = walk(out, s); ; d = walk(d.fields[1], s), length++) {
+          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
+          if (d.tag === NIL) break;
+        }
+        const from = (k: number): Stream => (k > length + PERIODS ? null : mplus(conj(eq(args[0], norm(BigInt(k <= length ? k : length - k)) as Term), usual)(s), () => from(k + 1)));
         return from(0);
       };
       return go;
