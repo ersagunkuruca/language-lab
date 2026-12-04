@@ -3750,6 +3750,23 @@ export function interpreter(given: Code, opts: Options = {}) {
     // runs backwards for its items, which go through an array.
     // A held array's length (L410) is its list's: array length(array
     // of([x, 2])) + x = 5 listed nothing, the length waiting for x.
+    // An item of a held array (L411): its list's item at that place, none
+    // past its ends, once the place is known. tensor entry of a tensor
+    // around an unknown item listed nothing.
+    if ((id === ARRAY_OPS.at && args.length === 2 || id === ARRAY_OPS.first && args.length === 1) && !plain) {
+      const usual = builtin(id, args, out, true);
+      const place = (s: State) => (id === ARRAY_OPS.first ? 0n : (() => { const p = walk(args[1], s); return typeof p === "number" || typeof p === "bigint" ? BigInt(p) : undefined; })());
+      const go: Goal = (s) => {
+        if (walk(a, s) instanceof LVar) return wait({ k: "later", text: "item of array", on: [a], ready: (st) => !(walk(a, st) instanceof LVar), then: go })(s);
+        if (!isHeld(walk(a, s))) return usual(s);
+        const at = place(s);
+        if (at === undefined) return wait({ k: "later", text: "item of array", on: [args[1]], ready: (st) => place(st) !== undefined, then: go })(s);
+        let d = walk((walk(a, s) as DataT).fields[0], s);
+        for (let k = 0n; k < at && isData(d) && d.tag === CONS; k++) d = walk(d.fields[1], s);
+        return at >= 0n && isData(d) && d.tag === CONS ? eq(out, d.fields[0])(s) : null;
+      };
+      return go;
+    }
     if (id === ARRAY_OPS.length && !plain && args.length === 1) {
       const usual = builtin(id, args, out, true);
       const held = (s: State) => isHeld(walk(a, s));

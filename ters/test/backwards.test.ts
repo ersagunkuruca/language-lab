@@ -2427,3 +2427,26 @@ test("the length of an array around an unknown item", () => {
   const r = makeRunner(c.code, c.info, { print: () => {} });
   assert.deepEqual((fromList([...r.call(r.value(c.named("sized")))][0]) as Value[]).map(Number), [3]);
 });
+
+// L411: an item of a held array is its list's item at that place:
+// tensor entry(tensor of([2, 2], [1, x, 3, 4]), [0, 1]) = 7 listed
+// nothing, the entry waiting for the whole array.
+test("an item of an array around an unknown item", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const items = (...xs: (number | Id)[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, typeof x === "number" ? k.int(x) : x, tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("entry"), all((x) => k.call(find("tensor entry"), k.call(find("tensor of"), items(2, 2), items(1, x, 3, 4)), items(0, 1)), k.int(7)));
+    const arr = (x: Id) => k.call(ARRAY_OPS.of, items(x, 2));
+    k.define(k.def("first"), all((x) => k.call(ARRAY_OPS.at, arr(x), k.int(0)), k.int(4)));
+    // Past its end there is no item.
+    k.define(k.def("past"), all((x) => k.call(ARRAY_OPS.at, arr(x), k.int(5)), k.int(4)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("entry"), [7]);
+  assert.deepEqual(run("first"), [4]);
+  assert.deepEqual(run("past"), []);
+});
