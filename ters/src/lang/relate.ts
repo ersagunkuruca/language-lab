@@ -296,10 +296,23 @@ const hasVars = (t: Term): boolean => {
 const ground = (t: Term, s: State): Term | undefined => { const d = deep(t, s); return hasVars(d) ? undefined : d; };
 
 
+// An array made around items not all known yet (L392): held as its list
+// until they are, when it is the array (groundValue). As a whole value it
+// waited for every item, and what read its items listed nothing.
+const ARRAY_HELD = "array of (held)";
+const isHeld = (t: Term): t is DataT => isData(t) && t.tag === ARRAY_HELD;
 function unify(a: Term, b: Term, s: State): State | null {
   a = walk(a, s);
   b = walk(b, s);
   if (a === b) return s;
+  // A held array is the array of its items.
+  // (An array is a value of its own or data of its own tag, never with
+  // unknowns in it.)
+  if (isHeld(a) !== isHeld(b) && !(a instanceof LVar) && !(b instanceof LVar)) {
+    const [held, other] = isHeld(a) ? [a as DataT, b] : [b as DataT, a];
+    const v = toValue(other);
+    return v === undefined ? null : unify(held.fields[0], fromValue(STD_IMPL[ARRAY_OPS.items](v)), s);
+  }
   // Two unknowns: the newer one to the older (I200b), so a fresh unknown
   // points at the one it meets and no chain of them grows a level at a
   // time (mandelbrot's `line` backwards walked chains 182 long).
@@ -3737,10 +3750,18 @@ export function interpreter(given: Code, opts: Options = {}) {
     // runs backwards for its items, which go through an array.
     if (id === ARRAY_OPS.of || id === ARRAY_OPS.items) {
       const there = STD_IMPL[id], back = STD_IMPL[id === ARRAY_OPS.of ? ARRAY_OPS.items : ARRAY_OPS.of];
-      return wait({
-        k: "later", text: id === ARRAY_OPS.of ? "array of" : "items of array", on: [a, out], ready: (s) => ground(a, s) !== undefined || ground(out, s) !== undefined,
-        then: (s) => (ground(a, s) !== undefined ? eq(out, fromValue(there(toValue(deep(a, s)))))(s) : eq(a, fromValue(back(toValue(deep(out, s)))))(s)),
+      const whole = wait({
+        k: "later", text: id === ARRAY_OPS.of ? "array of" : "items of array", on: [a, out], ready: (s) => ground(a, s) !== undefined || ground(out, s) !== undefined || (id === ARRAY_OPS.items && isHeld(walk(a, s))),
+        then: (s) => (id === ARRAY_OPS.items && isHeld(walk(a, s)) ? eq(out, (walk(a, s) as DataT).fields[0])(s) : ground(a, s) !== undefined ? eq(out, fromValue(there(toValue(deep(a, s)))))(s) : eq(a, fromValue(back(toValue(deep(out, s)))))(s)),
       });
+      // With the list there in shape and an item not known (L392), the
+      // array is held as its list, and its items are that list.
+      const shaped = (t: Term, s: State) => { for (let d = walk(t, s); ; d = walk(d.fields[1], s)) { if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return false; if (d.tag === NIL) return true; } };
+      return (s) => {
+        if (id === ARRAY_OPS.items && isHeld(walk(a, s))) return eq(out, (walk(a, s) as DataT).fields[0])(s);
+        if (id === ARRAY_OPS.of && walk(out, s) instanceof LVar && ground(a, s) === undefined && shaped(a, s)) return eq(out, dataT(ARRAY_HELD, [a]))(s);
+        return whole(s);
+      };
     }
     // An array's front (C137 s3e): forward once the array is known;
     // backwards, once the Option is known, the array made from its first
@@ -4306,7 +4327,7 @@ function groundValue(t: Term): Value {
     const top = stack[stack.length - 1], { d, out } = top.frame;
     if (out.length === d.fields.length) {
       stack.pop();
-      top.into.push({ tag: d.tag, fields: out } as Value);
+      top.into.push(d.tag === ARRAY_HELD ? STD_IMPL[ARRAY_OPS.of](out[0]) : { tag: d.tag, fields: out } as Value);
       continue;
     }
     const f = d.fields[out.length];
