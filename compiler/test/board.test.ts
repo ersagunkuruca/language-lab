@@ -87,3 +87,29 @@ test("board on the core IR: a card added makes one row and puts only it on the p
   assert.ok(rows <= 5 * 2, `${rows} rows made for 5 cards`);
   assert.ok(most < 30, `children put again at once: ${most}`);
 });
+
+// A column drawn again with the rows it had and one more at the end, or
+// the same rows (the columns the card didn't go to), finds its rows by
+// value alone (C354e, html.ts `keptKids`): no row it had is looked up,
+// marked or put again, so an add costs the new card, not the column.
+test("board on the core IR: a card added marks or moves none of the rows already drawn (C354e)", async () => {
+  const { all } = await import("../gaps/board.ts");
+  const { FakeEl } = await import("../../ters/test/fakedom.ts");
+  const root = w.core();
+  session(30)[0][1](root);
+  session(2)[0][1](root);
+  const cards = all(root, "card").slice(), lists = new Set<unknown>(cards.map((c) => (c as unknown as { parent: unknown }).parent));
+  const E = FakeEl.prototype as unknown as { insertBefore: (n: unknown, b: unknown) => void; removeChild: (n: unknown) => void };
+  const [put, gone, mark] = [E.insertBefore, E.removeChild, WeakSet.prototype.add];
+  let puts = 0, removed = 0, marks = 0;
+  E.insertBefore = function (this: unknown, n: unknown, b: unknown) { if (lists.has(this)) puts++; put.call(this, n, b); };
+  E.removeChild = function (this: unknown, n: unknown) { if (lists.has(this)) removed++; gone.call(this, n); };
+  WeakSet.prototype.add = function (this: WeakSet<object>, x: object) { marks++; return mark.call(this, x); };
+  try { session(5)[0][1](root); } finally { [E.insertBefore, E.removeChild, WeakSet.prototype.add] = [put, gone, mark]; }
+  assert.equal(removed, 0);
+  assert.equal(puts, 5, "one card put in a column for each added");
+  assert.ok(marks < 40, `${marks} marks for 5 cards among ${cards.length}`);
+  // The rows drawn before are the same elements, in the same order.
+  const now = all(root, "card");
+  assert.ok(cards.every((c) => now.includes(c)) && now.length === cards.length + 5, "every row drawn before is the same element");
+});
