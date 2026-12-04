@@ -2470,3 +2470,23 @@ test("copies onto an unknown count", () => {
   assert.deepEqual(run("two"), [2]);
   assert.deepEqual(run("none"), []);
 });
+
+// L413: reverse onto with the list not known and the answer there splits
+// the answer: reverse onto(x, [9]) = [5, 1, 9] tried every longer list
+// without end.
+test("reverse onto an unknown list", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const items = (...xs: number[]) => xs.reduceRight<Id>((tail, x) => k.call(CONS, k.int(x), tail), NIL);
+    const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
+    k.define(k.def("split"), all((x) => k.call(find("reverse onto"), x, items(9)), items(5, 1, 9)));
+    // Not what it went onto: none.
+    k.define(k.def("none"), all((x) => k.call(find("reverse onto"), x, items(8)), items(5, 1, 9)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map((l) => (fromList(l) as Value[]).map(Number));
+  assert.deepEqual(run("split"), [[1, 5]]);
+  assert.deepEqual(run("none"), []);
+});
