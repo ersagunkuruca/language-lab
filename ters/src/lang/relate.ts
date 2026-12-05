@@ -3500,7 +3500,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         return v % bottom === 0n ? conj(eq(unknown, norm(v / bottom) as Term), usual)(s) : null;
       };
     }
-    // An Int's bits run backwards (L416), one side and the answer known:
+    // An Int's bits run backwards (L416, L418), one side and the answer known:
     // xor's other side is the answer xor it (int bits xor(x, 12) = 5 is
     // 9); or's is the answer's bits outside it with any of its own, a
     // few when it is not negative (int bits or(x, 12) = 13 is 1, 5, 9
@@ -3508,7 +3508,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // them. shifted down(x, n) = o for n of 0 or more is quotient(x, 2ⁿ)
     // = o, 12 to 15 for n 2 and o 3; for a negative n, the one shifted
     // back, if it shifts there.
-    if ((id === INT_OPS.bitXor || id === INT_OPS.bitOr || id === INT_OPS.shiftDown) && !plain && args.length === 2) {
+    if ((id === INT_OPS.bitXor || id === INT_OPS.bitOr || id === INT_OPS.bitAnd || id === INT_OPS.shiftDown) && !plain && args.length === 2) {
       const usual = builtin(id, args, out, true);
       return (s) => {
         const [x, y, o] = [args[0], args[1], out].map((t) => walk(t, s));
@@ -3524,6 +3524,21 @@ export function interpreter(given: Code, opts: Options = {}) {
         const [unknown, k] = x instanceof LVar && int(y) ? [args[0], BigInt(y)] : y instanceof LVar && int(x) ? [args[1], BigInt(x)] : [undefined, 0n];
         if (unknown === undefined) return usual(s);
         if (id === INT_OPS.bitXor) return eq(unknown, norm(ov ^ k) as Term)(s);
+        // and's are endless, any bits outside k (L418): int bits and(x,
+        // 12) = 4 is 4, 5, 6, 7, −9 and on, the nearest 0 first, each Int
+        // tried a step; none where the answer has a bit k lacks.
+        if (id === INT_OPS.bitAnd) {
+          if ((ov & ~k) !== 0n) return null;
+          const next = (n: bigint): Stream => {
+            for (;;) {
+              if (s.spend && !s.spend()) return null;
+              const later = n > 0n ? -n : 1n - n;
+              if ((n & k) === ov) return mplus(eq(unknown, norm(n) as Term)(s), () => next(later));
+              n = later;
+            }
+          };
+          return next(0n);
+        }
         if ((ov | k) !== ov || k < 0n) return (ov | k) !== ov ? null : usual(s);
         // The answer's bits outside k, with each choice of k's: the
         // nearest 0 first, so up from the least where that is 0 or more,

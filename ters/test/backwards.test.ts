@@ -2471,6 +2471,24 @@ test("lowest terms run backwards", () => {
   for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
 });
 
+// L418: and's answers are any bits outside the known side, without end:
+// tried the nearest 0 first, each a step; none where the answer has a bit
+// the known side lacks.
+test("an Int's bits and run backwards", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const fuelled = (f: (x: Id) => Id, y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.fuel, k.int(60), k.thunk(() => k.call(inverse, k.fn(["x"], f), k.int(y)))))));
+    k.define(k.def("and"), fuelled((x) => k.call(INT_OPS.bitAnd, x, k.int(12)), 4));
+    k.define(k.def("and, a bit missing"), fuelled((x) => k.call(INT_OPS.bitAnd, k.int(12), x), 1));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("and").slice(0, 6), [4, 5, 6, 7, -9, -10]);
+  assert.deepEqual(run("and, a bit missing"), []);
+});
+
 // L392: an array around an unknown item is held as its list until the
 // item is known, so what reads its items reads that list: sum(tensor
 // items(tensor of([2], [x, 2]))) = 5 listed nothing, the array waiting
