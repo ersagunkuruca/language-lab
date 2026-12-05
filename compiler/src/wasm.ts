@@ -1132,7 +1132,18 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
     const k = recIndex.get(localeRec.key)!;
     helpers.push({ name: "Locale.make", key: localeRec.key, params: [localeRec.fields[0].t], result: localeRec, code: [0x20, 0x00, 0xfb, 0x00, ...u(k)], wat: ["local.get 0", `struct.new ${structs[k].name}`] });
   }
-  helpers.forEach((x, k) => { if (helpers.findIndex((y) => y.name === x.name) !== k) x.name = `${x.name}(${x.key})`; });
+  // Export names must differ: a helper named again gets its type's key,
+  // and where that too is taken (pond's Pool slots at the same key twice,
+  // C389), a count.
+  {
+    const names = new Set(funcs.filter((f) => !f.budgeted && !f.inner).map(exportName));
+    for (const x of helpers) {
+      let n = names.has(x.name) ? `${x.name}(${x.key})` : x.name;
+      for (let k = 2, base = n; names.has(n); k++) n = `${base} ${k}`;
+      names.add(n);
+      x.name = n;
+    }
+  }
   const helperSig = helpers.map((x) => sig(x.params, x.result));
   // _start: main, given the arguments; an abort's reason to standard
   // error and exit 1, else the exit code from an Int or a Float64, or 0.
