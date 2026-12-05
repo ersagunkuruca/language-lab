@@ -412,7 +412,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     ...(fuel ? ["let fuel = Infinity;"] : []),
     // Plain calls of functions with a heap copy on JavaScript's stack now.
     "let depth = 0;",
-    ...(ir.partSlots ? [`let ${ir.partSlots.map((_, j) => `p$${j + 1}`).join(", ")};`] : []),
+    ...(partRegisters(ir) ? [`let ${Array.from({ length: partRegisters(ir) }, (_, j) => `p$${j + 1}`).join(", ")};`] : []),
     ...[...classes].map(([key, c]) => {
       const variant = key.slice(0, key.lastIndexOf("/")), n = Number(key.slice(key.lastIndexOf("/") + 1));
       const fs = Array.from({ length: n }, (_, j) => `x${j}`);
@@ -721,7 +721,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           if (e.fn === "step.taken") return f.piece ? "0" : fuel ? "(fuel === Infinity && R.step(), 0)" : "(R.step(), 0)";
           // A record given back as parts (call-parts.ts): the first the
           // answer, the rest in the module's registers, read straight after.
-          if (e.fn.startsWith("parts.out")) { const at = e.fn.split(".").slice(2); return xs.length === 1 ? xs[0] : `(${xs.slice(1).map((x, j) => `p$${at[j]} = ${x}`).join(", ")}, ${xs[0]})`; }
+          if (e.fn === "parts.out") return xs.length === 1 ? xs[0] : `(${xs.slice(1).map((x, j) => `p$${j + 1} = ${x}`).join(", ")}, ${xs[0]})`;
           if (e.fn.startsWith("parts.in.")) return `p$${e.fn.slice("parts.in.".length)}`;
           // One of an answer's values (core-rt.ts pick), read where it is used.
           { const m = /^pick:(\d+)$/.exec(e.fn); if (m && xs.length === 1) return `(${xs[0]})[${m[1]}]`; }
@@ -1847,4 +1847,12 @@ export function coreSoundScript(ir: CoreIR, name: string, sound: string, hosts?:
     js,
     `}, ${JSON.stringify(names[fi])}, ${code}${hosts ? `, { answers: $hostAnswers, ops: ${JSON.stringify(hosts.ops)} }` : ""});`,
   ]);
+}
+
+// The registers a record given back as parts needs (call-parts.ts).
+function partRegisters(ir: CoreIR): number {
+  let n = 0;
+  const walk = (e: SExpr) => { if (e.k === "rt" && e.fn === "parts.out") n = Math.max(n, e.args.length - 1); kids(e).forEach(walk); };
+  ir.funcs.forEach((f) => walk(f.body));
+  return n;
 }

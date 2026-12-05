@@ -303,7 +303,7 @@ export function fails(e: SExpr, funcs: SFunc[]): boolean {
     // WebAssembly's runtime don't have: an array of the items, always.
     // neighbours on a grid (core-rt.ts) gives up where it can't take the
     // places, for the definition as compiled to answer (G19e).
-    case "rt": return !!(e.host ? e.host.partial : e.fn === "neighbours.grid" ? true : /^array\.(ofItems|concat|stridedProducts|stridedProductsDual)\.a\d+$/.test(e.fn) || e.fn === "map.worth" || e.fn.startsWith("parts.") || e.fn === "both.on" || e.fn === "both.second" || /^int\.\w+Small(Up)?$/.test(e.fn) ? false : /\.(pure|search)$/.test(e.fn) || runtime(e.fn).partial) || e.args.some((a) => fails(a, funcs));
+    case "rt": return !!(e.host ? e.host.partial : e.fn === "neighbours.grid" ? true : /^array\.(ofItems|concat|stridedProducts|stridedProductsDual)\.a\d+$/.test(e.fn) || e.fn === "map.worth" || e.fn === "both.on" || e.fn === "both.second" || /^int\.\w+Small(Up)?$/.test(e.fn) ? false : /\.(pure|search)$/.test(e.fn) || runtime(e.fn).partial) || e.args.some((a) => fails(a, funcs));
     case "apply": return !!e.t.partial || kids(e).some((a) => fails(a, funcs));
     // An abort goes on through first and budgets, so their bodies count.
     case "attempt": case "budget": return kids(e).some((a) => fails(a, funcs));
@@ -614,10 +614,7 @@ export interface SFunc { def: Id; name: string; params: LType[]; result: LType; 
 // written, and the binders they read, given to the compiled draw after
 // its site so the GPU's uniform gets their values (gpu-draws.ts).
 export interface DrawSite { site: number; at: Id; vertex: Id; fragment: Id; caps: Id[] }
-// `partSlots`: the registers records' parts are given back in
-// (call-parts.ts), each slot's type; `parts.out.<slot>…` writes them and
-// `parts.in.<slot>` reads one.
-export interface CoreIR { partSlots?: LType[]; stops?: { node: Id; def: Id; name?: string }[]; funcs: SFunc[]; refused: Map<Id, string>; records: RType[]; data: DType[]; arrays: AType[]; tables: TType[]; fns: FType[]; shapes: Shape[]; code: Code; info: Info; escapes: DType[]; rounded: Set<Id>; shader?: true; int32?: true; awayMaps?: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[] }[]; drawSites?: DrawSite[]; sharedSites?: { site: number; at: Id; how: string }[]; nearSites?: { at: Id; by: "grid" | "k-d tree" }[]; threadSites?: { e: SExpr; at: Id; how: string }[]; derived?: Map<string, FType>; intFields?: Map<string, (readonly [number, number] | null)[]> }
+export interface CoreIR { stops?: { node: Id; def: Id; name?: string }[]; funcs: SFunc[]; refused: Map<Id, string>; records: RType[]; data: DType[]; arrays: AType[]; tables: TType[]; fns: FType[]; shapes: Shape[]; code: Code; info: Info; escapes: DType[]; rounded: Set<Id>; shader?: true; int32?: true; awayMaps?: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[] }[]; drawSites?: DrawSite[]; sharedSites?: { site: number; at: Id; how: string }[]; nearSites?: { at: Id; by: "grid" | "k-d tree" }[]; threadSites?: { e: SExpr; at: Id; how: string }[]; derived?: Map<string, FType>; intFields?: Map<string, (readonly [number, number] | null)[]> }
 
 class Refused extends Error {}
 // A closure of a function type, at `key`, gives several answers: lowering

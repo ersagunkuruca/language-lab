@@ -16,7 +16,7 @@ test("the greenhouse's neighbour sums go in and come back as parts (C387)", () =
   const workers = ir.funcs.filter((f) => /\.parts$/.test(f.name));
   assert.ok(workers.length > 0, ir.funcs.map((f) => f.name).join(", "));
   const makes = (e: SExpr): string[] => [...(e.k === "make" ? [e.t.name] : []), ...kids(e).flatMap(makes)];
-  const outs = (e: SExpr): number[] => [...(e.k === "rt" && e.fn.startsWith("parts.out") ? [e.args.length] : []), ...kids(e).flatMap(outs)];
+  const outs = (e: SExpr): number[] => [...(e.k === "rt" && e.fn === "parts.out" ? [e.args.length] : []), ...kids(e).flatMap(outs)];
   // The sums' seven numbers given back from the loop over a cell's moths,
   // and no worker makes a Flock.
   assert.ok(workers.some((f) => outs(f.body).includes(7)), workers.map((f) => `${f.name} ${outs(f.body)}`).join("; "));
@@ -27,8 +27,8 @@ test("the greenhouse's neighbour sums go in and come back as parts (C387)", () =
   const after = (e: SExpr) => {
     if (e.k === "let" && e.value.k === "rt" && e.value.fn.startsWith("parts.in.")) assert.fail("a register read not after its call");
     if (e.k === "let" && last(e.value).k === "call") {
-      let b = e.body;
-      while (b.k === "let" && b.value.k === "rt" && b.value.fn.startsWith("parts.in.")) { after(b.value); b = b.body; }
+      let b = e.body, j = 1;
+      while (b.k === "let" && b.value.k === "rt" && b.value.fn === `parts.in.${j}`) { after(b.value); b = b.body; j++; }
       after(e.value); after(b);
       return;
     }

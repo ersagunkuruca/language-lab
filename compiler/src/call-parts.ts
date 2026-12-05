@@ -15,11 +15,11 @@
 // product results), and multiple return values through registers.
 
 import type { CoreIR, LType, RType, SExpr, SFunc } from "./scalar.ts";
-import { isFloat32, isRecord, kids, mapKids, mapLocals } from "./scalar.ts";
+import { isRecord, kids, mapKids, mapLocals } from "./scalar.ts";
 import { PURE_OPS } from "./share-calls.ts";
 
 const MAX_LEAVES = 16;
-const splittable = (t: LType): t is RType => isRecord(t) && !t.mutable && t.fields.length > 0 && !isFloat32(t);
+const splittable = (t: LType): t is RType => isRecord(t) && !t.mutable && t.fields.length > 0;
 // A record's parts that aren't records, by path; a record inside it taken
 // apart too.
 const leafPaths = (t: RType): number[][] => t.fields.flatMap((x, i) => (splittable(x.t) ? leafPaths(x.t).map((p) => [i, ...p]) : [[i]]));
@@ -59,23 +59,7 @@ type Src = { k: "param"; p: number } | { k: "call"; g: number };
 type Key = string;
 const pkey = (g: number, p: number): Key => `${g}/${p}`;
 
-// The registers, while callParts runs: one for each place after the first
-// and type, so WebAssembly and C hold each in a global of its own type.
-let slots: Map<string, number> = new Map();
-let slotTypes: LType[] = [];
-const slot = (t: LType, j: number): number => {
-  const key = `${j}:${typeof t === "string" ? t : t.key}`;
-  let k = slots.get(key);
-  if (k === undefined) { k = slotTypes.push(t); slots.set(key, k); }
-  return k;
-};
-
 export function callParts(ir: CoreIR): number {
-  slotTypes = ir.partSlots ?? [];
-  slots = new Map();
-  try { return callPartsIn(ir); } finally { ir.partSlots = slotTypes.length ? slotTypes : undefined; slots = new Map(); slotTypes = []; }
-}
-function callPartsIn(ir: CoreIR): number {
   const fs = ir.funcs;
   // `let x = (let a = v in b) in c` as `let a = v in let x = b in c`, so a
   // call naming x is seen.
@@ -436,7 +420,7 @@ function rewrite(fs: SFunc[], f: SFunc, body: SExpr, isS: boolean, PS: Set<Key>,
     if (e.k === "case") { const scrut = rw(e.scrut); return { ...e, scrut, arms: e.arms.map((a) => a && end(a)), result: lt }; }
     if (e.k === "call" && e.tail && !e.cps && S.has(e.fn)) return into(e) ?? callOf(e, true);
     const lets: Let[] = [], xs = leavesOf(e, res as RType, lets);
-    return wrap(lets, { k: "rt", fn: ["parts.out", ...leafPaths(res as RType).slice(1).map((q, j) => slot(typeAt(res, q), j + 1))].join("."), args: xs });
+    return wrap(lets, { k: "rt", fn: "parts.out", args: xs });
   };
   // Not giving parts back: the next round's call with a choice of records
   // pushed into the choice all the same.
@@ -450,10 +434,10 @@ function rewrite(fs: SFunc[], f: SFunc, body: SExpr, isS: boolean, PS: Set<Key>,
   return isS ? end(body) : loopEnd(body);
 }
 
-// Part j of a record given back as parts, read from its register. In
-// compiled JavaScript the registers are the module's lets: V8 makes a box for a Float64 written to
+// Part j of a record given back as parts, read from its register. The
+// registers are the module's lets: V8 makes a box for a Float64 written to
 // one, but reads it as that box, so passing it on to another call makes
 // none. An object whose fields keep their Float64s in place, or a
 // Float64Array, gave 45% more bytes in greenhouse: a Float64 read from one
 // is boxed again at every call it is passed to.
-const partIn = (t: RType, j: number): SExpr => ({ k: "rt", fn: `parts.in.${slot(typeAt(t, leafPaths(t)[j]), j)}`, args: [] });
+const partIn = (_t: RType, j: number): SExpr => ({ k: "rt", fn: `parts.in.${j}`, args: [] });
