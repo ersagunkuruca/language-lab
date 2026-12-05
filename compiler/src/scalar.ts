@@ -1253,7 +1253,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       const hashable = (x: LType | null, seen = new Set<string>()): boolean => x === "int" || x === "text" || (!!opts.dataKeys && x === "i32")
         || (!!x && isRecord(x) && !x.mutable && x.fields.length > 0 && x.fields.every((f) => hashable(f.t, seen)))
         || (!!opts.dataKeys && !!x && isData(x) && (seen.has(x.key) || (seen.add(x.key), x.cases.every((c) => c.fields.every((f) => hashable(f.t, seen))))));
-      if (!(free || hashable(k)) || !value) return null;
+      // A tuple whose part nothing fixes (C382: the Ints of `[3, -3]` a
+      // tuple key holds, typed by nothing) holds it as a Float64, as
+      // anywhere; the tables hash a Float64 part with its zero's sign gone.
+      const parts = (x: Type): boolean => unconstrained(x) || (x.t === "con" && /^std\.tuple\d+$/.test(x.id) ? x.args.every(parts) : hashable(stype(x, inside)));
+      const hashes = free || hashable(k) || parts(t.args[0]);
+      if (!hashes || !value) return null;
       const key = `${t.id}<${typeof k === "string" ? k : (k as RType).key}${set ? "" : `,${show(freed(t.args[1]))}`}>`;
       if (tables.has(key)) return tables.get(key)!;
       const h: TType = { key, name: set ? "HashSet" : "Table", keyT: k as TType["keyT"], value, index: tables.size, entries: [], set };
