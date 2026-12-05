@@ -670,7 +670,7 @@ function* boundsTried(st: State, open: (s: State, v?: LVar) => boolean): Generat
 // the Int comparisons of v alone that its bounds already say.
 function testedOn(v: LVar, s: State): boolean {
   const said = (w: Wait) => w.k === "later" && w.text === INT_OPS.less && w.on !== undefined && unknownsIn(w.on, s).every((n) => n === v.n);
-  for (let c = s.asleep?.watch.get(v.n); c; c = c.next) { const it = s.asleep!.items.get(c.id); if (it && !("wait" in it && said(it.wait))) return true; }
+  for (let c: Ids | null | undefined = s.asleep?.watch.get(v.n); c; c = c.next) { const it = s.asleep!.items.get(c.id); if (it && !("wait" in it && said(it.wait))) return true; }
   // A wait that names nothing unknown and still waits (first, for its
   // body's unknowns) may read v too.
   if (s.waits.some((w) => { const reads = waitReads(w), on = reads && unknownsIn(reads, s); return !said(w) && (!on || on.length === 0 || on.includes(v.n)); })) return true;
