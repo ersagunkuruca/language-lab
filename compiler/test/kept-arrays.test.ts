@@ -66,7 +66,8 @@ test("dot's answers are the definition's: in and out of range, two versions of o
 });
 
 test("mnist's Dual arrays are columns, kept by dot's loop and read unchecked (C304b, C304c)", () => {
-  const i = core.funcs.findIndex((f) => f.name === "dot at Dual, Int.loop");
+  // Its loop, or its loop given the parts of a record (call-parts.ts).
+  const i = core.funcs.findIndex((f) => ["dot at Dual, Int.loop", "dot at Dual, Int.parts.loop", "dot at Dual, Int.parts"].includes(f.name));
   assert.ok(i >= 0);
   const s = js.indexOf(`function ${names[i]}(`), t = js.slice(s, js.indexOf(`function ${names[i]}$s(`));
   assert.match(t, /const w0\$ = l0, w0\$n = w0\$\.n, w0\$c0 = w0\$\.c0, w0\$c1 = w0\$\.c1;/);
