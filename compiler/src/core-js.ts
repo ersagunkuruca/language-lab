@@ -28,7 +28,6 @@ import { inlineCalls, inlineSmall } from "./inline-small.ts";
 import { knownClosures } from "./known-closures.ts";
 import { itemPaths } from "./item-paths.ts";
 import { chosenParts } from "./chosen-parts.ts";
-import { callParts } from "./call-parts.ts";
 import { keptItems, pushedInOrder } from "./kept-items.ts";
 import { fieldRanges, intRanges } from "./int-ranges.ts";
 import { loopRecords } from "./loop-records.ts";
@@ -412,7 +411,6 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     ...(fuel ? ["let fuel = Infinity;"] : []),
     // Plain calls of functions with a heap copy on JavaScript's stack now.
     "let depth = 0;",
-    ...(partRegisters(ir) ? [`let ${Array.from({ length: partRegisters(ir) }, (_, j) => `p$${j + 1}`).join(", ")};`] : []),
     ...[...classes].map(([key, c]) => {
       const variant = key.slice(0, key.lastIndexOf("/")), n = Number(key.slice(key.lastIndexOf("/") + 1));
       const fs = Array.from({ length: n }, (_, j) => `x${j}`);
@@ -719,10 +717,6 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           // A step of a page's budget where a function that may not finish
           // was put in place (inline-small.ts inlineCalls, C372).
           if (e.fn === "step.taken") return f.piece ? "0" : fuel ? "(fuel === Infinity && R.step(), 0)" : "(R.step(), 0)";
-          // A record given back as parts (call-parts.ts): the first the
-          // answer, the rest in the module's registers, read straight after.
-          if (e.fn === "parts.out") return xs.length === 1 ? xs[0] : `(${xs.slice(1).map((x, j) => `p$${j + 1} = ${x}`).join(", ")}, ${xs[0]})`;
-          if (e.fn.startsWith("parts.in.")) return `p$${e.fn.slice("parts.in.".length)}`;
           // One of an answer's values (core-rt.ts pick), read where it is used.
           { const m = /^pick:(\d+)$/.exec(e.fn); if (m && xs.length === 1) return `(${xs[0]})[${m[1]}]`; }
           // derivative(f) of a function chosen at run time (I245): f's maker
@@ -1123,9 +1117,6 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
     if (!envSet("NO_INLINE")) inlineSmall(ir, true);
     // And a record such a loop carries round, as its fields, where its
     // fields are read only in what was put in place (loop-records.ts, C304a).
-    // Records given to calls and given back by them as their parts
-    // (call-parts.ts, C387): the greenhouse's neighbour sums.
-    if (!envSet("NO_CALL_PARTS")) callParts(ir);
     if (!envSet("NO_LOOP_RECORDS")) loopRecords(ir);
     // And a record chosen between there read by its parts (C304c: a column
     // array's `item at` or else a constant Dual, put in place in mnist's dot).
@@ -1847,12 +1838,4 @@ export function coreSoundScript(ir: CoreIR, name: string, sound: string, hosts?:
     js,
     `}, ${JSON.stringify(names[fi])}, ${code}${hosts ? `, { answers: $hostAnswers, ops: ${JSON.stringify(hosts.ops)} }` : ""});`,
   ]);
-}
-
-// The registers a record given back as parts needs (call-parts.ts).
-function partRegisters(ir: CoreIR): number {
-  let n = 0;
-  const walk = (e: SExpr) => { if (e.k === "rt" && e.fn === "parts.out") n = Math.max(n, e.args.length - 1); kids(e).forEach(walk); };
-  ir.funcs.forEach((f) => walk(f.body));
-  return n;
 }

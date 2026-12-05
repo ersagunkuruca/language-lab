@@ -28,9 +28,8 @@ export const COLUMN_READ = /^array\.c(in|get\d+|length)\.a\d+$/;
 // A read at a position, and an array's length, either way it is stored.
 const AT_READ = /^array\.(at|get|cin|cget\d+)\.a\d+$/, LENGTH = /^array\.c?length\.a\d+$/;
 // What a loop's body may do besides reading its arrays: numbers' and
-// Ints' runtime functions read no array, nor do the registers a
-// record is given back in (call-parts.ts).
-const NUMBERS_RT = /^(int\.|number\.|parts\.)/;
+// Ints' runtime functions read no array.
+const NUMBERS_RT = /^(int\.|number\.)/;
 
 // Functions that never touch an array: they compute on numbers, branch
 // and call functions like them.
