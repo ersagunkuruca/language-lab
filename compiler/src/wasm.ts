@@ -83,6 +83,8 @@ export const boxedCompares = (e: SExpr): SExpr => {
 
 // A type in the module: the program's (scalar.ts), or a machine word the runtime computes with.
 type MType = LType | "i64" | "mag" | "raw";
+// A record's parts given back in registers (call-parts.ts).
+const PARTS = /^parts\.(out|in)\b/;
 const LIST_TEXT = "std.list<type.string<>>", OPTION_TEXT = "std.optional<type.string<>>", OPTION_INT = "std.optional<type.int<>>", LIST_INT = "std.list<type.int<>>", BYTES_T = "std.bytes<>", FILE_INFO_T = "std.file info<>", FILE_KIND_T = "std.file kind<>", LOCALE_T = "std.locale<>";
 const HOST: Partial<Record<Op, { name: string; params: number }>> = {
   sin: { name: "sin", params: 1 }, cos: { name: "cos", params: 1 }, tan: { name: "tan", params: 1 },
@@ -643,7 +645,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
     if (e.k === "new" && stackOf(e.t) && e.c === 1) need(fstack("push", e.t));
     if (e.k === "field" && stackOf(e.t)) need(fstack(e.i === 0 ? "top" : "pop", e.t));
     // (derivative(f) carried by f is printed in place, I245.)
-    if (e.k === "rt" && e.fn !== "derived") { if (STACK.test(e.fn)) stackArity.set(e.fn, e.args.length); need(e.fn); if (stepped(e)) need("i64.box"); }
+    if (e.k === "rt" && e.fn !== "derived" && !PARTS.test(e.fn)) { if (STACK.test(e.fn)) stackArity.set(e.fn, e.args.length); need(e.fn); if (stepped(e)) need("i64.box"); }
     if (e.k === "op" && e.op === "mod") need("number.mod");
     if (e.k === "op" && INT32_RT.includes(e.op)) need(`int32.${e.op}`);
     kids(e).forEach(rtCalls);
@@ -1205,11 +1207,15 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
   ];
   const madeBase = globalsBefore.length, spareBase = madeBase - spares.length, nilBase = spareBase - nils.length;
   if (spareBase !== stackGlobals + 2 * stacks.length + nils.length) throw new Error("the frames' spare globals aren't where their functions read them");
-  const globalSec = vec([...globalsBefore, ...made.map(() => [0x7e, 0x01, 0x42, 0x00, 0x0b])]);
+  // The registers records' parts are given back in (call-parts.ts), after
+  // the counters.
+  const partBase = madeBase + made.length;
+  const globalSec = vec([...globalsBefore, ...made.map(() => [0x7e, 0x01, 0x42, 0x00, 0x0b]), ...(lowered.partSlots ?? []).map((t) => [...typeOf(t as MType), 0x01, ...zeroOf(t as MType), 0x0b])]);
   const wrote = (t: RType): number[] => (epochs && t.key.startsWith("cell:") ? [0x23, ...u(epochG), 0x44, ...f64(1), 0xa0, 0x24, ...u(epochG)] : []);
   // A made struct counted: made.<k> += 1, the struct left on the stack.
   const count = (e: SExpr, f: SFunc): number[] => { const k = counting ? madeAt.get(site(e, f) ?? "") : undefined; if (k === undefined) return []; const g = u(madeBase + k); return [0x23, ...g, 0x42, 0x01, 0x7c, 0x24, ...g]; };
-  const zero = (t: MType) => (t === "text" ? [0xd0, ...s(textIndex)] : isRec(t) ? [0xd0, ...s(refIndex(t))] : t === "f64" ? [0x44, ...f64(0)] : t === "int" || t === "host" ? [0xd0, 0x6d] : t === "mag" ? [0xd0, ...s(u32sIndex)] : t === "i64" ? [0x42, 0x00] : [0x41, 0x00]);
+  const zero = (t: MType) => zeroOf(t);
+  function zeroOf(t: MType): number[] { return (t === "text" ? [0xd0, ...s(textIndex)] : isRec(t) ? [0xd0, ...s(refIndex(t))] : t === "f64" ? [0x44, ...f64(0)] : t === "int" || t === "host" ? [0xd0, 0x6d] : t === "mag" ? [0xd0, ...s(u32sIndex)] : t === "i64" ? [0x42, 0x00] : [0x41, 0x00]); }
   // fuel = fuel - 1; if fuel < 0, return zero (a partial function: and
   // no answer, which the nearest handler sees)
   const spend = (f: SFunc) => (f.spends ? [0x23, 0x00, 0x44, ...f64(1), 0xa1, 0x24, 0x00, 0x23, 0x00, 0x44, ...f64(0), 0x63, 0x04, 0x40, ...zero(f.result), ...(f.partial ? [0x41, 0x01] : []), 0x0f, 0x0b] : []);
@@ -1219,7 +1225,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
   // places is one node), so walking it as a tree went over the ray
   // marcher's motor exponentially often, minutes in the editor.
   // (A view held by value's read is the array's, written again here, C327c2.)
-  const rtPartial = (n: string) => !!(VIEW_FN.test(n) || FRAME_FN.test(n) || n.startsWith("grid.found.") ? rt(n) : runtime(n)).partial;
+  const rtPartial = (n: string) => !PARTS.test(n) && !!(VIEW_FN.test(n) || FRAME_FN.test(n) || n.startsWith("grid.found.") ? rt(n) : runtime(n)).partial;
   const fails = new WeakMap<SExpr, boolean>();
   const failing = (e: SExpr): boolean => {
     let r = fails.get(e);
@@ -1291,6 +1297,10 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
       case "text": { const b = textBytes(e.v); return [...b.flatMap((x) => [0x41, ...s(x)]), 0xfb, 0x08, ...u(bytesIndex), ...u(b.length), 0x41, 0x00, 0x41, ...s(b.length), 0x41, ...s([...e.v].length), 0xd0, ...s(textIndex), 0xfb, 0x00, ...u(textIndex)]; }
       case "rt": {
         if (e.fn === "i64.lit" && e.args[0].k === "int") return [0x42, ...sBig(e.args[0].v)];
+        // A record's parts given back (call-parts.ts): the first left as
+        // the answer, the rest set in their globals; one read from its.
+        if (e.fn.startsWith("parts.out")) return [...e.args.flatMap(code1), ...e.fn.split(".").slice(2).reverse().flatMap((k) => [0x24, ...u(partBase + Number(k) - 1)])];
+        if (e.fn.startsWith("parts.in.")) return [0x23, ...u(partBase + Number(e.fn.slice("parts.in.".length)) - 1)];
         // derivative(f) carried by f (I245): f's maker, given f.
         if (e.fn === "derived" && e.args[0].k === "local") {
           const x = e.args[0].i, c = cloIndex.get((f.locals[x] as FType).key)!;
@@ -1513,6 +1523,8 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
       case "text": { const b = textBytes(e.v); return `${d}(struct.new $text (array.new_fixed $bytes ${b.length}${b.map((x) => ` (i32.const ${x})`).join("")}) (i32.const 0) (i32.const ${b.length}) (i32.const ${[...e.v].length}) (ref.null $text)) ;; ${JSON.stringify(e.v)}`; }
       case "rt": {
         if (e.fn === "i64.lit" && e.args[0].k === "int") return `${d}i64.const ${e.args[0].v}`;
+        if (e.fn.startsWith("parts.out")) return [...e.args.map(w), ...e.fn.split(".").slice(2).reverse().map((k) => `${d}global.set $p${k}`)].join("\n");
+        if (e.fn.startsWith("parts.in.")) return `${d}global.get $p${e.fn.slice("parts.in.".length)}`;
         if (e.fn === "derived" && e.args[0].k === "local") {
           const x = local(f, e.args[0].i), c = cloIndex.get((f.locals[e.args[0].i] as FType).key)!;
           return [`${d}local.get ${x}`, `${d}local.get ${x}`, `${d}struct.get ${sname(c)} 1`, `${d}call_ref ${sname(c + 2)}`].join("\n");
@@ -1662,6 +1674,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
     ...stacks.flatMap((d, j) => { const k = sname(caseIndex(d, 1)), z = sname(caseIndex(d, 0)); return [`  (global $spare${j} (mut (ref null ${k})) (ref.null ${k}))`, `  (global $done${j} (ref ${z}) (struct.new ${z} (i32.const 0)))`]; }),
     ...nils.map(({ t, c }, j) => { const k = sname(caseIndex(t, c)); return `  (global $nil${j} (ref ${k}) (struct.new ${k} (i32.const ${c})))`; }),
     ...spares.map(({ d }, j) => `  (global $fspare${j} (mut (ref null ${sname(baseIndex.get(d.key)!)})) (struct.new ${sname(caseIndex(d, 0))} (i32.const 0)))`),
+    ...(lowered.partSlots ?? []).map((t, j) => `  (global $p${j + 1} (mut ${ty(t as MType)}) (${zeroText(t as MType)}))`),
     ...(declared.length ? [`  (elem declare func${declared.map((i) => ` ${id(funcs[i])}`).join("")})`] : []),
     ...funcs.map((f, i) => {
       const ps = f.params.map((t, i) => ` (param ${local(f, i)} ${ty(t)})`).join("");
