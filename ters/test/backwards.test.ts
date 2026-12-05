@@ -2400,6 +2400,29 @@ test("keep whose test reads an unknown", () => {
   assert.deepEqual(run("under"), [-1]);
 });
 
+// L415: an Int any value fits, x · 0 = 0 or power(x, 0) = 1, listed
+// nothing. It is tried the nearest 0 first, 0, 1, −1, 2 and on, as
+// remainder's answers are; power(x, 0) = 2 has none.
+test("an Int any value fits is tried from 0 out", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const fuelled = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.fuel, k.int(12), k.thunk(() => k.call(inverse, k.fn(["x"], f), y))))));
+    const once = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.first, k.thunk(() => k.call(inverse, k.fn(["x"], f), y)), k.thunk(() => k.call(S.fail))))));
+    k.define(k.def("times 0"), fuelled((x) => k.call(INT_OPS.mul, x, k.int(0)), k.int(0)));
+    k.define(k.def("times 0 plus 1"), once((x) => k.call(INT_OPS.add, k.call(INT_OPS.mul, k.int(0), x), k.int(1)), k.int(1)));
+    k.define(k.def("to the 0"), once((x) => k.call(INT_OPS.power, x, k.int(0)), k.int(1)));
+    k.define(k.def("to the 0 is 2"), once((x) => k.call(INT_OPS.power, x, k.int(0)), k.int(2)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("times 0").slice(0, 5), [0, 1, -1, 2, -2]);
+  assert.deepEqual(run("times 0 plus 1"), [0]);
+  assert.deepEqual(run("to the 0"), [0]);
+  assert.deepEqual(run("to the 0 is 2"), []);
+});
+
 // L392: an array around an unknown item is held as its list until the
 // item is known, so what reads its items reads that list: sum(tensor
 // items(tensor of([2], [x, 2]))) = 5 listed nothing, the array waiting

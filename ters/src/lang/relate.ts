@@ -163,7 +163,7 @@ type Wait =
 // neither their count nor their list there (L395), tried in turn at the
 // end where nothing else pinned them.
 interface State { sub: Sub; eqs: Eq[]; waits: Wait[]; next: number; spend?: () => boolean; work?: () => boolean; asleep?: Asleep; read?: Reading; bounds?: Bound[]; counts?: LVar[] }
-interface Bound { v: LVar; lo?: bigint; hi?: bigint }
+interface Bound { v: LVar; lo?: bigint; hi?: bigint; any?: boolean }
 
 // How far a backward read of a text got (BACKLOG L70c, GRAMMARS-2026-11-02
 // step 3): running a function backwards from a known text, each piece the
@@ -629,7 +629,7 @@ function settle(s: State): Stream {
 const PERIODS = 64;
 // An Int unknown said to be at least lo or at most hi (L404); no state
 // where the two cross.
-function bounding(t: Term, lo: bigint | undefined, hi: bigint | undefined, s: State): State | null {
+function bounding(t: Term, lo: bigint | undefined, hi: bigint | undefined, s: State, any = false): State | null {
   const v = walk(t, s);
   if (!(v instanceof LVar)) return s;
   let l = lo, h = hi;
@@ -639,14 +639,16 @@ function bounding(t: Term, lo: bigint | undefined, hi: bigint | undefined, s: St
     if (b.hi !== undefined && (h === undefined || b.hi < h)) h = b.hi;
   }
   if (l !== undefined && h !== undefined && l > h) return null;
-  return { ...s, bounds: [...(s.bounds ?? []), { v, lo: l, hi: h }] };
+  return { ...s, bounds: [...(s.bounds ?? []), { v, lo: l, hi: h, any: any || (s.bounds ?? []).some((b) => b.any && walk(b.v, s) === v) }] };
 }
 // An answer left open with an Int unknown between two bounds has each
 // Int between them tried, the least first: keep([1, 2, 3, 4], (y) => x <
 // y) = [3, 4] lists 2. Bounded on one side only, it is tried from that
 // bound on with no end (L414), as a count is (Ersagun's card, 12-04):
-// length(keep(range(3), (y) => y < x)) = 3 lists 3, 4, 5 and on. Each
-// Int tried spends a step of the run.
+// length(keep(range(3), (y) => y < x)) = 3 lists 3, 4, 5 and on. An
+// Int any value fits, bounded on neither side (x · 0 = 0), is tried the
+// nearest 0 first, 0, 1, −1, 2 and on (L415), as remainder's answers
+// are (Ersagun's card, 12-01). Each Int tried spends a step of the run.
 function* boundsTried(st: State, open: (s: State, v?: LVar) => boolean): Generator<State> {
   if (!open(st)) { yield st; return; }
   for (const b of [...(st.bounds ?? [])].reverse()) {
@@ -656,7 +658,13 @@ function* boundsTried(st: State, open: (s: State, v?: LVar) => boolean): Generat
     // starts with is false) would list nothing forever, and one a wait
     // still tests (box corner i, below 4 and its bits) is a search whose
     // endless failures run a fuel out, losing what it found.
-    if (!(v instanceof LVar) || (b.lo === undefined && b.hi === undefined) || ((b.lo === undefined || b.hi === undefined) && (!open(st, v) || testedOn(v, st)))) continue;
+    if (!(v instanceof LVar) || (b.lo === undefined && b.hi === undefined && !b.any) || ((b.lo === undefined || b.hi === undefined) && (!open(st, v) || testedOn(v, st)))) continue;
+    if (b.lo === undefined && b.hi === undefined) {
+      for (let k = 0n; ; k = k > 0n ? -k : 1n - k) {
+        if (st.spend && !st.spend()) return;
+        for (const s of pull(eq(v, norm(k) as Term)(st))) yield* boundsTried(s, open);
+      }
+    }
     const from = b.lo ?? b.hi!, step = b.lo === undefined ? -1n : 1n;
     for (let k = from; b.lo === undefined || b.hi === undefined || k <= b.hi; k += step) {
       if (st.spend && !st.spend()) return;
@@ -3376,6 +3384,8 @@ export function interpreter(given: Code, opts: Options = {}) {
         // The power unknown, the Int and the answer known (L329).
         const whole = (v: unknown): v is Int => typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint";
         const ov = walk(out, s);
+        // To the power 0 every Int is 1, so any fits 1 (L415), none another.
+        if (x instanceof LVar && whole(n) && BigInt(n) === 0n && whole(ov)) return BigInt(ov) === 1n ? succeed(bounding(x, undefined, undefined, s, true)!) : null;
         if (n instanceof LVar && whole(x) && whole(ov)) return disj(...exponents([BigInt(x), 1n], [BigInt(ov), 1n], false).map((e) => eq(args[1], norm(e) as Term)))(s);
         const o = toExpr(out, s);
         if (!(x instanceof LVar) || !o || times < 1 || times > POWER_MOST) return usual(s);
@@ -3651,7 +3661,8 @@ export function interpreter(given: Code, opts: Options = {}) {
           if (!(o instanceof LVar) && (x instanceof LVar || y instanceof LVar)) {
             const [unknownSide, k] = x instanceof LVar ? [x, y as Int] : [y as LVar, x as Int];
             const q = divides(o as Int, k);
-            return q === null ? succeed(s) : disj(...q.map((v) => eq(unknownSide, v)))(s);
+            // Any fits where both are 0: tried at the end (L415).
+            return q === null ? succeed(bounding(unknownSide, undefined, undefined, s, true)!) : disj(...q.map((v) => eq(unknownSide, v)))(s);
           }
           return eq(out, intMul(x as Int, y as Int))(s);
         },
