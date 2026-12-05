@@ -75,7 +75,9 @@ test("greenhouse native: the memory the threads cut stops growing with the ticks
 
 test("greenhouse JS: a moth read by number at its parts is checked in place, no try, its stand-in made only past the end (C268)", () => {
   const code = ran("cat", [js]);
-  const body = code.split(/\n(?= {2}function f\d+\()/).find((f) => /^ {2}function f\d+\((?:l\d+, )*l\d+\) \{\n {4}let [^\n]*\n(?: {4}const [^\n]*\n)* {4}for \(; ; \) \{/.test(f) && f.includes('"met"'));
+  // Each function up to its own end, not the next one's start: the last
+  // runs on into the module's exports (C387's .parts workers come last).
+  const body = code.split(/\n(?= {2}function f\d+\()/).map((f) => f.slice(0, f.indexOf("\n  }\n") + 4)).find((f) => /^ {2}function f\d+\((?:l\d+, )*l\d+\) \{\n {4}let [^\n]*\n(?: {4}const [^\n]*\n)* {4}for \(; ; \) \{/.test(f) && f.includes('"met"'));
   assert.ok(body, "the loop gathering moths near a moth");
   assert.doesNotMatch(body, /try \{/, "no attempt left");
   // As rows, or as columns (G1b2).
