@@ -2134,15 +2134,17 @@ test("what reads keep over an unknown item finds it", () => {
     k.define(k.def("kept"), all((x) => k.call(sum, k.call(keep, items(1, x), big())), k.int(5)));
     k.define(k.def("mapped then kept"), all((x) => k.call(sum, k.call(keep, k.call(map, items(1, x), more()), big())), k.int(6)));
     k.define(k.def("kept then mapped"), all((x) => k.call(sum, k.call(map, k.call(keep, items(1, x), big()), more())), k.int(6)));
-    // None kept sums to 0, and every x the test refuses fits: unlisted.
-    k.define(k.def("none"), all((x) => k.call(sum, k.call(keep, items(1, x), big())), k.int(0)));
+    // None kept sums to 0, and every x the test refuses fits, tried from
+    // the bound down without end (L414): the first is 2.
+    const once = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.first, k.thunk(() => k.call(inverse, k.fn(["x"], f), y)), k.thunk(() => k.call(S.fail))))));
+    k.define(k.def("none"), once((x) => k.call(sum, k.call(keep, items(1, x), big())), k.int(0)));
     // The answer known: backwards from it, as before.
     k.define(k.def("whole"), all((x) => k.call(keep, items(1, x, 4), big()), items(7, 4)));
   }, LIBRARY.code);
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
   const r = makeRunner(c.code, c.info, { print: () => {} });
   const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
-  const want: Record<string, number[]> = { kept: [5], "mapped then kept": [5], "kept then mapped": [5], none: [], whole: [7] };
+  const want: Record<string, number[]> = { kept: [5], "mapped then kept": [5], "kept then mapped": [5], none: [2], whole: [7] };
   for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
 });
 
@@ -2384,14 +2386,18 @@ test("keep whose test reads an unknown", () => {
   const c = program((k) => {
     const all = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), y))));
     k.define(k.def("counted"), all((x) => k.call(PRELUDE_DEFS.length, k.call(find("keep"), k.call(INT_OPS.range, k.int(10)), k.fn(["y"], (y) => k.call(INT_OPS.less, y, x)))), k.int(4)));
-    // Only bounded on one side: the answers have no end, and none is listed.
-    k.define(k.def("over"), all((x) => k.call(PRELUDE_DEFS.length, k.call(find("keep"), k.call(INT_OPS.range, k.int(3)), k.fn(["y"], (y) => k.call(INT_OPS.less, y, x)))), k.int(3)));
+    // Only bounded on one side: the answers have no end, tried from the
+    // bound on (L414), so the first is 3 and below it -1.
+    const once = (f: (x: Id) => Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.first, k.thunk(() => k.call(inverse, k.fn(["x"], f), y)), k.thunk(() => k.call(S.fail))))));
+    k.define(k.def("over"), once((x) => k.call(PRELUDE_DEFS.length, k.call(find("keep"), k.call(INT_OPS.range, k.int(3)), k.fn(["y"], (y) => k.call(INT_OPS.less, y, x)))), k.int(3)));
+    k.define(k.def("under"), once((x) => k.call(PRELUDE_DEFS.length, k.call(find("keep"), k.call(INT_OPS.range, k.int(3)), k.fn(["y"], (y) => k.call(INT_OPS.less, x, y)))), k.int(3)));
   }, LIBRARY.code);
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
   const r = makeRunner(c.code, c.info, { print: () => {} });
   const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
   assert.deepEqual(run("counted"), [4]);
-  assert.deepEqual(run("over"), []);
+  assert.deepEqual(run("over"), [3]);
+  assert.deepEqual(run("under"), [-1]);
 });
 
 // L392: an array around an unknown item is held as its list until the
