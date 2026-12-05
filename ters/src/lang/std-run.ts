@@ -52,10 +52,13 @@ export const int$lowestTerms = (a: I.Int, b: I.Int) => {
 };
 export const int$show = I.show;
 export const int$toNumber = I.toNumber;
+// Int range's items in one array read as a list (C383): a cell an item
+// was two objects, and a long range's tens of millions kept the
+// collector seconds on the editor's thread.
 export const int$range = (n: I.Int) => {
-  let l: object = { tag: "std.list.nil", fields: [] };
-  for (let i = Number(n) - 1; i >= 0; i--) { madeItem(i); l = { tag: "std.list.cons", fields: [i, l] }; }
-  return l;
+  const b: number[] = [];
+  for (let i = 0, m = Number(n); i < m; i++) { madeItem(i); b.push(i); }
+  return new ItemsList(b, 0);
 };
 export const text$length = T.length;
 export const text$slice = T.slice;

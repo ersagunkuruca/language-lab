@@ -29,6 +29,10 @@ import { reasonOf, STOPS } from "./stops.ts";
 import { neighboursFound } from "../../ters/library/near.ts";
 import type { branchesFrom, branchWorker, madeOnGpu, pageBranches, pageGpu, pageWorker } from "./branches-rt.ts";
 
+// A list the runtime makes whole, as one array read as a list (C384, as
+// int range's since C383): no cell an item for the collector.
+const wholeList = (xs: unknown[]): ItemsList => new ItemsList(xs, 0);
+
 // The builtins a printed program calls, by id (C251b): what std-run.ts
 // runs, given by the program's script, which imports only the ones it
 // names (core-js.ts builtinsFor), or by all of them (std-impl.ts) where
@@ -139,7 +143,7 @@ const OWN: Record<string, (...xs: never[]) => unknown> = {
     return I.norm(x);
   },
   // run.ts's, which the evaluator has outside std.ts.
-  "number.range": (n: number) => toList(Array.from({ length: Math.max(0, n) }, (_, i) => (madeItem(i), i))),
+  "number.range": (n: number) => wholeList(Array.from({ length: Math.max(0, n) }, (_, i) => (madeItem(i), i))),
   // A choice over number.range's items as one Float64 (range-choices.ts).
   "range.of": (x: number) => rangeCount(x) * 2 ** 26,
   "text.size": (t: string) => (ascii(t) ? t.length : utf8Of(t).length),
@@ -158,7 +162,7 @@ const OWN: Record<string, (...xs: never[]) => unknown> = {
   // as `array of` makes it, a byte a slot where 16 or more are bytes.
   // `array of range(n)` of Ints with no list between (C228).
   "array.range": (n: I.Int) => rangeArray(Number(n)),
-  "array.ofItems": (...xs: unknown[]) => (xs.length >= 16 ? arrayOfItems(toList(xs as Value[]) as never) : arrayOf(xs)),
+  "array.ofItems": (...xs: unknown[]) => (xs.length >= 16 ? arrayOfItems(wholeList(xs)) : arrayOf(xs)),
   // `array of(append(items of a, items of b))` (core-js.ts writtenArrays,
   // C324): the two arrays' items copied into one, made as `array of`
   // makes it.

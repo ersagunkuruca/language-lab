@@ -24,6 +24,10 @@ export class ItemsList {
   constructor(b: ArrayLike<unknown>, i: number) { this.b = b; this.i = i; }
   get tag(): string { return this.i < this.b.length ? CONS : NIL; }
   get fields(): unknown[] { return (this.f ??= this.i < this.b.length ? [this.b[this.i], new ItemsList(this.b, this.i + 1)] : []); }
+  // A cons's fields as compiled code reads them (`l.f0 ?? l.fields[0]`),
+  // with no pair kept: a walk from the head leaves nothing behind it (C383).
+  get f0(): unknown { return this.i < this.b.length ? this.b[this.i] : undefined; }
+  get f1(): unknown { return this.i < this.b.length ? new ItemsList(this.b, this.i + 1) : undefined; }
   // The items from here on, copied.
   items(): unknown[] { return Array.prototype.slice.call(this.b, this.i); }
   toJSON() { return { tag: this.tag, fields: this.fields }; }
