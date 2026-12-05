@@ -287,11 +287,12 @@ function deep(t: Term, s: State): Term {
   }
   return root;
 }
-const hasVars = (t: Term): boolean => {
+// Whether t holds an unknown, or the one given.
+const hasVars = (t: Term, v?: LVar): boolean => {
   const todo = [t];
   while (todo.length) {
     const x = todo.pop()!;
-    if (x instanceof LVar) return true;
+    if (x instanceof LVar && (!v || x === v)) return true;
     if (isData(x)) todo.push(...x.fields);
   }
   return false;
@@ -640,17 +641,25 @@ function bounding(t: Term, lo: bigint | undefined, hi: bigint | undefined, s: St
   if (l !== undefined && h !== undefined && l > h) return null;
   return { ...s, bounds: [...(s.bounds ?? []), { v, lo: l, hi: h }] };
 }
-// Past this many, an unknown between two bounds isn't tried one by one.
-const BOUNDED = 4096n;
 // An answer left open with an Int unknown between two bounds has each
 // Int between them tried, the least first: keep([1, 2, 3, 4], (y) => x <
-// y) = [3, 4] lists 2.
-function* boundsTried(st: State, open: (s: State) => boolean): Generator<State> {
+// y) = [3, 4] lists 2. Bounded on one side only, it is tried from that
+// bound on with no end (L414), as a count is (Ersagun's card, 12-04):
+// length(keep(range(3), (y) => y < x)) = 3 lists 3, 4, 5 and on. Each
+// Int tried spends a step of the run.
+function* boundsTried(st: State, open: (s: State, v?: LVar) => boolean): Generator<State> {
   if (!open(st)) { yield st; return; }
   for (const b of [...(st.bounds ?? [])].reverse()) {
     const v = walk(b.v, st);
-    if (!(v instanceof LVar) || b.lo === undefined || b.hi === undefined || b.hi - b.lo >= BOUNDED) continue;
-    for (let k = b.lo; k <= b.hi; k++) for (const s of pull(eq(v, norm(k) as Term)(st))) yield* boundsTried(s, open);
+    // Only an unknown the answer shows is tried without end: one inside
+    // (a text's length where starts with is false) would list nothing,
+    // forever.
+    if (!(v instanceof LVar) || (b.lo === undefined && b.hi === undefined) || ((b.lo === undefined || b.hi === undefined) && !open(st, v))) continue;
+    const from = b.lo ?? b.hi!, step = b.lo === undefined ? -1n : 1n;
+    for (let k = from; b.lo === undefined || b.hi === undefined || k <= b.hi; k += step) {
+      if (st.spend && !st.spend()) return;
+      for (const s of pull(eq(v, norm(k) as Term)(st))) yield* boundsTried(s, open);
+    }
     return;
   }
   yield st;
@@ -4293,7 +4302,7 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
   let answers = 0;
   const [vs, s] = freshVars(start, ports.length);
   ports.forEach((p, i) => { if (!(p in at)) at[p] = vs[i]; });
-  for (const st of (function* () { for (const t of pull(it.relationGoal(fn, at)(s))) for (const u of boundsTried(t, (u) => ports.some((p) => hasVars(deep(at[p], u))))) yield* countsTried(u, (u) => ports.some((p) => hasVars(deep(at[p], u)))); })()) {
+  for (const st of (function* () { for (const t of pull(it.relationGoal(fn, at)(s))) for (const u of boundsTried(t, (u, v) => ports.some((p) => hasVars(deep(at[p], u), v)))) yield* countsTried(u, (u) => ports.some((p) => hasVars(deep(at[p], u)))); })()) {
     const values = Object.fromEntries(ports.map((p) => [p, deep(at[p], st)]));
     const name = (n: number) => `_${n}`;
     const shown = (e: Expr): string => eshow(rn(e));
