@@ -144,6 +144,66 @@ the runtime frees it by who holds it, not by age.
 Rain-page's test (gpu-maps.test.ts, G13b) makes no buffer after its
 fourth tick; it made six a tick before.
 
+## A tick that doesn't wait for the GPU (G27a, 2026-12-04)
+
+A kept tick (G13b) sends the slide's kernel, then waits for 12 bytes to
+come back: how many items the kernel gave back, and the steps the others
+spent (G27c). The handler throws a held wait (`Pending`), and the tick's
+pane exists only once `mapAsync` answers, a frame or more after the
+submit on a GPU. So rain can't tick faster than a readback, and a frame
+can't hold two ticks. By hand nothing comes back (GAPS game round 6, RA1).
+
+Those 12 bytes answer two questions. Once G27d is done, rain needs to ask
+neither:
+
+- **Steps.** A page's handler runs under a budget (html.ts, a million
+  steps), and the kernel's steps are taken from it. But compiled code
+  spends steps only where it may not end, in a loop or a recursion
+  (`lab_fuel` in the kernel's code, gpu-maps.ts). A kernel whose code
+  spends none adds nothing to the budget, so its sum is 0 and needn't be
+  read.
+- **Given back.** An item is given back when the kernel's run of it says
+  no answer (`lab_none`: a checked Int operation that overflowed, a
+  division by zero, a failed match) or runs out of its fuel (2²⁴ steps an
+  item). A kernel that spends no steps can't run out, so it can give an
+  item back only where its code sets `lab_none`.
+
+**The change.** A kernel that spends no steps and never sets `lab_none`
+reads nothing back. Its dispatch is submitted and the tick goes
+on with the answers as a `GpuItems` at once, with no wait. This needs
+the device and the pipeline in hand, which they are from the page's load
+(C375). The validation scope is still popped, but no longer waited for.
+If it reports an error, the site leaves the GPU for later ticks and the
+error is logged. The first run of a site still waits, as it does now, so
+a mistake in the bindings shows before any tick goes on without waiting.
+A kernel that can give an item back waits as it does now.
+
+**Rain's slide can give an item back.** `next seed`,
+`first(remainder(75 · (s + 1), 65537), else 1) − 1`, checks `+`, `·` and
+`−` for overflow. The seeds stay in [−1, 65535], so none of the checks
+can trip. G27d leaves them out: int-ranges.ts gets a range per record
+field, the join of what every make of the record puts there, worked out
+with the functions' inputs until nothing changes. The kernel then checks
+only what a range doesn't cover. With G27d, rain's slide can't give an
+item back, and its ticks don't wait.
+
+**Not built: checked a tick late.** A kernel that can give an item back
+could still go on at once and be checked a tick later, redoing that tick
+on the CPU when an item was given back. But by then the next tick has
+run from its answers, handlers may have written cells from them, and a
+frame has drawn them. Redoing a tick means taking all of that back, which
+is an attempt across events that the page doesn't have. No example needs
+it once G27d lands, so it waits for one.
+
+Steps:
+- **G27a1 (done):** no readback for a kernel that spends no steps and never
+  sets `lab_none` (branches-rt.ts `gpuMap`; gpu-maps.ts says which
+  kernels those are). A test kernel with no checks ticks with no
+  `mapAsync`.
+- **G27d (done):** a range per record field (int-ranges.ts), and the kernel's
+  checks left out where a range shows they can't trip. Rain-page's
+  ticks then read nothing back.
+
 ## What stays out
 
 - **Async reads in views.** A view that reads a list holds it on the CPU.

@@ -6271,6 +6271,10 @@ this means the Ters rows may stop within minutes at 200,000 drops; run
 20,000 first.
 
 
+### After G27 (2026-12-04)
+
+RA1 and RA4 are done. G27a1 (#3873): a kernel that can't give an item back and spends no steps (no `lab_fuel`, no `lab_none` in its code) is dispatched with nothing read back once its site has run. G27d (#3874): int-ranges.ts joins every make's Int fields by the record's case, and a kernel's Int operations those ranges show can't overflow are written as the plain operators. Rain's seeds stay in [−1, 65535], so its slide is such a kernel, and a kept tick reads nothing back. Without a readback the page could tick faster than the GPU drains; on SwiftShader the queue grew until the next page got no GPU time. So these runs go at most two ahead of the GPU (`onSubmittedWorkDone`), and past that a tick waits as before. G13b's test now reads back in under a quarter of its runs. RA5 and RA6 are unchanged: they wait for G13d's run on a GPU.
+
 ## Round 26: rebuild, an incremental build as Cells formulas (2026-12-03)
 
 `compiler/gaps/rebuild` keeps a small compiler's build up to date:

@@ -190,6 +190,14 @@ const moved = new WeakSet<Node_>();
 const holding = new WeakMap<Node_, Node_[]>();
 // What each element's children were drawn from, by value (redrawn).
 const drewFrom = new WeakMap<Node_, Value[]>();
+// An element whose children are each a kept row, live, drawn in order from
+// drewFrom: how many of them from the first are marked moved already
+// (C354e). Drawn again with the same rows and maybe more at the end (a card
+// added to a column, or a column a card went elsewhere than), its kept
+// rows are found by comparing values alone, and only the new ones are
+// mounted: no lookup, mark or copy for each row it had.
+const keptKids = new WeakMap<Node_, number>();
+const liveKept = (x: Value) => { if (typeof x !== "object" || x === null) return false; const o = KEPT.get(x); return !!o && !o.disposed; };
 const fresh = (n: Node_): Node_[] => moved.has(n) ? [] : holding.get(n)?.flatMap(fresh) ?? [n];
 
 // Held waits (C61 c′) not yet over, and the events that came meanwhile.
@@ -211,7 +219,24 @@ function redrawn(e: El, was: Value | null, v: Value, m: Mount, svg: boolean): bo
   // The kept rows it drew before, the same values in the same places at
   // either end (C354: a card added at the end of 2000), are the same nodes,
   // as mountHtml would find them: only the ones between are mounted.
-  const xs = fromList(b.fields[2]), drew = drewFrom.get(e);
+  const xs = fromList(b.fields[2]), drew = drewFrom.get(e), marked = keptKids.get(e);
+  if (marked !== undefined && drew && drew.length && old.length === drew.length && xs.length >= drew.length) {
+    const n = drew.length;
+    let i = 0;
+    while (i < n && xs[i] === drew[i]) i++;
+    let j = n;
+    if (i === n) while (j < xs.length && liveKept(xs[j])) j++;
+    if (i === n && j === xs.length) {
+      // The rows it had stay where they are, marked moved once each.
+      for (let k = marked; k < n; k++) moved.add(old[k]);
+      for (let k = n; k < xs.length; k++) { const node = mountHtml(xs[k], m, inSvg); old.push(node); e.insertBefore(node, null); }
+      place(e, old, n);
+      holding.set(e, old);
+      drewFrom.set(e, xs);
+      keptKids.set(e, n);
+      return true;
+    }
+  }
   const same = (i: number, j: number) => { const x = xs[j]; if (!drew || x !== drew[i] || typeof x !== "object" || x === null) return false; const o = KEPT.get(x); return !!o && !o.disposed; };
   let k = 0;
   while (k < old.length && k < xs.length && same(k, k)) k++;
@@ -222,6 +247,7 @@ function redrawn(e: El, was: Value | null, v: Value, m: Mount, svg: boolean): bo
   for (let i = k; i < xs.length - end; i++) kids[i] = mountHtml(xs[i], m, inSvg);
   for (let i = 0; i < end; i++) { const x = old[old.length - 1 - i]; kids[xs.length - 1 - i] = x; moved.add(x); }
   drewFrom.set(e, xs);
+  if (xs.every(liveKept)) keptKids.set(e, 0); else keptKids.delete(e);
   while (k < old.length && k < kids.length && old[k] === kids[k]) k++;
   while (end < old.length - k && end < kids.length - k && old[old.length - 1 - end] === kids[kids.length - 1 - end]) end++;
   const before = end ? kids[kids.length - end] : null;
@@ -480,6 +506,7 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
       e.append(...kids);
       place(e, kids);
       drewFrom.set(e, xs);
+      if (xs.length && xs.every(liveKept)) keptKids.set(e, 0);
       // A browser focuses an autofocus field only as the page loads; one a
       // click opens later gets it here, once it's on the page.
       if (focus) queueMicrotask(() => (e as El & { focus?: () => void }).focus?.());

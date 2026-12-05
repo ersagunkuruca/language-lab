@@ -29,7 +29,7 @@ import { knownClosures } from "./known-closures.ts";
 import { itemPaths } from "./item-paths.ts";
 import { chosenParts } from "./chosen-parts.ts";
 import { keptItems, pushedInOrder } from "./kept-items.ts";
-import { intRanges } from "./int-ranges.ts";
+import { fieldRanges, intRanges } from "./int-ranges.ts";
 import { loopRecords } from "./loop-records.ts";
 import { boundedReads, countedInts, keptArraysOf, keptColumns } from "./kept-arrays.ts";
 import { ownedArrays } from "./owned-arrays.ts";
@@ -167,8 +167,22 @@ const THROWS = /\bR\.(?!FAIL\b|stop\(|step\(|mod\(|remk\()|\brt\d+\(|\bw\d+\(|\b
 const FILLED = /^filled(·|$)/;
 export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names: string[]; worlds: string[]; parts: string[][]; head: string[] } {
   const names = ir.funcs.map((_, i) => `f${i}`);
+  // A partial function whose body always has an answer (I409): partial
+  // only by its type, a test given to keep (differ's `(p) => not (…)`),
+  // whose closures may say no answer. Called by name, it isn't checked
+  // for one, and an attempt around the call needs no try.
+  const sure = new Set<number>();
+  for (let more = true; more;) {
+    more = false;
+    const seen = ir.funcs.map((g, i) => (sure.has(i) ? { ...g, partial: false } : g));
+    // (fails asks WebAssembly's runtime about a runtime function; one only
+    // JavaScript's runtime has may fail, as far as this knows.)
+    const answers = (g: SFunc) => { try { return !fails(g.body, seen); } catch { return false; } };
+    ir.funcs.forEach((g, i) => { if (g.partial && !sure.has(i) && !g.multi && !g.answer && answers(g)) { sure.add(i); more = true; } });
+  }
+  const mayFail = (i: number) => !!ir.funcs[i].partial && !sure.has(i);
   // The partial functions, whose bodies may throw no answer (an attempt's try).
-  const partialNames = new Set(names.filter((_, i) => ir.funcs[i].partial));
+  const partialNames = new Set(names.filter((_, i) => mayFail(i)));
   // A closure carries its lambda's and captures' ids (C137c13) only for a
   // solver (or set and path) to look inside it: in a program with none, it doesn't
   // (C169), and no Map is made per closure.
@@ -543,7 +557,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       return xs;
     }
     function slot(e: SExpr, out: string[], d: string): string {
-      const partial = (e.k === "call" && ir.funcs[e.fn].partial) || (e.k === "apply" && e.t.partial);
+      const partial = (e.k === "call" && mayFail(e.fn)) || (e.k === "apply" && e.t.partial);
       if (!onFail || !partial) return ex(e, out, d);
       let c: string;
       if (e.k === "call") c = call(e.fn, filledFrom(e, inputs(e.args, out, d), out, d));
@@ -600,7 +614,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           // Its inputs computed first: a call's own statements must not
           // come between them.
           const c = call(e.fn, filledFrom(e, exs(e.args, pre, d), pre, d));
-          return ir.funcs[e.fn].partial ? `R.ck(${c})` : c;
+          return mayFail(e.fn) ? `R.ck(${c})` : c;
         }
         case "make": {
           // A Float32 is its number (C373, FLOAT32-UNBOXED.md): made, it is
@@ -887,7 +901,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       const failable = to === "return" ? !!f.partial : !!to.fails;
       const give = (x: string) => [...out, ...(to === "return" ? [`${d}return ${x};`] : x === to.set ? [] : [`${d}${to.set} = ${x};`])];
       if (failable && e.k === "fail") return give("R.FAIL");
-      if (failable && e.k === "call" && ir.funcs[e.fn].partial && !(to === "return" && e.fn === i && e.tail)) return give(call(e.fn, filledFrom(e, inputs(e.args, out, d), out, d)));
+      if (failable && e.k === "call" && mayFail(e.fn) && !(to === "return" && e.fn === i && e.tail)) return give(call(e.fn, filledFrom(e, inputs(e.args, out, d), out, d)));
       if (failable && e.k === "attempt" && !(e.resumes && !cycle)) {
         const ok = tried(e, out, d);
         return [...out, `${d}if (${ok}) {`, ...block(e.ok, to, d + "  "), `${d}} else {`, ...block(e.otherwise, to, d + "  "), `${d}}`];
@@ -1109,8 +1123,12 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
     if (!envSet("NO_CHOSEN_PARTS")) chosenParts(ir);
     return ir;
   });
+  // Where a page has GPU kernels, its records' Int fields' ranges, so a
+  // kernel leaves out checks that can't trip (int-ranges.ts, G27d).
+  const rootSet = new Set(ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : [])));
+  if (ir.awayMaps?.length && !envSet("NO_INT_RANGES")) ir.intFields = fieldRanges(ir, rootSet);
   // Ints known small worked out as numbers (int-ranges.ts, C267).
-  if (!envSet("NO_INT_RANGES")) intRanges(ir, new Set(ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : []))));
+  if (!envSet("NO_INT_RANGES")) intRanges(ir, rootSet);
   // An Int operation's inputs as locals, so its small case is written out
   // (int-args.ts, C361).
   if (!envSet("NO_INT_ARGS")) intArgs(ir);

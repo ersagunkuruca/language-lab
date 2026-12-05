@@ -25,7 +25,7 @@ const resident = (name: string, held: ReadonlySet<string> = new Set(), at = root
   const r = represented(given, main, true), ir = lowerCore(r.code, r.info, r.names, [main]);
   const kernels = gpuMaps(ir), out = residentLists(ir, kernels, held);
   const kept = keptOnGpu(ir, kernels, held), made = madeLists(ir, kept.resident);
-  return { ...out, kernels: Object.keys(kernels).map(Number), kept, out: (s: number) => kernels[s].words?.out, made, madeKernels: gpuMaps(ir, undefined, made) };
+  return { ...out, kernels: Object.keys(kernels).map(Number), sure: Object.keys(kernels).filter((k) => kernels[+k].sure).map(Number), kept, out: (s: number) => kernels[s].words?.out, made, madeKernels: gpuMaps(ir, undefined, made) };
 };
 
 test("rain-page's drops stay on the GPU between ticks: only the slide's kernel and the draw read them (G13a)", () => {
@@ -103,4 +103,25 @@ test("rain's starting drops are a list made on the GPU, its kernel's leaves the 
     // Held on the CPU, nothing is made on the GPU.
     assert.deepEqual(resident("rain", new Set([r.fields[0].at]), at).made, []);
   }
+});
+
+// A kernel that spends no steps and never says no answer is sure (G27a1):
+// once its site has run, each tick dispatches it with nothing read back
+// (branches-rt.ts `gpuMap`). rain-page's slide checks its seed's Ints, but
+// every make of a drop gives a seed in [−1, 65535] (G27d, int-ranges.ts),
+// so the checks can't trip and are left out; without the ranges they stay.
+// A slide of Floats alone, copying the seed, is sure either way.
+test("rain-page's slide is a sure kernel: its seeds' range leaves out its Int checks (G27a1, G27d)", () => {
+  const r = resident("rain-page");
+  assert.deepEqual(r.sure, r.kernels);
+  process.env.NO_INT_RANGES = "1";
+  try { assert.deepEqual(resident("rain-page").sure, []); } finally { delete process.env.NO_INT_RANGES; }
+  const at = join(mkdtempSync(join(tmpdir(), "gpu-sure-")), "rain");
+  cpSync(root + "rain-page", at, { recursive: true });
+  const s = new Session(at);
+  s.replace("ticked", "drop(d.x, d.y − d.size, d.speed, d.size, d.seed)", "slid(d, w)");
+  s.save();
+  const copied = resident("rain", new Set(), at);
+  assert.equal(copied.kernels.length, 1);
+  assert.deepEqual(copied.sure, copied.kernels);
 });
