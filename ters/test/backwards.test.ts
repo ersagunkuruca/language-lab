@@ -606,7 +606,10 @@ test("Int products run backwards: x · 3 + 1 = 13, x · x = 16, and none when it
   assert.deepEqual(solve(square, 1), [["1", 0], ["-1", 0]]);
   assert.deepEqual(solve(square, 15), []);
   assert.deepEqual(solve(zero, 5), []);
-  assert.equal(solve(zero, 0).length, 1);
+  // Any x fits 0 · x = 0: tried the nearest 0 first, without end (L415).
+  const { d, p } = zero(), firsts: string[] = [];
+  for (const a of relate(code, d, { out: 0 }, { names, spend: () => true })) { firsts.push(showTerm(a.values[p])); if (firsts.length === 3) break; }
+  assert.deepEqual(firsts, ["0", "1", "-1"]);
 });
 
 // L90: with two sides unknown an Int operation is also an equation for the
