@@ -2426,6 +2426,30 @@ test("an Int any value fits is tried from 0 out", () => {
   assert.deepEqual(run("to the 0 is 2"), []);
 });
 
+// L416: an Int's bits run backwards listed nothing. xor's other side is
+// one; or's are a few, the nearest 0 first; shifted down is a quotient by
+// 2ⁿ, or for a negative n the one shifted back.
+test("an Int's bits run backwards", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), k.int(y)))));
+    k.define(k.def("xor"), all((x) => k.call(INT_OPS.bitXor, x, k.int(12)), 5));
+    k.define(k.def("or"), all((x) => k.call(INT_OPS.bitOr, k.int(12), x), 13));
+    k.define(k.def("or, negative"), all((x) => k.call(INT_OPS.bitOr, x, k.int(3)), -1));
+    k.define(k.def("or, a bit missing"), all((x) => k.call(INT_OPS.bitOr, x, k.int(12)), 5));
+    k.define(k.def("down"), all((x) => k.call(INT_OPS.shiftDown, x, k.int(2)), 3));
+    k.define(k.def("down, negative"), all((x) => k.call(INT_OPS.shiftDown, x, k.int(1)), -2));
+    k.define(k.def("up"), all((x) => k.call(INT_OPS.shiftDown, x, k.int(-2)), 12));
+    k.define(k.def("up, not there"), all((x) => k.call(INT_OPS.shiftDown, x, k.int(-2)), 13));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  const want: Record<string, number[]> = { xor: [9], or: [1, 5, 9, 13], "or, negative": [-1, -2, -3, -4], "or, a bit missing": [], down: [12, 13, 14, 15], "down, negative": [-3, -4], up: [3], "up, not there": [] };
+  for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
+});
+
 // L392: an array around an unknown item is held as its list until the
 // item is known, so what reads its items reads that list: sum(tensor
 // items(tensor of([2], [x, 2]))) = 5 listed nothing, the array waiting

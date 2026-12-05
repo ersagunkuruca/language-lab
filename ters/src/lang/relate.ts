@@ -3482,6 +3482,43 @@ export function interpreter(given: Code, opts: Options = {}) {
         return from(0);
       };
     }
+    // An Int's bits run backwards (L416), one side and the answer known:
+    // xor's other side is the answer xor it (int bits xor(x, 12) = 5 is
+    // 9); or's is the answer's bits outside it with any of its own, a
+    // few when it is not negative (int bits or(x, 12) = 13 is 1, 5, 9
+    // and 13, the nearest 0 first), none when the answer lacks one of
+    // them. shifted down(x, n) = o for n of 0 or more is quotient(x, 2ⁿ)
+    // = o, 12 to 15 for n 2 and o 3; for a negative n, the one shifted
+    // back, if it shifts there.
+    if ((id === INT_OPS.bitXor || id === INT_OPS.bitOr || id === INT_OPS.shiftDown) && !plain && args.length === 2) {
+      const usual = builtin(id, args, out, true);
+      return (s) => {
+        const [x, y, o] = [args[0], args[1], out].map((t) => walk(t, s));
+        const int = (v: unknown): v is Int => typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint";
+        if (!int(o)) return usual(s);
+        const ov = BigInt(o);
+        if (id === INT_OPS.shiftDown) {
+          if (!(x instanceof LVar) || !int(y)) return usual(s);
+          const n = BigInt(y);
+          if (n >= 0n) return builtin(INT_OPS.quotient, [args[0], norm(1n << n) as Term], out)(s);
+          return ov % (1n << -n) === 0n ? eq(args[0], norm(ov >> -n) as Term)(s) : null;
+        }
+        const [unknown, k] = x instanceof LVar && int(y) ? [args[0], BigInt(y)] : y instanceof LVar && int(x) ? [args[1], BigInt(x)] : [undefined, 0n];
+        if (unknown === undefined) return usual(s);
+        if (id === INT_OPS.bitXor) return eq(unknown, norm(ov ^ k) as Term)(s);
+        if ((ov | k) !== ov || k < 0n) return (ov | k) !== ov ? null : usual(s);
+        // The answer's bits outside k, with each choice of k's: the
+        // nearest 0 first, so up from the least where that is 0 or more,
+        // down from the most where it is negative.
+        const base = ov & ~k, up = base >= 0n;
+        const next = (sub: bigint): Stream => {
+          if (s.spend && !s.spend()) return null;
+          const later = up ? ((sub | ~k) + 1n) & k : (sub - 1n) & k;
+          return mplus(eq(unknown, norm(base | sub) as Term)(s), () => (sub === (up ? k : 0n) ? null : next(later)));
+        };
+        return next(up ? 0n : k);
+      };
+    }
     // An Int's quotient run backwards (L317): quotient(x, 3) = 2 is 6, 7
     // and 8, as many as the divisor's size (division rounds down), the
     // nearer to 0 first and the positive first. One at a time, each a step:
