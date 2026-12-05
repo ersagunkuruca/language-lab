@@ -88,7 +88,7 @@ export function tableRt(name: string, tables: TType[]): RtFn {
   // A part's value, on the stack, mixed into $h (FNV-1a's step).
   const P = ["local.get $h", "i32.xor", "i32.const 16777619", "i32.mul", "local.set $h"];
   const mix = (kind: Kind): string[] => kind === "int" ? ["local.set $li", "local.get $li", "ref.test $huge", "if i32", "i32.const 40503", "else", "local.get $li", "ref.test i31", "if i64", "local.get $li", "ref.cast i31", "i31.get_s", "i64.extend_i32_s", "else", "local.get $li", "call $int.small", "end", "local.tee $v", "local.get $v", "i64.const 32", "i64.shr_u", "i64.xor", "i32.wrap_i64", "end", ...P]
-    : kind === "f64" ? ["i64.reinterpret_f64", "local.tee $v", "local.get $v", "i64.const 32", "i64.shr_u", "i64.xor", "i32.wrap_i64", ...P]
+    : kind === "f64" ? ["f64.const 0", "f64.add", "i64.reinterpret_f64", "local.tee $v", "local.get $v", "i64.const 32", "i64.shr_u", "i64.xor", "i32.wrap_i64", ...P]
     : kind === "text" ? ["call $text.raw", "local.set $lt", "i32.const 0", "local.set $i", "block void", "loop void", "local.get $i", "local.get $lt", "array.len", "i32.ge_u", "br_if 1", "local.get $h", "local.get $lt", "local.get $i", "array.get_u $bytes", "i32.xor", "i32.const 16777619", "i32.mul", "local.set $h", "local.get $i", "i32.const 1", "i32.add", "local.set $i", "br 0", "end", "end"]
     : kind === "i32" ? P : [`call $${fn(`h${kind}`)}`, ...P];
   const hashLocals = (ks: Set<string>): [string, VT][] => [["h", "i32"], ...(ks.has("int") ? [["li", "int"]] as [string, VT][] : []), ...(ks.has("int") || ks.has("f64") ? [["v", "i64"]] as [string, VT][] : []), ...(ks.has("text") ? [["lt", "raw"], ["i", "i32"]] as [string, VT][] : [])];

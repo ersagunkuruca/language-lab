@@ -6,6 +6,12 @@
       "found": "2026-11-27",
       "fixed": "C366",
       "what": "held Map as hash table: JavaScript from the core IR and WebAssembly and C refuse g16, which calls table keys"
+    },
+    {
+      "seed": 20792,
+      "found": "2026-12-05",
+      "fixed": "C382",
+      "what": "held Map as hash table: JavaScript, WebAssembly and C refuse g23, which calls table keys of a tuple key whose first part nothing fixes (the Ints of a literal list)"
     }
   ]
 }

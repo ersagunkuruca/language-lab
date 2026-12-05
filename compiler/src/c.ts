@@ -3889,7 +3889,7 @@ static inline int lab__ei_t${i}(lab_int a, lab_int b) {
   for (uint32_t j = 0; j < LAB_TN(k); j++) h = (h ^ LAB_TB(k)[j]) * 0x100000001b3u;
   return h ^ (h >> 32);
 }
-static inline int lab__et_t${i}(lab_cell *a, lab_cell *b) { return LAB_TN(a) == LAB_TN(b) && memcmp(LAB_TB(a), LAB_TB(b), LAB_TN(a)) == 0; }`] : []), ...(kinds.has("f64") ? [`static inline uint64_t lab__hf_t${i}(double k) { uint64_t h; memcpy(&h, &k, 8); return h * 0x9e3779b97f4a7c15u; }
+static inline int lab__et_t${i}(lab_cell *a, lab_cell *b) { return LAB_TN(a) == LAB_TN(b) && memcmp(LAB_TB(a), LAB_TB(b), LAB_TN(a)) == 0; }`] : []), ...(kinds.has("f64") ? [`static inline uint64_t lab__hf_t${i}(double k) { uint64_t h; k += 0.0; memcpy(&h, &k, 8); return h * 0x9e3779b97f4a7c15u; }
 static inline int lab__ef_t${i}(double a, double b) { return a == b; }`] : []), ...(kinds.has("i32") ? [`static inline uint64_t lab__hb_t${i}(int32_t k) { return (uint64_t)(uint32_t)k * 0x9e3779b97f4a7c15u; }
 static inline int lab__eb_t${i}(int32_t a, int32_t b) { return a == b; }`] : []), ...dataProtos(false), ...dataHelpers(false)];
     const kn = int ? "Int" : typeof kt === "string" ? kt : isData(kt) ? "data" : "tuple";
