@@ -2450,6 +2450,27 @@ test("an Int's bits run backwards", () => {
   for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
 });
 
+// L417: lowest terms run backwards listed nothing: lowest terms(x, 4) =
+// (1, 2) is 2, the top scaled to the bottom; none where it doesn't
+// divide or the answer isn't in lowest terms.
+test("lowest terms run backwards", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, p: number, q: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), k.call(PAIR_V, k.int(p), k.int(q))))));
+    k.define(k.def("top"), all((x) => k.call(INT_OPS.lowestTerms, x, k.int(4)), 1, 2));
+    k.define(k.def("top, negative"), all((x) => k.call(INT_OPS.lowestTerms, x, k.int(-4)), 1, 2));
+    k.define(k.def("bottom"), all((x) => k.call(INT_OPS.lowestTerms, k.int(3), x), 1, 2));
+    k.define(k.def("not dividing"), all((x) => k.call(INT_OPS.lowestTerms, x, k.int(4)), 1, 3));
+    k.define(k.def("not lowest"), all((x) => k.call(INT_OPS.lowestTerms, x, k.int(4)), 2, 4));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  const want: Record<string, number[]> = { top: [2], "top, negative": [-2], bottom: [6], "not dividing": [], "not lowest": [] };
+  for (const n of Object.keys(want)) assert.deepEqual(run(n), want[n], n);
+});
+
 // L392: an array around an unknown item is held as its list until the
 // item is known, so what reads its items reads that list: sum(tensor
 // items(tensor of([2], [x, 2]))) = 5 listed nothing, the array waiting

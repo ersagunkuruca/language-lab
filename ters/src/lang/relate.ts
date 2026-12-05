@@ -3482,6 +3482,24 @@ export function interpreter(given: Code, opts: Options = {}) {
         return from(0);
       };
     }
+    // Lowest terms run backwards (L417), one side and the answer known:
+    // lowest terms(x, 4) = (1, 2) is 2, the top scaled to the bottom,
+    // lowest terms(3, x) = (1, 2) is 6, and none where it doesn't divide.
+    // A 0 that leaves the other side open (a bottom of 0, a top of 0)
+    // runs as before. The answer is checked by running it.
+    if (id === INT_OPS.lowestTerms && !plain && args.length === 2) {
+      const usual = builtin(id, args, out, true);
+      return (s) => {
+        const [x, y] = args.map((t) => walk(t, s)), o = ground(out, s);
+        const int = (v: unknown): v is Int => typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint";
+        if (!isData(o) || o.fields.length !== 2 || !o.fields.every(int) || (x instanceof LVar) === (y instanceof LVar)) return usual(s);
+        const [p, q] = o.fields.map((f) => BigInt(f as Int));
+        const [unknown, known, top, bottom] = x instanceof LVar ? [args[0], y, p, q] : [args[1], x, q, p];
+        if (!int(known) || BigInt(known) === 0n || bottom === 0n) return usual(s);
+        const v = top * BigInt(known);
+        return v % bottom === 0n ? conj(eq(unknown, norm(v / bottom) as Term), usual)(s) : null;
+      };
+    }
     // An Int's bits run backwards (L416), one side and the answer known:
     // xor's other side is the answer xor it (int bits xor(x, 12) = 5 is
     // 9); or's is the answer's bits outside it with any of its own, a
