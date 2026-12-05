@@ -651,10 +651,12 @@ function* boundsTried(st: State, open: (s: State, v?: LVar) => boolean): Generat
   if (!open(st)) { yield st; return; }
   for (const b of [...(st.bounds ?? [])].reverse()) {
     const v = walk(b.v, st);
-    // Only an unknown the answer shows is tried without end: one inside
-    // (a text's length where starts with is false) would list nothing,
-    // forever.
-    if (!(v instanceof LVar) || (b.lo === undefined && b.hi === undefined) || ((b.lo === undefined || b.hi === undefined) && !open(st, v))) continue;
+    // Only an unknown the answer shows, and nothing still waits to test,
+    // is tried without end: one inside (a text's length where
+    // starts with is false) would list nothing forever, and one a wait
+    // still tests (box corner i, below 4 and its bits) is a search whose
+    // endless failures run a fuel out, losing what it found.
+    if (!(v instanceof LVar) || (b.lo === undefined && b.hi === undefined) || ((b.lo === undefined || b.hi === undefined) && (!open(st, v) || testedOn(v, st)))) continue;
     const from = b.lo ?? b.hi!, step = b.lo === undefined ? -1n : 1n;
     for (let k = from; b.lo === undefined || b.hi === undefined || k <= b.hi; k += step) {
       if (st.spend && !st.spend()) return;
@@ -663,6 +665,16 @@ function* boundsTried(st: State, open: (s: State, v?: LVar) => boolean): Generat
     return;
   }
   yield st;
+}
+// Whether an equation or a wait, awake or asleep, may still read v, past
+// the Int comparisons of v alone that its bounds already say.
+function testedOn(v: LVar, s: State): boolean {
+  const said = (w: Wait) => w.k === "later" && w.text === INT_OPS.less && w.on !== undefined && unknownsIn(w.on, s).every((n) => n === v.n);
+  for (let c = s.asleep?.watch.get(v.n); c; c = c.next) { const it = s.asleep!.items.get(c.id); if (it && !("wait" in it && said(it.wait))) return true; }
+  // A wait that names nothing unknown and still waits (first, for its
+  // body's unknowns) may read v too.
+  if (s.waits.some((w) => { const reads = waitReads(w), on = reads && unknownsIn(reads, s); return !said(w) && (!on || on.length === 0 || on.includes(v.n)); })) return true;
+  return s.eqs.some((e) => [...varsOf(e.lhs), ...varsOf(e.rhs)].some((x) => x.startsWith("?") && walk(new LVar(+x.slice(1)), s) === v));
 }
 // A count left to be tried at the end (L395).
 const counting = (n: Term, s: State): State => { const v = walk(n, s); return v instanceof LVar ? { ...s, counts: [...(s.counts ?? []), v] } : s; };
