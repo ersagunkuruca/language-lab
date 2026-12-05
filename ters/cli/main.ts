@@ -70,8 +70,6 @@ const { intArgs } = compiles ? await import("../../compiler/src/int-args.ts") : 
 const { columns } = compiles ? await import("../../compiler/src/columns.ts") : ({} as typeof import("../../compiler/src/columns.ts"));
 const { ownPushes, ownedPerValue, sharedHolders } = compiles ? await import("../../compiler/src/holders.ts") : ({} as typeof import("../../compiler/src/holders.ts"));
 const { chosenParts } = compiles ? await import("../../compiler/src/chosen-parts.ts") : ({} as typeof import("../../compiler/src/chosen-parts.ts"));
-const { callParts } = compiles ? await import("../../compiler/src/call-parts.ts") : ({} as typeof import("../../compiler/src/call-parts.ts"));
-const { loopRecords } = compiles ? await import("../../compiler/src/loop-records.ts") : ({} as typeof import("../../compiler/src/loop-records.ts"));
 const { closureParts } = compiles ? await import("../../compiler/src/closure-parts.ts") : ({} as typeof import("../../compiler/src/closure-parts.ts"));
 const { checkedOnce } = compiles ? await import("../../compiler/src/checked-once.ts") : ({} as typeof import("../../compiler/src/checked-once.ts"));
 const { untaggedLoops, untaggedFunctions } = compiles ? await import("../../compiler/src/untagged-ints.ts") : ({} as typeof import("../../compiler/src/untagged-ints.ts"));
@@ -396,12 +394,6 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
     // A record read only by its parts, as its parts, as on JavaScript
     // (chosen-parts.ts; C327g): a zipped fold's pair, no struct made.
     if (!process.env.NO_CHOSEN_PARTS) chosenParts(lowered);
-    // Records given to calls and given back by them as their parts
-    // (call-parts.ts, C388): the flock's sums, no struct for each
-    // neighbour met; then a loop's record made afresh each round. Not
-    // chosen-parts again: it read strings' FFT twiddles field by field,
-    // each read bounds-checked again, 30% slower (C390).
-    if (!process.env.NO_CALL_PARTS && callParts(lowered)) loopRecords(lowered);
     // A closure given to a function made for it, as its captures (C327e).
     if (!process.env.NO_CLOSURE_PARTS) closureParts(lowered);
     intoAsSets(lowered);

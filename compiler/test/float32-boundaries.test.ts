@@ -51,9 +51,7 @@ function into(at: string): string[] {
   const out = new Set<string>();
   for (const f of ir.funcs) {
     const walk = (e: SExpr): void => {
-      // (A record's parts given back in the module's registers stay in
-      // compiled code: call-parts.ts.)
-      if (e.k === "rt" && !e.fn.startsWith("parts.") && e.args.some((a) => has(typeOf(a, f)))) out.add(e.fn.replace(/:deep:.*$/, ":deep"));
+      if (e.k === "rt" && e.args.some((a) => has(typeOf(a, f)))) out.add(e.fn.replace(/:deep:.*$/, ":deep"));
       kids(e).forEach(walk);
     };
     walk(f.body);
