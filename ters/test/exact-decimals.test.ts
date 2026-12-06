@@ -401,3 +401,17 @@ test("1 / 0 at an open number type is a Choice the program must handle", () => {
   // fraction always has one, though Float64's may not.
   did("replace", { at: "main", find: "first(1 / 0, else 7)", text: "whole part(-7 / 2)" });
 });
+
+// A divide by a cast of a number written that isn't 0 always has an
+// answer, as by as float64(3): as float32(3) and as fraction(2) are no 0
+// either (I416). Of a 0 it is still a Choice.
+test("a divide by as float32(3) or as fraction(2) needs no first", () => {
+  did("open", { path: fresh() });
+  did("define", { name: "main", kind: "function", params: [] });
+  did("replace", { at: "main", find: "□", text: "print(show(as float32(1) / as float32(3)))" });
+  did("replace", { at: "main", find: "as float32(1) / as float32(3)", text: "as fraction(1) / as fraction(2)" });
+  for (const text of ["print(show(as float32(1) / as float32(0)))", "print(show(as fraction(1) / as fraction(0)))", "print(show(as float32(1) / as float32(1.0e-50)))"]) {
+    const r = call("replace", { at: "main", find: "print(show(as fraction(1) / as fraction(2)))", text });
+    assert.ok(r.error && /while a Choice is open/.test(r.text), `${text}: ${r.text}`);
+  }
+});

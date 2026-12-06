@@ -134,7 +134,8 @@ test("divide's type says Division; Int has none", () => {
 });
 
 // I354: a / b typed reads Float64's / first, and the one ÷ where Float64's
-// doesn't fit (Float32 here; Rational and Fixed alike), with its Choice.
+// doesn't fit (Float32 here; Rational and Fixed alike), with its Choice
+// where the divisor may be 0.
 // Beside a name nothing has settled it is the one ÷ too, generic until
 // something settles it, and at a Float64 it runs as Float64's (L299k).
 test("/ typed at Float32 reads Division's divide, and beside an open name too", async () => {
@@ -145,7 +146,10 @@ test("/ typed at Float32 reads Division's divide, and beside an open name too", 
   assert.match(s.eval("(x) => x / 2.0"), /\(a\) -> a where a is a Number, and a has Division/);
   assert.match(s.eval("((x) => x / 2.0)(as float64(1))"), /= 0\.5 : Float64/);
   assert.match(s.eval("as float64(1) / 2"), /= 0\.5 : Float64/);
-  assert.throws(() => s.eval("as float32(1.5) / as float32(0.5)"), /Choice/);
+  // By a Float32 written that isn't 0 it always has an answer, as
+  // Float64's (L125b, I416); by one that may be 0 it is a Choice.
+  assert.match(s.eval("as float32(1.5) / as float32(0.5)"), /= 3 : Float32/);
+  assert.throws(() => s.eval("as float32(1.5) / as float32(0)"), /Choice/);
 });
 
 // As Float64's `/` needs none (L125b). Before, the generic one said
