@@ -12,6 +12,7 @@ import { LIBRARY } from "../src/lang/library.ts";
 import { ARRAY_OPS, S, SHOW_ANY } from "../src/lang/std.ts";
 import { compiledDefs } from "../../compiler/src/core-js.ts";
 import { showType } from "../src/lang/types.ts";
+import { arrayTaking, pushBack, pushFront, replaceIn, itemsIn } from "../src/lang/array-view.ts";
 
 
 test("Array: built, pushed, read by position and turned back into a list, evaluated and compiled", async () => {
@@ -71,4 +72,12 @@ test("the evaluator's arrays share one two-ended buffer: a hundred thousand push
   assert.deepEqual(rest(STD_IMPL[ARRAY_OPS.empty]()).fields, [0]);
   // A plain { tag, fields } value (read back from JSON) still works.
   assert.deepEqual(front(JSON.parse(JSON.stringify(base)), 0).fields, [3, 0, 1, 2]);
+});
+
+test("an array taking a JS array as it is (C401): pushes and replaces copy, the taken one and the first view stay", () => {
+  const xs = [1, 2, 3], a = arrayTaking(xs);
+  assert.deepEqual(itemsIn(a), [1, 2, 3]);
+  const b = pushBack(a, 4), c = pushFront(a, 0), d = replaceIn(a, 1, 9);
+  assert.deepEqual([itemsIn(b), itemsIn(c), itemsIn(d), itemsIn(a)], [[1, 2, 3, 4], [0, 1, 2, 3], [1, 9, 3], [1, 2, 3]]);
+  assert.deepEqual(itemsIn(arrayTaking([])), []);
 });
