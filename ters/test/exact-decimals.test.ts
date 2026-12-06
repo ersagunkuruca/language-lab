@@ -397,4 +397,7 @@ test("1 / 0 at an open number type is a Choice the program must handle", () => {
   did("replace", { at: "main", find: "□", text: "print(show(first(1 / 0, else 7)))" });
   assert.match(did("eval", { text: "first(1 / 0, else 7)" }), /^= 7 :/);
   assert.equal(did("eval", { text: "show(1 / 3)" }), '= "1/3" : Text');
+  // A use whose type's default never fails stays plain: whole part of a
+  // fraction always has one, though Float64's may not.
+  did("replace", { at: "main", find: "first(1 / 0, else 7)", text: "whole part(-7 / 2)" });
 });

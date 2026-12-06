@@ -32,6 +32,8 @@ import { INT_CASES } from "./int-cases-ids.ts";
 import { packingOf, packingProblem, packs } from "./packing.ts";
 import { TOGETHER } from "./together.ts";
 import { fractionCase } from "./prelude-ids.ts";
+import { READING } from "./std-ids.ts";
+import { RATIONAL_TYPE_ID } from "./prelude-ids.ts";
 import { LITERAL, OPTIONAL, FILE_OPS, KEPT_FILES, JSON_OPS, RELEASE_V, ARITH, ARITH_FIELD, BOOL, CELL_OPS, EMBEDDING, EMBEDDING_V, LIST, DIVISION, DIVIDE, FIELDS, JOBS, PAIR, S, SET, SIGS, SMART, TRUE, TUPLE_MAX } from "./std.ts";
 import { tupleType } from "./std-values.ts";
 import { countedCalls } from "./counting.ts";
@@ -158,6 +160,7 @@ export interface Options { pins?: Pins; hidden?: Iterable<Id>; insiders?: Iterab
 
 const num: Type = { t: "con", id: NUMBER, args: [] };
 const INT_T: Type = { t: "con", id: INT, args: [] };
+const RATIONAL_T: Type = { t: "con", id: RATIONAL_TYPE_ID, args: [] };
 const ARITH_WHAT = {
   arith: "a Number (Int, Rational, Float64, Fixed, Complex, or one case whose fields are all Float64s)",
   less: "a type with < (a Number but Complex, Text, or a type with an Ordered of its own)",
@@ -616,9 +619,18 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     });
     return changed;
   }
-  // What a number type left open may do, whichever it is made: Int's,
-  // Float64's, or what the interface lets any implementation do.
-  const openDoes = (e: EffectsAt): Id[] => [...new Set([...doneBy(e.iface, e.field, INT_T, true)!, ...doneBy(e.iface, e.field, num, true)!, ...mayDo(e.iface, e.field)])];
+  // The type a number type left open is made after the check, as
+  // arith.ts makes it (its `otherwise`): Int for whole literals, Rational
+  // for decimals and whole numbers divided, else Float64.
+  const hasImpl = (iface: Id, t: Type) => { const key = implementationKey(iface, t); return !!(info.implementations?.get(key) ?? layer?.implementations?.get(key) ?? builtinImplementations().get(key) ?? (t.t === "con" ? info.implementations?.get(genericKey(iface, t.id)) ?? layer?.implementations?.get(genericKey(iface, t.id)) : undefined)); };
+  const fitsAt = (v: number, t: Type) => [...(s.needs.get(v)?.keys() ?? [])].every((i) => hasImpl(i, t));
+  const defaultOf = (v: number): Type => {
+    const read = !!s.needs.get(v)?.has(READING);
+    if (((s.whole.has(v) && !s.fractional.has(v) && !s.numbers.has(v) && s.arith.has(v) && !read) || !fitsAt(v, num)) && fitsAt(v, INT_T)) return INT_T;
+    return (s.decimal.has(v) || read || (s.whole.has(v) && !s.fractional.has(v) && !!s.needs.get(v)?.has(DIVISION))) && !s.numbers.has(v) && fitsAt(v, RATIONAL_T) ? RATIONAL_T : num;
+  };
+  // What a use at a number type left open does at the type it is made.
+  const openDoes = (e: EffectsAt): Id[] => { const t = s.resolve(e.t); return t.t === "var" ? doneBy(e.iface, e.field, defaultOf(t.v), true) ?? [] : []; };
   // The Choice of the uses at an open number type inside a search's inputs.
   function choicesIn(args: Id[]): void {
     let inside: Set<Id> | undefined, typed: Set<number> | undefined;

@@ -9,6 +9,10 @@ import { nodesOfKindIn, children, type Code, type Id, type Node, nodeValues } fr
 // (relate.ts KEPT): Float32's, whose value is one a binary32 has.
 // test/prelude-ids.test.ts checks it against the numbers module.
 export const FLOAT32_VARIANT = "@02krlon2v897orsah3uj5pv1tl:2";
+// The type a number left open is made where it holds a fraction (arith.ts
+// `otherwise`), which the check asks what its operations do (infer.ts,
+// I415); test/prelude-ids.test.ts checks it against library.ts.
+export const RATIONAL_TYPE_ID = "@erq1bu3m1gdebubj54lbg0tv7n";
 
 export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "add fractions": "@ub0q9rs5ueslvltp68n4uir06e",
