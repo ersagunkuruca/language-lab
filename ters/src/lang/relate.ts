@@ -1422,7 +1422,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // json printed and json read (L381): their lambdas.
   const jsonPrintedDef = bodyOf("json printed"), jsonReadDef = bodyOf("json read");
   const instantAtDef = bodyOf("instant at"), dateOfDayNumber = bodyOf("date of day number"), timeOfSeconds = bodyOf("time of seconds");
-  const wholeOfFraction = bodyOf("whole part of fraction"), wholeOfAlgebraic = bodyOf("whole part of algebraic"), asFraction = bodyOf("as fraction");
+  const wholeOfFraction = bodyOf("whole part of fraction"), wholeOfAlgebraic = bodyOf("whole part of algebraic");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
   // copies onto (L412): its lambda.
@@ -3168,10 +3168,12 @@ export function interpreter(given: Code, opts: Options = {}) {
     // Ersagun's card), every number from the answer up to the next whole
     // one has it, and the whole one is listed, the answer as a number of
     // the input's type, checked by running it. Run as their own code they
-    // listed nothing.
-    if (f.k === "closure" && ((f.lambda === wholeOfFraction && !!wholeOfFraction && !!asFraction) || (f.lambda === wholeOfAlgebraic && !!wholeOfAlgebraic)) && args.length === 1) {
+    // listed nothing. A fraction's is the answer over 1, made here: a
+    // compiled program's solver isn't given as fraction unless it uses it
+    // (I426: whole part(x / 2) = 3 listed nothing in compiled JS).
+    if (f.k === "closure" && ((f.lambda === wholeOfFraction && !!wholeOfFraction && ratioTag !== undefined) || (f.lambda === wholeOfAlgebraic && !!wholeOfAlgebraic)) && args.length === 1) {
       const usual = called(f);
-      const same = f.lambda === wholeOfFraction ? apply({ k: "closure", lambda: asFraction!, env: new Map() }, [out], args[0])
+      const same: Goal = f.lambda === wholeOfFraction ? (s) => eq(args[0], dataT(ratioTag!, [walk(out, s), 1]))(s)
         : builtin(ALGEBRAIC_OPS.fraction, [out, 1], args[0], true);
       return wait({
         k: "later", text: "whole part", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),

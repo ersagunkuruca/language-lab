@@ -4,6 +4,8 @@
 // only those it reaches: with power of fraction alone, or show of as
 // fraction, it found none, read the fraction as no fraction, and listed
 // nothing. It now looks at power of fraction too, and else at Rational.
+// whole part of a fraction run backwards made its answer with as fraction,
+// which such a program doesn't hold either (I426).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -21,6 +23,8 @@ const CASES = [
   ["print(show(all(inverse((x) => power(3, x), 1/9))))", "[-2]"],
   // No fraction operation at all.
   ["print(show(all(inverse((x) => show(as fraction(x)), \"3\"))))", "[3]"],
+  // whole part without as fraction (I426).
+  ["print(show(all(inverse((x) => whole part(x / 2), 3))))", "[6]"],
 ];
 
 for (const [text, want] of CASES) {
