@@ -95,3 +95,30 @@ test("Float32: literals rounded once, + − × ÷ √ and Trig as binary32 gives
   assert.ok(Object.keys(defs).length >= names.length - 1, Object.values(gaps).join("; "));
   for (const [i, n] of names.entries()) if (defs[n]) assert.deepEqual(plainValue(defs[n]()), got[i], n);
 });
+
+// I412: run backwards, `as float64(x) · 3.0 = 1.0` made a Float32 of a
+// third, which no binary32 is: the search keeps a Float32 it builds to
+// the type's rule, as it does a date (L374).
+test("a Float32 the search builds is one a binary32 has (I412)", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { call } = await import("../mcp/server.ts");
+  const ran = (text: string) => {
+    const dir = join(mkdtempSync(join(tmpdir(), "f32-kept-")), "p");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+    writeFileSync(join(dir, "names.default.json"), "{}\n");
+    call("open", { path: dir });
+    call("define", { name: "main", kind: "function", params: [] });
+    const r = call("replace", { at: "main", find: "□", text });
+    assert.ok(!r.error, r.text);
+    const ev = spawnSync(process.execPath, [join(import.meta.dirname, "../cli/ters.ts"), "run", dir, "--evaluator"], { encoding: "utf8" });
+    assert.equal(ev.status, 0, ev.stderr);
+    return ev.stdout.trim();
+  };
+  assert.equal(ran("print(show(map(all(inverse((x) => as float64(x) * 3.0, 1.0)), (y) => as float64(y) * 3.0)))"), "[]");
+  assert.equal(ran("print(show(all(inverse((x) => as float64(x) * 2.0, 5.0))))"), "[2.5]");
+  assert.equal(ran("print(show(all(inverse((x) => as float64(x), 0.1))))"), "[]");
+});

@@ -64,7 +64,7 @@ import { NUMERIC, relationFor } from "./equations.ts";
 import { analyzer, type Choice, type Exec, type Fn, type Mode, type Plan } from "./modes.ts";
 import { seededGenerator } from "./random.ts";
 import { decimal, needsResolving, preludeDef, resolveArithmetic } from "./arith.ts";
-import { fractionCase } from "./prelude-ids.ts";
+import { FLOAT32_VARIANT, fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
 import { ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, INSTANT_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V } from "./std.ts";
 import { sortedBy, type ArrayValue } from "./array-view.ts";
@@ -1113,6 +1113,9 @@ const daysIn = (year: bigint, month: number): number => [31, year % 4n === 0n &&
 const KEPT: Record<Id, (fields: unknown[]) => boolean> = {
   [DATE_V]: ([y, m, d]) => whole(y) && whole(m) && whole(d) && m >= 1 && m <= 12 && d >= 1 && Number(d) <= daysIn(BigInt(y), Number(m)),
   [TIME_OF_DAY_V]: ([n]) => whole(n) && n >= 0 && n < 86400,
+  // Float32 (I412): a value one binary32 has, so `as float64(x) · 3.0 =
+  // 1.0` finds none, as no Float32 times 3 is 1.
+  [FLOAT32_VARIANT]: ([v]) => typeof v === "number" && Math.fround(v) === v,
   // Bytes (L375): each item a whole number from 0 to 255.
   [BYTES_V]: ([items]) => {
     let d: unknown = items;
