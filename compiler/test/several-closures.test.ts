@@ -15,7 +15,7 @@ import { makeRunner } from "../../ters/src/lang/run.ts";
 import { CONS, NIL, S } from "../../ters/src/lang/std.ts";
 import { B } from "../../ters/src/prelude.ts";
 import { loadCoreJs, lowerCore } from "../src/core-js.ts";
-import { lowerScalar } from "../src/scalar.ts";
+import { lowerScalar, type SExpr as SExprT } from "../src/scalar.ts";
 import { emitWasm, instantiate } from "../src/wasm.ts";
 import { build, skip } from "./c-harness.ts";
 
@@ -72,4 +72,22 @@ test("closures with several answers give the evaluator's answers on the core IR'
     assert.deepEqual(got.map((g) => g.value), want, "C");
     assert.ok(got.every((g) => g.live === 0), "every cell freed");
   }
+});
+
+// A loop copied for the λ it is given, given what the λ captured instead
+// of its closure (C397, closure-args.ts liftClosures): scan's `any` over a
+// rule's ranges made a closure for each character it scanned.
+test("scan's `any` copies take the λ's captures, not a closure made each call (C397)", async () => {
+  const { load } = await import("../src/program.ts");
+  const { kids } = await import("../src/scalar.ts");
+  const p = load("../../compiler/gaps/scan");
+  const ir = lowerCore(p.code, p.info, p.pres.names, [p.named("main")]);
+  const loops = ir.funcs.map((f, i) => [f, i] as const).filter(([f]) => /^any pass·/.test(f.name));
+  assert.ok(loops.length > 0);
+  const lifted = (i: number) => /·lifted$/.test(ir.funcs[i].name);
+  const calls = (e: SExprT): number[] => [...(e.k === "call" ? [e.fn] : []), ...kids(e).flatMap(calls)];
+  assert.ok(loops.some(([f]) => calls(f.body).some(lifted)), loops.map(([f]) => f.name).join(", "));
+  // No call of such a copy is given a closure.
+  const given = (e: SExprT): boolean => (e.k === "call" && loops.some(([, i]) => i === e.fn) && e.args.some((a) => a.k === "closure")) || kids(e).some(given);
+  assert.ok(!ir.funcs.some((f) => given(f.body)));
 });
