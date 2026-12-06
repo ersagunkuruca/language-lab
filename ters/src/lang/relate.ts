@@ -3491,6 +3491,12 @@ export function interpreter(given: Code, opts: Options = {}) {
       return (s) => {
         const x = walk(args[0], s), by = walk(args[1], s), o = walk(out, s);
         const int = (v: unknown): v is Int => typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint";
+        // Neither known: the remainder is between 0 and the divisor, on
+        // its side (I413): remainder(x, 4) + x = 14 tries 0 to 3 for it.
+        if (x instanceof LVar && int(by) && BigInt(by) !== 0n && o instanceof LVar) {
+          const b = BigInt(by), t = b > 0n ? bounding(o, 0n, b - 1n, s) : bounding(o, b + 1n, 0n, s);
+          return t ? usual(t) : null;
+        }
         if (!(x instanceof LVar) || !int(by) || !int(o)) return usual(s);
         const b = BigInt(by), r = BigInt(o), size = (v: bigint) => (v < 0n ? -v : v);
         if (b === 0n || (r !== 0n && r < 0n !== b < 0n) || size(r) >= size(b)) return null;
@@ -3580,6 +3586,12 @@ export function interpreter(given: Code, opts: Options = {}) {
       return (s) => {
         const x = walk(args[0], s), by = walk(args[1], s), o = walk(out, s);
         const int = (v: unknown): v is Int => typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint";
+        // Neither known: the remainder is between 0 and the divisor, on
+        // its side (I413): remainder(x, 4) + x = 14 tries 0 to 3 for it.
+        if (x instanceof LVar && int(by) && BigInt(by) !== 0n && o instanceof LVar) {
+          const b = BigInt(by), t = b > 0n ? bounding(o, 0n, b - 1n, s) : bounding(o, b + 1n, 0n, s);
+          return t ? usual(t) : null;
+        }
         if (!(x instanceof LVar) || !int(by) || !int(o)) return usual(s);
         const b = BigInt(by), q = BigInt(o);
         if (b === 0n) return null;
