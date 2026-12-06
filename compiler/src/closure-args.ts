@@ -317,7 +317,7 @@ function liftClosures(ir: CoreIR): void {
     walk(g.body);
     return s ?? null;
   };
-  const lifted = new Map<number, number>();
+  const lifted = new Map<number, number>(), original = new Map<number, SExpr>();
   const liftedCode = (gi: number, shape: number): number => {
     if (lifted.has(gi)) return lifted.get(gi)!;
     const g = funcs[gi], caps = ir.shapes[shape].caps, n = caps.length;
@@ -326,60 +326,128 @@ function liftClosures(ir: CoreIR): void {
     const h: SFunc = { ...g, name: `${g.name}·lifted`, inner: true, params: [...caps, ...g.params.slice(1)], locals: [...caps, ...g.locals.slice(1)], body: capsIn(body) };
     const hi = funcs.push(h) - 1;
     lifted.set(gi, hi);
+    original.set(gi, g.body);
     // The code itself calls its copy, so what it calls is called from one
     // place still (strings' FFT λ: its complex products were put in place
     // only while called once, inline-small.ts inlineCalls).
     g.body = { k: "call", fn: hi, tail: true, args: [...caps.map((_, i): SExpr => ({ k: "cap", t: ir.shapes[shape].t, shape, i })), ...g.params.slice(1).map((_, k): SExpr => ({ k: "local", i: k + 1 }))] };
     return hi;
   };
-  for (let changed = true, rounds = 0; changed && rounds < 20; rounds++) {
+  // The inputs given such a closure: (function, input) pairs, each only
+  // calling the closure's code, or handing it on as it is to an input of
+  // the set (its own next round, or a wrapper's call of its loop: scan's
+  // `map` over a rule's items, f(xs, λ) calling its loop with λ); each
+  // given, by every call from outside the set, a closure of that code.
+  // Largest such set, then every pair's input becomes the captures.
+  const key = (f: number, j: number) => `${f}/${j}`;
+  const C = new Map<string, { f: number; j: number; g: number }>();
+  funcs.forEach((f, fi) => {
+    // Not a loop filling an array or table it is given: the passes writing
+    // those in place (holders.ts, owned pushes) then took its push for one
+    // onto an array someone else holds (mnist-page's `table of`), and its
+    // closure is made once a fill, not an item.
+    if (!f.inner || handed.has(fi) || f.multi || f.answer !== undefined || f.params.some((t) => isArray(t) || isTable(t))) return;
+    f.params.forEach((_, j) => { if (!binds(f.body, j)) C.set(key(fi, j), { f: fi, j, g: -1 }); });
+  });
+  for (let changed = true; changed; ) {
     changed = false;
-    for (let fi = 0; fi < funcs.length; fi++) {
-      const f = funcs[fi];
-      // Not a loop filling an array or table it is given: the passes
-      // writing those in place (holders.ts, owned pushes) then took its
-      // push for one onto an array someone else holds (mnist-page's
-      // `table of`), and its closure is made once a fill, not an item.
-      if (!f.inner || handed.has(fi) || f.multi || f.answer !== undefined || f.params.some((t) => isArray(t) || isTable(t))) continue;
-      for (let j = 0; j < f.params.length; j++) {
-        if (binds(f.body, j)) continue;
-        // Its uses: the code's closure in a call of g, or handed on to itself.
-        let g = -1, ok = true;
-        const uses = (e: SExpr) => {
-          if (!ok) return;
-          if (e.k === "call" && !e.cps && e.args[0]?.k === "local" && e.args[0].i === j && (g < 0 || g === e.fn) && e.fn !== fi) { g = e.fn; e.args.slice(1).forEach(uses); return; }
-          if (e.k === "call" && e.fn === fi && !e.cps) { e.args.forEach((a, k) => { if (k !== j) uses(a); else if (!(a.k === "local" && a.i === j)) ok = false; }); return; }
-          if (e.k === "local" && e.i === j) { ok = false; return; }
-          kids(e).forEach(uses);
-        };
-        uses(f.body);
-        if (!ok || g < 0) continue;
-        const shape = capShape(funcs[g]);
-        if (shape === null) continue;
-        // Every call of f from elsewhere gives a closure of g's.
-        let sites = true;
-        const callers = (e: SExpr, k: number) => { if (!sites) return; if (e.k === "call" && e.fn === fi && k !== fi) { const a = e.args[j]; if (e.cps || a?.k !== "closure" || a.fn !== g || a.shape !== shape || a.d !== undefined) sites = false; } if (e.k === "apply" || e.k === "closure") { /* f is not handed out */ } kids(e).forEach((x) => callers(x, k)); };
-        funcs.forEach((h, k) => callers(h.body, k));
-        if (!sites) continue;
-        const caps = ir.shapes[shape].caps, n = caps.length, hi = liftedCode(g, shape);
-        const mark = (c: number): SExpr => ({ k: "local", i: -1000 - c });
-        const marks = caps.map((_, c) => mark(c));
-        const rw = (e: SExpr): SExpr => {
-          if (e.k === "call" && e.fn === g && e.args[0]?.k === "local" && e.args[0].i === j) return { ...e, fn: hi, args: [...marks, ...e.args.slice(1).map(rw)] };
-          if (e.k === "call" && e.fn === fi) return { ...e, args: e.args.flatMap((a, k) => (k === j ? marks : [rw(a)])) };
-          return mapKids(e, rw);
-        };
-        f.body = mapLocals(rw(f.body), (i) => (i <= -1000 ? j + (-1000 - i) : i < j ? i : i + n - 1));
-        f.params = [...f.params.slice(0, j), ...caps, ...f.params.slice(j + 1)];
-        f.locals = [...f.locals.slice(0, j), ...caps, ...f.locals.slice(j + 1)];
-        const at = (e: SExpr, k: number): SExpr => {
-          const r = mapKids(e, (x) => at(x, k));
-          return r.k === "call" && r.fn === fi && k !== fi ? { ...r, args: r.args.flatMap((a, m) => (m === j && a.k === "closure" ? a.caps : [a])) } : r;
-        };
-        funcs.forEach((h, k) => { if (k !== fi) h.body = at(h.body, k); });
-        changed = true;
-        break;
-      }
+    // (A pair whose closure is never called, or not known yet: it goes
+    // once nothing else changes.)
+    const drop = (k: string) => { if (C.delete(k)) changed = true; };
+    // Each pair's uses: g from its direct calls, the same along forwards.
+    for (const [k, c] of C) {
+      const f = funcs[c.f];
+      let ok = true, g = c.g;
+      const same = (x: number) => { if (x < 0) return; if (g < 0) g = x; else if (g !== x) ok = false; };
+      const uses = (e: SExpr) => {
+        if (!ok) return;
+        if (e.k === "call" && !e.cps) {
+          const direct = e.args[0]?.k === "local" && e.args[0].i === c.j && !C.has(key(e.fn, 0));
+          e.args.forEach((a, m) => {
+            if (a.k === "local" && a.i === c.j) {
+              if (m === 0 && direct) same(e.fn);
+              else { const to = C.get(key(e.fn, m)); if (!to) ok = false; else same(to.g); }
+            } else uses(a);
+          });
+          return;
+        }
+        if (e.k === "local" && e.i === c.j) { ok = false; return; }
+        kids(e).forEach(uses);
+      };
+      uses(f.body);
+      if (!ok) drop(k);
+      else if (g !== c.g) { c.g = g; changed = true; }
     }
+    // Every call of a pair's function gives at that input a closure of its
+    // code or an input of the set with the same code.
+    funcs.forEach((h, hk) => {
+      const walk = (e: SExpr) => {
+        if (e.k === "call") e.args.forEach((a, m) => {
+          const c = C.get(key(e.fn, m));
+          if (!c) return;
+          if (e.cps) { drop(key(e.fn, m)); return; }
+          if (a.k === "closure") { if (a.d !== undefined || (c.g >= 0 && a.fn !== c.g)) drop(key(e.fn, m)); else if (c.g < 0) { c.g = a.fn; changed = true; } return; }
+          if (a.k === "local") { const from = C.get(key(hk, a.i)); if (!from) drop(key(e.fn, m)); else if (from.g >= 0 && c.g >= 0 && from.g !== c.g) drop(key(e.fn, m)); else if (c.g < 0 && from.g >= 0) { c.g = from.g; changed = true; } return; }
+          drop(key(e.fn, m));
+        });
+        kids(e).forEach(walk);
+      };
+      walk(h.body);
+    });
+    // Its code reads its closure by captures only, of one shape, the
+    // closures given it of that shape.
+    for (const [k, c] of C) if (c.g >= 0 && capShape(funcs[c.g]) === null) drop(k);
+    if (!changed) for (const [k, c] of C) if (c.g < 0) drop(k);
   }
+  if (!C.size) return;
+  const shapeOf = (g: number) => capShape(funcs[g])!;
+  // Each function's inputs: old local -> new locals.
+  const remap = new Map<number, { at: (i: number) => number[] }>();
+  const touched = new Set<number>([...C.values()].map((c) => c.f));
+  for (const fi of touched) {
+    const f = funcs[fi], at: number[][] = [], locals: typeof f.locals = [];
+    f.locals.forEach((t, i) => {
+      const c = i < f.params.length ? C.get(key(fi, i)) : undefined;
+      const ts = c ? ir.shapes[shapeOf(c.g)].caps : [t];
+      at.push(ts.map((x) => locals.push(x) - 1));
+    });
+    remap.set(fi, { at: (i) => at[i] });
+    f.params = f.params.flatMap((t, j) => { const c = C.get(key(fi, j)); return c ? ir.shapes[shapeOf(c.g)].caps : [t]; });
+    (f as { newLocals?: typeof locals }).newLocals = locals;
+  }
+  // Each code's copy first, so what it was is rewritten with the rest.
+  for (const c of C.values()) liftedCode(c.g, shapeOf(c.g));
+  const BASE = -1_000_000;
+  const mark = (i: number): SExpr => ({ k: "local", i: BASE - i });
+  funcs.forEach((h, hk) => {
+    const own = remap.get(hk);
+    const spread = (a: SExpr, c: { g: number }): SExpr[] => {
+      if (a.k === "closure") return a.caps.map(rw);
+      return own!.at((a as { i: number }).i).map(mark);
+      void c;
+    };
+    function rw(e: SExpr): SExpr {
+      if (e.k === "call" && !e.cps) {
+        const direct = own && e.args[0]?.k === "local" && C.has(key(hk, e.args[0].i)) && !C.has(key(e.fn, 0));
+        if (direct) {
+          const c = C.get(key(hk, (e.args[0] as { i: number }).i))!;
+          return { ...e, fn: liftedCode(c.g, shapeOf(c.g)), args: [...own!.at((e.args[0] as { i: number }).i).map(mark), ...e.args.slice(1).map(rw)] };
+        }
+        if (e.args.some((_, m) => C.has(key(e.fn, m)))) return { ...e, args: e.args.flatMap((a, m) => { const c = C.get(key(e.fn, m)); return c ? spread(a, c) : [rw(a)]; }) };
+      }
+      return mapKids(e, rw);
+    }
+    const body = rw(h.body);
+    h.body = own ? mapLocals(body, (i) => (i <= BASE ? BASE - i : own.at(i)[0])) : mapLocals(body, (i) => (i <= BASE ? BASE - i : i));
+  });
+  for (const fi of touched) { const f = funcs[fi] as SFunc & { newLocals?: SFunc["locals"] }; f.locals = f.newLocals!; delete f.newLocals; }
+  // A code still called directly or made a closure of elsewhere keeps its
+  // own body (`table of`'s λ in mnist-page, given to a loop left out above:
+  // the passes writing that loop's array in place read what the λ does).
+  // One no longer used calls its copy, so what it called is still called
+  // from one place (strings' complex products stay put in place).
+  const called = new Set<number>();
+  const calls = (e: SExpr) => { if (e.k === "call" || e.k === "closure") called.add(e.fn); kids(e).forEach(calls); };
+  funcs.forEach((f) => calls(f.body));
+  for (const [g, body] of original) if (called.has(g)) funcs[g].body = body;
 }
