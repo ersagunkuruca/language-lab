@@ -15,6 +15,7 @@ import { groupStore } from "./checkStore.ts";
 import { isCall, isPublished, isUse, isBound, useTarget, type Call, type Use } from "../ters/src/model.ts";
 import { answerKeys } from "../ters/src/lang/ports.ts";
 import { LIBRARY, NUMBERS, PRELUDE, RATIONAL_TYPE, TREES } from "../ters/src/lang/library.ts";
+import { RATIONAL_TYPE_ID } from "../ters/src/lang/prelude-ids.ts";
 import { B } from "../ters/src/prelude.ts";
 import { pinsOf, showPin, type Pins } from "../ters/src/lang/signatures.ts";
 import { dropLoose, setLoose, wireIn } from "./drafts.ts";
@@ -858,7 +859,12 @@ function leaveOpen(info: Info, t: Typed): Typed {
   // show of it is show for any value, not an Int's, which would read "0.10"
   // at Int and find no answer.
   const openField = (x: Typed): boolean => "op" in x && LIBRARY.code.nodes[x.op]?.kind === "field" && !x.args.some((a) => "value" in a && typeof a.value === "number");
-  const later = (op: Id) => (op === WHOLE_POWER && t.glyph ? -1 : (exact || (args.some(fraction) && !args.some(surelyFloat)) || args.some(openField)) && op === SHOW_ANY ? -1 : exactAt(op) ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact || !args.some(surelyFloat) ? -1 : 1);
+  // A fraction, or what an operation for every type (^, abs) gives of one,
+  // is shown as itself: Float64's show of it is the nearest Float64's, so
+  // show(power(as fraction(2), 60)) lost the last digits (I432).
+  const isRational = (ty: Type | undefined) => ty?.t === "con" && ty.id === RATIONAL_TYPE_ID;
+  const surelyRational = (x: Typed): boolean => "op" in x && ((x.alts ?? [x.op]).every((op) => isRational(outOf(op))) || ((x.alts ?? [x.op]).every((op) => (outOf(op)?.t ?? "var") === "var") && x.args.some(surelyRational)));
+  const later = (op: Id) => (op === WHOLE_POWER && t.glyph ? -1 : (exact || (args.some(fraction) && !args.some(surelyFloat)) || args.some(openField) || args.some(surelyRational)) && op === SHOW_ANY ? -1 : exactAt(op) ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact || !args.some(surelyFloat) ? -1 : 1);
   const ranked = t.alts.map((op, k) => ({ op, k, n: settles(op), x: exotic(op), lib: +fromLibrary(op), f: later(op) })).sort((a, b) => a.f - b.f || a.lib - b.lib || a.x - b.x || a.n - b.n || a.k - b.k).map((x) => x.op);
   const alts = ranked.flatMap((op) => twinned(op) ? [op.replace(/^builtin\./, "builtin.int."), op] : op.startsWith("builtin.int.") && t.alts!.includes(op.replace(/^builtin\.int\./, "builtin.")) && twinned(op.replace(/^builtin\.int\./, "builtin.")) ? [] : [op]);
   // When every meaning settles an open input, each at a type of its own
