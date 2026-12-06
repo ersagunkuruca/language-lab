@@ -25,6 +25,9 @@ test("flock: 50 ticks of 300 birds, evaluated, compiled and by hand in JS", () =
   // The birds as a column per leaf field, their places' and velocities'
   // parts too (columns.ts whole, G3d).
   assert.match(readFileSync(js, "utf8"), /c5: new Float64Array/, "the birds are columns");
+  // The sums over a cell's birds made numbers where their loop starts, so
+  // V8 keeps them as doubles round to round, no heap number each (C395).
+  assert.match(readFileSync(js, "utf8"), /\b(l\d+) = \+\1;/, "a loop's Float64 inputs are numbers");
   assert.equal(ran(process.execPath, [join(gaps, "flock.ideal.js"), "50", "300"]), want);
 });
 
