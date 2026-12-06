@@ -1455,6 +1455,39 @@ typedef struct { lab__ctx ctx; void *stack; } lab__fiber;
 struct lab__frame { int e, op, noff; lab__ctx driver; lab__fiber *fiber, *at; void (*entry)(lab__frame *); lab__frame **off; };
 typedef struct { lab_cell h; void (*code)(void); void *k; } lab__frest; // a rest: its handler's frame
 #define LAB_FIBER_STACK ((size_t)1 << 26)
+#if LAB_CSTACK
+// A fiber's stack (C326b): reserved with mmap, its lowest page a guard,
+// so the memory comes only as it is used, and a stack run past its end
+// stops there instead of writing over what lies below. A finished
+// fiber's stack is kept for the next, a handful of them: a program that
+// starts a fiber a step (a generator in a loop) mapped and unmapped 64
+// MiB each time, 6 to 7 µs a start. Fibers run on one thread, as the
+// frames above.
+#include <sys/mman.h>
+#include <unistd.h>
+#ifndef MAP_ANONYMOUS
+#define MAP_ANONYMOUS MAP_ANON
+#endif
+#ifndef MAP_NORESERVE
+#define MAP_NORESERVE 0
+#endif
+#define LAB_FIBER_KEPT 16
+static void *lab__fkept[LAB_FIBER_KEPT];
+static int lab__fkeptn;
+static void *lab__fstack(void) {
+  if (lab__fkeptn) return lab__fkept[--lab__fkeptn];
+  char *s = mmap(0, LAB_FIBER_STACK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (s == MAP_FAILED || mprotect(s, (size_t)sysconf(_SC_PAGESIZE), PROT_NONE)) lab_oom();
+  return s;
+}
+static void lab__fdone(void *s) {
+  if (lab__fkeptn < LAB_FIBER_KEPT) lab__fkept[lab__fkeptn++] = s;
+  else munmap(s, LAB_FIBER_STACK);
+}
+#else
+#define lab__fstack() ((void *)0)
+#define lab__fdone(s) ((void)(s))
+#endif
 static lab__frame **lab__fs, *lab__fnew;
 static int lab__fn, lab__fcap;
 static lab__fiber *lab__fcur;
@@ -1471,7 +1504,8 @@ static void lab__fbody(void) {
 }
 static void lab__fstart(lab__frame *h, int e, void (*entry)(lab__frame *)) {
   lab__fiber *f = calloc(1, sizeof *f);
-  if (!f || (LAB_CSTACK && !(f->stack = malloc(LAB_FIBER_STACK)))) lab_oom();
+  if (!f) lab_oom();
+  f->stack = lab__fstack();
   LAB_CMAKE(&f->ctx, lab__fbody, f->stack, LAB_FIBER_STACK);
   h->e = e; h->entry = entry; h->fiber = h->at = f;
   lab__fnew = h;
@@ -1484,7 +1518,7 @@ static int lab__fgo(lab__frame *h) {
   lab__fcur = h->at;
   LAB_CSWAP(&h->driver, &h->at->ctx);
   lab__fcur = prev;
-  if (h->op < 0) { LAB_CFREE(&h->fiber->ctx); free(h->fiber->stack); free(h->fiber); h->fiber = 0; free(h->off); h->off = 0; }
+  if (h->op < 0) { LAB_CFREE(&h->fiber->ctx); lab__fdone(h->fiber->stack); free(h->fiber); h->fiber = 0; free(h->off); h->off = 0; }
   return h->op;
 }
 static void lab__fperform(int e, int op) {
