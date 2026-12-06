@@ -111,6 +111,12 @@ export function closureArgs(ir: CoreIR): void {
       if (e.k === "let" && ((e.value.k === "local" && knows(e.value.i)) || direct(e.value)) && once(body, e.i)) also.add(e.i);
       if (e.k === "apply" && ((e.fn.k === "local" && knows(e.fn.i)) || direct(e.fn))) return { k: "call", fn: g, args: [e.fn, ...e.args.map(rw)], tail: e.tail };
       if (e.k === "call") {
+        // The known closure given to its own code, a copy of it made for
+        // another closure of the same function (a loop copied before for
+        // `table of`'s λ, `#152(xs, i)`): it is g's closure, so g. mnist:
+        // its table loops applied the λ given each item through the
+        // runtime, half of Adam's bytes (C303).
+        if (e.fn !== g && e.args[0]?.k === "local" && knows(e.args[0].i) && funcs[e.fn].def === funcs[g].def && funcs[e.fn].inner && funcs[e.fn].params.length === funcs[g].params.length) return { ...e, fn: g, args: e.args.map(rw) };
         const k = e.args.findIndex((a) => a.k === "local" && knows(a.i));
         return { ...e, fn: k >= 0 ? copy(e.fn, k, g) : e.fn, args: e.args.map(rw) };
       }

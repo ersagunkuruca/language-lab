@@ -162,7 +162,7 @@ const MATH: Partial<Record<Op, string>> = { sqrt: "sqrt", abs: "abs", floor: "fl
 // runtime and world functions, a try, a throw, a yield.
 // A literal as printed (ex): a number, an Int, a Bool, a text.
 const LITERAL = /^(?:\(?-?(?:[\d.]+(?:e[+-]?\d+)?n?|Infinity|NaN)\)?|true|false|"(?:[^"\\]|\\.)*")$/;
-const THROWS = /\bR\.(?!FAIL\b|stop\(|step\(|mod\(|remk\()|\brt\d+\(|\bw\d+\(|\btry\b|\bthrow\b|\byield\b/;
+const THROWS = /\bR\.(?!FAIL\b|stop\(|step\(|mod\(|remk\(|remv\(|quov\()|\brt\d+\(|\bw\d+\(|\btry\b|\bthrow\b|\byield\b/;
 
 // `only`: the functions printed (reachedFuncs), the rest left out.
 const FILLED = /^filled(·|$)/;
@@ -491,6 +491,14 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       if (b.k === "rt" && b.fn === "int.remainder" && b.args.length === 2 && b.args[1].k === "int" && b.args[1].v > 0n && b.args[1].v < 1n << 31n && !e.spent && !e.resumes && !fails(b.args[0], ir.funcs)) {
         pre.push(`${d}${local(e.res)} = R.remk(${ex(b.args[0], pre, d)}, ${b.args[1].v});`);
         return "true";
+      }
+      // A remainder or quotient by any Int: it answers unless that is 0
+      // (mnist's `left of` and `times in`, a position's column and row in
+      // each of its tables' items, C303).
+      if (b.k === "rt" && (b.fn === "int.remainder" || b.fn === "int.quotient") && b.args.length === 2 && !e.spent && !e.resumes && !b.args.some((x) => fails(x, ir.funcs))) {
+        const x = ex(b.args[0], pre, d), k = ex(b.args[1], pre, d), j = temp(), ok = temp();
+        pre.push(`${d}const ${j} = ${k};`, `${d}const ${ok} = ${j} !== 0;`, `${d}if (${ok}) ${local(e.res)} = R.${b.fn === "int.remainder" ? "remv" : "quov"}(${x}, ${j});`);
+        return ok;
       }
       // `item at` likewise (the flock's `first(cells item at k, else [])`
       // for each of a bird's 27 cells): its check in place, no try.

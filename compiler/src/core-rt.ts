@@ -838,6 +838,19 @@ export const RUNTIME = {
   mod: (a: number, b: number) => ((a % b) + b) % b,
   // A remainder by a positive literal k (core-js.ts tried): never none.
   remk: (a: I.Int, k: number): I.Int => (typeof a === "number" ? ((a % k) + k) % k : I.remainder(a, k)[0]),
+  // A remainder by an Int that isn't 0 (core-js.ts tried), no list made.
+  remv: (a: I.Int, b: I.Int): I.Int => {
+    if (typeof a === "number" && typeof b === "number") { const r = a % b, m = r !== 0 && (r < 0) !== (b < 0) ? r + b : r; return m === 0 ? 0 : m; }
+    return I.remainder(a, b)[0];
+  },
+  // And a quotient so (int.ts quotient, its small case in place).
+  quov: (a: I.Int, b: I.Int): I.Int => {
+    if (typeof a === "number" && typeof b === "number") {
+      const r = a % b, d = a - (r !== 0 && (r < 0) !== (b < 0) ? r + b : r);
+      if (d < I.SMALL && d > -I.SMALL) { const q = d / b; return q === 0 ? 0 : q; }
+    }
+    return I.quotient(a, b)[0];
+  },
   unsupported: (what: string): never => { throw new Unsupported(what); },
   int: (s: string) => I.norm(BigInt(s)),
   // A data value's case number, for `tag`.
