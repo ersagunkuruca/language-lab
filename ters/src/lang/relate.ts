@@ -3547,6 +3547,32 @@ export function interpreter(given: Code, opts: Options = {}) {
           const b = BigInt(by), t = b > 0n ? bounding(o, 0n, b - 1n, s) : bounding(o, b + 1n, 0n, s);
           return t ? usual(t) : null;
         }
+        // The divisor unknown (I424): remainder(100, x) = 0 is each
+        // divisor of 100, either sign. x divides a − r, and r is 0 or on
+        // x's side and nearer 0: listed nearest 0 first, the positive
+        // first. An a − r of 0 has endlessly many (every x past r) and
+        // waits as before.
+        if (int(x) && by instanceof LVar && int(o) && BigInt(x) !== BigInt(o)) {
+          const r = BigInt(o), d0 = BigInt(x) - r, d = d0 < 0n ? -d0 : d0;
+          const fits = (v: bigint) => r === 0n || (r < 0n === v < 0n && (r < 0n ? -r : r) < (v < 0n ? -v : v));
+          // Each divisor of d once, the ones up to √d as found, the rest
+          // after them, largest pair first so they come out ascending.
+          const big: bigint[] = [];
+          const sizes = (i: bigint): Stream => {
+            if (s.spend && !s.spend()) return null;
+            if (i * i > d) return from(big.length - 1);
+            if (d % i !== 0n) return sizes(i + 1n);
+            if (i * i !== d) big.push(d / i);
+            return both(i, () => sizes(i + 1n));
+          };
+          const from = (k: number): Stream => (k < 0 ? null : both(big[k], () => from(k - 1)));
+          const both = (v: bigint, rest: () => Stream): Stream => {
+            const tries = [v, -v].filter(fits);
+            const go = (j: number): Stream => (j >= tries.length ? rest() : mplus(conj(eq(args[1], norm(tries[j]) as Term), usual)(s), () => go(j + 1)));
+            return go(0);
+          };
+          return sizes(1n);
+        }
         if (!(x instanceof LVar) || !int(by) || !int(o)) return usual(s);
         const b = BigInt(by), r = BigInt(o), size = (v: bigint) => (v < 0n ? -v : v);
         if (b === 0n || (r !== 0n && r < 0n !== b < 0n) || size(r) >= size(b)) return null;
