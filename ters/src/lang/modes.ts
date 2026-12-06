@@ -844,7 +844,10 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
             if (ss.every((s) => st.known.has(s))) return { gives: [], answers: { fail: true, many: w.answers.many }, ends: true, cost: w.answers.many ? 0 : -2 };
             continue;
           }
-          const answers = w.answers;
+          // A side it gives that is known already is checked against what
+          // it gives, so it may fail (I430): as fraction(n) = 3/2 for n
+          // takes 3/2 apart and checks its bottom against the 1.
+          const answers = !w.answers.fail && w.gives.some((i) => st.known.has(ss[i])) ? { fail: true, many: w.answers.many } : w.answers;
           return {
             gives, answers, ends: w.ends ?? true, why: w.why, dynamic: w.dynamic, sizes: w.sizes?.(ss, st),
             cost: w.cost ?? (answers.many ? 3 : answers.fail ? 0 : 0) + (w.ends === false ? 10 : 0) + (w.dynamic ? 20 : 0),
