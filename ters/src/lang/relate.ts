@@ -3721,6 +3721,29 @@ export function interpreter(given: Code, opts: Options = {}) {
           const rest = builtin(INT_OPS.remainder, [args[0], args[1]], r, true);
           return conj(usual, later, rest)({ ...t, eqs: [...t.eqs, { lhs: evar(`?${x.n}`) as Expr, rhs: step, whole: true }] });
         }
+        // The divisor and the quotient unknown (I428): quotient(100, x) + x
+        // = 25 is 5 and 20. Each divisor up to the dividend's size, nearest
+        // 0 first, the positive first, with its quotient; past it either
+        // way the quotient is one number (0, or −1 on the other side), so
+        // those are one bounded try each.
+        if (int(x) && by instanceof LVar && o instanceof LVar) {
+          const a = BigInt(x), size = a < 0n ? -a : a;
+          const fdiv = (p: bigint, d: bigint) => { const v = p / d; return p % d !== 0n && (p < 0n) !== (d < 0n) ? v - 1n : v; };
+          const at = (b: bigint) => conj(eq(args[1], norm(b) as Term), eq(out, norm(fdiv(a, b)) as Term));
+          const beyond = (up: boolean): Goal => (st) => {
+            const t = up ? bounding(args[1], size + 1n, undefined, st) : bounding(args[1], undefined, -size - 1n, st);
+            const q = up ? (a >= 0n ? 0n : -1n) : (a > 0n ? -1n : 0n);
+            // The divisor found by another equation is held past the end.
+            const past = wait({ k: "later", text: "quotient", on: [args[1]], ready: (st2) => known(args[1], st2), then: (st2) => { const b = BigInt(walk(args[1], st2) as Int); return (up ? b > size : b < -size) ? succeed(st2) : null; } });
+            return t ? conj(eq(out, norm(q) as Term), past, usual)(t) : null;
+          };
+          const next = (k: bigint): Stream => {
+            if (k > size) return mplus(beyond(true)(s), () => beyond(false)(s));
+            if (s.spend && !s.spend()) return null;
+            return mplus(at(k)(s), () => mplus(at(-k)(s), () => next(k + 1n)));
+          };
+          return next(1n);
+        }
         // The divisor unknown (I423): quotient(100, x) = 33 is 3. Where
         // floor(a / b) = q, b is in a range: q·b ≤ a < (q + 1)·b for a b
         // above 0, the same for −b and −a below it; listed nearest 0 first,
