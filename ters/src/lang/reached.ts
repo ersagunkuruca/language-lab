@@ -8,6 +8,7 @@
 
 import { dependenciesOfAll, nodesOfKind, nodesWhere, subtreeKept, targetsUnder, type Code, type Id, type Node } from "../model.ts";
 import type { Info } from "./infer.ts";
+import type { Type } from "./types.ts";
 import { implementationsOf, shownImplementations } from "./std-values.ts";
 import { interfaceOps, waysIn } from "./ways.ts";
 import { COMPARE, ORDERED, SHOW_ANY } from "./std-ids.ts";
@@ -51,8 +52,15 @@ export function reachedImplementing(code: Code, roots: Id[], info: Info): Code {
   // advancing`, L120c).
   const ops = interfaceOps(code), ways = waysIn(code, ops);
   const ifaceOf = new Map(impls.map(([, d]) => [d, [...(info.implementations ?? [])].find(([, x]) => x === d)![0].split("|")[0]]));
+  // A builtin type (Algebraic, Complex) no reference says: used where a
+  // definition reached has it in its type (I431: as algebraic's answer, so
+  // · of two of them needs Algebraic's Arithmetic).
+  const seen = new Set<Id>();
+  const typed = (t: Type): void => { if (t.t === "con") { if (t.id.startsWith("std.")) used.add(t.id); t.args.forEach(typed); } else if (t.t === "fn") { t.params.forEach(typed); typed(t.ret); } };
+  const builtinTypes = () => { for (const d of used) if (!seen.has(d)) { seen.add(d); const sc = info.schemes.get(d); if (sc) typed(sc.type); } };
   for (let grew = true; grew;) {
     grew = false;
+    builtinTypes();
     for (const [ts, d] of impls) if (!kept.has(d) && ts.every((t) => used.has(t) || t.startsWith("type."))) { kept.add(d); more.push(d); use(d); grew = true; }
     const ifaces = new Set([...kept].map((d) => ifaceOf.get(d)));
     for (const [field, ws] of ways) if (ifaces.has(ops.get(field))) for (const w of ws) if (!used.has(w.def)) { more.push(w.def); use(w.def); grew = true; }

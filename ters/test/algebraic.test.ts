@@ -14,7 +14,7 @@ import { ofAlg, toAlg } from "../src/lang/std-values.ts";
 import { relate, toValue } from "../src/lang/relate.ts";
 import { showType } from "../src/lang/types.ts";
 import type { Id } from "../src/model.ts";
-import { compiledEach } from "../../compiler/src/core-js.ts";
+import { compiledEach, plainValue } from "../../compiler/src/core-js.ts";
 import * as A from "../src/lang/algebraic.ts";
 
 
@@ -52,10 +52,11 @@ test("√2 · √2 is 2, (√2)⁴ is 4, and √2 + √3 has digits to spare: ev
   // What the core IR doesn't compile yet (C137's gaps), by why.
   const { defs, gaps } = compiledEach(p.code, p.info, p.names, NAMES);
   for (const why of Object.values(gaps)) assert.match(why, /shows Algebraic/);
-  // A core IR gap (C137): the rest give an Algebraic to std's operations
-  // in the core IR's shape, and stop when run.
+  // The rest give what the evaluator gives: Algebraic's implementations
+  // are kept for a program whose definitions have it in their types
+  // (I431; before, they stopped with "rootsOf is not iterable").
   assert.deepEqual(Object.keys(defs), ["is two", "below", "digits", "ordered", "as float"]);
-  for (const n of Object.keys(defs)) assert.throws(() => defs[n](), /rootsOf is not iterable/, n);
+  for (const n of Object.keys(defs)) assert.deepEqual(plainValue(defs[n]()), r.value(at(n)), n);
 });
 
 test("one spelling per number: the same number reached two ways is the same value", () => {

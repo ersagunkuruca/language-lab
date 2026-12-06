@@ -102,8 +102,9 @@ test("a Real's approximation in a program, evaluated and compiled", async () => 
   const { defs, gaps } = compiledEach(p.code, p.info, p.names, NAMES);
   assert.deepEqual(gaps, {});
   // A core IR gap (C137): Real's multiply, at a type variable, isn't
-  // resolved to its own operation, and stops when run.
-  const stops = ["with operators", "two pi", "undecided"];
+  // resolved to its own operation, and stops when run. (With operators
+  // runs since I431 kept Real's implementations.)
+  const stops = ["two pi", "undecided"];
   for (const n of stops) assert.throws(() => defs[n](), /generic multiply must be resolved/, n);
   for (const n of NAMES.filter((x) => !stops.includes(x))) {
     const c = plainValue(defs[n]());
