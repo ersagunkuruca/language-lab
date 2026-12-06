@@ -41,6 +41,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "read fraction": "@bs7f05il5gq3u72pdj8roeub6u",
  "read int": "@7t6115qjeno6auoqakiebg8s60",
  "read float32": "@o7ibquru9rtcpkq2roq8ukfebn",
+ "as float32": "@dhp838kpkoji1ddpgf63e6i0nt",
  "read algebraic": "@nsutgbortsmj6stutkt9tmpc6o",
  "floor of fraction": "@64vce7bonag3kbvnatsnftjci3",
  "floor of algebraic": "@oqf7og65od2jllc6c01p9ssci2",

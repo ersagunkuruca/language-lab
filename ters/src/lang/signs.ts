@@ -338,6 +338,15 @@ export function signAnalysis(code: Code) {
     if (f === B.pow || f === WHOLE_POWER) return a(0) === POS ? POS : ANY;
     if (f === S.abs || f === INT_OPS.abs || f === ARITH.abs) { const s = a(0); return (s & NONZERO ? POS : 0) | (s & ZERO); }
     if (f === INT_OPS.toNumber || f === ALGEBRAIC_OPS.toNumber) return a(0);
+    // An Int as a fraction is the same number (I416), and as a Float32 too
+    // unless it is too small for one: a number written that a binary32
+    // holds as other than 0 keeps its sign, as float32(3) is no 0.
+    if (originalOf(f) === PRELUDE_DEFS["as fraction"]) return a(0);
+    if (originalOf(f) === PRELUDE_DEFS["as float32"]) {
+      const v = numLit(n.args[0], env);
+      if (v !== null) return Math.fround(v) > 0 ? POS : Math.fround(v) < 0 ? NEG : ZERO;
+      return a(0) & NONZERO ? a(0) | ZERO : a(0);
+    }
     // An Algebraic from a top and a bottom (`as algebraic`'s).
     if (f === ALGEBRAIC_OPS.fraction) return times(a(0), a(1));
     // A sum of squares, total(zip parts(·, x, x)), is never negative.
