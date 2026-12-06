@@ -83,7 +83,7 @@ import { shareFoldItems } from "./fold-items.ts";
 import { finiteChecks } from "./finite-checks.ts";
 import { envSet } from "./zero-parts.ts";
 import { B } from "../../ters/src/prelude.ts";
-import { DUAL_TYPE, FLOAT32_TYPE, LIBRARY } from "../../ters/src/lang/library.ts";
+import { DUAL_TYPE, FLOAT32_TYPE, FLOAT32_V, LIBRARY } from "../../ters/src/lang/library.ts";
 import { SITES, STOPS } from "./stops.ts";
 import { fieldIndex, fieldPath } from "../../ters/src/lang/records.ts";
 import { expandDerivatives, recordVariant } from "../../ters/src/lang/derive.ts";
@@ -2536,15 +2536,20 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // In port order (C147), as the evaluator computes them and core-js.ts's
     // solve reads them.
     const given = givenInOrder(code, n).map((k) => n.given[k]), binds = Object.values(bindsOf(n));
-    for (const g of given) { const t = stype(zonk(g)); if (!t) throw new Refused(`solves ${name} given ${whyNot(zonk(g))}`); if (typeof t === "object" && boolInside(t)) throw new Refused(`solves ${name} given data holding a Bool, which isn't lowered yet`); }
-    const ts = binds.map((b) => { const t = stype(zonk(b)); if (!t) throw new Refused(`solves ${name} for ${whyNot(zonk(b))}`); if (typeof t === "object" && boolInside(t)) throw new Refused(`solves ${name} for data holding a Bool, which isn't lowered yet`); return t; });
+    // A Float32 is its number in compiled code (C373) and a record in the
+    // solver's: one given or answered is turned at the border; one inside
+    // data isn't lowered yet, as a Bool there isn't.
+    const f32In = (t: LType) => typeof t === "object" && !isFloat32(t) && float32Inside(t);
+    const gts = given.map((g) => { const t = stype(zonk(g)); if (!t) throw new Refused(`solves ${name} given ${whyNot(zonk(g))}`); if (typeof t === "object" && boolInside(t)) throw new Refused(`solves ${name} given data holding a Bool, which isn't lowered yet`); if (f32In(t)) throw new Refused(`solves ${name} given data holding a Float32, which isn't lowered yet`); return t; });
+    const ts = binds.map((b) => { const t = stype(zonk(b)); if (!t) throw new Refused(`solves ${name} for ${whyNot(zonk(b))}`); if (typeof t === "object" && boolInside(t)) throw new Refused(`solves ${name} for data holding a Bool, which isn't lowered yet`); if (f32In(t)) throw new Refused(`solves ${name} for data holding a Float32, which isn't lowered yet`); return t; });
     const all = f.locals.push("host") - 1;
     let inner = new Map(env);
-    const lets = binds.map((b, j) => { const i = f.locals.push(ts[j]) - 1; inner = new Map(inner).set(b, i); return { i, value: { k: "rt", fn: `pick:${j}${ts[j] === "i32" ? ":bool" : ""}`, args: [{ k: "local", i: all }], host: { t: ts[j], partial: false } } as SExpr }; });
+    const lets = binds.map((b, j) => { const i = f.locals.push(ts[j]) - 1; inner = new Map(inner).set(b, i); return { i, value: { k: "rt", fn: `pick:${j}${ts[j] === "i32" ? ":bool" : isFloat32(ts[j]) ? ":f32" : ""}`, args: [{ k: "local", i: all }], host: { t: ts[j], partial: false } } as SExpr }; });
     const body = lets.reduceRight<SExpr>((e, l) => ({ k: "let", i: l.i, value: l.value, body: e }), expr(bodyOf(n), inner, f, tail));
+    const args = given.map((g, j): SExpr => { const x = expr(g, env, f, false); return isFloat32(gts[j]) ? { k: "rt", fn: `f32box:${FLOAT32_V}`, args: [x], host: { t: "host", partial: false } } : x; });
     const solved: SExpr = once || single
-      ? { k: "rt", fn: `${single ? "solveOne" : "solve"}:${n.id}`, args: given.map((g) => expr(g, env, f, false)), host: { t: "host", partial: single } }
-      : { k: "choose", list: { k: "rt", fn: `solveAll:${n.id}`, args: given.map((g) => expr(g, env, f, false)), host: { t: ANSWERS, partial: false } }, t: ANSWERS };
+      ? { k: "rt", fn: `${single ? "solveOne" : "solve"}:${n.id}`, args, host: { t: "host", partial: single } }
+      : { k: "choose", list: { k: "rt", fn: `solveAll:${n.id}`, args, host: { t: ANSWERS, partial: false } }, t: ANSWERS };
     return { k: "let", i: all, value: solved, body };
   }
   // A solve where nothing runs the solver at run time (WebAssembly, C):
@@ -4016,6 +4021,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       const v = solveMode(code, n);
       return !!v && !v.stuck.length && v.ends && (determinism(v.answers) === "det" || determinism(v.answers) === "semidet");
     } catch { return false; }
+  }
+  function float32Inside(t: LType, seen = new Set<LType>()): boolean {
+    if (typeof t !== "object" || seen.has(t)) return false;
+    if (isFloat32(t)) return true;
+    seen.add(t);
+    if (isRecord(t)) return t.fields.some((x) => float32Inside(x.t, seen));
+    if (isData(t)) return t.cases.some((c) => c.fields.some((x) => float32Inside(x.t, seen)));
+    if ("item" in t) return float32Inside((t as { item: LType }).item, seen);
+    return false;
   }
   function boolInside(t: LType, seen = new Set<LType>()): boolean {
     if (t === "i32") return true;
