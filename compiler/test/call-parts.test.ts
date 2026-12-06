@@ -9,6 +9,10 @@ import assert from "node:assert/strict";
 import { load } from "../src/program.ts";
 import { lowerCore } from "../src/core-js.ts";
 import { kids, type SExpr } from "../src/scalar.ts";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 test("the greenhouse's neighbour sums go in and come back as parts (C387)", () => {
   const p = load("../../compiler/gaps/greenhouse"), main = p.named("main");
@@ -35,4 +39,14 @@ test("the greenhouse's neighbour sums go in and come back as parts (C387)", () =
     kids(e).forEach(after);
   };
   ir.funcs.forEach((f) => after(f.body));
+});
+
+test("strings' FFT: a λ that always answers gives its complex number back as parts to the loop filling the items (C396)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "strings-")), js = join(dir, "s.mjs");
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, "../../ters/cli/ters.ts"), "compile", join(import.meta.dirname, "../gaps/strings"), "-o", js], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  // The loop pushing each item's two parts onto its columns has them from
+  // the call and its register, no Complex made between.
+  const loops = readFileSync(js, "utf8").split(/\n(?= {2}function )/).filter((f) => /\.c0\[t\d+\.n\] = /.test(f));
+  assert.ok(loops.some((f) => /(l\d+) = f\d+\(l\d+, l\d+\);\n\s*(l\d+) = p\$\d+;/.test(f)), loops.map((f) => f.slice(0, 400)).join("\n----\n"));
 });

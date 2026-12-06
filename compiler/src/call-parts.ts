@@ -71,12 +71,12 @@ const slot = (t: LType, j: number): number => {
   return k;
 };
 
-export function callParts(ir: CoreIR): number {
+export function callParts(ir: CoreIR, handedToo = false): number {
   slotTypes = ir.partSlots ?? [];
   slots = new Map();
-  try { return callPartsIn(ir); } finally { ir.partSlots = slotTypes.length ? slotTypes : undefined; slots = new Map(); slotTypes = []; }
+  try { return callPartsIn(ir, handedToo); } finally { ir.partSlots = slotTypes.length ? slotTypes : undefined; slots = new Map(); slotTypes = []; }
 }
-function callPartsIn(ir: CoreIR): number {
+function callPartsIn(ir: CoreIR, handedToo: boolean): number {
   const fs = ir.funcs;
   // `let x = (let a = v in b) in c` as `let a = v in let x = b in c`, so a
   // call naming x is seen.
@@ -87,7 +87,10 @@ function callPartsIn(ir: CoreIR): number {
   };
   fs.forEach((f) => { f.body = flat(f.body); });
   // Functions handed out as values, or called for several answers: their
-  // answers stay whole.
+  // answers stay whole. In JavaScript (`handedToo`) one handed out gives
+  // its parts back too where it is called by name, a closure calling its
+  // wrapper (C396: strings' FFT items, a complex number made for each,
+  // its λ called by the loop filling them, closure-args.ts).
   const handed = new Set<number>(), cps = new Set<number>();
   const look = (e: SExpr) => { if (e.k === "closure") handed.add(e.fn); if (e.k === "call" && e.cps) cps.add(e.fn); kids(e).forEach(look); };
   fs.forEach((f) => look(f.body));
@@ -107,7 +110,7 @@ function callPartsIn(ir: CoreIR): number {
   fs.forEach((g, i) => {
     if (!eligible(g, i)) return;
     g.params.forEach((t, p) => { if (splittable(t) && leaves(t) <= MAX_LEAVES) PS.add(pkey(i, p)); });
-    if (splittable(g.result) && !handed.has(i) && !recursive.has(i) && leaves(g.result) <= MAX_LEAVES) S.add(i);
+    if (splittable(g.result) && (handedToo || !handed.has(i)) && !recursive.has(i) && leaves(g.result) <= MAX_LEAVES) S.add(i);
   });
   // The inputs and answers taken apart: what holds where everything else
   // taken apart is, and pays somewhere (a record made goes in or comes out).
