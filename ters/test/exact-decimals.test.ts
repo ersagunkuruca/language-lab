@@ -166,6 +166,17 @@ test("as float64(power(2, 200)) is worked out as an Int, not at Float32", () => 
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
 
+// Show of a fraction's power is show of the fraction, not Float64's show of
+// the nearest Float64 (I432): 2⁶⁰ printed 1152921504606847000.
+test("show(power(as fraction(2), 60)) prints every digit", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["show(power(as fraction(2), 60))", "\"1152921504606846976\" : Text"],
+    ["show(power(as fraction(3), 40))", "\"12157665459056928801\" : Text"],
+    ["show(abs(as fraction(-1) / as fraction(3)))", "\"1/3\" : Text"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+});
+
 // ^ with a whole exponent written is the one power, exact in the base's own
 // type (Ersagun 2026-12-01: "Exact, in the base's own type"), and prints as
 // ^; a fractional or negative exponent is Float64's pow (L299o).
