@@ -32,7 +32,7 @@ import { callParts } from "./call-parts.ts";
 import { keptItems, pushedInOrder } from "./kept-items.ts";
 import { fieldRanges, intRanges } from "./int-ranges.ts";
 import { loopRecords } from "./loop-records.ts";
-import { boundedReads, countedInts, keptArraysOf, keptColumns } from "./kept-arrays.ts";
+import { boundedReads, COLUMN_READ, countedInts, keptArraysOf, keptColumns } from "./kept-arrays.ts";
 import { ownedArrays } from "./owned-arrays.ts";
 import { holders, ownPushes, ownedPerValue, sharedHolders } from "./holders.ts";
 import { columns } from "./columns.ts";
@@ -1152,7 +1152,28 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
     // fields are read only in what was put in place (loop-records.ts, C304a).
     // Records given to calls and given back by them as their parts
     // (call-parts.ts, C387): the greenhouse's neighbour sums.
-    if (!envSet("NO_CALL_PARTS")) callParts(ir);
+    // A function that may have no answer by its type but whose body always
+    // has one (a λ given as `fn(Int) > X!` reading its arrays with a stand-in
+    // past their ends, C396): it answers here, so no call of it is checked
+    // for no answer, and call-parts.ts may give its parts back. JavaScript's
+    // no answer is a value (R.FAIL), so a caller checking finds none; on
+    // WebAssembly and C a partial function's answer is laid out otherwise
+    // and its closures expect it, so only here.
+    if (!envSet("NO_CALL_PARTS")) {
+      const out = (e: SExpr): boolean => {
+        if (e.k === "rt" && !e.host && COLUMN_READ.test(e.fn)) return e.args.some(out);
+        // A runtime function core-js.ts makes alone isn't known to the
+        // runtimes' table: taken as one that may have no answer.
+        if (e.k === "rt") { try { if (fails({ ...e, args: [] }, ir.funcs)) return true; } catch { return true; } return e.args.some(out); }
+        if (e.k === "call") return !!ir.funcs[e.fn].partial || e.args.some(out);
+        if (e.k === "apply") return !!e.t.partial || kids(e).some(out);
+        if (e.k === "fail" || e.k === "abort") return true;
+        if (e.k === "world") return !!e.aborts || kids(e).some(out);
+        return kids(e).some(out);
+      };
+      for (let more = true; more; ) { more = false; ir.funcs.forEach((g) => { if (g.partial && !out(g.body)) { g.partial = false; more = true; } }); }
+    }
+    if (!envSet("NO_CALL_PARTS")) callParts(ir, true);
     if (!envSet("NO_LOOP_RECORDS")) loopRecords(ir);
     // And a record chosen between there read by its parts (C304c: a column
     // array's `item at` or else a constant Dual, put in place in mnist's dot).
