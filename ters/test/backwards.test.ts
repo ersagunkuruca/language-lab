@@ -2707,3 +2707,21 @@ test("an open count is tried from 0 up", () => {
   assert.deepEqual(run("appended"), [3]);
   assert.deepEqual(run("far"), [100]);
 });
+
+// I419: an Int as a Float64 run backwards: as float64(n + 1) = 3.0 is 2,
+// none for 3.5; past 2⁵³ a Float64 is each Int that rounds to it.
+test("an Int as a Float64 runs backwards", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["n"], (n) => k.call(INT_OPS.toNumber, k.call(INT_OPS.add, n, k.int(1)))), k.lit(y)))));
+    k.define(k.def("three"), all(3));
+    k.define(k.def("half"), all(3.5));
+    k.define(k.def("past"), all(2 ** 53 + 2));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as unknown[]).map(String);
+  assert.deepEqual(run("three"), ["2"]);
+  assert.deepEqual(run("half"), []);
+  assert.deepEqual(run("past"), [String(2n ** 53n + 1n)]);
+});

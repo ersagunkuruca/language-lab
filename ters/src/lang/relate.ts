@@ -3618,6 +3618,26 @@ export function interpreter(given: Code, opts: Options = {}) {
         return next(up ? 0n : k);
       };
     }
+    // An Int as a Float64 run backwards (I419): as float64(n) = 3.0 is 3.
+    // A Float64 past 2⁵³ is the nearest of a run of Ints, each of which
+    // rounds to it (ties to the even one), the one written first and then
+    // outwards; one with a fraction part is none.
+    if (id === INT_OPS.toNumber && !plain && args.length === 1) {
+      const usual = builtin(id, args, out, true);
+      return (s) => {
+        const x = walk(args[0], s), o = walk(out, s);
+        if (!(x instanceof LVar) || typeof o !== "number" || !Number.isInteger(o)) return x instanceof LVar && typeof o === "number" ? null : usual(s);
+        const c = BigInt(o), fits = (v: bigint) => Number(v) === o;
+        const next = (k: bigint): Stream => {
+          if (s.spend && !s.spend()) return null;
+          const up = fits(c + k), down = k > 0n && fits(c - k);
+          if (!up && !down) return null;
+          const here = [...(up ? [c + k] : []), ...(down ? [c - k] : [])];
+          return mplus(disj(...here.map((v) => eq(args[0], norm(v) as Term)))(s), () => next(k + 1n));
+        };
+        return next(0n);
+      };
+    }
     // An Int's quotient run backwards (L317): quotient(x, 3) = 2 is 6, 7
     // and 8, as many as the divisor's size (division rounds down), the
     // nearer to 0 first and the positive first. One at a time, each a step:
