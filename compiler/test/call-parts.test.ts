@@ -50,3 +50,12 @@ test("strings' FFT: a λ that always answers gives its complex number back as pa
   const loops = readFileSync(js, "utf8").split(/\n(?= {2}function )/).filter((f) => /\.c0\[t\d+\.n\] = /.test(f));
   assert.ok(loops.some((f) => /(l\d+) = f\d+\(l\d+, l\d+\);\n\s*(l\d+) = p\$\d+;/.test(f)), loops.map((f) => f.slice(0, 400)).join("\n----\n"));
 });
+
+test("scan's automaton looks a (state, class) pair up in a tree that may not hold it, given the pair as its parts (C400)", () => {
+  const p = load("../../compiler/gaps/scan"), main = p.named("main");
+  const ir = lowerCore(p.code, p.info, p.pres.names, [main]);
+  // (Before, a function that may fail took its records whole.)
+  const ws = ir.funcs.filter((f) => /^value at\.parts$/.test(f.name) && f.partial);
+  assert.ok(ws.length > 0, ir.funcs.filter((f) => /\.parts$/.test(f.name)).map((f) => `${f.name}${f.partial ? "?" : ""}`).join(", "));
+  assert.ok(ws.some((w) => w.params.length === 3 && w.params.slice(1).every((t) => t === "int" || t === "f64" || t === "i32")), ws.map((w) => JSON.stringify(w.params.map((t) => (typeof t === "string" ? t : (t as { name?: string }).name)))).join("; "));
+});

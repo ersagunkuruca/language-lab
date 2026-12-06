@@ -94,7 +94,9 @@ function callPartsIn(ir: CoreIR, handedToo: boolean): number {
   const handed = new Set<number>(), cps = new Set<number>();
   const look = (e: SExpr) => { if (e.k === "closure") handed.add(e.fn); if (e.k === "call" && e.cps) cps.add(e.fn); kids(e).forEach(look); };
   fs.forEach((f) => look(f.body));
-  const eligible = (g: SFunc, i: number) => !g.budgeted && !g.multi && !g.partial && !g.value && !g.piece && g.answer === undefined && g.bail === undefined && !cps.has(i) && g.params.length > 0;
+  // (One that may fail still takes its inputs as parts: its answer, or
+  // its failing, is the worker's, C400.)
+  const eligible = (g: SFunc, i: number, inputs = false) => !g.budgeted && !g.multi && (inputs || !g.partial) && !g.value && !g.piece && g.answer === undefined && g.bail === undefined && !cps.has(i) && g.params.length > 0;
   const leaves = (t: RType) => leafPaths(t).length;
   // Functions that may call themselves other than as their loop's next
   // round: their answers stay whole, as one may be run on the heap copy
@@ -108,8 +110,9 @@ function callPartsIn(ir: CoreIR, handedToo: boolean): number {
   // stays split while some other call reads it by its parts.
   const whole = new Set<SExpr>();
   fs.forEach((g, i) => {
-    if (!eligible(g, i)) return;
+    if (!eligible(g, i, true)) return;
     g.params.forEach((t, p) => { if (splittable(t) && leaves(t) <= MAX_LEAVES) PS.add(pkey(i, p)); });
+    if (!eligible(g, i)) return;
     if (splittable(g.result) && (handedToo || !handed.has(i)) && !recursive.has(i) && leaves(g.result) <= MAX_LEAVES) S.add(i);
   });
   // The inputs and answers taken apart: what holds where everything else
@@ -156,7 +159,7 @@ function callPartsIn(ir: CoreIR, handedToo: boolean): number {
     const re = (i: number) => at.get(i) ?? shift + i;
     const wf: SFunc = {
       def: f.def, name: `${f.name}.parts`, params, result: S.has(g) ? typeAt(f.result, leafPaths(f.result as RType)[0]) : f.result,
-      locals, body: { k: "num", v: 0 }, spends: f.spends, budgeted: f.budgeted, inner: true,
+      locals, body: { k: "num", v: 0 }, spends: f.spends, budgeted: f.budgeted, inner: true, ...(f.partial ? { partial: true } : {}),
       ...(f.binders ? { binders: f.binders.reduce<string[]>((b, id, i) => { if (id && !leafOf.has(i)) b[re(i)] = id; return b; }, []) } : {}),
     };
     const sources = new Map<number, { t: RType; leaf: Map<string, number> }>();
