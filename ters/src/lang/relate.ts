@@ -162,7 +162,12 @@ type Wait =
 // counts: the unknown counts of ranges and copies left waiting with
 // neither their count nor their list there (L395), tried in turn at the
 // end where nothing else pinned them.
-interface State { sub: Sub; eqs: Eq[]; waits: Wait[]; next: number; spend?: () => boolean; work?: () => boolean; asleep?: Asleep; read?: Reading; bounds?: Bound[]; counts?: LVar[] }
+// A call of a function that does nothing but give its answer, made where
+// an input was still unknown (I418): another call of it on the same inputs
+// gives the same answer, so as float64(x) + as float64(x) = 6.0 is one
+// unknown twice, as x + x is.
+interface Made { fn: Id; args: Term[]; out: Term; next?: Made }
+interface State { sub: Sub; eqs: Eq[]; waits: Wait[]; next: number; spend?: () => boolean; work?: () => boolean; asleep?: Asleep; read?: Reading; bounds?: Bound[]; counts?: LVar[]; made?: Made }
 interface Bound { v: LVar; lo?: bigint; hi?: bigint; any?: boolean }
 
 // How far a backward read of a text got (BACKLOG L70c, GRAMMARS-2026-11-02
@@ -268,6 +273,15 @@ const walk = (t: Term, s: State): Term => {
   }
   return t;
 };
+
+// Whether two terms are the same: the same unknown, or the same value.
+function same(a: Term, b: Term, s: State): boolean {
+  a = walk(a, s); b = walk(b, s);
+  if (a instanceof LVar || b instanceof LVar) return a instanceof LVar && b instanceof LVar && a.n === b.n;
+  if (isData(a) || isData(b)) return isData(a) && isData(b) && a.tag === b.tag && a.fields.length === b.fields.length && a.fields.every((x, i) => same(x, b.fields[i], s));
+  return (typeof a === "number" || typeof a === "bigint" || typeof a === "string" || typeof a === "boolean") && a === b;
+}
+const holdsUnknown = (t: Term, s: State): boolean => { t = walk(t, s); return t instanceof LVar || (isData(t) && t.fields.some((x) => holdsUnknown(x, s))); };
 
 // Fully resolved, with any logic variables still unbound left in place.
 // With a stack of its own, not JavaScript's: a list of 100,000 items is
@@ -1740,7 +1754,16 @@ export function interpreter(given: Code, opts: Options = {}) {
       // When it runs, it runs in the mode it's in then.
       const g = exec({ ...e, waits: undefined, ...("callee" in e ? { callee: undefined } : {}) }, f);
       const ready = needs(e, f);
-      return wait({ k: "later", text: waitText(e), ready, then: g, on: reads(e, f) });
+      const later = wait({ k: "later", text: waitText(e), ready, then: g, on: reads(e, f) });
+      // One of a function that only answers, the same as one made before
+      // on these inputs, is that one's answer (I418).
+      const n = e.k === "call" ? nodes[e.node] as Call : undefined, head = n && nodes[n.fn], target = head?.kind === "ref" ? head.target : undefined;
+      if (!n || !target || !answersOnly(target)) return later;
+      const args = n.args.map((a) => sl(f, a)), out = sl(f, n.id);
+      return (s) => {
+        const m = madeBefore(target, args, out, s);
+        return m ? eq(out, m.out)(s) : later({ ...s, made: { fn: target, args, out, next: s.made } });
+      };
     }
     switch (e.k) {
       case "given": {
@@ -1849,7 +1872,15 @@ export function interpreter(given: Code, opts: Options = {}) {
   function callGoal(n: Call, f: Frame, callee?: Mode): Goal {
     const args = n.args.map((a) => sl(f, a)), out = sl(f, n.id), fn = sl(f, n.fn);
     const head = nodes[n.fn];
-    const applyG: Goal = (s) => apply(walk(fn, s), args, out, callee)(s);
+    const applied: Goal = (s) => apply(walk(fn, s), args, out, callee)(s);
+    // The same function on the same inputs, one of them still unknown,
+    // has the same answer (I418).
+    const target = head.kind === "ref" ? head.target : undefined;
+    const applyG: Goal = target && answersOnly(target) ? (s) => {
+      if (!args.some((a) => holdsUnknown(a, s))) return applied(s);
+      const m = madeBefore(target, args, out, s);
+      return m ? eq(out, m.out)(s) : applied({ ...s, made: { fn: target, args, out, next: s.made } });
+    } : applied;
     // show of anything (typed text's show since L299i) is the number's own
     // show where its input's type is a number's, so it reads back as that
     // does: a printer run backwards is still a parser.
@@ -2067,6 +2098,24 @@ export function interpreter(given: Code, opts: Options = {}) {
   // no other effect, and no input a function, whose effects it would perform (its
   // row may be open, so a caller's row can stand there).
   const pure = new Map<Id, boolean>();
+  // A call of target on these inputs made before, another than this one.
+  function madeBefore(target: Id, args: Term[], out: Term, s: State): Made | undefined {
+    for (let m = s.made; m; m = m.next) if (m.fn === target && m.args.length === args.length && !same(m.out, out, s) && m.args.every((a, i) => same(a, args[i], s))) return m;
+    return undefined;
+  }
+  // A definition or builtin that gives its answer and does nothing else:
+  // no Choice, no effect, no function among its inputs (I418).
+  const answering = new Map<Id, boolean>();
+  function answersOnly(target: Id): boolean {
+    let ok = answering.get(target);
+    if (ok !== undefined) return ok;
+    const k = nodes[target]?.kind, info = ready!.info;
+    const t = k === "builtin" ? SIGS[target]?.(new Subst()) : k === "def" && info ? info.subst.zonk(info.schemes.get(target)?.type ?? info.typeOf.get(target) ?? { t: "var", v: -1 }) : undefined;
+    const hasFn = (x: Type): boolean => x.t === "fn" || (x.t === "con" && x.args.some(hasFn));
+    ok = !!t && t.t === "fn" && !t.eff.effs.length && !t.params.some(hasFn);
+    answering.set(target, ok);
+    return ok;
+  }
   function performsOnlyChoice(lambda: Id): boolean {
     if (pure.has(lambda)) return pure.get(lambda)!;
     const info = ready!.info!;
