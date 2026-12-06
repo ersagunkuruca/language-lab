@@ -585,7 +585,10 @@ test("a representation the program doesn't check on is dropped, not reported; ch
 // whole program; now the definitions that never see one take the row and
 // main keeps its lists as written, converted where they cross: the
 // pedal's `pedal on` gives main a function on arrays, which main hands
-// `listen` as a function on lists (C196, rep-split.ts deep).
+// `listen` as a function on lists (C196, rep-split.ts deep). The pedal
+// hands its bands to conjugate, which runs them backwards, so since C402
+// all its lists stay as written; bounce's, spacetime's and compass's
+// below still split.
 test("a page's Html lists stay as written while the rest take the chooser's row (C196)", async () => {
   const { join } = await import("node:path");
   const { loadProgram } = await import("../src/lang/load.ts");
@@ -593,8 +596,8 @@ test("a page's Html lists stay as written while the rest take the chooser's row 
   const names = p.pres.names, info = infer(p.code, names, undefined, p.options);
   const main = p.named("main");
   const c = withLibraryRepresentations(p.code, info, names, main, p.own.defs, [], { hostMaps: true });
-  assert.deepEqual(c.chosen, ["List as array of List beside main's lists as written"]);
-  assert.deepEqual(c.info?.errors.map((e) => e.message), []);
+  assert.deepEqual(c.chosen, []);
+  assert.equal(c.info, undefined);
   // The page as static HTML, the same either way (`ters run`).
   const { htmlText, evaluatorCall } = await import("../src/lang/html.ts");
   const { Cells } = await import("../src/lang/cells.ts");
@@ -602,7 +605,7 @@ test("a page's Html lists stay as written while the rest take the chooser's row 
   const shown = (code: typeof p.code, i: typeof info, n: typeof names) => htmlText(runMain(code, i, main, { print: () => {}, names: n, cells: new Cells(equal) } as never), evaluatorCall);
   const page = shown(p.code, info, names);
   assert.ok(page.includes("Pedal"));
-  assert.equal(shown(c.code, c.info!, c.names), page);
+  assert.equal(shown(c.code, info, c.names), page);
 });
 
 // Algebra holds lists the rewrite can't change too, and the program's
@@ -793,15 +796,20 @@ test("a program that changes a list by position in a loop gets trees, and prints
 });
 
 // A tree's jobs are definitions of its own, and a search run backwards
-// through them never finishes; an array runs backwards as a list does. So
-// a program running something backwards (solve, inverse) keeps its lists
-// off the tree (I292: conjugate's page hung, its bands under inverse).
-test("a program that runs something backwards keeps its lists off the tree (I292)", () => {
+// through them never finishes (I292: conjugate's page hung, its bands
+// under inverse); an array's are the trees module's, which the search's
+// rules for the list's own don't know, and its match can't take a list not
+// yet known (C402, backwards-reps.test). So a program running something
+// on lists backwards (solve, inverse) keeps them as written.
+test("a program that runs something backwards keeps its lists as written (I292, C402)", () => {
   const { code, names, main, defs, info } = byPosition(40, true);
   assert.deepEqual(info.errors.map((e) => e.message), []);
+  const before = printed(code, names, main);
+  assert.equal(before.at(-1), "[2, 1]");
   for (const hostMaps of [false, true]) {
     const c = withLibraryRepresentations(code, info, names, main, defs, [], { hostMaps });
-    assert.ok(!c.chosen.some((x) => x.includes("tree of List")), c.chosen.join(", "));
+    assert.ok(!c.chosen.some((x) => x.startsWith("List as")), c.chosen.join(", "));
+    assert.deepEqual(printed(c.code, c.names, main, c.insiders), before);
   }
 });
 
