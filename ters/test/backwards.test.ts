@@ -833,6 +833,31 @@ test("an Int's remainder with neither side known is tried between 0 and the divi
   assert.deepEqual(run("tens"), [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
 });
 
+// I417: an Int's quotient with neither side known is x = b·q + r, r its
+// remainder: quotient(x, 4) + x = 25 is 20 (the I413 patch had also gone
+// into quotient's rule, holding the quotient to 0..3), and with the
+// remainder beside it each of its tries finds its x.
+test("an Int's quotient with neither side known is found through x = b·q + r", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, k.int(y)))));
+    const q = (x: Id, n: number) => k.call(INT_OPS.quotient, x, k.int(n)), rem = (x: Id) => k.call(INT_OPS.remainder, x, k.int(4));
+    k.define(k.def("plus"), all(k.fn(["x"], (x) => k.call(INT_OPS.add, q(x, 4), x)), 25));
+    k.define(k.def("below"), all(k.fn(["x"], (x) => k.call(INT_OPS.add, q(x, 4), x)), -5));
+    k.define(k.def("negative"), all(k.fn(["x"], (x) => k.call(INT_OPS.add, q(x, -4), x)), 25));
+    k.define(k.def("both"), all(k.fn(["x"], (x) => k.call(INT_OPS.add, rem(x), q(x, 4))), 6));
+    k.define(k.def("whole"), all(k.fn(["x"], (x) => k.call(INT_OPS.add, rem(x), k.call(INT_OPS.mul, q(x, 4), k.int(4)))), 13));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as number[]).map(Number).sort((a, b) => a - b);
+  assert.deepEqual(run("plus"), [20]);
+  assert.deepEqual(run("below"), [-4]);
+  assert.deepEqual(run("negative"), [34]);
+  assert.deepEqual(run("both"), [15, 18, 21, 24]);
+  assert.deepEqual(run("whole"), [13]);
+});
+
 // L313: a Float64 polynomial's roots past the scan (a thousand either
 // way) were lost; they come exactly, after what the scan finds.
 test("a Float64 polynomial run backwards finds its roots past the scan", () => {
