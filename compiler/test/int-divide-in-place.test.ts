@@ -50,3 +50,13 @@ test("mnist's left of and times in make no list and try nothing; its table loops
     if (/^table of\.λ/.test(h.name)) assert.ok(!applies(h.body), `${f.name} calls ${h.name}, which applies the function`);
   }
 });
+
+test("an attempt's no answer leaves by its label and a number's local starts as 0, so Float64s aren't heap numbers (C394)", () => {
+  const p = program();
+  const core = lowerCore(p.code, p.info, p.names, [p.main]);
+  const { js } = emitCoreJs(core);
+  // No local ever holds R.FAIL beside the numbers it holds.
+  assert.doesNotMatch(js, /\bl\d+ = R\.FAIL;/);
+  // A Float64 local of the Adam step declared 0.
+  assert.match(js, /let l\d+ = 0[,;]/);
+});

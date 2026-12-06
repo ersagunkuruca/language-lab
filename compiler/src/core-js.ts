@@ -914,7 +914,11 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       const out: string[] = [];
       const failable = to === "return" ? !!f.partial : !!to.fails;
       const give = (x: string) => [...out, ...(to === "return" ? [`${d}return ${x};`] : x === to.set ? [] : [`${d}${to.set} = ${x};`])];
-      if (failable && e.k === "fail") return give("R.FAIL");
+      // No answer leaves where the nearest attempt or the function says
+      // (onFail), so the local an attempt sets only ever holds its values,
+      // never R.FAIL with them (C394: a Float64 local with R.FAIL in it too
+      // is any value, each number a heap number).
+      if (failable && e.k === "fail") return onFail ? [...out, `${d}${onFail}`] : give("R.FAIL");
       if (failable && e.k === "call" && mayFail(e.fn) && !(to === "return" && e.fn === i && e.tail)) return give(call(e.fn, filledFrom(e, inputs(e.args, out, d), out, d)));
       if (failable && e.k === "attempt" && !(e.resumes && !cycle)) {
         const ok = tried(e, out, d);
@@ -1005,7 +1009,12 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       views.push(`  if (!(${c} < 1 || (${ins.join(" && ")}))) return ${names[i]}$c(${params.join(", ")});`);
     }
     const body = [...inPlace, ...views, ...(loops ? ["  for (;;) {", ...spend("    "), ...block(f.body, "return", "    "), "  }"] : [...spend("  "), ...block(f.body, "return", "  ")])];
-    const locals = f.locals.map((_, j) => f.params.length + j).filter((j) => used.has(j)).map((j) => `l${j}`);
+    // A number's local starts as 0 (C394): one set only where an attempt
+    // answers (`if (ok) l2 = items[k]`) held undefined until then, so V8
+    // kept it as any value and made a heap number of each Float64 put in
+    // it: mnist's `first(xs item at i, else 0)` and `first(a / b, else
+    // 0)`, a quarter of Adam's bytes.
+    const locals = f.locals.map((_, j) => f.params.length + j).filter((j) => used.has(j)).map((j) => (kindOf(f.locals[j]) === "num" ? `l${j} = 0` : `l${j}`));
     // A definition that isn't a function is worked out once, at its first
     // use, as compile.ts has it (`??=`): sheet's `symbols`, a set made from
     // a written list, was made again for every character (C137d17).
