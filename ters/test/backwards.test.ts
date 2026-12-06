@@ -2761,3 +2761,24 @@ test("an Int's mod with neither side known is found as its remainder", () => {
   assert.deepEqual(run("negative"), [15, 17]);
   assert.deepEqual(run("by zero"), []);
 });
+
+// I423: an Int's quotient run backwards for the divisor listed nothing:
+// quotient(100, x) = 33 is 3. The divisors with that quotient are a range
+// on each side of 0, listed nearest 0 first.
+test("an Int's quotient runs backwards for the divisor", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (a: number, y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], (x) => k.call(INT_OPS.quotient, k.int(a), x)), k.int(y)))));
+    k.define(k.def("one"), all(100, 33));
+    k.define(k.def("below"), all(100, -34));
+    k.define(k.def("both below"), all(-100, -4));
+    k.define(k.def("none"), all(7, 8));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as number[]).map(Number);
+  assert.deepEqual(run("one"), [3]);
+  assert.deepEqual(run("below"), [-3]);
+  assert.deepEqual(run("both below"), [25, 26, 27, 28, 29, 30, 31, 32, 33]);
+  assert.deepEqual(run("none"), []);
+});
