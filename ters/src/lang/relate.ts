@@ -1872,15 +1872,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   function callGoal(n: Call, f: Frame, callee?: Mode): Goal {
     const args = n.args.map((a) => sl(f, a)), out = sl(f, n.id), fn = sl(f, n.fn);
     const head = nodes[n.fn];
-    const applied: Goal = (s) => apply(walk(fn, s), args, out, callee)(s);
-    // The same function on the same inputs, one of them still unknown,
-    // has the same answer (I418).
-    const target = head.kind === "ref" ? head.target : undefined;
-    const applyG: Goal = target && answersOnly(target) ? (s) => {
-      if (!args.some((a) => holdsUnknown(a, s))) return applied(s);
-      const m = madeBefore(target, args, out, s);
-      return m ? eq(out, m.out)(s) : applied({ ...s, made: { fn: target, args, out, next: s.made } });
-    } : applied;
+    const applyG: Goal = (s) => apply(walk(fn, s), args, out, callee)(s);
     // show of anything (typed text's show since L299i) is the number's own
     // show where its input's type is a number's, so it reads back as that
     // does: a printer run backwards is still a parser.
