@@ -219,7 +219,7 @@ export function fractionCase(code: Code): { variant: Id; type: Id } | undefined 
     // matches its first fraction first: a compiled module ships only those
     // it reaches (larder's multiply fractions, I373).
     let n: Node | undefined;
-    for (const name of ["negate fraction", "multiply fractions", "add fractions", "subtract fractions", "divide fractions"] as const) {
+    for (const name of ["negate fraction", "multiply fractions", "add fractions", "subtract fractions", "divide fractions", "power of fraction"] as const) {
       n = code.nodes[PRELUDE_DEFS[name]];
       read.push([PRELUDE_DEFS[name], n]);
       if (n) break;
