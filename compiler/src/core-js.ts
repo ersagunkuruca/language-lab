@@ -1008,7 +1008,13 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       });
       views.push(`  if (!(${c} < 1 || (${ins.join(" && ")}))) return ${names[i]}$c(${params.join(", ")});`);
     }
-    const body = [...inPlace, ...views, ...(loops ? ["  for (;;) {", ...spend("    "), ...block(f.body, "return", "    "), "  }"] : [...spend("  "), ...block(f.body, "return", "  ")])];
+    // A loop's Float64 inputs made numbers where it starts (C395): an
+    // input is any value to V8, so a loop round's number put back in it
+    // met any value where the loop begins, and V8 made a heap number of
+    // each, every round: the flock's sums over a cell's birds, half its
+    // bytes. `+x` is x for a number.
+    const numbered = loops ? f.params.flatMap((t, j) => (kindOf(t) === "num" && used.has(j) ? [`  ${params[j]} = +${params[j]};`] : [])) : [];
+    const body = [...inPlace, ...views, ...numbered, ...(loops ? ["  for (;;) {", ...spend("    "), ...block(f.body, "return", "    "), "  }"] : [...spend("  "), ...block(f.body, "return", "  ")])];
     // A number's local starts as 0 (C394): one set only where an attempt
     // answers (`if (ok) l2 = items[k]`) held undefined until then, so V8
     // kept it as any value and made a heap number of each Float64 put in
