@@ -3670,6 +3670,31 @@ export function interpreter(given: Code, opts: Options = {}) {
           const rest = builtin(INT_OPS.remainder, [args[0], args[1]], r, true);
           return conj(usual, later, rest)({ ...t, eqs: [...t.eqs, { lhs: evar(`?${x.n}`) as Expr, rhs: step, whole: true }] });
         }
+        // The divisor unknown (I423): quotient(100, x) = 33 is 3. Where
+        // floor(a / b) = q, b is in a range: q·b ≤ a < (q + 1)·b for a b
+        // above 0, the same for −b and −a below it; listed nearest 0 first,
+        // the positive first. A quotient of 0 or −1 has endlessly many
+        // (every b past a), and waits as before.
+        if (int(x) && by instanceof LVar && int(o) && BigInt(o) !== 0n && BigInt(o) !== -1n) {
+          const a = BigInt(x), q = BigInt(o);
+          const fdiv = (p: bigint, d: bigint) => { const v = p / d; return p % d !== 0n && (p < 0n) !== (d < 0n) ? v - 1n : v; };
+          const cdiv = (p: bigint, d: bigint) => -fdiv(-p, d);
+          // The b above 0 with floor(a / b) = q, as [low, high].
+          const range = (a: bigint): [bigint, bigint] => {
+            const [lo, hi] = q >= 1n ? [fdiv(a, q + 1n) + 1n, fdiv(a, q)] : [cdiv(a, q), cdiv(a, q + 1n) - 1n];
+            return [lo < 1n ? 1n : lo, hi];
+          };
+          const [pl, ph] = range(a), [nl, nh] = range(-a);
+          const next = (up: bigint, down: bigint): Stream => {
+            const u = up <= ph, d = down <= nh;
+            if (!u && !d) return null;
+            if (s.spend && !s.spend()) return null;
+            const takeUp = u && (!d || up <= down);
+            const v = takeUp ? up : -down;
+            return mplus(conj(eq(args[1], norm(v) as Term), usual)(s), () => (takeUp ? next(up + 1n, down) : next(up, down + 1n)));
+          };
+          return next(pl, nl);
+        }
         if (!(x instanceof LVar) || !int(by) || !int(o)) return usual(s);
         const b = BigInt(by), q = BigInt(o);
         if (b === 0n) return null;
