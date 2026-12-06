@@ -3583,14 +3583,22 @@ export function interpreter(given: Code, opts: Options = {}) {
     // a large divisor's are many.
     if (id === INT_OPS.quotient && !plain && args.length === 2) {
       const usual = builtin(id, args, out, true);
-      return (s) => {
+      const self: Goal = (s) => {
         const x = walk(args[0], s), by = walk(args[1], s), o = walk(out, s);
         const int = (v: unknown): v is Int => typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint";
-        // Neither known: the remainder is between 0 and the divisor, on
-        // its side (I413): remainder(x, 4) + x = 14 tries 0 to 3 for it.
-        if (x instanceof LVar && int(by) && BigInt(by) !== 0n && o instanceof LVar) {
-          const b = BigInt(by), t = b > 0n ? bounding(o, 0n, b - 1n, s) : bounding(o, b + 1n, 0n, s);
-          return t ? usual(t) : null;
+        // Neither known: x is b·q + r, r between 0 and b on b's side, an
+        // equation beside the others (I417: quotient(x, 4) + x = 25 is 20,
+        // and remainder(x, 4) + quotient(x, 4) = 6 is 24, 21, 18 and 15).
+        // The quotient then runs forwards on the x found, and checks it.
+        if (x instanceof LVar && o instanceof LVar && int(by) && BigInt(by) !== 0n) {
+          const b = BigInt(by), [[r], s0] = freshVars(s, 1), t = b > 0n ? bounding(r, 0n, b - 1n, s0) : bounding(r, b + 1n, 0n, s0);
+          if (!t) return null;
+          const step = ecall("add", ecall("mul", enum_(Number(b)), evar(`?${o.n}`)), evar(`?${r.n}`)) as Expr;
+          // And once the quotient is known first, it runs backwards.
+          const later = wait({ k: "later", text: "quotient", on: [out], ready: (st) => known(out, st) && !known(args[0], st), then: self });
+          // r is x's remainder, worked out once x is known.
+          const rest = builtin(INT_OPS.remainder, [args[0], args[1]], r, true);
+          return conj(usual, later, rest)({ ...t, eqs: [...t.eqs, { lhs: evar(`?${x.n}`) as Expr, rhs: step, whole: true }] });
         }
         if (!(x instanceof LVar) || !int(by) || !int(o)) return usual(s);
         const b = BigInt(by), q = BigInt(o);
@@ -3607,6 +3615,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         };
         return lo > 0n ? next(lo, lo - 1n, true) : hi < 0n ? next(hi + 1n, hi, true) : next(0n, -1n, true);
       };
+      return self;
     }
     if (NUMERIC[id]) {
       const op = NUMERIC[id];
