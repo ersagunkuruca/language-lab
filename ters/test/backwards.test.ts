@@ -2740,3 +2740,24 @@ test("an Int sum past 2⁵³ found by the search is worked out exactly", () => {
   const p = 2n ** 54n;
   assert.deepEqual(got, [p - 2n, p - 1n, p, p + 1n]);
 });
+
+// I421: an Int's mod with neither side known listed nothing: its rule
+// took remainder's way only for a known answer, and the def's own body
+// waits for x. It now goes remainder's way with the answer unknown too,
+// bounded to the divisor's side.
+test("an Int's mod with neither side known is found as its remainder", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, k.int(y)))));
+    const mod = (x: Id, n: number) => k.call(PRELUDE_DEFS["mod of ints"], x, k.int(n));
+    k.define(k.def("both"), all(k.fn(["x"], (x) => k.call(INT_OPS.add, mod(x, 5), k.call(INT_OPS.quotient, x, k.int(5)))), 5));
+    k.define(k.def("negative"), all(k.fn(["x"], (x) => k.call(INT_OPS.add, mod(x, -4), x)), 14));
+    k.define(k.def("by zero"), all(k.fn(["x"], (x) => k.call(INT_OPS.add, mod(x, 0), x)), 3));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as number[]).map(Number).sort((a, b) => a - b);
+  assert.deepEqual(run("both"), [9, 13, 17, 21, 25]);
+  assert.deepEqual(run("negative"), [15, 17]);
+  assert.deepEqual(run("by zero"), []);
+});

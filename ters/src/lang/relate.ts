@@ -3250,7 +3250,10 @@ export function interpreter(given: Code, opts: Options = {}) {
       const usual = called(f), nearest = builtin(INT_OPS.remainder, args, out, false);
       return (s) => {
         const int = (t: Term) => { const v = walk(t, s); return typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint"; };
-        return walk(args[0], s) instanceof LVar && int(args[1]) && int(out) ? nearest(s) : usual(s);
+        // The answer unknown too is remainder's (I421): bounded to the
+        // divisor's side, so mod(x, 5) + quotient(x, 5) = 5 lists 25, 21, …
+        const by = walk(args[1], s);
+        return walk(args[0], s) instanceof LVar && int(args[1]) && BigInt(by as Int) !== 0n ? nearest(s) : usual(s);
       };
     }
     if (f.k === "closure" && f.lambda === fractionMod && fractionMod !== undefined && args.length === 2) {
