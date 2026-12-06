@@ -89,6 +89,20 @@ test("the flock's loop over its neighbours reads their columns and makes no bird
   }
 });
 
+// The hail's discs are an array of records, not columns: `relative along`
+// reads two discs by number, each at several fields. Each disc's position
+// is checked and the disc read once, not again for every field (C386).
+test("an item of an array of records read at several fields is read once", () => {
+  const { ir } = compiled("../../compiler/gaps/hail");
+  const count = (e: SExpr, p: (e: SExpr) => boolean): number => (p(e) ? 1 : 0) + kids(e).reduce((n, k) => n + count(k, p), 0);
+  const along = ir.funcs.filter((f) => f.name.startsWith("relative along") && count(f.body, (e) => e.k === "rt" && /^array\.get\./.test(e.fn)) > 0);
+  assert.ok(along.length, "relative along reads the discs");
+  for (const f of along) {
+    assert.equal(count(f.body, (e) => e.k === "rt" && /^array\.get\./.test(e.fn)), 2, "one read for each disc");
+    assert.equal(count(f.body, (e) => e.k === "rt" && /^array\.length\./.test(e.fn)), 2, "one check for each disc");
+  }
+});
+
 // A copy of the columns to replace one item, in a function a loop calls
 // at any depth, is the whole array again each time: swarm-pool's motes put
 // in the pool's free slots, thousands a tick, took 92 s at 2,000 ticks of

@@ -139,7 +139,19 @@ function parts(f: SFunc, e: Extract<SExpr, { k: "let" }>, inlinable: (g: SFunc) 
   // The parts kept: each read's shortest path among the reads.
   const kept: number[][] = [];
   for (const p of reads.sort((a, b) => a.length - b.length)) if (!kept.some((q) => q.length <= p.length && q.every((x, k) => x === p[k]))) kept.push(p);
-  if (!kept.length || kept.some((p) => !p.length) || kept.length > MAX_PARTS) return null;
+  if (!kept.length || kept.some((p) => !p.length)) return null;
+  // `item at` of an array of records read at several parts: the position
+  // checked and the item read once, each part read from it (C386: hail's
+  // `relative along` checked and read a disc again for each of its seven
+  // fields read). The item is in the array, made by nobody here; the
+  // stand-in is made only past the end. Splitting it again would check
+  // the position again for each part.
+  if (kept.length > 1) {
+    if (guarded(v)) return null;
+    const one = itemRead(v);
+    if (one) return outer.reduceRight<SExpr>((b, l) => ({ k: "let", i: l.i, value: l.value, body: b }), { ...e, value: one });
+  }
+  if (kept.length > MAX_PARTS) return null;
   const local = kept.map((p) => f.locals.push(typeAt(r, p)) - 1);
   // B with each read a read of its part's let.
   const rw = (x: SExpr): SExpr => {
@@ -173,8 +185,7 @@ function at(f: SFunc, v: SExpr, t: LType, p: number[], ren: Map<number, number>,
       const b = v.body;
       if (b.k === "rt" && AT.test(b.fn) && b.args.length === 2 && b.args.every(flat)) {
         const [xs, k] = b.args.map(re), n = AT.exec(b.fn)![1];
-        const cond: SExpr = { k: "op", op: "and", args: [{ k: "op", op: "not", args: [{ k: "rt", fn: "int.less", args: [k, { k: "int", v: 0n }] }] }, { k: "rt", fn: "int.less", args: [k, { k: "rt", fn: `array.length.a${n}`, args: [xs] }] }] };
-        return { k: "if", cond, then: getAt({ k: "rt", fn: `array.get.a${n}`, args: [xs, k] }, t, p), else: at(f, v.otherwise, t, p, ren, made), t: typeAt(t, p) };
+        return { k: "if", cond: within(xs, k, n), then: getAt({ k: "rt", fn: `array.get.a${n}`, args: [xs, k] }, t, p), else: at(f, v.otherwise, t, p, ren, made), t: typeAt(t, p) };
       }
       const res = f.locals.push(typeAt(t, p)) - 1, body = at(f, v.body, t, p, ren, made), otherwise = at(f, v.otherwise, t, p, ren, made);
       return answers(body, otherwise) ?? { k: "attempt", body, res, ok: { k: "local", i: res }, otherwise, t: typeAt(t, p) };
@@ -185,6 +196,22 @@ function at(f: SFunc, v: SExpr, t: LType, p: number[], ren: Map<number, number>,
     default: return getAt(re(v), t, p);
   }
 }
+
+// Whether k is a position in xs, an array of representation n.
+const within = (xs: SExpr, k: SExpr, n: string): SExpr => ({ k: "op", op: "and", args: [{ k: "op", op: "not", args: [{ k: "rt", fn: "int.less", args: [k, { k: "int", v: 0n }] }] }, { k: "rt", fn: "int.less", args: [k, { k: "rt", fn: `array.length.a${n}`, args: [xs] }] }] });
+const GET = /^array\.get\.a\d+$/;
+// V, past its lets, `attempt item at(xs, k) else W`: the item read where k
+// is a position, else W. W is flat, so made only there.
+function itemRead(v: SExpr): SExpr | null {
+  if (v.k === "let") { const b = itemRead(v.body); return b && { ...v, body: b }; }
+  if (v.k !== "attempt" || v.spent || v.resumes || v.ok.k !== "local" || v.ok.i !== v.res || !flat(v.otherwise)) return null;
+  const b = v.body;
+  if (b.k !== "rt" || b.host || !AT.test(b.fn) || b.args.length !== 2 || !b.args.every(flat)) return null;
+  const [xs, k] = b.args, n = AT.exec(b.fn)![1];
+  return { k: "if", cond: within(xs, k, n), then: { k: "rt", fn: `array.get.a${n}`, args: [xs, k] }, else: v.otherwise, t: v.t };
+}
+// V, past its lets, an item read so (itemRead's), left as it is.
+const guarded = (v: SExpr): boolean => (v.k === "let" ? guarded(v.body) : v.k === "if" && v.then.k === "rt" && GET.test(v.then.fn) && flat(v.else));
 
 const reads = (e: SExpr, i: number): boolean => (e.k === "local" && e.i === i) || kids(e).some((x) => reads(x, i));
 
