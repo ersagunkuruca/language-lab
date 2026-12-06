@@ -1027,6 +1027,7 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
     }
     // A factor from the other and the product: at most one when it divides
     // (relate.ts; any when both are 0, which is rare enough to call Choice).
+    if (id === INT_OPS.less) return sided(text, sides, call, [forward, { needs: [0, o], gives: [1], answers: MANY, ends: false, why: "an Int bounded by a comparison" }, { needs: [1, o], gives: [0], answers: MANY, ends: false, why: "an Int bounded by a comparison" }]);
     if (id === INT_OPS.mul) return sided(text, sides, call, [forward, { needs: [1, o], gives: [0], answers: CHECK }, { needs: [0, o], gives: [1], answers: CHECK }]);
     if (id === TEXT_OPS.split) return sided(text, sides, call, [forward, { needs: [1, 2], gives: [0], answers: CHECK }]);
     // join all backwards (L172): the parts are the text split at the
