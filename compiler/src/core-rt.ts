@@ -7,7 +7,7 @@
 import { bordered } from "../../ters/src/lang/border.ts";
 import { ARRAY_OPS, CELL_OPS, CONS, FALSE, LOCALE_V, NIL, NONE, SOME, TICKET_V, TRUE } from "../../ters/src/lang/std-ids.ts";
 import { madeItem } from "../../ters/src/lang/over.ts";
-import { ArrayView, arrayOf, arrayOfItems, rangeArray, arrayView, pushFrontOwned, pushOwned, replaceOwned, emptyFor, sliceOf, itemsIn, pushBack } from "../../ters/src/lang/array-view.ts";
+import { ArrayView, arrayOf, arrayTaking, arrayOfItems, rangeArray, arrayView, pushFrontOwned, pushOwned, replaceOwned, emptyFor, sliceOf, itemsIn, pushBack } from "../../ters/src/lang/array-view.ts";
 import { hashset$items, show as showFloat, table$empty, table$entries, table$has, table$keys, table$put, table$remove, table$size } from "../../ters/src/lang/std-run.ts";
 import { directRead, directTable, pairPut, pairPutOwned, pairRead, pairRemove, pairRemoveOwned, pairTable, tableRead, tablePutOwned, tableRemoveOwned, type Table } from "../../ters/src/lang/table.ts";
 import { hostLocale, hostZone } from "../../ters/src/lang/text.ts";
@@ -395,8 +395,9 @@ function rtFn(name: string, builtin?: BuiltinOf, tables?: TableSpec[], rand?: Re
     }
     const lists = neighboursFound(ps, reach, typeof side === "number" || side === "k-d tree" ? side : undefined);
     if (!lists) throw FAIL;
-    const inner = lists.map((l) => (arrays ? arrayOf(l) : toList(l)));
-    return array ? arrayOf(inner) : toList(inner as Value[]);
+    // Each list is neighboursFound's own, made for this call: taken as it is.
+    const inner = lists.map((l) => (arrays ? arrayTaking(l) : toList(l)));
+    return array ? arrayTaking(inner) : toList(inner as Value[]);
   };
   // A first's answer on a page's workers, or FAIL for the default (C61 c′5).
   if (name === "first.one") return (v: unknown) => { if (v === FAIL) throw FAIL; return v; };
