@@ -54,7 +54,7 @@ import { withOperationLambdas } from "./operation-values.ts";
 import { withCharacterMaps } from "./character-maps.ts";
 import { withLiteralCalls } from "./literal-calls.ts";
 import { hoistInvariants } from "./hoist.ts";
-import { idsSeeded, ownerOfTypeParts, type Code, type Id, type NodeOf, type Use, nodeIds } from "../../ters/src/model.ts";
+import { idsSeeded, ownerOfTypeParts, subtree, type Code, type Id, type NodeOf, type Use, nodeIds } from "../../ters/src/model.ts";
 import { bindsOf } from "./uses.ts";
 import { effectOfOperation, hostOp, ownOperations } from "../../ters/src/lang/hosts.ts";
 import * as I from "../../ters/src/lang/int.ts";
@@ -1724,7 +1724,20 @@ export function solverCode(ir: CoreIR, js: string): Code {
     for (const d of ir.code.defs) if (seen.has((nodes[d] as { body?: string } | undefined)?.body ?? "")) add(d);
     reachedImpls();
   }
-  return { nodes: Object.fromEntries([...seen].map((k) => [k, nodes[k]])) as Code["nodes"], defs: ir.code.defs.filter((d) => seen.has(d)) };
+  const out: Code = { nodes: Object.fromEntries([...seen].map((k) => [k, nodes[k]])) as Code["nodes"], defs: ir.code.defs.filter((d) => seen.has(d)) };
+  // A closure's lambda written inside a definition left behind (main's
+  // `(x) => show(x + 1)`, I422) was typed nowhere, and the solver's show
+  // run backwards goes by its input's type: it listed nothing. Each such
+  // lambda is held by a definition of its own, `<lambda>.held`.
+  const held = new Set(out.defs.flatMap((d) => { const b = (nodes[d] as { body?: string }).body; return b ? subtree(out, b) : []; }));
+  for (const r of roots) {
+    if (held.has(r) || (nodes[r] as { kind?: string } | undefined)?.kind !== "lambda") continue;
+    const id = `${r}.held`;
+    out.nodes[id] = { id, kind: "def", body: r };
+    out.defs.push(id);
+    for (const x of subtree(out, r)) held.add(x);
+  }
+  return out;
 }
 
 // A program's hosts/js.js (FOREIGN.md, C137d5): where it is, and the
