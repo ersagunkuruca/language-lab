@@ -2725,3 +2725,18 @@ test("an Int as a Float64 runs backwards", () => {
   assert.deepEqual(run("half"), []);
   assert.deepEqual(run("past"), [String(2n ** 53n + 1n)]);
 });
+
+// I420: an Int equation given an Int past 2⁵³ found by the search (here
+// each Int that rounds to 2⁵⁴) solved in Float64s, which don't hold it,
+// and the exact check refused the answer: three of the four were lost.
+test("an Int sum past 2⁵³ found by the search is worked out exactly", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    k.define(k.def("past"), k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["n"], (n) => k.call(INT_OPS.toNumber, k.call(INT_OPS.add, n, k.int(1)))), k.lit(2 ** 54))))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const got = (fromList([...r.call(r.value(c.named("past")))][0]) as unknown[]).map((v) => BigInt(v as bigint)).sort((a, b) => (a < b ? -1 : 1));
+  const p = 2n ** 54n;
+  assert.deepEqual(got, [p - 2n, p - 1n, p, p + 1n]);
+});

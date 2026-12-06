@@ -590,11 +590,17 @@ const evalExpr = evaluateSolverExpr as unknown as (e: Expr, env: Record<string, 
 // Make all the progress the known values allow: check equations that are
 // fully known, solve one that the solver can, wake a waiting constraint.
 // Each of these may branch, so this returns a stream.
+const past53 = (v: unknown): boolean => (typeof v === "bigint" ? v > 2n ** 53n || v < -(2n ** 53n) : typeof v === "number" && Math.abs(v) > 2 ** 53);
 function settle(s: State): Stream {
   if (s.work && !s.work()) return null;
   // The solver may take up to six equations together: with that few in
   // all, they're all at hand.
   if (s.asleep?.eqs && s.eqs.length + s.asleep.eqs <= AWAKE) s = wakeEqs(s);
+  // An Int equation given an Int past 2⁵³ goes: the solver works in
+  // Float64s, which don't hold it, and the operation's own wait checks
+  // every answer exactly (I420: n + 1 = 2⁵⁴ + 1 found by a search made
+  // n 2⁵⁴, and the wait refused it).
+  if (s.eqs.some((e) => e.whole)) s = { ...s, eqs: s.eqs.filter((e) => !e.whole || ![...varsOf(e.lhs), ...varsOf(e.rhs)].some((x) => x.startsWith("?") && past53(walk(new LVar(+x.slice(1)), s)))) };
   let eqs: Eq[];
   try {
     eqs = s.eqs.map((e) => ({ ...e, lhs: substExpr(e.lhs, s, e.ratio), rhs: substExpr(e.rhs, s, e.ratio) }));
