@@ -2807,6 +2807,30 @@ test("an Int's quotient runs backwards with the divisor and the answer unknown",
   assert.deepEqual(run("past below"), [-200]);
 });
 
+// I429: an Int's remainder with the divisor and the answer both unknown
+// listed nothing: remainder(100, x) + x = 20 is 16 and 20. Past the
+// dividend's size the remainder is the dividend, or the dividend plus the
+// divisor on the other side.
+test("an Int's remainder runs backwards with the divisor and the answer unknown", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (a: number, y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], (x) => k.call(INT_OPS.add, k.call(INT_OPS.remainder, k.int(a), x), x)), k.int(y)))));
+    k.define(k.def("within"), all(100, 20));
+    k.define(k.def("past"), all(7, 207));
+    k.define(k.def("past below"), all(7, -193));
+    k.define(k.def("negative"), all(-7, -207));
+    k.define(k.def("zero"), all(0, 3));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as number[]).map(Number).sort((a, b) => a - b);
+  assert.deepEqual(run("within"), [16, 20]);
+  assert.deepEqual(run("past"), [200]);
+  assert.deepEqual(run("past below"), [-100]);
+  assert.deepEqual(run("negative"), [-200]);
+  assert.deepEqual(run("zero"), [3]);
+});
+
 // I424: an Int's remainder run backwards for the divisor listed nothing:
 // remainder(100, x) = 0 is each divisor of 100, either sign. x divides
 // a − r, with r 0 or on x's side and nearer 0.

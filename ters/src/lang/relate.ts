@@ -3598,6 +3598,32 @@ export function interpreter(given: Code, opts: Options = {}) {
           };
           return sizes(1n);
         }
+        // The divisor and the remainder unknown (I429): remainder(100, x)
+        // + x = 20 is 16 and 20. Each divisor up to the dividend's size,
+        // nearest 0 first, the positive first, with its remainder; past
+        // it either way the remainder is the dividend itself on its own
+        // side, or the dividend plus the divisor on the other, so those
+        // are one bounded try each.
+        if (int(x) && by instanceof LVar && o instanceof LVar) {
+          const a = BigInt(x), size = a < 0n ? -a : a;
+          const fmod = (p: bigint, d: bigint) => { const v = p % d; return v !== 0n && (v < 0n) !== (d < 0n) ? v + d : v; };
+          const at = (b: bigint) => conj(eq(args[1], norm(b) as Term), eq(out, norm(fmod(a, b)) as Term));
+          const beyond = (up: boolean): Goal => (st) => {
+            const t = up ? bounding(by, size + 1n, undefined, st) : bounding(by, undefined, -size - 1n, st);
+            if (!t) return null;
+            // The divisor found by another equation is held past the end.
+            const past = wait({ k: "later", text: "remainder", on: [args[1]], ready: (st2) => known(args[1], st2), then: (st2) => { const b = BigInt(walk(args[1], st2) as Int); return (up ? b > size : b < -size) ? succeed(st2) : null; } });
+            if (a === 0n || (a > 0n) === up) return conj(eq(out, norm(a) as Term), past, usual)(t);
+            const sum = { lhs: evar(`?${o.n}`) as Expr, rhs: ecall("add", enum_(Number(a)), evar(`?${by.n}`)) as Expr, whole: true };
+            return conj(past, usual)({ ...t, eqs: [...t.eqs, sum] });
+          };
+          const next = (k: bigint): Stream => {
+            if (k > size) return mplus(beyond(true)(s), () => beyond(false)(s));
+            if (s.spend && !s.spend()) return null;
+            return mplus(at(k)(s), () => mplus(at(-k)(s), () => next(k + 1n)));
+          };
+          return next(1n);
+        }
         if (!(x instanceof LVar) || !int(by) || !int(o)) return usual(s);
         const b = BigInt(by), r = BigInt(o), size = (v: bigint) => (v < 0n ? -v : v);
         if (b === 0n || (r !== 0n && r < 0n !== b < 0n) || size(r) >= size(b)) return null;
