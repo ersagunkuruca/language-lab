@@ -4826,6 +4826,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       }
       const sum = result === "int" && !underBudget ? summed(st, arms, free, env, f) : null;
       if (sum !== null) return { k: "call", fn: sum, args: [s, { k: "int", v: 0n }, ...outside], tail };
+      // (JavaScript's, where `turned` turns the cells in place; WebAssembly's
+      // would make each list twice, C399.)
+      const onto = opts.host && isData(result) && !underBudget && !envSet("NO_CONSED") ? consed(st, result, arms, free, env, f) : null;
+      if (onto !== null) return { k: "call", fn: onto, args: [s, { k: "new", t: result as DType, c: (result as DType).cases.findIndex((c) => c.variant === NIL), args: [] }, ...outside], tail };
       return { k: "call", fn: loop(st, result, arms, free, env, f), args: [s, { k: "new", t: framesOf(st), c: 0, args: [] }, ...outside], tail };
     }
     const params = [st, ...free.map((b) => f.locals[env.get(b)!])];
@@ -5116,6 +5120,111 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     g.body = { k: "case", scrut: x, s: 0, t: st, result: "int", arms: out };
     if (fails(g.body, funcs)) g.partial = true;
     return at;
+  }
+  // A fold to a list whose arms that fold a child each put something in
+  // front of the child's result (append's `cons(item, rest and back)`),
+  // run as one loop going down, putting each in front of the items so far,
+  // with no stack; the arm that folds nothing gives the end, and the items
+  // so far are turned round onto it, in place (`turned`, modCons's). The
+  // order things are worked out in changes (first item first, the end
+  // last), so each is only reading (`pure` below), as summed's. Null where
+  // the arms aren't so.
+  function consed(st: DType, result: DType, arms: NodeOf<"arm">[], free: Id[], env: Map<Id, number>, f: SFunc): number | null {
+    const cons = result.cases.findIndex((c) => c.variant === CONS), nil = result.cases.findIndex((c) => c.variant === NIL);
+    if (cons < 0 || nil < 0 || result.cases[cons].fields.length !== 2 || result.cases[cons].fields[1].t !== result) return null;
+    const caps = free.map((b) => f.locals[env.get(b)!]);
+    const params: LType[] = [st, result, ...caps];
+    const g: SFunc = { def: arms[0]?.id ?? st.def, name: `${f.name}.fold.onto`, params, result, locals: [...params], body: { k: "num", v: 0 }, spends: false, budgeted: false, inner: true };
+    const R = g.locals.push(result) - 1;
+    const has = (e: SExpr): boolean => (e.k === "local" && e.i === R) || kids(e).some(has);
+    const PURE = new Set(["int.add", "int.sub", "int.equal", "int.less", "text.equal", "text.less", "text.length", "text.size"]);
+    const pure = (e: SExpr): boolean =>
+      (["num", "int", "text", "bool", "local", "let", "field", "tag", "if", "new"].includes(e.k) || (e.k === "rt" && PURE.has(e.fn)) || (e.k === "op" && e.op !== "stop")) && kids(e).every(pure);
+    const acc: SExpr = { k: "local", i: 1 };
+    const body = (a: NodeOf<"arm">, ci: number): SExpr => {
+      let inner = new Map(free.map((b, j) => [b, 2 + j]));
+      const lets: { i: number; value: SExpr }[] = [];
+      a.binds.forEach((b, j) => {
+        const i = g.locals.push(st.cases[ci].fields[j].t) - 1;
+        inner = new Map(inner).set(b, i);
+        lets.push({ i, value: { k: "field", rec: { k: "local", i: 0 }, t: st, c: ci, i: j } });
+      });
+      const r = a.results.find((y) => y);
+      if (r) inner = new Map(inner).set(r, R);
+      return lets.reduceRight<SExpr>((e, l) => ({ k: "let", i: l.i, value: l.value, body: e }), expr(a.body, inner, g, false));
+    };
+    // e as cons(d, R) under lets that don't read R: d under those lets.
+    const front = (e: SExpr): SExpr | null => {
+      if (e.k === "let" && !has(e.value)) { const b = front(e.body); return b && { ...e, body: b }; }
+      if (e.k === "new" && e.t.key === result.key && e.c === cons && e.args[1].k === "local" && e.args[1].i === R && !has(e.args[0])) return e.args[0];
+      return null;
+    };
+    // e as a(x, R), where a is a function whose body is a fold made by
+    // consed with the end its second input (append): x, and that fold's
+    // copy answering the items so far, not turned round onto the end.
+    const appended = (e: SExpr): { lets: { i: number; value: SExpr }[]; x: SExpr; fn: number; caps: SExpr[] } | null => {
+      if (e.k === "let" && !has(e.value) && pure(e.value)) { const r = appended(e.body); return r && { ...r, lets: [{ i: e.i, value: e.value }, ...r.lets] }; }
+      if (e.k !== "call" || e.cps || e.args.length !== 2 || has(e.args[0]) || !pure(e.args[0]) || e.args[1].k !== "local" || e.args[1].i !== R) return null;
+      const b = funcs[e.fn]?.body;
+      if (b?.k !== "call" || !consedFolds.has(b.fn) || b.args.length !== 3) return null;
+      const [x0, n, y] = b.args;
+      if (x0.k !== "local" || x0.i !== 0 || n.k !== "new" || y.k !== "local" || y.i !== 1) return null;
+      const h = funcs[b.fn];
+      if (h.result !== result || h.body.k !== "case") return null;
+      const kept = (k: SExpr | null): boolean => !k || (k.k === "call" && k.fn === turned(result) && k.args[1].k === "local" && k.args[1].i === 2) || (k.k === "let" ? kept(k.body) : k.k === "call" && k.fn === b.fn);
+      if (!h.body.arms.every(kept)) return null;
+      return { lets: [], x: e.args[0], fn: consedRev(b.fn), caps: [y] };
+    };
+    const at = funcs.push(g) - 1;
+    const out: (SExpr | null)[] = [];
+    for (const [ci] of st.cases.entries()) {
+      const a = arms.find((y) => y.variant === st.cases[ci].variant);
+      if (!a) { out.push(null); continue; }
+      const j = a.results.findIndex((y) => y);
+      const e = body(a, ci);
+      if (j < 0) { if (has(e) || !pure(e)) break; out.push({ k: "call", fn: turned(result), tail: true, args: [acc, e] }); continue; }
+      const rest = (put: SExpr): SExpr => ({ k: "call", fn: at, args: [{ k: "field", rec: { k: "local", i: 0 }, t: st, c: ci, i: j }, put, ...free.map((_, k): SExpr => ({ k: "local", i: 2 + k }))], tail: true });
+      const d = front(e);
+      if (d && pure(d)) {
+        const di = g.locals.push(typeIn(d, g)) - 1;
+        out.push({ k: "let", i: di, value: d, body: rest({ k: "new", t: result, c: cons, args: [{ k: "local", i: di }, acc] }) });
+        continue;
+      }
+      // Or a list appended in front of the child's result (flatten's
+      // `append(list, rest flattened)`): its items put in front of the
+      // items so far, by append's own loop without its turn at the end.
+      const ap = appended(e);
+      if (!ap) break;
+      const xi = g.locals.push(typeIn(ap.x, g)) - 1;
+      out.push(ap.lets.reduceRight<SExpr>((b, l) => ({ k: "let", i: l.i, value: l.value, body: b }), { k: "let", i: xi, value: ap.x, body: rest({ k: "call", fn: ap.fn, tail: false, args: [{ k: "local", i: xi }, acc, ...ap.caps.map(() => acc)] }) }));
+    }
+    if (out.length !== st.cases.length) {
+      // Not so: what lowering the arms made stays, unused.
+      g.body = { k: "new", t: result, c: nil, args: [] };
+      if (funcs.length === at + 1) funcs.pop();
+      return null;
+    }
+    g.body = { k: "case", scrut: { k: "local", i: 0 }, s: 0, t: st, result, arms: out };
+    if (fails(g.body, funcs)) g.partial = true;
+    consedFolds.add(at);
+    return at;
+  }
+  const consedFolds = new Set<number>(), consedRevs = new Map<number, number>();
+  // A consed fold's copy whose end is the items so far, as they are.
+  function consedRev(gi: number): number {
+    if (consedRevs.has(gi)) return consedRevs.get(gi)!;
+    const g = funcs[gi], h: SFunc = { ...g, name: `${g.name}.rev`, locals: [...g.locals], body: { k: "num", v: 0 } };
+    const hi = funcs.push(h) - 1;
+    consedRevs.set(gi, hi);
+    const rw = (e: SExpr | null): SExpr | null => {
+      if (!e) return e;
+      if (e.k === "let") return { ...e, body: rw(e.body)! };
+      if (e.k === "call" && e.fn === gi) return { ...e, fn: hi };
+      return { k: "local", i: 1 };
+    };
+    if (g.body.k !== "case") throw new Error("consedRev: not a consed fold");
+    h.body = { ...g.body, arms: g.body.arms.map(rw) };
+    return hi;
   }
   // A fold whose arms each fold at most one child (a list, a chain) as a
   // loop, the evaluator's own order: `down` walks to the end, keeping
