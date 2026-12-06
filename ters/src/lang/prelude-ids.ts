@@ -242,6 +242,14 @@ export function fractionCase(code: Code): { variant: Id; type: Id } | undefined 
         else read.length = 0;
       } else todo.push(...children(x));
     }
+    // None of them held (a compiled program's solver is handed only what
+    // its solves reach: show of as fraction, I425): Rational itself, if
+    // the program holds it.
+    if (!found) {
+      const d = code.nodes[RATIONAL_TYPE_ID], t = d?.kind === "def" && d.body ? code.nodes[d.body] : undefined;
+      read.push([RATIONAL_TYPE_ID, d]);
+      if (t?.kind === "typedef" && t.variants.length === 1) { found = { variant: t.variants[0], type: RATIONAL_TYPE_ID }; read.push([t.id, t]); }
+    }
     fractions.set(code, found);
     // Kept only when the answer names what it read: a typedef found with
     // no definition over it could gain one elsewhere.

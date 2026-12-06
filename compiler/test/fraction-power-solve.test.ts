@@ -1,8 +1,9 @@
-// A fraction's power run backwards for the power in compiled JavaScript
-// (I425). The solver finds Rational's case off the first of the fraction
-// operations the program holds (prelude-ids.ts fractionCase), but a
-// compiled program hands it only those it reaches: with power of fraction
-// alone it found none, read the answer as no fraction, and listed nothing.
+// Fractions run backwards in compiled JavaScript (I425). The solver finds
+// Rational's case off the first of the fraction operations the program
+// holds (prelude-ids.ts fractionCase), but a compiled program hands it
+// only those it reaches: with power of fraction alone, or show of as
+// fraction, it found none, read the fraction as no fraction, and listed
+// nothing. It now looks at power of fraction too, and else at Rational.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -18,6 +19,8 @@ const CASES = [
   // A whole fraction, to a negative power.
   ["print(show(all(inverse((x) => power(2.0, x), 0.25))))", "[-2]"],
   ["print(show(all(inverse((x) => power(3, x), 1/9))))", "[-2]"],
+  // No fraction operation at all.
+  ["print(show(all(inverse((x) => show(as fraction(x)), \"3\"))))", "[3]"],
 ];
 
 for (const [text, want] of CASES) {
