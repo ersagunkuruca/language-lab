@@ -813,6 +813,26 @@ test("an Int's remainder run backwards lists the nearest answers", () => {
   assert.deepEqual(run("wrong sign"), []);
 });
 
+// I413: remainder(x, 4) + x = 14 listed nothing: with neither the
+// number nor its remainder known, the remainder is between 0 and the
+// divisor, on its side, and each is tried.
+test("an Int's remainder with neither side known is tried between 0 and the divisor", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const plus = (n: number) => k.fn(["x"], (x) => k.call(INT_OPS.add, k.call(INT_OPS.remainder, x, k.int(n)), x));
+    k.define(k.def("plus"), all(plus(4), k.int(14)));
+    k.define(k.def("negative"), all(plus(-4), k.int(14)));
+    k.define(k.def("tens"), all(k.fn(["x"], (x) => k.call(INT_OPS.sub, x, k.call(INT_OPS.remainder, x, k.int(10)))), k.int(20)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as number[]).map(Number).sort((a, b) => a - b);
+  assert.deepEqual(run("plus"), [11, 13]);
+  assert.deepEqual(run("negative"), [15, 17]);
+  assert.deepEqual(run("tens"), [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
+});
+
 // L313: a Float64 polynomial's roots past the scan (a thousand either
 // way) were lost; they come exactly, after what the scan finds.
 test("a Float64 polynomial run backwards finds its roots past the scan", () => {
