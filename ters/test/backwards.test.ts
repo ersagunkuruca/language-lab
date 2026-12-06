@@ -855,7 +855,8 @@ test("an Int's abs beside its own input run backwards", () => {
   const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
   assert.deepEqual(run("sum"), [2]);
   assert.deepEqual(run("odd"), []);
-  assert.deepEqual(run("two"), [-1, 5]);
+  // Arm by arm since L420 (x and above 0 first), as abs(x − 1) = 2 is 3, −1.
+  assert.deepEqual(run("two"), [5, -1]);
 });
 
 // L317: an Int's quotient run backwards listed nothing; division rounds
@@ -2509,6 +2510,30 @@ test("an Int's equation that always holds tries every Int", () => {
   assert.deepEqual(run("less itself"), [0]);
   assert.deepEqual(run("one more less itself").slice(0, 5), [0, 1, -1, 2, -2]);
   assert.deepEqual(run("never"), []);
+});
+
+// L420: an Int's abs with neither side known runs as its two arms, so
+// abs(x) + x = 0 lists 0 and then every Int below (it listed nothing: one
+// equation of abs, the scan's, has no whole answers past 0).
+test("an Int's abs with neither side known runs as its two arms", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const all = (f: (x: Id) => Id, y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), k.int(y)))));
+    const fuelled = (f: (x: Id) => Id, y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.fuel, k.int(60), k.thunk(() => k.call(inverse, k.fn(["x"], f), k.int(y)))))));
+    const absPlus = (x: Id) => k.call(INT_OPS.add, k.call(INT_OPS.abs, x), x);
+    k.define(k.def("four"), all(absPlus, 4));
+    k.define(k.def("none"), all(absPlus, 3));
+    k.define(k.def("zero"), fuelled(absPlus, 0));
+    k.define(k.def("shifted"), all((x) => k.call(INT_OPS.sub, k.call(INT_OPS.abs, k.call(INT_OPS.add, x, k.int(-1))), k.int(2)), 0));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("four"), [2]);
+  assert.deepEqual(run("none"), []);
+  assert.deepEqual(run("zero").slice(0, 4), [0, -1, -2, -3]);
+  assert.deepEqual(run("shifted"), [3, -1]);
 });
 
 // L392: an array around an unknown item is held as its list until the

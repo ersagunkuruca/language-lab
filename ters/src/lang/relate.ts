@@ -3425,11 +3425,14 @@ export function interpreter(given: Code, opts: Options = {}) {
       const usual = builtin(id, args, out, true);
       return (s) => {
         const x = walk(args[0], s), o = walk(out, s);
-        // Neither known: its equation, whole, for the solver beside the
-        // others (abs(x) + x = 4 had no answer, where a Float64's has 2).
+        // Neither known: its two arms (L420), x and above 0 or below and
+        // its negative, each a whole equation for the solver beside the
+        // others. abs(x) + x = 4 is 2 from the first, and abs(x) + x = 0
+        // is 0 and then every Int below, the second's x + −x = 0 holding
+        // for each. One equation of abs, the scan's, missed the second.
         if (x instanceof LVar && o instanceof LVar) {
-          const e = toExpr(x, s), to = toExpr(o, s);
-          return usual(e && to ? { ...s, eqs: [...s.eqs, { lhs: to, rhs: ecall("abs", e) as Expr, whole: true }] } : s);
+          const arm = (lo: bigint | undefined, hi: bigint | undefined, g: Goal): Goal => (st) => { const t = bounding(x, lo, hi, st); return t ? conj(g, usual)(t) : null; };
+          return disj(arm(0n, undefined, eq(out, args[0])), arm(undefined, -1n, builtin(INT_OPS.neg, [args[0]], out)))(s);
         }
         if (!(x instanceof LVar) || (typeof o !== "number" && typeof o !== "bigint")) return usual(s);
         if (o < 0) return null;
