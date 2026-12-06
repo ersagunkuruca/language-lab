@@ -122,3 +122,23 @@ test("a Float32 the search builds is one a binary32 has (I412)", async () => {
   assert.equal(ran("print(show(all(inverse((x) => as float64(x) * 2.0, 5.0))))"), "[2.5]");
   assert.equal(ran("print(show(all(inverse((x) => as float64(x), 0.1))))"), "[]");
 });
+
+// I418: run backwards, `as float64(x) + as float64(x) = 6.0` listed
+// nothing: each as float64 waited for x, and the sum for both. The same
+// function that only answers, on the same unknown, gives the same answer,
+// so the sum is one unknown twice, as x + x is.
+test("the same call on the same unknown is one answer, run backwards (I418)", async () => {
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { call } = await import("../mcp/server.ts");
+  const dir = join(mkdtempSync(join(tmpdir(), "f32-same-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  call("open", { path: dir });
+  const ev = (text: string) => call("eval", { text }).text;
+  assert.match(ev("all(() => inverse((x) => as float64(x) + as float64(x), 6.0))"), /^= \[3\] : List Float32/);
+  assert.match(ev("all(() => inverse((x) => as float64(x) * as float64(x), 9.0))"), /^= \[3, -3\] : List Float32/);
+  assert.match(ev("all(() => inverse((x) => as float64(x) - as float64(x) + as float64(x), 3.0))"), /^= \[3\] : List Float32/);
+});
