@@ -12,7 +12,8 @@
 // SpecConstr and call-pattern specialization), and dead argument
 // elimination (LLVM's deadargelim).
 import type { CoreIR, RType, SExpr, SFunc } from "./scalar.ts";
-import { kids, mapKids } from "./scalar.ts";
+import { isArray, isTable, kids, mapKids, mapLocals } from "./scalar.ts";
+import { envSet } from "./zero-parts.ts";
 
 type Let = Extract<SExpr, { k: "let" }>;
 type Rebinds = (e: SExpr, i: number) => boolean;
@@ -171,6 +172,7 @@ export function closureArgs(ir: CoreIR): void {
     funcs[fi].body = rw(funcs[fi].body);
   }
   for (const ci of copies.values()) unusedFields(ir, ci);
+  if (!envSet("NO_LIFT")) liftClosures(ir);
 }
 
 // The inputs function g never reads.
@@ -290,4 +292,94 @@ function carry(f: SFunc, fi: number, p: number, t: RType, c: number): void {
     return e;
   };
   f.body = rw(f.body);
+}
+
+// A copy given a closure only to call its code, its loop handing it on
+// to itself, is given what the closure captured instead (C397): scan's
+// `any` over a pair's items, copied for the λ it is given (above), still
+// took the λ's closure, one made for each item `map` went through, a
+// fifth of scan's bytes. The closure's code gets a copy reading its
+// captures as inputs; each call that made a closure for it gives the
+// captures. Only a copy (inner), not handed out as a value, every call
+// of it outside giving a closure of that code. Prior art: lambda lifting
+// (Johnsson, 1985).
+function liftClosures(ir: CoreIR): void {
+  if (ir.shader) return;
+  const funcs = ir.funcs;
+  const handed = new Set<number>();
+  const look = (e: SExpr) => { if (e.k === "closure") handed.add(e.fn); kids(e).forEach(look); };
+  funcs.forEach((f) => look(f.body));
+  // Code g whose closure is read only by its captures, all of one shape.
+  const capShape = (g: SFunc): number | null => {
+    if (!g.params.length || g.multi || g.answer !== undefined || reads(g.body, 0)) return null;
+    let s: number | null | undefined;
+    const walk = (e: SExpr) => { if (e.k === "cap") s = s === undefined || s === e.shape ? e.shape : null; kids(e).forEach(walk); };
+    walk(g.body);
+    return s ?? null;
+  };
+  const lifted = new Map<number, number>();
+  const liftedCode = (gi: number, shape: number): number => {
+    if (lifted.has(gi)) return lifted.get(gi)!;
+    const g = funcs[gi], caps = ir.shapes[shape].caps, n = caps.length;
+    const body = mapLocals(g.body, (i) => i - 1 + n);
+    const capsIn = (e: SExpr): SExpr => (e.k === "cap" ? { k: "local", i: e.i } : mapKids(e, capsIn));
+    const h: SFunc = { ...g, name: `${g.name}·lifted`, inner: true, params: [...caps, ...g.params.slice(1)], locals: [...caps, ...g.locals.slice(1)], body: capsIn(body) };
+    const hi = funcs.push(h) - 1;
+    lifted.set(gi, hi);
+    // The code itself calls its copy, so what it calls is called from one
+    // place still (strings' FFT λ: its complex products were put in place
+    // only while called once, inline-small.ts inlineCalls).
+    g.body = { k: "call", fn: hi, tail: true, args: [...caps.map((_, i): SExpr => ({ k: "cap", t: ir.shapes[shape].t, shape, i })), ...g.params.slice(1).map((_, k): SExpr => ({ k: "local", i: k + 1 }))] };
+    return hi;
+  };
+  for (let changed = true, rounds = 0; changed && rounds < 20; rounds++) {
+    changed = false;
+    for (let fi = 0; fi < funcs.length; fi++) {
+      const f = funcs[fi];
+      // Not a loop filling an array or table it is given: the passes
+      // writing those in place (holders.ts, owned pushes) then took its
+      // push for one onto an array someone else holds (mnist-page's
+      // `table of`), and its closure is made once a fill, not an item.
+      if (!f.inner || handed.has(fi) || f.multi || f.answer !== undefined || f.params.some((t) => isArray(t) || isTable(t))) continue;
+      for (let j = 0; j < f.params.length; j++) {
+        if (binds(f.body, j)) continue;
+        // Its uses: the code's closure in a call of g, or handed on to itself.
+        let g = -1, ok = true;
+        const uses = (e: SExpr) => {
+          if (!ok) return;
+          if (e.k === "call" && !e.cps && e.args[0]?.k === "local" && e.args[0].i === j && (g < 0 || g === e.fn) && e.fn !== fi) { g = e.fn; e.args.slice(1).forEach(uses); return; }
+          if (e.k === "call" && e.fn === fi && !e.cps) { e.args.forEach((a, k) => { if (k !== j) uses(a); else if (!(a.k === "local" && a.i === j)) ok = false; }); return; }
+          if (e.k === "local" && e.i === j) { ok = false; return; }
+          kids(e).forEach(uses);
+        };
+        uses(f.body);
+        if (!ok || g < 0) continue;
+        const shape = capShape(funcs[g]);
+        if (shape === null) continue;
+        // Every call of f from elsewhere gives a closure of g's.
+        let sites = true;
+        const callers = (e: SExpr, k: number) => { if (!sites) return; if (e.k === "call" && e.fn === fi && k !== fi) { const a = e.args[j]; if (e.cps || a?.k !== "closure" || a.fn !== g || a.shape !== shape || a.d !== undefined) sites = false; } if (e.k === "apply" || e.k === "closure") { /* f is not handed out */ } kids(e).forEach((x) => callers(x, k)); };
+        funcs.forEach((h, k) => callers(h.body, k));
+        if (!sites) continue;
+        const caps = ir.shapes[shape].caps, n = caps.length, hi = liftedCode(g, shape);
+        const mark = (c: number): SExpr => ({ k: "local", i: -1000 - c });
+        const marks = caps.map((_, c) => mark(c));
+        const rw = (e: SExpr): SExpr => {
+          if (e.k === "call" && e.fn === g && e.args[0]?.k === "local" && e.args[0].i === j) return { ...e, fn: hi, args: [...marks, ...e.args.slice(1).map(rw)] };
+          if (e.k === "call" && e.fn === fi) return { ...e, args: e.args.flatMap((a, k) => (k === j ? marks : [rw(a)])) };
+          return mapKids(e, rw);
+        };
+        f.body = mapLocals(rw(f.body), (i) => (i <= -1000 ? j + (-1000 - i) : i < j ? i : i + n - 1));
+        f.params = [...f.params.slice(0, j), ...caps, ...f.params.slice(j + 1)];
+        f.locals = [...f.locals.slice(0, j), ...caps, ...f.locals.slice(j + 1)];
+        const at = (e: SExpr, k: number): SExpr => {
+          const r = mapKids(e, (x) => at(x, k));
+          return r.k === "call" && r.fn === fi && k !== fi ? { ...r, args: r.args.flatMap((a, m) => (m === j && a.k === "closure" ? a.caps : [a])) } : r;
+        };
+        funcs.forEach((h, k) => { if (k !== fi) h.body = at(h.body, k); });
+        changed = true;
+        break;
+      }
+    }
+  }
 }
