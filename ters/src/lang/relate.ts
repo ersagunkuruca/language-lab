@@ -55,7 +55,7 @@ import { plan, relation, stream } from "../../../invertible/src/relation.js";
 import { call as ecall, evaluate as evaluateSolverExpr, num as enum_, show as eshow, simplify, v as evar } from "../../../invertible/src/expr.js";
 import type { Code, Id, NodeOf, Use } from "../model.ts";
 import type { Names } from "../presentation.ts";
-import { children, dependencies, ownerOfTypeParts, subtree, useTarget, type Call, isCall, bindsOf } from "../model.ts";
+import { children, dependencies, nodeIds, nodesOver, ownerOfTypeParts, subtree, useTarget, type Call, isCall, bindsOf } from "../model.ts";
 import { derivativeLambda, gradientLambda } from "./derive.ts";
 import { fieldShapes, look, type TypeEnv } from "./nested.ts";
 import { B, impl } from "../prelude.ts";
@@ -64,6 +64,8 @@ import { NUMERIC, relationFor } from "./equations.ts";
 import { analyzer, type Choice, type Exec, type Fn, type Mode, type Plan } from "./modes.ts";
 import { seededGenerator } from "./random.ts";
 import { decimal, needsResolving, preludeDef, resolveArithmetic } from "./arith.ts";
+import { LIBRARY } from "./library.ts";
+import { reachedFrom } from "./reached.ts";
 import { FLOAT32_VARIANT, fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
 import { ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, INSTANT_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V } from "./std.ts";
@@ -1241,6 +1243,27 @@ function solveFraction(op: FractionOp, at: number, xs: (Q | undefined)[]): Q | n
 class OutOfSteps extends Error {}
 const prepared = new WeakMap<Code, { code: Code; owner: Map<Id, Id>; recursive: Map<Id, boolean>; runner?: ReturnType<typeof makeRunner> | null; info?: ReturnType<typeof infer>; spend?: () => boolean }>();
 
+// The library's definitions a rule run backwards reads besides the one it
+// runs (below: date year's dates made from day numbers, a text's reader
+// for its writer and back, show decimals' reader). A program cut down to
+// what main reaches (reached.ts: `ters run`, a compiled program's solver)
+// has the one and not the other, and the rule was skipped: date year(x) =
+// 2024 listed nothing (I427). Those are brought in from the library.
+const COMPANIONS: [string, string[]][] = [
+  ["date year", ["date of day number"]], ["instant at", ["date of day number", "time of seconds"]], ["json printed", ["json read"]],
+  ["show decimals of fraction", ["read fraction"]], ["show decimals of int", ["read int"]], ["show decimals of algebraic", ["read algebraic"]],
+  ...([["date text", "date read"], ["time text", "time read"], ["seconds of day", "time of seconds"], ["day number", "date of day number"], ["hex of", "bytes of hex"],
+    ["base64 of", "bytes of base64"], ["utf8 of", "text of utf8"], ["instant text", "instant read"], ["duration text", "duration read"], ["csv printed", "csv rows"]] as const)
+    .flatMap(([a, b]): [string, string[]][] => [[a, [b]], [b, [a]]]),
+];
+function withCompanions(code: Code): Code {
+  const wanted = COMPANIONS.flatMap(([d, more]) => (preludeDef(d) && code.nodes[preludeDef(d)!] ? more.map(preludeDef) : [])).filter((d): d is Id => !!d && !code.nodes[d] && !!LIBRARY.code.nodes[d]);
+  if (!wanted.length) return code;
+  const extra = reachedFrom(LIBRARY.code, wanted), mine: Code["nodes"] = {};
+  for (const id of nodeIds(extra.nodes)) if (!code.nodes[id]) mine[id] = extra.nodes[id];
+  return { nodes: nodesOver(code.nodes, mine), defs: [...code.defs, ...extra.defs.filter((d) => !code.nodes[d])] };
+}
+
 export function interpreter(given: Code, opts: Options = {}) {
   let ready = prepared.get(given);
   if (!ready) {
@@ -1251,7 +1274,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     const r = resolvedKnown(given, opts.info) ?? (needsResolving(given) ? resolvedFor(given, opts.info ?? infer(given), opts.names) : { code: given, info: opts.info });
     // A use with no body is read with its ports bound (L211e), and is as
     // resolved as the program it is made from.
-    const code = filled(r.code);
+    const code = withCompanions(filled(r.code));
     if (r.info) resolvedAlready(code, r.info);
     prepared.set(given, (ready = { code, info: r.info, owner: ownerOfTypeParts(code), recursive: new Map() }));
   }
