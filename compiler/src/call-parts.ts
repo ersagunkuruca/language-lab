@@ -55,7 +55,8 @@ const tailIn = (e: SExpr): boolean => ((e.k === "call" || e.k === "apply") && e.
 
 // Where a record comes from inside a function: an input taken apart, or
 // a call's answer given back as parts.
-type Src = { k: "param"; p: number } | { k: "call"; g: number };
+// `at`: the call, where its answer may yet be needed whole.
+type Src = { k: "param"; p: number } | { k: "call"; g: number; at?: SExpr };
 type Key = string;
 const pkey = (g: number, p: number): Key => `${g}/${p}`;
 
@@ -98,6 +99,11 @@ function callPartsIn(ir: CoreIR): number {
   // reads of its registers.
   const recursive = recursiveFuncs(fs);
   const PS = new Set<Key>(), S = new Set<number>();
+  // The calls of a function giving parts back whose answer is needed
+  // whole all the same (put in a record, given back whole): each makes
+  // the record from the parts where it is, as before, and the function
+  // stays split while some other call reads it by its parts.
+  const whole = new Set<SExpr>();
   fs.forEach((g, i) => {
     if (!eligible(g, i)) return;
     g.params.forEach((t, p) => { if (splittable(t) && leaves(t) <= MAX_LEAVES) PS.add(pkey(i, p)); });
@@ -110,12 +116,17 @@ function callPartsIn(ir: CoreIR): number {
     // Each function's uses checked against what is taken apart now.
     for (;;) {
       const drop = { ps: new Set<Key>(), s: new Set<number>() };
-      fs.forEach((f, k) => check(fs, f, k, PS, S, drop));
+      fs.forEach((f, k) => check(fs, f, k, PS, S, drop, whole));
       if (!drop.ps.size && !drop.s.size) break;
       drop.ps.forEach((x) => PS.delete(x));
       drop.s.forEach((x) => S.delete(x));
       changed = true;
     }
+    // A function giving parts back that no call reads by its parts: whole.
+    const read = new Set<number>();
+    const reads = (e: SExpr) => { if (e.k === "call" && !e.cps && S.has(e.fn) && !whole.has(e)) read.add(e.fn); kids(e).forEach(reads); };
+    fs.forEach((f) => reads(f.body));
+    for (const x of [...S]) if (!read.has(x)) { S.delete(x); changed = true; }
     // Then only what pays: a record made, reaching it.
     const fresh = freshness(fs, PS, S);
     for (const x of [...PS]) if (!fresh.ps.has(x)) { PS.delete(x); changed = true; }
@@ -150,7 +161,7 @@ function callPartsIn(ir: CoreIR): number {
       const t = f.params[p] as RType;
       sources.set(re(p), { t, leaf: new Map(leafPaths(t).map((q, j) => [q.join("."), ls[j]])) });
     }
-    wf.body = rewrite(fs, wf, mapLocals(f.body, re), S.has(g), PS, S, workers, sources, f.result);
+    wf.body = rewrite(fs, wf, mapLocals(f.body, re), S.has(g), PS, S, workers, sources, f.result, whole);
     made.push(wf);
     // The wrapper, for calls from outside.
     const args: SExpr[] = f.params.flatMap((t, p): SExpr[] => (leafOf.has(p) ? leafPaths(t as RType).map((q) => getAt({ k: "local", i: p }, t, q)) : [{ k: "local", i: p }]));
@@ -160,7 +171,7 @@ function callPartsIn(ir: CoreIR): number {
     f.body = S.has(g) ? given(f, call, f.result as RType, (ls) => remade(f.result as RType, (q) => ls.get(q.join("."))!)) : call;
     f.spends = false;
   }
-  for (let k = 0; k < n0; k++) if (!workers.has(k)) fs[k].body = rewrite(fs, fs[k], fs[k].body, false, PS, S, workers, new Map(), fs[k].result);
+  for (let k = 0; k < n0; k++) if (!workers.has(k)) fs[k].body = rewrite(fs, fs[k], fs[k].body, false, PS, S, workers, new Map(), fs[k].result, whole);
   fs.push(...made);
   return workers.size;
 }
@@ -176,10 +187,10 @@ function given(f: SFunc, call: SExpr, t: RType, body: (leaf: Map<string, SExpr>)
 
 // Does f, as things stand, use what is taken apart only by its parts?
 // What doesn't hold goes in `drop`.
-function check(fs: SFunc[], f: SFunc, k: number, PS: Set<Key>, S: Set<number>, drop: { ps: Set<Key>; s: Set<number> }) {
+function check(fs: SFunc[], f: SFunc, k: number, PS: Set<Key>, S: Set<number>, drop: { ps: Set<Key>; s: Set<number> }, wholeCalls: Set<SExpr>) {
   const alias = new Map<number, { src: Src; path: number[] }>();
   f.params.forEach((_, p) => { if (PS.has(pkey(k, p))) alias.set(p, { src: { k: "param", p }, path: [] }); });
-  const whole = (src: Src) => { if (src.k === "param") drop.ps.add(pkey(k, src.p)); else drop.s.add(src.g); };
+  const whole = (src: Src) => { if (src.k === "param") drop.ps.add(pkey(k, src.p)); else if (src.at) wholeCalls.add(src.at); else drop.s.add(src.g); };
   const chain = (x: SExpr): { src: Src; path: number[] } | null => {
     if (x.k === "local") return alias.get(x.i) ?? null;
     if (x.k === "get") { const c = chain(x.rec); return c && { src: c.src, path: [...c.path, x.i] }; }
@@ -202,7 +213,7 @@ function check(fs: SFunc[], f: SFunc, k: number, PS: Set<Key>, S: Set<number>, d
         if (v && !e.check && !e.seeded && splittable(f.locals[e.i])) { alias.set(e.i, v); walk(e.body, ctx); return; }
         if (e.value.k === "call" && !e.value.cps && S.has(e.value.fn) && !e.check && !e.seeded) {
           callArgs(e.value);
-          alias.set(e.i, { src: { k: "call", g: e.value.fn }, path: [] });
+          alias.set(e.i, { src: { k: "call", g: e.value.fn, at: e.value }, path: [] });
           walk(e.body, ctx);
           return;
         }
@@ -215,8 +226,8 @@ function check(fs: SFunc[], f: SFunc, k: number, PS: Set<Key>, S: Set<number>, d
         callArgs(e);
         if (S.has(e.fn) && !e.cps) {
           // Given back as parts: fine as f's answer if f gives parts back
-          // too, or as a part's input; not where it's needed whole.
-          if (ctx === "end" ? !(isS && (fs[e.fn].result as RType).key === (f.result as RType).key && e.tail) : ctx !== "part") drop.s.add(e.fn);
+          // too, or as a part's input; where it's needed whole, made there.
+          if (ctx === "end" ? !(isS && (fs[e.fn].result as RType).key === (f.result as RType).key && e.tail) : ctx !== "part") wholeCalls.add(e);
         } else if (ctx === "end" && isS && e.tail) drop.s.add(k);
         return;
       }
@@ -306,7 +317,9 @@ function freshness(fs: SFunc[], PS: Set<Key>, S: Set<number>): { ps: Set<Key>; s
 // f's body with what is taken apart as parts. `isS`: it gives its answer
 // back as parts. `sources`: its inputs taken apart, each part's local by
 // path. `res`: its answer's type as it was.
-function rewrite(fs: SFunc[], f: SFunc, body: SExpr, isS: boolean, PS: Set<Key>, S: Set<number>, workers: Map<number, number>, sources: Map<number, { t: RType; leaf: Map<string, number> }>, res: LType): SExpr {
+function rewrite(fs: SFunc[], f: SFunc, body: SExpr, isS: boolean, PS: Set<Key>, S: Set<number>, workers: Map<number, number>, sources: Map<number, { t: RType; leaf: Map<string, number> }>, res: LType, whole: Set<SExpr>): SExpr {
+  // A call giving its answer back as parts, read by them here.
+  const parted = (e: SExpr): e is Extract<SExpr, { k: "call" }> => e.k === "call" && !e.cps && S.has(e.fn) && !whole.has(e);
   // A local naming a source, or a part of one.
   const alias = new Map<number, { t: RType; leaf: Map<string, SExpr>; path: number[] }>();
   for (const [i, s] of sources) alias.set(i, { t: s.t, leaf: new Map([...s.leaf].map(([q, l]) => [q, { k: "local", i: l } as SExpr])), path: [] });
@@ -336,9 +349,10 @@ function rewrite(fs: SFunc[], f: SFunc, body: SExpr, isS: boolean, PS: Set<Key>,
     if (e.k === "let") {
       const v = chain(e.value);
       if (v && !e.check && !e.seeded && splittable(f.locals[e.i])) { alias.set(e.i, v); return leavesOf(e.body, t, lets); }
-      if (!e.check && !e.seeded && e.value.k === "call" && !e.value.cps && S.has(e.value.fn)) {
+      if (!e.check && !e.seeded && parted(e.value)) {
         const rt = fs[e.value.fn].result as RType, ps = leafPaths(rt), ls = ps.map((q) => tmp(typeAt(rt, q)));
-        ls.forEach((i, j) => lets.push({ i, value: j === 0 ? callOf(e.value as Extract<SExpr, { k: "call" }>, false) : partIn(rt, j) }));
+        const call = e.value;
+        ls.forEach((i, j) => lets.push({ i, value: j === 0 ? callOf(call, false) : partIn(rt, j) }));
         alias.set(e.i, { t: rt, leaf: new Map(ps.map((q, j): [string, SExpr] => [q.join("."), { k: "local", i: ls[j] }])), path: [] });
         return leavesOf(e.body, t, lets);
       }
@@ -353,7 +367,7 @@ function rewrite(fs: SFunc[], f: SFunc, body: SExpr, isS: boolean, PS: Set<Key>,
         const j = tmp(ft); lets.push({ i: j, value: v }); return [{ k: "local", i: j } as SExpr];
       });
     }
-    if (e.k === "call" && !e.cps && S.has(e.fn) && (fs[e.fn].result as RType).key === t.key) {
+    if (parted(e) && (fs[e.fn].result as RType).key === t.key) {
       const ps = leafPaths(t), ls = ps.map((q) => tmp(typeAt(t, q)));
       ls.forEach((i, j) => lets.push({ i, value: j === 0 ? callOf(e, false) : partIn(t, j) }));
       return ls.map((i): SExpr => ({ k: "local", i }));
@@ -369,8 +383,10 @@ function rewrite(fs: SFunc[], f: SFunc, body: SExpr, isS: boolean, PS: Set<Key>,
     const lets: Let[] = [], args: SExpr[] = [];
     e.args.forEach((a, q) => {
       if (PS.has(pkey(e.fn, q))) { args.push(...leavesOf(a, fs[e.fn].params[q] as RType, lets)); return; }
+      // Kept in the call where it only computes: a loop's `i + 1` stays
+      // its step (kept-arrays.ts counts it).
       const v = rw(a);
-      if (trivial(v)) { args.push(v); return; }
+      if (trivial(v) || plain(v)) { args.push(v); return; }
       const j = tmp(fs[e.fn].params[q]); lets.push({ i: j, value: v }); args.push({ k: "local", i: j });
     });
     return wrap(lets, { k: "call", fn: wi, args, tail });
@@ -402,7 +418,7 @@ function rewrite(fs: SFunc[], f: SFunc, body: SExpr, isS: boolean, PS: Set<Key>,
       case "let": {
         const v = chain(e.value);
         if (v && !e.check && !e.seeded && splittable(f.locals[e.i])) { alias.set(e.i, v); return rw(e.body); }
-        if (e.value.k === "call" && !e.value.cps && S.has(e.value.fn) && !e.check && !e.seeded) {
+        if (parted(e.value) && !e.check && !e.seeded) {
           const t = fs[e.value.fn].result as RType, call = callOf(e.value, false);
           return given(f, call, t, (leaf) => { alias.set(e.i, { t, leaf, path: [] }); return rw(e.body); });
         }
@@ -422,7 +438,7 @@ function rewrite(fs: SFunc[], f: SFunc, body: SExpr, isS: boolean, PS: Set<Key>,
     if (e.check || e.seeded) return null;
     const v = chain(e.value);
     if (v && splittable(f.locals[e.i])) { alias.set(e.i, v); return go(e.body); }
-    if (e.value.k === "call" && !e.value.cps && S.has(e.value.fn)) {
+    if (parted(e.value)) {
       const t = fs[e.value.fn].result as RType;
       return given(f, callOf(e.value, false), t, (leaf) => { alias.set(e.i, { t, leaf, path: [] }); return go(e.body); });
     }
@@ -434,7 +450,7 @@ function rewrite(fs: SFunc[], f: SFunc, body: SExpr, isS: boolean, PS: Set<Key>,
     if (e.k === "let") { const r = letThen(e, end); if (r) return r; }
     if (e.k === "if") return { ...e, cond: rw(e.cond), then: end(e.then), else: end(e.else), t: lt };
     if (e.k === "case") { const scrut = rw(e.scrut); return { ...e, scrut, arms: e.arms.map((a) => a && end(a)), result: lt }; }
-    if (e.k === "call" && e.tail && !e.cps && S.has(e.fn)) return into(e) ?? callOf(e, true);
+    if (e.k === "call" && e.tail && parted(e)) return into(e) ?? callOf(e, true);
     const lets: Let[] = [], xs = leavesOf(e, res as RType, lets);
     return wrap(lets, { k: "rt", fn: ["parts.out", ...leafPaths(res as RType).slice(1).map((q, j) => slot(typeAt(res, q), j + 1))].join("."), args: xs });
   };
@@ -444,7 +460,7 @@ function rewrite(fs: SFunc[], f: SFunc, body: SExpr, isS: boolean, PS: Set<Key>,
     if (e.k === "let") { const r = letThen(e, loopEnd); if (r) return r; }
     if (e.k === "if") return { ...e, cond: rw(e.cond), then: loopEnd(e.then), else: loopEnd(e.else) };
     if (e.k === "case") { const scrut = rw(e.scrut); return { ...e, scrut, arms: e.arms.map((a) => a && loopEnd(a)) }; }
-    if (e.k === "call" && e.tail && !e.cps && workers.has(e.fn)) return into(e) ?? callOf(e, true);
+    if (e.k === "call" && e.tail && !e.cps && workers.has(e.fn) && !S.has(e.fn)) return into(e) ?? callOf(e, true);
     return rw(e);
   };
   return isS ? end(body) : loopEnd(body);

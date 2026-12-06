@@ -398,12 +398,10 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
     if (!process.env.NO_CHOSEN_PARTS) chosenParts(lowered);
     // Records given to calls and given back by them as their parts
     // (call-parts.ts, C388): the flock's sums, no struct for each
-    // neighbour met; then a loop's record made afresh each round, and one
-    // made and read by its parts, as before.
-    if (!process.env.NO_CALL_PARTS && callParts(lowered)) {
-      loopRecords(lowered);
-      if (!process.env.NO_CHOSEN_PARTS) chosenParts(lowered);
-    }
+    // neighbour met; then a loop's record made afresh each round. Not
+    // chosen-parts again: it read strings' FFT twiddles field by field,
+    // each read bounds-checked again, 30% slower (C390).
+    if (!process.env.NO_CALL_PARTS && callParts(lowered)) loopRecords(lowered);
     // A closure given to a function made for it, as its captures (C327e).
     if (!process.env.NO_CLOSURE_PARTS) closureParts(lowered);
     intoAsSets(lowered);
