@@ -470,7 +470,14 @@ function rtFn(name: string, builtin?: BuiltinOf, tables?: TableSpec[], rand?: Re
     if (name.startsWith("solveOne:")) { const all = SOLVER.solve(name.slice(9), code, true, spend); return (...xs) => { const l = all(...xs) as Data; if (l.tag === NIL) throw FAIL; return l.fields[0]; }; }
     return (f) => { if (!code) throw new Unsupported("for some without the program"); return SOLVER!.exists(code, f); };
   }
-  if (name.startsWith("pick:")) { const [, j, bool] = name.split(":"); return (xs) => { const v = (xs as Value[])[Number(j)]; return bool ? (v as unknown) === true || (v as { tag?: Id }).tag === TRUE : v; }; }
+  // A Bool and a Float32 the solver answers, as compiled code holds them
+  // (a Float32 is its number, C373); a Float32 given to it, as its record.
+  if (name.startsWith("pick:")) {
+    const [, j, how] = name.split(":");
+    if (how === "f32") return (xs) => { const v = (xs as Value[])[Number(j)] as unknown; return typeof v === "number" ? v : (v as Data).fields[0]; };
+    return (xs) => { const v = (xs as Value[])[Number(j)]; return how ? (v as unknown) === true || (v as { tag?: Id }).tag === TRUE : v; };
+  }
+  if (name.startsWith("f32box:")) { const tag = name.slice(7); return (x) => (typeof x === "number" ? { tag, fields: [x] } : x); }
   const tm = TABLE.exec(name);
   if (tm && tables) return tableFn(tm[1], tables[Number(tm[2])], tm[3] === undefined ? undefined : Number(tm[3]));
   if (rand?.[name]) return rand[name] as (...xs: unknown[]) => unknown;

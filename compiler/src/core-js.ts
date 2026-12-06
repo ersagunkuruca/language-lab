@@ -43,6 +43,7 @@ import { ownedRecords } from "./owned-records.ts";
 import { ownedTables } from "./owned-tables.ts";
 import { envSet, zeroParts } from "./zero-parts.ts";
 import { ARITH, ARRAY_OPS, BYTES_V, FALSE, FIRST, HTML_V, PAIR_V, S, SECOND, TRUE } from "../../ters/src/lang/std.ts";
+import { FLOAT32_V } from "../../ters/src/lang/library.ts";
 import { STD_IMPL, STD_MANY } from "../../ters/src/lang/std-impl.ts";
 import { toList, type Runtime } from "../../ters/src/lang/run.ts";
 import { fusedProgram } from "./handlers.ts";
@@ -394,12 +395,15 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   // classes and read by their fields, so the program's loops over what
   // a plan gives see one shape of cons, not two, and reading a field
   // doesn't make the fields' array.
+  // A Float32 is its number (C373), in a plan too: made, the number; its
+  // one field read, the number itself.
   const own = (plan: string) => plan
     .replace(/\{ tag: ("[^"\\]*"), fields: \[([^[\]{}()]*)\] \}/g, (all, tag: string, args: string) => {
       const xs = args.trim() ? args.split(", ") : [];
+      if (JSON.parse(tag) === FLOAT32_V && xs.length === 1) return xs[0];
       return xs.every((x) => /^[\w$]+$/.test(x)) ? made(JSON.parse(tag), xs) : all;
     })
-    .replace(/\b([\w$]+)\.fields\[(\d+)\]/g, "($1.f$2 ?? $1.fields[$2])");
+    .replace(/\b([\w$]+)\.fields\[(\d+)\]/g, (_, x: string, i: string) => (i === "0" ? `(${x}.f0 ?? (typeof ${x} === "number" ? ${x} : ${x}.fields[0]))` : `(${x}.f${i} ?? ${x}.fields[${i}])`));
   const rtLines = [...rts].map(([n, v]) => {
     // A solve the equations' solver plans, its plan printed (C167a): no
     // node table and no evaluator for it.
