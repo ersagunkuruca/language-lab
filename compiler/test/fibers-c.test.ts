@@ -120,3 +120,21 @@ test("together, race, within, an aborting branch and together inside a branch, n
     assert.deepEqual(got, want);
   }
 });
+
+// C326b: a fiber's stack is kept for the next when it finishes, a handful
+// of them. A thousand handled computations, one after another and some
+// nested past what is kept, run as ters run's.
+test("many fibers one after another and nested, their stacks kept, native as ters run (C326b)", { skip }, () => {
+  const { want, got } = native((k) => {
+    const A = k.effect("Ask", [["ask", [], () => k.tref(NUMBER), "later"]]);
+    const asked = (body: Id) => k.handle(body, [{ variant: A.op.ask, names: ["rest"], body: ([rest]) => k.call(rest, k.lit(1)) }]);
+    // Twenty deep at once: more fibers alive than are kept.
+    let deep: Id = k.call(A.op.ask);
+    for (let j = 0; j < 20; j++) deep = asked(k.call(B.add, k.call(A.op.ask), deep));
+    k.define(k.def("main"), k.thunk(() => k.seq(
+      say(k, k.call(S.show, k.call(lib("sum"), k.call(lib("map"), k.call(lib("range from"), k.lit(0), k.lit(1000)), k.fn(["i"], (i) => asked(k.call(B.add, k.call(A.op.ask), i))))))),
+      say(k, k.call(S.show, asked(deep))))));
+  });
+  assert.deepEqual(want, ["500500\n21\n", "", 0]);
+  assert.deepEqual(got, want);
+});
