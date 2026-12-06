@@ -219,7 +219,7 @@ export function fractionCase(code: Code): { variant: Id; type: Id } | undefined 
     // matches its first fraction first: a compiled module ships only those
     // it reaches (larder's multiply fractions, I373).
     let n: Node | undefined;
-    for (const name of ["negate fraction", "multiply fractions", "add fractions", "subtract fractions", "divide fractions"] as const) {
+    for (const name of ["negate fraction", "multiply fractions", "add fractions", "subtract fractions", "divide fractions", "power of fraction"] as const) {
       n = code.nodes[PRELUDE_DEFS[name]];
       read.push([PRELUDE_DEFS[name], n]);
       if (n) break;
@@ -241,6 +241,14 @@ export function fractionCase(code: Code): { variant: Id; type: Id } | undefined 
         if (t && d) read.push([t.id, t], [d.id, d]);
         else read.length = 0;
       } else todo.push(...children(x));
+    }
+    // None of them held (a compiled program's solver is handed only what
+    // its solves reach: show of as fraction, I425): Rational itself, if
+    // the program holds it.
+    if (!found) {
+      const d = code.nodes[RATIONAL_TYPE_ID], t = d?.kind === "def" && d.body ? code.nodes[d.body] : undefined;
+      read.push([RATIONAL_TYPE_ID, d]);
+      if (t?.kind === "typedef" && t.variants.length === 1) { found = { variant: t.variants[0], type: RATIONAL_TYPE_ID }; read.push([t.id, t]); }
     }
     fractions.set(code, found);
     // Kept only when the answer names what it read: a typedef found with
