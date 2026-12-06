@@ -621,12 +621,15 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   const openDoes = (e: EffectsAt): Id[] => [...new Set([...doneBy(e.iface, e.field, INT_T, true)!, ...doneBy(e.iface, e.field, num, true)!, ...mayDo(e.iface, e.field)])];
   // The Choice of the uses at an open number type inside a search's inputs.
   function choicesIn(args: Id[]): void {
-    let inside: Set<Id> | undefined;
+    let inside: Set<Id> | undefined, typed: Set<number> | undefined;
     for (const e of s.effectsAt) {
       const t = s.resolve(e.t);
       if (t.t !== "var" || !s.arith.has(t.v)) continue;
       inside ??= new Set(args.flatMap((a) => subtree(code, a)));
-      if (inside.has(e.at) && openDoes(e).includes(CHOICE)) addTo(e, [CHOICE], t);
+      if (!inside.has(e.at)) continue;
+      // Not a definition's own variable, which its callers settle.
+      if (!typed) { typed = new Set(); for (const m of mono.values()) freeVars(s.zonk(m), s, typed); }
+      if (e.at && !typed.has(t.v) && openDoes(e).includes(CHOICE)) addTo(e, [CHOICE], t);
     }
   }
   function addTo(e: EffectsAt, effs: Id[], t: Type): boolean {
@@ -1269,23 +1272,22 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     const genVars = new Set<number>();
     for (const d of group) freeVars(s.zonk(mono.get(d)!), s, genVars);
     const carried: EffectsAt[] = [];
-    // A number type left open inside the group, in no definition's type
-    // still to come: it is made its default after the check (arith.ts:
+    // A number type left open inside a definition, in no definition's
+    // type still to come: it is made its default after the check (arith.ts:
     // Int, Rational or Float64), so a use there does what those may do,
     // known now, before the group's effects are judged: print(1 / 0)
     // has no answer at Rational, as at Float64 (I415).
-    let others: Set<number> | undefined;
+    let others: Set<number> | undefined, body: Set<Id> | undefined;
     const left = (v: number) => {
-      if (genVars.has(v) || !s.arith.has(v)) return false;
+      // (A definition alone, of a type with no variables: main, a step.
+      // In a generic one or a group, the rows are shared too widely.)
+      if (group.length > 1 || genVars.size || !s.arith.has(v)) return false;
       if (!others) { others = new Set(); for (const [d, t] of mono) if (!group.includes(d)) freeVars(s.zonk(t), s, others); }
       return !others.has(v);
     };
     s.effectsAt = s.effectsAt.filter((e) => {
       const t = s.resolve(e.t), vs = freeVars(t, s).vars;
-      if (t.t === "var" && left(t.v)) {
-        addTo(e, openDoes(e), t);
-        return false;
-      }
+      if (e.at && t.t === "var" && left(t.v) && (body ??= new Set(group.flatMap((d) => subtree(code, d)))).has(e.at) && openDoes(e).includes(CHOICE)) addTo(e, [CHOICE], t);
       if (![...vs].some((v) => genVars.has(v))) return true;
       // Kept live too, for showIn: nothing binds a scheme's own variables.
       if (t.t === "var") { carried.push(e); return true; }
