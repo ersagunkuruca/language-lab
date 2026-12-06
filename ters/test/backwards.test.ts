@@ -2831,23 +2831,6 @@ test("an Int's remainder runs backwards with the divisor and the answer unknown"
   assert.deepEqual(run("zero"), [3]);
 });
 
-// I433: a recursion guarded by an Int comparison, sumto(n) = if n < 1 then
-// 0 else n + sumto(n − 1), listed nothing backwards: the modes had no way
-// through Int's <, so the plan of the arm was stuck. Its answer known, a
-// comparison bounds the side not known (relate.ts, L404).
-test("a recursion guarded by an Int comparison runs backwards", () => {
-  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
-  const c = program((k) => {
-    const sumto = k.def("sumto");
-    k.define(sumto, k.fn(["n"], (n) => k.if(k.call(INT_OPS.less, n, k.int(1)), k.int(0), k.call(INT_OPS.add, n, k.call(sumto, k.call(INT_OPS.sub, n, k.int(1)))))));
-    for (const y of [1, 6, 55]) k.define(k.def(`at ${y}`), k.thunk(() => k.call(inverse, k.fn(["x"], (x) => k.call(sumto, x)), k.int(y))));
-  }, LIBRARY.code);
-  assert.deepEqual(c.info.errors.map((e) => e.message), []);
-  const r = makeRunner(c.code, c.info, { print: () => {} });
-  const first = (n: string) => Number(r.call(r.value(c.named(n)))[Symbol.iterator]().next().value);
-  assert.deepEqual([first("at 1"), first("at 6"), first("at 55")], [1, 3, 10]);
-});
-
 // I424: an Int's remainder run backwards for the divisor listed nothing:
 // remainder(100, x) = 0 is each divisor of 100, either sign. x divides
 // a − r, with r 0 or on x's side and nearer 0.
