@@ -107,6 +107,11 @@ export const rangeArray = (n: number): ArrayView => {
   for (let i = 0; i < k; i++) { madeItem(i); xs[i] = i; }
   return new ArrayView(versionOf({ items: xs, lo: 0, hi: k }), 0, k);
 };
+// An array over a JS array its maker hands over and keeps no hold of, as
+// it is, with no room at its ends: a push copies it, as rangeArray's.
+// neighbours' lists (C401): arrayOf's copy into room at both ends was a
+// fifth of flock's bytes.
+export const arrayTaking = (xs: unknown[]): ArrayView => new ArrayView(versionOf({ items: xs, lo: 0, hi: xs.length }), 0, xs.length);
 // Either kind of array value: a view, or { tag, fields } made elsewhere
 // (a value read back from JSON).
 export const arrayView = (a: ArrayValue): ArrayView => (a instanceof ArrayView ? a : arrayOf(a.fields, 1));
