@@ -155,6 +155,17 @@ test("as float64(0.5 / 3) is the fraction's Float64", () => {
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
 
+// Nor is as float64 of a power of whole numbers Float32's, which overflowed
+// past 2¹²⁷ (I414): power(2, 200) is still one of several meanings there.
+test("as float64(power(2, 200)) is worked out as an Int, not at Float32", () => {
+  did("open", { path: fresh() });
+  for (const [text, value] of [
+    ["as float64(power(2, 200))", "1.6069380442589903e+60 : Float64"],
+    ["as float64(power(2, 1023))", "8.98846567431158e+307 : Float64"],
+    ["as float64(power(2, 3))", "8 : Float64"],
+  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
+});
+
 // ^ with a whole exponent written is the one power, exact in the base's own
 // type (Ersagun 2026-12-01: "Exact, in the base's own type"), and prints as
 // ^; a fractional or negative exponent is Float64's pow (L299o).

@@ -795,7 +795,11 @@ function leaveOpen(info: Info, t: Typed): Typed {
   const settles = (op: Id) => args.filter((a, i) => open(a) && fixedAt(op, i)).length;
   // The program's own meaning before the library's whatever it settles
   // (E220: clinic's div(n, top), not html's div).
-  const exotic = (op: Id) => args.filter((a, i) => open(a) && exoticAt(op, i)).length;
+  // A call still read as one of several meanings (power(2, 200): Int's,
+  // Float64's or Power's) is as unsettled there: as float64 of it is
+  // Int's, not Float32's, which would work 2²⁰⁰ out at Float32 (I414).
+  const several = (a: Typed) => "op" in a && !!a.alts && a.alts.length > 1;
+  const exotic = (op: Id) => args.filter((a, i) => (open(a) || several(a)) && exoticAt(op, i)).length;
   // Of the rest, Int's before Float64's own twin of it: a count or a
   // position is an Int, so range(n) of an open n is Int's range (L147b),
   // not the one std happens to declare first. Where a generic one is
