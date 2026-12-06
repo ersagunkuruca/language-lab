@@ -5,6 +5,11 @@ import { nodesOfKindIn, children, type Code, type Id, type Node, nodeValues } fr
 // `together`, `map` and `flat map` (fuse-walks.ts; the trees module's for arrays too, C42), `keep` and `any pass`, `within reach` and `reaches` (fuse-steps.ts), a bake's decoder's (G16, BAKING.md), and the checks a printer's arms make (descent.ts). A table,
 // so that a compiled program that solves doesn't carry the library (library/prelude.json, 4 MB) to look them up
 // (C137d2); test/prelude-ids.test.ts checks it against the prelude.
+// A library type's private constructor the solver keeps the rule of
+// (relate.ts KEPT): Float32's, whose value is one a binary32 has.
+// test/prelude-ids.test.ts checks it against the numbers module.
+export const FLOAT32_VARIANT = "@02krlon2v897orsah3uj5pv1tl:2";
+
 export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "add fractions": "@ub0q9rs5ueslvltp68n4uir06e",
  "subtract fractions": "@742rd72u123rn8bbi5joeje9kc",
