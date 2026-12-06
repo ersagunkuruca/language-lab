@@ -157,6 +157,7 @@ export const implementationOf = (info: Info, iface: Id, t: Type): Id | undefined
 export interface Options { pins?: Pins; hidden?: Iterable<Id>; insiders?: Iterable<Id>; library?: Iterable<Id>; cache?: CheckCache; bodiesLater?: boolean; firstVar?: number; ends?: Iterable<Id>; units?: false }
 
 const num: Type = { t: "con", id: NUMBER, args: [] };
+const INT_T: Type = { t: "con", id: INT, args: [] };
 const ARITH_WHAT = {
   arith: "a Number (Int, Rational, Float64, Fixed, Complex, or one case whose fields are all Float64s)",
   less: "a type with < (a Number but Complex, Text, or a type with an Ordered of its own)",
@@ -614,6 +615,19 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       return false;
     });
     return changed;
+  }
+  // What a number type left open may do, whichever it is made: Int's,
+  // Float64's, or what the interface lets any implementation do.
+  const openDoes = (e: EffectsAt): Id[] => [...new Set([...doneBy(e.iface, e.field, INT_T, true)!, ...doneBy(e.iface, e.field, num, true)!, ...mayDo(e.iface, e.field)])];
+  // The Choice of the uses at an open number type inside a search's inputs.
+  function choicesIn(args: Id[]): void {
+    let inside: Set<Id> | undefined;
+    for (const e of s.effectsAt) {
+      const t = s.resolve(e.t);
+      if (t.t !== "var" || !s.arith.has(t.v)) continue;
+      inside ??= new Set(args.flatMap((a) => subtree(code, a)));
+      if (inside.has(e.at) && openDoes(e).includes(CHOICE)) addTo(e, [CHOICE], t);
+    }
   }
   function addTo(e: EffectsAt, effs: Id[], t: Type): boolean {
     const row = s.resolveRow(e.row), missing = effs.filter((x) => !row.effs.includes(x));
@@ -1255,8 +1269,23 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     const genVars = new Set<number>();
     for (const d of group) freeVars(s.zonk(mono.get(d)!), s, genVars);
     const carried: EffectsAt[] = [];
+    // A number type left open inside the group, in no definition's type
+    // still to come: it is made its default after the check (arith.ts:
+    // Int, Rational or Float64), so a use there does what those may do,
+    // known now, before the group's effects are judged: print(1 / 0)
+    // has no answer at Rational, as at Float64 (I415).
+    let others: Set<number> | undefined;
+    const left = (v: number) => {
+      if (genVars.has(v) || !s.arith.has(v)) return false;
+      if (!others) { others = new Set(); for (const [d, t] of mono) if (!group.includes(d)) freeVars(s.zonk(t), s, others); }
+      return !others.has(v);
+    };
     s.effectsAt = s.effectsAt.filter((e) => {
       const t = s.resolve(e.t), vs = freeVars(t, s).vars;
+      if (t.t === "var" && left(t.v)) {
+        addTo(e, openDoes(e), t);
+        return false;
+      }
       if (![...vs].some((v) => genVars.has(v))) return true;
       // Kept live too, for showIn: nothing binds a scheme's own variables.
       if (t.t === "var") { carried.push(e); return true; }
@@ -1825,6 +1854,11 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           // this call takes the input, or a search here (all, first) let it
           // through and the Choice was left unhandled (L327).
           if (s.effectsAt.length) usesDo(false);
+          // One whose number type is still open (inverse((x) => mod(x, 0),
+          // 0), x's type made its default after the check): any type it
+          // may be has no answer at some inputs, so its Choice is the
+          // search's to handle, here, before the search takes it (I415).
+          if (search && s.effectsAt.length) choicesIn(n.args);
           try {
             try { s.unify(fr, { t: "fn", params, ret, eff: here }); }
             catch (e) { if (!(e instanceof TypeError) || e.constructor !== TypeError || back || fr.t !== "fn" || fr.params.length !== params.length || !liftLate(n, fr, params)) throw e; s.unify(fr, { t: "fn", params, ret, eff: here }); }

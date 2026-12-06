@@ -385,3 +385,16 @@ test("all(() => show(read number(\"0.10\"))) typed shows 0.1", () => {
     ['all(() => show(read number("3")))', '["3"] : List Text'],
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
+
+// A divide at a number type left open is a Choice, as Float64's is: at
+// Rational, its default, 1 / 0 has no answer. print(show(1 / 0)) was
+// taken as a plain Console action and then stopped with no result (I415).
+test("1 / 0 at an open number type is a Choice the program must handle", () => {
+  did("open", { path: fresh() });
+  did("define", { name: "main", kind: "function", params: [] });
+  const r = call("replace", { at: "main", find: "□", text: "print(show(1 / 0))" });
+  assert.ok(r.error && /while a Choice is open/.test(r.text), r.text);
+  did("replace", { at: "main", find: "□", text: "print(show(first(1 / 0, else 7)))" });
+  assert.match(did("eval", { text: "first(1 / 0, else 7)" }), /^= 7 :/);
+  assert.equal(did("eval", { text: "show(1 / 3)" }), '= "1/3" : Text');
+});
