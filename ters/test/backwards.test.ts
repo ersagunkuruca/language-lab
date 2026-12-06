@@ -2489,6 +2489,28 @@ test("an Int's bits and run backwards", () => {
   assert.deepEqual(run("and, a bit missing"), []);
 });
 
+// L419: an Int's equation that holds whatever it is, x − x = 0 or
+// x + 1 − x = 1, was dropped and left x open, so nothing was listed. It
+// leaves x any Int, tried the nearest 0 first; x + 1 − x = 2 has none.
+test("an Int's equation that always holds tries every Int", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const inverse = find("inverse");
+  const c = program((k) => {
+    const once = (f: (x: Id) => Id, y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.first, k.thunk(() => k.call(inverse, k.fn(["x"], f), k.int(y))), k.thunk(() => k.call(S.fail))))));
+    const fuelled = (f: (x: Id) => Id, y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.fuel, k.int(60), k.thunk(() => k.call(inverse, k.fn(["x"], f), k.int(y)))))));
+    const all = (f: (x: Id) => Id, y: number) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["x"], f), k.int(y)))));
+    k.define(k.def("less itself"), once((x) => k.call(INT_OPS.sub, x, x), 0));
+    k.define(k.def("one more less itself"), fuelled((x) => k.call(INT_OPS.sub, k.call(INT_OPS.add, x, k.int(1)), x), 1));
+    k.define(k.def("never"), all((x) => k.call(INT_OPS.sub, k.call(INT_OPS.add, x, k.int(1)), x), 2));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Value[]).map(Number);
+  assert.deepEqual(run("less itself"), [0]);
+  assert.deepEqual(run("one more less itself").slice(0, 5), [0, 1, -1, 2, -2]);
+  assert.deepEqual(run("never"), []);
+});
+
 // L392: an array around an unknown item is held as its list until the
 // item is known, so what reads its items reads that list: sum(tensor
 // items(tensor of([2], [x, 2]))) = 5 listed nothing, the array waiting

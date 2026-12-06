@@ -292,7 +292,7 @@ const hasVars = (t: Term, v?: LVar): boolean => {
   const todo = [t];
   while (todo.length) {
     const x = todo.pop()!;
-    if (x instanceof LVar && (!v || x === v)) return true;
+    if (x instanceof LVar && (!v || x.n === v.n)) return true;
     if (isData(x)) todo.push(...x.fields);
   }
   return false;
@@ -634,12 +634,13 @@ function bounding(t: Term, lo: bigint | undefined, hi: bigint | undefined, s: St
   if (!(v instanceof LVar)) return s;
   let l = lo, h = hi;
   for (const b of s.bounds ?? []) {
-    if (walk(b.v, s) !== v) continue;
+    const w = walk(b.v, s);
+    if (!(w instanceof LVar) || w.n !== v.n) continue;
     if (b.lo !== undefined && (l === undefined || b.lo > l)) l = b.lo;
     if (b.hi !== undefined && (h === undefined || b.hi < h)) h = b.hi;
   }
   if (l !== undefined && h !== undefined && l > h) return null;
-  return { ...s, bounds: [...(s.bounds ?? []), { v, lo: l, hi: h, any: any || (s.bounds ?? []).some((b) => b.any && walk(b.v, s) === v) }] };
+  return { ...s, bounds: [...(s.bounds ?? []), { v, lo: l, hi: h, any: any || (s.bounds ?? []).some((b) => { const w = walk(b.v, s); return b.any && w instanceof LVar && w.n === v.n; }) }] };
 }
 // An answer left open with an Int unknown between two bounds has each
 // Int between them tried, the least first: keep([1, 2, 3, 4], (y) => x <
@@ -657,8 +658,9 @@ function* boundsTried(st: State, open: (s: State, v?: LVar) => boolean): Generat
     // is tried without end: one inside (a text's length where
     // starts with is false) would list nothing forever, and one a wait
     // still tests (box corner i, below 4 and its bits) is a search whose
-    // endless failures run a fuel out, losing what it found.
-    if (!(v instanceof LVar) || (b.lo === undefined && b.hi === undefined && !b.any) || ((b.lo === undefined || b.hi === undefined) && (!open(st, v) || testedOn(v, st)))) continue;
+    // endless failures run a fuel out, losing what it found. Any Int fits
+    // one said to be any (L415, L419), so what reads it is no search.
+    if (!(v instanceof LVar) || (b.lo === undefined && b.hi === undefined && !b.any) || ((b.lo === undefined || b.hi === undefined) && (!open(st, v) || (!b.any && testedOn(v, st))))) continue;
     if (b.lo === undefined && b.hi === undefined) {
       for (let k = 0n; ; k = k > 0n ? -k : 1n - k) {
         if (st.spend && !st.spend()) return;
@@ -674,6 +676,9 @@ function* boundsTried(st: State, open: (s: State, v?: LVar) => boolean): Generat
   }
   yield st;
 }
+// Two terms the same unknown: one made again from its number is another
+// object.
+const sameVar = (t: Term, v: LVar) => t instanceof LVar && t.n === v.n;
 // Whether an equation or a wait, awake or asleep, may still read v, past
 // the Int comparisons of v alone that its bounds already say.
 function testedOn(v: LVar, s: State): boolean {
@@ -682,7 +687,7 @@ function testedOn(v: LVar, s: State): boolean {
   // A wait that names nothing unknown and still waits (first, for its
   // body's unknowns) may read v too.
   if (s.waits.some((w) => { const reads = waitReads(w), on = reads && unknownsIn(reads, s); return !said(w) && (!on || on.length === 0 || on.includes(v.n)); })) return true;
-  return s.eqs.some((e) => [...varsOf(e.lhs), ...varsOf(e.rhs)].some((x) => x.startsWith("?") && walk(new LVar(+x.slice(1)), s) === v));
+  return s.eqs.some((e) => [...varsOf(e.lhs), ...varsOf(e.rhs)].some((x) => x.startsWith("?") && sameVar(walk(new LVar(+x.slice(1)), s), v)));
 }
 // A count left to be tried at the end (L395).
 const counting = (n: Term, s: State): State => { const v = walk(n, s); return v instanceof LVar ? { ...s, counts: [...(s.counts ?? []), v] } : s; };
@@ -803,10 +808,15 @@ function solveSome(s: State): Stream | undefined {
   }
   // An equation that holds whatever its unknown is (0 = 0 · angle, at the
   // origin) says nothing about it: it's dropped, and the unknown stays free.
+  // An Int's (x − x = 0) leaves it any Int, tried at the end (L419).
   const vars = (e: Eq) => [...new Set([...varsOf(e.lhs), ...varsOf(e.rhs)])];
   const always = (e: Eq) => { const [x] = vars(e); return [0.37, -1.9, 2.6].every((t) => { const l = evalExpr(e.lhs, { [x]: t }), r = evalExpr(e.rhs, { [x]: t }); return Number.isFinite(l) && close(l, r); }); };
   const empty = s.eqs.filter((e) => !e.exact && vars(e).length === 1 && always(e));
-  if (empty.length) return settle({ ...s, eqs: s.eqs.filter((e) => !empty.includes(e)) });
+  if (empty.length) {
+    let t: State = { ...s, eqs: s.eqs.filter((e) => !empty.includes(e)) };
+    for (const e of empty) if (e.whole) t = bounding(new LVar(+vars(e)[0].slice(1)), undefined, undefined, t, true)!;
+    return settle(t);
+  }
   const numeric = s.eqs.filter((e) => !e.exact);
   const one = numeric.filter((e) => new Set([...varsOf(e.lhs), ...varsOf(e.rhs)]).size === 1);
   // Each operation's output put where it is used, when that leaves one
@@ -835,6 +845,9 @@ function solveSome(s: State): Stream | undefined {
     const eq: Eq = { lhs, rhs }, [x, ...more] = vars(eq);
     return x && !more.length ? { ...eq, whole: numeric.some((e) => e.whole && vars(e).includes(x)) } : null;
   })();
+  // The same put together (x + 1 − x = 1): the operations' own waits
+  // still work out and check the rest once it is known.
+  if (inlined?.whole && always(inlined)) return settle(bounding(new LVar(+vars(inlined)[0].slice(1)), undefined, undefined, { ...s, eqs: s.eqs.filter((e) => !numeric.includes(e)) }, true)!);
   const tries = [...one.map((e) => [e]), ...(inlined ? [[inlined]] : []), ...(numeric.length <= 6 && numeric.length > 1 ? [numeric] : [])];
   for (const group of tries) {
     const ports = [...new Set(group.flatMap((e) => [...varsOf(e.lhs), ...varsOf(e.rhs)]))];
