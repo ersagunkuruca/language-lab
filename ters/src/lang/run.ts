@@ -97,9 +97,15 @@ export function* solveAnswers(code: Code, n: Use, known: Record<string, unknown>
 // (`sameNumber` below); this tolerance is the solver's alone (L197).
 // Only a finite gap is near: past the largest float the tolerance itself is
 // ∞, which would make ∞ equal to −∞, and 1e308 to ∞ (BACKLOG L81).
+// Near zero the gap allowed is 1e-10, not 1e-9 (Ersagun's card, 2026-12-07,
+// chose 1e-12): 1e-9 and 0 are two numbers to whoever reads the answer, and
+// simplify run backwards took product(number(0), x) for number(1e-9);
+// rounding noise (sin(π) is 1.2e-16) still meets 0. At 1e-12 a root the
+// scan found was refused for what was left of it: polar's angle at (0, 2)
+// came out −61.26, not π/2.
 export const close = (a: number, b: number) => {
   const gap = Math.abs(a - b);
-  return a === b || (gap < Infinity && gap <= 1e-9 * (1 + Math.abs(a) + Math.abs(b)));
+  return a === b || (gap < Infinity && gap <= 1e-9 * (0.1 + Math.abs(a) + Math.abs(b)));
 };
 
 
