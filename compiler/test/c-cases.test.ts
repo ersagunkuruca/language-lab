@@ -16,6 +16,10 @@ import { lowerScalar } from "../src/scalar.ts";
 import { emitC } from "../src/c.ts";
 import { emitWasm, runMain } from "../src/wasm.ts";
 import { compile, skip } from "./c-harness.ts";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { call } from "../../ters/mcp/server.ts";
 
 // Pairs collate orders, each in a locale with a tailoring and in root.
 const PAIRS: [string, string, string][] = [["çay", "cevap", "tr"], ["ıl", "il", "tr"], ["ñu", "nz", "es"], ["бык", "bus", "ru"], ["łza", "lza", "pl"], ["cote", "côte", "en"], ["ärm", "zon", "sv"]];
@@ -62,4 +66,25 @@ test("WebAssembly runs them too", async () => {
   const out: string[] = [];
   assert.equal(await runMain(l, emitWasm(l), "main", [], { print: (s) => out.push(s) }), 0);
   assert.equal(out.map((x) => `${x}\n`).join(""), evaluator(p));
+});
+
+// collated given to sort with, as `ters wasi` builds it (I446): the
+// library's `collated` kept its type, which `table collated`'s Diverge
+// isn't in, so its closure gave a status sort with's type didn't take and
+// the module failed to load ("call[1] expected type (ref null 39)").
+test("sort with collated(locale) loads and runs on WebAssembly (I446)", () => {
+  const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
+  const dir = join(mkdtempSync(join(tmpdir(), "collated-wasi-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+  ask("open", { path: dir });
+  ask("define", { name: "main", kind: "function", params: [] });
+  ask("replace", { at: "main", find: "□", text: 'print(show(sort with(["b", "A", "c"], collated(locale("en")))))\nprint(show(sort with(["dağ", "çay", "cam"], collated(locale("tr")))))' });
+  const wasm = join(dir, "..", "p.wasm");
+  const b = spawnSync(process.execPath, [lab, "wasi", dir, "-o", wasm], { encoding: "utf8", env: { ...process.env, TERS_NO_KEPT_OUTPUT: "1" } });
+  assert.equal(b.status, 0, b.stderr);
+  const w = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `import { WASI } from "node:wasi"; import { readFileSync } from "node:fs"; import { wasiImports } from ${JSON.stringify(join(import.meta.dirname, "../src/wasi-imports.ts"))}; const w = new WASI({ version: "preview1", args: ["p"], returnOnExit: true }); process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(process.argv[1])), wasiImports(w)));`, wasm], { encoding: "utf8" });
+  assert.equal(w.stdout, '["A", "b", "c"]\n["cam", "çay", "dağ"]\n', w.stderr);
 });
