@@ -793,10 +793,11 @@ test("an Int polynomial run backwards finds every whole root, however far", () =
 // L310 (Ersagun's card, 2026-12-01): remainder run backwards listed
 // nothing, though answers exist; endlessly many, so the nearest, as a
 // periodic family's are.
+// Endless, nearest first (R14 §2): with fuel, as many as it gives.
 test("an Int's remainder run backwards lists the nearest answers", () => {
   const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
   const c = program((k) => {
-    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
+    const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.fuel, k.int(200), k.thunk(() => k.call(inverse, f, y))))));
     const by = (n: number) => k.fn(["x"], (x) => k.call(INT_OPS.remainder, x, k.int(n)));
     k.define(k.def("thirds"), all(by(3), k.int(1)));
     k.define(k.def("negative"), all(by(-3), k.int(-1)));
@@ -807,7 +808,9 @@ test("an Int's remainder run backwards lists the nearest answers", () => {
   const r = makeRunner(c.code, c.info, { print: () => {} });
   const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]) as number[];
   assert.deepEqual(run("thirds").slice(0, 6), [1, -2, 4, -5, 7, -8]);
-  assert.equal(run("thirds").length, 129);
+  // Past the 64 rounds it once stopped at.
+  assert.equal(run("thirds").length, 200);
+  assert.ok(run("thirds").map(Number).includes(250));
   assert.deepEqual(run("negative").slice(0, 4), [-1, 2, -4, 5]);
   assert.deepEqual(run("too big"), []);
   assert.deepEqual(run("wrong sign"), []);

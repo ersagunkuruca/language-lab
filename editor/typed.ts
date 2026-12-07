@@ -26,9 +26,10 @@ import { planSolve } from "../ters/src/lang/solve.ts";
 import { solveMode } from "../ters/src/lang/modes.ts";
 import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SHOW_ANY, SIGS, TRUE, TUPLE_MAX, WHOLE_POWER } from "../ters/src/lang/std.ts";
 import { tuplePart, tupleVariant } from "../ters/src/lang/std-values.ts";
+import { LIST } from "../ters/src/lang/std-ids.ts";
 import { INT, NUMBER, STRING, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
 import { parseUnit, type Unit } from "../ters/src/units.ts";
-import { keptDigits, ratioParts, read as readInt } from "../ters/src/lang/int.ts";
+import { keptDigits, litValue, ratioParts, read as readInt } from "../ters/src/lang/int.ts";
 import { DEF_VALUE, type Value } from "../ters/src/lang/run.ts";
 import { parseValue } from "../ters/src/lang/values.ts";
 import { choose, representationsIn } from "../ters/src/lang/represent.ts";
@@ -369,8 +370,9 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   const scope = new Map<string, Id>();
   for (const d of code.defs) if (all[d]) scope.set(all[d], d);
   for (const b of defId ? scopeAt(code, defId, hole) : []) if (all[b]) scope.set(all[b], b);
-  const r = typedOut(text, code, all, scope);
-  if ("error" in r) return { ok: false, reason: readError(text, r.error, code, all, scope) };
+  const r0 = typedOut(text, code, all, scope);
+  if ("error" in r0) return { ok: false, reason: readError(text, r0.error, code, all, scope) };
+  const r = unlisted(info, r0);
   // A name alone is already in the palette's list.
   if ("ref" in r) return { ok: false, reason: "a name alone is listed already" };
   // A whole number where an Int goes is an Int: 0 in slice's position. And
@@ -460,7 +462,22 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
     const found = firstFitting(meant, (t) => written(code, names, info, hole, text, t, wholes(t), defId).ok || (wholes(t) && written(code, names, info, hole, text, t, false, defId).ok));
     if (found) return fitOf(found);
   }
+  // Its inputs read as one list and that list refused (sort([1], 2)): the
+  // count is what's wrong (I450).
+  if ("listed" in r && r.listed) return { ok: false, reason: `${all[r.op] ?? "it"} takes 1 input, given ${(r.args[0] as { args: Typed[] }).args.length}` };
   return listsJoined(refusal(first! as TEdit & { ok: false }, why, overloaded(r, all)));
+}
+// sum(1, 2, 3) is sum([1, 2, 3]) only where the one input is a List
+// (I450): round(0.125, 2) was round of a list, refused as "round works
+// only on a Number with <" where it takes 1 input and was given 2.
+function unlisted(info: Info, t: Typed): Typed {
+  if (!("op" in t)) return t;
+  const args = t.args.map((a) => unlisted(info, a));
+  if (t.listed) {
+    const input = (id: Id) => { const ty = info.schemes.get(id)?.type; return ty?.t === "fn" ? info.subst.resolve(ty.params[0]) : undefined; };
+    if (!(t.alts ?? [t.op]).some((id) => { const i = input(id); return !i || (i.t === "con" && i.id === LIST); })) return { op: t.op, args: (args[0] as { args: Typed[] }).args, ...(t.alts ? { alts: t.alts } : {}) };
+  }
+  return { ...t, args };
 }
 // ++ joins texts; lists are joined by append (I377: `++` between lists was
 // "join text needs Text here, got List (Item, Int)", append being meant).
@@ -1034,7 +1051,7 @@ function readings(t: Typed): Typed[] {
 // time · time, gives that many (L128b, the text L128c prints): the parts
 // written out are its tuple. A relation, (s, d) → a, b = condition, has
 // its results among its inputs and the condition as its body (L225e).
-type Typed = { value: Value; float?: true; unit?: Unit } | { ref: Id } | { hole: true } | { let: { id: Id; name: string }; be: Typed; rest: Typed } | { op: Id; args: Typed[]; alts?: Id[]; guess?: Record<Id, Id>; glyph?: true } | { params: { id: Id; name: string }[]; body: Typed; results?: { id: Id; name: string }[] } | { cond: Typed; then: Typed; else: Typed } | { apply: Typed; args: Typed[] } | { use: Id; ports: string[]; args: Typed[]; binds?: { port: string; id: Id; name: string }[] };
+type Typed = { value: Value; float?: true; unit?: Unit } | { ref: Id } | { hole: true } | { let: { id: Id; name: string }; be: Typed; rest: Typed } | { op: Id; args: Typed[]; alts?: Id[]; guess?: Record<Id, Id>; glyph?: true; listed?: true } | { params: { id: Id; name: string }[]; body: Typed; results?: { id: Id; name: string }[] } | { cond: Typed; then: Typed; else: Typed } | { apply: Typed; args: Typed[] } | { use: Id; ports: string[]; args: Typed[]; binds?: { port: string; id: Id; name: string }[] };
 // The operators are read from the notation itself (styles/blocks.json),
 // loosest first: each glyph is every function drawn with it, and the first
 // that type-checks is the one meant. The generic arithmetic comes first, so
@@ -1393,7 +1410,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // a shorthand to type; the text prints it with its brackets (E221).
     const one = (id: Id) => { const d = code.nodes[id]; const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null; return b?.kind === "lambda" ? b.params.length : -1; };
     if (alts.length && args.length > 1 && args.every((a) => !("error" in a)) && alts.every((id) => one(id) === 1)) {
-      return { op: alts[0], args: [{ op: S.listOf, args: args as Typed[] }], alts };
+      return { op: alts[0], args: [{ op: S.listOf, args: args as Typed[] }], alts, listed: true };
     }
     // as float64(0.5), the library's, of a number written: that number as
     // a Float64, as the text prints one (L299d). Read as the call, the
@@ -1813,7 +1830,7 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
       if ("n" in w) {
         const n = of && w.digits !== undefined ? readInt(w.digits)[0] ?? w.n : w.n;
         const kept = !of && w.digits !== undefined ? keptDigits(w.digits) : undefined;
-        nodes[id] = { id, kind: "lit", value: typeof n === "number" ? n : String(n), ...(of ? { of } : {}), ...(kept !== undefined ? { digits: kept } : {}) };
+        nodes[id] = { id, kind: "lit", value: litValue(n), ...(of ? { of } : {}), ...(kept !== undefined ? { digits: kept } : {}) };
       } else if (spelled) nodes[id] = { id, kind: "lit", value: `${w.p}/${w.q}`, of };
       else call(w.op, [lit(w.p, undefined), lit(w.q, undefined)], id);
     }
@@ -2058,7 +2075,7 @@ export function setLit(code: Code, names: Names, info: Info, id: Id, raw: string
     // Any size; digits are kept as text when they don't fit a safe integer.
     const [n] = readInt(raw.trim());
     if (n === undefined) return { ok: false, reason: "this is a whole number; that isn't one" };
-    return guardTyped(info, replace(code, id, () => ({ kind: "lit", value: typeof n === "number" ? n : String(n), of: INT })), names, id, "Changed a literal.");
+    return guardTyped(info, replace(code, id, () => ({ kind: "lit", value: litValue(n), of: INT })), names, id, "Changed a literal.");
   }
   const at: Type | undefined = old.of ? { t: "con", id: old.of, args: [] } : undefined;
   if (spelledByLiteral(info, at)) {
@@ -2078,7 +2095,7 @@ export function setLit(code: Code, names: Names, info: Info, id: Id, raw: string
     const t = info.typeOf.get(id), settled = t ? info.subst.resolve(t) : undefined;
     const [n] = readInt(raw.trim());
     if (n !== undefined && ((settled?.t === "con" && settled.id === INT) || (settled?.t !== "con" && !Number.isSafeInteger(Number(raw)))))
-      return guardTyped(info, replace(code, id, () => ({ kind: "lit", value: typeof n === "number" ? n : String(n), of: INT })), names, id, "Changed a literal.");
+      return guardTyped(info, replace(code, id, () => ({ kind: "lit", value: litValue(n), of: INT })), names, id, "Changed a literal.");
   }
   const v = typeof old.value === "number" ? Number(raw) : nfc(raw);
   if (typeof v === "number" && !Number.isFinite(v)) return { ok: false, reason: "this is a number; that isn't one" };
