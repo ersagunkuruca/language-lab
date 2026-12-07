@@ -1717,26 +1717,32 @@ export function solverCode(ir: CoreIR, js: string): Code {
     for (const id of nodeIds(ir.code.nodes)) if (id.startsWith("builtin.")) add(id);
     for (const id of [FIRST, SECOND, PAIR_V, ...Object.values(ARITH), S.mapParts, S.zipParts, S.fail, S.total, S.abs, S.floor, S.float32, S.mod]) add(id);
   }
+  // A lambda written inside a definition the solver otherwise leaves
+  // behind (main's `(x) => show(x)`) is typed only there: alone it is
+  // generic, and show run backwards goes by its input's type, so it
+  // listed nothing (I422, I434). The definition it is written in comes
+  // too, so the solver types it as the evaluator does.
+  const writtenIn = (r: string): string | undefined => {
+    for (const d of ir.code.defs) {
+      if (seen.has(d)) continue;
+      const b = (nodes[d] as { body?: string | null }).body;
+      if (b && subtree(ir.code, b).includes(r)) return d;
+    }
+    return undefined;
+  };
+  const lambdaRoots = roots.filter((r) => (nodes[r] as { kind?: string } | undefined)?.kind === "lambda");
   for (let before = -1; before !== seen.size; ) {
     before = seen.size;
     while (todo.length) walk(nodes[todo.pop()!]);
     for (const id of [...seen]) add(owner.get(id));
     for (const d of ir.code.defs) if (seen.has((nodes[d] as { body?: string } | undefined)?.body ?? "")) add(d);
     reachedImpls();
+    if (before === seen.size) {
+      const held = new Set(ir.code.defs.filter((d) => seen.has(d)).flatMap((d) => { const b = (nodes[d] as { body?: string | null }).body; return b ? subtree(ir.code, b) : []; }));
+      for (const r of lambdaRoots) if (!held.has(r)) add(writtenIn(r));
+    }
   }
   const out: Code = { nodes: Object.fromEntries([...seen].map((k) => [k, nodes[k]])) as Code["nodes"], defs: ir.code.defs.filter((d) => seen.has(d)) };
-  // A closure's lambda written inside a definition left behind (main's
-  // `(x) => show(x + 1)`, I422) was typed nowhere, and the solver's show
-  // run backwards goes by its input's type: it listed nothing. Each such
-  // lambda is held by a definition of its own, `<lambda>.held`.
-  const held = new Set(out.defs.flatMap((d) => { const b = (nodes[d] as { body?: string }).body; return b ? subtree(out, b) : []; }));
-  for (const r of roots) {
-    if (held.has(r) || (nodes[r] as { kind?: string } | undefined)?.kind !== "lambda") continue;
-    const id = `${r}.held`;
-    out.nodes[id] = { id, kind: "def", body: r };
-    out.defs.push(id);
-    for (const x of subtree(out, r)) held.add(x);
-  }
   return out;
 }
 
