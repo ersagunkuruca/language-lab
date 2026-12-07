@@ -1,5 +1,5 @@
 // uppercase and lowercase at a locale, and normalized, run backwards
-// (I440), in the evaluator and in compiled JavaScript: they listed
+// (I445), in the evaluator and in compiled JavaScript: they listed
 // nothing, the host's builtins running only forward. Each piece of the
 // answer was itself or a character the function makes it, the answer
 // itself first, every text checked by running it.
