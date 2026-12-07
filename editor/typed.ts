@@ -871,8 +871,10 @@ function leaveOpen(info: Info, t: Typed): Typed {
   const later = (op: Id) => (op === WHOLE_POWER && t.glyph ? -1 : (exact || (args.some(fraction) && !args.some(surelyFloat)) || args.some(openField) || args.some(surelyRational)) && op === SHOW_ANY ? -1 : exactAt(op) ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact || !args.some(surelyFloat) ? -1 : 1);
   // And of a name with no type yet, the meaning that gives its input's own
   // type back is first: as float64(v) of a lambda's v is Float64's, which
-  // asks for no other number type (I435).
-  const same = (op: Id) => { const r = outOf(op); return args.length === 1 && args.some((a, i) => unseen(a) && r?.t === "con" && paramAt(op, i).p?.t === "con" && (paramAt(op, i).p as { id: Id }).id === r.id) ? -1 : 0; };
+  // asks for no other number type (I435). Not where a generic meaning
+  // takes it: abs(x) of a lambda's x stays generic (I342).
+  const genericAt = (i: number) => t.alts!.some((op) => paramAt(op, i).p?.t !== "con");
+  const same = (op: Id) => { const r = outOf(op); return args.length === 1 && args.some((a, i) => unseen(a) && !genericAt(i) && r?.t === "con" && paramAt(op, i).p?.t === "con" && (paramAt(op, i).p as { id: Id }).id === r.id) ? -1 : 0; };
   const ranked = t.alts.map((op, k) => ({ op, k, n: settles(op), x: exotic(op), s: same(op), lib: +fromLibrary(op), f: later(op) })).sort((a, b) => a.f - b.f || a.lib - b.lib || a.x - b.x || a.s - b.s || a.n - b.n || a.k - b.k).map((x) => x.op);
   const alts = ranked.flatMap((op) => twinned(op) ? [op.replace(/^builtin\./, "builtin.int."), op] : op.startsWith("builtin.int.") && t.alts!.includes(op.replace(/^builtin\.int\./, "builtin.")) && twinned(op.replace(/^builtin\.int\./, "builtin.")) ? [] : [op]);
   // When every meaning settles an open input, each at a type of its own
