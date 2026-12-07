@@ -150,6 +150,23 @@ test("typed: floor, ceiling and round run backwards list the whole one", () => {
   assert.equal(all("floor(as float64(x)), 3"), "= []");
 });
 
+// Ersagun's card, 2026-12-07: over an Int, every Int that fits is listed,
+// the whole one first. Each fraction operation carries the span of
+// fractions that round to the answer back to its unknown input, and as
+// fraction tries each whole number in it.
+test("typed: floor, ceiling and round of an Int's fraction run backwards list every Int that fits", () => {
+  did("open", { path: fresh() });
+  const all = (text: string) => did("eval", { text: `all(() => inverse((x) => ${text}))` }).replace(/ : .*$/, "");
+  assert.equal(all("floor(as fraction(x) / 3), 2"), "= [6, 7, 8]");
+  assert.equal(all("ceiling(as fraction(x) / 3), 2"), "= [6, 4, 5]");
+  // A half goes away from 0: x / 3 from 1.5 up to (not with) 2.5.
+  assert.equal(all("round(as fraction(x) / 3), 2"), "= [6, 7, 5]");
+  assert.equal(all("round(as fraction(x) / 4), -1"), "= [-4, -3, -5, -2]");
+  assert.equal(all("floor(as fraction(x) / 3 + 1 / 2), 2"), "= [5, 6, 7]");
+  assert.equal(all("floor(as fraction(x) · 2 / 5), 1"), "= [3, 4]");
+  assert.equal(all("floor(1 - as fraction(x) / 2), 0"), "= [2, 1]");
+});
+
 // L350: read number and show decimals run backwards. Many texts spell a
 // number and many numbers round to a text; the text show writes and the
 // number the text spells are listed, each checked by running it.
