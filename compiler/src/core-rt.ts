@@ -476,8 +476,11 @@ function rtFn(name: string, builtin?: BuiltinOf, tables?: TableSpec[], rand?: Re
   if (name.startsWith("pick:")) {
     const [, j, how] = name.split(":");
     if (how === "f32") return (xs) => { const v = (xs as Value[])[Number(j)] as unknown; return typeof v === "number" ? v : (v as Data).fields[0]; };
+    // Data holding a Bool (I441): turned along its type's paths.
+    if (how === "deep") { const sh = shapesOf(name.split(":")[3])[0]; return (xs) => turnedBy((xs as Value[])[Number(j)], toBoolean, sh); }
     return (xs) => { const v = (xs as Value[])[Number(j)]; return how ? (v as unknown) === true || (v as { tag?: Id }).tag === TRUE : v; };
   }
+  if (name.startsWith("boolbox:")) { const sh = shapesOf(name.slice(8))[0]; return (x) => turnedBy(x, inn, sh); }
   if (name.startsWith("f32box:")) { const tag = name.slice(7); return (x) => (typeof x === "number" ? { tag, fields: [x] } : x); }
   const tm = TABLE.exec(name);
   if (tm && tables) return tableFn(tm[1], tables[Number(tm[2])], tm[3] === undefined ? undefined : Number(tm[3]));

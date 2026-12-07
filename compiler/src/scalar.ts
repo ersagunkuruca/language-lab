@@ -2538,15 +2538,19 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const given = givenInOrder(code, n).map((k) => n.given[k]), binds = Object.values(bindsOf(n));
     // A Float32 is its number in compiled code (C373) and a record in the
     // solver's: one given or answered is turned at the border; one inside
-    // data isn't lowered yet, as a Bool there isn't.
+    // data isn't lowered yet. A Bool is a boolean in compiled code and the
+    // evaluator's True or False in the solver's: one inside data given or
+    // answered is turned at the border along its type's paths (I441, json
+    // printed run backwards: a Json may hold a json bool).
+    const deepIn = (t: LType) => typeof t === "object" && boolInside(t);
     const f32In = (t: LType) => typeof t === "object" && !isFloat32(t) && float32Inside(t);
-    const gts = given.map((g) => { const t = stype(zonk(g)); if (!t) throw new Refused(`solves ${name} given ${whyNot(zonk(g))}`); if (typeof t === "object" && boolInside(t)) throw new Refused(`solves ${name} given data holding a Bool, which isn't lowered yet`); if (f32In(t)) throw new Refused(`solves ${name} given data holding a Float32, which isn't lowered yet`); return t; });
-    const ts = binds.map((b) => { const t = stype(zonk(b)); if (!t) throw new Refused(`solves ${name} for ${whyNot(zonk(b))}`); if (typeof t === "object" && boolInside(t)) throw new Refused(`solves ${name} for data holding a Bool, which isn't lowered yet`); if (f32In(t)) throw new Refused(`solves ${name} for data holding a Float32, which isn't lowered yet`); return t; });
+    const gts = given.map((g) => { const t = stype(zonk(g)); if (!t) throw new Refused(`solves ${name} given ${whyNot(zonk(g))}`); if (f32In(t)) throw new Refused(`solves ${name} given data holding a Float32, which isn't lowered yet`); return t; });
+    const ts = binds.map((b) => { const t = stype(zonk(b)); if (!t) throw new Refused(`solves ${name} for ${whyNot(zonk(b))}`); if (f32In(t)) throw new Refused(`solves ${name} for data holding a Float32, which isn't lowered yet`); return t; });
     const all = f.locals.push("host") - 1;
     let inner = new Map(env);
-    const lets = binds.map((b, j) => { const i = f.locals.push(ts[j]) - 1; inner = new Map(inner).set(b, i); return { i, value: { k: "rt", fn: `pick:${j}${ts[j] === "i32" ? ":bool" : isFloat32(ts[j]) ? ":f32" : ""}`, args: [{ k: "local", i: all }], host: { t: ts[j], partial: false } } as SExpr }; });
+    const lets = binds.map((b, j) => { const i = f.locals.push(ts[j]) - 1; inner = new Map(inner).set(b, i); return { i, value: { k: "rt", fn: `pick:${j}${ts[j] === "i32" ? ":bool" : isFloat32(ts[j]) ? ":f32" : deepIn(ts[j]) ? `:deep:${boolShapes([ts[j]])}` : ""}`, args: [{ k: "local", i: all }], host: { t: ts[j], partial: false } } as SExpr }; });
     const body = lets.reduceRight<SExpr>((e, l) => ({ k: "let", i: l.i, value: l.value, body: e }), expr(bodyOf(n), inner, f, tail));
-    const args = given.map((g, j): SExpr => { const x = expr(g, env, f, false); return isFloat32(gts[j]) ? { k: "rt", fn: `f32box:${FLOAT32_V}`, args: [x], host: { t: "host", partial: false } } : x; });
+    const args = given.map((g, j): SExpr => { const x = expr(g, env, f, false); return isFloat32(gts[j]) ? { k: "rt", fn: `f32box:${FLOAT32_V}`, args: [x], host: { t: "host", partial: false } } : deepIn(gts[j]) ? { k: "rt", fn: `boolbox:${boolShapes([gts[j]])}`, args: [x], host: { t: "host", partial: false } } : x; });
     const solved: SExpr = once || single
       ? { k: "rt", fn: `${single ? "solveOne" : "solve"}:${n.id}`, args, host: { t: "host", partial: single } }
       : { k: "choose", list: { k: "rt", fn: `solveAll:${n.id}`, args, host: { t: ANSWERS, partial: false } }, t: ANSWERS };
