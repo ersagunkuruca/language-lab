@@ -148,6 +148,10 @@ export function floorOf(x: number): Int {
 }
 // Only the spelling `show` produces: no leading zeros, no plus sign, no
 // spaces. So reading is `show` run backwards, and it has one answer or none.
+// An Int literal's stored value: a number while it is exact (to 2⁵³), past
+// that its digits, the same as saved.ts numOf reads it back.
+export const litValue = (n: Int): number | string => (Number.isSafeInteger(Number(n)) ? Number(n) : String(n));
+
 export function read(t: string): Int[] {
   if (!/^-?(0|[1-9][0-9]*)$/.test(t) || t === "-0") return [];
   return [norm(BigInt(t))];
