@@ -503,6 +503,17 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
       return out;
     };
     const roots: Id[] = [];
+    // A lambda or a definition whose own type has no list can still run one
+    // backwards inside (`inverse((x) => item at(xs, x, 0), 20)`): its body
+    // or a definition of the program's it reaches holds a node of a list's
+    // type. The library's own definitions don't count, or a lambda
+    // calling one with lists inside (show) would keep every list as written.
+    const holdsList = (a: Id): boolean => {
+      const g = code.nodes[a];
+      const from = g?.kind === "lambda" ? a : g?.kind === "ref" && defs.includes(g.target) ? g.target : undefined;
+      if (from === undefined) return false;
+      return [from, ...[...dependenciesOfAll(code, [from])].filter((d) => defs.includes(d))].some((d) => subtree(code, d).some((y) => listed(info.typeOf.get(y))));
+    };
     const run = (a: Id) => {
       const g = code.nodes[a];
       if (g?.kind === "ref" && code.nodes[g.target]?.kind === "def") roots.push(g.target);
@@ -520,7 +531,7 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
       const f = code.nodes[n.fn];
       if (!(f?.kind === "ref" && code.nodes[f.target]?.kind === "def")) continue;
       const js = solvedAt(f.target);
-      n.args.forEach((a, j) => { if (js.has(j) && listed(info.typeOf.get(a))) run(a); });
+      n.args.forEach((a, j) => { if (js.has(j) && (listed(info.typeOf.get(a)) || holdsList(a))) run(a); });
     }
     // What the roots reach that the search runs backwards by a rule of its
     // own for the list's definition (relate.ts: take and drop for how many,

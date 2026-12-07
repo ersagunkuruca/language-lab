@@ -15,12 +15,19 @@ import { call } from "../../ters/mcp/server.ts";
 
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 
-const CASES = [
+// The last two (I440): the lambda's own type, (Int) -> Int, has no list,
+// so the chooser found no solve on lists and made the list inside an
+// array; item at became "array item at", which no rule knows. And the
+// same through a definition of the program's, by name.
+const CASES: [string, string, [string, string]?][] = [
   ["print(show(all(inverse((x) => take([1, 2, 3], x), [1, 2]))))", "[2]"],
   ["print(show(all(inverse((x) => drop([1, 2, 3], x), [3]))))", "[2]"],
+  ["print(show(all(inverse((x) => item at([10, 20, 30], x, 0), 20))))", "[1]"],
+  ["print(show(all(inverse((x) => length(take([1, 2, 3], x)), 2))))", "[2]"],
+  ["print(show(all(inverse(f, 20))))", "[1]", ["f", "item at([10, 20, 30], x, 0)"]],
 ];
 
-for (const [text, want] of CASES) {
+for (const [text, want, def] of CASES) {
   test(`backwards through a lambda on lists, run and compiled: ${text}`, () => {
     const dir = join(mkdtempSync(join(tmpdir(), "backwards-reps-")), "p");
     mkdirSync(dir);
@@ -28,6 +35,7 @@ for (const [text, want] of CASES) {
     writeFileSync(join(dir, "names.default.json"), "{}\n");
     const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
     ask("open", { path: dir });
+    if (def) { ask("define", { name: def[0], kind: "function", params: ["x"] }); ask("replace", { at: def[0], find: "□", text: def[1] }); }
     ask("define", { name: "main", kind: "function", params: [] });
     ask("replace", { at: "main", find: "□", text });
     const ev = spawnSync(process.execPath, [lab, "run", dir], { encoding: "utf8" });
