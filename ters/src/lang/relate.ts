@@ -4508,9 +4508,21 @@ export function interpreter(given: Code, opts: Options = {}) {
     return Number.isInteger(size) && size >= 0 ? text.slice(pieces[0].length, pieces[0].length + size) : undefined;
   }
 
-  function aggregate(id: Id, args: Term[], out: Term): Goal {
+  function aggregate(id: Id, args: Term[], out: Term, forwardOnly = false): Goal {
+    // first run backwards (I441): its answer known and the search's inputs
+    // not, so the search can't be run to see its first answer. Either the
+    // search gives the answer, checked to be its first once its inputs are
+    // known, or it gives none and the else gives it. It waited for the
+    // inputs, so weekday(d) = 1 (a remainder's first) listed nothing.
+    const backwards = (s: State): Stream => {
+      const body = walk(args[0], s);
+      const first = aggregate(id, args, out, true);
+      return disj(conj(apply(body, [], out), first), conj(apply(walk(args[1], s), [], out), first))(s);
+    };
     return wait({
-      k: "later", text: id === S.first ? "first" : id === S.all ? "all" : id === S.optional ? "optional" : "count", on: [args[0]], ready: (s) => known(args[0], s), then: (s) => {
+      k: "later", text: id === S.first ? "first" : id === S.all ? "all" : id === S.optional ? "optional" : "count", on: id === S.first && !forwardOnly ? [args[0], out] : [args[0]],
+      ready: (s) => known(args[0], s) || (id === S.first && !forwardOnly && known(out, s) && !(walk(args[0], s) instanceof LVar)), then: (s) => {
+        if (!known(args[0], s)) return backwards(s);
         const body = walk(args[0], s);
         const [[r], inner] = freshVars(s, 1);
         const answers: Term[] = [];
