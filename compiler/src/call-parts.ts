@@ -291,15 +291,11 @@ function freshness(fs: SFunc[], PS: Set<Key>, S: Set<number>): { ps: Set<Key>; s
       f.params.forEach((_, p) => { if (PS.has(pkey(k, p))) alias.set(p, { k: "param", p }); });
       const root = (x: SExpr): Src | null => (x.k === "local" ? alias.get(x.i) ?? null : x.k === "get" ? root(x.rec) : null);
       const paying = (src: Src) => (src.k === "param" ? ps.has(pkey(k, src.p)) : s.has(src.g));
-      // Locals named a record made (taken apart where they're read by
-      // parts, chosen-parts.ts: C403's pair of a bird and its neighbours).
-      const made = new Set<number>();
       // A value with a record made among its ends, or one that pays.
       const fresh = (e: SExpr): boolean => {
         const r = root(e);
         if (r) return paying(r);
         switch (e.k) {
-          case "local": return made.has(e.i);
           case "make": return e.into === undefined;
           case "let": return fresh(e.body);
           case "if": return fresh(e.then) || fresh(e.else);
@@ -313,7 +309,6 @@ function freshness(fs: SFunc[], PS: Set<Key>, S: Set<number>): { ps: Set<Key>; s
           const r = root(e.value);
           if (r) alias.set(e.i, r);
           else if (e.value.k === "call" && S.has(e.value.fn)) alias.set(e.i, { k: "call", g: e.value.fn });
-          else if (e.value.k === "make" && e.value.into === undefined) made.add(e.i);
         }
         if (e.k === "call" && !e.cps) e.args.forEach((a, q) => { if (fresh(a)) addP(pkey(e.fn, q)); });
         kids(e).forEach(walk);

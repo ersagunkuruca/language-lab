@@ -399,27 +399,27 @@ function stored(ir: CoreIR, a: AType, r: RType | DType, roots: number[], whole: 
     if (!ok) return false;
   }
 
-  // The record (or the record in a field, by its path) at j of x, made
-  // from its columns.
-  const madeAt = (x: Local, j: Local, t: RType, path: number[]): SExpr =>
-    ({ k: "make", t, args: t.fields.map((fd, k) => { const l = leafAt([...path, k]); return l >= 0 ? leafRead(x, j, l) : madeAt(x, j, fd.t as RType, [...path, k]); }) });
-  // A leaf's column read; an `Optional` made from its own (G1b3): that
-  // case, of its value's leaves, where its column says so.
-  const leafRead = (x: Local, j: Local, l: number): SExpr => {
-    const lf = leaves[l];
-    if (!lf.opt) return rt(`array.cget${l}${suffix}`, x, j);
-    const v = lf.opt.cases[lf.some!].fields[0].t;
-    const value = isRecord(v) ? madeAt(x, j, v, [...lf.path, -1]) : rt(`array.cget${leafAt([...lf.path, -1])}${suffix}`, x, j);
-    return { k: "if", cond: rt(`array.cget${l}${suffix}`, x, j), then: { k: "new", t: lf.opt, c: lf.some!, args: [value] }, else: { k: "new", t: lf.opt, c: 1 - lf.some!, args: [] }, t: lf.opt };
-  };
-  // The item at j of x: a record made, or a slot (G1b4).
-  const itemAt = (x: Local, j: Local): SExpr => (isRecord(r) ? madeAt(x, j, r, []) : leafRead(x, j, 0));
   // Written as columns.
   for (const i of now) {
     const f = funcs[i];
     fnNow = f;
     const at = new Map<number, { x: Local; j: Local }>();
     const entry = entries.get(i), fold = folds.get(i);
+    // The record (or the record in a field, by its path) at j of x, made
+    // from its columns.
+    const madeAt = (x: Local, j: Local, t: RType, path: number[]): SExpr =>
+      ({ k: "make", t, args: t.fields.map((fd, k) => { const l = leafAt([...path, k]); return l >= 0 ? leafRead(x, j, l) : madeAt(x, j, fd.t as RType, [...path, k]); }) });
+    // A leaf's column read; an `Optional` made from its own (G1b3): that
+    // case, of its value's leaves, where its column says so.
+    const leafRead = (x: Local, j: Local, l: number): SExpr => {
+      const lf = leaves[l];
+      if (!lf.opt) return rt(`array.cget${l}${suffix}`, x, j);
+      const v = lf.opt.cases[lf.some!].fields[0].t;
+      const value = isRecord(v) ? madeAt(x, j, v, [...lf.path, -1]) : rt(`array.cget${leafAt([...lf.path, -1])}${suffix}`, x, j);
+      return { k: "if", cond: rt(`array.cget${l}${suffix}`, x, j), then: { k: "new", t: lf.opt, c: lf.some!, args: [value] }, else: { k: "new", t: lf.opt, c: 1 - lf.some!, args: [] }, t: lf.opt };
+    };
+    // The item at j of x: a record made, or a slot (G1b4).
+    const itemAt = (x: Local, j: Local): SExpr => (isRecord(r) ? madeAt(x, j, r, []) : leafRead(x, j, 0));
     // A read of a field of a record at a path in an item.
     const fieldAt = (p: { x: Local; j: Local }, path: number[], t: RType): SExpr => {
       const l = leafAt(path);
@@ -539,8 +539,6 @@ function stored(ir: CoreIR, a: AType, r: RType | DType, roots: number[], whole: 
   // writes (wasm.ts COL_FN); an array needing more stays rows there.
   if (plain) { const more = (e: SExpr): boolean => (e.k === "rt" && e.fn.endsWith(suffix) && /^array\.c(slice|of|rows|build|front|copy|push)\./.test(e.fn)) || kids(e).some(more); if (funcs.some((g) => more(g.body))) return false; }
   ir.funcs.splice(0, ir.funcs.length, ...funcs);
-  // An item made from its columns, for the passes after (zipped-arrays.ts).
-  (ir.columnItems ??= new Map()).set(a.index, itemAt);
   if (whole) a.leaves = leaves.map((l) => l.t);
   if (leaves.some((l) => l.narrow)) a.narrow = leaves.map((l) => !!l.narrow);
   return true;
