@@ -26,7 +26,7 @@ import { givenInOrder } from "../../ters/src/lang/ports.ts";
 import type { Code, Id, NodeOf, Use } from "../../ters/src/model.ts";
 import { useTarget, type Call } from "../../ters/src/model.ts";
 import { bindsOf } from "./uses.ts";
-import { analyzer, determinism, wrapperOf, type Exec, type Plan } from "../../ters/src/lang/modes.ts";
+import { analyzer, determinism, KEPT_TAGS, wrapperOf, type Exec, type Plan } from "../../ters/src/lang/modes.ts";
 import { ARRAY_OPS, CONS, INT_OPS, NIL, NONE, PAIR_V, S, SOME } from "../../ters/src/lang/std.ts";
 import { B } from "../../ters/src/prelude.ts";
 
@@ -224,6 +224,9 @@ export function modeCompiler(code: Code, names: Record<Id, string>) {
         } else {
           const fs = e.binds.map((b) => get(sc, b));
           if (fs.some((f) => f === undefined)) throw new Unsupported("a value built from unknowns");
+          // A case keeping a rule is left to the solver, which checks it
+          // (relate.ts KEPT): written out, a Float32 of 0.1 was built (I437).
+          if (KEPT_TAGS.has(e.variant)) throw new Unsupported("a value of a type that keeps a rule, built");
           bind(sc, e.value, `{ tag: ${sc.emit.tag(e.variant)}, fields: [${fs.join(", ")}] }`);
           built?.set(get(sc, e.value)!, { variant: e.variant, fields: fs as string[] });
           builtHere.set(get(sc, e.value)!, { variant: e.variant, fields: fs as string[] });

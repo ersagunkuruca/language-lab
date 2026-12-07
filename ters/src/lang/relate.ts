@@ -1132,6 +1132,7 @@ const wait = (w: Wait): Goal => (s) => settle({ ...s, waits: [...s.waits, w] });
 // keeps to the rule by these.
 const whole = (v: unknown): v is number | bigint => (typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint");
 const daysIn = (year: bigint, month: number): number => [31, year % 4n === 0n && (year % 100n !== 0n || year % 400n === 0n) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+// Its cases are modes.ts KEPT_TAGS, so a mode plan building one may fail.
 const KEPT: Record<Id, (fields: unknown[]) => boolean> = {
   [DATE_V]: ([y, m, d]) => whole(y) && whole(m) && whole(d) && m >= 1 && m <= 12 && d >= 1 && Number(d) <= daysIn(BigInt(y), Number(m)),
   [TIME_OF_DAY_V]: ([n]) => whole(n) && n >= 0 && n < 86400,
