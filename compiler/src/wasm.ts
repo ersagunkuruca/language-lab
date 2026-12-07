@@ -1067,7 +1067,10 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
   const fuel = funcs.some((f) => f.spends || budgets(f.body)) || (int32 && rtNames.some((n) => /^int32\.i(add|sub|mul|neg|abs|pow|whole)$/.test(n)));
   // $none, a shader's flag (after the others).
   const flags = flagging && funcs.some((f) => flagged(f.body));
-  const aborts = funcs.some((f) => mentions(f.body, "abort")) || worldReason;
+  // An attempt's arm reads it too, even where nothing in it aborts
+  // (`attempt(() => 5)`: the global wasn't there, and the module didn't
+  // load, I448).
+  const aborts = funcs.some((f) => mentions(f.body, "abort") || mentions(f.body, "handle")) || worldReason;
   const reasonG = fuel ? 1 : 0, pow5G = (fuel ? 1 : 0) + (aborts ? 1 : 0), mspG = pow5G + (ryu ? 1 : 0);
   // Another operation that never returns (C34) leaves the operation, a
   // value of its effect's type, in $escape on its way out, as an eqref.
