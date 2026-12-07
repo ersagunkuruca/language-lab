@@ -315,15 +315,15 @@ test("an Algebraic's divide and roots run backwards", () => {
 test("mod run backwards lists the nearest answers", () => {
   did("open", { path: fresh() });
   for (const [text, value] of [
-    ["count(() => inverse((x) => mod(x, 3), 1))", "129 : Int"],
+    ["count(() => with fuel(200, () => inverse((x) => mod(x, 3), 1)))", "200 : Int"],
     ["optional(() => inverse((x) => mod(x, 0.5), 0.2))", "some(0.2) : Optional a where a is a Number, and a has Rounding"],
     ["count(() => inverse((x) => mod(x, 3), 5))", "0 : Int"],
     ["count(() => inverse((x) => mod(x, 0), 0))", "0 : Int"],
     ["optional(() => inverse((x) => mod(x, −3), −1))", "some(-1) : Optional a where a is a Number, and a has Rounding"],
-    ["count(() => inverse((x) => mod(x, length([1, 2, 3])), length([1])))", "129 : Int"],
+    ["count(() => with fuel(200, () => inverse((x) => mod(x, length([1, 2, 3])), length([1]))))", "200 : Int"],
     ["optional(() => inverse((x) => mod(x, length([1, 2, 3])), length([1])))", "some(1) : Optional Int"],
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
-  assert.match(did("eval", { text: "all(() => inverse((x) => mod(x, 0.5), 0.2))" }), /^= \[0\.2, -0\.3, 0\.7, -0\.8, 1\.2, /);
+  assert.match(did("eval", { text: "all(() => with fuel(10, () => inverse((x) => mod(x, 0.5), 0.2)))" }), /^= \[0\.2, -0\.3, 0\.7, -0\.8, 1\.2, /);
 });
 
 // L327: a ÷ inside a function given to inverse, its number type settled by

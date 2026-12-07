@@ -402,9 +402,16 @@ types, since adding a case to `expression` exercises every fold.
   `equal` unifies, each `for some` adds unknowns, and the arithmetic becomes
   constraints in the same state as everything else. `polar` is such a
   predicate, not a built-in relation.
-- **Periodic answers are cut off.** An angle solved from a cosine is a whole
-  family (`θ + 2πk`). When none of its first 64 members fits what else is
-  known, `relate.ts` stops there instead of walking every `k`.
+- **Periodic answers.** An angle solved from a cosine is a whole family
+  (`θ + 2πk`). When none of its first 64 members fits what else is known,
+  `relate.ts` stops there instead of walking every `k`. An Int's
+  remainder and a mod are endless families too (`remainder(x, 4) = 1` is
+  1, −3, 5, −7, …): those keep going, nearest 0 first, with no end
+  (Ersagun's card 2026-12-07, R14 §2), so a search that wants one past
+  the first rounds finds it (301), and `all` of the family doesn't end.
+  Each member tried spends a step of the run; to list some of them, give
+  the search fuel: `all(() => with fuel(20, () => inverse(...)))`, not
+  `take(all(...), 20)`, whose `all` never ends.
 
 ## For the compiler
 

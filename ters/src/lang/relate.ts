@@ -706,6 +706,22 @@ function settle(s: State): Stream {
 }
 
 const PERIODS = 64;
+// The members r + k·b of a periodic family, every whole k, the nearest 0
+// first and the positive first of two as near, with no end (R14 §2): a
+// search that wants one past the first rounds finds it, and `all` of the
+// family doesn't end, as a search with endlessly many answers doesn't.
+// Each member tried spends a step of the run, so an endless one ends with
+// the run's steps or its fuel. (It handed back PERIODS rounds and then
+// said there were no more: optional of a remainder's answer past 300
+// answered none.)
+function family(r: bigint, b: bigint, s: State, each: (x: bigint) => Goal): Stream {
+  const m = b < 0n ? -b : b, low = ((r % m) + m) % m;
+  const next = (p: bigint, n: bigint): Stream => {
+    if (s.spend && !s.spend()) return null;
+    return p <= -n ? mplus(each(p)(s), () => next(p + m, n)) : mplus(each(n)(s), () => next(p, n - m));
+  };
+  return next(low, low - m);
+}
 // An Int unknown said to be at least lo or at most hi (L404); no state
 // where the two cross.
 function bounding(t: Term, lo: bigint | undefined, hi: bigint | undefined, s: State, any = false): State | null {
@@ -3399,13 +3415,9 @@ export function interpreter(given: Code, opts: Options = {}) {
         // Over one bottom: what is left r, a step b.
         const bottom = o[1] * by[1], r = o[0] * by[1], b = by[0] * o[1], size = (v: bigint) => (v < 0n ? -v : v);
         if (b === 0n || (r !== 0n && r < 0n !== b < 0n) || size(r) >= size(b)) return null;
-        const tops = [r];
-        for (let k = 1n; k <= BigInt(PERIODS); k++) tops.push(r + k * b, r - k * b);
-        tops.sort((p, q) => (size(p) < size(q) ? -1 : size(p) > size(q) ? 1 : p > q ? -1 : p < q ? 1 : 0));
         const gcd = (x: bigint, y: bigint): bigint => (y === 0n ? x : gcd(y, x % y));
         const lowest = (top: bigint) => { const g = gcd(size(top), bottom); return dataT(ratioTag!, [norm(top / g) as Term, norm(bottom / g) as Term]); };
-        const from = (i: number): Stream => (i >= tops.length ? null : mplus(eq(args[0], lowest(tops[i]))(s), () => from(i + 1)));
-        return from(0);
+        return family(r, b, s, (top) => eq(args[0], lowest(top)));
       };
     }
     if (f.k === "closure") return called(f);
@@ -3762,11 +3774,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (!(x instanceof LVar) || !int(by) || !int(o)) return usual(s);
         const b = BigInt(by), r = BigInt(o), size = (v: bigint) => (v < 0n ? -v : v);
         if (b === 0n || (r !== 0n && r < 0n !== b < 0n) || size(r) >= size(b)) return null;
-        const xs = [r];
-        for (let k = 1n; k <= BigInt(PERIODS); k++) xs.push(r + k * b, r - k * b);
-        xs.sort((p, q) => (size(p) < size(q) ? -1 : size(p) > size(q) ? 1 : p > q ? -1 : p < q ? 1 : 0));
-        const from = (i: number): Stream => (i >= xs.length ? null : mplus(eq(args[0], norm(xs[i]) as Term)(s), () => from(i + 1)));
-        return from(0);
+        return family(r, b, s, (x) => eq(args[0], norm(x) as Term));
       };
     }
     // Lowest terms run backwards (L417), one side and the answer known:
