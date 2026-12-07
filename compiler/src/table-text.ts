@@ -11,7 +11,7 @@ import { CASES, LIBRARY } from "../../ters/src/lang/library.ts";
 import { TEXT_OPS } from "../../ters/src/lang/std.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { reachedFrom, reachedWithShows } from "./scalar.ts";
-import { nodesOfKindIn, nodeValues, withNodes } from "../../ters/src/model.ts";
+import { dependencies, nodesOfKindIn, nodeValues, subtree, withNodes } from "../../ters/src/model.ts";
 
 // And `sort collated`, sorted by keys worked out once (L288): its
 // compares on the table were most of folders' opening.
@@ -31,12 +31,29 @@ export function tableText(code: Code, info: Info, names: Names, roots: Id[]): { 
   if (!used(reachedWithShows(code, roots, info)).length) return { code, info, names };
   const to = tables();
   const nodes = withNodes(LIBRARY.code.nodes, code.nodes);
-  for (const u of used({ ...code, nodes })) nodes[u.id] = { ...u, target: to[(u as { target: Id }).target] } as never;
+  const retargeted = new Set<Id>();
+  for (const u of used({ ...code, nodes })) { nodes[u.id] = { ...u, target: to[(u as { target: Id }).target] } as never; retargeted.add(u.id); }
   const defs = [...new Set([...LIBRARY.code.defs, ...code.defs])];
   const all = { ...LIBRARY.names, ...names };
   // Only the library definitions the program reaches, not the whole
   // library, are checked with it.
   const next = reachedFrom({ ...code, nodes, defs }, code.defs);
-  // Checked again as the program was (its pins, insiders and library).
-  return { code: next, info: infer(next, all, undefined, info.options && { ...info.options, cache: undefined }), names: all };
+  // Checked again as the program was (its pins, insiders and library),
+  // but for the pins of the library's definitions whose bodies now reach
+  // a table's. A pin is what callers see: `collated`'s, a function of the
+  // builtin's that always ends, kept `table collated`'s Diverge from its
+  // callers, so on WebAssembly its closure gave a status that sort with's
+  // didn't take, and the module failed to load (I446).
+  const reaches = new Map<Id, boolean>();
+  const reach = (d: Id): boolean => {
+    const was = reaches.get(d);
+    if (was !== undefined) return was;
+    reaches.set(d, false);
+    const n = next.nodes[d];
+    const r = n?.kind === "def" && (subtree(next, d).some((x) => retargeted.has(x)) || [...dependencies(next, d)].some((x) => x !== d && reach(x)));
+    reaches.set(d, r);
+    return r;
+  };
+  const pins = info.options?.pins && Object.fromEntries(Object.entries(info.options.pins).filter(([d]) => !(LIBRARY.code.nodes[d] && reach(d))));
+  return { code: next, info: infer(next, all, undefined, info.options && { ...info.options, ...(pins ? { pins } : {}), cache: undefined }), names: all };
 }
