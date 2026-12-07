@@ -25,10 +25,20 @@ const CASES: [string, string, [string, string]?][] = [
   ["print(show(all(inverse((x) => item at([10, 20, 30], x, 0), 20))))", "[1]"],
   ["print(show(all(inverse((x) => length(take([1, 2, 3], x)), 2))))", "[2]"],
   ["print(show(all(inverse(f, 20))))", "[1]", ["f", "item at([10, 20, 30], x, 0)"]],
+  // A list's item found at two places: every one, not the first only.
+  ["print(show(all(inverse((x) => item at([20, 10, 20], x, 0), 20))))", "[0, 2]"],
+  // Maps and sets (I444): a map made a hash table ran its runtime's has
+  // key, which relate.ts's rule (L348) never meets, and listed nothing;
+  // compiled, the solve was taken for one of a single answer by its code's
+  // mode.
+  ["print(show(all(inverse((k) => has key(as map([(1, 2), (3, 4)]), k), true))))", "[1, 3]"],
+  ["print(show(all(inverse((k) => has item(as set([5, 9]), k), true))))", "[5, 9]"],
+  ['print(show(all(inverse((x) => value at(as map([(1, "a"), (2, "b")]), x), "b"))))', "[2]"],
+  ["print(show(all(inverse((x) => add item(x, 3), as set([1, 3])))))", "[set of([1]), set of([1, 3])]"],
 ];
 
 for (const [text, want, def] of CASES) {
-  test(`backwards through a lambda on lists, run and compiled: ${text}`, () => {
+  test(`backwards through a lambda on lists, maps or sets, run and compiled: ${text}`, () => {
     const dir = join(mkdtempSync(join(tmpdir(), "backwards-reps-")), "p");
     mkdirSync(dir);
     writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
