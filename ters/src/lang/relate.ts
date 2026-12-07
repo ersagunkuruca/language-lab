@@ -192,37 +192,7 @@ type Wait =
 // gives the same answer, so as float64(x) + as float64(x) = 6.0 is one
 // unknown twice, as x + x is.
 interface Made { fn: Id; args: Term[]; out: Term; next?: Made }
-interface State { sub: Sub; eqs: Eq[]; waits: Wait[]; next: number; spend?: () => boolean; work?: () => boolean; asleep?: Asleep; read?: Reading; bounds?: Bound[]; counts?: LVar[]; made?: Made; spans?: Span[] }
-// A fraction unknown said to lie between two fractions (Ersagun's card,
-// 2026-12-07): floor(as fraction(x) / 3) = 2 is every x from 6 to 8. The
-// fraction operations carry it to an unknown input, and an Int inside a
-// fraction is tried at each whole number in it.
-interface Span { v: LVar; lo: [bigint, bigint]; hi: [bigint, bigint]; loIn: boolean; hiIn: boolean }
-type QB = [bigint, bigint];
-type SpanQ = Omit<Span, "v">;
-const bFix = ([a, b]: QB): QB => (b < 0n ? [-a, -b] : [a, b]);
-const bNeg = ([a, b]: QB): QB => [-a, b];
-const bAdd = ([a, b]: QB, [c, d]: QB): QB => [a * d + c * b, b * d];
-const bMul = ([a, b]: QB, [c, d]: QB): QB => bFix([a * c, b * d]);
-const bLess = (x: QB, y: QB): boolean => { const [a, b] = bFix(x), [c, d] = bFix(y); return a * d < c * b; };
-const spanNeg = (o: SpanQ): SpanQ => ({ lo: bNeg(o.hi), hi: bNeg(o.lo), loIn: o.hiIn, hiIn: o.loIn });
-const spanAdd = (o: SpanQ, b: QB): SpanQ => ({ ...o, lo: bAdd(o.lo, b), hi: bAdd(o.hi, b) });
-const spanMul = (o: SpanQ, b: QB): SpanQ => (bLess(b, [0n, 1n]) ? spanNeg({ ...o, lo: bMul(o.lo, bNeg(b)), hi: bMul(o.hi, bNeg(b)) }) : { ...o, lo: bMul(o.lo, b), hi: bMul(o.hi, b) });
-const spanHas = (o: SpanQ, x: QB): boolean => (bLess(o.lo, x) || (o.loIn && !bLess(x, o.lo))) && (bLess(x, o.hi) || (o.hiIn && !bLess(o.hi, x)));
-// The whole numbers in a span, the nearest its low end first; none past
-// a few thousand (an Int over too wide a span is left to the whole one).
-function spanWholes(o: SpanQ): bigint[] | undefined {
-  const [a, b] = bFix(o.lo), [c, d] = bFix(o.hi);
-  const down = (x: bigint, y: bigint) => (x >= 0n ? x / y : -((-x + y - 1n) / y));
-  let lo = -down(-a, b), hi = down(c, d);
-  if (lo * b === a && !o.loIn) lo += 1n;
-  if (hi * d === c && !o.hiIn) hi -= 1n;
-  if (hi < lo) return [];
-  if (hi - lo > 4096n) return undefined;
-  const out: bigint[] = [];
-  for (let k = lo; k <= hi; k++) out.push(k);
-  return out;
-}
+interface State { sub: Sub; eqs: Eq[]; waits: Wait[]; next: number; spend?: () => boolean; work?: () => boolean; asleep?: Asleep; read?: Reading; bounds?: Bound[]; counts?: LVar[]; made?: Made }
 interface Bound { v: LVar; lo?: bigint; hi?: bigint; any?: boolean }
 
 // How far a backward read of a text got (BACKLOG L70c, GRAMMARS-2026-11-02
@@ -413,13 +383,9 @@ function unify(a: Term, b: Term, s: State): State | null {
 }
 
 function bindVar(s: State, v: LVar, t: Term): State {
-  return rouse({ ...s, sub: s.sub.set(v.n, t) }, v.n);
-}
-// What sleeps on the unknown n wakes: it was found, or learned about.
-function rouse(s: State, n: number): State {
-  const sub = s.sub, v = { n };
+  const sub = s.sub.set(v.n, t);
   const z = s.asleep, newest = z?.watch.get(v.n);
-  if (!z || !newest) return s;
+  if (!z || !newest) return { ...s, sub };
   // Oldest first, the order they went to sleep in.
   const ids: number[] = [];
   for (let c: Ids | null = newest; c; c = c.next) ids.push(c.id);
@@ -1484,21 +1450,6 @@ export function interpreter(given: Code, opts: Options = {}) {
   // floor at a fraction and at an Algebraic, and round (L349): their
   // lambdas.
   const wholeDown = [bodyOf("floor of fraction"), bodyOf("floor of algebraic"), bodyOf("round")].filter((d) => d !== undefined);
-  const roundDef = bodyOf("round"), asFractionDef = bodyOf("as fraction");
-  // The span said of an unknown, and saying one: a known fraction is
-  // checked to be in it.
-  const spanOf = (t: Term, s: State): Span | undefined => {
-    const v = walk(t, s);
-    if (!(v instanceof LVar)) return undefined;
-    return s.spans?.findLast((sp) => { const w = walk(sp.v, s); return w instanceof LVar && w.n === v.n; });
-  };
-  const spanned = (t: Term, sp: SpanQ): Goal => (s) => {
-    const v = walk(t, s);
-    if (v instanceof LVar) return unit(rouse({ ...s, spans: [...(s.spans ?? []), { ...sp, v }] }, v.n));
-    const g = ground(v, s);
-    if (!isData(g) || g.tag !== ratioTag) return unit(s);
-    return spanHas(sp, [BigInt(g.fields[0] as Int), BigInt(g.fields[1] as Int)]) ? unit(s) : null;
-  };
   // ascii lowercase and ascii uppercase, with the letters each moves (from
   // lo to hi) and by how far (L354).
   const asciiCase: [unknown, string, string, number][] = [[bodyOf("ascii lowercase"), "A", "Z", 32], [bodyOf("ascii uppercase"), "a", "z", -32]];
@@ -1920,9 +1871,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       // queue of a list with an unknown item was never made.
       const h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
       const open = t?.kind === "def" && !!t.body && nodes[t.body]?.kind === "lambda" && !isRecursive(t.body);
-      // Or its value is said to be between two fractions (as fraction's, at
-      // the spans).
-      return (s) => ins.every((t) => known(t, s)) || known(out, s) || (open && (ins.some((t) => !(walk(t, s) instanceof LVar)) || !(walk(out, s) instanceof LVar) || !!spanOf(out, s)));
+      return (s) => ins.every((t) => known(t, s)) || known(out, s) || (open && (ins.some((t) => !(walk(t, s) instanceof LVar)) || !(walk(out, s) instanceof LVar)));
     }
     if (e.k === "solve") {
       const ins = Object.values((nodes[e.node] as Use).given).map((x) => sl(f, x));
@@ -3207,36 +3156,9 @@ export function interpreter(given: Code, opts: Options = {}) {
     // was: see S.floor below.)
     if (f.k === "closure" && wholeDown.includes(f.lambda) && args.length === 1) {
       const usual = called(f);
-      // At a fraction, the whole one first, then every other fraction
-      // that rounds to it, as an Int inside it can say which (Ersagun's
-      // card 2026-12-07: floor(as fraction(x) / 3) = 2 lists 6, 7, 8).
-      const isFloor = f.lambda === wholeDown[0], isRound = f.lambda === roundDef;
       return wait({
         k: "later", text: "round down", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
-        then: (s) => {
-          if (known(args[0], s)) return usual(s);
-          const whole = conj(eq(args[0], out), usual), n = ground(out, s);
-          if (!(isFloor || isRound) || !isData(n) || n.tag !== ratioTag || BigInt(n.fields[1] as Int) !== 1n) return whole(s);
-          const w = BigInt(n.fields[0] as Int), half: QB = [1n, 2n];
-          const sp: SpanQ = isFloor ? { lo: [w, 1n], hi: [w + 1n, 1n], loIn: true, hiIn: false }
-            : { lo: bAdd([w, 1n], bNeg(half)), hi: bAdd([w, 1n], half), loIn: w > 0n, hiIn: w < 0n };
-          const other = wait({ k: "test", args: [args[0], out], f: (a, b) => !valueEqual(a, b), text: "not the whole one" });
-          return disj(whole, conj(spanned(args[0], sp), other, usual))(s);
-        },
-      });
-    }
-    // as fraction run backwards with its answer between two fractions
-    // (the spans above): each whole number in it.
-    if (f.k === "closure" && f.lambda === asFractionDef && asFractionDef !== undefined && args.length === 1) {
-      const usual = called(f);
-      return wait({
-        k: "later", text: "as fraction", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s) || !!spanOf(out, s),
-        then: (s) => {
-          const sp = known(args[0], s) || known(out, s) ? undefined : spanOf(out, s), wholes = sp && spanWholes(sp);
-          // Too many to try: as it was, waiting for one side.
-          if (sp && !wholes) return conj(usual, succeed)(s);
-          return wholes ? disj(...wholes.map((k) => conj(eq(args[0], norm(k)), usual)))(s) : usual(s);
-        },
+        then: (s) => (known(args[0], s) ? usual(s) : conj(eq(args[0], out), usual)(s)),
       });
     }
     // read number run backwards (L350): many texts spell one number
@@ -3500,34 +3422,8 @@ export function interpreter(given: Code, opts: Options = {}) {
       return isData(g) && g.tag === ratio ? [g.fields[0] as Int, g.fields[1] as Int] : undefined;
     };
     const known = (s: State) => sides.map((t) => value(t, s));
-    // The answer unknown but between two fractions, and one input unknown
-    // (the others known): the input is between two fractions too, or, an
-    // Int over a known bottom, each whole number that fits.
-    const spanStep = (s: State): Goal | undefined => {
-      const xs = known(s), o = spanOf(out, s);
-      if (!o || xs[sides.length - 1] || xs.filter((x) => !x).length !== 2) return undefined;
-      const i = xs.findIndex((x) => !x), other = xs.find((x, j) => x && j !== sides.length - 1);
-      const b: QB | undefined = other && [BigInt(other[0]), BigInt(other[1])];
-      let at: SpanQ | undefined;
-      if (op === "negate fraction") at = spanNeg(o);
-      else if (!b) return undefined;
-      else if (op === "add fractions") at = spanAdd(o, bNeg(b));
-      else if (op === "subtract fractions") at = i === 0 ? spanAdd(o, b) : spanAdd(spanNeg(o), b);
-      else if (op === "multiply fractions") at = b[0] === 0n ? undefined : spanMul(o, [b[1], b[0]]);
-      else if (op === "divide fractions") at = i === 0 && b[0] !== 0n ? spanMul(o, b) : undefined;
-      if (!at) return undefined;
-      const t = walk(sides[i], s);
-      if (t instanceof LVar) return spanOf(t, s) ? undefined : conj(spanned(t, at), fractionGoal(op, args, out));
-      if (!isData(t) || t.tag !== ratio) return undefined;
-      const top = walk(t.fields[0], s), bottom = walk(t.fields[1], s);
-      if (!(top instanceof LVar) || (typeof bottom !== "number" && typeof bottom !== "bigint") || BigInt(bottom) === 0n) return undefined;
-      const wholes = spanWholes(spanMul(at, [BigInt(bottom), 1n]));
-      if (!wholes) return undefined;
-      return conj(disj(...wholes.map((k) => eq(top, norm(k)))), fractionGoal(op, args, out));
-    };
     return wait({
-      k: "later", text: op, on: sides, ready: (s) => known(s).filter((x) => !x).length <= 1 || !!spanStep(s), then: (s) => {
-        if (known(s).filter((x) => !x).length > 1) return spanStep(s)!(s);
+      k: "later", text: op, on: sides, ready: (s) => known(s).filter((x) => !x).length <= 1, then: (s) => {
         const xs = known(s);
         const i = xs.findIndex((x) => !x);
         const at = i < 0 ? sides.length - 1 : i;
