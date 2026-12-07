@@ -75,7 +75,7 @@ export function* solveAnswers(code: Code, n: Use, known: Record<string, unknown>
     // and says where a line with no reading stopped (L70c).
     const read = readByDescent(code, n, known, { ...PRELUDE_NAMES, ...opts.names }, opts.stuck);
     if (read) { yield* read; return; }
-    for (const sol of relate(code, useTarget(code.nodes, n), known, opts)) {
+    for (const sol of relate(code, useTarget(code.nodes, n), known, { ...opts, shortest: true })) {
       const bound = answerKeys(code, n).map((k) => toValue(sol.values[k]));
       if (bound.some((v) => v === undefined)) continue; // not pinned down: not an answer
       yield bound as Value[];
