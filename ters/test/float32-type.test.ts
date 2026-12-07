@@ -118,11 +118,9 @@ test("a Float32 the search builds is one a binary32 has (I412)", async () => {
     assert.equal(ev.status, 0, ev.stderr);
     return ev.stdout.trim();
   };
-  // x is a Float32 by the + of a Float32 after (I435: an untyped x's
-  // as float64 is Float64's).
-  assert.equal(ran("print(show(map(all(inverse((x) => as float64(x) * 3.0, 1.0)), (y) => as float64(y + as float32(0.0)) * 3.0)))"), "[]");
-  assert.equal(ran("print(show(map(all(inverse((x) => as float64(x) * 2.0, 5.0)), (y) => y + as float32(0.0))))"), "[2.5]");
-  assert.equal(ran("print(show(map(all(inverse((x) => as float64(x), 0.1)), (y) => y + as float32(0.0))))"), "[]");
+  assert.equal(ran("print(show(map(all(inverse((x) => as float64(x) * 3.0, 1.0)), (y) => as float64(y) * 3.0)))"), "[]");
+  assert.equal(ran("print(show(all(inverse((x) => as float64(x) * 2.0, 5.0))))"), "[2.5]");
+  assert.equal(ran("print(show(all(inverse((x) => as float64(x), 0.1))))"), "[]");
 });
 
 // I418: run backwards, `as float64(x) + as float64(x) = 6.0` listed
@@ -140,7 +138,7 @@ test("the same call on the same unknown is one answer, run backwards (I418)", as
   writeFileSync(join(dir, "names.default.json"), "{}\n");
   call("open", { path: dir });
   const ev = (text: string) => call("eval", { text }).text;
-  assert.match(ev("map(all(() => inverse((x) => as float64(x) + as float64(x), 6.0)), (y) => y + as float32(0.0))"), /^= \[3\] : List Float32/);
-  assert.match(ev("map(all(() => inverse((x) => as float64(x) * as float64(x), 9.0)), (y) => y + as float32(0.0))"), /^= \[3, -3\] : List Float32/);
-  assert.match(ev("map(all(() => inverse((x) => as float64(x) - as float64(x) + as float64(x), 3.0)), (y) => y + as float32(0.0))"), /^= \[3\] : List Float32/);
+  assert.match(ev("all(() => inverse((x) => as float64(x) + as float64(x), 6.0))"), /^= \[3\] : List Float32/);
+  assert.match(ev("all(() => inverse((x) => as float64(x) * as float64(x), 9.0))"), /^= \[3, -3\] : List Float32/);
+  assert.match(ev("all(() => inverse((x) => as float64(x) - as float64(x) + as float64(x), 3.0))"), /^= \[3\] : List Float32/);
 });
