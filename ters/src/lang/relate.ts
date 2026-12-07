@@ -2033,7 +2033,26 @@ export function interpreter(given: Code, opts: Options = {}) {
     const rule = KEPT[made.tag];
     if (!rule) return eq(v, made);
     const kept = wait({ k: "later", text: "the type's rule", on: [made], ready: (s) => known(made, s), then: (s) => (rule(made.fields.map((x) => deep(x, s))) ? succeed(s) : null) });
-    return (s) => (isData(walk(v, s)) ? eq(v, made)(s) : conj(eq(v, made), kept)(s));
+    // Bytes whose count is known and some items not: each item is a byte,
+    // tried from 0 to 255 at the end where nothing else pins it, so byte
+    // count(x) = 1 lists bytes([0]) to bytes([255]).
+    const items = made.tag === BYTES_V ? made.fields[0] : undefined;
+    const spine = (s: State): Term[] | undefined => {
+      const xs: Term[] = [];
+      for (let d = walk(items!, s); ; d = walk((d as DataT).fields[1], s)) {
+        if (!isData(d)) return undefined;
+        if (d.tag === NIL) return xs;
+        if (d.tag !== CONS) return undefined;
+        xs.push(d.fields[0]);
+      }
+    };
+    const each: Goal | undefined = items === undefined ? undefined : wait({ k: "later", text: "the bytes' count", on: [items], ready: (s) => spine(s) !== undefined, then: (s) => {
+      let st: State | null = s;
+      for (const x of spine(s)!) if (st) st = bounding(x, 0n, 255n, st);
+      return st ? succeed(st) : null;
+    } });
+    const rules = each ? conj(kept, each) : kept;
+    return (s) => (isData(walk(v, s)) ? eq(v, made)(s) : conj(eq(v, made), rules)(s));
   }
 
   function choose(c: Choice, f: Frame): Goal {
