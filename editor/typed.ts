@@ -29,7 +29,7 @@ import { tuplePart, tupleVariant } from "../ters/src/lang/std-values.ts";
 import { LIST } from "../ters/src/lang/std-ids.ts";
 import { INT, NUMBER, STRING, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
 import { parseUnit, type Unit } from "../ters/src/units.ts";
-import { keptDigits, ratioParts, read as readInt } from "../ters/src/lang/int.ts";
+import { keptDigits, litValue, ratioParts, read as readInt } from "../ters/src/lang/int.ts";
 import { DEF_VALUE, type Value } from "../ters/src/lang/run.ts";
 import { parseValue } from "../ters/src/lang/values.ts";
 import { choose, representationsIn } from "../ters/src/lang/represent.ts";
@@ -1830,7 +1830,7 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
       if ("n" in w) {
         const n = of && w.digits !== undefined ? readInt(w.digits)[0] ?? w.n : w.n;
         const kept = !of && w.digits !== undefined ? keptDigits(w.digits) : undefined;
-        nodes[id] = { id, kind: "lit", value: typeof n === "number" ? n : String(n), ...(of ? { of } : {}), ...(kept !== undefined ? { digits: kept } : {}) };
+        nodes[id] = { id, kind: "lit", value: litValue(n), ...(of ? { of } : {}), ...(kept !== undefined ? { digits: kept } : {}) };
       } else if (spelled) nodes[id] = { id, kind: "lit", value: `${w.p}/${w.q}`, of };
       else call(w.op, [lit(w.p, undefined), lit(w.q, undefined)], id);
     }
@@ -2075,7 +2075,7 @@ export function setLit(code: Code, names: Names, info: Info, id: Id, raw: string
     // Any size; digits are kept as text when they don't fit a safe integer.
     const [n] = readInt(raw.trim());
     if (n === undefined) return { ok: false, reason: "this is a whole number; that isn't one" };
-    return guardTyped(info, replace(code, id, () => ({ kind: "lit", value: typeof n === "number" ? n : String(n), of: INT })), names, id, "Changed a literal.");
+    return guardTyped(info, replace(code, id, () => ({ kind: "lit", value: litValue(n), of: INT })), names, id, "Changed a literal.");
   }
   const at: Type | undefined = old.of ? { t: "con", id: old.of, args: [] } : undefined;
   if (spelledByLiteral(info, at)) {
@@ -2095,7 +2095,7 @@ export function setLit(code: Code, names: Names, info: Info, id: Id, raw: string
     const t = info.typeOf.get(id), settled = t ? info.subst.resolve(t) : undefined;
     const [n] = readInt(raw.trim());
     if (n !== undefined && ((settled?.t === "con" && settled.id === INT) || (settled?.t !== "con" && !Number.isSafeInteger(Number(raw)))))
-      return guardTyped(info, replace(code, id, () => ({ kind: "lit", value: typeof n === "number" ? n : String(n), of: INT })), names, id, "Changed a literal.");
+      return guardTyped(info, replace(code, id, () => ({ kind: "lit", value: litValue(n), of: INT })), names, id, "Changed a literal.");
   }
   const v = typeof old.value === "number" ? Number(raw) : nfc(raw);
   if (typeof v === "number" && !Number.isFinite(v)) return { ok: false, reason: "this is a number; that isn't one" };
