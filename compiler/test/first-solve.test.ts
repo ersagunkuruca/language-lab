@@ -21,6 +21,11 @@ const CASES = [
   ["print(show(take(all(inverse((x) => first(remainder(x, 7), else 0), 3)), 4)))", "[3, -4, 10, -11]"],
   // optional the same (I442): some(2) is a search whose first answer is 2.
   ["print(show(all(inverse((x) => optional(find(\"banana\", x)), some(2)))))", "[\"n\", \"na\", \"nan\", \"nana\"]"],
+  // A first that runs forward once a search found its inputs runs its own
+  // search alone: with the search's other waits kept, every answer was
+  // skipped and first gave its else, so 3 (whose remainder is 1) came back
+  // (flock-page's corner, the I441 reland's break).
+  ["print(show(all(inverse((i) => (if first(remainder(i, 2), else 0) = 1 then 5 else 0) + (if first(quotient(i, 2), else 0) = 1 then 1 else 0), 1))))", "[2]"],
 ];
 
 for (const [text, want] of CASES) {
@@ -44,3 +49,14 @@ for (const [text, want] of CASES) {
     assert.equal(run.stdout, ev.stdout);
   });
 }
+
+// Near 0 the solver tells numbers apart to 1e-12 (Ersagun's card
+// 2026-12-07): with first answering backwards, simplify(z) = number(1e-9)
+// listed product(number(0), x), whose simplify is number(0).
+test("simplify run backwards: number(0) is no answer for number(1e-9)", () => {
+  const r = call("open", { path: join(import.meta.dirname, "../../ters/examples/algebra") });
+  assert.ok(!r.error, r.text);
+  const got = call("eval", { text: "map(all(() => with fuel(50, () => inverse(simplify, number(1e-9)))), simplify)" }).text;
+  assert.match(got, /^= \[number\(1e-9\)/);
+  assert.doesNotMatch(got, /number\(0\)/);
+});

@@ -4647,7 +4647,12 @@ export function interpreter(given: Code, opts: Options = {}) {
       ready: (s) => known(args[0], s) || (answerFirst && known(out, s) && !(walk(args[0], s) instanceof LVar)), then: (s) => {
         if (!known(args[0], s)) return backwards(s);
         const body = walk(args[0], s);
-        const [[r], inner] = freshVars(s, 1);
+        // The search runs on its own: what else waits in s isn't its, and
+        // an answer that still waits is no answer, so with those kept every
+        // answer was skipped and first gave its else (flock-page's corner(3)
+        // run backwards took remainder(3, 2)'s first to be 0).
+        const [[r], outer] = freshVars(s, 1);
+        const inner: State = { sub: outer.sub, eqs: [], waits: [], next: outer.next, spend: outer.spend, work: outer.work, made: outer.made };
         const answers: Term[] = [];
         for (const t of pull(apply(body, [], r)(inner))) {
           if (t.waits.length || t.asleep?.waits) continue;
