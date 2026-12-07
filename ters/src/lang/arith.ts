@@ -790,7 +790,11 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
     // don't have (< at Complex) is a type error, and the generic is left.
     // A module's types are the library's too (published, so their ids are
     // hashes: the numbers module's Fixed, L207e).
-    if (x.t === "con" && (x.id.startsWith("std.") || x.id.startsWith("@"))) return;
+    // A tuple of Float64s is a record of them (the checker lets + − · at
+    // one, part by part), so it goes on below (I447: it was left generic
+    // and threw when run).
+    const floats = x.t === "con" && x.args.length > 0 && x.args.every((a) => a.t === "con" && a.id === NUMBER) && !!recordVariant(code, x.id);
+    if (x.t === "con" && (x.id.startsWith("std.") || x.id.startsWith("@")) && !floats) return;
     if (x.t === "con" && (x.id === NUMBER || x.id === INT)) {
       nodes[id] = { id, kind: "ref", target: x.id === INT ? at.int : at.number };
       typeOf.set(id, t);
