@@ -18,6 +18,11 @@ const KEPT: { example: string; steps: string; row: string; open?: true }[] = [
   // what it was (modes.ts), and the check cache kept `final` by edited's
   // type though its check read edited's body (check-cache.ts).
   { example: "buffer", steps: "literal 425 510, literal 425 931", row: "I387" },
+  // buffer seed 20794: copying the text "2147483648" over a literal made
+  // an Int literal whose value was the text (int.ts read gives a bigint
+  // past 2^28), while the files read it back as the number (saved.ts
+  // numOf: a number while exact). Both now store a number to 2^53 (I450).
+  { example: "buffer", steps: "copy 318 678", row: "I450" },
 ];
 
 for (const [example, seed] of RUNS) test(`${example}: edit sequences keep their laws, and merge as files should (T18g, seed ${seed})`, () => {
