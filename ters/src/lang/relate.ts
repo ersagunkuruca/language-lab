@@ -2118,8 +2118,10 @@ export function interpreter(given: Code, opts: Options = {}) {
         const info = (prep.info ??= infer(code));
         prep.runner = makeRunner(code, info, {
           // Its readers find a grammar's definitions by name (json read
-          // reads by descent, L381): without them it searched.
-          names: opts.names,
+          // reads by descent, L381): without them it searched. Compiled
+          // code's solve gives none (core-solve.ts): the library's then,
+          // where the grammar's definitions are (I443).
+          names: opts.names ?? LIBRARY.names,
           print: () => {},
           entered: () => { if (!valuing && ++entries % 100 === 0 && !prep.spend!()) throw new OutOfSteps(); },
           valuing: (d, on) => { if (!info.divergent.has(d)) valuing += on ? 1 : -1; },
