@@ -94,7 +94,7 @@ import { bakeCalls } from "./bake.ts";
 import { elaborate, verdict, verify } from "../../ters/src/lang/verify.ts";
 import { firstArms } from "../../ters/src/lang/first-arms.ts";
 import { countsInto } from "./fold-chunks.ts";
-import { HeldMap, HeldSet, originalOf, PRELUDE_DEFS, SPLIT_COPIED_FROM, writtenAt } from "../../ters/src/lang/prelude-ids.ts";
+import { HeldMap, HeldSet, originalOf, PRELUDE_DEFS, RULED_KEYED_DEFS, RULED_LIST_DEFS, SPLIT_COPIED_FROM, writtenAt } from "../../ters/src/lang/prelude-ids.ts";
 
 const ZIPPED = PRELUDE_DEFS["zipped"];
 const BAKED_BYTES = PRELUDE_DEFS["baked bytes"];
@@ -4021,10 +4021,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     g.body = cleanBody(() => g.locals.push("f64") - 1);
     return index.get(key)!;
   }
+  // A definition relate.ts runs backwards by a rule of its own may give
+  // several answers where its code's mode says one or none (I444: has key
+  // given true, the map's walk semidet by its code, the rule every key).
+  const ruledDefs = new Set([...RULED_LIST_DEFS, ...RULED_KEYED_DEFS].map((d) => PRELUDE_DEFS[d]).filter((d) => d !== undefined));
   function atMostOne(code: Code, n: Use): boolean {
     try {
       const p = planSolve(code, n);
       if (p.mode !== "relational") return p.status === "solved" && !p.many;
+      if (ruledDefs.has(originalOf(useTarget(code.nodes, n)))) return false;
       const v = solveMode(code, n);
       return !!v && !v.stuck.length && v.ends && (determinism(v.answers) === "det" || determinism(v.answers) === "semidet");
     } catch { return false; }

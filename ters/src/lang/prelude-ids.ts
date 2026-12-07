@@ -257,3 +257,11 @@ export function fractionCase(code: Code): { variant: Id; type: Id } | undefined 
   }
   return fractions.get(code) ?? undefined;
 }
+// The list's definitions relate.ts runs backwards by rules of their own
+// (bodyOf there), which an array's versions don't meet (C402, C405), and
+// the map's and the set's, which a hash table's don't (I444). The chooser
+// keeps those types as written where a search reaches one
+// (library-reps.ts), and a compiled solve of one isn't taken for one with
+// a single answer by its code's mode: the rule may give several.
+export const RULED_LIST_DEFS = ["take", "drop", "reverse", "reverse onto", "sort", "sort by", "repeated", "after prefix", "keep", "flat map", "flatten", "length", "item at", "replace at", "zipped", "range from", "append", "map", "numbered", "copies", "copies onto", "largest item", "smallest item", "matrix of rows", "transposed"];
+export const RULED_KEYED_DEFS = ["has key", "has item", "add item", "remove item", "remove key", "value at", "as map", "as set", "largest key", "smallest key", "map size", "set size", "merge maps", "set difference", "set intersection"];

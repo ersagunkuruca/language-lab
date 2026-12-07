@@ -85,7 +85,7 @@ import { filled } from "./ports.ts";
 
 
 // The characters uppercase or lowercase at a locale makes each text of
-// (I440), the ones it changes: read once per locale by running the
+// (I445), the ones it changes: read once per locale by running the
 // function over the code points of the first two planes, where every
 // cased letter is, alone and after a letter (Σ lowercase is ς there).
 const casedTables = new Map<string, Map<string, string[]>>();
@@ -4066,14 +4066,14 @@ export function interpreter(given: Code, opts: Options = {}) {
         },
       });
     }
-    // uppercase and lowercase at a locale, backwards (I440): each piece
+    // uppercase and lowercase at a locale, backwards (I445): each piece
     // of the answer was itself, where the function leaves it, or a
     // character the function makes it (ß for SS, I for ı in Turkish),
     // read off the locale's own run over the characters; every such text
     // is listed, the answer itself first, and checked by running it, so a
     // rule that looks at the letters around (final sigma) keeps only the
     // texts it gives. It listed nothing: the host's builtins only ran
-    // forward. normalized (I440) the same: text is NFC where it enters
+    // forward. normalized (I445) the same: text is NFC where it enters
     // (L214a), so the answer itself, when it is NFC.
     if ((id === TEXT_OPS.uppercase || id === TEXT_OPS.lowercase) && args.length === 2) {
       const [t, loc] = args, forward = STD_IMPL[id] as (t: string, l: Value) => string;
