@@ -29,10 +29,13 @@ function typesWithin(code: Code, types: Id[]): Id[] {
   }
   return [...seen];
 }
+// The list's definitions relate.ts runs backwards by rules of their own
+// (bodyOf there), which an array's versions don't meet (C402, C405).
+const RULED_LIST_DEFS = ["take", "drop", "reverse", "reverse onto", "sort", "sort by", "repeated", "after prefix", "keep", "flat map", "flatten", "length", "item at", "replace at", "zipped", "range from", "append", "map", "numbered", "copies", "copies onto", "largest item", "smallest item", "matrix of rows", "transposed"];
 // The pool's jobs told their shapes (compiler/src/pool-shapes.ts, G4).
 const SHAPED_JOBS = new Set(["updated in pool shaped", "updated in pool keeping shapes", "kept in pool shaped", "pool items shaped"].map((n) => PRELUDE_DEFS[n]));
 import { stableIds } from "../stable-ids.ts";
-import { bindsOf, children, ownerOfTypeParts, dependencies, dependenciesOfAll, layerOf, onLayer, freshId, idsMadeBy, mapIds, merge, subtree, type Code, type Id, type Node, type NodeData, type NodeOf, isUse, isCall, type Call, copyNodes, nodeEntries, withNodes, ownNodeIds, sameValue, litOrigin, idsPlace, moveIdsTo, nodesOver, changedOwn, derivedFrom } from "../model.ts";
+import { useTarget, bindsOf, children, ownerOfTypeParts, dependencies, dependenciesOfAll, layerOf, onLayer, freshId, idsMadeBy, mapIds, merge, subtree, type Code, type Id, type Node, type NodeData, type NodeOf, isUse, isCall, type Call, copyNodes, nodeEntries, withNodes, ownNodeIds, sameValue, litOrigin, idsPlace, moveIdsTo, nodesOver, changedOwn, derivedFrom } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { checksKept, infer, inferEdited, type Info } from "./infer.ts";
 import { Lang } from "./dsl.ts";
@@ -461,6 +464,7 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
     chosen.push(...was.chosen.map((i) => LIBRARY.reps[i]));
     replayed = true;
   }
+  let ruledReach = false;
   let backwards: boolean | undefined, drawing: boolean | undefined, drawsWithin: boolean | undefined;
   // A solve on lists, or a function on lists handed to a definition that
   // solves (conjugate's bands, run backwards by inverse).
@@ -469,26 +473,67 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
   const refers = (target: Id) => reached().some((d) => subtree(code, d).some((x) => { const n = code.nodes[x]; return n?.kind === "ref" && n.target === target; }));
   const drawsOnGpu = () => drawing ??= refers("builtin.frame.draw");
   const withinOnGpu = () => drawsWithin ??= drawsOnGpu() && refers(PRELUDE_DEFS["within reach"]);
-  const runsBackwards = () => {
+  // What runs on lists backwards: the solves' definitions, the functions
+  // a solve is given, and those handed to a definition where it runs them
+  // backwards (conjugate's first, inverse's f), a definition or a lambda
+  // written there (C402: `inverse((x) => take(xs, x), ys)`). A solve not
+  // on lists runs nothing on them.
+  const runsBackwards = (): boolean => {
     if (backwards !== undefined) return backwards;
     const reach = [main, ...dependencies(code, main)].filter((d) => code.nodes[d]?.kind === "def");
-    const solves = new Map<Id, boolean>();
-    const solving = (d: Id): boolean => {
-      if (solves.has(d)) return solves.get(d)!;
-      solves.set(d, false);
-      const yes = subtree(code, d).some((x) => { const n = code.nodes[x]; return isUse(n) || (n.kind === "ref" && n.target !== d && code.nodes[n.target]?.kind === "def" && solving(n.target)); });
-      solves.set(d, yes);
-      return yes;
+    const lambdaOf = (d: Id) => { const n = code.nodes[d]; const b = n?.kind === "def" && n.body ? code.nodes[n.body] : undefined; return b?.kind === "lambda" ? b : undefined; };
+    // The positions of a definition's inputs it runs backwards: given to a
+    // solve, or handed on to such a position of another definition.
+    const solved = new Map<Id, Set<number>>();
+    const solvedAt = (d: Id): Set<number> => {
+      const was = solved.get(d);
+      if (was) return was;
+      const out = new Set<number>();
+      solved.set(d, out);
+      const l = lambdaOf(d);
+      if (!l) return out;
+      const at = (a: Id) => { const r = code.nodes[a]; const i = r?.kind === "ref" ? l.params.indexOf(r.target) : -1; if (i >= 0) out.add(i); };
+      for (const x of subtree(code, d)) {
+        const n = code.nodes[x];
+        if (isUse(n)) { Object.values(n.given).forEach(at); continue; }
+        if (!isCall(n)) continue;
+        const f = code.nodes[n.fn];
+        if (f?.kind === "ref" && code.nodes[f.target]?.kind === "def" && f.target !== d) { const js = solvedAt(f.target); n.args.forEach((a, j) => { if (js.has(j)) at(a); }); }
+      }
+      return out;
     };
-    return (backwards = reach.some((d) => subtree(code, d).some((x) => {
+    const roots: Id[] = [];
+    const run = (a: Id) => {
+      const g = code.nodes[a];
+      if (g?.kind === "ref" && code.nodes[g.target]?.kind === "def") roots.push(g.target);
+      else if (g?.kind === "lambda") roots.push(...subtree(code, a).flatMap((y) => { const r = code.nodes[y]; return r?.kind === "ref" && code.nodes[r.target]?.kind === "def" ? [r.target] : []; }));
+    };
+    for (const d of reach) for (const x of subtree(code, d)) {
       const n = code.nodes[x];
-      if (isUse(n)) return [...Object.values(n.given), ...Object.values(bindsOf(n)), n.id].some((y) => listed(info.typeOf.get(y)));
-      if (!isCall(n)) return false;
+      if (isUse(n)) {
+        if (![...Object.values(n.given), ...Object.values(bindsOf(n)), n.id].some((y) => listed(info.typeOf.get(y)))) continue;
+        roots.push(useTarget(code.nodes, n));
+        Object.values(n.given).forEach(run);
+        continue;
+      }
+      if (!isCall(n)) continue;
       const f = code.nodes[n.fn];
-      return f?.kind === "ref" && code.nodes[f.target]?.kind === "def" && solving(f.target)
-        && n.args.some((a) => { const g = code.nodes[a]; return g?.kind === "ref" && code.nodes[g.target]?.kind === "def" && listed(info.typeOf.get(a)); });
-    })));
+      if (!(f?.kind === "ref" && code.nodes[f.target]?.kind === "def")) continue;
+      const js = solvedAt(f.target);
+      n.args.forEach((a, j) => { if (js.has(j) && listed(info.typeOf.get(a))) run(a); });
+    }
+    // What the roots reach that the search runs backwards by a rule of its
+    // own for the list's definition (relate.ts: take and drop for how many,
+    // L343, and the rest there): an array's are the trees module's (array
+    // take), which no rule knows, so such a run listed nothing (C402). A
+    // definition of the program's own run backwards on arrays has its plan
+    // call the array's builtins and works (the pedal's bands, C196).
+    const ruled = new Set(RULED_LIST_DEFS.map((n) => PRELUDE_DEFS[n]).filter((d) => d !== undefined));
+    ruledReach = roots.length > 0 && [...dependenciesOfAll(code, roots)].some((d) => ruled.has(d));
+    return (backwards = roots.length > 0);
   };
+  const reachesRules = (): boolean => (runsBackwards(), ruledReach);
+
   // The types already chosen to be hash tables, which no key can hold.
   const tabled = () => new Set(chosen.filter((r) => r.oneHolder).map((r) => r.of));
   // A type in the keys of a hash table chosen already stays as written
@@ -533,11 +578,15 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
     // A hash table only where it is (hostMaps), and only where every map
     // has one holder, so a put changing it in place can't be seen.
     // A program that runs something on lists backwards (a solve, inverse)
-    // keeps them off the tree: its jobs are definitions of its own (a
+    // keeps them as written: a tree's jobs are definitions of its own (a
     // weight-balanced tree's), and a search run backwards through them
-    // never finishes, where an array runs backwards as a list does
-    // (conjugate's bands given to inverse, beside a page whose `styled`
-    // appends in a loop, I292).
+    // never finishes (conjugate's bands given to inverse, beside a page
+    // whose `styled` appends in a loop, I292); an array's are the trees
+    // module's (array take), which the search's rules for the list's own
+    // (relate.ts: take and drop for how many, L343) don't know, so it ran
+    // them as plain code and listed nothing (C402); and an array's match
+    // is a runtime one, which can't take a list not yet known (conjugate's
+    // multiband printed its bands unchanged).
     // A program drawing on the GPU keeps them off the tree too: a draw's
     // shader reads a list it captured as an array, its length then its
     // items (G15a2), which a tree's walk can't give it.
@@ -547,13 +596,13 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
     // of List's walk matches on a view of it, which a shader can't make
     // (rain-page's glass left the GPU when its back wall's work made the
     // chooser pick an array of List, G17a).
-    const rows = LIBRARY.reps.filter((r) => r.of === ty && r.byType && !skip.has(r.name + " " + ty) && !(r.name === "tree of List" && (runsBackwards() || drawsOnGpu())) && !(ty === LIST && r.name === "array of List" && withinOnGpu())
+    const rows = LIBRARY.reps.filter((r) => r.of === ty && r.byType && !skip.has(r.name + " " + ty) && !(r.name === "tree of List" && drawsOnGpu()) && !(r.name === "tree of List" && runsBackwards()) && !(ty === LIST && r.name !== spec.name && reachesRules()) && !(ty === LIST && r.name === "array of List" && withinOnGpu())
       && (!r.oneHolder || (options.hostMaps && inPlace(code, info, main, defs, r, tabled(), options.dataKeys))
         || (options.tables && (ty === MAP || ty === SET_TYPE) && inPlace(code, info, main, defs, r, tabled(), options.dataKeys))));
     if (hold !== undefined) {
       // Held: that row, where the chooser could have picked it (L280c).
       const row = rows.find((r) => r.name === hold) ?? refuse(LIBRARY.reps.find((r) => r.of === ty && r.name === hold)?.oneHolder ? "a map or set here has more than one holder, so a put in place could be seen, or keys that aren't hashed"
-        : ty === LIST && hold === "tree of List" ? "it runs something on lists backwards, which the chooser leaves as written" : "the chooser can't pick it here");
+        : ty === LIST && (hold === "tree of List" ? runsBackwards() : reachesRules()) ? "it runs something on lists backwards, which the chooser leaves as written" : "the chooser can't pick it here");
       if (!uses(code, main, [spec, row], false, replaced()).length) refuse(`main doesn't use it`);
       // A whole program's lists held (array or tree): alone, as the
       // chooser's are (in a round of their own, after the types chosen
