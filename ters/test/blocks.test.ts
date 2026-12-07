@@ -163,6 +163,11 @@ test("a list in place keeps its brackets, and sum(1, 2, 3) still reads", async (
   const c2 = base(k.code), n2 = baseNames(k.names);
   const r = fillValue(c2, n2, infer(c2, n2), h, "sum(1, 2, 3)", hole);
   assert.ok(r.ok, !r.ok ? r.reason : "");
+  // Only where the one input is a List; else the count is what's wrong (I450).
+  for (const [t, why] of [["round(0.125, 2)", "round takes 1 input, given 2"], ["sort([1], 2)", "sort takes 1 input, given 2"]]) {
+    const e = fillValue(c2, n2, infer(c2, n2), h, t, hole);
+    assert.equal(e.ok ? "" : e.reason, why);
+  }
 });
 
 // A match on values (L164c) reads each arm as its value (E225).
