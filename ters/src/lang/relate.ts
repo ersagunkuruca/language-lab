@@ -771,6 +771,38 @@ function* boundsTried(st: State, open: (s: State, v?: LVar) => boolean): Generat
   }
   yield st;
 }
+// An answer whose list is open past what the search fixed (item at(xs, 0,
+// 9) = 7 is any list starting with 7) is its shortest (Ersagun's card,
+// 2026-12-07, as floor(x) = 3 lists the whole one): the open rest is the
+// empty list.
+function* tailsTried(st: State, terms: (s: State) => Term[]): Generator<State> {
+  const tail = (t: Term, s: State): LVar | undefined => {
+    const todo: Term[] = [t];
+    while (todo.length) {
+      const u = walk(todo.pop()!, s);
+      if (!isData(u)) continue;
+      if (u.tag === CONS) { const r = walk(u.fields[1], s); if (r instanceof LVar) return r; }
+      todo.push(...u.fields);
+    }
+    return undefined;
+  };
+  // A text open past a part it was said to start or end with: the part.
+  for (const w of everyWait(st)) {
+    if (w.k !== "concat" || !(walk(w.c, st) instanceof LVar)) continue;
+    const a = walk(w.a, st), b = walk(w.b, st);
+    const v = typeof a === "string" && b instanceof LVar ? b : typeof b === "string" && a instanceof LVar ? a : undefined;
+    if (!v) continue;
+    for (const s of pull(eq(v, "")(st))) yield* tailsTried(s, terms);
+    return;
+  }
+  for (const t of terms(st)) {
+    const v = tail(t, st);
+    if (!v) continue;
+    for (const s of pull(eq(v, dataT(NIL))(st))) yield* tailsTried(s, terms);
+    return;
+  }
+  yield st;
+}
 // Two terms the same unknown: one made again from its number is another
 // object.
 const sameVar = (t: Term, v: LVar) => t instanceof LVar && t.n === v.n;
@@ -1232,6 +1264,10 @@ const whenHeld = (holder: Term, text: string, go: Goal): Goal => (s) =>
 // ---------------------------------------------------------------- the interpreter
 
 export interface Options {
+  // Answers taken as values (a solve, inverse): a list or text left open
+  // past what the search fixed is its shortest (tailsTried). Without it an
+  // open answer is listed open, with what is left of it.
+  shortest?: boolean;
   // Called at every step that might repeat forever (unfolding a fold,
   // calling a recursive definition). Returning false ends the search there:
   // this is how `with fuel` bounds a backwards search.
@@ -2908,8 +2944,15 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (f.k === "closure" && (f.lambda === startsWithDef || f.lambda === endsWithDef) && f.lambda !== undefined && args.length === 2) {
       const usual = called(f), starts = f.lambda === startsWithDef;
       return (s) => {
-        const t = walk(args[0], s), o = walk(out, s);
-        if (typeof t !== "string" || !(walk(args[1], s) instanceof LVar) || !isData(o) || o.tag !== TRUE) return usual(s);
+        const t = walk(args[0], s), o = walk(out, s), part = walk(args[1], s);
+        // The text not known and the part known: the text is the part and
+        // a rest, the shortest at the end (tailsTried) where nothing else
+        // pins it, so starts with(x, "ab") = true lists "ab".
+        if (t instanceof LVar && typeof part === "string" && isData(o) && o.tag === TRUE) {
+          const [[r], s1] = freshVars(s, 1);
+          return wait({ k: "concat", a: starts ? part : r, b: starts ? r : part, c: t })(s1);
+        }
+        if (typeof t !== "string" || !(part instanceof LVar) || !isData(o) || o.tag !== TRUE) return usual(s);
         const cs = Array.from(t);
         const from = (n: number): Stream => (n > cs.length ? null
           : mplus(eq(args[1], (starts ? cs.slice(0, n) : cs.slice(cs.length - n)).join(""))(s), () => from(n + 1)));
@@ -4873,7 +4916,7 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
   let answers = 0;
   const [vs, s] = freshVars(start, ports.length);
   ports.forEach((p, i) => { if (!(p in at)) at[p] = vs[i]; });
-  for (const st of (function* () { for (const t of pull(it.relationGoal(fn, at)(s))) for (const u of boundsTried(t, (u, v) => ports.some((p) => hasVars(deep(at[p], u), v)))) yield* countsTried(u, (u) => ports.some((p) => hasVars(deep(at[p], u)))); })()) {
+  for (const st of (function* () { for (const t of pull(it.relationGoal(fn, at)(s))) for (const u of boundsTried(t, (u, v) => ports.some((p) => hasVars(deep(at[p], u), v)))) for (const w of countsTried(u, (u) => ports.some((p) => hasVars(deep(at[p], u))))) if (opts.shortest) yield* tailsTried(w, () => ports.map((p) => at[p])); else yield w; })()) {
     const values = Object.fromEntries(ports.map((p) => [p, deep(at[p], st)]));
     const name = (n: number) => `_${n}`;
     const shown = (e: Expr): string => eshow(rn(e));
