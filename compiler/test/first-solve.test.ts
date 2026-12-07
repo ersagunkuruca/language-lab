@@ -15,10 +15,11 @@ import { call } from "../../ters/mcp/server.ts";
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 
 const CASES = [
-  ["print(show(take(all(inverse((d) => weekday(d), 1)), 3)))", "[date(1969, 12, 29), date(1970, 1, 5), date(1969, 12, 22)]"],
+  // A remainder's answers don't end (R14 §2): the first one.
+  ["print(show(optional(() => inverse((d) => weekday(d), 1))))", "some(date(1969, 12, 29))"],
   // Each prefix of banana is first found at 0.
   ["print(show(all(inverse((x) => first(find(\"banana\", x), else -1), 0))))", "[\"\", \"b\", \"ba\", \"ban\", \"bana\", \"banan\", \"banana\"]"],
-  ["print(show(take(all(inverse((x) => first(remainder(x, 7), else 0), 3)), 4)))", "[3, -4, 10, -11]"],
+  ["print(show(optional(() => { x = inverse((x) => first(remainder(x, 7), else 0), 3); if 9 < x then x else fail() })))", "some(10)"],
   // optional the same (I442): some(2) is a search whose first answer is 2.
   ["print(show(all(inverse((x) => optional(find(\"banana\", x)), some(2)))))", "[\"n\", \"na\", \"nan\", \"nana\"]"],
   // A first that runs forward once a search found its inputs runs its own

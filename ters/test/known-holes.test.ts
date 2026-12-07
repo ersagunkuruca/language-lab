@@ -292,9 +292,11 @@ test("R10 §2 checking a main that prints one text doesn't type the whole librar
 // were no more. So a search that wants one past the cut is told there is
 // none: here `optional` answers none, though 301 fits. A wrong answer from
 // typed code, with no error and no Diverge. The same cut is on an angle's
-// family (BACKWARDS.md, "Periodic answers are cut off") and on a power of
-// 0, 1 or −1. Compiled JavaScript answers none too.
-test("R14 §2 a search past remainder's first 64 rounds of answers finds the next one", { todo: "relate.ts stops a periodic family after PERIODS rounds and calls it the end" }, () => {
+// family (BACKWARDS.md, "Periodic answers") and on a power of 0, 1 or −1.
+// Compiled JavaScript answered none too. Closed (Ersagun's card
+// 2026-12-07, "keep going, nearest first"): remainder's and mod's
+// families don't end, so the search finds 301.
+test("R14 §2 a search past remainder's first 64 rounds of answers finds the next one", () => {
   const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
   const k = new Lang(LIBRARY.code);
   const big = k.def("big");
