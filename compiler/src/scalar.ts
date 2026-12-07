@@ -76,7 +76,7 @@ import { writablePlan, type Expr } from "./relation.ts";
 import { relation } from "../../invertible/src/relation.js";
 import { cleanBody, live, NotWritten, roundedKey, writtenExpr, writtenSteps, type Written } from "./solved.ts";
 import { tornRoots } from "./torn.ts";
-import { solveMode, determinism, analyzer, wrapperOf, type Plan as ModePlanT } from "../../ters/src/lang/modes.ts";
+import { solveMode, determinism, analyzer, KEPT_TAGS, wrapperOf, type Plan as ModePlanT } from "../../ters/src/lang/modes.ts";
 import { inlineLists } from "./inline-lets.ts";
 import { fuseSteps, REACHES } from "./fuse-steps.ts";
 import { shareFoldItems } from "./fold-items.ts";
@@ -3544,6 +3544,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           if (val !== undefined) return apart(env, local(val), e.value, e.variant, e.binds, next);
           const fs = e.binds.map(get);
           if (fs.some((x) => x === undefined)) throw new ModeUnsupported("a value built from unknowns");
+          // One of a type that keeps a rule on its fields is the solver's,
+          // which checks it (relate.ts KEPT): a Float32 of 0.1 was built (I437).
+          if (KEPT_TAGS.has(e.variant)) throw new ModeUnsupported("a value of a type that keeps a rule, built");
           return bind(env, e.value, made(e.value, e.variant, fs.map((x) => local(x!))), next);
         }
         case "call": {

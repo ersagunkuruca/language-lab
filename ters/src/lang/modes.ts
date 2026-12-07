@@ -41,6 +41,8 @@ import { computedForward } from "./directions.ts";
 import { countedCalls } from "./counting.ts";
 import { INT, type Type } from "./types.ts";
 import { ARRAY_OPS, INT_OPS, S, SET, TEXT_OPS } from "./std.ts";
+import { BYTES_V, DATE_V, TIME_OF_DAY_V } from "./std-ids.ts";
+import { FLOAT32_VARIANT } from "./prelude-ids.ts";
 import { STD_IMPL, STD_MANY } from "./std-impl.ts";
 import { filled } from "./ports.ts";
 import { spineTerminates } from "./spine.ts";
@@ -52,6 +54,9 @@ export interface Answers { fail: boolean; many: boolean }
 const ONE: Answers = { fail: false, many: false };
 const CHECK: Answers = { fail: true, many: false };
 const MANY: Answers = { fail: true, many: true };
+// The cases that keep a rule on their fields (relate.ts KEPT, L374): one
+// built where a value not yet known is taken apart may break it.
+export const KEPT_TAGS: ReadonlySet<Id> = new Set([DATE_V, TIME_OF_DAY_V, FLOAT32_VARIANT, BYTES_V]);
 // The most arms one lambda's search follows (run, in analyzer).
 const PATHS = 4096;
 const both = (a: Answers, b: Answers): Answers => ({ fail: a.fail || b.fail, many: a.many || b.many });
@@ -1045,13 +1050,15 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
   }
 
   // A case taken apart: the value examined and the arm's fields. Known
-  // value: the fields, each smaller. Known fields: the value.
+  // value: the fields, each smaller. Known fields: the value, which may
+  // fail where the case keeps a rule (KEPT_TAGS: a Float32 of a number no
+  // binary32 has, I437).
   function caseGoal(value: Id, variant: Id, binds: Id[], text: string): Goal {
     const sides = [...binds, value];
     const o = binds.length;
     return sided(text, sides, { k: "case", value, variant, binds }, [
       { needs: [o], gives: binds.map((_, i) => i), answers: ONE, sizes: within(o, binds.map((_, i) => i), () => binds.map(() => true)), cost: -1 },
-      { needs: binds.map((_, i) => i), gives: [o], answers: ONE, cost: -1 },
+      { needs: binds.map((_, i) => i), gives: [o], answers: KEPT_TAGS.has(variant) ? CHECK : ONE, cost: -1 },
     ]);
   }
 

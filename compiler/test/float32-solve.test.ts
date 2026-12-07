@@ -22,6 +22,9 @@ const CASES = [
   // The first answer of a search (I436): the solver's record of it went
   // on to the program's show of a Float32 as it was.
   ["print(show(first(inverse((x) => as float64(x) * 2.0, 5.0), else as float32(0.0))))", "2.5"],
+  // None, where no Float32 is the number (I437): a plan written out built
+  // a Float32 of 0.1, so the else never ran and show printed nothing.
+  ["print(show(first(inverse((x) => as float64(x), 0.1), else as float32(1.5))))", "1.5"],
   // A Float32 given to the solver.
   ["print(show(map([as float32(1.5)], (y) => all(inverse((x) => as float64(x) * as float64(y), 3.0)))))", "[[2]]"],
 ];
