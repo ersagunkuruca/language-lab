@@ -22,6 +22,7 @@
 import type { Code, Id } from "../../ters/src/model.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
 import { holders, type Holders } from "./holders.ts";
+import { distinctTakes } from "./item-takes.ts";
 import { kids, mapKids, type CoreIR, type LType, type RType, type SExpr, type SFunc } from "./scalar.ts";
 
 const isD = (t: LType | undefined, d: RType) => typeof t === "object" && t !== null && "variant" in t && t.key === d.key;
@@ -29,7 +30,10 @@ const isD = (t: LType | undefined, d: RType) => typeof t === "object" && t !== n
 export function ownedRecords(ir: CoreIR, code: Code, info: Info, names: Record<Id, string>, main: Id, shared?: () => Holders): number {
   let n = 0;
   const roots = ir.funcs.flatMap((g, i) => (g.def === main && !g.inner ? [i] : []));
-  let h = (shared ?? (() => holders(ir, roots)))();
+  // Two items taken out of an array and put back, on both sides of a
+  // check that their indices differ (C404, item-takes.ts).
+  const checked = distinctTakes(ir);
+  let h = (shared && !checked ? shared : () => holders(ir, roots))();
   // A copy of a function for the calls giving it a record nobody else
   // holds, where its other calls don't (C386: the hail's `kicked`, given
   // stone b taken out of the stones and stone a still held by them).

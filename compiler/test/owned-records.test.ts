@@ -152,7 +152,7 @@ test("a record rebuilt in a map's closure code is written in place", () => {
 // as where i = j both are one mote and the second change reads it as it
 // was before the first. The array comes through `keep` and `array
 // append`, which move items, so its items have one holder.
-test("an item taken out of an array and put back is written in place, the one before it copied", () => {
+test("items taken out of an array and put back are written in place, both where their indices differ (C386, C404)", () => {
   const dir = join(mkdtempSync(join(tmpdir(), "taken-")), "taken");
   cpSync(join(import.meta.dirname, "../../ters/examples/swarm"), dir, { recursive: true });
   const s = new Session(dir);
@@ -164,7 +164,7 @@ test("an item taken out of an array and put back is written in place, the one be
   s.define("alive", "function", ["m"]);
   fill("alive", "m.life > 0");
   s.define("probe", "function", ["n"]);
-  fill("probe", "ms = append(keep([mote(1.0, 1, 0), mote(2.0, 2, 0), mote(3.0, 0, 0), mote(4.0, 4, 0)], alive), [mote(5.0, 5, 0)])\nshow(both(both(both(ms, n, 2), 1, 1), 3, 0))");
+  fill("probe", "ms = append(keep([mote(1.0, 1, 0), mote(2.0, 2, 0), mote(3.0, 0, 0), mote(4.0, 4, 0)], alive), [mote(5.0, 5, 0)])\nshow(both(both(both(both(ms, n, 2), 1, 1), 3, 0), 7, 2))");
   s.replace(/^(\w+)\s+n#/m.exec(s.view("main"))![1], "print(probe(first(‹read whole number›(‹item at›(arguments, 0, \"0\")), else 0)))");
   const p = loadProgram(dir), main = p.named("main");
   const info = infer(p.code, p.pres.names, undefined, p.options);
@@ -176,6 +176,11 @@ test("an item taken out of an array and put back is written in place, the one be
   runCoreMain(ir, "main", [], { print: (x) => compiled.push(x) });
   assert.deepEqual(compiled, evaluator);
   // Slot 1 changed twice: 2 + 10 from the mote as it was, not 2 + 1 + 10.
-  assert.equal(evaluator[0], "[mote(12, 1, 0), mote(12, 2, 0), mote(14, 4, 0), mote(6, 5, 0)]");
-  assert.ok(printed(ir).js.includes(".constructor === K"), "a mote written in place");
+  assert.equal(evaluator[0], "[mote(12, 1, 0), mote(12, 2, 0), mote(24, 4, 0), mote(6, 5, 0)]");
+  const js = printed(ir).js;
+  assert.ok(js.includes(".constructor === K"), "a mote written in place");
+  // Both motes where i and j differ (C404), mote b where they don't; slot
+  // 7 is past the end, its stand-in a constant, never written.
+  assert.match(js, /if \(\(!\(\w+ === \w+\)\)\) \{/);
+  assert.equal(js.match(/\.constructor === K/g)?.length, 3);
 });
