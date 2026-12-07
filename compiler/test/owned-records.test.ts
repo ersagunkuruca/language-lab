@@ -57,7 +57,7 @@ function both(body: (q: P, p: Id) => Id): { evaluator: string[]; compiled: strin
   closeSync(out);
   // JavaScript's and WebAssembly's lowerings differ (a helper put in
   // place on one, a call on the other), so each decides by its own code.
-  const owned = printed(ir).js.includes("instanceof");
+  const owned = printed(ir).js.includes(".constructor === K");
   void sets;
   return { evaluator, compiled, wasm: readFileSync(join(io, "out"), "utf8").split("\n").filter((l) => l), owned };
 }
@@ -112,6 +112,8 @@ test("a record read out of a map and rebuilt leaves the map's as it was", () => 
   const fill = (def: string, text: string) => s.replace(/□#(\w+)/.exec(s.view(def))![1], text);
   s.define("bump", "function", ["motes", "id"]);
   fill("bump", "m = first(‹value at›(motes, id), else mote(0.0, 0, 0))\nmote(m.x + 1.0, m.life, m.follows)");
+  s.define("alive", "function", ["m"]);
+  fill("alive", "m.life > 0");
   s.define("probe", "function", ["n"]);
   fill("probe", "ms = put(‹empty map›, 1, mote(5.0, 3, 0))\nb = bump(ms, 1)\nc = first(‹value at›(ms, 1), else b)\nc.x + b.x");
   // main's first step (its whole body) becomes the probe.
@@ -143,4 +145,37 @@ test("a record rebuilt in a map's closure code is written in place", () => {
   const evaluator: string[] = [];
   runProgram(p.code, p.info, main, ["50"], { print: (s) => evaluator.push(s), names: p.pres.names });
   assert.deepEqual(out, evaluator);
+});
+
+// Two items taken out of an array, each changed and put back (C386, the
+// hail's `impulse on`): the second is written in place, the first copied,
+// as where i = j both are one mote and the second change reads it as it
+// was before the first. The array comes through `keep` and `array
+// append`, which move items, so its items have one holder.
+test("an item taken out of an array and put back is written in place, the one before it copied", () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "taken-")), "taken");
+  cpSync(join(import.meta.dirname, "../../ters/examples/swarm"), dir, { recursive: true });
+  const s = new Session(dir);
+  const fill = (def: string, text: string) => s.replace(/□#(\w+)/.exec(s.view(def))![1], text);
+  s.define("kick", "function", ["m", "d"]);
+  fill("kick", "mote(m.x + d, m.life, m.follows)");
+  s.define("both", "function", ["ms", "i", "j"]);
+  fill("both", "a = ‹item at›(ms, i, mote(0.0, 0, 0))\nb = ‹item at›(ms, j, mote(0.0, 0, 0))\n‹replace at›(‹replace at›(ms, i, kick(a, 1.0)), j, kick(b, 10.0))");
+  s.define("alive", "function", ["m"]);
+  fill("alive", "m.life > 0");
+  s.define("probe", "function", ["n"]);
+  fill("probe", "ms = append(keep([mote(1.0, 1, 0), mote(2.0, 2, 0), mote(3.0, 0, 0), mote(4.0, 4, 0)], alive), [mote(5.0, 5, 0)])\nshow(both(both(both(ms, n, 2), 1, 1), 3, 0))");
+  s.replace(/^(\w+)\s+n#/m.exec(s.view("main"))![1], "print(probe(first(‹read whole number›(‹item at›(arguments, 0, \"0\")), else 0)))");
+  const p = loadProgram(dir), main = p.named("main");
+  const info = infer(p.code, p.pres.names, undefined, p.options);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const evaluator: string[] = [], compiled: string[] = [];
+  runProgram(p.code, info, main, [], { print: (x) => evaluator.push(x), names: p.pres.names });
+  const t = represented({ title: "", code: p.code, own: p.own.defs, names: p.pres.names, info, reps: [], options: p.options }, main, false, true);
+  const ir = lowerCore(t.code, t.info, t.names, [main]);
+  runCoreMain(ir, "main", [], { print: (x) => compiled.push(x) });
+  assert.deepEqual(compiled, evaluator);
+  // Slot 1 changed twice: 2 + 10 from the mote as it was, not 2 + 1 + 10.
+  assert.equal(evaluator[0], "[mote(12, 1, 0), mote(12, 2, 0), mote(14, 4, 0), mote(6, 5, 0)]");
+  assert.ok(printed(ir).js.includes(".constructor === K"), "a mote written in place");
 });

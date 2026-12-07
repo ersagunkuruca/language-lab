@@ -32,6 +32,15 @@
 // in Perceus's and Lean 4's borrow inference over a program's functions).
 
 import { isArray, isTable, isData, isFn, isRecord, kids, type CoreIR, type LType, type SExpr, type SFunc } from "./scalar.ts";
+import { itemTakes } from "./item-takes.ts";
+import { originalOf } from "../../ters/src/lang/prelude-ids.ts";
+import { TREES } from "../../ters/src/lang/library.ts";
+
+// The library's `array append` (array-list.ts): what it gives holds the
+// items of both arrays it was given, and nothing else (C386: the hail's
+// stones and the new ones laid on, whose items have one holder each).
+let appendDef: string | undefined;
+const isAppend = (def: string) => originalOf(def) === (appendDef ??= Object.entries(TREES.names ?? {}).find(([, n]) => n === "array append")?.[0] ?? "");
 
 // The abstract holders of a value: one ("U"), maybe more ("S"), not yet
 // known ("T", the start of the fixpoint), a record's, field by field, or
@@ -141,6 +150,11 @@ export interface Holders {
   // holder, none of those fields read again (owned-records.ts writes such
   // a make into the local when it is last in its function).
   into: Set<SExpr>;
+  // Calls giving a record with one holder as input j to a function that
+  // makes a record from its fields, where the function's other calls give
+  // it records held elsewhere (C386): a copy of the function for these
+  // calls may write into what it is given.
+  split: Map<SExpr, number[]>;
 }
 
 // takes: functions whose first input is to be counted as given away, not
@@ -151,6 +165,9 @@ export interface Holders {
 // keeping such a definition's array (core-js.ts `cached`).
 export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number>(), kept = false): Holders {
   const { funcs } = ir;
+  // Items taken out of an array and put back changed (item-takes.ts).
+  const items = itemTakes(ir, plain);
+  const appended = funcs.map((g) => isAppend(g.def));
   // Functions only called directly: their parameters come from their
   // calls. Others (roots, closures' code, the runtime's) get anything.
   const outside = new Set<number>(roots);
@@ -263,7 +280,8 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
     return g.params.map((_, j) => !live.has(j));
   });
   // Which parameters a function only reads (borrows), to a fixpoint.
-  const reads = funcs.map((g, i) => g.params.map((_, j) => !(j === 0 && takes.has(i))));
+  // (A fold moving an array's items out takes the array, item-takes.ts.)
+  const reads = funcs.map((g, i) => g.params.map((_, j) => !(j === 0 && takes.has(i)) && !items.moved.has(`${i}:${j}`)));
   // And which it only reads or gives back part of (lends to its answer):
   // the caller still holds it, and the answer shares it.
   const lends = reads.map((r) => [...r]);
@@ -472,6 +490,18 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
             const a = env[v.args[0].i];
             if ((a === "T" || (typeof a === "object" && "it" in a)) && replacedAt(e.body, v.args[0].i, v.args[1].i)) env[e.i] = a === "T" ? "T" : a.it;
           }
+          // Or one a fold moves out of the array it takes (item-takes.ts).
+          if (items.movedReads.has(e) && v.k === "rt" && v.args[0]?.k === "local") {
+            const a = env[v.args[0].i];
+            if (a === "T" || (typeof a === "object" && "it" in a)) env[e.i] = a === "T" ? "T" : a.it;
+          }
+          // Or one replaced later in a chain of replaces (item-takes.ts):
+          // what the array's items have, or its stand-in, made here.
+          const stand = items.taken.get(e);
+          if (stand !== undefined && (v.k === "rt" || v.k === "call") && v.args[0]?.k === "local" && whole[v.args[0].i]) {
+            const a = env[v.args[0].i];
+            if (a === "T" || (typeof a === "object" && "it" in a)) env[e.i] = a === "T" ? "T" : stand === null ? a.it : meet(a.it, stand.k === "make" ? { f: stand.args.map((): AV => "S") } : "S");
+          }
           return av(self, e.body, env, at);
         }
         case "if": av(self, e.cond, env, at); return meet(av(self, e.then, env, at), av(self, e.else, env, at));
@@ -520,7 +550,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
           // What it lent its answer is shared with the answer from here on:
           // a local, or a local's field.
           e.args.forEach((a, j) => {
-            if (reads[e.fn]?.[j] || !lends[e.fn]?.[j] || dies(a)) return;
+            if (reads[e.fn]?.[j] || !lends[e.fn]?.[j] || dies(a) || items.quiet.has(e)) return;
             if (a.k === "local") env[a.i] = "S";
             else if (a.k === "get" && a.rec.k === "local") { const r = env[a.rec.i], fs = fieldsOf(r); if (fs) env[a.rec.i] = { f: fs.map((y, i) => (i === a.i ? "S" : y)) }; }
             else if (a.k === "field" && a.rec.k === "local") env[a.rec.i] = "S";
@@ -529,6 +559,11 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
           // it gives an array or a table of a type something writes in place
           // (core-js.ts and wasm.ts `written`; wasm.ts keeps no table):
           // made again at each call.
+          if (appended[e.fn] && xs.length === 2) {
+            const [a, b] = xs;
+            if (a === "T" || b === "T") return "T";
+            if (typeof a === "object" && "it" in a && typeof b === "object" && "it" in b) return capped({ it: meet(a.it, b.it) });
+          }
           return funcs[e.fn]?.params.length || (!kept && funcs[e.fn] && (isArray(funcs[e.fn].result) || isTable(funcs[e.fn].result))) ? results[e.fn] : "S";
         }
         case "apply": {
@@ -570,7 +605,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   // they don't hang on holders, and a parameter taken as only read while
   // that was still being worked out would count what it's given as shared
   // for good (moths' `filed`, given a new grid each tick).
-  const none: Holders = { owned: new Set(), one: () => false, into: new Set() };
+  const none: Holders = { owned: new Set(), one: () => false, into: new Set(), split: new Map() };
   const budget = () => 100 * funcs.length + 100;
   const reached = (i: number) => !unreached.has(i);
   funcs.forEach((_, i) => { if (reached(i)) wake(i); });
@@ -608,7 +643,32 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
     };
     look(g.body);
   });
-  return { owned, one: (i, j) => one(params[i]?.[j]), into };
+  // The calls a copy of their function may write into what they give.
+  const split = new Map<SExpr, number[]>();
+  const remade = funcs.map((g, i) => {
+    const ys = new Set<number>();
+    // Last in the function, as owned-records.ts writes one.
+    const look = (e: SExpr): void => {
+      if (e.k === "let") return look(e.body);
+      if (e.k === "if") { look(e.then); return look(e.else); }
+      if (e.k === "case") return e.arms.forEach((a) => a && look(a));
+      if (e.k === "make") { const y = rebuilds(e); if (y !== null && y < g.params.length) ys.add(y); }
+    };
+    if (!unreached.has(i) && !outside.has(i)) look(g.body);
+    return ys;
+  });
+  funcs.forEach((g, i) => {
+    if (unreached.has(i)) return;
+    const look = (e: SExpr) => {
+      if (e.k === "call" && !e.cps && e.fn !== i && remade[e.fn]?.size) {
+        const js = [...remade[e.fn]].filter((j) => { const a = e.args[j]; return a?.k === "local" && fieldsOf(vals.get(a) ?? "S") !== null && fieldsOf(params[e.fn][j]) === null; });
+        if (js.length) split.set(e, js);
+      }
+      kids(e).forEach(look);
+    };
+    look(g.body);
+  });
+  return { owned, one: (i, j) => one(params[i]?.[j]), into, split };
 }
 
 // The replaces holders() finds, made `replaceOwned`, and the pushes it

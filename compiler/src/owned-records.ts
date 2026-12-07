@@ -5,10 +5,10 @@
 //
 // holders.ts says, per value (C327f), which `make`s are given fields of
 // one local of their type whose record nobody else holds, the make
-// counting as giving the local away. Each such make last in its function
-// writes the changed fields into that local's value (core-js.ts prints it,
-// keeping a value made outside, which isn't one of its classes, as it
-// was). one-holder.ts decided by type: one Depot held twice kept every
+// counting as giving the local away. Each such make writes the changed
+// fields into that local's value (core-js.ts prints it, keeping a value
+// made outside, which isn't one of its classes, or a kept constant, as
+// it was). one-holder.ts decided by type: one Depot held twice kept every
 // Depot a copy.
 //
 // What is read of a value after it was changed elsewhere, as `stepped`
@@ -29,7 +29,12 @@ const isD = (t: LType | undefined, d: RType) => typeof t === "object" && t !== n
 export function ownedRecords(ir: CoreIR, code: Code, info: Info, names: Record<Id, string>, main: Id, shared?: () => Holders): number {
   let n = 0;
   const roots = ir.funcs.flatMap((g, i) => (g.def === main && !g.inner ? [i] : []));
-  const into = (shared ?? (() => holders(ir, roots)))().into;
+  let h = (shared ?? (() => holders(ir, roots)))();
+  // A copy of a function for the calls giving it a record nobody else
+  // holds, where its other calls don't (C386: the hail's `kicked`, given
+  // stone b taken out of the stones and stone a still held by them).
+  if (h.split.size) { splitCalls(ir, h.split); h = holders(ir, roots); }
+  const into = h.into;
   for (const d of ir.records) {
     if (d.mutable || !d.fields.length) continue;
     if (!ir.funcs.some((f) => found(f.body, (e) => e.k === "make" && e.t.key === d.key && rootOf(e, d) !== null))) continue;
@@ -42,6 +47,22 @@ export function ownedRecords(ir: CoreIR, code: Code, info: Info, names: Record<I
     n += here;
   }
   return n;
+}
+
+// Each function some calls are split off to, copied once for them.
+function splitCalls(ir: CoreIR, split: Map<SExpr, number[]>): void {
+  const copies = new Map<number, number>();
+  const deep = (e: SExpr): SExpr => { const x = mapKids(e, deep); return x === e ? { ...e } : x; };
+  for (const e of split.keys()) {
+    if (e.k !== "call") continue;
+    let c = copies.get(e.fn);
+    if (c === undefined) {
+      const g = ir.funcs[e.fn];
+      c = ir.funcs.push({ ...g, locals: [...g.locals], body: deep(g.body) }) - 1;
+      copies.set(e.fn, c);
+    }
+    e.fn = c;
+  }
 }
 
 const found = (e: SExpr, p: (e: SExpr) => boolean): boolean => p(e) || kids(e).some((k) => found(k, p));
@@ -91,23 +112,18 @@ function copyCaptures(ir: CoreIR, f: SFunc, d: RType): void {
   void ir;
 }
 
-// The `make`s of d last in f, made from fields of one local, that holders
-// says may be written into it.
+// The `make`s of d in f made from fields of one local, that holders says
+// may be written into it: last in f, or anywhere the local isn't used
+// after (C386: the hail's kick of stone b put in place in the replace
+// that puts it back), its fields read where it was named (snapshot).
 type Make = Extract<SExpr, { k: "make" }>;
 function inPlace(f: SFunc, e: SExpr, d: RType, may: (m: Make, y: number) => boolean): SExpr {
-  switch (e.k) {
-    case "let": return { ...e, body: inPlace(f, e.body, d, may) };
-    case "if": return { ...e, then: inPlace(f, e.then, d, may), else: inPlace(f, e.else, d, may) };
-    case "case": return { ...e, arms: e.arms.map((a) => a && inPlace(f, a, d, may)) };
-    case "make": {
-      if (e.t.key !== d.key) return e;
-      const y = rootOf(e, d);
-      if (y === null || !may(e, y)) return e;
-      const same = e.args.flatMap((a, i) => (a.k === "get" && a.t.key === d.key && a.i === i ? [i] : []));
-      return { ...e, into: y, same };
-    }
-    default: return e;
-  }
+  const x = mapKids(e, (k) => inPlace(f, k, d, may));
+  if (x.k !== "make" || x.t.key !== d.key || e.k !== "make") return x;
+  const y = rootOf(x, d);
+  if (y === null || !may(e, y)) return x;
+  const same = x.args.flatMap((a, i) => (a.k === "get" && a.t.key === d.key && a.i === i ? [i] : []));
+  return { ...x, into: y, same };
 }
 
 // Each local of d whose fields f reads has them read where it is bound:
