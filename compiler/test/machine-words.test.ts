@@ -126,9 +126,9 @@ test("a word's field is a machine word, and its ops wrap on WebAssembly and C as
 // fits a word (I439: natively each showed as its tagged word, 2n + 1, and
 // WebAssembly refused the pair's struct.new). As `ters native` and `ters
 // wasi` build it: the map a hash table.
-test("a map's entries after a put show their Ints on WebAssembly and C (I439)", { skip }, () => {
+test("a map's entries after a put or an update show their Ints on WebAssembly and C (I439)", { skip }, () => {
   const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
-  const want = ["map of([(1, 2)])", 'map of([("a", 1), ("b", 2)])', "map of([(1, 2.5), (2, 3.5)])"];
+  const want = ["map of([(1, 2)])", 'map of([("a", 1), ("b", 2)])', "map of([(1, 2.5), (2, 3.5)])", "map of([(1, 12)])"];
   const dir = join(mkdtempSync(join(tmpdir(), "map-entries-")), "p");
   mkdirSync(dir);
   writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
@@ -136,7 +136,7 @@ test("a map's entries after a put show their Ints on WebAssembly and C (I439)", 
   const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
   ask("open", { path: dir });
   ask("define", { name: "main", kind: "function", params: [] });
-  ask("replace", { at: "main", find: "□", text: 'print(show(put(as map([(1, 10)]), 1, 2)))\nprint(show(put(as map([("a", 1)]), "b", 2)))\nprint(show(put(as map([(1, 2.5)]), 2, 3.5)))' });
+  ask("replace", { at: "main", find: "□", text: 'print(show(put(as map([(1, 10)]), 1, 2)))\nprint(show(put(as map([("a", 1)]), "b", 2)))\nprint(show(put(as map([(1, 2.5)]), 2, 3.5)))\nprint(show(update at(as map([(1, 2)]), 1, 0, (v) => v + 10)))' });
   const native = join(dir, "..", "p.out"), wasm = join(dir, "..", "p.wasm");
   for (const [how, out] of [["native", native], ["wasi", wasm]]) {
     const b = spawnSync(process.execPath, [lab, how, dir, "-o", out], { encoding: "utf8" });
