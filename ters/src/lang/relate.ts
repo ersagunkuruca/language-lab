@@ -83,6 +83,29 @@ import { around, aroundFraction, resultBounds, within, type Fractions, type Iv }
 import { Subst } from "./types.ts";
 import { filled } from "./ports.ts";
 
+
+// The characters uppercase or lowercase at a locale makes each text of
+// (I440), the ones it changes: read once per locale by running the
+// function over the code points of the first two planes, where every
+// cased letter is, alone and after a letter (Σ lowercase is ς there).
+const casedTables = new Map<string, Map<string, string[]>>();
+function casedFrom(op: string, locale: Value, forward: (t: string, l: Value) => string): Map<string, string[]> {
+  const key = op + " " + JSON.stringify(locale);
+  const was = casedTables.get(key);
+  if (was) return was;
+  const made = new Map<string, string[]>(), lead = forward("A", locale);
+  for (let c = 0; c < 0x20000; c++) {
+    if (c >= 0xd800 && c < 0xe000) continue;
+    const x = String.fromCodePoint(c), y = forward(x, locale);
+    if (y !== x) made.set(y, [...(made.get(y) ?? []), x]);
+    const after = forward("A" + x, locale);
+    const z = after.startsWith(lead) ? after.slice(lead.length) : x;
+    if (z !== x && z !== y) made.set(z, [...(made.get(z) ?? []), x]);
+  }
+  casedTables.set(key, made);
+  return made;
+}
+
 export class NotInvertible extends Error {}
 
 // ---------------------------------------------------------------- terms
@@ -4038,6 +4061,53 @@ export function interpreter(given: Code, opts: Options = {}) {
           if (known(t, s)) return eq(out, fromValue(forward(walk(t, s) as string)))(s);
           const items = toValue(deep(out, s))!, text = (fromList(items) as string[]).join("");
           return valueEqual(forward(text), items) ? eq(t, text)(s) : null;
+        },
+      });
+    }
+    // uppercase and lowercase at a locale, backwards (I440): each piece
+    // of the answer was itself, where the function leaves it, or a
+    // character the function makes it (ß for SS, I for ı in Turkish),
+    // read off the locale's own run over the characters; every such text
+    // is listed, the answer itself first, and checked by running it, so a
+    // rule that looks at the letters around (final sigma) keeps only the
+    // texts it gives. It listed nothing: the host's builtins only ran
+    // forward. normalized (I440) the same: text is NFC where it enters
+    // (L214a), so the answer itself, when it is NFC.
+    if ((id === TEXT_OPS.uppercase || id === TEXT_OPS.lowercase) && args.length === 2) {
+      const [t, loc] = args, forward = STD_IMPL[id] as (t: string, l: Value) => string;
+      return wait({
+        k: "later", text: id === TEXT_OPS.uppercase ? "uppercase" : "lowercase", on: [t, loc, out], ready: (s) => known(loc, s) && (known(t, s) || known(out, s)), then: (s) => {
+          const l = toValue(deep(loc, s))!;
+          if (known(t, s)) return eq(out, forward(walk(t, s) as string, l))(s);
+          const want = walk(out, s);
+          if (typeof want !== "string") return null;
+          const from = casedFrom(id, l, forward), cps = [...want];
+          const pieces = (i: number): string[][] => Array.from({ length: Math.min(3, cps.length - i) }, (_, n) => {
+            const piece = cps.slice(i, i + n + 1).join("");
+            return [...(n === 0 && forward(piece, l) === piece ? [piece] : []), ...(from.get(piece) ?? [])];
+          });
+          const seen = new Set<string>();
+          const at = (i: number, made: string): Stream => {
+            if (i === cps.length) {
+              if (seen.has(made) || forward(made, l) !== want) return null;
+              seen.add(made);
+              return eq(t, made)(s);
+            }
+            const options = pieces(i).flatMap((xs, n) => xs.map((x) => [x, n + 1] as const));
+            const next = (k: number): Stream => (k >= options.length ? null : mplus(at(i + options[k][1], made + options[k][0]), () => next(k + 1)));
+            return next(0);
+          };
+          return at(0, "");
+        },
+      });
+    }
+    if (id === TEXT_OPS.normalized && args.length === 1) {
+      const [t] = args, forward = STD_IMPL[id] as (t: string) => string;
+      return wait({
+        k: "later", text: "normalized", on: [t, out], ready: (s) => known(t, s) || known(out, s), then: (s) => {
+          if (known(t, s)) return eq(out, forward(walk(t, s) as string))(s);
+          const want = walk(out, s);
+          return typeof want === "string" && forward(want) === want ? eq(t, want)(s) : null;
         },
       });
     }
