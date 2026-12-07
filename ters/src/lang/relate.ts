@@ -4614,11 +4614,45 @@ export function interpreter(given: Code, opts: Options = {}) {
     return Number.isInteger(size) && size >= 0 ? text.slice(pieces[0].length, pieces[0].length + size) : undefined;
   }
 
-  function aggregate(id: Id, args: Term[], out: Term): Goal {
-    return wait({
-      k: "later", text: id === S.first ? "first" : id === S.all ? "all" : id === S.optional ? "optional" : "count", on: [args[0]], ready: (s) => known(args[0], s), then: (s) => {
+  function aggregate(id: Id, args: Term[], out: Term, forwardOnly = false): Goal {
+    // first run backwards (I441): its answer known and the search's inputs
+    // not, so the search can't be run to see its first answer. Either the
+    // search gives the answer, checked to be its first once its inputs are
+    // known, or it gives none and the else gives it. It waited for the
+    // inputs, so weekday(d) = 1 (a remainder's first) listed nothing.
+    // optional the same (I442): some(v) is the search's first answer v,
+    // and none a search with no answers, checked once its inputs are known.
+    const backwards = (s: State): Stream => {
+      const body = walk(args[0], s);
+      const check = aggregate(id, args, out, true);
+      if (id === S.optional) {
+        const o = walk(out, s);
+        return isData(o) && o.tag === SOME ? conj(apply(body, [], o.fields[0]), check)(s) : check(s);
+      }
+      return disj(conj(apply(body, [], out), check), conj(apply(walk(args[1], s), [], out), check))(s);
+    };
+    const answerFirst = (id === S.first || id === S.optional) && !forwardOnly;
+    // What the search reads: a closure's unknowns are in its environment,
+    // which a wait on the closure alone never wakes for (I441: the check
+    // of a search run backwards slept through its inputs being found).
+    const reads = (t: Term, s: State): Term[] => {
+      const u = walk(t, s);
+      if (typeof u !== "object" || u === null || (u as { k?: string }).k !== "closure") return [t];
+      const c = u as { lambda: Id; env: Map<Id, Value> };
+      if (!freeIn.has(c.lambda)) freeIn.set(c.lambda, subtree(code, c.lambda).flatMap((x) => (nodes[x].kind === "ref" ? [(nodes[x] as NodeOf<"ref">).target] : [])));
+      return [t, ...freeIn.get(c.lambda)!.flatMap((b) => (c.env.has(b) ? [fromValue(c.env.get(b)!)] : []))];
+    };
+    return (s0) => wait({
+      k: "later", text: id === S.first ? "first" : id === S.all ? "all" : id === S.optional ? "optional" : "count", on: answerFirst ? [...reads(args[0], s0), out] : reads(args[0], s0),
+      ready: (s) => known(args[0], s) || (answerFirst && known(out, s) && !(walk(args[0], s) instanceof LVar)), then: (s) => {
+        if (!known(args[0], s)) return backwards(s);
         const body = walk(args[0], s);
-        const [[r], inner] = freshVars(s, 1);
+        // The search runs on its own: what else waits in s isn't its, and
+        // an answer that still waits is no answer, so with those kept every
+        // answer was skipped and first gave its else (flock-page's corner(3)
+        // run backwards took remainder(3, 2)'s first to be 0).
+        const [[r], outer] = freshVars(s, 1);
+        const inner: State = { sub: outer.sub, eqs: [], waits: [], next: outer.next, spend: outer.spend, work: outer.work, made: outer.made };
         const answers: Term[] = [];
         for (const t of pull(apply(body, [], r)(inner))) {
           if (t.waits.length || t.asleep?.waits) continue;
@@ -4631,7 +4665,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (id === S.optional) return eq(out, answers.length ? dataT(SOME, [answers[0]]) : dataT(NONE, []))(s);
         return eq(out, id === S.all ? list(answers) : answers.length)(s);
       },
-    });
+    })(s0);
   }
 
   // Is t fully known: no unknowns in it, and for a function, none in the
