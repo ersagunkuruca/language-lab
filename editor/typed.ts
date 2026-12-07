@@ -463,12 +463,12 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
     if (found) return fitOf(found);
   }
   // Its inputs read as one list and that list refused (sort([1], 2)): the
-  // count is what's wrong (I450).
+  // count is what's wrong (I452).
   if ("listed" in r && r.listed) return { ok: false, reason: `${all[r.op] ?? "it"} takes 1 input, given ${(r.args[0] as { args: Typed[] }).args.length}` };
   return listsJoined(refusal(first! as TEdit & { ok: false }, why, overloaded(r, all)));
 }
 // sum(1, 2, 3) is sum([1, 2, 3]) only where the one input is a List
-// (I450): round(0.125, 2) was round of a list, refused as "round works
+// (I452): round(0.125, 2) was round of a list, refused as "round works
 // only on a Number with <" where it takes 1 input and was given 2.
 function unlisted(info: Info, t: Typed): Typed {
   if (!("op" in t)) return t;
