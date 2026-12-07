@@ -1283,6 +1283,11 @@ export function interpreter(given: Code, opts: Options = {}) {
   const nodes = code.nodes;
   const owner = ready.owner;
   const spend = opts.spend ?? (() => true);
+  // How a value of a type with a Shown shows (a fraction as 5/2, L205c):
+  // the caller's, or one worked out here. Compiled JavaScript's solve gave
+  // none, so read number run backwards showed ratio(5, 1) (I439).
+  let ownShown: ((v: Data) => string | undefined) | undefined | null = null;
+  const shownBy = (): ((v: Data) => string | undefined) | undefined => opts.shown ?? (ownShown === null ? (ownShown = makeRunner(code, ready!.info ??= infer(code), { print: () => {} }).shown) : ownShown);
   // Which lambdas call themselves: kept with the program, as a solve on a
   // page's sound relates once a sample (C137d8).
   const recursive = ready.recursive;
@@ -3139,7 +3144,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       const usual = called(f);
       return wait({
         k: "later", text: "read number", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
-        then: (s) => (known(args[0], s) ? usual(s) : conj(eq(args[0], showValue(toValue(deep(out, s))!, code, opts.names ?? stdNames, true, opts.shown)), usual)(s)),
+        then: (s) => (known(args[0], s) ? usual(s) : conj(eq(args[0], showValue(toValue(deep(out, s))!, code, opts.names ?? stdNames, true, shownBy())), usual)(s)),
       });
     }
     // ascii lowercase and ascii uppercase, backwards (L354): each letter
@@ -4228,7 +4233,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
     // compare runs forwards once both are known: which pairs are in order
     // isn't a search worth making.
-    const many = STD_MANY[id] ?? (STD_IMPL[id] ? (...xs: Value[]) => [STD_IMPL[id](...xs)] : id === SHOW_ANY ? (x: Value) => [showValue(x, code, opts.names ?? stdNames, true, opts.shown)]
+    const many = STD_MANY[id] ?? (STD_IMPL[id] ? (...xs: Value[]) => [STD_IMPL[id](...xs)] : id === SHOW_ANY ? (x: Value) => [showValue(x, code, opts.names ?? stdNames, true, shownBy())]
       : id === CASE_NAME ? (x: Value) => [caseName(x, opts.names ?? stdNames)]
       : id === COMPARE ? (a: Value, b: Value) => [ORDER_VALUES[compareValues(a, b, variantOrder(code), opts.ordered) + 1]]
       : id === ARRAY_OPS.sorted ? (a: Value) => [sortedBy(a as ArrayValue, (x, y) => compareValues(x as Value, y as Value, variantOrder(code), opts.ordered)) as unknown as Value] : null);

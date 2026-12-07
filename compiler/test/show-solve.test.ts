@@ -23,6 +23,9 @@ const CASES = [
   ["print(show(all(inverse((x) => show(x + 2/3), \"1/3\"))))", "[-1/3]"],
   // A lambda that captures.
   ["print(show(((k) => all(inverse((x) => show(x * k), \"6\")))(1/2)))", "[12]"],
+  // read number run backwards lists the text show writes (I439): compiled,
+  // the solver had no Shown, so a fraction showed as its case, ratio(5, 2).
+  ["print(show(all(inverse((t) => read number(t) * 2, 5))))", "[\"2.5\"]"],
   // Typed only by main's else (I434): the lambda alone is generic.
   ["print(show(first(inverse((x) => show(x), \"45\"), else 0)))", "45"],
   ["print(show(first(inverse((x) => map(x, (v) => show(v)), [\"4\", \"5\"]), else [0])))", "[4, 5]"],
