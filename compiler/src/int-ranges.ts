@@ -74,6 +74,12 @@ function analyse(funcs: SFunc[], roots: Set<number>, fields?: "collect" | Readon
       case "if": v(e.cond); return join(v(e.then), v(e.else));
       case "attempt": { env.set(e.res, v(e.body)); return join(v(e.ok), v(e.otherwise)); }
       case "fail": return undefined;
+      // A baked file's Int words (C406) are the answer its definition as
+      // written makes, and that body stays in the program, under the
+      // decoder (bake-file.ts withDecoder): its makes give the fields'
+      // ranges, so a word read back into a record adds none. Only for the
+      // fields: as a number in the code it is any Int.
+      case "world": e.args.forEach(v); return e.op === "bakedInt32" && fields === "collect" ? undefined : null;
       case "call": {
         const xs = e.args.map(v);
         xs.forEach((x, j) => { if (!open.has(e.fn)) next[e.fn][j] = join(next[e.fn][j], x); });

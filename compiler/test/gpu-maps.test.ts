@@ -142,8 +142,8 @@ test("the page's second press runs the keep on the GPU: the CPU's answer, and ou
 // and gives each drop as words, and its arithmetic is the CPU's: every
 // product by a power of two, an Int made a number given back past 2²⁴.
 // The page here ticks on a press and says a sum of where the drops are.
-function rainPage(close?: "offered" | "held"): string {
-  const program = join(dir, close ? `rain-${close}` : "rain");
+function rainPage(close?: "offered" | "held", way: "at start" | "baked to a file" = "at start"): string {
+  const program = join(dir, close ? `rain-${close}` : way === "at start" ? "rain" : "rain-baked");
   cpSync(join(import.meta.dirname, "../../ters/examples/rain-page"), program, { recursive: true });
   const s = new Session(program);
   // A wobble not a power of two: a product the GPU may fuse with a sum.
@@ -154,11 +154,15 @@ function rainPage(close?: "offered" | "held"): string {
   const hole = /□#(\w+)/.exec(s.view("main"))![1];
   s.replace(hole, 'tag("main", [button("Tick", (event) => write(now, ticked(read(now)))), p([text(() => show(sum(map(read(now).drops, (d) => as float64(d.x) + 2.0 * as float64(d.y) + 4.0 * as float64(d.speed) + as float64(d.seed)))))])])');
   s.save();
+  const d = spawnSync(process.execPath, [lab, "decisions", program], { encoding: "utf8" });
+  assert.equal(d.status, 0, d.stderr);
+  const file = `${program}.decisions`, lines = readFileSync(file, "utf8").split("\n");
+  // Every answer held `way`: whether one is baked to a file is weighed by
+  // time, so a slow machine baked start pane and a fast one didn't (C406).
+  for (const [k, l] of lines.entries()) if (/^(?!held ).* way: .*'s answer: /.test(l)) lines[k] = `held ${l.replace(/: [^:;]+;/, `: ${way};`)}`;
+  writeFileSync(file, lines.join("\n"));
   if (close) {
     // The compiler offers the GPU only close, and never puts it there.
-    const d = spawnSync(process.execPath, [lab, "decisions", program], { encoding: "utf8" });
-    assert.equal(d.status, 0, d.stderr);
-    const file = `${program}.decisions`, lines = readFileSync(file, "utf8").split("\n");
     const at = lines.findIndex((l) => / place: ticked's map: /.test(l));
     assert.ok(at >= 0, lines.join("\n"));
     assert.match(lines[at], /: workers when slow; among main thread, workers, GPU close; in 32 runs; target JavaScript page$/);
@@ -181,6 +185,15 @@ test("rain-page's map of drops gets a WebGPU kernel of words: its drops as recor
   assert.match(html, /return \(\(75i \* \(p0 \+ 1i\)\) % 65537i\) - 1i;/);
   assert.match(html, /f32\(p0\)/);
   assert.doesNotMatch(html, /fn lab_itof/);
+});
+
+// Its start pane baked to a file (C406): the drops read back are what the
+// start pane as written makes, so their seeds keep that range and the
+// kernel's seed step stays plain.
+test("rain-page with its start pane baked to a file keeps its kernel's seeds unchecked (C406)", () => {
+  const html = readFileSync(rainPage(undefined, "baked to a file"), "utf8");
+  assert.match(html, /baked\/[0-9a-f]+\.bin/);
+  assert.match(html, /return \(\(75i \* \(p0 \+ 1i\)\) % 65537i\) - 1i;/);
 });
 
 // rain-page as written, ticked on every frame (G12d): its drops are lists,
