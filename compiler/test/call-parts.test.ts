@@ -7,6 +7,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "../src/program.ts";
+import { represented } from "../../ters/cli/represented.ts";
+import { representationsIn } from "../../ters/src/lang/represent.ts";
 import { lowerCore } from "../src/core-js.ts";
 import { kids, type SExpr } from "../src/scalar.ts";
 import { spawnSync } from "node:child_process";
@@ -58,4 +60,19 @@ test("scan's automaton looks a (state, class) pair up in a tree that may not hol
   const ws = ir.funcs.filter((f) => /^value at\.parts$/.test(f.name) && f.partial);
   assert.ok(ws.length > 0, ir.funcs.filter((f) => /\.parts$/.test(f.name)).map((f) => `${f.name}${f.partial ? "?" : ""}`).join(", "));
   assert.ok(ws.some((w) => w.params.length === 3 && w.params.slice(1).every((t) => t === "int" || t === "f64" || t === "i32")), ws.map((w) => JSON.stringify(w.params.map((t) => (typeof t === "string" ? t : (t as { name?: string }).name)))).join("; "));
+});
+
+test("the flock's (bird, neighbours) pairs: no array of them, none made (C403)", () => {
+  // As compiled: lists stored as arrays, the birds as columns.
+  const p = load("../../compiler/gaps/flock"), main = p.named("main");
+  const r = represented({ title: "flock", code: p.code, own: p.own.defs, names: p.pres.names, info: p.info, reps: representationsIn(p.code, p.info, p.pres.names, p.own.defs), options: p.options }, main, true);
+  const ir = lowerCore(r.code, r.info, r.names, [main]);
+  const calls = (e: SExpr): number[] => [...(e.k === "call" ? [e.fn] : []), ...kids(e).flatMap(calls)];
+  const makes = (e: SExpr): string[] => [...(e.k === "make" ? [e.t.name] : []), ...kids(e).flatMap(makes)];
+  // zipped's loop is called only by itself (and its wrappers), and the
+  // map reading both arrays makes no pair.
+  for (const f of ir.funcs) if (!f.zipOnto && !/^zipped/.test(f.name)) assert.ok(!calls(f.body).some((g) => ir.funcs[g].zipOnto), `${f.name} calls zipped's loop`);
+  const loop = ir.funcs.find((f) => /·zipped$/.test(f.name) && /fold/.test(f.name));
+  assert.ok(loop, ir.funcs.map((f) => f.name).join(", "));
+  assert.ok(!makes(loop.body).includes("Tuple2"), makes(loop.body).join(", "));
 });
