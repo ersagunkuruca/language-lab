@@ -13,7 +13,8 @@
 //     mask; `less` of two words is the unsigned compare.
 //
 // Only records (one case): the runtime never builds one, so every value
-// put in a record's field is one known-bits.ts saw. A data type's field
+// put in a record's field is one known-bits.ts saw; a table's entries,
+// pairs the runtime does build, are left out. A data type's field
 // isn't (int.range builds List Int). For WebAssembly and C, where an Int
 // is a tagged value and each step on it a call; core JS keeps the
 // evaluator's values, which the host reads (lowerScalar skips it there).
@@ -85,7 +86,11 @@ export function machineWords(ir: CoreIR): void {
   const kb = knownBits(ir);
   // The fields stored as words, by fieldKey, with their widths.
   const words = new Map<string, Width>();
-  for (const r of ir.records) r.fields.forEach((f, i) => {
+  // A table's entries are pairs its runtime builds, of what was put in
+  // it (I439: a map's entries shown after a put printed each Int's tagged
+  // word natively, and WebAssembly refused the pair's struct.new).
+  const built = new Set(ir.tables.flatMap((t) => t.entries.flatMap((d) => d.cases.flatMap((c) => c.fields.flatMap((f) => (isRecord(f.t) ? [(f.t as RType).key] : []))))));
+  for (const r of ir.records) if (!built.has(r.key)) r.fields.forEach((f, i) => {
     const b = kb.fields.get(fieldKey(r, 0, i));
     if (f.t === "int" && b !== undefined && b !== null && b <= TOP[64]) words.set(fieldKey(r, 0, i), b <= TOP[32] ? 32 : 64);
   });
