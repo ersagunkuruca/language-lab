@@ -2,7 +2,9 @@
 // number reads the text back as its input's type, but the lambda written
 // in main was typed nowhere: main isn't among the nodes the solver is
 // given (core-js.ts solverCode), so it listed nothing where the evaluator
-// found the number. Each such lambda is now held by a definition.
+// found the number. The definition each such lambda is written in now
+// comes along, so the solver types it in its place (I434: held alone, a
+// lambda typed only by main's else was generic).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -21,6 +23,9 @@ const CASES = [
   ["print(show(all(inverse((x) => show(x + 2/3), \"1/3\"))))", "[-1/3]"],
   // A lambda that captures.
   ["print(show(((k) => all(inverse((x) => show(x * k), \"6\")))(1/2)))", "[12]"],
+  // Typed only by main's else (I434): the lambda alone is generic.
+  ["print(show(first(inverse((x) => show(x), \"45\"), else 0)))", "45"],
+  ["print(show(first(inverse((x) => map(x, (v) => show(v)), [\"4\", \"5\"]), else [0])))", "[4, 5]"],
 ];
 
 for (const [text, want] of CASES) {
