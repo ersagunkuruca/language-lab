@@ -1,9 +1,10 @@
 // Holes found by the reviews (REVIEW.md, REVIEW-2026-10-22b.md,
-// REVIEW-2026-10-26.md, then REVIEW-2026-11-09.md). Each test states what
+// REVIEW-2026-10-26.md, REVIEW-2026-11-09.md, then REVIEW-2026-12-07.md).
+// Each test states what
 // *should* happen. One still open is marked todo, so it runs and reports
 // without failing the suite; when a fix lands, the todo is dropped and the
-// test guards it. Every hole from the first three reviews is fixed; the
-// open ones are the tenth review's ("R10"), at the end.
+// test guards it. Every hole from the first three reviews and the tenth is
+// fixed; the open one is the fourteenth review's ("R14"), at the end.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,8 +14,8 @@ import { bodiesTyped, forgetLibraryChecks, infer } from "../src/lang/infer.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { LIBRARY, RATIO_V as RATIO, RATIONAL_TYPE } from "../src/lang/library.ts";
 import { relate } from "../src/lang/relate.ts";
-import { runMain } from "../src/lang/run.ts";
-import { CELL_OPS, COMPARE, CONS, NIL, S, SET_V, SHOW_ANY } from "../src/lang/std.ts";
+import { makeRunner, runMain, showValue } from "../src/lang/run.ts";
+import { CELL_OPS, COMPARE, CONS, INT_OPS, NIL, S, SET_V, SHOW_ANY } from "../src/lang/std.ts";
 import { DIVERGE, showType } from "../src/lang/types.ts";
 import { B } from "../src/prelude.ts";
 
@@ -281,4 +282,30 @@ test("R10 §2 checking a main that prints one text doesn't type the whole librar
   // of it is typed, as no node inside one was asked for. (It was about
   // 40,000 nodes of 43,500.)
   assert.ok(info.layer && !bodiesTyped(info.layer));
+});
+
+// ---------------------------------------------------------------- the fourteenth review (REVIEW-2026-12-07.md)
+
+// An Int's remainder run backwards (L310) has endlessly many answers:
+// remainder(x, 4) = 1 is 1, −3, 5, −7, … relate.ts hands back the first
+// PERIODS (64) rounds of them, nearest 0 first, and then stops as if there
+// were no more. So a search that wants one past the cut is told there is
+// none: here `optional` answers none, though 301 fits. A wrong answer from
+// typed code, with no error and no Diverge. The same cut is on an angle's
+// family (BACKWARDS.md, "Periodic answers are cut off") and on a power of
+// 0, 1 or −1. Compiled JavaScript answers none too.
+test("R14 §2 a search past remainder's first 64 rounds of answers finds the next one", { todo: "relate.ts stops a periodic family after PERIODS rounds and calls it the end" }, () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const k = new Lang(LIBRARY.code);
+  const big = k.def("big");
+  // optional(() => let x = inverse((x) => remainder(x, 4), 1) in if 300 < x then x else fail())
+  k.define(big, k.thunk(() => k.call(S.optional, k.thunk(() =>
+    k.let("x", k.call(inverse, k.fn(["x"], (x) => k.call(INT_OPS.remainder, x, k.int(4))), k.int(1)), (x) =>
+      k.if(k.call(INT_OPS.less, k.int(300), x), x, k.call(S.fail)))))));
+  const code = base(k.code), names = baseNames(k.names);
+  const info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const r = makeRunner(code, info, { print: () => {}, names });
+  const [v] = [...r.call(r.value(big))];
+  assert.equal(showValue(v as never, code, names), "some(301)");
 });
