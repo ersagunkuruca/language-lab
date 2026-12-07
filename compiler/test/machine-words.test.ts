@@ -16,6 +16,11 @@ import type { Id } from "../../ters/src/model.ts";
 import { kids, lowerScalar, type SExpr } from "../src/scalar.ts";
 import { emitWasm, fromText, instantiate } from "../src/wasm.ts";
 import { build, skip } from "./c-harness.ts";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { call } from "../../ters/mcp/server.ts";
 
 const lib = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name)!;
 const op = (name: string) => `${BITS_V}.${name}`;
@@ -114,4 +119,31 @@ test("a word's field is a machine word, and its ops wrap on WebAssembly and C as
   assert.equal(answer("h32"), String(fnv("foobar", 32n, 2166136261n, 16777619n)));
   assert.equal(answer("h64"), String(fnv("foobar", 64n, 14695981039346656037n, 1099511628211n)));
   assert.equal(answer("xs"), String(xorshift(xorshift(xorshift(1)))));
+});
+
+// A map's entries are pairs its table's runtime builds from what was put
+// in it, so their Ints stay Ints, though every pair the program makes
+// fits a word (I439: natively each showed as its tagged word, 2n + 1, and
+// WebAssembly refused the pair's struct.new). As `ters native` and `ters
+// wasi` build it: the map a hash table.
+test("a map's entries after a put show their Ints on WebAssembly and C (I439)", { skip }, () => {
+  const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
+  const want = ["map of([(1, 2)])", 'map of([("a", 1), ("b", 2)])', "map of([(1, 2.5), (2, 3.5)])"];
+  const dir = join(mkdtempSync(join(tmpdir(), "map-entries-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+  ask("open", { path: dir });
+  ask("define", { name: "main", kind: "function", params: [] });
+  ask("replace", { at: "main", find: "□", text: 'print(show(put(as map([(1, 10)]), 1, 2)))\nprint(show(put(as map([("a", 1)]), "b", 2)))\nprint(show(put(as map([(1, 2.5)]), 2, 3.5)))' });
+  const native = join(dir, "..", "p.out"), wasm = join(dir, "..", "p.wasm");
+  for (const [how, out] of [["native", native], ["wasi", wasm]]) {
+    const b = spawnSync(process.execPath, [lab, how, dir, "-o", out], { encoding: "utf8" });
+    assert.equal(b.status, 0, b.stderr);
+  }
+  const c = spawnSync(native, [], { encoding: "utf8" });
+  assert.equal(c.stdout, want.map((l) => `${l}\n`).join(""), c.stderr);
+  const w = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `import { WASI } from "node:wasi"; import { readFileSync } from "node:fs"; import { wasiImports } from ${JSON.stringify(join(import.meta.dirname, "../src/wasi-imports.ts"))}; const w = new WASI({ version: "preview1", args: ["p"], returnOnExit: true }); process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(process.argv[1])), wasiImports(w)));`, wasm], { encoding: "utf8" });
+  assert.equal(w.stdout, want.map((l) => `${l}\n`).join(""), w.stderr);
 });
