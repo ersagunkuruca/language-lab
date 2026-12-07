@@ -14,6 +14,7 @@ import { needsResolving } from "../../ters/src/lang/arith.ts";
 import { infer } from "../../ters/src/lang/infer.ts";
 import { add as intAdd, intLit, neg as intNeg, sub as intSub } from "../../ters/src/lang/int.ts";
 import { INT } from "../../ters/src/lang/types.ts";
+import { FLOAT32_VARIANT } from "../../ters/src/lang/prelude-ids.ts";
 import { modeCompiler, type ModeEmit } from "./modes.ts";
 import { compileSolve } from "./relation.ts";
 import { planSolve } from "../../ters/src/lang/solve.ts";
@@ -50,9 +51,13 @@ export function solveFn(id: Id, code?: Code, all = false, spend?: () => boolean)
   if (!code) return () => { throw new Unsupported(`solve ${id} without the program`); };
   const n = code.nodes[id] as Use, keys = givenInOrder(code, n);
   let written: ((...xs: unknown[]) => Iterable<Value[]>) | null | undefined;
+  // A Float32 answered is its number, as compiled code holds one (C373):
+  // the solver's record of it reached `first` and the program's show of a
+  // Float32 as it was (I436). pick:f32 takes either.
+  const own = function* (bound: Iterable<Value[]>): Iterable<Value[]> { for (const b of bound) yield b.map((v) => (typeof v === "object" && v !== null && (v as { tag?: unknown }).tag === FLOAT32_VARIANT ? (v as { fields: Value[] }).fields[0] : v)); };
   const answers = (xs: unknown[]) => {
     if (written === undefined) written = planWritten(code, id);
-    return written ? written(...xs.map(inn)) : solveAnswers(code, n, Object.fromEntries(keys.map((k, i) => [k, inn(xs[i])])), { spend });
+    return own(written ? written(...xs.map(inn)) : solveAnswers(code, n, Object.fromEntries(keys.map((k, i) => [k, inn(xs[i])])), { spend }));
   };
   // Every answer, a List of them (`solveAll`) made as it is read: a
   // periodic solution (an angle) has no end, and `one of` it stops at the
