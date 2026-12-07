@@ -243,7 +243,12 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     pre.push(`${d}const ${t} = ${rec};`);
     return `(${t}.f${i} ?? ${t}.fields[${i}])`;
   };
-  const constant = (e: SExpr): boolean => ["num", "int", "text", "bool"].includes(e.k) || (((e.k === "new" && !stack(e.t)) || (e.k === "make" && !e.t.mutable && !e.t.owned)) && e.args.every(constant));
+  const constant = (e: SExpr): boolean => ["num", "int", "text", "bool"].includes(e.k) || (((e.k === "new" && !stack(e.t)) || (e.k === "make" && !e.t.mutable)) && e.args.every(constant));
+  // A record of a type written in place (owned-records.ts) kept as a
+  // constant is one of a class of its own, the class's subclass, which a
+  // write in place doesn't take (C386: the hail's stand-in stone).
+  const keptClasses = new Set<string>();
+  const keptConst = (v: string) => v.replace(/^new (K\d+)\(/, (_, k: string) => { keptClasses.add(k); return `new ${k}$k(`; });
   // A fold's stack (scalar.ts framesOf), which only its own loop down and
   // loop up see and each uses once: a JavaScript array pushed on the way
   // down and popped on the way up, not a frame object a value (C137d21).
@@ -422,7 +427,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       const fs = Array.from({ length: n }, (_, j) => `x${j}`);
       const no = caseNo.get(variant);
       const ks = kinds.get(key), first = ks?.includes("num") ? ` ${c}.$first = new ${c}(${ks.map((k) => (k === "num" ? "0.5" : k === "int" ? "0" : "undefined")).join(", ")});` : "";
-      return `class ${c} { constructor(${fs.join(", ")}) {${fs.map((x, j) => ` this.f${j} = ${x};`).join("")} } get fields() { return [${fs.map((_, j) => `this.f${j}`).join(", ")}]; } }\n${c}.prototype.tag = ${JSON.stringify(variant)};${typeof no === "number" ? ` ${c}.prototype.$c = ${no};` : ""}${first}`;
+      return `class ${c} { constructor(${fs.join(", ")}) {${fs.map((x, j) => ` this.f${j} = ${x};`).join("")} } get fields() { return [${fs.map((_, j) => `this.f${j}`).join(", ")}]; } }\n${c}.prototype.tag = ${JSON.stringify(variant)};${typeof no === "number" ? ` ${c}.prototype.$c = ${no};` : ""}${first}${keptClasses.has(c) ? `\nclass ${c}$k extends ${c} {}` : ""}`;
     }),
     ...[...consts].map(([src, v]) => `const ${v} = ${src};`),
     // A backwards search spends the budget too (C137c12).
@@ -636,14 +641,15 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           if (isFloat32(e.t)) return ex(e.args[0], pre, d);
           // Written into a local's value (C93 s5, owned-records.ts): every
           // input first, then the changed fields; a value made outside,
-          // not one of the classes, is made again.
+          // not one of the classes, or kept (a constant's subclass), is
+          // made again.
           if (e.into !== undefined) {
             const xs = e.args.map((a) => named(ex(a, pre, d), pre, d)), y = local(e.into);
             const fresh = made(e.t.variant, xs, e.t.fields), k = fresh.slice(4, fresh.indexOf("("));
             const writes = xs.flatMap((x, i) => (e.same?.includes(i) ? [] : [`${y}.f${i} = ${x}`]));
-            return `(${y} instanceof ${k} ? (${[...writes, y].join(", ")}) : ${fresh})`;
+            return `(${y}.constructor === ${k} ? (${[...writes, y].join(", ")}) : ${fresh})`;
           }
-          const v = made(e.t.variant, exs(e.args, pre, d), e.t.fields); return constant(e) ? constName(v) : v;
+          const v = made(e.t.variant, exs(e.args, pre, d), e.t.fields); return constant(e) ? constName(e.t.owned ? keptConst(v) : v) : v;
         }
         case "get": return isFloat32(e.t) ? ex(e.rec, pre, d) : read(ex(e.rec, pre, d), e.i, pre, d);
         case "new": {
