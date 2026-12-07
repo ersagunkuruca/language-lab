@@ -264,12 +264,15 @@ const left = full || map ? [] : chosen.filter((t) => t in slow && !code.includes
 let fast = chosen.filter((t) => !left.includes(t));
 if (browserOnly) fast = [];
 if (shard) {
-  // Longest first, each to the share with the least so far.
+  // Longest first, each to the share with the least so far. Seconds as the
+  // map has them, else the nightly's: a file missing from nightly-times.json
+  // counted 10 s, so one share of Check main took 3700 s of files against
+  // 1700 s in another, and choices.test and draws.test ran past their limit.
   const [i, n] = shard;
   const load = Array<number>(n).fill(0), mine = new Set<string>();
-  for (const t of [...fast].sort((a, b) => (times[b] ?? 10) - (times[a] ?? 10) || a.localeCompare(b))) {
+  for (const t of [...fast].sort((a, b) => secondsOf(b) - secondsOf(a) || a.localeCompare(b))) {
     const k = load.indexOf(Math.min(...load));
-    load[k] += times[t] ?? 10;
+    load[k] += secondsOf(t);
     if (k === i - 1) mine.add(t);
   }
   fast = fast.filter((t) => mine.has(t));
