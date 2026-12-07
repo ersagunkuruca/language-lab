@@ -63,6 +63,7 @@ import { packsOf } from "./gpu-draws.ts";
 import { keptOnGpu, madeLists } from "./gpu-resident.ts";
 import { rangeArrays, rangeChoices } from "./range-choices.ts";
 import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
+import { markZipped, zippedArrays } from "./zipped-arrays.ts";
 import { earlyAnd } from "./early-and.ts";
 import { intArgs } from "./int-args.ts";
 import { ARRAY_RT, emptyArray, isArray, isDual, isTable, endsAsBefore, fails, keyList, kids, listSteps, mapKids, RT, isData, isFloat32, isRecord, lowerScalar, poolHeld, type AType, type CoreIR, type LType, type Op, type RType, type SExpr, type SFunc, type TType } from "./scalar.ts";
@@ -1093,6 +1094,7 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
     // Small pure functions put in place, so that sharing reaches across
     // them (C194); then a pure call made twice with the same inputs, made
     // once (C189).
+    markZipped(ir);
     if (!envSet("NO_INLINE")) inlineSmall(ir);
     // A choice over a range's items as one Float64, no list (C207s).
     if (!envSet("NO_RANGE_CHOICES")) rangeChoices(ir, true);
@@ -1139,6 +1141,10 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
     // Arrays of records whose loops read and write them field by field, as
     // an array per field (columns.ts, C60).
     if (!envSet("NO_COLUMNS")) columns(ir, ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : [])), { whole: !envSet("NO_WHOLE_COLUMNS"), grow: !envSet("NO_GROW_COLUMNS") });
+    // `zipped` of two arrays read by position, no array of pairs (C403):
+    // the flock's (bird, neighbours) pairs. After columns.ts, so a fold
+    // over the arrays keeps its shape there.
+    if (!envSet("NO_ZIPPED_ARRAYS")) zippedArrays(ir);
     // The pushes holders.ts found onto arrays nobody else holds, as columns
     // left them.
     ownPushes(ir);

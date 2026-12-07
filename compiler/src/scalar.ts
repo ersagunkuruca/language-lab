@@ -600,7 +600,7 @@ export function endsAsBefore(before: Info, after: Info): Info {
 // `piece`: a part of another function's body, made for its search (the
 // rest of a search, a choice's arm), not a call of its definition, so it
 // takes no step of a page's budget (core-js.ts, I291).
-export interface SFunc { def: Id; name: string; params: LType[]; result: LType; locals: LType[]; body: SExpr; spends: boolean; budgeted: boolean; inner?: boolean; piece?: true; sorts?: true; partial?: boolean; multi?: true; answer?: LType; value?: true; binders?: Id[]; bail?: number; apart?: true }
+export interface SFunc { def: Id; name: string; params: LType[]; result: LType; locals: LType[]; body: SExpr; spends: boolean; budgeted: boolean; inner?: boolean; piece?: true; sorts?: true; partial?: boolean; multi?: true; answer?: LType; value?: true; binders?: Id[]; bail?: number; apart?: true; zipOnto?: true }
 // `code` and `info` are the program that was lowered: the one given, or
 // a copy with its derivatives generated, where funcs[i].def lives.
 // rounded: definitions with a call worked out when compiled (stage.ts) that
@@ -617,7 +617,7 @@ export interface DrawSite { site: number; at: Id; vertex: Id; fragment: Id; caps
 // `partSlots`: the registers records' parts are given back in
 // (call-parts.ts), each slot's type; `parts.out.<slot>…` writes them and
 // `parts.in.<slot>` reads one.
-export interface CoreIR { partSlots?: LType[]; stops?: { node: Id; def: Id; name?: string }[]; funcs: SFunc[]; refused: Map<Id, string>; records: RType[]; data: DType[]; arrays: AType[]; tables: TType[]; fns: FType[]; shapes: Shape[]; code: Code; info: Info; escapes: DType[]; rounded: Set<Id>; shader?: true; int32?: true; awayMaps?: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[] }[]; drawSites?: DrawSite[]; sharedSites?: { site: number; at: Id; how: string }[]; nearSites?: { at: Id; by: "grid" | "k-d tree" }[]; threadSites?: { e: SExpr; at: Id; how: string }[]; derived?: Map<string, FType>; intFields?: Map<string, (readonly [number, number] | null)[]> }
+export interface CoreIR { partSlots?: LType[]; stops?: { node: Id; def: Id; name?: string }[]; funcs: SFunc[]; refused: Map<Id, string>; records: RType[]; data: DType[]; arrays: AType[]; tables: TType[]; fns: FType[]; shapes: Shape[]; code: Code; info: Info; escapes: DType[]; rounded: Set<Id>; shader?: true; int32?: true; awayMaps?: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[] }[]; drawSites?: DrawSite[]; sharedSites?: { site: number; at: Id; how: string }[]; nearSites?: { at: Id; by: "grid" | "k-d tree" }[]; threadSites?: { e: SExpr; at: Id; how: string }[]; derived?: Map<string, FType>; intFields?: Map<string, (readonly [number, number] | null)[]>; columnItems?: Map<number, (x: Extract<SExpr, { k: "local" }>, j: Extract<SExpr, { k: "local" }>) => SExpr> }
 
 class Refused extends Error {}
 // A closure of a function type, at `key`, gives several answers: lowering
