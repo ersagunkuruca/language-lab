@@ -50,7 +50,7 @@ for (const [text, want] of CASES) {
   });
 }
 
-// Near 0 the solver tells numbers apart to 1e-12 (Ersagun's card
+// Near 0 the solver tells numbers apart to 1e-10 (Ersagun's card
 // 2026-12-07): with first answering backwards, simplify(z) = number(1e-9)
 // listed product(number(0), x), whose simplify is number(0).
 test("simplify run backwards: number(0) is no answer for number(1e-9)", () => {
