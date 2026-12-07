@@ -800,11 +800,7 @@ function leaveOpen(info: Info, t: Typed): Typed {
   // Float64's or Power's) is as unsettled there: as float64 of it is
   // Int's, not Float32's, which would work 2²⁰⁰ out at Float32 (I414).
   const several = (a: Typed) => "op" in a && !!a.alts && a.alts.length > 1;
-  // So is a name typed in this text with no type yet (a lambda's
-  // parameter): map(xs, (v) => as float64(v)) is Int's, not Float32's,
-  // which made the list's numbers Float32s (I435).
-  const unseen = (a: Typed) => "ref" in a && !info.typeOf.has(a.ref);
-  const exotic = (op: Id) => args.filter((a, i) => (open(a) || several(a) || unseen(a)) && exoticAt(op, i)).length;
+  const exotic = (op: Id) => args.filter((a, i) => (open(a) || several(a)) && exoticAt(op, i)).length;
   // Of the rest, Int's before Float64's own twin of it: a count or a
   // position is an Int, so range(n) of an open n is Int's range (L147b),
   // not the one std happens to declare first. Where a generic one is
@@ -869,11 +865,7 @@ function leaveOpen(info: Info, t: Typed): Typed {
   const isRational = (ty: Type | undefined) => ty?.t === "con" && ty.id === RATIONAL_TYPE_ID;
   const surelyRational = (x: Typed): boolean => "op" in x && ((x.alts ?? [x.op]).every((op) => isRational(outOf(op))) || ((x.alts ?? [x.op]).every((op) => (outOf(op)?.t ?? "var") === "var") && x.args.some(surelyRational)));
   const later = (op: Id) => (op === WHOLE_POWER && t.glyph ? -1 : (exact || (args.some(fraction) && !args.some(surelyFloat)) || args.some(openField) || args.some(surelyRational)) && op === SHOW_ANY ? -1 : exactAt(op) ? -1 : !t.glyph || op !== DIVIDE ? 0 : exact || !args.some(surelyFloat) ? -1 : 1);
-  // And of a name with no type yet, the meaning that gives its input's own
-  // type back is first: as float64(v) of a lambda's v is Float64's, which
-  // asks for no other number type (I435).
-  const same = (op: Id) => { const r = outOf(op); return args.length === 1 && args.some((a, i) => unseen(a) && r?.t === "con" && paramAt(op, i).p?.t === "con" && (paramAt(op, i).p as { id: Id }).id === r.id) ? -1 : 0; };
-  const ranked = t.alts.map((op, k) => ({ op, k, n: settles(op), x: exotic(op), s: same(op), lib: +fromLibrary(op), f: later(op) })).sort((a, b) => a.f - b.f || a.lib - b.lib || a.x - b.x || a.s - b.s || a.n - b.n || a.k - b.k).map((x) => x.op);
+  const ranked = t.alts.map((op, k) => ({ op, k, n: settles(op), x: exotic(op), lib: +fromLibrary(op), f: later(op) })).sort((a, b) => a.f - b.f || a.lib - b.lib || a.x - b.x || a.n - b.n || a.k - b.k).map((x) => x.op);
   const alts = ranked.flatMap((op) => twinned(op) ? [op.replace(/^builtin\./, "builtin.int."), op] : op.startsWith("builtin.int.") && t.alts!.includes(op.replace(/^builtin\.int\./, "builtin.")) && twinned(op.replace(/^builtin\.int\./, "builtin.")) ? [] : [op]);
   // When every meaning settles an open input, each at a type of its own
   // (length of a List or of a Text, I218 M10), which is meant is a guess:

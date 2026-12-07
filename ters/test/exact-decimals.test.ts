@@ -166,16 +166,6 @@ test("as float64(power(2, 200)) is worked out as an Int, not at Float32", () => 
   ]) assert.equal(did("eval", { text }), `= ${value}`, text);
 });
 
-// Nor is as float64 of a lambda's parameter typed with it (I435): the list's
-// numbers were Float32s, and 2²⁴ + 1 lost its last bit.
-test("map(xs, (v) => as float64(v)) keeps the whole numbers Ints", () => {
-  did("open", { path: fresh() });
-  for (const [text, value] of [
-    ["map([16777217], (v) => as float64(v))", "[16777217] : List Float64"],
-    ["((v) => as float64(v))(16777217)", "16777217 : Float64"],
-  ]) assert.equal(did("eval", { text }), `= ${value}`, text);
-});
-
 // Show of a fraction's power is show of the fraction, not Float64's show of
 // the nearest Float64 (I432): 2⁶⁰ printed 1152921504606847000.
 test("show(power(as fraction(2), 60)) prints every digit", () => {

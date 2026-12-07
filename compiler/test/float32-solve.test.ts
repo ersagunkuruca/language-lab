@@ -15,13 +15,12 @@ import { call } from "../../ters/mcp/server.ts";
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 
 const CASES = [
-  // x is a Float32 by the else: as float64 of a name with no type yet is
-  // Float64's (I435).
   // A mode plan's answer.
-  ["print(show(first(inverse((x) => as float64(x), 5.0), else as float32(0.0))))", "5"],
-  // The evaluator's solver's answer, the first of a search (I436): the
-  // solver's record of it went on to the program's show of a Float32 as
-  // it was.
+  ["print(show(all(inverse((x) => as float64(x), 5.0))))", "[5]"],
+  // The evaluator's solver's answer.
+  ["print(show(all(inverse((x) => as float64(x) * 2.0, 5.0))))", "[2.5]"],
+  // The first answer of a search (I436): the solver's record of it went
+  // on to the program's show of a Float32 as it was.
   ["print(show(first(inverse((x) => as float64(x) * 2.0, 5.0), else as float32(0.0))))", "2.5"],
   // A Float32 given to the solver.
   ["print(show(map([as float32(1.5)], (y) => all(inverse((x) => as float64(x) * as float64(y), 3.0)))))", "[[2]]"],

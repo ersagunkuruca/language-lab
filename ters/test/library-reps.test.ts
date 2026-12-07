@@ -585,7 +585,9 @@ test("a representation the program doesn't check on is dropped, not reported; ch
 // whole program; now the definitions that never see one take the row and
 // main keeps its lists as written, converted where they cross: the
 // pedal's `pedal on` gives main a function on arrays, which main hands
-// `listen` as a function on lists (C196, rep-split.ts deep).
+// `listen` as a function on lists (C196, rep-split.ts deep). The pedal
+// hands its bands to conjugate, which runs them backwards, through its
+// own definitions only, so its lists are still arrays (C405).
 test("a page's Html lists stay as written while the rest take the chooser's row (C196)", async () => {
   const { join } = await import("node:path");
   const { loadProgram } = await import("../src/lang/load.ts");
@@ -793,15 +795,20 @@ test("a program that changes a list by position in a loop gets trees, and prints
 });
 
 // A tree's jobs are definitions of its own, and a search run backwards
-// through them never finishes; an array runs backwards as a list does. So
-// a program running something backwards (solve, inverse) keeps its lists
-// off the tree (I292: conjugate's page hung, its bands under inverse).
-test("a program that runs something backwards keeps its lists off the tree (I292)", () => {
+// through them never finishes (I292: conjugate's page hung, its bands
+// under inverse); an array's are the trees module's, which the search's
+// rules for the list's own don't know, and its match can't take a list not
+// yet known (C402, backwards-reps.test). So a program running something
+// on lists backwards (solve, inverse) keeps them as written.
+test("a program that runs something backwards keeps its lists as written (I292, C402)", () => {
   const { code, names, main, defs, info } = byPosition(40, true);
   assert.deepEqual(info.errors.map((e) => e.message), []);
+  const before = printed(code, names, main);
+  assert.equal(before.at(-1), "[2, 1]");
   for (const hostMaps of [false, true]) {
     const c = withLibraryRepresentations(code, info, names, main, defs, [], { hostMaps });
-    assert.ok(!c.chosen.some((x) => x.includes("tree of List")), c.chosen.join(", "));
+    assert.ok(!c.chosen.some((x) => x.startsWith("List as")), c.chosen.join(", "));
+    assert.deepEqual(printed(c.code, c.names, main, c.insiders), before);
   }
 });
 
