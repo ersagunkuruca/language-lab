@@ -489,6 +489,12 @@ export class Session {
     const groups = nestedMatches(t);
     if (!groups.length) return null;
     if (groups.length === 1 && !t.slice(0, groups[0].from).trim() && !t.slice(groups[0].to).trim()) return this.fill(code, names, hole, groups[0].text, def, as);
+    // A block on one line, `{ q = (handle …); fmt(q.first) }`, read as its
+    // steps on lines (I467): each step then reads with the steps before it
+    // settled, where read as one function of the matches, q's type was
+    // open and q.first a field of any tuple.
+    const steps = blockSteps(t, groups);
+    if (steps) return this.fill(code, names, hole, steps.join("\n"), def, as);
     const taken = new Set(Object.values(this.namesOver(names)));
     const params: string[] = [];
     for (let i = 1; params.length < groups.length; i++) if (!taken.has(`nested match ${i}`)) params.push(`nested match ${i}`);
@@ -613,7 +619,13 @@ export class Session {
     const step = /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*=(?![=>])\s*(\S[\s\S]*)$/u.exec(lines[0].trim());
     // A case's lines (`nil → 1`, a match's cases written at its own
     // indent) are the match's to read, not steps.
-    const arm = (l: string) => / → |→$/.test(l.trim().replace(/"(?:[^"\\]|\\.)*"/g, '""'));
+    // An arrow inside brackets, `q = (handle f(); ask(q) → 1)`, is the
+    // value's own, not a case's (I467).
+    const arm = (l: string) => {
+      let x = l.trim().replace(/"(?:[^"\\]|\\.)*"/g, '""');
+      for (let y = ""; y !== x;) { y = x; x = x.replace(/\([^()]*\)|\[[^[\]]*\]|\{[^{}]*\}/g, "_"); }
+      return / → |→$/.test(x);
+    };
     if (!step) return arm(lines[0]) || arm(lines[next]) ? null : this.bareStep(code, names, hole, lines.slice(0, next).map((l) => l.slice(Math.min(top, indent(l)))).join("\n"), after, def, as);
     // The step's value may go on over deeper lines.
     const value = [step[2], ...lines.slice(1, next).map((l) => l.trim())].join(" ");
@@ -1581,6 +1593,29 @@ const listOnly = (p: P): boolean => p.k !== "con" || (p.name === "nil" ? true : 
 // an `else` outside brackets, `else match xs …`; a bracket around an
 // `if … else match …` is one too. Outermost only, in the order written;
 // what is inside one is read with it.
+// The steps of a block written on one line, `{ a = 1; b = (match …); a + b }`,
+// split at its own `;`s (not those in quotes, brackets or the matches
+// found in it); null when the text isn't one such block of two or more.
+function blockSteps(t: string, groups: { from: number; to: number }[]): string[] | null {
+  const s = t.trim(), at = t.indexOf(s);
+  if (!s.startsWith("{") || !s.endsWith("}")) return null;
+  const parts: string[] = [];
+  let depth = 0, q = false, start = 1;
+  for (let i = 0; i < s.length; i++) {
+    const g = groups.find((x) => x.from <= at + i && at + i < x.to);
+    if (g) { i = g.to - at - 1; continue; }
+    const c = s[i];
+    if (q) { if (c === "\\") i++; else if (c === '"') q = false; continue; }
+    if (c === '"') q = true;
+    else if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) { depth--; if (!depth && i < s.length - 1) return null; }
+    else if (c === ";" && depth === 1) { parts.push(s.slice(start, i)); start = i + 1; }
+  }
+  parts.push(s.slice(start, -1));
+  const out = parts.map((x) => x.trim());
+  return out.length > 1 && out.every(Boolean) && !out.some((x) => x.includes("\n")) ? out : null;
+}
+
 function nestedMatches(t: string): { from: number; to: number; text: string }[] {
   const found: { from: number; to: number; text: string }[] = [];
   const open: number[] = [];

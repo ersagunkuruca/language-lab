@@ -964,3 +964,24 @@ test("replace: a handler's case is the program's operation over the library's of
   text("replace", { at: "answered", find: "□", text: "handle step(3); log(t) → print(\"got \" ++ t)" });
   assert.equal(text("eval", { text: "answered()" }), "got at 3\n= 4 : a where a is a Number");
 });
+
+// I467: a step whose value is a handler, its fields read in the steps
+// after it. On lines, the handler's case arrow inside the parentheses was
+// taken for a case's line; in a block on one line, the steps were read as
+// one function of the handler, with q's type open, so q.first was a field
+// of any tuple.
+test("replace: a field of a step whose value is a handler, on lines or in a block on one line", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Fail", kind: "effect", first: "refuse(why: Text) returns Int" });
+  text("define", { name: "lines", kind: "function", params: [] });
+  assert.doesNotMatch(text("replace", { at: "lines", find: "□", text: "print(\"a\")\nq = (handle (1, refuse(\"x\")); refuse(why) → 7)\nq.first + q.second" }), /isn't read/);
+  assert.equal(text("eval", { text: "lines()" }), "a\n= 8 : Int");
+  text("define", { name: "block", kind: "function", params: [] });
+  assert.doesNotMatch(text("replace", { at: "block", find: "□", text: "{ print(\"b\"); q = (handle (1, refuse(\"x\")); refuse(why) → 7); q.first + q.second }" }), /isn't read/);
+  assert.equal(text("eval", { text: "block()" }), "b\n= 8 : Int");
+});
