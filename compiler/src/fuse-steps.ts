@@ -27,7 +27,7 @@ import { ARRAY_OPS, CONS, LIST, NIL, TRUE, FALSE } from "../../ters/src/lang/std
 import { SIGS } from "../../ters/src/lang/std.ts";
 import { DIVERGE, Subst, type Type } from "../../ters/src/lang/types.ts";
 
-const MAPS = new Set([preludeDef("map"), preludeDef("array map")].filter((x): x is Id => !!x));
+const MAPS = new Set([preludeDef("map"), preludeDef("array map"), preludeDef("array map in order")].filter((x): x is Id => !!x));
 const WITHIN = preludeDef("within reach");
 export const REACHES = preludeDef("reaches");
 
@@ -79,7 +79,7 @@ function candidate(code: Code, info: Info, made: Map<Id, Type> | null): (() => {
 // does, not its type, whose row is the place it is written in (main's
 // Console for a lambda in main). Not even an abort: the fold would meet the
 // last item's first.
-function onlyComputes(code: Code, info: Info, g: Id): boolean {
+export function onlyComputes(code: Code, info: Info, g: Id): boolean {
   const n = code.nodes[g];
   const effs = n.kind === "lambda" ? does(code, info, n.body) : n.kind === "ref" && code.nodes[n.target]?.kind === "def" ? typeEffects(info, info.schemes.get(n.target)?.type) : null;
   return !!effs && [...effs].every((e) => e === DIVERGE);

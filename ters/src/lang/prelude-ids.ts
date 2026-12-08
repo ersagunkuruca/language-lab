@@ -106,6 +106,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "map": "@9902gjnadddgv3jrh6ir29nf4q",
  "flat map": "@h7nla8kekh6mepta8fskumeb6k",
  "array map": "@dom7ap03ujn65jk9krb3tv2v60",
+ "array map in order": "@j58ais3q5gd77evdolu1r49i4g",
  "within reach": "@g2dkdj8j0fuvjgit9bjek588ph",
  "reaches": "@eljkn8ookbj22jg4gqb4efj9r3",
  "baked bytes": "@g1hbp8b9vbm2pc1i1l4fltj8e4",
@@ -265,3 +266,9 @@ export function fractionCase(code: Code): { variant: Id; type: Id } | undefined 
 // a single answer by its code's mode: the rule may give several.
 export const RULED_LIST_DEFS = ["take", "drop", "reverse", "reverse onto", "sort", "sort by", "repeated", "after prefix", "keep", "flat map", "flatten", "length", "item at", "replace at", "zipped", "range from", "append", "map", "numbered", "copies", "copies onto", "largest item", "smallest item", "matrix of rows", "transposed"];
 export const RULED_KEYED_DEFS = ["has key", "has item", "add item", "remove item", "remove key", "value at", "as map", "as set", "largest key", "smallest key", "map size", "set size", "merge maps", "set difference", "set intersection"];
+
+// A library job the compiler may do by another definition, given the same
+// answers where it does (library-reps.ts treesFor brings both): the map in
+// order by the map from the back, where its function only computes
+// (scalar.ts, C408).
+export const STANDS_IN: Readonly<Record<string, string>> = { [PRELUDE_DEFS["array map in order"]!]: PRELUDE_DEFS["array map"]! };
