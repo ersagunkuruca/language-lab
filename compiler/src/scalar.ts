@@ -1192,7 +1192,27 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   const escapeOf = (e: Id): number => (e === ABORT ? 0 : (escapes.includes(e) || escapes.push(e), escapes.indexOf(e) + 1));
   // What a partial function (`data`) may do besides answer: have no answer,
   // not finish (running out of a budget), or abort; and the world's effects.
-  const partialEff = (e: Id) => e === CHOICE || e === DIVERGE || escaping(e) || (!!opts.cells && !opts.host && (e === VIEW_ROW || e === HANDLER_ROW || e === SOUND_ROW));
+  // The program's own effects a case of which may fail (one that aborts,
+  // I459): the case runs where the operation is performed, so a function
+  // that performs one may fail there too, as if it aborted itself. A case
+  // that performs another such effect may fail as well.
+  const failingOwn = new Set<Id>();
+  const failingArms = (nodesOfKindIn(code.nodes, "arm") as NodeOf<"arm">[]).filter((a) => a.variant && tailOwn.has(tailOps.get(a.variant)!));
+  for (let more = failingArms.length > 0; more;) {
+    more = false;
+    for (const a of failingArms) {
+      const e = tailOps.get(a.variant!)!;
+      if (failingOwn.has(e)) continue;
+      const fails = subtree(code, a.body).some((id) => {
+        const c = code.nodes[id];
+        if (!c || !isCall(c)) return false;
+        const t = info.typeOf.get(c.fn), z = t && info.subst.zonk(t);
+        return z?.t === "fn" && info.subst.resolveRow(z.eff).effs.some((x) => x === CHOICE || escaping(x) || failingOwn.has(x));
+      });
+      if (fails) { failingOwn.add(e); more = true; }
+    }
+  }
+  const partialEff = (e: Id) => e === CHOICE || e === DIVERGE || escaping(e) || failingOwn.has(e) || (!!opts.cells && !opts.host && (e === VIEW_ROW || e === HANDLER_ROW || e === SOUND_ROW));
   // Random under a `seeded` (C106), or drawn from the world (C136).
   const allowedEff = (e: Id) => partialEff(e) || e === CONSOLE || e === FILES || (!!opts.data && e === RANDOM) || (!!opts.host && (PAGE_EFFECTS.has(e) || tailEffs.has(e) || e === KEPT_FILES)) || (!!opts.releases && e === LOG_EFFECT) || (!!opts.cells && (e === CELLS || e === UPDATE || PAGE_EFFECTS.has(e))) || (!!opts.handlers && (tailOwn.has(e) || e === KEPT_FILES || e === ENVIRONMENT || (!opts.host && (e === WAIT || e === AWAIT || e === TIME || laterEffs.has(e)))));
   // Some root draws a number nobody seeds (C136): the world seeds
@@ -1495,7 +1515,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const all = constant ? [] : info.subst.resolveRow(ft.eff).effs;
     // A host's operation may fail, with its reason (L69b1, L69b2): a
     // function that performs one is partial, as one that aborts is.
-    const partial = (!!opts.data && (all.includes(CHOICE) || all.some(escaping) || all.some((e) => !!opts.hosted?.has(e)) || (!constant && info.divergent.has(def)))) || (!!opts.shader && all.includes(CHOICE));
+    const partial = (!!opts.data && (all.includes(CHOICE) || all.some(escaping) || all.some((e) => failingOwn.has(e)) || all.some((e) => !!opts.hosted?.has(e)) || (!constant && info.divergent.has(def)))) || (!!opts.shader && all.includes(CHOICE));
     // Without `data` or `shader`, a Choice is let through: one from a
     // partial builtin (x / 0, the square root of a negative; L125b) is
     // lowered as its arithmetic, so no answer isn't seen here yet (L125c2,
@@ -2054,11 +2074,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
             return { k: "if", cond: { k: "rt", fn: `handled:${SETTINGS}`, args: [], host: { t: "i32", partial: false } }, then: { k: "rt", fn: `perform:${SETTINGS}:${op}`, args: [], host: { t, partial: true } }, else: world, t };
           }
           if (tailOwn.has(e)) {
-            // C (L213c4): the nearest handler's case, called.
+            // C (L213c4): the nearest handler's case, called. The case runs
+            // outside its handler (deep handlers, I460): while it runs its
+            // frame is taken, so the same operation in it is the next
+            // handler's, as the evaluator runs it.
             const ps = n.args.map((a) => stype(zonk(a)));
             if (ps.some((p) => !p)) throw new Refused(`uses ${nm(target)} on ${OTHER}`);
             const ft = fnOf(ps as LType[], t);
-            return { k: "apply", fn: { k: "rt", fn: `handler:${e}:${op}`, args: [], host: { t: ft, partial: false } }, t: ft, args: args(), tail: false, tmp: f.locals.push(ft) - 1 };
+            const call: SExpr = { k: "apply", fn: { k: "rt", fn: `htake:${e}:${op}`, args: [], host: { t: ft, partial: false } }, t: ft, args: args(), tail: false, tmp: f.locals.push(ft) - 1 };
+            return { k: "released", body: call, release: { k: "rt", fn: `hgive:${e}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1 };
           }
           return { k: "rt", fn: `perform:${e}:${op}${t === "i32" ? ":bool" : ""}`, args: args(), host: { t, partial: true } };
         }

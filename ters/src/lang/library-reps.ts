@@ -49,7 +49,7 @@ import { COMPANIONS, TOGETHER } from "./together.ts";
 import { keyGroups, trefGroup, type Groups } from "./map-groups.ts";
 import { ownLibraryHolders } from "./own-holders.ts";
 import { keptMap } from "../kept.ts";
-import { ARRAY_OPS, CELL_OPS, COMPARE, CONS, LIST, MAP, MAP_V, NIL, PAIR_V, POOL, S, SET, SET_TYPE, SHOW_ANY, SIGS, TABLE_OPS } from "./std.ts";
+import { ARRAY_OPS, BYTES, CELL_OPS, COMPARE, CONS, LIST, MAP, MAP_V, NIL, PAIR_V, POOL, S, SET, SET_TYPE, SHOW_ANY, SIGS, TABLE_OPS } from "./std.ts";
 import { ARRAY, INT, STRING, Subst, freeVars, type Type } from "./types.ts";
 import type { Pins } from "./signatures.ts";
 
@@ -557,6 +557,13 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
     return (keyedReach = [...roots, ...dependenciesOfAll(code, roots)].some((d) => ruled.has(d)));
   };
   const reachesRules = (): boolean => (runsBackwards(), ruledReach);
+  // Bytes likewise: a byte array's count and byte at are its runtime's
+  // (array length), which the search can't run backwards, so `all(inverse((x)
+  // => byte count(x), 0))` listed nothing compiled where the evaluator
+  // listed bytes([]). Bytes a search runs backwards stay as written.
+  const bytesType = (t: Type | undefined): boolean => { if (!t) return false; t = info.subst.zonk(t); return t.t === "con" ? t.id === BYTES || t.args.some(bytesType) : t.t === "fn" ? [...t.params, t.ret].some(bytesType) : false; };
+  let bytesBackwards: boolean | undefined;
+  const bytesRunBackwards = (): boolean => (bytesBackwards ??= rootsOf(bytesType).length > 0);
 
   // The types already chosen to be hash tables, which no key can hold.
   const tabled = () => new Set(chosen.filter((r) => r.oneHolder).map((r) => r.of));
@@ -620,7 +627,7 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
     // of List's walk matches on a view of it, which a shader can't make
     // (rain-page's glass left the GPU when its back wall's work made the
     // chooser pick an array of List, G17a).
-    const rows = LIBRARY.reps.filter((r) => r.of === ty && r.byType && !skip.has(r.name + " " + ty) && !(r.name === "tree of List" && drawsOnGpu()) && !(r.name === "tree of List" && runsBackwards()) && !(ty === LIST && r.name !== spec.name && reachesRules()) && !((ty === MAP || ty === SET_TYPE) && r.name !== spec.name && reachesKeyedRules()) && !(ty === LIST && r.name === "array of List" && withinOnGpu())
+    const rows = LIBRARY.reps.filter((r) => r.of === ty && r.byType && !skip.has(r.name + " " + ty) && !(r.name === "tree of List" && drawsOnGpu()) && !(r.name === "tree of List" && runsBackwards()) && !(ty === LIST && r.name !== spec.name && reachesRules()) && !((ty === MAP || ty === SET_TYPE) && r.name !== spec.name && reachesKeyedRules()) && !(ty === BYTES && r.name !== spec.name && bytesRunBackwards()) && !(ty === LIST && r.name === "array of List" && withinOnGpu())
       && (!r.oneHolder || (options.hostMaps && inPlace(code, info, main, defs, r, tabled(), options.dataKeys))
         || (options.tables && (ty === MAP || ty === SET_TYPE) && inPlace(code, info, main, defs, r, tabled(), options.dataKeys))));
     if (hold !== undefined) {

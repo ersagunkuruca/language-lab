@@ -846,3 +846,102 @@ test("machine's simplified reads back as the flat rows it was written as", async
   assert.ok(after.includes("add(into, a, number(0)) → set(into, a)"));
   assert.doesNotMatch(after, /^\s*\w*\s*match (?!instruction)/m);
 });
+
+// I458: an effect's operation is defined as LANGUAGE.md writes it, its
+// inputs and what it gives back; before, the whole text was its name.
+test("define and add_case read an effect's operation with its inputs and what it returns", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  assert.match(text("define", { name: "Price", kind: "effect", first: "price of(item: Text) returns Int" }), /\| price of\(item#\w+: Text\) returns Int$/m);
+  assert.match(text("add_case", { at: "Price", case: "sold out(item: Text)" }), /\| sold out\(item#\w+: Text\)$/m);
+  assert.match(text("add_case", { at: "Price", case: "rate(item: Text, n: Int) returns Float64" }), /\| rate\(item#\w+: Text, n#\w+: Int\) returns Float64$/m);
+  text("define", { name: "cost", kind: "function", params: ["n"] });
+  assert.match(text("replace", { at: "cost", find: "□", text: "price of(n) * 2" }), /cost#\w+ : \(Text\) -\[Price\]-> Int/);
+});
+
+// I461: a handler or a fold where a value goes, as a match is (I303), and
+// a match, a handler or a fold as a call's one argument: `show(handle f();
+// …)` read `handle f` as a name.
+test("replace: a handler, a fold or a match as a call's argument or in parentheses", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Ask", kind: "effect", first: "ask(q: Text) returns Int" });
+  text("define", { name: "asked", kind: "function", params: ["n"] });
+  text("replace", { at: "asked", find: "□", text: "if n < 1 then 0 else ask(\"ab\") + asked(n - 1)" });
+  text("define", { name: "answered", kind: "function", params: ["n"] });
+  text("replace", { at: "answered", find: "□", text: "show(handle asked(n); ask(q) → length(q))" });
+  assert.equal(text("eval", { text: "answered(3)" }), "= \"6\" : Text");
+  text("define", { name: "nested", kind: "function", params: ["n"] });
+  text("replace", { at: "nested", find: "□", text: "if n < 1 then ask(\"x\") else handle nested(n - 1); ask(q) → ask(q ++ \"y\") + 1" });
+  text("define", { name: "outside", kind: "function", params: [] });
+  text("replace", { at: "outside", find: "□", text: "1 + (handle nested(2); ask(q) → length(q) * 10)" });
+  assert.equal(text("eval", { text: "outside()" }), "= 33 : Int");
+  text("define", { name: "total", kind: "function", params: ["xs"] });
+  text("replace", { at: "total", find: "□", text: "abs(fold xs; nil → 0; cons(h, t) with s → h + s)" });
+  assert.match(text("eval", { text: "total([1, 2, 3])" }), /^= 6 :/);
+  text("define", { name: "two", kind: "function", params: ["xs"] });
+  text("replace", { at: "two", find: "□", text: "show(match xs; nil → 0; cons(a, r) → a)" });
+  assert.equal(text("eval", { text: "two([4, 5])" }), "= \"4\" : Text");
+});
+
+// I462: a handler's release case, `release → log(…)`, is written as the
+// view prints it; it was read as an operation, "no effect has an
+// operation release".
+test("replace: a handler's release case is written as the view prints it", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Ask", kind: "effect", first: "ask(q: Text) returns Int" });
+  text("define", { name: "answered", kind: "function", params: [] });
+  const h = text("replace", { at: "answered", find: "□", text: "handle ask(\"a\") + 1; ask(q) → 2; release → log(\"closed\")" });
+  assert.match(h, /^\+ \w+ +release → log\("closed"\)$/m);
+  assert.equal(text("eval", { text: "answered()" }), "log: closed\n= 3 : Int");
+});
+
+// I463: an effect takes its own type parameters as a type does (L56,
+// `effect Yield a = yield(value: a) returns Unit`); `define` dropped them,
+// so `returns a` said "no type named a".
+test("define: an effect with a type parameter, its operations generic in it", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  assert.match(text("define", { name: "Ask", kind: "effect", params: ["a"], first: "ask(q: Text) returns a" }), /effect Ask#\w+ a#\w+/);
+  text("define", { name: "pair", kind: "function", params: [] });
+  assert.match(text("replace", { at: "pair", find: "□", text: "(ask(\"x\"), ask(\"yy\"))" }), /pair#\w+ : \(\) -\[Ask a\]-> \(a, a\)/);
+  text("define", { name: "answered", kind: "function", params: [] });
+  text("replace", { at: "answered", find: "□", text: "handle pair(); ask(q) → length(q)" });
+  assert.equal(text("eval", { text: "answered()" }), "= (1, 2) : (Int, Int)");
+});
+
+// I464: a match, a handler or a fold inside a step's value, `u = 1 +
+// (match xs; …)`, read as the value it is; the step was read whole with
+// it taken out ("expected a value: “((nested” isn't read").
+test("replace: a match or a handler inside a step's value", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "head or", kind: "function", params: ["xs"] });
+  text("replace", { at: "head or", find: "□", text: "u = 1 + (match xs; nil → 0; cons(a, r) → a)\nu * 2" });
+  assert.match(text("eval", { text: "head or([4, 5])" }), /^= 10 :/);
+  text("define", { name: "Yield", kind: "effect", first: "yield(value: Int) returns Unit" });
+  text("define", { name: "gathered", kind: "function", params: ["n"] });
+  text("replace", { at: "gathered", find: "□", text: "c = cell([])\nu = (handle for each(range(n), (i) => yield(i * i)); yield(v) → write(c, append(read(c), [v])))\nread(c)" });
+  assert.equal(text("eval", { text: "gathered(4)" }), "= [0, 1, 4, 9] : List Int");
+});

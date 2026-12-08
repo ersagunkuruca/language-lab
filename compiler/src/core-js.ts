@@ -235,8 +235,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   const kindOf = (t: LType): "num" | "int" | "any" => (t === "f64" || isFloat32(t) ? "num" : t === "int32" ? "int" : "any");
   const made = (variant: Id, xs: string[], fields?: { t: LType }[]): string => {
     // Bytes hold their items as one array (C321), so `byte at` reads one
-    // in place, not a list's cells from its start.
-    if (variant === BYTES_V && xs.length === 1) xs = [`R.itemsOf(${xs[0]})`];
+    // in place, not a list's cells from its start. A zero (a box's before
+    // a search fills it) has no items to hold.
+    if (variant === BYTES_V && xs.length === 1 && xs[0] !== "null") xs = [`R.itemsOf(${xs[0]})`];
     const key = `${variant}/${xs.length}`;
     if (!classes.has(key)) classes.set(key, `K${classes.size}`);
     if (fields && fields.length === xs.length && variant !== BYTES_V) {

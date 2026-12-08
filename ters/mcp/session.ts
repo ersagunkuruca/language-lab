@@ -34,7 +34,7 @@ import { equal, mainProblem, pageProblem, runProgram, runMain, showerFor, withSt
 import { nodeWorld } from "../src/lang/world.ts";
 import { runTests, savedFrom } from "../src/lang/tests.ts";
 import * as T from "../../editor/typed.ts";
-import { S, SIGS, TRUE } from "../src/lang/std.ts";
+import { RELEASE_V, S, SIGS, TRUE } from "../src/lang/std.ts";
 import { printSaved, readJsonFile, readSaved } from "../src/saved.ts";
 import { setDisplayNames } from "../../editor/typed.ts";
 import { addField, addParameter, addWay, deleteDefinition, nameClash, newDefinition, setWay, type Shape } from "../src/lang/toplevel.ts";
@@ -476,7 +476,9 @@ export class Session {
   }
 
   // A match where a value goes, not only where a line or a case's body
-  // begins (I303): in parentheses, `a + (match r; nil → 1; cons(c, s) → c)`,
+  // begins (I303), and so a handler or a fold (I461: `print(show(handle
+  // f(); ask(q) → 1))` read `handle f` as a name): in parentheses,
+  // `a + (match r; nil → 1; cons(c, s) → c)`,
   // or after `else`, `if b then 0 else match xs` with its cases on the
   // lines after. The text around is read as a function of each such match
   // called on a hole, so that each hole is known by its place, `((m1) =>
@@ -615,11 +617,17 @@ export class Session {
     if (!step) return arm(lines[0]) || arm(lines[next]) ? null : this.bareStep(code, names, hole, lines.slice(0, next).map((l) => l.slice(Math.min(top, indent(l)))).join("\n"), after, def, as);
     // The step's value may go on over deeper lines.
     const value = [step[2], ...lines.slice(1, next).map((l) => l.trim())].join(" ");
-    const r = this.fillOne(code, names, hole, `${step[1]} = ${value}; □`, def, as);
+    // A value with a match, a handler or a fold inside, `u = 1 + (match
+    // xs; …)`, goes into the step's hole as text of its own (I464), so
+    // they are read there (nestedIn), not around the step.
+    const inner = nestedMatches(value).length > 0;
+    const r = this.fillOne(code, names, hole, `${step[1]} = ${inner ? "□" : value}; □`, def, as);
     if (!r.ok) return r;
     const call = r.code.nodes[hole], fn = isCall(call) ? r.code.nodes[call.fn] : undefined;
-    if (fn?.kind !== "lambda" || r.code.nodes[fn.body]?.kind !== "hole") return { ok: false, reason: `${step[1]} = ${value} doesn't read as a step` };
-    return this.fill(r.code, r.names, fn.body, after, def, as);
+    if (fn?.kind !== "lambda" || r.code.nodes[fn.body]?.kind !== "hole" || (inner && r.code.nodes[(call as Call).args[0]]?.kind !== "hole")) return { ok: false, reason: `${step[1]} = ${value} doesn't read as a step` };
+    const given = inner ? this.fill(r.code, r.names, (call as Call).args[0], value, def, as) : r;
+    if (!given.ok) return given;
+    return this.fill(given.code, given.names, fn.body, after, def, as);
   }
 
   // A step whose value isn't named, as the view prints one: a print, or a
@@ -699,8 +707,9 @@ export class Session {
   //   handle check(n)
   //     abort(reason) → 0
   //     otherwise → (v) => v + 1
+  //     release → log("closed")
   // The otherwise, when written, is what the value is given to when the
-  // body asks nothing.
+  // body asks nothing; the release runs as the handler ends.
   private handleIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
     const { head, cases } = casesOf(text, "handle");
     const all = this.namesOver(names);
@@ -718,6 +727,14 @@ export class Session {
       if (!k) return { ok: false, reason: `a handler's case reads operation(fields) → value, not ${c.trim()}` };
       const body = dedent(k[3]);
       if (norm(k[1]) === "otherwise") { otherwise = add({ kind: "hole" }); fills.push([otherwise, body]); continue; }
+      // `release → log(…)`: run once as the handler ends, however it ends
+      // (I462; LANGUAGE.md "Effects you define").
+      if (norm(k[1]) === "release" && k[2] === undefined) {
+        const at = add({ kind: "hole" });
+        fills.push([at, body]);
+        arms.push(add({ kind: "arm", variant: RELEASE_V, binds: [], results: [], body: at }));
+        continue;
+      }
       const op = ops.get(norm(k[1]));
       if (!op) return { ok: false, reason: `no effect has an operation ${norm(k[1])}` };
       const fields = k[2]?.trim() ? k[2].split(",").map(norm) : [];
@@ -1059,16 +1076,22 @@ export class Session {
   // place: Vec)`; an interface's first operation with its type, `gap at:
   // (a, Ball, Float64) -> Float64` (I183).
   define(name: string, kind: string, params: string[] = [], first = ""): string {
-    const kase = kind === "type" ? readCase(first) : null;
+    // An effect's operation as LANGUAGE.md writes it: ask(question: Text)
+    // returns Float64, its inputs as a case's fields (I458).
+    const gives = kind === "effect" ? /^(.*?)\s+returns\s+(.+)$/s.exec(first.trim()) : null;
+    const kase = kind === "type" || kind === "effect" ? readCase(gives ? gives[1] : first) : null;
     const op = kind === "interface" ? /^([^:]*?)\s*(?::\s*(.*))?$/s.exec(first.trim())! : null;
     const firstName = kase ? kase.name : op ? op[1] : first;
-    const shape: Shape = kind === "function" ? { kind, params } : kind === "value" ? { kind } : kind === "type" ? { kind, firstCase: firstName, params } : kind === "effect" ? { kind, firstOperation: first } : kind === "interface" ? { kind, firstOperation: firstName } : (() => { throw new Error("kind: function, value, type, effect or interface"); })();
+    const shape: Shape = kind === "function" ? { kind, params } : kind === "value" ? { kind } : kind === "type" ? { kind, firstCase: firstName, params } : kind === "effect" ? { kind, firstOperation: firstName, params } : kind === "interface" ? { kind, firstOperation: firstName } : (() => { throw new Error("kind: function, value, type, effect or interface"); })();
     return this.apply(null, () => {
       const r = newDefinition(this.code, this.names, name, shape);
       if (!r.ok) return r;
       const def = r.code.defs.at(-1)!;
       const td = r.code.nodes[(r.code.nodes[def] as NodeOf<"def">).body!] as NodeOf<"typedef">;
-      if (kase) return this.withFields(this.withOwn(r, def, td.variants[0], kase.own), def, td.variants[0], kase.fields);
+      if (kase) {
+        const done = this.withFields(this.withOwn(r, def, td.variants[0], kase.own), def, td.variants[0], kase.fields);
+        return gives && done.ok ? this.withReturns(done, def, td.variants[0], gives[2]) : done;
+      }
       if (op?.[2]) {
         const v = r.code.nodes[td.variants[0]] as NodeOf<"variant">;
         const nodes = copyNodes(r.code.nodes);
@@ -1079,6 +1102,14 @@ export class Session {
       }
       return r;
     }, (c) => c.defs.at(-1)!);
+  }
+
+  // What an effect's operation gives back, a type written as text.
+  private withReturns(r: { ok: true; code: Code; names: Names }, type: Id, variant: Id, text: string): { ok: true; code: Code; names: Names } {
+    const nodes = copyNodes(r.code.nodes);
+    const add = (n: NodeData): Id => { const id = freshId(); nodes[id] = { id, ...n } as NodeOf<"hole">; return id; };
+    nodes[variant] = { ...(nodes[variant] as NodeOf<"variant">), returns: this.typeIn(text, r.code, r.names, type)(add) };
+    return { ...r, code: collect({ nodes, defs: r.code.defs }) };
   }
 
   // A case's own type variables and what each has (L256): `where a has
@@ -1141,12 +1172,14 @@ export class Session {
   // A new case of a type, with its fields: `pocketed(ball: Int)` (I183).
   addCase(at: string, text: string): string {
     const type = this.resolve(at);
-    const kase = readCase(text);
+    const gives = (this.code.nodes[(this.code.nodes[type] as NodeOf<"def">)?.body!] as NodeOf<"typedef"> | undefined)?.effect ? /^(.*?)\s+returns\s+(.+)$/s.exec(text.trim()) : null;
+    const kase = readCase(gives ? gives[1] : text);
     return this.apply(type, () => {
       const e = T.addCase(this.code, this.names, editorInfo(this.code, this.names), type, kase.name, []);
       if (!e.ok) return e;
       const td = e.code.nodes[(e.code.nodes[type] as NodeOf<"def">).body!] as NodeOf<"typedef">;
-      return this.withFields({ ok: true, code: e.code, names: e.names }, type, td.variants.at(-1)!, kase.fields);
+      const done = this.withFields({ ok: true, code: e.code, names: e.names }, type, td.variants.at(-1)!, kase.fields);
+      return gives && done.ok ? this.withReturns(done, type, td.variants.at(-1)!, gives[2]) : done;
     });
   }
 
@@ -1558,7 +1591,7 @@ function nestedMatches(t: string): { from: number; to: number; text: string }[] 
       if (c === '"') q = true;
       else if ("([{".includes(c)) depth++;
       else if (")]}".includes(c)) depth--;
-      else if (!depth && /^else\s+match\s/.test(s.slice(i)) && !/[\p{L}\p{N}_']$/u.test(s.slice(0, i))) return i + /^else\s+/.exec(s.slice(i))![0].length;
+      else if (!depth && /^else\s+(?:match|handle|fold)\s/.test(s.slice(i)) && !/[\p{L}\p{N}_']$/u.test(s.slice(0, i))) return i + /^else\s+/.exec(s.slice(i))![0].length;
     }
     return -1;
   };
@@ -1568,13 +1601,17 @@ function nestedMatches(t: string): { from: number; to: number; text: string }[] 
     if (c === '"') quoted = true;
     // A call's parentheses follow a name or a closing bracket; after a
     // word of the language's own (`a and (match …)`) they group (I361).
-    else if (c === "(") open.push(/[\p{L}\p{N}_')\]]\s*$/u.test(t.slice(0, i)) && !/(?<![\p{L}\p{N}_'])(and|or|not|if|then|else)\s*$/u.test(t.slice(0, i)) ? -1 : i);
+    // A call's one argument may be one too, `show(handle f(); ask(q) → 1)`
+    // (I461): kept as the argument's place, -2 - i.
+    else if (c === "(") open.push(/[\p{L}\p{N}_')\]]\s*$/u.test(t.slice(0, i)) && !/(?<![\p{L}\p{N}_'])(and|or|not|if|then|else)\s*$/u.test(t.slice(0, i)) ? -2 - i : i);
     else if ("[{".includes(c)) open.push(-1);
     else if (")]}".includes(c)) {
-      const from = open.pop();
-      if (from === undefined || from < 0 || c !== ")") continue;
+      const at = open.pop();
+      if (at === undefined || at === -1 || c !== ")") continue;
+      const call = at < -1, from = call ? -2 - at : at;
       const inside = t.slice(from + 1, i);
-      if (/^\s*match\s/.test(inside) || elseMatch(inside) >= 0) found.push({ from, to: i + 1, text: inside });
+      if (call) { if (/^\s*(?:match|handle|fold)\s/.test(inside) && topLevel(inside, ",").length === 1) found.push({ from: from + 1, to: i, text: inside }); continue; }
+      if (/^\s*(?:match|handle|fold)\s/.test(inside) || elseMatch(inside) >= 0) found.push({ from, to: i + 1, text: inside });
     }
   }
   // A function's body that is a match, among a call's arguments, `map(xs,
@@ -1584,7 +1621,7 @@ function nestedMatches(t: string): { from: number; to: number; text: string }[] 
     const c = t[i];
     if (q) { if (c === "\\") i++; else if (c === '"') q = false; continue; }
     if (c === '"') { q = true; continue; }
-    const arrow = /^=>\s*(?=match\s)/.exec(t.slice(i));
+    const arrow = /^=>\s*(?=(?:match|handle|fold)\s)/.exec(t.slice(i));
     if (!arrow) continue;
     const from = i + arrow[0].length;
     let depth = 0, to = t.length, inq = false;

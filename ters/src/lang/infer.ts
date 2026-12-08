@@ -483,6 +483,17 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   const handlerNames = new Map<Id, Id>();
   const NAME_TYPE: Type = { t: "con", id: "std.handler name", args: [] };
   const show = (t: Type) => showT(s.zonk(t), names);
+  // Two types that print alike, told apart by whose they are (I465:
+  // "emit needs Event here, got Event", std's Event and the program's).
+  const showApart = (a: Type, b: Type): [string, string] => {
+    const x = show(a), y = show(b);
+    if (x !== y) return [x, y];
+    const head = (t: Type) => { const r = s.resolve(t); return r.t === "con" ? r.id : null; };
+    const ha = head(a), hb = head(b);
+    if (!ha || !hb || ha === hb) return [x, y];
+    const whose = (id: Id) => (id.startsWith("std.") || library?.has(id) ? "the library's" : "this program's");
+    return whose(ha) === whose(hb) ? [x, y] : [`${whose(ha)} ${x}`, `${whose(hb)} ${y}`];
+  };
   // A use with no body (L211c) gives its produced ports, the ones not
   // given, as one value: the port alone, or their tuple in port order.
   // Each port's type is found where a binder's is; with no binder it is
@@ -1135,6 +1146,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   let passed: Map<Id, [Call, number][]> | null = null, passedFor: Id[] | null = null;
   let current: Id[] = [];
   const recursiveCalls: { call: Call; params: Type[]; args: Type[] }[] = [];
+  // The rows of calls back into the group (I457).
+  const backRows: { from: Row; to: Row; at: Id }[] = [];
   const settleInsideCalls = () => {
     const unifyRowAt = (at: Id, a: Row, b: Row) => {
       try { s.unifyRow(a, b); }
@@ -1201,10 +1214,20 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     for (const { call, params, args } of recursiveCalls.splice(0)) params.forEach((p, i) => {
       try { s.unify(p, args[i]); }
       catch (e) {
-        if (e instanceof TypeError) err(call.args[i], `${callee(call)} needs ${show(p)} here, got ${show(args[i])}`);
+        if (e instanceof TypeError) { const [w, g] = showApart(p, args[i]); err(call.args[i], `${callee(call)} needs ${w} here, got ${g}`); }
         else unifyAt(call.args[i], p, args[i]);
       }
     });
+    // A call back into the group outside a search's body is what the
+    // group does where it stands, one row (so Diverge, below, reaches a
+    // lazy field's row); in a search's body it stays inside, and the
+    // search handles its part (I457).
+    for (const c of backRows.splice(0)) {
+      const tl = s.resolveRow(c.to).tail;
+      if (tl !== null && s.noWorld.has(tl)) continue;
+      s.subs = s.subs.filter((x) => x !== c);
+      try { s.unifyRow(c.from, c.to); } catch (e) { if (e instanceof EffectError) err(c.at, worldOrEffect(e)); else throw e; }
+    }
     // The calls of lambdas' inputs (I351): an input's row is inside the
     // rows of all its calls.
     settleInsideCalls();
@@ -1268,11 +1291,31 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     // Rows contained in others among the group's own row variables go into
     // its schemes, and leave the live ones.
     const kept: [number, number][] = [];
+    // Whether row tail a is contained in b through the subs, one inside
+    // the next.
+    const within = (a: number, b: number): boolean => {
+      const seen = new Set<number>([a]), todo = [a];
+      while (todo.length) {
+        const x = todo.pop()!;
+        if (x === b) return true;
+        for (const c of s.subs) { const fr = s.resolveRow(c.from).tail, to = s.resolveRow(c.to).tail; if (fr === x && to !== null && !seen.has(to)) { seen.add(to); todo.push(to); } }
+      }
+      return false;
+    };
     s.subs = s.subs.filter((c) => {
       const f = s.resolveRow(c.from).tail, t = s.resolveRow(c.to).tail;
       if (f === null || !generalized.has(f)) return true;
+      // a row inside itself holds; nothing to keep
+      if (t === f) return false;
       // (kept live too, for showIn; nothing binds a scheme's own rows)
       if (t !== null && generalized.has(t)) { kept.push([f, t]); return true; }
+      // contained in a row that is itself contained in it (a call back into
+      // the group under a first: the group's row inside the first's body's,
+      // {Choice | e}, and e, what the first does, inside the group's): it
+      // holds already, as settled, and what the first handles stays out of
+      // the group's row. (Made one row, the group's took the search's
+      // refusal of the world, and print of it was refused.)
+      if (t !== null && within(t, f)) return false;
       // contained in something that stays: approximately, the same row
       try { s.unifyRow(c.from, c.to); } catch (e) { if (e instanceof EffectError) err(c.at ?? group[0], worldOrEffect(e)); else throw e; }
       return false;
@@ -1858,6 +1901,13 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           // search's does, so this code may do more beside the call (I153).
           let here = callRow;
           if (!search && ((fr.t === "fn" && s.resolveRow(fr.eff).tail === null) || (given?.kind === "ref" && letFns.has(given.target)))) { here = s.freshRow(); s.subs.push({ from: here, to: row, at: id }); }
+          // A call back into the group does what the group does, which goes
+          // inside the row here rather than being it: under a first or an
+          // attempt, what they handle stays theirs, not the group's
+          // (k(n) = first(if n < 1 then one of([1]) else k(n − 1), else 0)
+          // said Choice). Outside a search's body the two are made one at
+          // the group's end (backRows), as before.
+          else if (!search && given?.kind === "ref" && current.includes(given.target)) { here = s.freshRow(); const c = { from: here, to: row, at: id }; s.subs.push(c); backRows.push(c); }
           // A call of a lambda's input called under a search and outside
           // one, whose row nothing has fixed yet: settled with the group
           // (insideCalls).
@@ -1925,7 +1975,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             if (ft.t !== "fn") err(id, `${callee(n)} is ${show(f)}, not a function`);
             else {
               let found = false;
-              ft.params.forEach((p, i) => { try { s.trial().unify(p, args[i]); } catch { found = true; err(n.args[i], `${callee(n)} needs ${show(p)} here, got ${show(args[i])}`); } });
+              ft.params.forEach((p, i) => { try { s.trial().unify(p, args[i]); } catch { found = true; const [w, g] = showApart(p, args[i]); err(n.args[i], `${callee(n)} needs ${w} here, got ${g}`); } });
               // Every input fits, so it's the effects: an effect's type
               // argument here differs from the one it has around this call
               // (Yield Int there, Yield Text here).
