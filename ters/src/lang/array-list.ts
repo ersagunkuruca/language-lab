@@ -90,22 +90,13 @@ export function buildArrayList(k: Lang, prelude: (name: string) => Id): ArrayLis
   const atEnd = def("array added at end", ["array", "item"], (a, x) => k.call(ARRAY_OPS.push, a, x));
   const append = def("array append", ["front", "back"], (a, b) => k.if(k.call(INT_OPS.less, len(a), len(b)), k.call(onFront, a, b), k.call(onBack, a, b)));
   // A map: a fold from the back, each item mapped and pushed into the
-  // free slot in front of what the rest made: no list made on the way
-  // (C196: the pedal's driven band, a block a call). It runs `by` on the
-  // last item first, so it stands for a map only where `by` does nothing
-  // but compute (scalar.ts, C408): the order can't be seen.
-  def("array map", ["array", "by"], (a, f) => k.fold(items(a), [
+  // free slot in front of what the rest made, as the list's map runs
+  // `by`: no list made on the way (C196: the pedal's driven band, a block
+  // a call).
+  const mapped = def("array map", ["array", "by"], (a, f) => k.fold(items(a), [
     { variant: NIL, names: [], body: () => k.call(ARRAY_OPS.empty) },
     { variant: CONS, names: ["item", "rest"], results: [null, "the rest mapped"], body: ([x], [, r]) => k.call(ARRAY_OPS.pushFront, r!, k.call(f, x)) },
   ]));
-  // The map as written runs `by` on the items in order, first to last
-  // (C408): a fold to a function, applied to the array made so far, a
-  // loop from the first item (scalar.ts forwardFold), each answer pushed
-  // at the end.
-  const mapped = def("array map in order", ["array", "by"], (a, f) => k.call(k.fold(items(a), [
-    { variant: NIL, names: [], body: () => k.fn(["made"], (m) => m) },
-    { variant: CONS, names: ["item", "rest"], results: [null, "the rest mapped onto"], body: ([x], [, r]) => k.fn(["made"], (m) => k.call(r!, k.call(ARRAY_OPS.push, m, k.call(f, x)))) },
-  ]), k.call(ARRAY_OPS.empty)));
   // An item by its Int position, read in place, and `otherwise` outside
   // the array.
   const itemAt = def("array item at", ["array", "position", "otherwise"], (a, i, o) => k.call(S.first,

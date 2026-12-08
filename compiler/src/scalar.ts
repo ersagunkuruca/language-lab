@@ -58,7 +58,7 @@ import { resolveArithmetic } from "../../ters/src/lang/arith.ts";
 import type { Code, Id, NodeOf } from "../../ters/src/model.ts";
 import { onlyLiteralValues, overLiterals } from "../../ters/src/lang/literals-again.ts";
 import { keptMap } from "../../ters/src/kept.ts";
-import { nodesOfKindIn, steadied, dependencies, nodesOfKind, portsOf, subtree, isCall, type Call, isUse, useTarget, type Use, nodeValues, dropNode, copyNodes } from "../../ters/src/model.ts";
+import { nodesOfKindIn, steadied, dependencies, nodesOfKind, portsOf, subtree, isCall, type Call, isUse, useTarget, type Use, nodeValues, dropNode } from "../../ters/src/model.ts";
 import { bindsOf, bodyOf, withBodies } from "./uses.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import type { Info, Options } from "../../ters/src/lang/infer.ts";
@@ -78,7 +78,7 @@ import { cleanBody, live, NotWritten, roundedKey, writtenExpr, writtenSteps, typ
 import { tornRoots } from "./torn.ts";
 import { solveMode, determinism, analyzer, KEPT_TAGS, wrapperOf, type Plan as ModePlanT } from "../../ters/src/lang/modes.ts";
 import { inlineLists } from "./inline-lets.ts";
-import { fuseSteps, onlyComputes, REACHES } from "./fuse-steps.ts";
+import { fuseSteps, REACHES } from "./fuse-steps.ts";
 import { shareFoldItems } from "./fold-items.ts";
 import { finiteChecks } from "./finite-checks.ts";
 import { envSet } from "./zero-parts.ts";
@@ -94,7 +94,7 @@ import { bakeCalls } from "./bake.ts";
 import { elaborate, verdict, verify } from "../../ters/src/lang/verify.ts";
 import { firstArms } from "../../ters/src/lang/first-arms.ts";
 import { countsInto } from "./fold-chunks.ts";
-import { HeldMap, HeldSet, originalOf, PRELUDE_DEFS, RULED_KEYED_DEFS, RULED_LIST_DEFS, SPLIT_COPIED_FROM, STANDS_IN, writtenAt } from "../../ters/src/lang/prelude-ids.ts";
+import { HeldMap, HeldSet, originalOf, PRELUDE_DEFS, RULED_KEYED_DEFS, RULED_LIST_DEFS, SPLIT_COPIED_FROM, writtenAt } from "../../ters/src/lang/prelude-ids.ts";
 
 const ZIPPED = PRELUDE_DEFS["zipped"];
 const BAKED_BYTES = PRELUDE_DEFS["baked bytes"];
@@ -782,7 +782,6 @@ function preparedIn(code: Code, info: Info, names: Names, roots: Id[], host: boo
   // library, 0.9 s of machine's lowering; core-js.ts gives it this).
   // Not for code that is that already (`reached`: gpu-maps.ts's, made of
   // a lowering's).
-  code = mapsFromBack(code, info);
   if (reach) code = reachedImplementing(code, roots, info);
   // The generic + resolved to each type's own operation first
   // (ters/src/lang/arith.ts): nothing here sees a generic one.
@@ -6973,24 +6972,4 @@ function checked(f: SFunc, r: Extract<SExpr, { k: "op" }>, none: boolean | "flag
     case "atan2": return { ...r, args: r.args.map((x) => (lit(x) !== null ? num(lit(x)! + 0) : op("add", fin(f, x), num(0)))) };
     default: return LATE[r.op] ? { ...r, args: r.args.map((x) => fin(f, x)) } : r;
   }
-}
-
-// A map of an array runs `by` on the items in order (array-list.ts,
-// C408). Where `by` does nothing but compute, the order can't be seen, and
-// the map from the back stands for it (prelude-ids.ts STANDS_IN, which
-// library-reps.ts brings along): the passes after know that one
-// (owned-arrays.ts writes it in place, columns.ts and zipped-arrays.ts
-// read it).
-export function mapsFromBack(code: Code, info: Info): Code {
-  const inOrder = PRELUDE_DEFS["array map in order"], back = STANDS_IN[inOrder!];
-  if (!inOrder || !back || code.nodes[back]?.kind !== "def") return code;
-  let nodes: Code["nodes"] | null = null;
-  for (const d of code.defs) for (const id of subtree(code, d)) {
-    const n = code.nodes[id];
-    if (!isCall(n) || n.args?.length !== 2) continue;
-    const head = code.nodes[n.fn];
-    if (head?.kind !== "ref" || originalOf(head.target) !== inOrder || !onlyComputes(code, info, n.args[1]!)) continue;
-    (nodes ??= copyNodes(code.nodes))[head.id] = { ...head, target: back };
-  }
-  return nodes ? { ...code, nodes } : code;
 }
