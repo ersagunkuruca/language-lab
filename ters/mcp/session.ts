@@ -1628,7 +1628,7 @@ function nestedMatches(t: string): { from: number; to: number; text: string }[] 
       if (c === '"') q = true;
       else if ("([{".includes(c)) depth++;
       else if (")]}".includes(c)) depth--;
-      else if (!depth && /^else\s+(?:match|handle|fold)\s/.test(s.slice(i)) && !/[\p{L}\p{N}_']$/u.test(s.slice(0, i))) return i + /^else\s+/.exec(s.slice(i))![0].length;
+      else if (!depth && /^else\s+(?:match|handle|fold)\s/.test(s.slice(i)) && !/[\p{L}\p{N}_']$/u.test(s.slice(0, i)) && withCases(s.slice(i + /^else\s+/.exec(s.slice(i))![0].length))) return i + /^else\s+/.exec(s.slice(i))![0].length;
     }
     return -1;
   };
@@ -1675,7 +1675,15 @@ function nestedMatches(t: string): { from: number; to: number; text: string }[] 
   }
   const tail = elseMatch(t);
   if (tail >= 0) found.push({ from: tail, to: t.length, text: t.slice(tail) });
-  return found.filter((g) => !found.some((o) => o !== g && o.from <= g.from && g.to <= o.to)).sort((a, b) => a.from - b.from);
+  return found.filter((g) => withCases(g.text) && !found.some((o) => o !== g && o.from <= g.from && g.to <= o.to)).sort((a, b) => a.from - b.from);
+}
+
+// A match, handler or fold has cases; with none, the keyword is a name's
+// first word, `else fold in(s, ts)` a call of `fold in` (I469, as I410
+// reads one alone). Text that doesn't start with the keyword is kept.
+function withCases(text: string): boolean {
+  const kw = /^\s*(match|handle|fold)\s/.exec(text);
+  return !kw || casesOf(text.trim(), kw[1]).cases.length > 0;
 }
 
 // A match's or handler's text: what follows the keyword, and its cases,
