@@ -846,3 +846,19 @@ test("machine's simplified reads back as the flat rows it was written as", async
   assert.ok(after.includes("add(into, a, number(0)) → set(into, a)"));
   assert.doesNotMatch(after, /^\s*\w*\s*match (?!instruction)/m);
 });
+
+// I458: an effect's operation is defined as LANGUAGE.md writes it, its
+// inputs and what it gives back; before, the whole text was its name.
+test("define and add_case read an effect's operation with its inputs and what it returns", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  assert.match(text("define", { name: "Price", kind: "effect", first: "price of(item: Text) returns Int" }), /\| price of\(item#\w+: Text\) returns Int$/m);
+  assert.match(text("add_case", { at: "Price", case: "sold out(item: Text)" }), /\| sold out\(item#\w+: Text\)$/m);
+  assert.match(text("add_case", { at: "Price", case: "rate(item: Text, n: Int) returns Float64" }), /\| rate\(item#\w+: Text, n#\w+: Int\) returns Float64$/m);
+  text("define", { name: "cost", kind: "function", params: ["n"] });
+  assert.match(text("replace", { at: "cost", find: "□", text: "price of(n) * 2" }), /cost#\w+ : \(Text\) -\[Price\]-> Int/);
+});
