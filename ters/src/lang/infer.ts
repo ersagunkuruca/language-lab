@@ -483,6 +483,17 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   const handlerNames = new Map<Id, Id>();
   const NAME_TYPE: Type = { t: "con", id: "std.handler name", args: [] };
   const show = (t: Type) => showT(s.zonk(t), names);
+  // Two types that print alike, told apart by whose they are (I465:
+  // "emit needs Event here, got Event", std's Event and the program's).
+  const showApart = (a: Type, b: Type): [string, string] => {
+    const x = show(a), y = show(b);
+    if (x !== y) return [x, y];
+    const head = (t: Type) => { const r = s.resolve(t); return r.t === "con" ? r.id : null; };
+    const ha = head(a), hb = head(b);
+    if (!ha || !hb || ha === hb) return [x, y];
+    const whose = (id: Id) => (id.startsWith("std.") || library?.has(id) ? "the library's" : "this program's");
+    return whose(ha) === whose(hb) ? [x, y] : [`${whose(ha)} ${x}`, `${whose(hb)} ${y}`];
+  };
   // A use with no body (L211c) gives its produced ports, the ones not
   // given, as one value: the port alone, or their tuple in port order.
   // Each port's type is found where a binder's is; with no binder it is
@@ -1203,7 +1214,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     for (const { call, params, args } of recursiveCalls.splice(0)) params.forEach((p, i) => {
       try { s.unify(p, args[i]); }
       catch (e) {
-        if (e instanceof TypeError) err(call.args[i], `${callee(call)} needs ${show(p)} here, got ${show(args[i])}`);
+        if (e instanceof TypeError) { const [w, g] = showApart(p, args[i]); err(call.args[i], `${callee(call)} needs ${w} here, got ${g}`); }
         else unifyAt(call.args[i], p, args[i]);
       }
     });
@@ -1964,7 +1975,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             if (ft.t !== "fn") err(id, `${callee(n)} is ${show(f)}, not a function`);
             else {
               let found = false;
-              ft.params.forEach((p, i) => { try { s.trial().unify(p, args[i]); } catch { found = true; err(n.args[i], `${callee(n)} needs ${show(p)} here, got ${show(args[i])}`); } });
+              ft.params.forEach((p, i) => { try { s.trial().unify(p, args[i]); } catch { found = true; const [w, g] = showApart(p, args[i]); err(n.args[i], `${callee(n)} needs ${w} here, got ${g}`); } });
               // Every input fits, so it's the effects: an effect's type
               // argument here differs from the one it has around this call
               // (Yield Int there, Yield Text here).
