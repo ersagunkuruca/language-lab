@@ -891,3 +891,20 @@ test("replace: a handler, a fold or a match as a call's argument or in parenthes
   text("replace", { at: "two", find: "□", text: "show(match xs; nil → 0; cons(a, r) → a)" });
   assert.equal(text("eval", { text: "two([4, 5])" }), "= \"4\" : Text");
 });
+
+// I462: a handler's release case, `release → log(…)`, is written as the
+// view prints it; it was read as an operation, "no effect has an
+// operation release".
+test("replace: a handler's release case is written as the view prints it", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Ask", kind: "effect", first: "ask(q: Text) returns Int" });
+  text("define", { name: "answered", kind: "function", params: [] });
+  const h = text("replace", { at: "answered", find: "□", text: "handle ask(\"a\") + 1; ask(q) → 2; release → log(\"closed\")" });
+  assert.match(h, /^\+ \w+ +release → log\("closed"\)$/m);
+  assert.equal(text("eval", { text: "answered()" }), "log: closed\n= 3 : Int");
+});
