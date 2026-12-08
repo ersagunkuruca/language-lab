@@ -1360,6 +1360,13 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       return { apply: head, args: args as Typed[] };
     }
   }
+  // `not b` and `not o.paid` when no name starts the text so (a
+  // definition `not done` is called as itself): not of the rest,
+  // as `not in order(ps)` is (I260, I469). Before the field read, so
+  // `not o.paid` is not of o.paid, not paid of not o.
+  const negated = /^not\s+([^\s(][\s\S]*)$/.exec(t);
+  const notNamed = (n: string) => n.startsWith("not ") && t.startsWith(n) && !/^[\p{L}\p{N}_']/u.test(t.slice(n.length));
+  if (negated && ![...scope.keys(), ...Object.values(names)].some(notNamed)) { const r = typedOut(`not (${negated[1]})`, code, names, scope); if (!("error" in r)) return r; }
   // A field read as the blocks print it, board.columns: the field's
   // projection called on what's before the dot (BACKLOG I113). The last dot
   // outside brackets and text, so a.b.c is (a.b).c.

@@ -48,3 +48,15 @@ test("not before a call reads as not of the call", () => {
   fill("small", ["n"], "n < 3");
   assert.equal(fill("big", ["n"], "not small(n)"), "big(n) = not small(n)");
 });
+
+// I469: not before a name or a field read, not only a call.
+test("not before a name or a field read reads as not of it", () => {
+  const { s, fill } = session();
+  assert.equal(fill("f", ["b"], "if not b then 1 else 2"), "f(b) =\nif not b then 1 else 2");
+  assert.equal(fill("g", ["b"], "true and not b"), "g(b) = true and not b");
+  s.define("Order", "type", [], "order(paid: Bool, total: Int)");
+  assert.equal(fill("unpaid", ["o"], "not o.paid"), "unpaid(o) = not o.paid");
+  // A definition whose name starts with not is called as itself.
+  fill("not done", [], "7");
+  assert.equal(fill("uses", [], "not done() + 1"), "uses() = ‹not done›() + 1");
+});
