@@ -908,3 +908,21 @@ test("replace: a handler's release case is written as the view prints it", async
   assert.match(h, /^\+ \w+ +release → log\("closed"\)$/m);
   assert.equal(text("eval", { text: "answered()" }), "log: closed\n= 3 : Int");
 });
+
+// I463: an effect takes its own type parameters as a type does (L56,
+// `effect Yield a = yield(value: a) returns Unit`); `define` dropped them,
+// so `returns a` said "no type named a".
+test("define: an effect with a type parameter, its operations generic in it", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  assert.match(text("define", { name: "Ask", kind: "effect", params: ["a"], first: "ask(q: Text) returns a" }), /effect Ask#\w+ a#\w+/);
+  text("define", { name: "pair", kind: "function", params: [] });
+  assert.match(text("replace", { at: "pair", find: "□", text: "(ask(\"x\"), ask(\"yy\"))" }), /pair#\w+ : \(\) -\[Ask a\]-> \(a, a\)/);
+  text("define", { name: "answered", kind: "function", params: [] });
+  text("replace", { at: "answered", find: "□", text: "handle pair(); ask(q) → length(q)" });
+  assert.equal(text("eval", { text: "answered()" }), "= (1, 2) : (Int, Int)");
+});
