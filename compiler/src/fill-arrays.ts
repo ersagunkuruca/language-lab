@@ -21,7 +21,7 @@ import { isCall, copyNodes, dropNode, freshId, mapIds, nodeEntries, subtree } fr
 import type { Names } from "../../ters/src/presentation.ts";
 import { infer, inferRewritten, type Info } from "../../ters/src/lang/infer.ts";
 import { Lang } from "../../ters/src/lang/dsl.ts";
-import { PRELUDE_DEFS, originalOf } from "../../ters/src/lang/prelude-ids.ts";
+import { PRELUDE_DEFS, STANDS_IN, originalOf } from "../../ters/src/lang/prelude-ids.ts";
 import { ARRAY_OPS, INT_OPS, LIST } from "../../ters/src/lang/std.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
 
@@ -31,7 +31,9 @@ const MAP = PRELUDE_DEFS["map"], APPEND = PRELUDE_DEFS["append"];
 // taker of a list given one through `items of array` (L271c: wav of
 // beside a Sound stored so).
 const ARRAY_ROW = LIBRARY.reps.find((r) => r.of === LIST && r.name === "array of List");
-const isMap = (t: Id) => originalOf(t) === MAP || t === ARRAY_ROW?.impl[MAP];
+// (Or the map from the back, standing in where its function only
+// computes: scalar.ts mapsFromBack, C408.)
+const isMap = (t: Id) => originalOf(t) === MAP || t === ARRAY_ROW?.impl[MAP] || t === STANDS_IN[ARRAY_ROW?.impl[MAP] ?? ""];
 const isAppend = (t: Id) => originalOf(t) === APPEND || t === ARRAY_ROW?.impl[APPEND];
 
 export function fillArrays(code: Code, names: Names): { code: Code; names: Names; made: Id[]; gone: Id[] } {

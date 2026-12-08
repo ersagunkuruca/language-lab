@@ -66,7 +66,7 @@ import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/p
 import { markZipped, zippedArrays } from "./zipped-arrays.ts";
 import { earlyAnd } from "./early-and.ts";
 import { intArgs } from "./int-args.ts";
-import { ARRAY_RT, emptyArray, isArray, isDual, isTable, endsAsBefore, fails, keyList, kids, listSteps, mapKids, RT, isData, isFloat32, isRecord, lowerScalar, poolHeld, type AType, type CoreIR, type LType, type Op, type RType, type SExpr, type SFunc, type TType } from "./scalar.ts";
+import { ARRAY_RT, emptyArray, isArray, isDual, isTable, endsAsBefore, fails, keyList, kids, listSteps, mapKids, RT, isData, isFloat32, isRecord, lowerScalar, mapsFromBack, poolHeld, type AType, type CoreIR, type LType, type Op, type RType, type SExpr, type SFunc, type TType } from "./scalar.ts";
 import type { Type } from "../../ters/src/lang/types.ts";
 import { runtime } from "./wasm-rt.ts";
 import { siteOf, STOPS } from "./stops.ts";
@@ -1223,7 +1223,7 @@ function front(code: Code, info: Info, names: Record<Id, string>, roots: Id[]): 
   // The passes below rewrite a checked program and check it again; none
   // changes a unit, so units aren't checked again (I261: trek's 5.9 s).
   info = { ...info, options: { ...info.options, units: false } };
-  code = reachedImplementing(useDirections(code), roots, info);
+  code = reachedImplementing(mapsFromBack(useDirections(code), info), roots, info);
   // A pure builtin on literals alone, a definition of no inputs, made once
   // (literal-calls.ts, C346).
   ({ code, info, names } = withLiteralCalls(code, info, names, roots));
