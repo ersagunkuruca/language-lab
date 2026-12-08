@@ -49,7 +49,7 @@ test("not before a call reads as not of the call", () => {
   assert.equal(fill("big", ["n"], "not small(n)"), "big(n) = not small(n)");
 });
 
-// I469: not before a name or a field read, not only a call.
+// I470: not before a name or a field read, not only a call.
 test("not before a name or a field read reads as not of it", () => {
   const { s, fill } = session();
   assert.equal(fill("f", ["b"], "if not b then 1 else 2"), "f(b) =\nif not b then 1 else 2");
