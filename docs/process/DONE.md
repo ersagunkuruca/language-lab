@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I470 | `not` without brackets before a name or a field read is not of it: `if not b then 1 else 2`, `true and not b` and `not o.paid` read (they said "nothing is named not b here"); a definition whose name starts with `not` is still called as itself (editor/typed.ts `negated`, before the field read, as I260 did for a call); text-round16.test. Found by a Language lane probe 12-08 | #4002 |
 | I452 | Typing a call with more inputs than its one, round(0.125, 2), says round takes 1 input, given 2: sum(1, 2, 3) still reads as sum([1, 2, 3]), now only where the one input is a List, and one whose list is refused, sort([1], 2), says the count (editor/typed.ts `unlisted`; it said "round works only on a Number with <" and "list of needs List a here"); blocks.test. Found by Editor-lane QA 12-07 | #3977 |
 | I410 | The MCP's text reads a name that starts with a keyword as the name: `fold edits(xs)`, `match up(3)`, `handle size(1)` call those definitions, and the keyword is read only when no name starts the text that way or cases follow (mcp/session.ts fillIn `keyword`, `nameFirst`); mcp.test. GAPS round 26 R4 | #3853 |
 | G28 | Rain split into three demos, one idea each: Rain, Shapes, Lights and panes (G28a to G28d2), on main; split asked by Ersagun 12-02 | #3853 |
