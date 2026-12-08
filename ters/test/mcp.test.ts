@@ -862,3 +862,32 @@ test("define and add_case read an effect's operation with its inputs and what it
   text("define", { name: "cost", kind: "function", params: ["n"] });
   assert.match(text("replace", { at: "cost", find: "□", text: "price of(n) * 2" }), /cost#\w+ : \(Text\) -\[Price\]-> Int/);
 });
+
+// I461: a handler or a fold where a value goes, as a match is (I303), and
+// a match, a handler or a fold as a call's one argument: `show(handle f();
+// …)` read `handle f` as a name.
+test("replace: a handler, a fold or a match as a call's argument or in parentheses", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Ask", kind: "effect", first: "ask(q: Text) returns Int" });
+  text("define", { name: "asked", kind: "function", params: ["n"] });
+  text("replace", { at: "asked", find: "□", text: "if n < 1 then 0 else ask(\"ab\") + asked(n - 1)" });
+  text("define", { name: "answered", kind: "function", params: ["n"] });
+  text("replace", { at: "answered", find: "□", text: "show(handle asked(n); ask(q) → length(q))" });
+  assert.equal(text("eval", { text: "answered(3)" }), "= \"6\" : Text");
+  text("define", { name: "nested", kind: "function", params: ["n"] });
+  text("replace", { at: "nested", find: "□", text: "if n < 1 then ask(\"x\") else handle nested(n - 1); ask(q) → ask(q ++ \"y\") + 1" });
+  text("define", { name: "outside", kind: "function", params: [] });
+  text("replace", { at: "outside", find: "□", text: "1 + (handle nested(2); ask(q) → length(q) * 10)" });
+  assert.equal(text("eval", { text: "outside()" }), "= 33 : Int");
+  text("define", { name: "total", kind: "function", params: ["xs"] });
+  text("replace", { at: "total", find: "□", text: "abs(fold xs; nil → 0; cons(h, t) with s → h + s)" });
+  assert.match(text("eval", { text: "total([1, 2, 3])" }), /^= 6 :/);
+  text("define", { name: "two", kind: "function", params: ["xs"] });
+  text("replace", { at: "two", find: "□", text: "show(match xs; nil → 0; cons(a, r) → a)" });
+  assert.equal(text("eval", { text: "two([4, 5])" }), "= \"4\" : Text");
+});
