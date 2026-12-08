@@ -1842,7 +1842,11 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
               if (sc) return sc.type.t === "fn" && (s.resolveRow(sc.type.eff).effs.includes(CHOICE) || !!sc.effectsAt?.length);
               const k = code.nodes[f]?.kind;
               if (k === "def") return true;
-              if (k === "variant" || k === "field") return false;
+              // An interface's operation searches when its type says it
+              // may (Reading's read number has no answer at "x": I473); a
+              // data type's field is read, and a case is built.
+              if (k === "field") { const ty = code.nodes[(code.nodes[f] as NodeOf<"field">).type]; return ty?.kind === "tfun" && !!ty.effects?.includes(CHOICE); }
+              if (k === "variant") return false;
               // A builtin's own type says it, read once, on a Subst of its
               // own: cloning the program's for it cost seconds (C67e).
               if (!builtinSearches.has(f)) { const sig = SIGS[f]?.(new Subst()); builtinSearches.set(f, !sig || (sig.t === "fn" && sig.eff.effs.includes(CHOICE))); }
