@@ -4180,13 +4180,14 @@ static lab_cell *lab_table_entries_t${i}_e${j}(lab_cell *c) {
   }
   // A map on threads (L101, scalar.ts `par:map`): its items and its
   // function, which only computes, given; the array of what it gives, or
-  // nothing with lab_st set. The items are run from the last, as the
-  // library's map runs them, on this thread till they have taken a
+  // nothing with lab_st set. The items are run from the first, as the
+  // library's map runs them (C408), held last first so the slots are
+  // taken from the top, on this thread till they have taken a
   // millisecond; the rest are then shared out (lab_pool_run), the function
   // and the items marked shared first. One that failed on another thread
   // (an abort, a stop, Int32 arithmetic that overflowed) is run again here
   // in its turn, as are the rest when nothing may be shared, so the map
-  // fails as it would have in order: at the last item that fails.
+  // fails as it would have in order: at the first item that fails.
   // A together on threads (C201, scalar.ts `par:together`): its list of
   // actions, each of nothing, which only compute; the list of what they
   // give, or nothing with lab_st set. As parC's items, but in the list's
@@ -4869,17 +4870,17 @@ static ${R} lab_par_map_in_${n}(${vi.view} xs, lab_cell *f${fold ? `, ${ty(tf.re
   int64_t n = v->n, left = n, k;
 ${job === "map" ? `  // Already on the threads (a map inside a map's item, moths' cells
   // around a moth, GAPS.md game round 1 M1): nothing can be shared, so
-  // the items in turn, the last first as below, with nothing put aside.
-  // The same with no threads to share them with.
+  // the items in turn, the first first as below (C408), with nothing put
+  // aside. The same with no threads to share them with.
   if (lab_in_par || !lab_pool_ready()) {
     ${To} lab_par_sm[16];
     ${To} *lab_par_o = n <= 16 ? lab_par_sm : malloc((size_t)n * sizeof(${To}));
     if (!lab_par_o) lab_oom();
-    for (k = n; k-- > 0;) {
+    for (k = 0; k < n; k++) {
       lab_cell *g = lab_dup(f);
       lab_par_o[k] = ((${fname.get(tf.key)})((lab_closure *)g)->code)(g, ${dup(ta.item, rd)});
       if (lab_st) {
-        ${counted(out) ? `for (int64_t m = k + 1; m < n; m++) ${drop(out, "lab_par_o[m]")}
+        ${counted(out) ? `for (int64_t m = 0; m < k; m++) ${drop(out, "lab_par_o[m]")}
         ` : ""}if (lab_par_o != lab_par_sm) free(lab_par_o);
         lab_drop(xs.b); lab_drop(f);
         return (${vo.view}){ 0 };
@@ -4894,7 +4895,7 @@ ${job === "map" ? `  // Already on the threads (a map inside a map's item, moths
 ` : ""}  ${J} j = { f, malloc((size_t)(n ? n : 1) * sizeof(${Ti})), malloc((size_t)(n ? n : 1) * sizeof(${To})), malloc((size_t)(n ? n : 1)), 0, 1${tests ? ", -1" : ""} };
   struct timespec t0;
   if (!j.in || !j.out || !j.bad) lab_oom();
-  for (k = 0; k < n; k++) j.in[${keep && !fold ? "n - 1 - k" : "k"}] = ${dup(ta.item, rd)};
+  for (k = 0; k < n; k++) j.in[${!fold ? "n - 1 - k" : "k"}] = ${dup(ta.item, rd)};
   lab_drop(xs.b);
   memset(j.bad, 1, (size_t)n);
   clock_gettime(CLOCK_MONOTONIC, &t0);
@@ -4945,7 +4946,7 @@ ${fold ? `  for (k = n; k-- > 0;) z = ${tj ? `((${fname.get(tj.key)})((lab_closu
   ${vo.buf} *r = lab__buf_a${to.index}((uint32_t)m, 0);
   m = 0;
   for (k = n; k-- > 0;) if (j.out[k]) { r->it[r->lo + (uint32_t)m] = ${dup(ta.item, "j.in[k]")}; m++; }` : `  ${vo.buf} *r = lab__buf_a${to.index}((uint32_t)n, 0);
-  for (k = 0; k < n; k++) r->it[r->lo + (uint32_t)k] = j.out[k];`}
+  for (k = 0; k < n; k++) r->it[r->lo + (uint32_t)k] = j.out[n - 1 - k];`}
   ${counted(ta.item) ? `for (k = 0; k < n; k++) ${drop(ta.item, "j.in[k]")}\n  ` : ""}free(j.in); free(j.out); free(j.bad);
   lab_drop(f);
   return lab__view_a${to.index}((lab_cell *)r, r->lo, (uint32_t)${keep ? "m" : "n"});`}`}
