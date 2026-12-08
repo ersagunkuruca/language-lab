@@ -617,11 +617,17 @@ export class Session {
     if (!step) return arm(lines[0]) || arm(lines[next]) ? null : this.bareStep(code, names, hole, lines.slice(0, next).map((l) => l.slice(Math.min(top, indent(l)))).join("\n"), after, def, as);
     // The step's value may go on over deeper lines.
     const value = [step[2], ...lines.slice(1, next).map((l) => l.trim())].join(" ");
-    const r = this.fillOne(code, names, hole, `${step[1]} = ${value}; □`, def, as);
+    // A value with a match, a handler or a fold inside, `u = 1 + (match
+    // xs; …)`, goes into the step's hole as text of its own (I464), so
+    // they are read there (nestedIn), not around the step.
+    const inner = nestedMatches(value).length > 0;
+    const r = this.fillOne(code, names, hole, `${step[1]} = ${inner ? "□" : value}; □`, def, as);
     if (!r.ok) return r;
     const call = r.code.nodes[hole], fn = isCall(call) ? r.code.nodes[call.fn] : undefined;
-    if (fn?.kind !== "lambda" || r.code.nodes[fn.body]?.kind !== "hole") return { ok: false, reason: `${step[1]} = ${value} doesn't read as a step` };
-    return this.fill(r.code, r.names, fn.body, after, def, as);
+    if (fn?.kind !== "lambda" || r.code.nodes[fn.body]?.kind !== "hole" || (inner && r.code.nodes[(call as Call).args[0]]?.kind !== "hole")) return { ok: false, reason: `${step[1]} = ${value} doesn't read as a step` };
+    const given = inner ? this.fill(r.code, r.names, (call as Call).args[0], value, def, as) : r;
+    if (!given.ok) return given;
+    return this.fill(given.code, given.names, fn.body, after, def, as);
   }
 
   // A step whose value isn't named, as the view prints one: a print, or a

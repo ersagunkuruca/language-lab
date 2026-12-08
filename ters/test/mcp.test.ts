@@ -926,3 +926,22 @@ test("define: an effect with a type parameter, its operations generic in it", as
   text("replace", { at: "answered", find: "□", text: "handle pair(); ask(q) → length(q)" });
   assert.equal(text("eval", { text: "answered()" }), "= (1, 2) : (Int, Int)");
 });
+
+// I464: a match, a handler or a fold inside a step's value, `u = 1 +
+// (match xs; …)`, read as the value it is; the step was read whole with
+// it taken out ("expected a value: “((nested” isn't read").
+test("replace: a match or a handler inside a step's value", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "head or", kind: "function", params: ["xs"] });
+  text("replace", { at: "head or", find: "□", text: "u = 1 + (match xs; nil → 0; cons(a, r) → a)\nu * 2" });
+  assert.match(text("eval", { text: "head or([4, 5])" }), /^= 10 :/);
+  text("define", { name: "Yield", kind: "effect", first: "yield(value: Int) returns Unit" });
+  text("define", { name: "gathered", kind: "function", params: ["n"] });
+  text("replace", { at: "gathered", find: "□", text: "c = cell([])\nu = (handle for each(range(n), (i) => yield(i * i)); yield(v) → write(c, append(read(c), [v])))\nread(c)" });
+  assert.equal(text("eval", { text: "gathered(4)" }), "= [0, 1, 4, 9] : List Int");
+});
