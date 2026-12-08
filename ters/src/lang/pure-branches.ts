@@ -128,7 +128,7 @@ export function parallelLists(code: Code, info: Info, callers = false): Map<Id, 
   const later = (d: Id) => { const td = code.nodes[(code.nodes[d] as NodeOf<"def"> | undefined)?.body ?? ""]; return td?.kind === "typedef" && !!td.effect && td.variants.some((v) => (code.nodes[v] as NodeOf<"variant"> | undefined)?.later); };
   const handlesLater = (lambda: Id) => [...dependenciesOfAll(code, [lambda])].some(later);
   // List's map, and the array's that a split puts in its place (C196).
-  const kinds = new Map<Id | undefined, ListJob>([[preludeDef("map"), "map"], [preludeDef("array map"), "map"], [preludeDef("array map in order"), "map"], [preludeDef("keep"), "keep"], [preludeDef("all pass"), "all"], [preludeDef("any pass"), "any"], [preludeDef("first where"), "first"]]), out = new Map<Id, ListJob>();
+  const kinds = new Map<Id | undefined, ListJob>([[preludeDef("map"), "map"], [preludeDef("array map"), "map"], [preludeDef("keep"), "keep"], [preludeDef("all pass"), "all"], [preludeDef("any pass"), "any"], [preludeDef("first where"), "first"]]), out = new Map<Id, ListJob>();
   for (const n of nodesOfKind(code, "call")) {
     if (!isCall(n) || n.args.length !== 2) continue;
     const f = code.nodes[n.fn], l = code.nodes[n.args[1]];
