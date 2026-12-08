@@ -476,7 +476,9 @@ export class Session {
   }
 
   // A match where a value goes, not only where a line or a case's body
-  // begins (I303): in parentheses, `a + (match r; nil → 1; cons(c, s) → c)`,
+  // begins (I303), and so a handler or a fold (I461: `print(show(handle
+  // f(); ask(q) → 1))` read `handle f` as a name): in parentheses,
+  // `a + (match r; nil → 1; cons(c, s) → c)`,
   // or after `else`, `if b then 0 else match xs` with its cases on the
   // lines after. The text around is read as a function of each such match
   // called on a hole, so that each hole is known by its place, `((m1) =>
@@ -1574,7 +1576,7 @@ function nestedMatches(t: string): { from: number; to: number; text: string }[] 
       if (c === '"') q = true;
       else if ("([{".includes(c)) depth++;
       else if (")]}".includes(c)) depth--;
-      else if (!depth && /^else\s+match\s/.test(s.slice(i)) && !/[\p{L}\p{N}_']$/u.test(s.slice(0, i))) return i + /^else\s+/.exec(s.slice(i))![0].length;
+      else if (!depth && /^else\s+(?:match|handle|fold)\s/.test(s.slice(i)) && !/[\p{L}\p{N}_']$/u.test(s.slice(0, i))) return i + /^else\s+/.exec(s.slice(i))![0].length;
     }
     return -1;
   };
@@ -1584,13 +1586,17 @@ function nestedMatches(t: string): { from: number; to: number; text: string }[] 
     if (c === '"') quoted = true;
     // A call's parentheses follow a name or a closing bracket; after a
     // word of the language's own (`a and (match …)`) they group (I361).
-    else if (c === "(") open.push(/[\p{L}\p{N}_')\]]\s*$/u.test(t.slice(0, i)) && !/(?<![\p{L}\p{N}_'])(and|or|not|if|then|else)\s*$/u.test(t.slice(0, i)) ? -1 : i);
+    // A call's one argument may be one too, `show(handle f(); ask(q) → 1)`
+    // (I461): kept as the argument's place, -2 - i.
+    else if (c === "(") open.push(/[\p{L}\p{N}_')\]]\s*$/u.test(t.slice(0, i)) && !/(?<![\p{L}\p{N}_'])(and|or|not|if|then|else)\s*$/u.test(t.slice(0, i)) ? -2 - i : i);
     else if ("[{".includes(c)) open.push(-1);
     else if (")]}".includes(c)) {
-      const from = open.pop();
-      if (from === undefined || from < 0 || c !== ")") continue;
+      const at = open.pop();
+      if (at === undefined || at === -1 || c !== ")") continue;
+      const call = at < -1, from = call ? -2 - at : at;
       const inside = t.slice(from + 1, i);
-      if (/^\s*match\s/.test(inside) || elseMatch(inside) >= 0) found.push({ from, to: i + 1, text: inside });
+      if (call) { if (/^\s*(?:match|handle|fold)\s/.test(inside) && topLevel(inside, ",").length === 1) found.push({ from: from + 1, to: i, text: inside }); continue; }
+      if (/^\s*(?:match|handle|fold)\s/.test(inside) || elseMatch(inside) >= 0) found.push({ from, to: i + 1, text: inside });
     }
   }
   // A function's body that is a match, among a call's arguments, `map(xs,
@@ -1600,7 +1606,7 @@ function nestedMatches(t: string): { from: number; to: number; text: string }[] 
     const c = t[i];
     if (q) { if (c === "\\") i++; else if (c === '"') q = false; continue; }
     if (c === '"') { q = true; continue; }
-    const arrow = /^=>\s*(?=match\s)/.exec(t.slice(i));
+    const arrow = /^=>\s*(?=(?:match|handle|fold)\s)/.exec(t.slice(i));
     if (!arrow) continue;
     const from = i + arrow[0].length;
     let depth = 0, to = t.length, inq = false;
