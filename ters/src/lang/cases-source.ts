@@ -30,6 +30,8 @@ import { loadGraphemes, type GraphemeClass, type SavedGraphemes } from "./graphe
 import savedGraphemes from "../../library/graphemes.json" with { type: "json" };
 import savedCollation from "../../library/collation.json" with { type: "json" };
 import { HANGUL, TAILORED, type SavedCollation } from "./collation-tables.ts";
+import savedNfc from "../../library/nfc.json" with { type: "json" };
+import { HANGUL_L, HANGUL_S, HANGUL_SYLLABLES, HANGUL_T, HANGUL_TS, HANGUL_V, HANGUL_VS, type SavedNfc } from "./nfc-tables.ts";
 import { Lang } from "./dsl.ts";
 import { makeModule, publish, type Module } from "./modules.ts";
 import { CONS, FALSE, INT_OPS, LIST, LOCALE_V, NIL, NONE, ORDER_V, PAIR_V, S, SOME, std, TEXT_OPS, TRUE } from "./std.ts";
@@ -377,14 +379,81 @@ export function buildCases(pre: Module): Module {
     k.call(lib("sort by"), k.call(lib("map"), xs, k.fn(["item"], (x) => k.call(PAIR_V, k.call(collationKey, k.call(name, x), l), x))), k.fn(["keyed"], (e) => pairOf(e, (key) => key))),
     k.fn(["keyed"], (e) => pairOf(e, (_, x) => x))));
 
+  // Normalization Form C (C409): UAX #15 over the NFC tables
+  // (nfc-tables.ts), as `nfcBy` there has it. Text all below the tables'
+  // `below` is NFC already. Otherwise each character is taken apart into
+  // its full canonical decomposition (a Hangul syllable by arithmetic),
+  // each kept as one Int, code · 64 + its combining class's rank, so
+  // collation's `canonical` puts each run of marks in order; then each
+  // joins the last starter when a pair names both and nothing between
+  // blocks it. The tables are text as collation's, in chunks of 256
+  // records found by halves: a decomposition is its code point (4), how
+  // many (1) and four code points (4 each); a mark its code point (4) and
+  // rank (1); a pair its two code points as one key, first · 2^21 +
+  // second (7), and what they compose to (4).
+  const nfcT = savedNfc as SavedNfc;
+  const tableOf = (name: string, rows: number[][], widths: number[]) => {
+    const d = k.def(name), cs: Id[] = [];
+    for (let i = 0; i < rows.length; i += CHUNK) cs.push(k.call(chunkV, k.int(rows[i][0]), k.lit(rows.slice(i, i + CHUNK).map((r) => r.map((v, j) => enc(v, widths[j])).join("")).join(""))));
+    k.define(d, k.list(...cs));
+    defs.push(d);
+    return d;
+  };
+  const decTable = tableOf("normal decompositions", nfcT.decompositions.map(([c, d]) => [c, d.length, ...d, ...Array(4 - d.length).fill(0)]), [4, 1, 4, 4, 4, 4]);
+  const classTable = tableOf("normal classes", nfcT.classes, [4, 1]);
+  const pairTable = tableOf("normal pairs", nfcT.pairs.map(([a, b, c]) => [a * 2 ** 21 + b, c]), [7, 4]);
+  // The last record from lo to hi whose key (its first `key width`
+  // characters) isn't after `key`.
+  const nfcFind = def("normal find", ["key", "records", "width", "key width", "lo", "hi"], (key, recs, w, kw, lo, hi) => k.if(same(lo, hi), lo,
+    k.let("mid", quot(add(add(lo, hi), k.int(1)), k.int(2)), (mid) => k.if(less(key, k.call(num, recs, mul(mid, w), kw)),
+      k.call(me, key, recs, w, kw, lo, sub(mid, k.int(1))), k.call(me, key, recs, w, kw, mid, hi)))));
+  // The record of `key` in a table, given to `found` as its records and
+  // where it starts, or `none`.
+  const record = (key: Id, table: Id, w: number, kw: number, none: () => Id, found: (recs: Id, at: Id) => Id) =>
+    k.let("records", k.call(chunkOf, key, k.x(table), k.lit("")), (recs) => k.if(same(recs, k.lit("")), none(),
+      k.let("at", mul(k.call(nfcFind, key, recs, k.int(w), k.int(kw), k.int(0), sub(quot(k.call(TEXT_OPS.length, recs), k.int(w)), k.int(1))), k.int(w)), (at) =>
+        k.if(same(k.call(num, recs, at, k.int(kw)), key), found(recs, at), none()))));
+  const classOf = def("normal class", ["code"], (c) => record(c, classTable, 5, 4, () => k.int(0), (recs, at) => k.call(num, recs, add(at, k.int(4)), k.int(1))));
+  const keyed = def("normal keyed", ["code"], (c) => add(mul(c, k.int(64)), k.call(classOf, c)));
+  const codesAt = def("normal codes at", ["records", "at", "count"], (recs, at, n) => k.if(same(n, k.int(0)), k.list(),
+    k.call(CONS, k.call(keyed, k.call(num, recs, at, k.int(4))), k.call(me, recs, add(at, k.int(4)), sub(n, k.int(1))))));
+  const inRange = (c: Id, from: number, count: number) => and(not(less(c, k.int(from))), less(c, k.int(from + count)));
+  const decomposed = def("normal decomposed", ["codes"], (cs) => list(cs, () => k.list(), (c, rest) => k.call(then,
+    k.if(inRange(c, HANGUL_S, HANGUL_SYLLABLES),
+      k.let("s", sub(c, k.int(HANGUL_S)), (sv) => k.call(CONS, mul(add(k.int(HANGUL_L), quot(sv, k.int(HANGUL_VS * HANGUL_TS))), k.int(64)),
+        k.call(CONS, mul(add(k.int(HANGUL_V), quot(rem(sv, k.int(HANGUL_VS * HANGUL_TS)), k.int(HANGUL_TS))), k.int(64)),
+          k.if(same(rem(sv, k.int(HANGUL_TS)), k.int(0)), k.list(), k.list(mul(add(k.int(HANGUL_T), rem(sv, k.int(HANGUL_TS))), k.int(64))))))),
+      record(c, decTable, 21, 4, () => k.list(k.call(keyed, c)), (recs, at) => k.call(codesAt, recs, add(at, k.int(5)), k.call(num, recs, add(at, k.int(4)), k.int(1))))),
+    k.call(me, rest))));
+  // What a and b compose to, -1 for nothing.
+  const composedOf = def("normal pair", ["a", "b"], (a, b) =>
+    k.if(and(inRange(a, HANGUL_L, 19), inRange(b, HANGUL_V, HANGUL_VS)), add(k.int(HANGUL_S), mul(add(mul(sub(a, k.int(HANGUL_L)), k.int(HANGUL_VS)), sub(b, k.int(HANGUL_V))), k.int(HANGUL_TS))),
+      k.if(and(inRange(a, HANGUL_S, HANGUL_SYLLABLES), and(same(rem(sub(a, k.int(HANGUL_S)), k.int(HANGUL_TS)), k.int(0)), inRange(b, HANGUL_T + 1, HANGUL_TS - 1))), add(a, sub(b, k.int(HANGUL_T))),
+        k.let("key", add(mul(a, k.int(2 ** 21)), b), (key) => record(key, pairTable, 11, 7, () => k.int(-1), (recs, at) => k.call(num, recs, add(at, k.int(7)), k.int(4)))))));
+  // The keyed characters left, the last starter (-1 for none yet), the
+  // characters after it not composed (last first) and the last one's rank
+  // (0 for none).
+  const startOf = (st: Id) => k.if(less(st, k.int(0)), k.list(), k.list(st));
+  const composed = def("normal composed", ["keyed", "starter", "after", "last"], (es, st, after, last) => list(es,
+    () => k.call(then, startOf(st), k.call(lib("reverse"), after)),
+    (e, rest) => k.let("c", quot(e, k.int(64)), (c) => k.let("rank", rem(e, k.int(64)), (r) =>
+      k.let("joined", k.if(and(not(less(st, k.int(0))), or(same(last, k.int(0)), less(last, r))), k.call(composedOf, st, c), k.int(-1)), (p) =>
+        k.if(not(less(p, k.int(0))), k.call(me, rest, p, after, last),
+          k.if(same(r, k.int(0)), k.call(then, startOf(st), k.call(then, k.call(lib("reverse"), after), k.call(me, rest, c, k.list(), k.int(0)))),
+            k.call(me, rest, st, k.call(CONS, c, after), r))))))));
+  const allBelow = def("normal all below", ["codes"], (cs) => list(cs, () => k.x(TRUE), (c, rest) => k.if(less(c, k.int(nfcT.below)), k.call(me, rest), k.x(FALSE))));
+  const normalized = def("table normalized", ["text"], (t) => k.let("codes", k.call(codes, t), (cs) => k.if(k.call(allBelow, cs), t,
+    k.call(text, k.call(composed, k.call(canonical, k.call(decomposed, cs), k.list()), k.int(-1), k.list(), k.int(0))))));
+
   // How many grapheme clusters, as `grapheme count` gives it (the length
   // of graphemes), for a target with no host to ask.
   const graphemeCount = def("table grapheme count", ["text"], (t) => k.call(lib("length"), k.call(graphemes, t)));
-  const offered = [upper, lower, graphemes, graphemeCount, collated, collationKey, sortCollated];
+  const offered = [upper, lower, graphemes, graphemeCount, normalized, collated, collationKey, sortCollated];
   const comments: Record<Id, string> = {
     [upper]: "The text in capitals as `uppercase` gives it, written in Ters over the Unicode case tables, so a target with no host to ask (WebAssembly, C) gives the same.",
     [graphemes]: "The text's grapheme clusters, the characters a reader sees, as `graphemes` gives them, written in Ters over the Unicode grapheme tables (UAX #29), so a target with no host to ask (WebAssembly, C) gives the same.",
     [graphemeCount]: "How many characters a reader sees, as `grapheme count` gives it: the length of `table graphemes`, so a target with no host to ask (WebAssembly, C) gives the same.",
+    [normalized]: "The text in Unicode Normalization Form C as `normalized` gives it, written in Ters over the Unicode normalization tables (UAX #15), so a target with no host to ask (WebAssembly, C) gives the same.",
     [lower]: "The text in small letters as `lowercase` gives it (final sigma included), written in Ters over the Unicode case tables, so a target with no host to ask (WebAssembly, C) gives the same.",
     [collationKey]: "A text's place in the locale's order as numbers, as `collated` gives it: one key is before another (compare) when collated puts its text first. Each level's weights one up, after a 0, as the Unicode Collation Algorithm's sort keys are. `sort collated` sorts by it where there is no host to ask.",
     [sortCollated]: "The list sorted as `sort collated` does, each item's collation key worked out once and the items sorted by their keys, for a target with no host to ask (WebAssembly, C): there, each compare of `collated` worked its texts' weights out again.",
