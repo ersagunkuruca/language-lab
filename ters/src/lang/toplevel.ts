@@ -122,7 +122,8 @@ export type Shape =
   | { kind: "type"; firstCase: string; params?: string[] }
   // An effect is declared like a data type whose cases are its operations
   // (model.ts): the first one takes nothing and answers nothing until said.
-  | { kind: "effect"; firstOperation: string }
+  // Its own type parameters too, as a type's (`Yield a`, L56; I463).
+  | { kind: "effect"; firstOperation: string; params?: string[] }
   // An interface (INTERFACES.md) is a record of operations over one type a:
   // the first one takes an a and gives one back, until its type is changed.
   | { kind: "interface"; firstOperation: string };
@@ -154,7 +155,7 @@ export function newDefinition(code: Code, names: Names, rawName: string, shape: 
     const first = trim(effect ? shape.firstOperation : shape.firstCase) || name.toLowerCase();
     const variant = add({ kind: "variant", fields: [] });
     nn[variant] = first;
-    const own = shape.kind === "type" ? (shape.params ?? []).map(trim).filter((p) => p) : [];
+    const own = (shape.params ?? []).map(trim).filter((p) => p);
     const params = own.map((p) => { const b = add({ kind: "binder" }); nn[b] = p; return b; });
     body = add({ kind: "typedef", params, variants: [variant], ...(effect ? { effect: true as const } : {}) });
     select = variant;
