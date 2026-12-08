@@ -377,10 +377,14 @@ export function buildCases(pre: Module): Module {
     k.call(lib("sort by"), k.call(lib("map"), xs, k.fn(["item"], (x) => k.call(PAIR_V, k.call(collationKey, k.call(name, x), l), x))), k.fn(["keyed"], (e) => pairOf(e, (key) => key))),
     k.fn(["keyed"], (e) => pairOf(e, (_, x) => x))));
 
-  const offered = [upper, lower, graphemes, collated, collationKey, sortCollated];
+  // How many grapheme clusters, as `grapheme count` gives it (the length
+  // of graphemes), for a target with no host to ask.
+  const graphemeCount = def("table grapheme count", ["text"], (t) => k.call(lib("length"), k.call(graphemes, t)));
+  const offered = [upper, lower, graphemes, graphemeCount, collated, collationKey, sortCollated];
   const comments: Record<Id, string> = {
     [upper]: "The text in capitals as `uppercase` gives it, written in Ters over the Unicode case tables, so a target with no host to ask (WebAssembly, C) gives the same.",
     [graphemes]: "The text's grapheme clusters, the characters a reader sees, as `graphemes` gives them, written in Ters over the Unicode grapheme tables (UAX #29), so a target with no host to ask (WebAssembly, C) gives the same.",
+    [graphemeCount]: "How many characters a reader sees, as `grapheme count` gives it: the length of `table graphemes`, so a target with no host to ask (WebAssembly, C) gives the same.",
     [lower]: "The text in small letters as `lowercase` gives it (final sigma included), written in Ters over the Unicode case tables, so a target with no host to ask (WebAssembly, C) gives the same.",
     [collationKey]: "A text's place in the locale's order as numbers, as `collated` gives it: one key is before another (compare) when collated puts its text first. Each level's weights one up, after a 0, as the Unicode Collation Algorithm's sort keys are. `sort collated` sorts by it where there is no host to ask.",
     [sortCollated]: "The list sorted as `sort collated` does, each item's collation key worked out once and the items sorted by their keys, for a target with no host to ask (WebAssembly, C): there, each compare of `collated` worked its texts' weights out again.",

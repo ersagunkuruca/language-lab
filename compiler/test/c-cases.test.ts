@@ -12,6 +12,7 @@ import { base, baseNames } from "../../ters/src/lang/load.ts";
 import { infer } from "../../ters/src/lang/infer.ts";
 import { runProgram } from "../../ters/src/lang/run.ts";
 import { LOCALE_V, ORDER_V, S, TEXT_OPS } from "../../ters/src/lang/std.ts";
+import { SHOW_ANY } from "../../ters/src/lang/std-ids.ts";
 import { lowerScalar } from "../src/scalar.ts";
 import { emitC } from "../src/c.ts";
 import { emitWasm, runMain } from "../src/wasm.ts";
@@ -34,6 +35,8 @@ function program() {
       k.call(S.print, k.call(TEXT_OPS.uppercase, k.lit(l), loc(tag))),
       k.call(S.print, k.call(TEXT_OPS.lowercase, k.lit(l), loc(tag)))]),
     k.call(S.print, k.call(TEXT_OPS.joinAll, k.call(TEXT_OPS.graphemes, k.lit(l)), k.lit("|"))),
+    // grapheme count too, the length of `table graphemes` (it was refused).
+    k.call(S.print, k.call(SHOW_ANY, k.call(TEXT_OPS.graphemeCount, k.lit(l)))),
   ]), ...PAIRS.flatMap(([a, b, tag]) => [tag, "und"].map((t) => k.call(S.print, k.match(k.call(TEXT_OPS.collate, k.lit(a), k.lit(b), loc(t)), [
     { variant: ORDER_V.before, names: [], body: () => k.lit(`${a} < ${b} in ${t}`) },
     { variant: ORDER_V.same, names: [], body: () => k.lit(`${a} = ${b} in ${t}`) },
