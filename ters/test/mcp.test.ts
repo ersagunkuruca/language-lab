@@ -985,3 +985,18 @@ test("replace: a field of a step whose value is a handler, on lines or in a bloc
   assert.doesNotMatch(text("replace", { at: "block", find: "□", text: "{ print(\"b\"); q = (handle (1, refuse(\"x\")); refuse(why) → 7); q.first + q.second }" }), /isn't read/);
   assert.equal(text("eval", { text: "block()" }), "b\n= 8 : Int");
 });
+
+// I469: a function whose name starts with a keyword, called after `else`
+// (`else fold in(s, ts)`), was taken for a fold with no cases and the
+// text around it read as a function of it, so the call was refused.
+test("replace: a call of a name that starts with a keyword, after else", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "fold in", kind: "function", params: ["s", "ts"] });
+  assert.doesNotMatch(text("replace", { at: "fold in", find: "□", text: "if length(ts) < 1 then s else fold in(s + item at(ts, 0, 0), drop(ts, 1))" }), /reads as|isn't read/);
+  assert.equal(text("eval", { text: "fold in(1, [2, 3])" }), "= 6 : a where a is a Number");
+});
