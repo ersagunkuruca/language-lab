@@ -17,7 +17,7 @@ import { dependencies, nodesOfKindIn, nodeValues, subtree, withNodes } from "../
 // compares on the table were most of folders' opening.
 const SORT_COLLATED = LIBRARY.modules[0].exports.find((d) => LIBRARY.names[d] === "sort collated")!;
 const BY_TABLE: Record<Id, string> = {
-  [TEXT_OPS.uppercase]: "table uppercase", [TEXT_OPS.lowercase]: "table lowercase", [TEXT_OPS.graphemes]: "table graphemes",
+  [TEXT_OPS.uppercase]: "table uppercase", [TEXT_OPS.lowercase]: "table lowercase", [TEXT_OPS.graphemes]: "table graphemes", [TEXT_OPS.graphemeCount]: "table grapheme count",
   [TEXT_OPS.collate]: "table collated", [SORT_COLLATED]: "table sort collated",
 };
 const tables = (): Record<Id, Id> => Object.fromEntries(Object.entries(BY_TABLE).map(([op, name]) =>
