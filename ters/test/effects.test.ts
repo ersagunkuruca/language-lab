@@ -295,6 +295,30 @@ test("...and it is fine once the Choice is handled first", () => {
   assert.deepEqual(p.run(), ["[1, 2]"]);
 });
 
+// I457: a function calling itself inside a first does what the group does,
+// and what the first handles stays the first's: r(n) = first(if n < 1 then
+// one of([1]) else r(n − 1), else 0) was typed with Choice, so printing it
+// was refused. A world effect reached through the call under the first is
+// still refused.
+test("a call back into a group under first leaves the first's Choice out of the group", () => {
+  const p = program((k) => {
+    const r = k.def("r"), main = k.def("main");
+    k.define(r, k.fn(["n"], (n) => k.call(S.first, k.thunk(() => k.if(k.call(INT_OPS.less, n, k.lit(1)), k.call(S.oneOf, k.list(k.lit(1))), k.call(r, k.call(INT_OPS.sub, n, k.lit(1))))), k.thunk(() => k.lit(0)))));
+    k.define(main, k.thunk(() => k.call(S.print, show(k, k.call(r, k.lit(3))))));
+    return main;
+  });
+  assert.deepEqual(p.errors, []);
+  assert.deepEqual(p.run(), ["1"]);
+  const loud = program((k) => {
+    const r = k.def("r"), main = k.def("main");
+    k.define(r, k.fn(["n"], (n) => k.if(k.call(INT_OPS.less, n, k.lit(1)), k.seq(k.call(S.print, k.lit("y")), k.lit(0)),
+      k.call(S.first, k.thunk(() => k.call(INT_OPS.add, k.call(r, k.call(INT_OPS.sub, n, k.lit(1))), k.call(S.oneOf, k.list(k.lit(1))))), k.thunk(() => k.lit(0))))));
+    k.define(main, k.thunk(() => k.call(S.print, show(k, k.call(r, k.lit(3))))));
+    return main;
+  });
+  assert.ok(loud.errors.some((m) => /while a Choice is open/.test(m)), loud.errors.join("\n"));
+});
+
 test("a function that acts can't be run backwards", () => {
   const p = program((k) => {
     const loud = k.def("loud");
