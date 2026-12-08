@@ -863,6 +863,22 @@ test("define and add_case read an effect's operation with its inputs and what it
   assert.match(text("replace", { at: "cost", find: "□", text: "price of(n) * 2" }), /cost#\w+ : \(Text\) -\[Price\]-> Int/);
 });
 
+// I472: an operation answered later reads back as the view prints it,
+// `returns Unit, later`; the type was read as "Unit, later".
+test("define and add_case read an operation answered later", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  assert.match(text("define", { name: "Yield", kind: "effect", first: "yield(item: Int) returns Unit, later" }), /\| yield\(item#\w+: Int\) returns Unit, later$/m);
+  assert.match(text("add_case", { at: "Yield", case: "pause() returns Int , later" }), /\| pause returns Int, later$/m);
+  assert.match(text("add_case", { at: "Yield", case: "peek() returns Tuple2 Int Text" }), /\| peek returns Tuple2 Int Text$/m);
+  const printed = text("view", { at: "Yield" }).replace(/#\w+/g, "");
+  assert.match(printed, /\| yield\(item: Int\) returns Unit, later\n\S*\s*\| pause returns Int, later/);
+});
+
 // I461: a handler or a fold where a value goes, as a match is (I303), and
 // a match, a handler or a fold as a call's one argument: `show(handle f();
 // …)` read `handle f` as a name.
