@@ -34,7 +34,7 @@ import { equal, mainProblem, pageProblem, runProgram, runMain, showerFor, withSt
 import { nodeWorld } from "../src/lang/world.ts";
 import { runTests, savedFrom } from "../src/lang/tests.ts";
 import * as T from "../../editor/typed.ts";
-import { S, SIGS, TRUE } from "../src/lang/std.ts";
+import { RELEASE_V, S, SIGS, TRUE } from "../src/lang/std.ts";
 import { printSaved, readJsonFile, readSaved } from "../src/saved.ts";
 import { setDisplayNames } from "../../editor/typed.ts";
 import { addField, addParameter, addWay, deleteDefinition, nameClash, newDefinition, setWay, type Shape } from "../src/lang/toplevel.ts";
@@ -701,8 +701,9 @@ export class Session {
   //   handle check(n)
   //     abort(reason) → 0
   //     otherwise → (v) => v + 1
+  //     release → log("closed")
   // The otherwise, when written, is what the value is given to when the
-  // body asks nothing.
+  // body asks nothing; the release runs as the handler ends.
   private handleIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
     const { head, cases } = casesOf(text, "handle");
     const all = this.namesOver(names);
@@ -720,6 +721,14 @@ export class Session {
       if (!k) return { ok: false, reason: `a handler's case reads operation(fields) → value, not ${c.trim()}` };
       const body = dedent(k[3]);
       if (norm(k[1]) === "otherwise") { otherwise = add({ kind: "hole" }); fills.push([otherwise, body]); continue; }
+      // `release → log(…)`: run once as the handler ends, however it ends
+      // (I462; LANGUAGE.md "Effects you define").
+      if (norm(k[1]) === "release" && k[2] === undefined) {
+        const at = add({ kind: "hole" });
+        fills.push([at, body]);
+        arms.push(add({ kind: "arm", variant: RELEASE_V, binds: [], results: [], body: at }));
+        continue;
+      }
       const op = ops.get(norm(k[1]));
       if (!op) return { ok: false, reason: `no effect has an operation ${norm(k[1])}` };
       const fields = k[2]?.trim() ? k[2].split(",").map(norm) : [];
