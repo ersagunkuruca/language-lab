@@ -13,7 +13,7 @@
 // type (C52). A map's keys or a set's items that hold one would be ordered
 // by the tree's shape, so such a program keeps the definition.
 
-import { COPIED_FROM, RULED_KEYED_DEFS, RULED_LIST_DEFS, NODE_COPIED_FROM, originalOf, PRELUDE_DEFS, SPLIT_COPIED_FROM } from "./prelude-ids.ts";
+import { COPIED_FROM, RULED_KEYED_DEFS, RULED_LIST_DEFS, NODE_COPIED_FROM, originalOf, PRELUDE_DEFS, SPLIT_COPIED_FROM, STANDS_IN } from "./prelude-ids.ts";
 // These types and every type their fields name, through those (a pool's
 // tables, each of whose tables holds slots).
 function typesWithin(code: Code, types: Id[]): Id[] {
@@ -1783,6 +1783,10 @@ export function treesFor(code: Code, rows: Representation[]): Code {
   // from each (merged, the two were copied whole for it: L266).
   const keep = new Set<Id>();
   const roots = rows.flatMap((r) => [...(r.def ? [r.def] : []), ...Object.values(r.impl), ...(r.meaning ? [r.meaning] : []), ...Object.values(r.byType ?? {}), ...Object.values(r.heads ?? {}), ...(r.store ? [r.store] : [])]);
+  // A job the compiler may do by another definition where that one gives
+  // the same answers (STANDS_IN: the map from the back, where `by` only
+  // computes) brings that one too.
+  for (const d of [...roots]) if (STANDS_IN[d]) roots.push(STANDS_IN[d]);
   const at = (id: Id): Node | undefined => code.nodes[id] ?? TREES.code.nodes[id];
   const owners = [ownerOfTypeParts(code), ownerOfTypeParts(TREES.code)];
   const reached = (root: Id): Set<Id> => {

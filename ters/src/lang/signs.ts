@@ -44,7 +44,7 @@ const NONZERO = NEG | POS, NONNEG = ZERO | POS;
 const NO_NAMES: ReadonlyMap<Id, Id> = new Map();
 // The prelude's functions that give a function each item of a list, as it
 // is: what a filter before them kept, the function is given.
-const ITEMWISE = new Set<Id>([PRELUDE_DEFS.map, PRELUDE_DEFS["array map"], PRELUDE_DEFS["any pass"], PRELUDE_DEFS["all pass"], PRELUDE_DEFS["first where"], PRELUDE_DEFS.keep]);
+const ITEMWISE = new Set<Id>([PRELUDE_DEFS.map, PRELUDE_DEFS["array map"], PRELUDE_DEFS["array map in order"], PRELUDE_DEFS["any pass"], PRELUDE_DEFS["all pass"], PRELUDE_DEFS["first where"], PRELUDE_DEFS.keep]);
 
 // The builtins with no answer at some inputs, and when an input is fine.
 export const PARTIAL: Record<Id, (s: (i: number) => Signs, lit: (i: number) => number | null) => boolean> = {
