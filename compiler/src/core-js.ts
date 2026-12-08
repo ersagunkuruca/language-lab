@@ -224,6 +224,14 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   // ms). Not kept, the record's hidden classes are collected with it
   // and the next record starts the class again from its first value.
   const kinds = new Map<string, ("num" | "int" | "any")[]>();
+  // The classes some record of which is written in place (owned-records.ts,
+  // scalar.ts turned): only there a number field is held as V8's double,
+  // which a write changes in place. Elsewhere it is held tagged, made with
+  // a text first (C407): a double field read where it leaves (given back
+  // by a call not put in place, put in a table, handed on) is boxed anew
+  // on every read, and a tagged one is the number already boxed. Pond's
+  // `food at`, a Patch's food read from a table, made 40% of its bytes.
+  const writtenIn = new Set<string>();
   const kindOf = (t: LType): "num" | "int" | "any" => (t === "f64" || isFloat32(t) ? "num" : t === "int32" ? "int" : "any");
   const made = (variant: Id, xs: string[], fields?: { t: LType }[]): string => {
     // Bytes hold their items as one array (C321), so `byte at` reads one
@@ -428,7 +436,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       const variant = key.slice(0, key.lastIndexOf("/")), n = Number(key.slice(key.lastIndexOf("/") + 1));
       const fs = Array.from({ length: n }, (_, j) => `x${j}`);
       const no = caseNo.get(variant);
-      const ks = kinds.get(key), first = ks?.includes("num") ? ` ${c}.$first = new ${c}(${ks.map((k) => (k === "num" ? "0.5" : k === "int" ? "0" : "undefined")).join(", ")});` : "";
+      const ks = kinds.get(key), first = ks?.includes("num") ? ` ${c}.$first = new ${c}(${ks.map((k) => (k === "num" ? (writtenIn.has(c) || envSet("NO_TAGGED_FIELDS") ? "0.5" : '""') : k === "int" ? "0" : "undefined")).join(", ")});` : "";
       return `class ${c} { constructor(${fs.join(", ")}) {${fs.map((x, j) => ` this.f${j} = ${x};`).join("")} } get fields() { return [${fs.map((_, j) => `this.f${j}`).join(", ")}]; } }\n${c}.prototype.tag = ${JSON.stringify(variant)};${typeof no === "number" ? ` ${c}.prototype.$c = ${no};` : ""}${first}${keptClasses.has(c) ? `\nclass ${c}$k extends ${c} {}` : ""}`;
     }),
     ...[...consts].map(([src, v]) => `const ${v} = ${src};`),
@@ -648,6 +656,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           if (e.into !== undefined) {
             const xs = e.args.map((a) => named(ex(a, pre, d), pre, d)), y = local(e.into);
             const fresh = made(e.t.variant, xs, e.t.fields), k = fresh.slice(4, fresh.indexOf("("));
+            writtenIn.add(k);
             const writes = xs.flatMap((x, i) => (e.same?.includes(i) ? [] : [`${y}.f${i} = ${x}`]));
             return `(${y}.constructor === ${k} ? (${[...writes, y].join(", ")}) : ${fresh})`;
           }
@@ -666,6 +675,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           if (e.into !== undefined) {
             const xs = e.args.map((a) => named(ex(a, pre, d), pre, d)), y = local(e.into);
             const fresh = made(e.t.cases[e.c].variant, xs, e.t.cases[e.c].fields), k = fresh.slice(4, fresh.indexOf("("));
+            writtenIn.add(k);
             const writes = xs.flatMap((x, i) => (e.same?.includes(i) ? [] : [`${y}.f${i} = ${x}`]));
             return `(${y} instanceof ${k} ? (${[...writes, y].join(", ")}) : ${fresh})`;
           }

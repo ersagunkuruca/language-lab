@@ -92,3 +92,20 @@ gc(); const a = new ${c}(0, 0, 0, 0, 1); gc(); const b = new ${c}(0.25, 0.5, 0.7
 console.log(%HaveSameMap(a, b));`], { encoding: "utf8" }).trim();
   assert.equal(same, "true");
 });
+
+// A class no record of which is written in place holds its numbers tagged
+// (C407): made first with a text, so a number read from it where it leaves
+// (pond's `food at`, a Patch's food from a table, given back by a call)
+// is the box already made, not a new one each read (40% of pond's bytes).
+// Its hidden class stays one for a whole 0 and a fraction alike.
+test("a pond Patch's class holds its food tagged, one hidden class (C407)", () => {
+  const { head } = emitCoreJs(irOf(at("../gaps/pond")));
+  const patch = head.find((h) => /^class \w+ \{ constructor\(x0\) \{ this\.f0 = x0; \}/.test(h) && h.includes(".$first"));
+  assert.ok(patch, head.filter((h) => h.startsWith("class")).join("\n"));
+  const c = /^class (\w+)/.exec(patch)![1];
+  assert.ok(patch.includes(`${c}.$first = new ${c}("");`), patch);
+  const same = execFileSync(process.execPath, ["--allow-natives-syntax", "--expose-gc", "-e", `${patch}
+gc(); const a = new ${c}(0); gc(); const b = new ${c}(0.25);
+console.log(%HaveSameMap(a, b));`], { encoding: "utf8" }).trim();
+  assert.equal(same, "true");
+});
