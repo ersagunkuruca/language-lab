@@ -7,13 +7,13 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { isPublished, merge, MergeClash, subtree, type Code, type Id, type Node, type NodeOf, type Call, nodeEntries, nodeIds, nodeValues, withNodes } from "../src/model.ts";
 import { B } from "../src/prelude.ts";
-import { hashDef } from "../src/hash.ts";
+import { hashDef, hashes } from "../src/hash.ts";
 import { hex, sha256 } from "../src/sha256.ts";
 import { Lang } from "../src/lang/dsl.ts";
 import { fillings, infer } from "../src/lang/infer.ts";
 import { CORE, HTML_MODULE, LIBRARY, PRELUDE } from "../src/lang/library.ts";
 import { base, baseNames, checkOptions, loadProgram } from "../src/lang/load.ts";
-import { addToStore, addVersions, adopt, previousVersion, lineageOf, orderFreeHash, publishVersion, replacing, upgradeNames, upgradeOwn, publish, sameAs, sameLines, sameUpToOrder, upgrade, verify, type Module } from "../src/lang/modules.ts";
+import { addToStore, addVersions, adopt, previousVersion, lineageOf, orderFreeHash, publishVersion, shapeOf, replacing, upgradeNames, upgradeOwn, publish, sameAs, sameLines, sameUpToOrder, upgrade, verify, type Module } from "../src/lang/modules.ts";
 import { buildPrelude } from "../src/lang/prelude-source.ts";
 import { printSaved } from "../src/saved.ts";
 import { library as listHelpers } from "../src/lang/programs.ts";
@@ -282,6 +282,31 @@ test("sameUpToOrder: + and Float64's · are sorted, the generic · and − aren'
   assert.ok(sameLines(code, names, LIBRARY).includes("`sum of squares` is the same as `squares summed` (yours) with its inputs or operands in another order"));
   // The exact hash keeps the order the author wrote.
   assert.equal(sameAs(code, LIBRARY).has(one), false);
+});
+
+// R14 §4: only the library's definitions shaped like a draft are hashed,
+// so a shape must be the same wherever the hash is: drafts swapped and
+// sorted as above, and the library's definitions of one hash.
+test("sameAs: one hash, or one up to order, is one shape", () => {
+  const k = new Lang();
+  const one = k.def("sum of squares"), two = k.def("squares summed"), over = k.def("over"), under = k.def("under");
+  k.define(one, k.fn(["x", "y"], (x, y) => k.call(ARITH.add, k.call(B.mul, x, x), k.call(B.mul, y, y))));
+  k.define(two, k.fn(["x", "y"], (x, y) => k.call(ARITH.add, k.call(B.mul, y, y), k.call(B.mul, x, x))));
+  k.define(over, k.fn(["a", "b"], (a, b) => k.call(B.div, a, k.call(B.add, b, k.lit(1)))));
+  k.define(under, k.fn(["b", "a"], (b, a) => k.call(B.div, a, k.call(B.add, b, k.lit(1)))));
+  const code = merge(LIBRARY.code, k.code);
+  assert.equal(shapeOf(code, one), shapeOf(code, two));
+  assert.equal(shapeOf(code, over), shapeOf(code, under));
+  assert.notEqual(shapeOf(code, one), shapeOf(code, over));
+  const lib = LIBRARY.code, defs = lib.defs.filter((d) => { const n = lib.nodes[d]; return n?.kind === "def" && n.body !== null && lib.nodes[n.body]?.kind !== "typedef"; });
+  const memo = hashes(lib, defs), seen = new Map<string, string>();
+  for (const d of defs) {
+    for (const h of [memo.get(d)!, "free " + orderFreeHash(lib, d, memo)]) {
+      if (h === "free null") continue;
+      if (seen.has(h)) assert.equal(seen.get(h), shapeOf(lib, d), LIBRARY.names[d]);
+      else seen.set(h, shapeOf(lib, d));
+    }
+  }
 });
 
 test("a pin holds a definition's type: a change that breaks it is an error there, not at the callers", () => {

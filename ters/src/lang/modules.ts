@@ -22,10 +22,9 @@
 // pins are what REVIEW.md §4.5 and §4.6 add.
 
 import { children, collect, freshId, isPublished, mapIds, merge, subtree, type Code, type Id, type Node, type NodeOf, isUse, bindsOf, copyNodes, nodeEntries, nodeValues, nodeIds } from "../model.ts";
-import { defDeps, defGroups, hashes, RECIPE, recipeOf } from "../hash.ts";
+import { defDeps, defGroups, hashes, kids, RECIPE, recipeOf } from "../hash.ts";
 import { layer, type Comments, type Names } from "../presentation.ts";
 import { infer } from "./infer.ts";
-import { keptAcrossRuns } from "./kept.ts";
 import type { Representation } from "./represent.ts";
 import { atLeastAsGeneral, pinKey, pinsOf, type Pin, type Pins } from "./signatures.ts";
 import { schemeArith, showType, type Type } from "./types.ts";
@@ -380,17 +379,44 @@ export function adopt(code: Code, names: Names, lib: Library, comments: Comments
 // shape are still two types (Spot isn't Complex), and the checker keeps
 // them apart.
 export interface Same { library: Id[]; drafts: Id[] }
-const libraryIndex = new WeakMap<Code, { index: Map<string, Id[]>; memo: Map<Id, string> }>();
 const valueDef = (code: Code, d: Id) => { const n = code.nodes[d]; return n?.kind === "def" && n.body !== null && code.nodes[n.body]?.kind !== "typedef"; };
-function indexOf(lib: Library) {
+// A definition's shape: the kinds of the nodes its hash is taken over,
+// with its literals and builtins, as a multiset. Two definitions of one
+// hash, or of one hash up to the order of their inputs and operands, have
+// one shape, so only the library's definitions shaped like a draft are
+// hashed (R14 §4: hashing all of it took a cold `ters check` 1.2 s of 2.5).
+export function shapeOf(code: Code, d: Id): string {
+  const body = (code.nodes[d] as { body?: Id | null }).body;
+  if (!body) return "";
+  const tokens: string[] = [];
+  const todo: Id[] = [body];
+  while (todo.length) {
+    const n = code.nodes[todo.pop()!];
+    if (!n) continue;
+    if (n.kind === "lit") tokens.push(`lit ${JSON.stringify(n.value)}`);
+    else if (n.kind === "ref") { const t = code.nodes[n.target]; tokens.push(t?.kind === "builtin" ? `op ${t.op}` : `ref ${t?.kind === "binder" ? "var" : t?.kind ?? "?"}`); }
+    else tokens.push(n.kind);
+    todo.push(...kids(n));
+  }
+  return tokens.sort().join("\n");
+}
+interface LibraryIndex { shapes: Map<string, Id[]>; memo: Map<Id, string>; index: Map<string, Id[]>; hashed: Set<Id> }
+const libraryIndex = new WeakMap<Code, LibraryIndex>();
+// The library's hashes of the definitions shaped like these, by hash:
+// worked out as asked and kept for the run (the editor asks again and
+// again).
+function indexOf(lib: Library, shapes: Iterable<string>): LibraryIndex {
   let found = libraryIndex.get(lib.code);
   if (!found) {
-    found = keptAcrossRuns("library-hashes", lib.code, () => {
-      const index = new Map<string, Id[]>(), memo = hashes(lib.code, lib.code.defs.filter((d) => lib.code.nodes[d]?.kind === "def"));
-      for (const d of lib.code.defs) if (valueDef(lib.code, d) && !lib.hidden.has(d)) { const k = memo.get(d)!; index.set(k, [...(index.get(k) ?? []), d]); }
-      return { index, memo };
-    });
+    const byShape = new Map<string, Id[]>();
+    for (const d of lib.code.defs) if (valueDef(lib.code, d) && !lib.hidden.has(d)) { const k = shapeOf(lib.code, d); byShape.set(k, [...(byShape.get(k) ?? []), d]); }
+    found = { shapes: byShape, memo: new Map(), index: new Map(), hashed: new Set() };
     libraryIndex.set(lib.code, found);
+  }
+  const wanted = [...new Set([...shapes].flatMap((k) => found!.shapes.get(k) ?? []))].filter((d) => !found!.hashed.has(d));
+  if (wanted.length) {
+    hashes(lib.code, wanted, found.memo);
+    for (const d of wanted) { found.hashed.add(d); const k = found.memo.get(d)!; found.index.set(k, [...(found.index.get(k) ?? []), d]); }
   }
   return found;
 }
@@ -407,9 +433,9 @@ class Over extends Map<Id, string> {
 // `memo` carries the drafts' hashes from one call to the next while their
 // code is the same (hash.ts `hashes`): the editor keeps it per version.
 export function sameAs(code: Code, lib: Library, memo?: Map<Id, string>): Map<Id, Same> {
-  const { index, memo: libMemo } = indexOf(lib);
-  memo ??= new Over(libMemo);
   const drafts = code.defs.filter((d) => !isPublished(d) && !lib.code.nodes[d] && valueDef(code, d));
+  const { index, memo: libMemo } = indexOf(lib, drafts.map((d) => shapeOf(code, d)));
+  memo ??= new Over(libMemo);
   const h = hashes(code, drafts, memo);
   const byHash = new Map<string, Id[]>();
   for (const d of drafts) { const k = h.get(d)!; byHash.set(k, [...(byHash.get(k) ?? []), d]); }
@@ -465,26 +491,23 @@ export function orderFreeHash(code: Code, d: Id, memo: Map<Id, string>): string 
   }
   return least;
 }
-const reorderIndex = new WeakMap<Code, Map<string, Id[]>>();
+const reorderIndex = new WeakMap<Code, { index: Map<string, Id[]>; done: Set<Id> }>();
 // Each draft that matches a library definition or another draft only with
 // its inputs in another order (an exact match is sameAs's).
 export function sameUpToOrder(code: Code, lib: Library): Map<Id, Same> {
-  const { index: exact, memo: libMemo } = indexOf(lib);
-  let index = reorderIndex.get(lib.code);
-  if (!index) {
-    index = keptAcrossRuns("library-order-free-hashes", lib.code, () => {
-      const out = new Map<string, Id[]>();
-      for (const d of lib.code.defs) {
-        if (!valueDef(lib.code, d) || lib.hidden.has(d)) continue;
-        const k = orderFreeHash(lib.code, d, libMemo);
-        if (k) out.set(k, [...(out.get(k) ?? []), d]);
-      }
-      return out;
-    });
-    reorderIndex.set(lib.code, index);
+  const drafts = code.defs.filter((d) => !isPublished(d) && !lib.code.nodes[d] && valueDef(code, d));
+  const shapes = drafts.map((d) => shapeOf(code, d));
+  const { index: exact, memo: libMemo, shapes: byShape } = indexOf(lib, shapes);
+  let kept = reorderIndex.get(lib.code);
+  if (!kept) reorderIndex.set(lib.code, (kept = { index: new Map(), done: new Set() }));
+  const index = kept.index;
+  for (const d of new Set(shapes.flatMap((k) => byShape.get(k) ?? []))) {
+    if (kept.done.has(d)) continue;
+    kept.done.add(d);
+    const k = orderFreeHash(lib.code, d, libMemo);
+    if (k) index.set(k, [...(index.get(k) ?? []), d]);
   }
   const memo = new Over(libMemo);
-  const drafts = code.defs.filter((d) => !isPublished(d) && !lib.code.nodes[d] && valueDef(code, d));
   const h = hashes(code, drafts, memo);
   const free = new Map(drafts.map((d) => [d, orderFreeHash(code, d, memo)] as const));
   const byFree = new Map<string, Id[]>();

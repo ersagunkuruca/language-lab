@@ -71,7 +71,7 @@ export function defDeps(code: Code, def: Id, owner = ownerOfTypeParts(code)): Id
 const target = (n: Node): Id | null =>
   n.kind === "ref" || n.kind === "tref" ? n.target : n.kind === "arm" ? n.variant : null;
 
-function kids(n: Node): Id[] {
+export function kids(n: Node): Id[] {
   switch (n.kind) {
     case "call":
       if (isUse(n)) return [n.fn, ...Object.values(n.given), ...(isBound(n) ? [...Object.values(n.binds), n.body] : [])];
