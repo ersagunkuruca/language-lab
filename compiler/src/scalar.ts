@@ -2081,8 +2081,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
             const ps = n.args.map((a) => stype(zonk(a)));
             if (ps.some((p) => !p)) throw new Refused(`uses ${nm(target)} on ${OTHER}`);
             const ft = fnOf(ps as LType[], t);
-            const call: SExpr = { k: "apply", fn: { k: "rt", fn: `htake:${e}:${op}`, args: [], host: { t: ft, partial: false } }, t: ft, args: args(), tail: false, tmp: f.locals.push(ft) - 1 };
-            return { k: "released", body: call, release: { k: "rt", fn: `hgive:${e}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1 };
+            // The inputs first, then the frame taken: an input may perform
+            // an operation of the same handler, `set(get() + 1)` (I468).
+            const xs = args().map((value, i) => ({ i: f.locals.push(ps[i]!) - 1, value }));
+            const call: SExpr = { k: "apply", fn: { k: "rt", fn: `htake:${e}:${op}`, args: [], host: { t: ft, partial: false } }, t: ft, args: xs.map((x): SExpr => ({ k: "local", i: x.i })), tail: false, tmp: f.locals.push(ft) - 1 };
+            const taken: SExpr = { k: "released", body: call, release: { k: "rt", fn: `hgive:${e}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1 };
+            return xs.reduceRight<SExpr>((body, x) => ({ k: "let", i: x.i, value: x.value, body }), taken);
           }
           return { k: "rt", fn: `perform:${e}:${op}${t === "i32" ? ":bool" : ""}`, args: args(), host: { t, partial: true } };
         }
