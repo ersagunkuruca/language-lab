@@ -37,7 +37,7 @@ import * as T from "../../editor/typed.ts";
 import { RELEASE_V, S, SIGS, TRUE } from "../src/lang/std.ts";
 import { printSaved, readJsonFile, readSaved } from "../src/saved.ts";
 import { setDisplayNames } from "../../editor/typed.ts";
-import { addField, addParameter, addWay, deleteDefinition, nameClash, newDefinition, setWay, type Shape } from "../src/lang/toplevel.ts";
+import { addField, addParameter, addWay, deleteDefinition, nameClash, newDefinition, setLater, setWay, type Shape } from "../src/lang/toplevel.ts";
 import { readCase, readType, typeNames, type Build } from "./type-text.ts";
 
 // A saved folder read as ters reads it (load.ts): its number literals'
@@ -50,6 +50,10 @@ export const STEPS = 20_000_000;
 // it holds grows (a reverse run backwards goes on to longer lists, each
 // step slower than the last), so the count alone never ran out.
 export const LIMIT = { seconds: 10 };
+// An effect's operation as the view prints it: its case, then what it
+// gives back, then `, later` when answered later.
+const RETURNS = /^(.*?)\s+returns\s+(.+?)(\s*,\s*later)?$/s;
+
 // A run under both limits, and what to say when one of them stopped it.
 function limited<T>(f: () => T): { value: T } | { stopped: string } {
   const end = performance.now() + LIMIT.seconds * 1000;
@@ -1092,7 +1096,7 @@ export class Session {
   define(name: string, kind: string, params: string[] = [], first = ""): string {
     // An effect's operation as LANGUAGE.md writes it: ask(question: Text)
     // returns Float64, its inputs as a case's fields (I458).
-    const gives = kind === "effect" ? /^(.*?)\s+returns\s+(.+)$/s.exec(first.trim()) : null;
+    const gives = kind === "effect" ? RETURNS.exec(first.trim()) : null;
     const kase = kind === "type" || kind === "effect" ? readCase(gives ? gives[1] : first) : null;
     const op = kind === "interface" ? /^([^:]*?)\s*(?::\s*(.*))?$/s.exec(first.trim())! : null;
     const firstName = kase ? kase.name : op ? op[1] : first;
@@ -1104,7 +1108,7 @@ export class Session {
       const td = r.code.nodes[(r.code.nodes[def] as NodeOf<"def">).body!] as NodeOf<"typedef">;
       if (kase) {
         const done = this.withFields(this.withOwn(r, def, td.variants[0], kase.own), def, td.variants[0], kase.fields);
-        return gives && done.ok ? this.withReturns(done, def, td.variants[0], gives[2]) : done;
+        return gives && done.ok ? this.withReturns(done, def, td.variants[0], gives[2], !!gives[3]) : done;
       }
       if (op?.[2]) {
         const v = r.code.nodes[td.variants[0]] as NodeOf<"variant">;
@@ -1118,12 +1122,15 @@ export class Session {
     }, (c) => c.defs.at(-1)!);
   }
 
-  // What an effect's operation gives back, a type written as text.
-  private withReturns(r: { ok: true; code: Code; names: Names }, type: Id, variant: Id, text: string): { ok: true; code: Code; names: Names } {
+  // What an effect's operation gives back, a type written as text, and
+  // whether it is answered later (`returns Unit, later`, as the view
+  // prints it).
+  private withReturns(r: { ok: true; code: Code; names: Names }, type: Id, variant: Id, text: string, later: boolean): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
     const nodes = copyNodes(r.code.nodes);
     const add = (n: NodeData): Id => { const id = freshId(); nodes[id] = { id, ...n } as NodeOf<"hole">; return id; };
     nodes[variant] = { ...(nodes[variant] as NodeOf<"variant">), returns: this.typeIn(text, r.code, r.names, type)(add) };
-    return { ...r, code: collect({ nodes, defs: r.code.defs }) };
+    const code = collect({ nodes, defs: r.code.defs });
+    return later ? setLater(code, r.names, variant, true) : { ...r, code };
   }
 
   // A case's own type variables and what each has (L256): `where a has
@@ -1186,14 +1193,14 @@ export class Session {
   // A new case of a type, with its fields: `pocketed(ball: Int)` (I183).
   addCase(at: string, text: string): string {
     const type = this.resolve(at);
-    const gives = (this.code.nodes[(this.code.nodes[type] as NodeOf<"def">)?.body!] as NodeOf<"typedef"> | undefined)?.effect ? /^(.*?)\s+returns\s+(.+)$/s.exec(text.trim()) : null;
+    const gives = (this.code.nodes[(this.code.nodes[type] as NodeOf<"def">)?.body!] as NodeOf<"typedef"> | undefined)?.effect ? RETURNS.exec(text.trim()) : null;
     const kase = readCase(gives ? gives[1] : text);
     return this.apply(type, () => {
       const e = T.addCase(this.code, this.names, editorInfo(this.code, this.names), type, kase.name, []);
       if (!e.ok) return e;
       const td = e.code.nodes[(e.code.nodes[type] as NodeOf<"def">).body!] as NodeOf<"typedef">;
       const done = this.withFields({ ok: true, code: e.code, names: e.names }, type, td.variants.at(-1)!, kase.fields);
-      return gives && done.ok ? this.withReturns(done, type, td.variants.at(-1)!, gives[2]) : done;
+      return gives && done.ok ? this.withReturns(done, type, td.variants.at(-1)!, gives[2], !!gives[3]) : done;
     });
   }
 
