@@ -2074,11 +2074,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
             return { k: "if", cond: { k: "rt", fn: `handled:${SETTINGS}`, args: [], host: { t: "i32", partial: false } }, then: { k: "rt", fn: `perform:${SETTINGS}:${op}`, args: [], host: { t, partial: true } }, else: world, t };
           }
           if (tailOwn.has(e)) {
-            // C (L213c4): the nearest handler's case, called.
+            // C (L213c4): the nearest handler's case, called. The case runs
+            // outside its handler (deep handlers, I460): while it runs its
+            // frame is taken, so the same operation in it is the next
+            // handler's, as the evaluator runs it.
             const ps = n.args.map((a) => stype(zonk(a)));
             if (ps.some((p) => !p)) throw new Refused(`uses ${nm(target)} on ${OTHER}`);
             const ft = fnOf(ps as LType[], t);
-            return { k: "apply", fn: { k: "rt", fn: `handler:${e}:${op}`, args: [], host: { t: ft, partial: false } }, t: ft, args: args(), tail: false, tmp: f.locals.push(ft) - 1 };
+            const call: SExpr = { k: "apply", fn: { k: "rt", fn: `htake:${e}:${op}`, args: [], host: { t: ft, partial: false } }, t: ft, args: args(), tail: false, tmp: f.locals.push(ft) - 1 };
+            return { k: "released", body: call, release: { k: "rt", fn: `hgive:${e}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1 };
           }
           return { k: "rt", fn: `perform:${e}:${op}${t === "i32" ? ":bool" : ""}`, args: args(), host: { t, partial: true } };
         }
