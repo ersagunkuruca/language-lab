@@ -945,3 +945,22 @@ test("replace: a match or a handler inside a step's value", async () => {
   text("replace", { at: "gathered", find: "□", text: "c = cell([])\nu = (handle for each(range(n), (i) => yield(i * i)); yield(v) → write(c, append(read(c), [v])))\nread(c)" });
   assert.equal(text("eval", { text: "gathered(4)" }), "= [0, 1, 4, 9] : List Int");
 });
+
+// I466: a handler's case names the program's own operation when the
+// library has one of the same name (the program's effect Log's log beside
+// the library's Log); the case took the library's, so the program's log
+// stayed unhandled.
+test("replace: a handler's case is the program's operation over the library's of the same name", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Log", kind: "effect", first: "log(t: Text) returns Unit" });
+  text("define", { name: "step", kind: "function", params: ["n"] });
+  text("replace", { at: "step", find: "□", text: "{ log(\"at \" ++ show(n)); n + 1 }" });
+  text("define", { name: "answered", kind: "function", params: [] });
+  text("replace", { at: "answered", find: "□", text: "handle step(3); log(t) → print(\"got \" ++ t)" });
+  assert.equal(text("eval", { text: "answered()" }), "got at 3\n= 4 : a where a is a Number");
+});

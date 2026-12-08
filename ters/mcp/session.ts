@@ -714,7 +714,9 @@ export class Session {
     const { head, cases } = casesOf(text, "handle");
     const all = this.namesOver(names);
     const ops = new Map<string, NodeOf<"variant">>();
-    for (const n of nodesOfKindIn(code.nodes, "typedef")) if (n.kind === "typedef" && n.effect) for (const v of n.variants) { const op = code.nodes[v]; if (op?.kind === "variant" && all[v] && !ops.has(norm(all[v]))) ops.set(norm(all[v]), op); }
+    // The program's own operation wins over the library's of the same name
+    // (its effect Log's log, not the library's Log), as a call to it does (I466).
+    for (const n of nodesOfKindIn(code.nodes, "typedef")) if (n.kind === "typedef" && n.effect) for (const v of n.variants) { const op = code.nodes[v]; if (op?.kind === "variant" && all[v] && (!ops.has(norm(all[v])) || v in names)) ops.set(norm(all[v]), op); }
     const nodes = copyNodes(code.nodes), out: Names = { ...names };
     const add = (n: Record<string, unknown>): Id => { const id = freshId(); nodes[id] = { id, ...n } as never; return id; };
     const fills: [Id, string][] = [];
