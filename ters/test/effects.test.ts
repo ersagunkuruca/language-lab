@@ -509,3 +509,17 @@ test("keep: its test may draw from seeded's Random, and keep's type shows the ro
   const sc = info.schemes.get(lib("keep"))!;
   assert.equal(showType(sc.type, names, undefined, sc.subs ?? []), "(List a, (a) -[Choice, e]-> Bool) -[e]-> List a");
 });
+
+// I465: two types that print alike are told apart by whose they are: an
+// effect written before the program's own Event took std's, and the
+// message said "emit needs Event here, got Event".
+test("a type the program names like the library's is told apart in the message", () => {
+  const k = new Lang();
+  const emit = k.effect("Emit", [["emit", [["e", () => k.tref("std.event")]], () => k.tref("std.unit")]]);
+  const ev = k.type("Event", [], [["added", [["n", () => k.tref("type.int")]]]]);
+  const f = k.def("f");
+  k.define(f, k.thunk(() => k.call(emit.op.emit, k.call(ev.v.added, k.int(1)))));
+  const code = base(k.code), names = baseNames(k.names);
+  const errors = infer(code, names, undefined, checkOptions).errors.map((e) => e.message);
+  assert.ok(errors.includes("emit needs the library's Event here, got this program's Event"), errors.join("\n"));
+});
