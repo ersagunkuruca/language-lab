@@ -1059,16 +1059,22 @@ export class Session {
   // place: Vec)`; an interface's first operation with its type, `gap at:
   // (a, Ball, Float64) -> Float64` (I183).
   define(name: string, kind: string, params: string[] = [], first = ""): string {
-    const kase = kind === "type" ? readCase(first) : null;
+    // An effect's operation as LANGUAGE.md writes it: ask(question: Text)
+    // returns Float64, its inputs as a case's fields (I458).
+    const gives = kind === "effect" ? /^(.*?)\s+returns\s+(.+)$/s.exec(first.trim()) : null;
+    const kase = kind === "type" || kind === "effect" ? readCase(gives ? gives[1] : first) : null;
     const op = kind === "interface" ? /^([^:]*?)\s*(?::\s*(.*))?$/s.exec(first.trim())! : null;
     const firstName = kase ? kase.name : op ? op[1] : first;
-    const shape: Shape = kind === "function" ? { kind, params } : kind === "value" ? { kind } : kind === "type" ? { kind, firstCase: firstName, params } : kind === "effect" ? { kind, firstOperation: first } : kind === "interface" ? { kind, firstOperation: firstName } : (() => { throw new Error("kind: function, value, type, effect or interface"); })();
+    const shape: Shape = kind === "function" ? { kind, params } : kind === "value" ? { kind } : kind === "type" ? { kind, firstCase: firstName, params } : kind === "effect" ? { kind, firstOperation: firstName } : kind === "interface" ? { kind, firstOperation: firstName } : (() => { throw new Error("kind: function, value, type, effect or interface"); })();
     return this.apply(null, () => {
       const r = newDefinition(this.code, this.names, name, shape);
       if (!r.ok) return r;
       const def = r.code.defs.at(-1)!;
       const td = r.code.nodes[(r.code.nodes[def] as NodeOf<"def">).body!] as NodeOf<"typedef">;
-      if (kase) return this.withFields(this.withOwn(r, def, td.variants[0], kase.own), def, td.variants[0], kase.fields);
+      if (kase) {
+        const done = this.withFields(this.withOwn(r, def, td.variants[0], kase.own), def, td.variants[0], kase.fields);
+        return gives && done.ok ? this.withReturns(done, def, td.variants[0], gives[2]) : done;
+      }
       if (op?.[2]) {
         const v = r.code.nodes[td.variants[0]] as NodeOf<"variant">;
         const nodes = copyNodes(r.code.nodes);
@@ -1079,6 +1085,14 @@ export class Session {
       }
       return r;
     }, (c) => c.defs.at(-1)!);
+  }
+
+  // What an effect's operation gives back, a type written as text.
+  private withReturns(r: { ok: true; code: Code; names: Names }, type: Id, variant: Id, text: string): { ok: true; code: Code; names: Names } {
+    const nodes = copyNodes(r.code.nodes);
+    const add = (n: NodeData): Id => { const id = freshId(); nodes[id] = { id, ...n } as NodeOf<"hole">; return id; };
+    nodes[variant] = { ...(nodes[variant] as NodeOf<"variant">), returns: this.typeIn(text, r.code, r.names, type)(add) };
+    return { ...r, code: collect({ nodes, defs: r.code.defs }) };
   }
 
   // A case's own type variables and what each has (L256): `where a has
@@ -1141,12 +1155,14 @@ export class Session {
   // A new case of a type, with its fields: `pocketed(ball: Int)` (I183).
   addCase(at: string, text: string): string {
     const type = this.resolve(at);
-    const kase = readCase(text);
+    const gives = (this.code.nodes[(this.code.nodes[type] as NodeOf<"def">)?.body!] as NodeOf<"typedef"> | undefined)?.effect ? /^(.*?)\s+returns\s+(.+)$/s.exec(text.trim()) : null;
+    const kase = readCase(gives ? gives[1] : text);
     return this.apply(type, () => {
       const e = T.addCase(this.code, this.names, editorInfo(this.code, this.names), type, kase.name, []);
       if (!e.ok) return e;
       const td = e.code.nodes[(e.code.nodes[type] as NodeOf<"def">).body!] as NodeOf<"typedef">;
-      return this.withFields({ ok: true, code: e.code, names: e.names }, type, td.variants.at(-1)!, kase.fields);
+      const done = this.withFields({ ok: true, code: e.code, names: e.names }, type, td.variants.at(-1)!, kase.fields);
+      return gives && done.ok ? this.withReturns(done, type, td.variants.at(-1)!, gives[2]) : done;
     });
   }
 
