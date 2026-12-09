@@ -1588,12 +1588,14 @@ static int lab__fpark(double at) {
   // own Park and Miller draws, which pick among tickets ready at the same
   // moment as the simulated world's handler does (prelude-source.ts).
   // A ticket is a moment or a list of tickets (the first ready of them).
-  "sim": { uses: ["world.now", "world.sleep"], c: `#define LAB_M31 2147483647.0
+  "sim": { uses: ["fibers", "world.now", "world.sleep"], c: `#define LAB_M31 2147483647.0
 typedef struct lab__simt { double at; int n; struct lab__simt **k; } lab__simt;
 static int lab__sim_on;
 static double lab__sim_clock, lab__sim_sch;
-static double lab__sim_saved[3 * 64];
-static int lab__sim_depth;
+static double lab__sim_saved[4 * 64];
+// The fibers' frames open when the world began: a together outside it
+// (a real one, or another world's) doesn't settle its waits.
+static int lab__sim_depth, lab__sim_base;
 static double lab__sim_mod(double x) {
   double r = x - floor(x * (1.0 / LAB_M31)) * LAB_M31;
   return r < 0 ? r + LAB_M31 : r < LAB_M31 ? r : r - LAB_M31;
@@ -1601,16 +1603,17 @@ static double lab__sim_mod(double x) {
 static double lab__sim_next(double st) { return lab__sim_mod(st * 16807.0); }
 static double lab_sim_begin(double seed) {
   if (lab__sim_depth == 64) { fputs("simulated worlds nested too deep\\n", stderr); exit(3); }
-  double *k = lab__sim_saved + 3 * lab__sim_depth++;
-  k[0] = lab__sim_on; k[1] = lab__sim_clock; k[2] = lab__sim_sch;
+  double *k = lab__sim_saved + 4 * lab__sim_depth++;
+  k[0] = lab__sim_on; k[1] = lab__sim_clock; k[2] = lab__sim_sch; k[3] = lab__sim_base;
+  lab__sim_base = lab__fn;
   double m = lab__sim_mod(fabs(floor(seed)));
   double st = 1.0 + (m < LAB_M31 - 1.0 ? m : 0.0);
   lab__sim_on = 1; lab__sim_clock = 0; lab__sim_sch = lab__sim_next(lab__sim_next(lab__sim_next(st)));
   return 0;
 }
 static double lab_sim_end(void) {
-  double *k = lab__sim_saved + 3 * --lab__sim_depth;
-  lab__sim_on = (int)k[0]; lab__sim_clock = k[1]; lab__sim_sch = k[2];
+  double *k = lab__sim_saved + 4 * --lab__sim_depth;
+  lab__sim_on = (int)k[0]; lab__sim_clock = k[1]; lab__sim_sch = k[2]; lab__sim_base = (int)k[3];
   return 0;
 }
 static double lab__sim_now(void) { return lab__sim_on ? lab__sim_clock : lab_world_now(); }
@@ -1657,7 +1660,7 @@ static int64_t lab__sim_world(lab__simt *t) {
   "sim.fibers": { uses: ["sim", "fibers.park"], c: `static lab__simt *lab__park_t;
 static int64_t lab__sim_ans;
 static int64_t lab__sim_await(lab__simt *t) {
-  if (lab__fhas(LAB_PARK)) { lab__park_t = t; lab__park_at = 0; lab__fperform(LAB_PARK, 0); return lab__sim_ans; }
+  for (int k = lab__fn; k-- > lab__sim_base;) if (lab__fs[k]->e == LAB_PARK) { lab__park_t = t; lab__park_at = 0; lab__fperform(LAB_PARK, 0); return lab__sim_ans; }
   return lab__sim_world(t);
 }
 static int lab__sim_park(double at) { if (lab__sim_on) { lab__sim_await(lab__sim_at(at)); return 0; } return lab__fpark(at); }` },

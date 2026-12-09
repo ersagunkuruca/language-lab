@@ -25,6 +25,10 @@ const programs: [string, string][] = [
   ["(10, 15)\n", "print(show(simulated(2, () => { wait(10.0); a = now(); t = start timer(5.0); await(t); (a, now()) })))"],
   ["a\n\"a\"\nx\nsome(\"x\")\n", "print(show(simulated(3, () => race([() => slow(\"a\", 10.0), () => slow(\"b\", 10.0)])))); print(show(simulated(3, () => within(10.0, () => slow(\"x\", 10.0)))))"],
   ["a\nc\nd\nb\ne\n[[\"a\", \"b\"], [\"c\"], [\"d\", \"e\"]]\n", nested(1)],
+  // A world inside a real together, and one inside another's branch: a
+  // together outside the world doesn't settle its waits.
+  ["a\nb\nreal\n[[\"a\", \"b\"], [\"real\"]]\n", "print(show(together([() => simulated(3, () => together([() => slow(\"a\", 10.0), () => slow(\"b\", 10.0)])), () => [slow(\"real\", 1.0)]])))"],
+  ["i1\ni2\no2\no1\n[[\"o1\"], [\"i1\", \"i2\"], [\"o2\"]]\n", "print(show(simulated(4, () => together([() => [slow(\"o1\", 10.0)], () => simulated(6, () => together([() => slow(\"i1\", 5.0), () => slow(\"i2\", 5.0)])), () => [slow(\"o2\", 10.0)]]))))"],
   ["a\nc\nb\nd\ne\n[[\"a\", \"b\"], [\"c\"], [\"d\", \"e\"]]\n", nested(5)],
 ];
 
