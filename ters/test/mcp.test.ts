@@ -1016,3 +1016,20 @@ test("replace: a call of a name that starts with a keyword, after else", async (
   assert.doesNotMatch(text("replace", { at: "fold in", find: "□", text: "if length(ts) < 1 then s else fold in(s + item at(ts, 0, 0), drop(ts, 1))" }), /reads as|isn't read/);
   assert.equal(text("eval", { text: "fold in(1, [2, 3])" }), "= 6 : a where a is a Number");
 });
+
+// I477: a match whose cases are an effect's operations is a handler, as
+// LANGUAGE.md says Abort is handled ("a match with an abort(reason)
+// case"); text read it as a match on the value, so date read ran first
+// and the abort case was refused ("it's cases are date").
+test("replace: a match on an effect's operations reads as a handler", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "day or why", kind: "function", params: ["t"] });
+  assert.doesNotMatch(text("replace", { at: "day or why", find: "□", text: "match date text(date read(t)); abort(r) → \"no: \" ++ r" }), /cases|isn't read|reads/);
+  assert.equal(text("eval", { text: "day or why(\"2026-11-03\")" }), "= \"2026-11-03\" : Text");
+  assert.match(text("eval", { text: "day or why(\"2026-13-01\")" }), /^= "no: date of: a month from 1 to 12/);
+});
