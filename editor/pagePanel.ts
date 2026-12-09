@@ -788,7 +788,10 @@ export function pagePanels(host: PageHost) {
     try { page.now = interpreted(started.info, started.main, from, run); }
     catch (e) { pauseFailed(e); return; }
     page.root = page.now.root as unknown as globalThis.Node;
-    if (old) keepPictures(old, page.root);
+    // Why its own picture didn't finish (html.ts `late`, said once) is
+    // said when a step takes the kept one off (I491: Back left a blank
+    // canvas with nothing said).
+    keptSaid = old && keepPictures(old, page.root) ? page.status.textContent ?? "" : "";
     if (old?.parentNode) (old as ChildNode).replaceWith(page.root);
     page.status.title = "", page.status.textContent = "";
     drawSteps();
@@ -799,18 +802,22 @@ export function pagePanels(host: PageHost) {
   // of its size). It is the same moment's; a step away takes it off.
   type Drawn = HTMLCanvasElement & { tersFrame?: unknown };
   const keptFrame = new WeakMap<Drawn, unknown>();
+  let keptSaid = "";
   const canvases = (n: globalThis.Node) => [...((n as ParentNode).querySelectorAll?.<Drawn>("canvas") ?? [])];
-  function keepPictures(from: globalThis.Node, to: globalThis.Node) {
+  function keepPictures(from: globalThis.Node, to: globalThis.Node): boolean {
     const was = canvases(from);
+    let kept = false;
     canvases(to).forEach((c, i) => {
       const o = was[i];
       if (!o?.tersFrame || c.tersFrame) return;
+      kept = true;
       c.width = o.width, c.height = o.height;
       c.getContext("2d")?.drawImage(o, 0, 0);
       c.tersFrame = o.tersFrame;
       keptFrame.set(c, o.tersFrame);
       c.dataset.kept = "";
     });
+    return kept;
   }
   function unkeepPictures() {
     for (const c of page.root ? canvases(page.root) : []) {
@@ -820,7 +827,9 @@ export function pagePanels(host: PageHost) {
       if (c.tersFrame !== undefined && c.tersFrame !== keptFrame.get(c)) continue;
       delete c.tersFrame;
       c.getContext("2d")?.clearRect(0, 0, c.width, c.height);
+      if (keptSaid) page.status.title = "", page.status.textContent = keptSaid;
     }
+    keptSaid = "";
   }
   // A pause that fails says why, and the compiled page goes on from where
   // it stopped, handed its cells as Go on hands them (I476: it started
