@@ -39,6 +39,7 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
+| I476 | Lights and panes paused without WebGPU shows a blank canvas, so Pick says "A painted canvas can't be picked": the interpreted page's frame (fragments run in the evaluator, 9.5 s at 160×100) passes the editor's second even at an eighth of the size. And a pause that fails (I475) says why, then the page starts over from the beginning and the message is cleared; it should go on where it was and keep the message | Editor-lane QA 12-09 | 2026-12-09 |
 
 ## E: Editor
 
