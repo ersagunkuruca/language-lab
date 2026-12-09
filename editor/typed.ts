@@ -573,6 +573,12 @@ function fieldsByProbe(code: Code, names: Names, info: Info, hole: Id, t: Typed,
 // ratio was what failed).
 function refusal(first: TEdit & { ok: false }, why: string[], shared: string[]): TEdit {
   if (new Set(why).size < 2) return first;
+  // A reason that says what's wrong whatever is meant leads, alone: a value
+  // called as a function, an action under a Choice nothing handles (I514:
+  // `run(empty map(), …)` led with first, subtract, second and show, and a
+  // print of a function with Choice with second's other tuple sizes).
+  const plain = why.find((w) => /, not a function$| is not a function$| while a Choice is open, /.test(w));
+  if (plain) return { ...first, reason: plain };
   // "length needs List a here, got Float64" and "length needs Text here,
   // got Float64" are one place: "length needs List a or Text here, got
   // Float64". The place most readings stop at first.
