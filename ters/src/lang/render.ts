@@ -238,7 +238,7 @@ function blocksBare(code: Code, pres: Presentation, info: Info | null, defId: Id
   // count(() => queens(8)). The callee still decides when, and whether, it
   // runs; the tree keeps the lambda, and the pane can still select it.
   // Not when what it gives is itself a function of nothing named there:
-  // `() => hello` stays written so, as `hello` there is hello itself (I477).
+  // `() => hello` stays written so, as `hello` there is hello itself (I478).
   const action = (id: Id) => { const t = node(id).kind === "ref" ? info?.typeOf.get(id) : undefined; const r = t && info!.subst.resolve(t); return r?.t === "fn" && r.params.length === 0; };
   const byName = (id: Id): Id => { const n = node(id); return n.kind === "lambda" && n.params.length === 0 && !action(n.body) ? n.body : id; };
   const word = (nota: Notation | undefined, i: number): Piece[] => (nota?.words?.[i] ? [kw(`${nota.words[i]} `)] : []);
