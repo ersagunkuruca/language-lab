@@ -704,7 +704,10 @@ export class Session {
       const vf = (code.nodes[variant] as NodeOf<"variant">).fields;
       const fields = k[2]?.trim() ? k[2].split(",").map(norm) : [];
       if (fields.length && fields.length !== vf.length) return { ok: false, reason: `${norm(k[1])} has ${vf.length} field${vf.length === 1 ? "" : "s"}, not ${fields.length}` };
-      const recursive = vf.map((f) => { const t = code.nodes[(code.nodes[f] as NodeOf<"field">).type]; return t?.kind === "tref" && self.has(t.target); });
+      // A field whose type holds the type itself folds: Tree gives R, and
+      // a rose tree's List Tree gives List R (infer.ts foldedType; I480).
+      const holds = (id: Id): boolean => { const t = code.nodes[id]; return t?.kind === "tref" && (self.has(t.target) || t.args.some(holds)); };
+      const recursive = vf.map((f) => holds((code.nodes[f] as NodeOf<"field">).type));
       const folded = k[3]?.trim() ? k[3].split(",").map(norm) : [];
       if (folded.length > recursive.filter(Boolean).length) return { ok: false, reason: `${norm(k[1])} has ${recursive.filter(Boolean).length} field${recursive.filter(Boolean).length === 1 ? "" : "s"} to fold, not ${folded.length}` };
       const binds = vf.map((_, i) => { const b = add({ kind: "binder" }); out[b] = fields[i] ?? `field ${i + 1}`; return b; });
