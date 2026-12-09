@@ -135,7 +135,7 @@ function representedIn<P extends Program>(p00: P, main: Id, hostMaps: boolean, t
   const p02 = cased ? { ...p00, ...cased } : p00;
   // json of and from json written out per type first (json-by-type.ts),
   // the program's own, so a Map they spell is stored as the program's
-  // are and read through that store's entries of (I489: a Map with Text
+  // are and read through that store's entries of (I492: a Map with Text
   // keys printed its tree, {"bin": {"size": 2, …}}).
   const spelled = usesJsonByType(p02.code) ? jsonByType(p02.code, p02.info, p02.names) : null;
   const p01 = spelled && spelled.code !== p02.code ? { ...p02, ...spelled, own: [...p02.own, ...spelled.code.defs.filter((d) => !p02.code.defs.includes(d))] } : p02;

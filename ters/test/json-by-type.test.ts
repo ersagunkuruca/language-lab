@@ -129,7 +129,7 @@ test("a Map with Text keys is an object, one with other keys a list of [key, val
   assert.deepEqual(JSON.parse(out[1]), JSON.parse(out[0]));
 });
 
-// I489: a program run as `ters run` and the compilers run it has its Map
+// I492: a program run as `ters run` and the compilers run it has its Map
 // stored as the chooser picks (a weight-balanced tree), and json of was
 // written out after that, so it spelled the tree, {"bin": {"size": 2, …}}.
 // It is written out before the choice now, so the Map is an object, and

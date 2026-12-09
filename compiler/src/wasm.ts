@@ -117,7 +117,7 @@ const INT32_RT: Op[] = ["iadd", "isub", "imul", "ineg", "iabs", "iquot", "irem",
 // Where a shader's flag is set or read.
 // A program's own handlers (L213c8): their runtime names, and the stack's
 // frames, each an effect's number and up to FRAME - 1 cases.
-const STACK = /^(hpush|hpop|handler|hhas|htake|hrest|hgive|hdepth|hcut|hoff|hon):([^:]+)(?::(\d+))?$/;
+const STACK = /^(hpush|hpop|handler|hhas|htake|hrest|hgive|hdepth|hcut|hoff|hon|hfrom):([^:]+)(?::(\d+))?$/;
 // A fold's stack's own functions (C327d), by the data type's place.
 const FSTACK = /^fstack\.(push|top|pop)\.(\d+)$/;
 // A view held by value's (C327c2, wasm-views.ts).
@@ -315,6 +315,17 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
         "local.get $a", "ref.cast $hstack", "i32.const 0", "global.get $hs", "local.get $k", `i32.const ${FRAME}`, "i32.mul",
         "global.get $hn", "local.get $k", "i32.sub", `i32.const ${FRAME}`, "i32.mul", "array.copy $hstack $hstack",
         "local.get $k", "global.set $hn", "local.get $a",
+      ].join("\n"),
+    };
+    // The frames from depth d up, copied as one value, left as they are
+    // (C412: a branch's rest parked with the handlers around it).
+    if (kind === "hfrom") return {
+      name, params: [["d", "i32"]], result: "int", locals: [["a", "int"]], uses: [], native: true,
+      body: [
+        "global.get $hn", "local.get $d", "i32.sub", `i32.const ${FRAME}`, "i32.mul", "array.new_default $hstack", "local.set $a",
+        "local.get $a", "ref.cast $hstack", "i32.const 0", "global.get $hs", "local.get $d", `i32.const ${FRAME}`, "i32.mul",
+        "global.get $hn", "local.get $d", "i32.sub", `i32.const ${FRAME}`, "i32.mul", "array.copy $hstack $hstack",
+        "local.get $a",
       ].join("\n"),
     };
     if (kind === "hon") return {
