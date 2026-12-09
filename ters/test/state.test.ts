@@ -39,18 +39,23 @@ test("the types", () => {
 });
 
 test("with state passes the state from each operation to the rest", async () => {
-  const [ran, compiled] = await both((k) => {
+  const lines = (k: Lang) => {
     const get = () => k.call(STATE_OPS.get), put = (v: Id) => k.call(STATE_OPS.put, v);
     return [
       k.call(L("with state"), k.lit(0), k.thunk(() => k.seq(put(k.call(B.add, get(), k.lit(1))), put(k.call(B.mul, get(), k.lit(10))), k.call(B.add, get(), k.lit(5))))),
       k.call(L("with state"), k.lit(0), k.thunk(() => k.seq(k.call(L("map"), k.list(k.lit(1), k.lit(2), k.lit(3)), k.fn(["x"], (x) => k.call(L("change state"), k.fn(["s"], (s) => k.call(B.add, s, x))))), k.lit("summed")))),
       k.call(L("with state"), k.lit("unused"), k.thunk(() => k.lit(7))),
     ];
-  });
+  };
+  const [ran] = await both(lines);
   const want = ["(15, 10)", '("summed", 6)', '(7, "unused")'];
   assert.deepEqual(ran, want);
-  // A core IR gap (C137).
-  assert.match(compiled as string, /takes or gives a function with effects \(State\)/);
+  // Compiled too (I504). The second's numbers have no type here (this
+  // harness doesn't default literals as a program's load does, so the
+  // state's show isn't chosen): compiler/test/with-state-compiled.test.ts
+  // runs it as a program on every target.
+  const [, compiled] = await both((k) => { const [a, , c] = lines(k); return [a, c]; });
+  assert.deepEqual(compiled, [want[0], want[2]]);
 });
 
 // Send, Receive and piped (L64): the producer goes on only when the
