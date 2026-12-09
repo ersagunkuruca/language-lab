@@ -414,7 +414,7 @@ export class Session {
   private reading: string | null = null;
 
   private fillIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
-    text = stepsInBrackets(text);
+    text = stepsInBrackets(applyIn(text));
     // A record taken apart by a step written before `;`, `reading(called,
     // place) = nearest step(…); □`, is the step on a line of its own
     // (I343: it was read as a value, "nothing is named place here"); so is
@@ -742,7 +742,7 @@ export class Session {
   private foldIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
     const { head, cases } = casesOf(text, "fold");
     const all = this.namesOver(names);
-    const read = cases.map((c) => /^(.+?)\s*(?:\(([^)]*)\))?\s*(?:with\s+([^→]+?))?\s*(?:→|->)\s*([\s\S]*)$/.exec(c.trim()));
+    const read = cases.map((c) => /^(.+?)\s*(?:\(([^)]*)\))?\s*(?:with\s+([^→]+?))?\s*(?:→|->)[ \t]*([\s\S]*)$/.exec(c.trim()));
     const bad = read.findIndex((k) => !k);
     if (bad >= 0) return { ok: false, reason: `a fold's case reads Case(fields) with folded → value, not ${cases[bad].trim()}` };
     const written = read.map((k) => norm(k![1]));
@@ -813,7 +813,7 @@ export class Session {
       // An operation answered later names the rest after its fields, as
       // the view prints it, `yield(item) with rest → …` (I500; also read
       // as one more field, `yield(item, rest)`).
-      const k = /^(.+?)\s*(?:\(([^)]*)\))?(?:\s+with\s+([\p{L}_][\p{L}\p{N}_' ]*?))?\s*(?:→|->)\s*([\s\S]*)$/u.exec(c.trim());
+      const k = /^(.+?)\s*(?:\(([^)]*)\))?(?:\s+with\s+([\p{L}_][\p{L}\p{N}_' ]*?))?\s*(?:→|->)[ \t]*([\s\S]*)$/u.exec(c.trim());
       if (!k) return { ok: false, reason: `a handler's case reads operation(fields) → value, not ${c.trim()}` };
       const body = dedent(k[4]);
       if (norm(k[1]) === "otherwise") { otherwise = add({ kind: "hole" }); fills.push([otherwise, body]); continue; }
@@ -896,7 +896,7 @@ export class Session {
     // List patterns (M2): `[a, b] → …`, `[] → …`, with `otherwise →` for
     // the lengths not written, read as the matches on nil and cons they
     // stand for.
-    const lists = cases.map((c) => /^\[([^\]]*)\]\s*(?:→|->)\s*([\s\S]*)$/.exec(c.trim()));
+    const lists = cases.map((c) => /^\[([^\]]*)\]\s*(?:→|->)[ \t]*([\s\S]*)$/.exec(c.trim()));
     if (lists.some(Boolean)) {
       const other = cases.find((c) => /^otherwise\s*(?:→|->)/.test(c.trim()));
       const bad = cases.find((c, i) => !lists[i] && c !== other);
@@ -917,7 +917,7 @@ export class Session {
       return this.fill(code, names, hole, listMatch(head, 0, written, fallback), def, as);
     }
     // A match on values (L164c): `"+" → …`, `3 → …`, then `otherwise →`.
-    const byValue = cases.map((c) => /^("(?:[^"\\]|\\.)*"|[−-]?\d[\d.]*(?:e[+-]?\d+)?)\s*(?:→|->)\s*([\s\S]*)$/i.exec(c.trim()));
+    const byValue = cases.map((c) => /^("(?:[^"\\]|\\.)*"|[−-]?\d[\d.]*(?:e[+-]?\d+)?)\s*(?:→|->)[ \t]*([\s\S]*)$/i.exec(c.trim()));
     if (byValue.some(Boolean)) {
       const other = cases.filter((c) => /^otherwise\s*(?:→|->)/.test(c.trim()));
       if (other.length > 1) return { ok: false, reason: "otherwise is written twice" };
@@ -936,7 +936,7 @@ export class Session {
       }
       return cur;
     }
-    const parsed = cases.map((c) => /^(.+?)\s*(?:\(([^)]*)\))?\s*(?:→|->)\s*([\s\S]*)$/.exec(c.trim()));
+    const parsed = cases.map((c) => /^(.+?)\s*(?:\(([^)]*)\))?\s*(?:→|->)[ \t]*([\s\S]*)$/.exec(c.trim()));
     const bad = parsed.findIndex((k) => !k);
     if (bad >= 0) return { ok: false, reason: `a case reads Case(fields) → value, not ${cases[bad].trim()}` };
     // `otherwise → value` (M3), as the view folds the cases left: each
@@ -1677,6 +1677,23 @@ function stepBlocksIn(t: string): { from: number; to: number; text: string }[] {
     i = end;
   }
   return out;
+}
+
+// A call of a function written over lines, as the view prints one (I501),
+//   apply handle work()
+//     note(t) with rest → (k) => rest(unit)(k)
+//   to (0)
+// is that function in brackets on its lines, called: `(\n  handle work() …\n)(0)`.
+function applyIn(text: string): string {
+  const lines = text.replace(/^\s*\n/, "").replace(/\s+$/, "").split("\n");
+  const indent = (l: string) => l.length - l.trimStart().length;
+  if (lines.length < 2 || !/^\s*apply\s/.test(lines[0])) return text;
+  const at = indent(lines[0]), last = /^\s*to \((.*)\)\s*$/.exec(lines.at(-1)!);
+  // `to` at the function's own indent or under it, as the view prints it.
+  if (!last || indent(lines.at(-1)!) < at || bracketDepth(last[1]) !== 0) return text;
+  const pad = " ".repeat(at);
+  const fn = [`${pad}  ${lines[0].trim().replace(/^apply\s+/, "")}`, ...lines.slice(1, -1).map((l) => `  ${l}`)].join("\n");
+  return `${pad}(\n${fn}\n${pad})(${last[1]})`;
 }
 
 // How many brackets the text leaves open, quotes skipped.

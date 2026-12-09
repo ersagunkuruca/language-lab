@@ -625,6 +625,34 @@ test("a handler case naming the rest, and done, read as written (I500)", async (
   assert.match(text("eval", { text: "again()" }), /^= 4 :/);
 });
 
+// I501: a call of a function written over lines, as the view prints it,
+// `apply handle …` with its cases and then `to (0)`, wasn't read ("there's
+// no function named apply handle g"); nor was a case's value that is a
+// function whose body is on the lines under its `=>` (the reader took the
+// lines after → as the case's own, "expected a value: (k) isn't read").
+test("apply … to (…) and a case's function on lines read as the view prints them (I501)", async () => {
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  text("open", { path: dir });
+  text("define", { name: "Gen", kind: "effect", params: [], first: "yield(v: Int) returns Unit, later" });
+  text("define", { name: "count up", kind: "function", params: ["n"] });
+  text("replace", { at: "count up", find: "□", text: "{ yield(n); count up(n + 1) }" });
+  text("define", { name: "first ones", kind: "function", params: ["m"] });
+  const view = text("replace", { at: "first ones", find: "□", text: "apply handle count up(1)\n  yield(v) with rest →\n    (k) =>\n      if k = 0 then [] else cons(v, rest(unit)(k - 1))\n  to (m)" });
+  assert.match(view, /apply handle ‹count up›\(1\)/);
+  assert.match(view, /^\+\s+to \(m\)$/m);
+  assert.match(text("eval", { text: "first ones(4)" }), /^= \[1, 2, 3, 4\] :/);
+  // A match's case too.
+  text("define", { name: "adder", kind: "function", params: ["o"] });
+  text("replace", { at: "adder", find: "□", text: "match o\n  none → (z) => z\n  some(a) →\n    (z) =>\n      z + a" });
+  assert.match(text("eval", { text: "adder(some(2))(3)" }), /^= 5 :/);
+});
+
 // I499: `fold tags(xs, m)` with no cases, written before the function
 // `fold tags` is, was read as a fold ("no data type has just the cases :
 // a fold writes every case"); it is a call of a function not written yet.

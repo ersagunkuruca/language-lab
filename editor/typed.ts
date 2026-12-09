@@ -1594,7 +1594,11 @@ function closest(word: string, among: Iterable<string>, scope: Map<string, Id>):
   // called elsewhere: filter is keep (I512: filter was said to be near
   // footer and folder).
   const called = Object.entries(LIBRARY.comments as Record<string, string>).filter(([id, c]) => c.toLowerCase().startsWith(`${word.toLowerCase()},`) && LIBRARY.names[id]).map(([id]) => LIBRARY.names[id]);
-  const near = [...new Set([...called, ...scored.slice(0, 3).map(([n]) => n)])].slice(0, 3);
+  // A name the word starts, as the word is shortened elsewhere: min is
+  // minimum, upper uppercase, zip zipped (I515: they were said to be near
+  // mix, nothing and nothing).
+  const longer = word.length < 3 ? [] : [...pool].filter((n) => n.startsWith(word) && /^\p{Ll}+$/u.test(n.slice(word.length))).sort((a, b) => a.length - b.length || +scope.has(b) - +scope.has(a)).slice(0, 2);
+  const near = [...new Set([...called, ...longer, ...scored.slice(0, 3).map(([n]) => n)])].slice(0, 3);
   return near.length ? `; did you mean ${near.join(", ")}?` : "";
 }
 // Two letters swapped count as one edit (Damerau, 1964).

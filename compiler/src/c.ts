@@ -3069,7 +3069,9 @@ int main(int argc, char **argv) {
         pre.push(`${d}lab__fperform(${n}, ${op});`);
         return stated(fiberGlobal(`lab__fy_${n}_${op}`, e.host!.t), e.host!.t, pre, d);
       }
-      const [, eff, nowS, finS] = rest, n = fiberEffect(eff), now = nowS ? nowS.split(",").map(Number) : [];
+      // From the end: the handler's node id may hold a colon (a library
+      // definition's, `with state`'s, I504).
+      const [eff, nowS, finS] = rest.slice(-3), n = fiberEffect(eff), now = nowS ? nowS.split(",").map(Number) : [];
       const N = fiberC.length, H = `lab__fh_${N}`, T = e.host!.t;
       const types = e.args.map((x) => typeOf(x, f.locals) as FType);
       const [bt, ...cts] = types, fin = finS === "fin" ? cts.pop()! : null;
