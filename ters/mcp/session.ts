@@ -414,6 +414,7 @@ export class Session {
   private reading: string | null = null;
 
   private fillIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
+    text = stepsInBrackets(text);
     // A record taken apart by a step written before `;`, `reading(called,
     // place) = nearest step(…); □`, is the step on a line of its own
     // (I343: it was read as a value, "nothing is named place here"); so is
@@ -640,12 +641,15 @@ export class Session {
       return [...(own ? [own] : []), ...rest.map((l) => l.slice(cut))].join("\n");
     };
     const cond = [lines[0].trim().slice(2), ...lines.slice(1, yes).map((l) => l.trim())].join(" ").trim();
-    const r = this.fillOne(code, names, hole, `if (${cond}) then □ else □`, def, as);
+    // The cases first, then the condition: what the cases do settles the
+    // types the condition reads (`length(cs) < 1` alone is a List's or a
+    // Text's).
+    const r = this.fillOne(code, names, hole, "if □ then □ else □", def, as);
     if (!r.ok) return r;
     const m = r.code.nodes[hole];
     if (m?.kind !== "match") return { ok: false, reason: `if ${cond} doesn't read as an if` };
     const body = (v: Id) => (r.code.nodes[m.arms.find((a) => (r.code.nodes[a] as NodeOf<"arm">).variant === v) ?? ""] as NodeOf<"arm"> | undefined)?.body;
-    const holes = [[body(TRUE), branch(yes, no, "then")], [body(FALSE), branch(no, lines.length, "else")]] as const;
+    const holes = [[body(TRUE), branch(yes, no, "then")], [body(FALSE), branch(no, lines.length, "else")], [m.scrutinee, cond]] as const;
     let cur: { ok: true; code: Code; names: Names } | { ok: false; reason: string } = r;
     for (const [h, t] of holes) {
       if (!cur.ok) return cur;
@@ -662,10 +666,11 @@ export class Session {
     const top = indent(lines[0]);
     // A line at the first's indent starts the next step, but for one that
     // goes on a value the view printed over lines (I487): inside a bracket
-    // still open, `state(` then its fields and `)`, or an if's `then` and
-    // `else` lines.
+    // still open, `state(` then its fields and `)`, an if's `then` and
+    // `else` lines, or a line that starts with an operator, `and …` or
+    // `++ …` (I490).
     const open = lines.map((_, i) => bracketDepth(lines.slice(0, i).join("\n")));
-    const next = lines.findIndex((l, i) => i > 0 && indent(l) <= top && open[i] <= 0 && !/^\s*(?:then|else)\b|^\s*[)\]}]/.test(l));
+    const next = lines.findIndex((l, i) => i > 0 && indent(l) <= top && open[i] <= 0 && !/^\s*(?:then|else|and|or)\b|^\s*[)\]}]|^\s*(?:\+\+|[+−·*\/<>=≤≥≠-])\s/.test(l));
     if (next < 0) return null;
     const after = lines.slice(next).map((l) => l.slice(Math.min(top, indent(l)))).join("\n");
     // `tuple(a, b) = e` (M6): a match on e with its one case, the lines
@@ -683,12 +688,16 @@ export class Session {
       return / → |→$/.test(x);
     };
     if (!step) return arm(lines[0]) || arm(lines[next]) ? null : this.bareStep(code, names, hole, lines.slice(0, next).map((l) => l.slice(Math.min(top, indent(l)))).join("\n"), after, def, as);
-    // The step's value may go on over deeper lines.
-    const value = [step[2], ...lines.slice(1, next).map((l) => l.trim())].join(" ");
+    // The step's value may go on over deeper lines: a match's, a
+    // handler's or a fold's keep them (`u = handle` with what it handles
+    // on the line under it, as the view prints a handler in a handler,
+    // I490).
+    const keyed = next > 1 && /^(?:match|handle|fold)(?:\s|$)/.test(step[2]);
+    const value = keyed ? [step[2], ...lines.slice(1, next).map((l) => l.slice(top))].join("\n") : [step[2], ...lines.slice(1, next).map((l) => l.trim())].join(" ");
     // A value with a match, a handler or a fold inside, `u = 1 + (match
     // xs; …)`, goes into the step's hole as text of its own (I464), so
     // they are read there (nestedIn), not around the step.
-    const inner = nestedMatches(value).length > 0;
+    const inner = keyed || nestedMatches(value).length > 0;
     const r = this.fillOne(code, names, hole, `${step[1]} = ${inner ? "□" : value}; □`, def, as);
     if (!r.ok) return r;
     const call = r.code.nodes[hole], fn = isCall(call) ? r.code.nodes[call.fn] : undefined;
@@ -1579,6 +1588,36 @@ function closesAtEnd(t: string): boolean {
   return true;
 }
 
+// A call's input that is steps on lines, as the view prints one,
+//   first(
+//     s = soonest(q)
+//     run(s.first, n − 1),
+//     else w
+//   )
+// written as a block on a line, `{ s = soonest(q); run(s.first, n − 1) }`
+// (I490). Only steps a line each, at one indent; other text as it was.
+function stepsInBrackets(text: string): string {
+  if (!text.includes("\n")) return text;
+  const lines = text.split("\n");
+  const indent = (l: string) => l.length - l.trimStart().length;
+  const step = /^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*=(?![=>])/u;
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const starts = i > 0 && /[(,]\s*$/.test(out.at(-1) ?? "") && bracketDepth(out.join("\n")) > 0;
+    if (!starts || !step.test(lines[i])) { out.push(lines[i]); continue; }
+    const at = indent(lines[i]);
+    let j = i;
+    while (j + 1 < lines.length && indent(lines[j + 1]) === at && step.test(lines[j]) && !/,\s*$/.test(lines[j])) j++;
+    const part = lines.slice(i, j + 1).map((l) => l.trim());
+    // The last is the value, and no step is left open.
+    if (j === i || step.test(lines[j]) || part.some((l) => bracketDepth(l) !== 0 && !(l === part.at(-1) && /,\s*$/.test(l)))) { out.push(lines[i]); continue; }
+    const last = part.at(-1)!, comma = /,\s*$/.test(last);
+    out.push(`${" ".repeat(at)}{ ${[...part.slice(0, -1), last.replace(/,\s*$/, "")].join("; ")} }${comma ? "," : ""}`);
+    i = j;
+  }
+  return out.join("\n");
+}
+
 // How many brackets the text leaves open, quotes skipped.
 function bracketDepth(t: string): number {
   let depth = 0, q = false;
@@ -1844,7 +1883,7 @@ function withCases(text: string): boolean {
 // one a line (deeper lines go on the case above) or after `;`s.
 function casesOf(text: string, keyword: string): { head: string; cases: string[] } {
   const lines = text.replace(/^\s*\n/, "").split("\n");
-  const first = lines[0].trim().replace(new RegExp(`^${keyword}\\s+`), "");
+  const first = lines[0].trim().replace(new RegExp(`^${keyword}(?:\\s+|$)`), "");
   if (lines.length === 1 || !lines.slice(1).some((l) => l.trim())) {
     // One line: the scrutinee, then the cases after `;`s outside brackets.
     const parts = topLevel(first, ";");
@@ -1853,7 +1892,18 @@ function casesOf(text: string, keyword: string): { head: string; cases: string[]
   // Cases begin on the least indented of the lines after the first.
   const rest = lines.slice(1).filter((l) => l.trim());
   const indent = (l: string) => l.length - l.trimStart().length;
+  // A first line that leaves a bracket open, `fold in(` with its inputs
+  // on the lines after, is a call, not a head with cases (I490).
+  if (bracketDepth(first) > 0) return { head: text.trim(), cases: [] };
   const least = Math.min(...rest.map(indent));
+  // The keyword alone on its line, what it takes on the deeper lines
+  // under it and the cases after (`handle` then `handle work()` with its
+  // own cases, as the view prints a handler in a handler, I490).
+  const under = first ? 0 : rest.findIndex((l) => indent(l) === least);
+  if (under > 0) {
+    const cut = Math.min(...rest.slice(0, under).map(indent));
+    return { head: rest.slice(0, under).map((l) => l.slice(cut)).join("\n"), cases: casesOf(`${keyword} □\n${rest.slice(under).join("\n")}`, keyword).cases };
+  }
   const cases: string[] = [];
   for (const l of rest) if (indent(l) === least || !cases.length) cases.push(l.trim()); else cases[cases.length - 1] += "\n" + l;
   return { head: first, cases };
