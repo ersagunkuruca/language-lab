@@ -94,3 +94,10 @@ test("arithmetic named alone is every number type's", () => {
   assert.equal(fill("ps", [], "[partially(add, 1), partially(multiply, 3)]"), "ps() = [partially(add, 1), partially(multiply, 3)]");
   assert.match(s.view("ps"), /ps#\w+ : \(\) -> List \(\(a\) -> a\) where a is a Number/);
 });
+
+// I489: a name as it is called elsewhere is told the library's, where
+// the library's note starts with it: filter is keep.
+test("filter, not a name here, is told keep", () => {
+  const { fill } = session();
+  assert.match(fill("f", ["xs"], "filter(xs, (x) => true)"), /did you mean keep\b/);
+});
