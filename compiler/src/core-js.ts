@@ -865,7 +865,10 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           { const m = /^table\.at(\.t\d+(?:\.e\d+)?)$/.exec(e.fn); if (m && onFail) { const t = temp(); pre.push(`${d}const ${t} = ${rvName(`table.atv${m[1]}`)}(${xs.join(", ")});`, `${d}if (${t} === R.FAIL) ${onFail}`); return t; } }
           return `${rtName(e.fn)}(${xs.join(", ")})`;
         }
-        case "world": { const xs = exs(e.args, pre, d); return `${worldName(e.op)}(${xs.join(", ")})`; }
+        // A wait or an await the world may answer, in a heap copy: its
+        // rest is run on the heap too (I502, R.wy), so waiting in a loop
+        // doesn't grow the stack.
+        case "world": { const xs = exs(e.args, pre, d); return cycle && e.cps && /^(await|wait|perform:std\.(await|wait):0)$/.test(e.op) ? `(yield [R.wy, [${[worldName(e.op), ...xs].join(", ")}]])` : `${worldName(e.op)}(${xs.join(", ")})`; }
         // No answer leaves the way a partial call's FAIL does (onFail),
         // without a throw; thrown only where it must be (C137d12: calc's
         // parser spent 41% of its time throwing it).

@@ -735,6 +735,10 @@ export const moded = (make: (...a: unknown[]) => (...xs: unknown[]) => Iterable<
   if (all === "one" && solve.one) { const { one, wrap } = solve; return (...xs: unknown[]) => { const r = one(...xs.map(inn)); if (r === NO_ANSWER) throw FAIL; return wrap ? [r] : r; }; }
   return planned(() => (...xs: unknown[]) => solve(...xs.map(inn)), all, none, true);
 };
+// RUNTIME.wy's: whether the world may hand its rest back, and the rest
+// and its answer handed back (I502).
+let tailArmed = false, tailNext: [unknown, unknown] | null = null;
+const DEFERRED = Symbol("handed back");
 export const RUNTIME = {
   FAIL, OUT, Aborted, Pending, Unsupported, planned, moded,
   // An array's item read in place (core-js.ts, G3d).
@@ -813,6 +817,27 @@ export const RUNTIME = {
     const h = f.code?.h;
     if (h) return yield [h, [f, ...xs]];
     return RUNTIME.ap(f, ...xs);
+  },
+  // A wait or an await the world answers, from a heap copy (I502): the
+  // world gives its rest the answer last, so that call is handed back
+  // here and run on the heap too, and a loop that waits a million times
+  // doesn't grow JavaScript's stack. Armed only till the world's own
+  // answer (RUNTIME.tailAp); a handler of the program's answering it
+  // calls its rest as before.
+  wy: function* (w: (...xs: unknown[]) => unknown, ...xs: unknown[]): Generator<[(...xs: unknown[]) => Generator, unknown[]], unknown, unknown> {
+    tailArmed = true;
+    let r: unknown;
+    try { r = w(...xs); } finally { tailArmed = false; }
+    if (r !== DEFERRED) return r;
+    const [k, v] = tailNext!;
+    tailNext = null;
+    return yield [RUNTIME.aph as never, [k, v]];
+  },
+  tailAp: (k: unknown, v: unknown): unknown => {
+    if (!tailArmed) return RUNTIME.ap(k as never, v);
+    tailArmed = false;
+    tailNext = [k, v];
+    return DEFERRED;
   },
   // What a handler of Abort around a wait does with what its body threw
   // (C182): its case, or, for a page's wait, the same once the run is
@@ -978,6 +1003,7 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
     return (...xs) => {
       const k = xs.pop(), i = nearest(handlers, e);
       if (i < 0 && world) return e === "std.time" ? RUNTIME.ap(k as never, world[0]()) : i_ === "0" ? world[0](xs[0], k) : RUNTIME.ap(k as never, world[1](xs[0]));
+      tailArmed = false;
       if (i < 0) throw new Error(`nothing handles ${e}`);
       // The handler and those inside it, off while the case runs; the
       // rest puts them back, and is told where the handler's value goes
@@ -1046,7 +1072,15 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
   };
   const awaited = (t: Data, k: unknown): unknown => {
     let now = clock(), at = timers.when(t, now);
-    const answer = (a: { at: number; first?: number }) => RUNTIME.ap(k as never, a.first !== undefined ? (t.fields[1] as (x: number) => unknown)(a.first) : t.tag === TICKET_V.timer || t.tag === TICKET_V.at ? t.fields[1] : timers.value(t) ?? unit);
+    const answer = (a: { at: number; first?: number }) => {
+      // The answer worked out with the hand-back off (a first ready's
+      // value is a function's).
+      const armed = tailArmed;
+      tailArmed = false;
+      const v = a.first !== undefined ? (t.fields[1] as (x: number) => unknown)(a.first) : t.tag === TICKET_V.timer || t.tag === TICKET_V.at ? t.fields[1] : timers.value(t) ?? unit;
+      tailArmed = armed;
+      return RUNTIME.tailAp(k, v);
+    };
     try {
       while (at.at > now && timers.pending(t)) { sleep(Math.min(5, at.at - now)); now = clock(); at = timers.when(t, now); }
     } catch (e) { paused(e, () => awaited(t, k)); }
@@ -1057,7 +1091,7 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
     case "startTimer": return (ms) => timers.start(clock(), ms as number);
     // A map or a search on a page's workers (core-branches.ts).
     case "mapAway": case "searchAway": return branched().world(op)!;
-    case "wait": return (ms, k) => { try { sleep(ms as number); } catch (e) { paused(e, () => RUNTIME.ap(k as never, unit)); } return RUNTIME.ap(k as never, unit); };
+    case "wait": return (ms, k) => { try { sleep(ms as number); } catch (e) { paused(e, () => RUNTIME.ap(k as never, unit)); } return RUNTIME.tailAp(k, unit); };
     case "await": return (t, k) => awaited(t as Data, k);
     case "randomSeed": return () => (rt.world?.randomSeed ?? (() => Math.floor(Math.random() * 4294967296)))();
     // A stop with a reason (L51c): the program ends, as an overflow's stop.
