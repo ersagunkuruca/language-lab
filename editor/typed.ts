@@ -909,8 +909,15 @@ function leaveOpen(info: Info, t: Typed): Typed {
     return p?.t === "con" ? p.id : null;
   };
   const twin = (a: Id, b: Id) => a.replace(/^builtin\.int\./, "builtin.") === b.replace(/^builtin\.int\./, "builtin.");
+  // Only a meaning that takes as many inputs as are given is guessed at
+  // beside the first, and none of the library's beside the program's own
+  // (I487: a program's neighbours(p) of a pair was offered as the
+  // library's three-input neighbours too, and refused as "a Tuple2 or a
+  // List"). The others are still tried in turn where the first doesn't fit.
+  const inputs = (op: Id) => { const sig = SIGS[op] ? sigType(info, op) : undefined, s = sig ? sigSubst(info) : info.subst; const ty = sig ?? info.typeOf.get(op); const r = ty && s.resolve(ty); return r?.t === "fn" ? r.params.length : -1; };
+  const guessable = (op: Id) => op === alts[0] || (inputs(op) === args.length && (fromLibrary(alts[0]) || !fromLibrary(op)));
   if (!generic && settles(alts[0])) {
-    const types = new Map(alts.map((op) => [op, at(op)] as const).filter((e): e is [Id, string] => e[1] !== null));
+    const types = new Map(alts.filter(guessable).map((op) => [op, at(op)] as const).filter((e): e is [Id, string] => e[1] !== null));
     const other = alts.slice(1).some((op) => types.has(op) && types.get(op) !== types.get(alts[0]) && !twin(op, alts[0]));
     if (other && types.has(alts[0])) return { op: alts[0], args, alts, guess: Object.fromEntries([...types].map(([op, ty]) => [op, ty])) };
   }
