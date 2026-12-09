@@ -1175,3 +1175,19 @@ test("replace: an if's condition read after its cases, steps as a call's input, 
   assert.doesNotMatch(text("replace", { at: "in range", find: "□", text: "k > 0\nand k < 10" }), /no data type|isn't read/);
   assert.equal(text("eval", { text: '(heads(["a", "b"]), folded([1, 2]), boxed(4), caught(5), caught(-3), in range(4))' }), '= (["a"], 13, 10, 1, -2, true) : (List Text, a, b, c, d, Bool) where a is a Number, and b, c, d are Numbers with <');
 });
+
+// I497: a match as one of a call's several inputs, `cons(x, match m;
+// none → []; some(p) → f(p))`, was read as a call of a function named
+// `match m` ("there's no function named match by name"): only a call's
+// one input could be a match (I461).
+test("replace: a match as one of a call's several inputs", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "with next", kind: "function", params: ["k", "o"] });
+  assert.doesNotMatch(text("replace", { at: "with next", find: "□", text: "cons(k, match o; none → []; some(n) → [n, n])" }), /no function named|isn't read/);
+  assert.equal(text("eval", { text: "(with next(1, none), with next(1, some(2)))" }), "= ([1], [1, 2, 2]) : (List a, List b) where a, b are Numbers");
+});
