@@ -38,6 +38,10 @@ const programs: [string, string, [string, string[], string][]?][] = [
   // around a wait or several answers", I489).
   ["[41, 41]\n", "print(show(handle together([() => slowask(10.0), () => slowask(5.0)]); ask() → 40))"],
   ["[11, 101]\n", "print(show(together([() => own(20.0, 10), () => own(5.0, 100)])))", [["own", ["ms", "v"], "handle slowask(ms); ask() → v"]]],
+  // On C each branch is a fiber, and a handler pushed on one was seen by
+  // the others while it waited: own(1)'s asks got own(2)'s 2 (I493).
+  ["[[2, 2], [3, 3]]\n", "print(show(together([() => own(1), () => own(2)])))", [["own", ["v"], "handle together([() => slowask(10.0), () => slowask(3.0)]); ask() → v"]]],
+  ["[21, 1000]\n", "print(show(handle together([() => own(20.0, 10), () => { t = start timer(7.0); await(t); ask() }]); ask() → 1000))", [["own", ["ms", "v"], "handle { a = slowask(ms); t = start timer(ms); await(t); a + ask() }; ask() → v"]]],
 ];
 
 test("together and race on JavaScript, WebAssembly and C run their branches by time, as the evaluator does (C412)", () => {
