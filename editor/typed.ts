@@ -1142,7 +1142,10 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // A library definition named as a case with no fields is the case, as
   // the view prints it: `unit` is the Unit value, not std's Choice `unit`
   // (I218 M8).
-  if (named) {
+  // Not a library type's own arithmetic, where the one for every number
+  // type has the name (I488: partially(multiply, 3) was Nat's multiply).
+  const arith = (id: Id) => !!LIBRARY.code.nodes[id] && Object.keys(names).some((o) => o.startsWith("builtin.arith.") && names[o] === t);
+  if (named && !arith(named)) {
     const v = LIBRARY.code.nodes[named]?.kind === "def" ? parseValue(t, code, names) : undefined;
     if (!v || "error" in v || namesDef(v.value)) return { ref: named };
   }
@@ -1470,10 +1473,14 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     .sort((x, y) => +fromLibrary(x) - +fromLibrary(y));
   if (cases.length) return { ref: cases[0] };
   // A function out of scope named alone, given as a value: map(ns, show)
-  // (I187), as it reads when called, an operation first.
+  // (I187), as it reads when called, an operation first. Of arithmetic,
+  // the one for every number type, as abs is called (I342): Arithmetic's
+  // multiply, open, was settled at the first type that has one, and
+  // partially(multiply, 3) was Nat's (I488).
+  const generic = (id: Id) => id.startsWith("builtin.arith.");
   const fns = offered(Object.keys(names).filter((id) => names[id] === t && (isOperation(code, id) || code.nodes[id]?.kind === "builtin" || code.nodes[id]?.kind === "def"))
     .filter((id) => !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant"> | undefined)?.private)))
-    .sort((x, y) => +fromLibrary(x) - +fromLibrary(y) || +isOperation(code, y) - +isOperation(code, x));
+    .sort((x, y) => +fromLibrary(x) - +fromLibrary(y) || +generic(y) - +generic(x) || +isOperation(code, y) - +isOperation(code, x));
   if (fns.length) return { ref: fns[0] };
   if (/^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !/^(if|then|else)$/.test(t)) return { error: `nothing is named ${t} here${closest(t, scope.keys(), scope)}` };
   return inner ?? r;
