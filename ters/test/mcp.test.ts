@@ -1148,3 +1148,30 @@ test("replace: a call's inputs on lines, and an if's cases on lines, as the view
   assert.doesNotMatch(text("replace", { at: "halves", find: "□", text: "if k = 0\n  then nil\n  else\n    rest = halves(k − 1)\n    cons(k · 2, rest)" }), /isn't read|nothing is named/);
   assert.equal(text("eval", { text: '(spread(2, 5), sign of(-3), sign of(0), sign of(4), halves(3))' }), '= (10, "minus", "zero", "plus", [6, 4, 2]) : (a, Text, Text, Text, List b) where b is a Number, and a is a Number with <');
 });
+
+// I490: more of the view's layout read back: an if whose condition alone
+// reads an input of several types (`length(cs) < 1`, a List's or a
+// Text's) has it read after its cases; `fold in(` with its inputs on lines
+// is a call, not a fold; steps as a call's input on lines; a handler with
+// what it handles on the line under `handle`; a line starting with `and`.
+test("replace: an if's condition read after its cases, steps as a call's input, a handler's value under it", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "heads", kind: "function", params: ["cs"] });
+  assert.doesNotMatch(text("replace", { at: "heads", find: "□", text: 'if length(cs) < 1\n  then nil\n  else\n    c = item at(cs, 0, "")\n    [c]' }), /reads as a List or as a Text|isn't read/);
+  text("define", { name: "fold in", kind: "function", params: ["n", "xs"] });
+  text("replace", { at: "fold in", find: "□", text: "n + sum(xs)" });
+  text("define", { name: "folded", kind: "function", params: ["xs"] });
+  assert.doesNotMatch(text("replace", { at: "folded", find: "□", text: "fold in(\n  10,\n  xs\n)" }), /a fold's case|isn't read/);
+  text("define", { name: "boxed", kind: "function", params: ["k"] });
+  assert.doesNotMatch(text("replace", { at: "boxed", find: "□", text: "larger(\n  a = k + 1\n  a · 2,\n  3\n)" }), /isn't read|nothing is named/);
+  text("define", { name: "caught", kind: "function", params: ["k"] });
+  assert.doesNotMatch(text("replace", { at: "caught", find: "□", text: 'u = handle\n    if k > 0 then abort("x") else k\n  abort(r) → 0\nu + 1' }), /isn't read|doesn't read/);
+  text("define", { name: "in range", kind: "function", params: ["k"] });
+  assert.doesNotMatch(text("replace", { at: "in range", find: "□", text: "k > 0\nand k < 10" }), /no data type|isn't read/);
+  assert.equal(text("eval", { text: '(heads(["a", "b"]), folded([1, 2]), boxed(4), caught(5), caught(-3), in range(4))' }), '= (["a"], 13, 10, 1, -2, true) : (List Text, a, b, c, d, Bool) where a is a Number, and b, c, d are Numbers with <');
+});

@@ -83,3 +83,14 @@ test("a program's own function sharing a library name is the program's", () => {
   assert.equal(fill("lc", ["s", "p"], "length(keep(neighbours(p), (q) => true))"), "lc(s, p) = length(keep(neighbours(p), (q) => true))");
   assert.match(s.view("lc"), /lc#\w+ : \(a, \(b, c\)\) -> Int/);
 });
+
+// I488: arithmetic named alone is the one for every number type, as abs
+// is called: partially(multiply, 3) was the library's Nat multiply, so a
+// lambda beside it in a list was refused.
+test("arithmetic named alone is every number type's", () => {
+  const { s, fill } = session();
+  assert.equal(fill("fs", [], "[(x) => x + 1, partially(multiply, 3)]"), "fs() = [(x) => x + 1, partially(multiply, 3)]");
+  assert.match(s.view("fs"), /fs#\w+ : \(\) -> List \(\(a\) -> a\) where a is a Number/);
+  assert.equal(fill("ps", [], "[partially(add, 1), partially(multiply, 3)]"), "ps() = [partially(add, 1), partially(multiply, 3)]");
+  assert.match(s.view("ps"), /ps#\w+ : \(\) -> List \(\(a\) -> a\) where a is a Number/);
+});
