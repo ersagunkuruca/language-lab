@@ -143,8 +143,6 @@ const OWN: Record<string, (...xs: never[]) => unknown> = {
     return I.norm(x);
   },
   // run.ts's, which the evaluator has outside std.ts.
-  // Each position where part starts, a list (find's answers, scalar.ts).
-  "text.positions": (t: string, p: string) => wholeList(T.find(t, p).map((i) => (madeItem(Number(i)), i))),
   "number.range": (n: number) => wholeList(Array.from({ length: Math.max(0, n) }, (_, i) => (madeItem(i), i))),
   // A choice over number.range's items as one Float64 (range-choices.ts).
   "range.of": (x: number) => rangeCount(x) * 2 ** 26,

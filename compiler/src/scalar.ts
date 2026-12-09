@@ -1865,13 +1865,6 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           return { k: "let", i, value: { k: "world", op: "zoneOffset", aborts: false, args: [expr(n.args[0], env, f, false), seconds], t: "f64", ins: ["text", "f64"] },
             body: { k: "if", cond: { k: "op", op: "equal", args: [x, x] }, then: x, else: { k: "fail" }, t: "f64" } };
         }
-        // Each position where the part starts (Ersagun 2026-12-09): one of
-        // the list of them, as one of chooses (it gave the first only).
-        if (target === TEXT_OPS.find && opts.data && n.args.length === 2 && !findOnce.has(n.id)) {
-          const lt = stype({ t: "con", id: LIST, args: [{ t: "con", id: INT, args: [] }] });
-          if (!lt || !isData(lt) || !lt.cases.some((c) => c.variant === CONS)) throw new Refused("finds a part in a text, whose positions are a List Int this profile has no shape for");
-          return { k: "choose", list: { k: "rt", fn: "text.positions", args: args() }, t: lt };
-        }
         if (opts.data && RT[target]) {
           // What it takes and gives in, so List Text is one of the module's types.
           for (const a of [...n.args, id]) if (!stype(zonk(a))) throw new Refused(`uses ${nm(target)} on ${whyNot(zonk(a))}`);
@@ -5707,9 +5700,6 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // x a call of a definition (not recursive: its body is one solve of
   // something else) whose body is a sole solve, given inputs that don't
   // choose: the definition's inputs, body and that solve.
-  // finds whose first answer is the only one taken (attempt), lowered as
-  // the first position alone.
-  const findOnce = new Set<Id>();
   const soleCall = (x: Id): { params: Id[]; args: Id[]; body: Id; use: Id } | null => {
     const m = code.nodes[x];
     if (!m || !isCall(m)) return null;
@@ -5742,15 +5732,6 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const t = stype(zonk(id)), bt = stype(zonk(search));
     if (!t || !bt) throw new Refused(`searches for ${whyNot(zonk(t ? search : id))}`);
     const kind = target === S.first ? "first" : target === S.optional ? "optional" : target === S.all ? "all" : "count";
-    // A search whose only choice is a find, taken first (`first(find(t,
-    // p), else …)`, contains text's `{ find(t, p); true }`): the first
-    // position, found without listing the rest.
-    if (kind === "first" || kind === "optional") {
-      const isFind = (x: Id | undefined) => { const m = x === undefined ? undefined : code.nodes[x]; return !!m && isCall(m) && code.nodes[m.fn]?.kind === "ref" && (code.nodes[m.fn] as NodeOf<"ref">).target === TEXT_OPS.find && !m.args.some(mayChoose); };
-      const b = code.nodes[search];
-      if (isFind(search)) findOnce.add(search);
-      else if (b && isCall(b) && b.args.length === 1 && isFind(b.args[0]) && code.nodes[b.fn]?.kind === "lambda" && !mayChoose((code.nodes[b.fn] as NodeOf<"lambda">).body)) findOnce.add(b.args[0]);
-    }
     // A count of a search that only computes (C43): its first choice's
     // alternatives counted on worker threads, the search a closure the
     // runtime runs once for each (branches-rt.ts countPure).
