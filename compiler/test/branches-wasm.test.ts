@@ -27,9 +27,14 @@ const programs: [string, string][] = [
   ["slow\nquick\n30\n\"quick\"\n", "print(show(race([() => chatty(\"slow\", 60.0), () => chatty(\"quick\", 30.0)])))"],
   ["slow\nrefused(\"no luck\")\n", "print(show(attempt(() => together([() => chatty(\"slow\", 60.0), () => { t = start timer(10.0); await(t); abort(\"no luck\") }]))))"],
   ["a\n5\nrefused(\"after\")\n", "print(show(attempt(() => { v = attempt(() => race([() => chatty(\"a\", 5.0), () => { t = start timer(20.0); await(t); \"b\" }])); abort(\"after\") })))"],
+  // An Optional of an Optional Float64 (within's answer, inside race's
+  // first done) was held as one f64 on JavaScript, so some(none) read as
+  // none and the timer's none never won; C's race answered a boxed
+  // Optional where its actions gave the f64 (I488).
+  ["none\nsome(5)\n", "print(show(within(5.0, () => slow(30.0)))); print(show(within(30.0, () => slow(5.0))))"],
 ];
 
-test("together and race on WebAssembly and C run their branches by time, as the evaluator does (C412)", () => {
+test("together and race on JavaScript, WebAssembly and C run their branches by time, as the evaluator does (C412)", () => {
   for (const [want, text] of programs) {
     const dir = join(mkdtempSync(join(tmpdir(), "branches-wasm-")), "p");
     mkdirSync(dir);
@@ -39,10 +44,16 @@ test("together and race on WebAssembly and C run their branches by time, as the 
     ask("open", { path: dir });
     ask("define", { name: "chatty", kind: "function", params: ["name", "ms"] });
     ask("replace", { at: "chatty", find: "□", text: CHATTY });
+    ask("define", { name: "slow", kind: "function", params: ["ms"] });
+    ask("replace", { at: "slow", find: "□", text: "{ t = start timer(ms); await(t); ms }" });
     ask("define", { name: "main", kind: "function", params: [] });
     ask("replace", { at: "main", find: "□", text });
     const ev = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env });
     assert.equal(ev.stdout, want, ev.stderr);
+    const js = join(dir, "..", "p.mjs");
+    const cj = spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env });
+    assert.equal(cj.status, 0, cj.stderr);
+    assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, want, text);
     const wasm = join(dir, "..", "p.wasm");
     const made = spawnSync(process.execPath, [lab, "wasi", dir, "-o", wasm], { encoding: "utf8", env });
     assert.equal(made.status, 0, made.stderr);
