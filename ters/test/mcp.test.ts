@@ -1107,3 +1107,24 @@ test("replace: a case with no fields inside a pattern, and a case never reached"
   text("define", { name: "shadowed", kind: "function", params: ["ts"] });
   assert.match(call("replace", { at: "shadowed", find: "□", text: 'match ts\n  cons(x, rest) → 1\n  cons(sym("-"), rest) → 2\n  otherwise → 3' }).text, /the case cons\(sym\("-"\), rest\) is never reached/);
 });
+
+// I484: a case the text leaves to otherwise, or writes without its fields,
+// named its fields after the type's, `node(l, v, r)`, so under an input
+// named l the case's value read the field, not the input.
+test("replace: a case left to otherwise doesn't hide a name in scope", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Tree", kind: "type", first: "leaf" });
+  text("add_case", { at: "Tree", case: "node(l: Tree, v: Int, r: Tree)" });
+  text("define", { name: "past", kind: "function", params: ["t", "l"] });
+  text("replace", { at: "past", find: "□", text: "match t\n  leaf → l\n  otherwise → l + 1" });
+  text("define", { name: "twice", kind: "function", params: ["t", "v"] });
+  text("replace", { at: "twice", find: "□", text: "match t\n  leaf → v\n  node → v * 2" });
+  text("define", { name: "leaves", kind: "function", params: ["t"] });
+  text("replace", { at: "leaves", find: "□", text: "match t\n  leaf → 0\n  node(leaf, v, leaf) → 1\n  node(l, v, r) → leaves(l) + leaves(r)" });
+  assert.equal(text("eval", { text: "[past(node(leaf, 1, leaf), 5), twice(node(leaf, 1, leaf), 7), leaves(node(node(leaf, 1, leaf), 2, node(leaf, 3, node(leaf, 4, leaf))))]" }), "= [6, 14, 2] : List a where a is a Number");
+});
