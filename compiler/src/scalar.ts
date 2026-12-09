@@ -4658,15 +4658,18 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // Till the moment `at`: a branch of together or race parks (C44), and
     // the program sleeps.
     const sleep = (at: SExpr, c: number): SExpr => ({ k: "let", i: f.locals.push("i32") - 1, value: { k: "rt", fn: "fpark", args: [at], host: { t: "i32", partial: false } }, body: { k: "field", rec: scrut, t: tt, c, i: 1 } });
-    const other: SExpr = { k: "abort", reason: { k: "text", v: "a ticket of the world's other than a timer, awaited in C (C44)" } };
+    const other: SExpr = { k: "abort", reason: { k: "text", v: fibers ? "a ticket of the world's other than a timer, awaited in C (C44)" : "a ticket of the world's other than a timer, awaited on WebAssembly (L57)" } };
     // The first ready of some tickets: the runtime sleeps till the first
     // is (c.ts `fready:`), and which gives its position.
     const first = tt.cases.findIndex((c) => c.variant === TICKET_V.firstReady);
+    // WebAssembly has no fibers: there, only tickets of the world's clock
+    // are awaited (L57).
+    const never: SExpr = { k: "abort", reason: { k: "text", v: "the first ready of some tickets, awaited on WebAssembly (L57)" } };
     const ready = (): SExpr => {
       const lt = tt.cases[first].fields[0].t as DType, wt = tt.cases[first].fields[1].t as FType, i = f.locals.push("int") - 1;
       return { k: "let", i, value: { k: "rt", fn: `fready:${lt.key}`, args: [{ k: "field", rec: scrut, t: tt, c: first, i: 0 }], host: { t: "int", partial: true } }, body: { k: "apply", fn: { k: "field", rec: scrut, t: tt, c: first, i: 1 }, t: wt, args: [{ k: "local", i }], tail: false, tmp: f.locals.push(wt) - 1 } };
     };
-    return { k: "case", scrut: expr(args[0], env, f, false), s, t: tt, result: r, arms: tt.cases.map((_, c): SExpr => (c === timer ? sleep({ k: "op", op: "add", args: [now, { k: "field", rec: scrut, t: tt, c, i: 0 }] }, c) : c === at ? sleep({ k: "field", rec: scrut, t: tt, c, i: 0 }, c) : c === first ? ready() : other)) };
+    return { k: "case", scrut: expr(args[0], env, f, false), s, t: tt, result: r, arms: tt.cases.map((_, c): SExpr => (c === timer ? sleep({ k: "op", op: "add", args: [now, { k: "field", rec: scrut, t: tt, c, i: 0 }] }, c) : c === at ? sleep({ k: "field", rec: scrut, t: tt, c, i: 0 }, c) : c === first ? (fibers ? ready() : never) : other)) };
   }
   // A partial function type of these, keyed as stype keys one.
   // One whose closures turned out to take the rest (NeedsSeveral) is
