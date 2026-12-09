@@ -101,3 +101,11 @@ test("filter, not a name here, is told keep", () => {
   const { fill } = session();
   assert.match(fill("f", ["xs"], "filter(xs, (x) => true)"), /did you mean keep\b/);
 });
+
+// I514: a reason that holds whichever meaning is taken leads, alone: a
+// print of what has Choice was said as second's other tuple sizes.
+test("an action under an open Choice is said first, not second's other tuple sizes", () => {
+  const { fill } = session();
+  fill("mean text", ["p"], "show decimals(as float64(p.first) / as float64(p.second), 1)");
+  assert.match(fill("go", ["m"], "print(join all(map(entries of(m), (e) => e.first ++ \" \" ++ mean text(e.second)), \"; \"))"), /^refused: .*go does Console while a Choice is open/);
+});
