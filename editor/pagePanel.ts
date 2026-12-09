@@ -1033,25 +1033,52 @@ export function pagePanels(host: PageHost) {
     if (!hasCoreRuntime()) return failed("this editor has no core IR runtime");
     const code = prog(), title = titleOf(doc()), name = `${slug(title)}.html`;
     // The tab opened now, while the click allows it: one opened when the
-    // page is ready may be taken for a popup and blocked.
-    const tab = open ? window.open("", "_blank") : null;
-    if (tab) { tab.document.title = `${title}: compiling`; tab.document.body.textContent = `Compiling ${title}…`; }
+    // page is ready may be taken for a popup and blocked. It has no opener,
+    // so it runs on a thread of its own: one the editor opened shared the
+    // editor's, and a page that draws slowly held the editor too (I513:
+    // Lights and panes on the CPU, 5 s for the editor to answer a click).
+    // The page is handed to it on a channel it waits on.
+    const tab = open ? openTab(title) : null;
     void savedFor(code, main).then(async (made) => {
       // The runtimes with the solver, read if the page or its sound solves (E280).
       if (scriptSolves(made.script) || (made.sound !== undefined && scriptSolves(made.sound))) await loadSolving(scriptSolves(made.script) ? "both" : "worklet");
-      const url = URL.createObjectURL(new Blob([savedPageFile(title, made, corePageRuntimes(), coreWorkletRuntimes(), host.files())], { type: "text/html" }));
+      const html = savedPageFile(title, made, corePageRuntimes(), coreWorkletRuntimes(), host.files());
+      if (tab) return tab.show(html);
+      const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      if (open) {
-        if (tab && !tab.closed) tab.location.href = url; else window.open(url, "_blank");
-        return;
-      }
       const a = document.createElement("a");
       a.href = url;
       a.download = name;
       a.click();
       ui.note = `Saved ${name}`;
       render();
-    }, (e: unknown) => { tab?.close(); failed(e instanceof Error ? e.message : String(e)); });
+    }, (e: unknown) => { const why = e instanceof Error ? e.message : String(e); tab?.fail(`The page couldn't be compiled: ${why}.`); failed(why); });
+  }
+  // A tab of its own for a page, saying it is compiling until the page
+  // comes; one that never says it's there (a blocked popup) is opened
+  // with the page when it comes, once.
+  function openTab(title: string) {
+    const channel = new BroadcastChannel(`ters-tab-${Math.random().toString(36).slice(2)}`);
+    let there = false, waiting: unknown = null;
+    channel.onmessage = (e) => { if (e.data !== "there") return; there = true; if (waiting !== null) { channel.postMessage(waiting); channel.close(); } };
+    const text = (s: string) => s.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+    const wait = URL.createObjectURL(new Blob([`<!doctype html><meta charset="utf-8"><title>${text(title)}: compiling</title><body style="font: 15px system-ui; margin: 2em">Compiling ${text(title)}…<script>
+const ch = new BroadcastChannel(${JSON.stringify(channel.name)});
+ch.onmessage = (e) => { if (e.data === "there") return; ch.close(); if (e.data.page !== undefined) location.replace(URL.createObjectURL(new Blob([e.data.page], { type: "text/html" }))); else document.body.textContent = e.data.failed; };
+ch.postMessage("there");
+<\/script>`], { type: "text/html" }));
+    window.open(wait, "_blank", "noopener");
+    setTimeout(() => URL.revokeObjectURL(wait), 60_000);
+    const send = (m: { page: string } | { failed: string }) => {
+      if (there) { channel.postMessage(m); channel.close(); return; }
+      waiting = m;
+      setTimeout(() => {
+        if (there) return;
+        channel.close();
+        if ("page" in m) window.open(URL.createObjectURL(new Blob([m.page], { type: "text/html" })), "_blank", "noopener");
+      }, 5000);
+    };
+    return { show: (page: string) => send({ page }), fail: (failed: string) => send({ failed }) };
   }
   // The run's log, saved (C172e): what the page was given and what the
   // world answered it, for a replay to give it again.
