@@ -330,7 +330,8 @@ const FOREIGN: [RegExp, string][] = [
   [/===?/, "equality is one =, as in if x = 1 then …"],
   [/&&/, "write and"],
   [/\|\|/, "write or"],
-  [/(?<![\p{L}\p{N}_')\]])!(?!=)/u, "write not, as in not (x < 1)"],
+  [/(?<![\p{L}\p{N}_')\]])!(?!=)/u, "write not, as in not (x < 1)"],  // I516: % read nothing said.
+  [/%/, "the remainder is remainder(x, 2)"],
 ];
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
@@ -1466,7 +1467,13 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const fields = new Set(Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]));
     const known = [...fields].filter((f) => field.startsWith(f) && /^\s+\S/.test(field.slice(f.length))).sort((a, b) => b.length - a.length)[0];
     if (!fields.has(field) && known) return { error: `after .${known}, “${field.slice(known.length).trim()}” isn't read: no operator starts it` };
-    if (!Object.keys(names).some((id) => names[id] === field && code.nodes[id]?.kind === "field")) return { error: `there's no field named ${field}${closest(field, Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]), scope)}` };
+    if (!Object.keys(names).some((id) => names[id] === field && code.nodes[id]?.kind === "field")) {
+      // A function by that name is called on the value, not read off it
+      // (I517: xs.length said only that there's no field named length).
+      const fn = offered(Object.keys(names).filter((id) => names[id] === field && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
+      if (fn) return { error: `there's no field named ${field}; ${field} is a function: ${field}(${t.slice(0, dot).trim()})` };
+      return { error: `there's no field named ${field}${closest(field, Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]), scope)}` };
+    }
     return typedOut(t.slice(0, dot), code, names, scope);
   }
   // A match isn't read from text yet (E178): say where one is (I142).
@@ -1488,6 +1495,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     .filter((id) => !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant"> | undefined)?.private)))
     .sort((x, y) => +fromLibrary(x) - +fromLibrary(y) || +generic(y) - +generic(x) || +isOperation(code, y) - +isOperation(code, x));
   if (fns.length) return { ref: fns[0] };
+  // x mod 2 reads as one name with spaces in it; mod isn't Ters (I516).
+  const mod = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) ? /^(.+?)\s+mod\s+(.+)$/u.exec(t) : null;
+  if (mod) return { error: `mod isn't Ters: the remainder is remainder(${mod[1]}, ${mod[2]})` };
   if (/^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !/^(if|then|else)$/.test(t)) return { error: `nothing is named ${t} here${closest(t, scope.keys(), scope)}` };
   return inner ?? r;
 }
