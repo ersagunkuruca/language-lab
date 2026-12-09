@@ -395,7 +395,9 @@ const R: Record<string, Omit<RtFn, "name">> = {
       i32.or
       i32.eqz` },
   // The simulated world's clock and schedule (C413): C's runtime keeps
-  // them (c-rt.ts "sim"); WebAssembly doesn't lower `simulated` yet.
+  // them (c-rt.ts "sim"); on WebAssembly they're a frame on the handler
+  // stack (scalar.ts simBegun), so these are never called. C's lowering
+  // looks their types up here.
   "sim.begin": { params: [["seed", "f64"]], result: "f64", locals: [], uses: [], body: `
       unreachable` },
   "sim.end": { params: [], result: "f64", locals: [], uses: [], body: `
