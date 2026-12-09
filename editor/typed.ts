@@ -917,7 +917,7 @@ function leaveOpen(info: Info, t: Typed): Typed {
   const twin = (a: Id, b: Id) => a.replace(/^builtin\.int\./, "builtin.") === b.replace(/^builtin\.int\./, "builtin.");
   // Only a meaning that takes as many inputs as are given is guessed at
   // beside the first, and none of the library's beside the program's own
-  // (I487: a program's neighbours(p) of a pair was offered as the
+  // (I510: a program's neighbours(p) of a pair was offered as the
   // library's three-input neighbours too, and refused as "a Tuple2 or a
   // List"). The others are still tried in turn where the first doesn't fit.
   const inputs = (op: Id) => { const sig = SIGS[op] ? sigType(info, op) : undefined, s = sig ? sigSubst(info) : info.subst; const ty = sig ?? info.typeOf.get(op); const r = ty && s.resolve(ty); return r?.t === "fn" ? r.params.length : -1; };
@@ -1149,7 +1149,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // the view prints it: `unit` is the Unit value, not std's Choice `unit`
   // (I218 M8).
   // Not a library type's own arithmetic, where the one for every number
-  // type has the name (I488: partially(multiply, 3) was Nat's multiply).
+  // type has the name (I511: partially(multiply, 3) was Nat's multiply).
   const arith = (id: Id) => !!LIBRARY.code.nodes[id] && Object.keys(names).some((o) => o.startsWith("builtin.arith.") && names[o] === t);
   if (named && !arith(named)) {
     const v = LIBRARY.code.nodes[named]?.kind === "def" ? parseValue(t, code, names) : undefined;
@@ -1482,7 +1482,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // (I187), as it reads when called, an operation first. Of arithmetic,
   // the one for every number type, as abs is called (I342): Arithmetic's
   // multiply, open, was settled at the first type that has one, and
-  // partially(multiply, 3) was Nat's (I488).
+  // partially(multiply, 3) was Nat's (I511).
   const generic = (id: Id) => id.startsWith("builtin.arith.");
   const fns = offered(Object.keys(names).filter((id) => names[id] === t && (isOperation(code, id) || code.nodes[id]?.kind === "builtin" || code.nodes[id]?.kind === "def"))
     .filter((id) => !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant"> | undefined)?.private)))
@@ -1591,7 +1591,7 @@ function closest(word: string, among: Iterable<string>, scope: Map<string, Id>):
   const scored = [...pool].filter((n) => n && n !== word && Math.abs(n.length - word.length) <= far).map((n) => [n, distance(word, n)] as const).filter(([, d]) => d <= far && d < word.length);
   scored.sort((a, b) => a[1] - b[1] || +scope.has(b[0]) - +scope.has(a[0]));
   // A library function whose note starts with the name typed, as it is
-  // called elsewhere: filter is keep (I489: filter was said to be near
+  // called elsewhere: filter is keep (I512: filter was said to be near
   // footer and folder).
   const called = Object.entries(LIBRARY.comments as Record<string, string>).filter(([id, c]) => c.toLowerCase().startsWith(`${word.toLowerCase()},`) && LIBRARY.names[id]).map(([id]) => LIBRARY.names[id]);
   const near = [...new Set([...called, ...scored.slice(0, 3).map(([n]) => n)])].slice(0, 3);
