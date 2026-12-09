@@ -1034,7 +1034,7 @@ test("replace: a match on an effect's operations reads as a handler", async () =
   assert.match(text("eval", { text: "day or why(\"2026-13-01\")" }), /^= "no: date of: a month from 1 to 12/);
 });
 
-// I478: a block whose last step is a match with its cases on the lines
+// I479: a block whose last step is a match with its cases on the lines
 // after, `{ print("x"); match t` then `nil → 1`, wasn't read ("isn't read
 // as a whole"); steps written on lines read.
 test("replace: a block ending in a match whose cases are on the lines after", async () => {

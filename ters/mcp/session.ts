@@ -492,7 +492,7 @@ export class Session {
   private nestedIn(code: Code, names: Names, hole: Id, t: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } | null {
     const groups = nestedMatches(t);
     // A block whose last steps are a match with its cases on the lines
-    // after, `{ print("x"); match t` then `nil → 1` (I478): read as its
+    // after, `{ print("x"); match t` then `nil → 1` (I479): read as its
     // steps on lines, the match's cases under it.
     const lined = !groups.length && t.includes("\n") ? blockSteps(t, []) : null;
     if (lined && lined.some((x) => x.includes("\n") && /^(match|handle|fold)\s/.test(x))) return this.fill(code, names, hole, lined.join("\n"), def, as);
@@ -1630,7 +1630,7 @@ function blockSteps(t: string, groups: { from: number; to: number }[]): string[]
   parts.push(s.slice(start, -1));
   const out = parts.map((x) => x.trim());
   // A step over lines (`{ print(x); match t` with its cases on the lines
-  // after, I478) stays one step: its later lines go under it.
+  // after, I479) stays one step: its later lines go under it.
   return out.length > 1 && out.every(Boolean) ? out.map((x) => x.replace(/\n/g, "\n  ")) : null;
 }
 
