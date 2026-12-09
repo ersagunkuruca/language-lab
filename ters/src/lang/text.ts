@@ -92,22 +92,12 @@ export function collate(a: string, b: string, tag: string): number {
 }
 export const graphemeCount = (t: string): number => { let n = 0; segmenter ??= new Intl.Segmenter("und", { granularity: "grapheme" }); for (const _ of segmenter.segment(t)) n++; return n; };
 
-// Each position where `part` starts, in order, overlapping ones too
-// (find("aaa", "aa") is 0 and 1); none if it isn't there (Choice). Every
-// position, as LIBRARY.md says (Ersagun 2026-12-09): it gave only the
-// first.
+// The first position where `part` starts; no answer if it isn't there
+// (Choice).
 export function find(t: string, part: string): Int[] {
-  const out: number[] = [];
-  for (let i = t.indexOf(part); i >= 0 && i <= t.length; i = t.indexOf(part, i + 1)) {
-    out.push(i);
-    if (i === t.length) break;
-  }
-  if (!out.length || !wide.test(t)) return out;
-  // Code points, not UTF-16 units: a position inside a pair isn't one.
-  const at = new Map<number, number>();
-  let k = 0;
-  for (let u = 0; u <= t.length; k++) { at.set(u, k); if (u === t.length) break; u += t.codePointAt(u)! > 0xffff ? 2 : 1; }
-  return out.filter((u) => at.has(u)).map((u) => at.get(u)!);
+  const i = t.indexOf(part);
+  if (i < 0) return [];
+  return [wide.test(t) ? Array.from(t.slice(0, i)).length : i];
 }
 
 export const split = (t: string, by: string): string[] => (by === "" ? chars(t) : t.split(by));
