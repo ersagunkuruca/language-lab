@@ -1191,3 +1191,17 @@ test("replace: a match as one of a call's several inputs", async () => {
   assert.doesNotMatch(text("replace", { at: "with next", find: "□", text: "cons(k, match o; none → []; some(n) → [n, n])" }), /no function named|isn't read/);
   assert.equal(text("eval", { text: "(with next(1, none), with next(1, some(2)))" }), "= ([1], [1, 2, 2]) : (List a, List b) where a, b are Numbers");
 });
+
+// I498: steps as one of a call's inputs, on lines whose value goes deeper
+// (as the view prints one), were read as one line each and refused.
+test("replace: steps on lines as one of a call's inputs", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "after star", kind: "function", params: ["t"] });
+  assert.doesNotMatch(text("replace", { at: "after star", find: "□", text: "first(\n  i = first(find(t, \"*\"), else -1)\n  if i < 0\n    then fail()\n    else i + 1,\n  else 0\n)" }), /no function named|isn't read|nothing is named/);
+  assert.equal(text("eval", { text: "(after star(\"ab*c\"), after star(\"abc\"))" }), "= (3, 0) : (Int, Int)");
+});
