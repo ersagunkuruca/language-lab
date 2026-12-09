@@ -1,5 +1,5 @@
 // The person's time zone and locale, and asking for a permission, in a
-// WASI command (I474): they had no WASI runtime function, so a program
+// WASI command (I481): they had no WASI runtime function, so a program
 // using them didn't build ("no runtime function wasi.myTimeZone"). They
 // read the environment as C's do on Linux (c-rt.ts world.myTimeZone,
 // world.myLocale), and a permission is granted, as on C's command line.
