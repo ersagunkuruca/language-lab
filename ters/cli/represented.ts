@@ -17,6 +17,7 @@ import { replaceReads } from "../../compiler/src/replace-reads.ts";
 import { poolShapes } from "../../compiler/src/pool-shapes.ts";
 import { firstSorted } from "../../compiler/src/first-sorted.ts";
 import { intCases, usesIntCases } from "../src/lang/int-cases.ts";
+import { searchesInPlace, usesSearchesByName } from "../src/lang/searches-in-place.ts";
 import { jsonByType, usesJsonByType } from "../src/lang/json-by-type.ts";
 import { expandArrayGradients } from "../src/lang/pullback.ts";
 import { TREES } from "../src/lang/library.ts";
@@ -132,7 +133,10 @@ function representedIn<P extends Program>(p00: P, main: Id, hostMaps: boolean, t
   // A match on an Int's cases written out on Int first (int-cases.ts,
   // L249b): what it gives is a Nat, stored as the chooser picks.
   const cased = usesIntCases(p00.code) ? intCases(p00.code, p00.info, p00.names) : null;
-  const p02 = cased ? { ...p00, ...cased } : p00;
+  const p03 = cased ? { ...p00, ...cased } : p00;
+  // A search given by name, all(meeting), written in place (I491).
+  const inPlace = usesSearchesByName(p03.code) ? searchesInPlace(p03.code, p03.info, p03.names) : null;
+  const p02 = inPlace ? { ...p03, ...inPlace } : p03;
   // json of and from json written out per type first (json-by-type.ts),
   // the program's own, so a Map they spell is stored as the program's
   // are and read through that store's entries of (I492: a Map with Text
