@@ -102,6 +102,15 @@ test("filter, not a name here, is told keep", () => {
   assert.match(fill("f", ["xs"], "filter(xs, (x) => true)"), /did you mean keep\b/);
 });
 
+// I515: a name the word typed starts, as it is shortened elsewhere: min
+// is minimum, upper uppercase, zip zipped.
+test("min, upper and zip, not names here, are told minimum, uppercase and zipped", () => {
+  const { fill } = session();
+  assert.match(fill("a", ["xs"], "min(xs)"), /did you mean .*\bminimum\b/);
+  assert.match(fill("b", ["t"], "upper(t)"), /did you mean uppercase\?/);
+  assert.match(fill("c", ["xs"], "zip(xs, xs)"), /did you mean zipped\?/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
