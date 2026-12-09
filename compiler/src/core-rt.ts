@@ -50,10 +50,13 @@ export class Aborted { reason: unknown; esc: number; constructor(reason: unknown
 export const FAIL = { fail: true }, OUT = { out: true };
 // A search's answers counted or gathered (C43): the search a closure of
 // the rest, each answer told to go on.
-const searchRun = (search: unknown, each: (v: unknown) => void): void => { const c = search as { code: (...xs: unknown[]) => unknown }; c.code(c, (v: unknown) => { each(v); return FAIL; }); };
+// A call that fails before the search's first choice (`first(f(x), else
+// …)` where f(x) has no answer) throws FAIL past every choice: no answers.
+const searched = (search: unknown, k: (v: unknown) => unknown): void => { const c = search as { code: (...xs: unknown[]) => unknown }; try { c.code(c, k); } catch (e) { if (e !== FAIL) throw e; } };
+const searchRun = (search: unknown, each: (v: unknown) => void): void => searched(search, (v: unknown) => { each(v); return FAIL; });
 export const countEvery = (search: unknown): number => { let n = 0; searchRun(search, () => n++); return n; };
 export const allEvery = (search: unknown): unknown[] => { const out: unknown[] = []; searchRun(search, (v) => out.push(v)); return out; };
-export const firstOf = (search: unknown): unknown[] => { let out: unknown[] = []; const c = search as { code: (...xs: unknown[]) => unknown }; c.code(c, (v: unknown) => { out = [v]; return true; }); return out; };
+export const firstOf = (search: unknown): unknown[] => { let out: unknown[] = []; searched(search, (v: unknown) => { out = [v]; return true; }); return out; };
 // What runs side by side (core-branches.ts), given by a script that does
 // (C251c): its runtime names, its world's operations, and the hand-over
 // of its functions to workers.
@@ -143,6 +146,8 @@ const OWN: Record<string, (...xs: never[]) => unknown> = {
     return I.norm(x);
   },
   // run.ts's, which the evaluator has outside std.ts.
+  // Each position where part starts, a list (find's answers, scalar.ts).
+  "text.positions": (t: string, p: string) => wholeList(T.find(t, p).map((i) => (madeItem(Number(i)), i))),
   "number.range": (n: number) => wholeList(Array.from({ length: Math.max(0, n) }, (_, i) => (madeItem(i), i))),
   // A choice over number.range's items as one Float64 (range-choices.ts).
   "range.of": (x: number) => rangeCount(x) * 2 ** 26,

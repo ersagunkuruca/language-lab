@@ -682,6 +682,24 @@ static double lab_rand_restore(double a, double b, double c, double d) { lab__r[
   lab_st = 1;
   return LAB_SMALL(0);
 }` },
+  // Each character position where part starts, in order (find's answers,
+  // scalar.ts), overlapping ones too: built from the end.
+  "text.positions": {
+    uses: [],
+    c: (l) => `static lab_cell *lab_text_positions(lab_cell *t, lab_cell *part) {
+  const uint8_t *b = LAB_TB(t), *p = LAB_TB(part);
+  uint32_t n = LAB_TN(t), m = LAB_TN(part);
+  int64_t k = 0;
+  for (uint32_t j = 0; j < n; j++) k += (b[j] & 0xC0) != 0x80;
+  lab_cell *acc = &${l.nil};
+  for (uint32_t i = n + 1; i-- > 0;) {
+    if (i < n && (b[i] & 0xC0) == 0x80) continue;
+    if (i + m <= n && (!m || !memcmp(b + i, p, m))) { ${l.cons} *c = lab_new(sizeof(${l.cons}), ${l.type}, ${l.tag}); c->f${l.head} = LAB_SMALL(k); c->f${1 - l.head} = acc; acc = (lab_cell *)c; }
+    k--;
+  }
+  lab_drop(t); lab_drop(part);
+  return acc;
+}` },
   // A one-character text's number.
   "text.code": {
     uses: [],
