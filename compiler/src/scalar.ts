@@ -534,7 +534,11 @@ export type SExpr =
   // A handler's release (L213a, core IR only): body's value, with release
   // run once after it however body ends (its value, an Abort, a stop),
   // as the evaluator runs it on every exit.
-  | { k: "released"; body: SExpr; release: SExpr; t: LType; st?: number }
+  // `outside` (I482): where body has several answers, run as the rest of
+  // the search starts on each, and once it ends however it ends: a
+  // program's own handler's frame taken there and given back, or a
+  // perform's frame, taken for its case, given back there and taken again.
+  | { k: "released"; body: SExpr; release: SExpr; t: LType; st?: number; outside?: [SExpr, SExpr] }
   // W4d, gone after lowering: `one of` a list (t), anywhere, and a
   // handler's search (first, optional, all, count) to be made into code
   // once it's known whether it has several answers.
@@ -1211,6 +1215,24 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         return z?.t === "fn" && info.subst.resolveRow(z.eff).effs.some((x) => x === CHOICE || escaping(x) || failingOwn.has(x));
       });
       if (fails) { failingOwn.add(e); more = true; }
+    }
+  }
+  // The program's own effects a case of which may wait (WAIT, AWAIT, an
+  // operation answered later, or another such effect): elsewhere a case's
+  // closure is taken to wait wherever its type is a several one (I482).
+  const waitingOwn = new Set<Id>();
+  for (let more = failingArms.length > 0; more;) {
+    more = false;
+    for (const a of failingArms) {
+      const e = tailOps.get(a.variant!)!;
+      if (waitingOwn.has(e)) continue;
+      const waitsHere = subtree(code, a.body).some((id) => {
+        const c = code.nodes[id];
+        if (!c || !isCall(c)) return false;
+        const t = info.typeOf.get(c.fn), z = t && info.subst.zonk(t);
+        return z?.t === "fn" && info.subst.resolveRow(z.eff).effs.some((x) => x === WAIT || x === AWAIT || laterEffs.has(x) || waitingOwn.has(x));
+      });
+      if (waitsHere) { waitingOwn.add(e); more = true; }
     }
   }
   const partialEff = (e: Id) => e === CHOICE || e === DIVERGE || escaping(e) || failingOwn.has(e) || (!!opts.cells && !opts.host && (e === VIEW_ROW || e === HANDLER_ROW || e === SOUND_ROW));
@@ -2088,12 +2110,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
             // handler's, as the evaluator runs it.
             const ps = n.args.map((a) => stype(zonk(a)));
             if (ps.some((p) => !p)) throw new Refused(`uses ${nm(target)} on ${OTHER}`);
-            const ft = fnOf(ps as LType[], t);
+            const ft0 = fnOf(ps as LType[], t), ft: FType = ft0.waits && !waitingOwn.has(e) ? (({ waits: _, ...t0 }) => t0)(ft0) : ft0;
             // The inputs first, then the frame taken: an input may perform
             // an operation of the same handler, `set(get() + 1)` (I468).
             const xs = args().map((value, i) => ({ i: f.locals.push(ps[i]!) - 1, value }));
             const call: SExpr = { k: "apply", fn: { k: "rt", fn: `htake:${e}:${op}`, args: [], host: { t: ft, partial: false } }, t: ft, args: xs.map((x): SExpr => ({ k: "local", i: x.i })), tail: false, tmp: f.locals.push(ft) - 1 };
-            const taken: SExpr = { k: "released", body: call, release: { k: "rt", fn: `hgive:${e}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1 };
+            const taken: SExpr = { k: "released", body: call, release: stackOp("hgive", e), t, st: f.locals.push("i32") - 1, outside: [stackOp("hgive", e), stackOp("hrest", e)] };
             return xs.reduceRight<SExpr>((body, x) => ({ k: "let", i: x.i, value: x.value, body }), taken);
           }
           return { k: "rt", fn: `perform:${e}:${op}${t === "i32" ? ":bool" : ""}`, args: args(), host: { t, partial: true } };
@@ -4556,6 +4578,8 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       return { k: "released", body: value, release: rt(`hcut:${e}`, [n], "i32"), t: boxed ? t : "i32", st: at(g, "i32") };
     }));
   }
+  // An operation on a program's own handlers' stack of frames (L213c4).
+  function stackOp(op: "hrest" | "hgive" | "hpop", e: Id): SExpr { return { k: "rt", fn: `${op}:${e}`, args: [], host: { t: "i32", partial: false } }; }
   function handleOps(n: NodeOf<"match">, e: Id, id: Id, env: Map<Id, number>, f: SFunc, later = false, fin?: NodeOf<"lambda">): SExpr {
     const t = stype(zonk(id));
     if (!t) throw new Refused(`handles ${nm(e)} with a value that is ${OTHER}`);
@@ -4623,14 +4647,16 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       });
       return { k: "world", op: `${name}:out`, aborts: false, args: [body, ...cases, ...finished], t, suspends: true };
     }
-    if (cps(body) || finTag === ":finK") throw new Refused(`handles ${nm(e)} around a wait or several answers (not lowered yet)`);
+    if ((cps(body) && !(tailOwn.has(e) && !waits(funcs[(body as Extract<SExpr, { k: "closure" }>).fn].body))) || finTag === ":finK") throw new Refused(`handles ${nm(e)} around a wait or several answers (not lowered yet)`);
     if (tailOwn.has(e)) {
       // C (L213c4): the cases pushed, the code run, and popped however it
       // ends (a release).
-      const bt = (body as Extract<SExpr, { k: "closure" }>).t;
+      // A several type's closures are taken to wait (fnOf); this one's code
+      // only searches (I482).
+      const bc = body as Extract<SExpr, { k: "closure" }>, bt: FType = bc.t.waits && !waits(funcs[bc.fn].body) ? (({ waits: _, ...t0 }) => t0)(bc.t) : bc.t;
       const i = f.locals.push("i32") - 1;
       return { k: "let", i, value: { k: "rt", fn: `hpush:${e}`, args: cases, host: { t: "i32", partial: false } },
-        body: { k: "released", body: { k: "apply", fn: body, t: bt, args: [], tail: false, tmp: f.locals.push(bt) - 1 }, release: { k: "rt", fn: `hpop:${e}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1 } };
+        body: { k: "released", body: { k: "apply", fn: body, t: bt, args: [], tail: false, tmp: f.locals.push(bt) - 1 }, release: { k: "rt", fn: `hpop:${e}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", e), stackOp("hgive", e)] } };
     }
     return { k: "rt", fn: `handleOps:${e}${t === "i32" ? ":bool" : ""}${finTag}`, args: [body, ...cases, ...finished], host: { t, partial: true } };
   }
@@ -6165,6 +6191,16 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           return { k: "let", i: a, value: v, body: { k: "let", i: g.locals.push("i32") - 1, value: mark("rest.in"), body: run } };
         } };
         return { ...e, body: cps(e.body, rest, false, g), arm: cps(e.arm, j, false, g), t: "i32", frame: fr };
+      }
+      // A program's own handler around several answers (I482): each answer
+      // goes on to the rest outside it, so while the rest runs the frame is
+      // taken (an operation there is the next handler's, as the evaluator
+      // runs it), and given back however the rest ends.
+      case "released": {
+        if (!e.outside || !several(e.body)) break;
+        const [enter, leave] = e.outside;
+        const rest: Cont = { gen: (v) => ({ k: "let", i: g.locals.push("i32") - 1, value: enter, body: { k: "released", body: k.gen(v, false), release: leave, t: "i32", st: g.locals.push("i32") - 1 } }) };
+        return { ...e, body: cps(e.body, rest, false, g), t: "i32" };
       }
       case "attempt": {
         if (several(e.body)) break;

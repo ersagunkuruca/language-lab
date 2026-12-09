@@ -117,7 +117,7 @@ const INT32_RT: Op[] = ["iadd", "isub", "imul", "ineg", "iabs", "iquot", "irem",
 // Where a shader's flag is set or read.
 // A program's own handlers (L213c8): their runtime names, and the stack's
 // frames, each an effect's number and up to FRAME - 1 cases.
-const STACK = /^(hpush|hpop|handler|hhas|htake|hgive|hdepth|hcut|hoff|hon):([^:]+)(?::(\d+))?$/;
+const STACK = /^(hpush|hpop|handler|hhas|htake|hrest|hgive|hdepth|hcut|hoff|hon):([^:]+)(?::(\d+))?$/;
 // A fold's stack's own functions (C327d), by the data type's place.
 const FSTACK = /^fstack\.(push|top|pop)\.(\d+)$/;
 // A view held by value's (C327c2, wasm-views.ts).
@@ -272,6 +272,19 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
         "global.get $hs", `i32.const ${TAKEN + 1}`, "local.get $t", "i32.add", "local.get $k", "ref.i31", "array.set $hstack",
         ...taken(["local.get $t", "i32.const 1", "i32.add", "ref.i31", "array.set $hstack"]),
         "global.get $hs", "local.get $k", `i32.const ${FRAME}`, "i32.mul", `i32.const ${Number(op) + 1}`, "i32.add", "array.get $hstack",
+      ].join("\n"),
+    };
+    // The nearest frame of effect n taken while the rest of a search runs
+    // outside it (I482), as htake takes it, its case not called.
+    if (kind === "hrest") return {
+      name, params: [], result: "i32", locals: [["k", "i32"], ["t", "i32"]], uses: [], native: true,
+      body: [
+        ...free, "local.get $k", "i32.const 0", "i32.lt_s", "if void", "unreachable", "end",
+        "global.get $hs", "local.get $k", `i32.const ${FRAME}`, "i32.mul", `i32.const ${n + BUSY}`, "ref.i31", "array.set $hstack",
+        ...count, "local.set $t",
+        "global.get $hs", `i32.const ${TAKEN + 1}`, "local.get $t", "i32.add", "local.get $k", "ref.i31", "array.set $hstack",
+        ...taken(["local.get $t", "i32.const 1", "i32.add", "ref.i31", "array.set $hstack"]),
+        "i32.const 0",
       ].join("\n"),
     };
     if (kind === "hgive") return {
