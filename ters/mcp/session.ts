@@ -812,7 +812,12 @@ export class Session {
     // `["-", ">", ..rest] → …`, `pair(0, y) → …`: read as the nested
     // matches they stand for, a case's value or case on a field a match on
     // that field (patterns.ts reads them back as these rows).
-    const nested = nestedPatterns(on, cases);
+    const fieldless = new Set(["nil", "none"]);
+    for (const d of code.defs) {
+      const td = code.nodes[(code.nodes[d] as NodeOf<"def"> | undefined)?.body ?? ""];
+      if (td?.kind === "typedef" && !LIBRARY.code.nodes[d]) for (const v of td.variants) if (!(code.nodes[v] as NodeOf<"variant">).fields.length && all[v]) fieldless.add(norm(all[v]));
+    }
+    const nested = nestedPatterns(on, cases, (n) => fieldless.has(n));
     if (typeof nested === "string") return this.fill(code, names, hole, nested, def, as);
     if (nested) return nested;
     // List patterns (M2): `[a, b] → …`, `[] → …`, with `otherwise →` for
@@ -831,6 +836,7 @@ export class Session {
         // `..more` last: the rest of the list, however long (I340: read as
         // a fourth item, `[before, at, after, ..more]` matched four items).
         const at = items.findIndex((x) => x.startsWith(".."));
+        if (items.some((x) => x.startsWith("..."))) return { ok: false, reason: `a list pattern's rest is written with two dots, ..${items.find((x) => x.startsWith("..."))!.slice(3)}` };
         if (at >= 0 && at !== items.length - 1) return { ok: false, reason: `a list pattern's rest, ${items[at]}, comes last` };
         const rest = at >= 0 ? items.pop()!.slice(2).trim() || "_" : undefined;
         written.push({ names: items, rest, body: dedent(k[2]) || "□" });
@@ -870,7 +876,9 @@ export class Session {
     const written = read.map((k) => norm(k![1]));
     const types = code.defs.filter((d) => {
       const b = (code.nodes[d] as NodeOf<"def"> | undefined)?.body, td = b ? code.nodes[b] : undefined;
-      return td?.kind === "typedef" && written.every((w) => td.variants.some((v) => norm(all[v] ?? "") === w));
+      // A case written with its fields names a variant with that many
+      // (`tuple(x, y)` is Tuple2's, not Tuple3's; I482).
+      return td?.kind === "typedef" && read.every((k) => td.variants.some((v) => norm(all[v] ?? "") === norm(k![1]) && (!k![2]?.trim() || (code.nodes[v] as NodeOf<"variant">).fields.length === topLevel(k![2], ",").length)));
     });
     const of = types.length === 1 ? types[0] : types.find((d) => !LIBRARY.code.nodes[d]);
     const split = T.splitOn(code, names, editorInfo(code, names), hole, binder, of);
@@ -1492,6 +1500,19 @@ function arrowAt(t: string): number {
   return -1;
 }
 
+// Whether the bracket opening t closes at its end, `(a, b)` and not `(a)(b)`.
+function closesAtEnd(t: string): boolean {
+  let depth = 0, q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === "\\") i++; else if (c === '"') q = false; continue; }
+    if (c === '"') q = true;
+    else if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c) && --depth === 0 && i < t.length - 1) return false;
+  }
+  return true;
+}
+
 function readPattern(t: string, isCase: (n: string) => boolean): P | string {
   t = t.trim();
   if (t === "_") return { k: "any" };
@@ -1506,6 +1527,7 @@ function readPattern(t: string, isCase: (n: string) => boolean): P | string {
     const items = t.slice(1, -1).trim() ? topLevel(t.slice(1, -1), ",") : [];
     const last = items.at(-1);
     const rest = last?.startsWith("..") ? items.pop()!.slice(2).trim() || "_" : undefined;
+    if (last?.startsWith("...")) return `a list pattern's rest is written with two dots, ..${last.slice(3)}`;
     if (items.some((x) => x.startsWith(".."))) return `a list pattern's rest comes last: ${t}`;
     let out: P | string = rest === undefined ? { k: "con", name: "nil", args: [] } : readPattern(rest, isCase);
     for (const x of items.reverse()) {
@@ -1515,6 +1537,14 @@ function readPattern(t: string, isCase: (n: string) => boolean): P | string {
       out = { k: "con", name: "cons", args: [head, out] };
     }
     return out;
+  }
+  // `(x, y)`: a tuple, Tuple2's case (I482); `(p)` is p.
+  if (t.startsWith("(") && t.endsWith(")") && topLevel(t.slice(1, -1), ",").length > 0 && closesAtEnd(t)) {
+    const items = topLevel(t.slice(1, -1), ",");
+    if (items.length === 1) return readPattern(items[0], isCase);
+    const args = items.map((a) => readPattern(a, isCase));
+    const bad = args.find((a) => typeof a === "string");
+    return bad !== undefined ? bad : { k: "con", name: "tuple", args: args as P[] };
   }
   const call = /^([^()]+?)\s*\(([\s\S]*)\)$/.exec(t);
   if (call) {
@@ -1528,7 +1558,7 @@ function readPattern(t: string, isCase: (n: string) => boolean): P | string {
   return `a pattern is a name, _, a value, a case with its fields or a list, not ${t}`;
 }
 
-type PRow = { pats: P[]; lets: [string, string][]; body: string };
+type PRow = { pats: P[]; lets: [string, string][]; body: string; row?: number };
 
 // Rows of patterns as the matches they stand for, one column at a time,
 // the first that the first row tests (a match compiler, as in Wadler's
@@ -1536,7 +1566,7 @@ type PRow = { pats: P[]; lets: [string, string][]; body: string };
 // match on that column, a case for each value or case its rows test, each
 // with the rows that test it or take anything there, and otherwise the
 // rows that take anything. A name taken is a step naming the value.
-function patternMatch(on: string[], rows: PRow[], fallback: string, fresh: (base: string) => string): string {
+function patternMatch(on: string[], rows: PRow[], fallback: string, fresh: (base: string) => string, used = new Set<number>()): string {
   if (!rows.length) return fallback;
   const block = (t: string) => t.split("\n").map((l) => "    " + l).join("\n");
   // A name for all of a value is a step naming it, and its pattern tested.
@@ -1545,6 +1575,7 @@ function patternMatch(on: string[], rows: PRow[], fallback: string, fresh: (base
   const col = r0.pats.findIndex((p) => p.k === "lit" || p.k === "con");
   if (col < 0) {
     const lets = [...r0.lets, ...r0.pats.flatMap((p, i): [string, string][] => (p.k === "var" && p.name !== on[i] ? [[p.name, on[i]]] : []))];
+    if (r0.row !== undefined) used.add(r0.row);
     return [...lets.map(([n, v]) => `${n} = ${v}`), r0.body].join("\n");
   }
   const s = on[col];
@@ -1552,7 +1583,7 @@ function patternMatch(on: string[], rows: PRow[], fallback: string, fresh: (base
   // A row that takes anything here, with its name for it.
   const taking = (r: PRow, put: P[]): PRow => {
     const p = r.pats[col];
-    return { pats: without(r.pats, put), lets: p.k === "var" && p.name !== s ? [...r.lets, [p.name, s]] : r.lets, body: r.body };
+    return { pats: without(r.pats, put), lets: p.k === "var" && p.name !== s ? [...r.lets, [p.name, s]] : r.lets, body: r.body, row: r.row };
   };
   const anyRows = rows.filter((r) => r.pats[col].k === "var" || r.pats[col].k === "any");
   const tested = (r: PRow) => r.pats[col] as Extract<P, { k: "lit" | "con" }>;
@@ -1564,7 +1595,7 @@ function patternMatch(on: string[], rows: PRow[], fallback: string, fresh: (base
     const first = rows.map(tested).find((p) => (p.k === "lit" ? p.text : p.name) === h)!;
     if (first.k === "lit") {
       const sub = mine.map((r) => (r.pats[col].k === "lit" ? { ...r, pats: without(r.pats) } : taking(r, [])));
-      lines.push(`  ${h} →`, block(patternMatch(without(on), sub, fallback, fresh)));
+      lines.push(`  ${h} →`, block(patternMatch(without(on), sub, fallback, fresh, used)));
       continue;
     }
     const n = first.args.length;
@@ -1577,31 +1608,40 @@ function patternMatch(on: string[], rows: PRow[], fallback: string, fresh: (base
       return name && !on.includes(name) && said.every((p) => named(p) === undefined || named(p) === name) ? name : fresh(h === "cons" ? (i ? "rest" : "item") : "field");
     });
     const sub = mine.map((r) => { const p = r.pats[col]; return p.k === "con" ? { ...r, pats: without(r.pats, p.args) } : taking(r, fields.map((): P => ({ k: "any" }))); });
-    lines.push(`  ${h}${n ? `(${fields.join(", ")})` : ""} →`, block(patternMatch(without(on, fields), sub, fallback, fresh)));
+    lines.push(`  ${h}${n ? `(${fields.join(", ")})` : ""} →`, block(patternMatch(without(on, fields), sub, fallback, fresh, used)));
   }
-  lines.push("  otherwise →", block(patternMatch(without(on), anyRows.map((r) => taking(r, [])), fallback, fresh)));
+  lines.push("  otherwise →", block(patternMatch(without(on), anyRows.map((r) => taking(r, [])), fallback, fresh, used)));
   return lines.join("\n");
 }
 
 // The text of the nested matches a match's cases stand for, when a case
 // has a pattern inside a pattern (L290b); null when none has; ok false
-// when one doesn't read.
-function nestedPatterns(on: string, cases: string[]): string | { ok: false; reason: string } | null {
-  const rows: PRow[] = [];
+// when one doesn't read. A name in a pattern names its field, but for a
+// case with no fields that the program's own types have, and nil and none
+// (I483): `cons(lp, rest)` is the case lp, as the view prints it.
+function nestedPatterns(on: string, cases: string[], isCase: (n: string) => boolean = (n) => n === "nil"): string | { ok: false; reason: string } | null {
+  const rows: PRow[] = [], heads: string[] = [];
   let fallback = "□", deep = false;
   for (const c of cases) {
     const at = arrowAt(c);
     if (at < 0) return null;
     const head = c.slice(0, at).trim(), body = dedent(c.slice(at + (c[at] === "→" ? 1 : 2))) || "□";
     if (head === "otherwise") { fallback = body; continue; }
-    const p = readPattern(head, (n) => n === "nil");
+    const p = readPattern(head, isCase);
     if (typeof p === "string") return null;
-    if (p.k === "as" || (p.k === "con" && p.args.some((a) => a.k === "lit" || a.k === "con" || a.k === "as") && !(head.startsWith("[") && listOnly(p)))) deep = true;
-    rows.push({ pats: [p], lets: [], body });
+    if (p.k === "as" || head.startsWith("(") || (p.k === "con" && p.args.some((a) => a.k === "lit" || a.k === "con" || a.k === "as") && !(head.startsWith("[") && listOnly(p)))) deep = true;
+    rows.push({ pats: [p], lets: [], body, row: rows.length });
+    heads.push(head);
   }
   if (!deep) return null;
   let k = 0;
-  return patternMatch([on], rows, fallback, (base) => `${base} ${++k}`);
+  const used = new Set<number>();
+  const text = patternMatch([on], rows, fallback, (base) => `${base} ${++k}`, used);
+  // A case an earlier one takes every value of is never reached: said, not
+  // dropped (I483).
+  const never = rows.findIndex((r) => !used.has(r.row!));
+  if (never >= 0) return { ok: false, reason: `the case ${heads[never]} is never reached: a case before it takes every value it would` };
+  return text;
 }
 
 // A list pattern of names alone, [a, b, ..rest], which listMatch reads.

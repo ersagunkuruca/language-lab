@@ -8902,7 +8902,7 @@ export function wasiStop(sites: { name?: string }[]): Omit<RtFn, "name"> {
 export const runtime = (name: string): RtFn => {
   // A program's own handlers (L213c8): only their shapes here; wasm.ts
   // writes each (`stackRt`), knowing its cases and its effect's number.
-  if (/^(hpush|hpop|handler|hhas|htake|hgive|hdepth|hcut|hoff|hon):/.test(name)) return { name, params: [], result: "i32", locals: [], uses: [], body: "unreachable", native: true };
+  if (/^(hpush|hpop|handler|hhas|htake|hrest|hgive|hdepth|hcut|hoff|hon):/.test(name)) return { name, params: [], result: "i32", locals: [], uses: [], body: "unreachable", native: true };
   const tb = /^table\.(\w+)\.t\d+(?:\.e\d+)?(?:\.a(\d+))?$/.exec(name);
   if (tb) {
     if (!TABLES[tb[1]]) throw new Error(`no runtime function ${name}`);
@@ -9125,6 +9125,7 @@ export const WASI_IMPORTS: Record<string, { params: ("i32" | "i64")[]; result: "
   proc_exit: { params: ["i32"], result: null },
   random_get: { params: ["i32", "i32"], result: "i32" },
   clock_time_get: { params: ["i32", "i64", "i32"], result: "i32" },
+  poll_oneoff: { params: ["i32", "i32", "i32", "i32"], result: "i32" },
 };
 // WASI's errors (wasi_snapshot_preview1 errno) and rights.
 const E = { ACCES: 2, ISDIR: 31, NOENT: 44, NOTDIR: 54, PERM: 63, NOTCAPABLE: 76 };
@@ -9335,6 +9336,51 @@ const WASI: Record<string, Omit<RtFn, "name">> = {
       i64.const 1000000
       i64.div_u
       f64.convert_i64_u` },
+  // A wait of so many milliseconds (C44a, as C's lab_world_sleep): one
+  // subscription to the monotonic clock, relative, at 0 (48 bytes), its
+  // event at 48, the count at 80; none for a wait that isn't after now.
+  "wasi.sleep": { params: [["ms", "f64"]], result: "void", locals: [], uses: ["wasi_poll_oneoff"], body: `
+      local.get $ms
+      f64.const 0
+      f64.gt
+      if void
+        i32.const 0
+        i64.const 0
+        i64.store
+        i32.const 8
+        i64.const 0
+        i64.store
+        i32.const 16
+        i32.const 1
+        i32.store
+        i32.const 24
+        local.get $ms
+        f64.const 1000000
+        f64.mul
+        i64.trunc_sat_f64_s
+        i64.store
+        i32.const 32
+        i64.const 0
+        i64.store
+        i32.const 40
+        i64.const 0
+        i64.store
+        i32.const 0
+        i32.const 48
+        i32.const 1
+        i32.const 80
+        call $wasi_poll_oneoff
+        drop
+      end` },
+  // An await of a timer or a ticket at a moment (C44): with no together
+  // or race to park in (WebAssembly has no fibers yet, L57), the program
+  // sleeps till then, as C's lab__fpark does outside any.
+  "fpark": { params: [["at", "f64"]], result: "i32", locals: [], uses: ["wasi.sleep", "wasi.now"], body: `
+      local.get $at
+      call $wasi.now
+      f64.sub
+      call $wasi.sleep
+      i32.const 0` },
   "wasi.print": { params: [["t", "text"]], result: "void", locals: [], uses: ["wasi.line"], body: "i32.const 1\nlocal.get $t\ncall $wasi.line" },
   "wasi.logLine": { params: [["t", "text"]], result: "void", locals: [], uses: ["wasi.line"], body: "i32.const 2\nlocal.get $t\ncall $wasi.line" },
   "wasi.printError": { params: [["t", "text"]], result: "void", locals: [], uses: ["wasi.line"], body: "i32.const 2\nlocal.get $t\ncall $wasi.line" },
@@ -9830,6 +9876,10 @@ const WASI: Record<string, Omit<RtFn, "name">> = {
       local.get $b
       call $wasi.writeBytes`,
   },
+  // Asking for a permission (L236): on the command line the person who
+  // ran the program has granted what it does already, as C's (c-rt.ts
+  // world.askPermission with no asker) and compiled JS's answer: yes.
+  "wasi.askPermission": { params: [["what", "text"]], result: "i32", locals: [], uses: [], body: "i32.const 1" },
   "wasi.askForFile": {
     params: [["kinds", "text"]], result: "Bytes" as VT, partial: true, list: "std.list<type.int<>>", locals: [], uses: [],
     body: `
@@ -10341,6 +10391,269 @@ const WASI: Record<string, Omit<RtFn, "name">> = {
       i32.add
       local.set $i`)}
       call $TextOption.none`,
+  },
+  // An environment variable's value, empty when there is none (my time
+  // zone and my locale read theirs as C's do).
+  "wasi.env": {
+    params: [["name", "text"]], result: "text", locals: [["count", "i32"], ["i", "i32"], ["p", "i32"], ["n", "i32"], ["j", "i32"], ["ok", "i32"], ["len", "i32"]], uses: ["wasi.room", "wasi.take", "wasi_environ_sizes_get", "wasi_environ_get"], list: "std.list<type.int<>>",
+    body: `
+      i32.const 0
+      i32.const 4
+      call $wasi_environ_sizes_get
+      drop
+      i32.const 0
+      i32.load
+      local.tee $count
+      i32.const 4
+      i32.mul
+      i32.const 4
+      i32.load
+      i32.add
+      call $wasi.room
+      i32.const @buf
+      i32.const @buf
+      local.get $count
+      i32.const 4
+      i32.mul
+      i32.add
+      call $wasi_environ_get
+      drop
+      local.get $name
+      array.len
+      local.set $n
+      ${loopTo("local.get $i\nlocal.get $count\ni32.ge_u", `
+      local.get $i
+      i32.const 4
+      i32.mul
+      i32.const @buf
+      i32.add
+      i32.load
+      local.set $p
+      i32.const 1
+      local.set $ok
+      i32.const 0
+      local.set $j
+      ${loopTo("local.get $j\nlocal.get $n\ni32.ge_u\nlocal.get $ok\ni32.eqz\ni32.or", `
+      local.get $p
+      local.get $j
+      i32.add
+      i32.load8_u
+      local.get $name
+      local.get $j
+      array.get_u $bytes
+      i32.ne
+      if void
+        i32.const 0
+        local.set $ok
+      end
+      local.get $j
+      i32.const 1
+      i32.add
+      local.set $j`)}
+      local.get $ok
+      if void
+        local.get $p
+        local.get $n
+        i32.add
+        i32.load8_u
+        i32.const 61
+        i32.eq
+        if void
+          local.get $p
+          local.get $n
+          i32.add
+          i32.const 1
+          i32.add
+          local.set $p
+          i32.const 0
+          local.set $len
+          ${loopTo("local.get $p\nlocal.get $len\ni32.add\ni32.load8_u\ni32.eqz", `
+          local.get $len
+          i32.const 1
+          i32.add
+          local.set $len`)}
+          local.get $p
+          local.get $len
+          call $wasi.take
+          return
+        end
+      end
+      local.get $i
+      i32.const 1
+      i32.add
+      local.set $i`)}
+      ${lit("")}`,
+  },
+
+  // The person's time zone (C315), as C's world.myTimeZone on Linux: TZ
+  // without a leading ":", what follows "zoneinfo/" in it, none for a
+  // path elsewhere; UTC's other names and none are UTC. A WASI host gives
+  // no /etc/localtime, so TZ alone.
+  "wasi.myTimeZone": {
+    params: [], result: "text", list: "std.list<type.int<>>", locals: [["t", "text"], ["n", "i32"], ["s", "i32"], ["i", "i32"], ["u", "text"]], uses: ["wasi.env", "text.size", "text.byte", "text.new", "text.put", "text.equal"],
+    body: `
+      ${lit("TZ")}
+      call $wasi.env
+      local.tee $t
+      call $text.size
+      local.set $n
+      local.get $n
+      if void
+        local.get $t
+        i32.const 0
+        call $text.byte
+        i32.const 58
+        i32.eq
+        local.set $s
+      end
+      local.get $s
+      local.set $i
+      ${loopTo("local.get $i\ni32.const 9\ni32.add\nlocal.get $n\ni32.gt_u", `
+      ${[..."zoneinfo/"].map((c, j) => `local.get $t
+local.get $i
+i32.const ${j}
+i32.add
+call $text.byte
+i32.const ${c.charCodeAt(0)}
+i32.eq`).join("\n") + "\ni32.and".repeat(8)}
+      if void
+        local.get $i
+        i32.const 9
+        i32.add
+        local.set $s
+        local.get $n
+        local.set $i
+      end
+      local.get $i
+      i32.const 1
+      i32.add
+      local.set $i`)}
+      local.get $s
+      local.get $n
+      i32.lt_u
+      if void
+        local.get $t
+        local.get $s
+        call $text.byte
+        i32.const 47
+        i32.eq
+        if void
+          local.get $n
+          local.set $s
+        end
+      end
+      local.get $n
+      local.get $s
+      i32.sub
+      call $text.new
+      local.set $u
+      i32.const 0
+      local.set $i
+      ${loopTo("local.get $s\nlocal.get $i\ni32.add\nlocal.get $n\ni32.ge_u", `
+      local.get $u
+      local.get $i
+      local.get $t
+      local.get $s
+      local.get $i
+      i32.add
+      call $text.byte
+      call $text.put
+      drop
+      local.get $i
+      i32.const 1
+      i32.add
+      local.set $i`)}
+      local.get $u
+      call $text.size
+      i32.eqz
+      ${["Etc/UTC", "Etc/UCT", "Etc/GMT", "Etc/GMT0", "Etc/GMT+0", "Etc/GMT-0", "Etc/Universal", "Etc/Zulu", "Etc/Greenwich", "GMT", "GMT0", "GMT+0", "GMT-0", "UCT", "Universal", "Zulu", "Greenwich"].map((z) => `local.get $u\n${lit(z)}\ncall $text.equal\ni32.or`).join("\n")}
+      if text
+        ${lit("UTC")}
+      else
+        local.get $u
+      end`,
+  },
+  // The person's locale (C315), as C's world.myLocale on Linux: LC_ALL,
+  // then LC_MESSAGES, then LANG, up to its "." or "@", "_" as "-"; C,
+  // POSIX and none are en-US. wasm.ts makes the Locale of it.
+  "wasi.myLocale": {
+    params: [], result: "text", list: "std.list<type.int<>>", locals: [["t", "text"], ["n", "i32"], ["c", "i32"], ["b", "i32"], ["u", "text"]], uses: ["wasi.env", "text.size", "text.byte", "text.new", "text.put", "text.equal"],
+    body: `
+      ${lit("LC_ALL")}
+      call $wasi.env
+      local.tee $t
+      call $text.size
+      i32.eqz
+      if void
+        ${lit("LC_MESSAGES")}
+        call $wasi.env
+        local.set $t
+      end
+      local.get $t
+      call $text.size
+      i32.eqz
+      if void
+        ${lit("LANG")}
+        call $wasi.env
+        local.set $t
+      end
+      ${loopTo("local.get $n\nlocal.get $t\ncall $text.size\ni32.ge_u", `
+      local.get $t
+      local.get $n
+      call $text.byte
+      local.tee $c
+      i32.const 46
+      i32.eq
+      local.get $c
+      i32.const 64
+      i32.eq
+      i32.or
+      br_if 1
+      local.get $n
+      i32.const 1
+      i32.add
+      local.set $n`)}
+      local.get $n
+      call $text.new
+      local.set $u
+      i32.const 0
+      local.set $c
+      ${loopTo("local.get $c\nlocal.get $n\ni32.ge_u", `
+      local.get $u
+      local.get $c
+      local.get $t
+      local.get $c
+      call $text.byte
+      local.tee $b
+      i32.const 95
+      i32.eq
+      if i32
+        i32.const 45
+      else
+        local.get $b
+      end
+      call $text.put
+      drop
+      local.get $c
+      i32.const 1
+      i32.add
+      local.set $c`)}
+      local.get $u
+      call $text.size
+      i32.eqz
+      local.get $u
+      ${lit("C")}
+      call $text.equal
+      i32.or
+      local.get $u
+      ${lit("POSIX")}
+      call $text.equal
+      i32.or
+      if text
+        ${lit("en-US")}
+      else
+        local.get $u
+      end`,
   },
   // The program's arguments after its own name, as a List Text.
   "wasi.args": {
