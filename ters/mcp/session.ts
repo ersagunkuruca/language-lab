@@ -1689,7 +1689,8 @@ function applyIn(text: string): string {
   const indent = (l: string) => l.length - l.trimStart().length;
   if (lines.length < 2 || !/^\s*apply\s/.test(lines[0])) return text;
   const at = indent(lines[0]), last = /^\s*to \((.*)\)\s*$/.exec(lines.at(-1)!);
-  if (!last || indent(lines.at(-1)!) !== at || bracketDepth(last[1]) !== 0) return text;
+  // `to` at the function's own indent or under it, as the view prints it.
+  if (!last || indent(lines.at(-1)!) < at || bracketDepth(last[1]) !== 0) return text;
   const pad = " ".repeat(at);
   const fn = [`${pad}  ${lines[0].trim().replace(/^apply\s+/, "")}`, ...lines.slice(1, -1).map((l) => `  ${l}`)].join("\n");
   return `${pad}(\n${fn}\n${pad})(${last[1]})`;

@@ -643,7 +643,7 @@ test("apply … to (…) and a case's function on lines read as the view prints 
   text("define", { name: "count up", kind: "function", params: ["n"] });
   text("replace", { at: "count up", find: "□", text: "{ yield(n); count up(n + 1) }" });
   text("define", { name: "first ones", kind: "function", params: ["m"] });
-  const view = text("replace", { at: "first ones", find: "□", text: "apply handle count up(1)\n  yield(v) with rest →\n    (k) =>\n      if k = 0 then [] else cons(v, rest(unit)(k - 1))\nto (m)" });
+  const view = text("replace", { at: "first ones", find: "□", text: "apply handle count up(1)\n  yield(v) with rest →\n    (k) =>\n      if k = 0 then [] else cons(v, rest(unit)(k - 1))\n  to (m)" });
   assert.match(view, /apply handle ‹count up›\(1\)/);
   assert.match(view, /^\+\s+to \(m\)$/m);
   assert.match(text("eval", { text: "first ones(4)" }), /^= \[1, 2, 3, 4\] :/);
