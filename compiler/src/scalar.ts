@@ -1106,14 +1106,18 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // (board's `file exists`) is the builtin that performs it, the world's
   // (C137d19).
   const arms = new Set(nodesOfKindIn(code.nodes, "arm").flatMap((n) => (n.kind === "arm" && n.variant ? [n.variant] : [])));
-  const notOwn = (n: NodeOf<"def">, td: NodeOf<"typedef">) => n.id.startsWith("std.") || (BUILTIN_EFFECTS.includes(n.id) && !td.variants.some((v) => arms.has(v)));
+  // The library's own effects that no world answers (State: `with state`
+  // handles it, I501) are the program's where its reached code handles
+  // them, as one written in the program is.
+  const libraryOwn = (n: NodeOf<"def">) => n.id === "std.state" && (code.nodes[n.body!] as NodeOf<"typedef"> | undefined)?.variants?.some((v) => arms.has(v));
+  const notOwn = (n: NodeOf<"def">, td: NodeOf<"typedef">) => (n.id.startsWith("std.") && !libraryOwn(n)) || (BUILTIN_EFFECTS.includes(n.id) && !td.variants.some((v) => arms.has(v)));
   const builtinOf = new Map(Object.entries(OP_OF_BUILTIN).map(([b, v]) => [v, b]));
   const tailOps = new Map<Id, Id>(), answeredLater = laterOpsOf(code);
   // Without `host`, only the effects `hosted` names (C's hosts/c.c).
   // And the file `with open file` keeps open (L213c3), the library's.
   // With `handlers` (C, L213c4), the program's own too, on C's stack.
   for (const n of opts.host || opts.handlers ? allDefs : [...opts.hosted ?? []].flatMap((e) => code.nodes[e] ?? [])) {
-    if (n.kind !== "def" || !n.body || (n.id.startsWith("std.") ? !((opts.host || opts.handlers) && n.id === OPEN_FILE) : code.nodes[n.body]?.kind === "typedef" && notOwn(n, code.nodes[n.body] as NodeOf<"typedef">))) continue;
+    if (n.kind !== "def" || !n.body || (n.id.startsWith("std.") ? !((opts.host || opts.handlers) && (n.id === OPEN_FILE || libraryOwn(n))) : code.nodes[n.body]?.kind === "typedef" && notOwn(n, code.nodes[n.body] as NodeOf<"typedef">))) continue;
     const td = code.nodes[n.body];
     if (td?.kind === "typedef" && td.effect && td.variants.length && td.variants.every((v: Id) => { const x = code.nodes[v] as NodeOf<"variant">; return x.returns && !answeredLater.has(v); })) td.variants.forEach((v: Id) => tailOps.set(v, n.id));
   }
@@ -1177,7 +1181,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     return held;
   };
   for (const n of opts.host || opts.handlers ? allDefs : []) {
-    if (n.kind !== "def" || !n.body || (code.nodes[n.body]?.kind === "typedef" && notOwn(n, code.nodes[n.body] as NodeOf<"typedef">)) || n.id.startsWith("std.")) continue;
+    if (n.kind !== "def" || !n.body || (code.nodes[n.body]?.kind === "typedef" && notOwn(n, code.nodes[n.body] as NodeOf<"typedef">)) || (n.id.startsWith("std.") && !libraryOwn(n))) continue;
     const td = code.nodes[n.body];
     if (td?.kind === "typedef" && td.effect && td.variants.length && td.variants.every((v: Id) => { const x = code.nodes[v] as NodeOf<"variant">; return x.returns && answeredLater.has(v); })) td.variants.forEach((v: Id) => laterOps.set(v, n.id));
   }

@@ -1,0 +1,62 @@
+// The library's `with state` compiled (I501): State is std's, and every
+// std effect counted as one no program handles, so its operations were
+// never the program's own and the action was refused ("takes or gives a
+// function with effects (Console, State)") on JavaScript, C and
+// WebAssembly. State, which no world answers, is now the program's own
+// where the code it reaches handles it, as an effect written in the
+// program is; and C read the handler's driver name by colons, which a
+// library definition's node id holds. Each program prints, compiled to
+// JavaScript, as a native program and under Node's WASI, what the
+// evaluator prints.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { call } from "../../ters/mcp/server.ts";
+import { wasiImportsSource } from "../src/wasi-imports.ts";
+
+const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
+const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
+
+const programs: [string, string][] = [
+  ["(unit, 1)\n(20, 21)\n", "print(show(with state(0, () => put state(get state() + 1)))); print(show(with state(10, () => { change state((n) => n * 2); a = get state(); put state(a + 1); a })))"],
+  ["([1, 2, 3], 3)\n(5, \"ab\")\n((101, 101), 0)\n", "print(show(with state(0, () => [bump(), bump(), bump()]))); print(show(with state(\"a\", () => { put state(get state() ++ \"b\"); 5 }))); print(show(with state(0, () => with state(100, () => { put state(get state() + 1); get state() }))))"],
+];
+
+test("with state compiles on JavaScript, C and WebAssembly as the evaluator runs it (I501)", () => {
+  for (const [want, text] of programs) {
+    const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+    writeFileSync(join(dir, "names.default.json"), "{}\n");
+    const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+    ask("open", { path: dir });
+    ask("define", { name: "bump", kind: "function", params: [] });
+    ask("replace", { at: "bump", find: "□", text: "{ put state(get state() + 1); get state() }" });
+    ask("define", { name: "main", kind: "function", params: [] });
+    ask("replace", { at: "main", find: "□", text });
+    const ev = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env });
+    assert.equal(ev.stdout, want, ev.stderr);
+    const js = join(dir, "..", "p.mjs");
+    const cj = spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env });
+    assert.equal(cj.status, 0, cj.stderr);
+    assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, want, text);
+    const wasm = join(dir, "..", "p.wasm");
+    const made = spawnSync(process.execPath, [lab, "wasi", dir, "-o", wasm], { encoding: "utf8", env });
+    assert.equal(made.status, 0, made.stderr);
+    writeFileSync(join(dir, "..", "run.cjs"), `const { readFileSync } = require("node:fs"), { WASI } = require("node:wasi"); ${wasiImportsSource}
+const w = new WASI({ version: "preview1", args: ["p"], returnOnExit: true });
+process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(${JSON.stringify(wasm)})), wasiImports(w)));
+`);
+    const r = spawnSync(process.execPath, [join(dir, "..", "run.cjs")], { encoding: "utf8" });
+    assert.equal(r.stdout, want, `${text}\n${r.stderr}`);
+    const nat = join(dir, "..", "nat");
+    const cn = spawnSync(process.execPath, [lab, "native", dir, "-o", nat], { encoding: "utf8", env });
+    if (cn.status !== 0 && /no C compiler|cc: not found/.test(cn.stderr)) continue;
+    assert.equal(cn.status, 0, cn.stderr);
+    assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want, text);
+  }
+});
