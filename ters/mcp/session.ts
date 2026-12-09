@@ -1795,6 +1795,22 @@ function blockSteps(t: string, groups: { from: number; to: number }[]): string[]
   return out.length > 1 && out.every(Boolean) ? out.map((x) => x.replace(/\n/g, "\n  ")) : null;
 }
 
+// A call's arguments with where each is in the text: split at the commas
+// outside brackets and quotes.
+function argumentsAt(t: string): { from: number; to: number; text: string }[] {
+  const out: { from: number; to: number; text: string }[] = [];
+  let depth = 0, q = false, start = 0;
+  for (let i = 0; i <= t.length; i++) {
+    const c = t[i];
+    if (i < t.length && q) { if (c === "\\") i++; else if (c === '"') q = false; continue; }
+    if (c === '"') q = true;
+    else if (c !== undefined && "([{".includes(c)) depth++;
+    else if (c !== undefined && ")]}".includes(c)) depth--;
+    else if (i === t.length || (c === "," && depth === 0)) { out.push({ from: start, to: i, text: t.slice(start, i) }); start = i + 1; }
+  }
+  return out;
+}
+
 function nestedMatches(t: string): { from: number; to: number; text: string }[] {
   const found: { from: number; to: number; text: string }[] = [];
   const open: number[] = [];
@@ -1826,7 +1842,9 @@ function nestedMatches(t: string): { from: number; to: number; text: string }[] 
       if (at === undefined || at === -1 || c !== ")") continue;
       const call = at < -1, from = call ? -2 - at : at;
       const inside = t.slice(from + 1, i);
-      if (call) { if (/^\s*(?:match|handle|fold)\s/.test(inside) && topLevel(inside, ",").length === 1) found.push({ from: from + 1, to: i, text: inside }); continue; }
+      // Any of a call's arguments, `cons(x, match m; none → []; some(p)
+      // → f(p))` (I497), not only its one.
+      if (call) { for (const a of argumentsAt(inside)) if (/^\s*(?:match|handle|fold)\s/.test(a.text) && withCases(a.text.trim())) found.push({ from: from + 1 + a.from, to: from + 1 + a.to, text: a.text }); continue; }
       if (/^\s*(?:match|handle|fold)\s/.test(inside) || elseMatch(inside) >= 0) found.push({ from, to: i + 1, text: inside });
     }
   }
