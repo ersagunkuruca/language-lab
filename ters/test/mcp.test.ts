@@ -1065,3 +1065,25 @@ test("replace: a fold names the folded value of a field that holds the type in a
   assert.doesNotMatch(text("replace", { at: "rose size", find: "□", text: "fold t\n  rose(label, kids) with kids′ → 1 + sum(kids′)" }), /to fold|isn't read/);
   assert.equal(text("eval", { text: "rose size(rose(\"a\", [rose(\"b\", []), rose(\"c\", [rose(\"d\", [])])]))" }), "= 4 : a where a is a Number");
 });
+
+// I482: a match on a tuple, `(0, y) → y` and `(x, y) → x * y`, was
+// refused ("no data type has the cases (0, y), (x, y)"), and
+// `tuple(x, y) → …` on a variable nothing had typed found no type (every
+// TupleN has a case named tuple). A list's rest written `...rest` read as
+// a name, ".rest".
+test("replace: a match on tuples, and a list rest written with three dots", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "pair product", kind: "function", params: ["p"] });
+  assert.doesNotMatch(text("replace", { at: "pair product", find: "□", text: "match p\n  (0, y) → y\n  (x, y) → x * y" }), /cases|isn't read|no data type/);
+  assert.equal(text("eval", { text: "[pair product((0, 5)), pair product((2, 3))]" }), "= [5, 6] : List Int");
+  text("define", { name: "triple sum", kind: "function", params: ["t"] });
+  assert.doesNotMatch(text("replace", { at: "triple sum", find: "□", text: "match t; tuple(a, b, c) → a + b + c" }), /no cases|isn't read/);
+  assert.equal(text("eval", { text: "triple sum((1, 2, 3))" }), "= 6 : a where a is a Number");
+  text("define", { name: "two and rest", kind: "function", params: ["xs"] });
+  assert.match(call("replace", { at: "two and rest", find: "□", text: "match xs; [a, b, ...more] → a + b; otherwise → 0" }).text, /written with two dots, \.\.more/);
+});
