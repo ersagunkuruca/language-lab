@@ -785,6 +785,10 @@ export class Session {
     const { head, cases } = casesOf(text, "match");
     const all = this.namesOver(names);
     const on = norm(head);
+    // A match whose cases are an effect's operations is a handler
+    // (LANGUAGE.md: Abort is handled by "a match with an abort(reason)
+    // case"), read as `handle` reads it.
+    if (handlesOps(code, all, cases)) return this.handleIn(code, names, hole, text.replace(/^(\s*)match\b/, "$1handle"), def, as);
     const scope = T.scopeAt(code, def, hole);
     const binder = scope.filter((b) => all[b] === on).at(-1);
     // A match on a value that isn't a name in scope (`match cases of(x)`,
@@ -870,7 +874,7 @@ export class Session {
     const seen = new Set<Id>();
     for (const k of read as RegExpExecArray[]) {
       const arm = arms.find((a) => caseName(a) === norm(k[1]));
-      if (!arm) return { ok: false, reason: `${on}'s cases are ${arms.map(caseName).join(", ")}, not ${norm(k[1])}` };
+      if (!arm) return { ok: false, reason: `${on} has the cases ${arms.map(caseName).join(", ")}, not ${norm(k[1])}` };
       if (seen.has(arm.id)) return { ok: false, reason: `the case ${norm(k[1])} is written twice` };
       seen.add(arm.id);
       const fields = k[2]?.trim() ? k[2].split(",").map(norm) : [];
@@ -1688,6 +1692,20 @@ function nestedMatches(t: string): { from: number; to: number; text: string }[] 
 // A match, handler or fold has cases; with none, the keyword is a name's
 // first word, `else fold in(s, ts)` a call of `fold in` (I469, as I410
 // reads one alone). Text that doesn't start with the keyword is kept.
+// Whether every case written (otherwise aside) names an effect's operation
+// and no data type has them all: a handler written as a match.
+function handlesOps(code: Code, all: Names, cases: string[]): boolean {
+  const written = cases.map((c) => /^(.+?)\s*(?:\([^)]*\))?\s*(?:→|->)/.exec(c.trim())?.[1]).map((w) => (w === undefined ? undefined : norm(w))).filter((w) => w !== "otherwise");
+  if (!written.length || written.some((w) => w === undefined)) return false;
+  const ops = new Set<string>(), data: Set<string>[] = [];
+  for (const n of nodesOfKindIn(code.nodes, "typedef")) {
+    if (n.kind !== "typedef") continue;
+    const vs = n.variants.map((v) => norm(all[v] ?? ""));
+    if (n.effect) vs.forEach((v) => ops.add(v)); else data.push(new Set(vs));
+  }
+  return written.every((w) => ops.has(w!) || w === "release") && !data.some((d) => written.every((w) => d.has(w!)));
+}
+
 function withCases(text: string): boolean {
   const kw = /^\s*(match|handle|fold)\s/.exec(text);
   return !kw || casesOf(text.trim(), kw[1]).cases.length > 0;
