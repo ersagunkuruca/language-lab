@@ -1048,3 +1048,20 @@ test("replace: a block ending in a match whose cases are on the lines after", as
   assert.doesNotMatch(text("replace", { at: "second or", find: "□", text: "match xs\n  nil → 0\n  cons(h, t) → { n = h * 10; match t\n    nil → n\n    cons(a, b) → n + a }" }), /isn't read|reads as/);
   assert.equal(text("eval", { text: "[second or([1, 2]), second or([3]), second or([])]" }), "= [12, 30, 0] : List a where a is a Number");
 });
+
+// I480: a fold over a rose tree, `node(label, kids) with kids′ → …`, was
+// refused ("node has 0 fields to fold, not 1"): text counted only fields
+// of the type itself, where a List Tree field folds too, to a List
+// (LANGUAGE.md "Loops").
+test("replace: a fold names the folded value of a field that holds the type in a list", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Rose", kind: "type", first: "rose(label: Text, kids: List Rose)" });
+  text("define", { name: "rose size", kind: "function", params: ["t"] });
+  assert.doesNotMatch(text("replace", { at: "rose size", find: "□", text: "fold t\n  rose(label, kids) with kids′ → 1 + sum(kids′)" }), /to fold|isn't read/);
+  assert.equal(text("eval", { text: "rose size(rose(\"a\", [rose(\"b\", []), rose(\"c\", [rose(\"d\", [])])]))" }), "= 4 : a where a is a Number");
+});
