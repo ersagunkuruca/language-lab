@@ -1031,6 +1031,8 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
   const resolve = resolver();
   const rtIndex = (n: string) => fnIndex(funcs.length + helpers.length + rts.findIndex((f) => f.name === n));
   const refIndex = (t: RType | DType | FType | AType | TType) => (isTable(t) ? tblIndex.get(t.index)! : isArray(t) ? arrIndex.get(t.key)! : isData(t) ? baseIndex.get(t.key)! : isFn(t) ? cloIndex.get(t.key)! : recIndex.get(t.key)!);
+  // What a handler frame holds, cast from its eqref: a closure (a case), or the simulated world's record (C413).
+  const handlerCast = (t: LType) => refIndex(t as RType | FType);
   const typeOf = (t: MType): number[] => (t === "text" ? [0x63, ...s(textIndex)] : t === "raw" ? [0x63, ...s(bytesIndex)] : isRec(t) ? [0x63, ...s(refIndex(t))] : t === "int" || t === "host" ? [0x63, 0x6d] : t === "mag" ? [0x63, ...s(u32sIndex)] : [VAL[t as keyof typeof VAL]]);
   const keyOf = (t: MType) => (isRec(t) ? t.key : t);
   // A partial function (one answer or none) gives a status after its
@@ -1362,7 +1364,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
         const put = inPlace(e, String);
         if (put) return put.code;
       }
-      return [...e.args.flatMap(code1), 0x10, ...u(resolve.func(e.fn)), ...(/^(handler|htake):/.test(e.fn) ? [0xfb, 0x16, ...s(cloIndex.get((e.host!.t as FType).key)!)] : []), ...(rtPartial(e.fn) ? check(d, fl) : [])];
+      return [...e.args.flatMap(code1), 0x10, ...u(resolve.func(e.fn)), ...(/^(handler|htake):/.test(e.fn) ? [0xfb, 0x16, ...s(handlerCast(e.host!.t))] : []), ...(rtPartial(e.fn) ? check(d, fl) : [])];
       case "bool": return [0x41, ...s(e.v ? 1 : 0)];
       case "local": return [0x20, ...u(e.i)];
       case "let":
@@ -1574,7 +1576,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
         const put = inPlace(e, (i) => local(f, i));
         if (put) return put.wat.map((x) => `${d}${x}`).join("\n");
       }
-      return [...e.args.map(w), `${d}call $${e.fn}`, ...(/^(handler|htake):/.test(e.fn) ? [`${d}ref.cast (ref ${sname(cloIndex.get((e.host!.t as FType).key)!)})`] : []), ...(rtPartial(e.fn) ? check(ld) : [])].join("\n");
+      return [...e.args.map(w), `${d}call $${e.fn}`, ...(/^(handler|htake):/.test(e.fn) ? [`${d}ref.cast (ref ${sname(handlerCast(e.host!.t))})`] : []), ...(rtPartial(e.fn) ? check(ld) : [])].join("\n");
       case "bool": return `${d}i32.const ${e.v ? 1 : 0}`;
       case "local": return `${d}local.get ${local(f, e.i)}`;
       case "let":

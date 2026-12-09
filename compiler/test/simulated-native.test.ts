@@ -3,8 +3,11 @@
 // sleeping) and settles a together's waiting branches as the evaluator's
 // simulated world does: each step is one seeded draw among the branches
 // whose tickets are soonest, so ties fall the same way for the same seed,
-// nested togethers included. Each program prints, as a native program,
-// what the evaluator and JavaScript print.
+// nested togethers included. Each program prints, as a native program
+// and under Node's WASI, what the evaluator and JavaScript print. On
+// WebAssembly the world is a frame on the module's handler stack, and
+// together's steps run in its own functions (scalar.ts simBranches): five
+// thousand of them don't grow the stack.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,6 +16,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { call } from "../../ters/mcp/server.ts";
+import { wasiImportsSource } from "../src/wasi-imports.ts";
 
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
@@ -29,10 +33,11 @@ const programs: [string, string][] = [
   // together outside the world doesn't settle its waits.
   ["a\nb\nreal\n[[\"a\", \"b\"], [\"real\"]]\n", "print(show(together([() => simulated(3, () => together([() => slow(\"a\", 10.0), () => slow(\"b\", 10.0)])), () => [slow(\"real\", 1.0)]])))"],
   ["i1\ni2\no2\no1\n[[\"o1\"], [\"i1\", \"i2\"], [\"o2\"]]\n", "print(show(simulated(4, () => together([() => [slow(\"o1\", 10.0)], () => simulated(6, () => together([() => slow(\"i1\", 5.0), () => slow(\"i2\", 5.0)])), () => [slow(\"o2\", 10.0)]]))))"],
+  ["[3000, 2000]\n0\n", "print(show(simulated(7, () => together([() => tick(3000, 1.0), () => tick(2000, 1.5)])))); print(show(simulated(7, () => now())))"],
   ["a\nc\nb\nd\ne\n[[\"a\", \"b\"], [\"c\"], [\"d\", \"e\"]]\n", nested(5)],
 ];
 
-test("simulated on C settles ties by the seed as the evaluator does (C413)", () => {
+test("simulated on C and WebAssembly settles ties by the seed as the evaluator does (C413)", () => {
   for (const [want, text] of programs) {
     const dir = join(mkdtempSync(join(tmpdir(), "simulated-native-")), "p");
     mkdirSync(dir);
@@ -42,6 +47,8 @@ test("simulated on C settles ties by the seed as the evaluator does (C413)", () 
     ask("open", { path: dir });
     ask("define", { name: "slow", kind: "function", params: ["n", "ms"] });
     ask("replace", { at: "slow", find: "□", text: "{ t = start timer(ms); await(t); print(n); n }" });
+    ask("define", { name: "tick", kind: "function", params: ["n", "ms"] });
+    ask("replace", { at: "tick", find: "□", text: "if n = 0 then 0 else { t = start timer(ms); await(t); 1 + tick(n - 1, ms) }" });
     ask("define", { name: "main", kind: "function", params: [] });
     ask("replace", { at: "main", find: "□", text });
     const ev = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env });
@@ -50,6 +57,15 @@ test("simulated on C settles ties by the seed as the evaluator does (C413)", () 
     const cj = spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env });
     assert.equal(cj.status, 0, cj.stderr);
     assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, want, text);
+    const wasm = join(dir, "..", "p.wasm");
+    const made = spawnSync(process.execPath, [lab, "wasi", dir, "-o", wasm], { encoding: "utf8", env });
+    assert.equal(made.status, 0, made.stderr);
+    writeFileSync(join(dir, "..", "run.cjs"), `const { readFileSync } = require("node:fs"), { WASI } = require("node:wasi"); ${wasiImportsSource}
+const w = new WASI({ version: "preview1", args: ["p"], returnOnExit: true });
+process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(${JSON.stringify(wasm)})), wasiImports(w)));
+`);
+    const r = spawnSync(process.execPath, [join(dir, "..", "run.cjs")], { encoding: "utf8" });
+    assert.equal(r.stdout, want, `${text}\n${r.stderr}`);
     const nat = join(dir, "..", "nat");
     const cn = spawnSync(process.execPath, [lab, "native", dir, "-o", nat], { encoding: "utf8", env });
     if (cn.status !== 0 && /no C compiler|cc: not found/.test(cn.stderr)) continue;
