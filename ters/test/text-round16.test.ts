@@ -72,3 +72,14 @@ test("a function of nothing named where an action goes is that function", () => 
   assert.equal(fill("gives", [], "twice(() => hello)"), "gives() = twice(() => hello)");
   assert.match(s.view("gives"), /gives#\w+ : \(\) -> \(\) -\[Console\]-> Unit/);
 });
+
+// I487: a program's own function named as a library one is the program's
+// where it is called with its own count of inputs: neighbours(p) of a pair
+// was refused as "a Tuple2 or a List", the library's neighbours taking
+// three.
+test("a program's own function sharing a library name is the program's", () => {
+  const { s, fill } = session();
+  fill("neighbours", ["p"], "[(p.first + 1, p.second)]");
+  assert.equal(fill("lc", ["s", "p"], "length(keep(neighbours(p), (q) => true))"), "lc(s, p) = length(keep(neighbours(p), (q) => true))");
+  assert.match(s.view("lc"), /lc#\w+ : \(a, \(b, c\)\) -> Int/);
+});
