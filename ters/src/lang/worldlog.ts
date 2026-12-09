@@ -223,6 +223,12 @@ export class LogWindow<S = unknown> {
   }
   private now(): number { return (this.o.clock ?? Date.now)(); }
   get lastAt(): number { return this.snapshots[this.snapshots.length - 1].at; }
+  // A step snapshot of the page as it is now, between events, unless one
+  // is already taken here: a page paused steps from it and replays none
+  // of its log (I476).
+  takeHere(): void {
+    if (this.lastAt < this.log.length) this.snapshots.push({ at: this.log.length, state: this.take(), step: true });
+  }
   // Between two events: the page is as its handlers left it.
   mayTake(): void {
     const t = this.now();
