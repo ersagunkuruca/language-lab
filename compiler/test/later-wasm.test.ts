@@ -111,6 +111,29 @@ test("a scheduler of two fibers, round robin: each rest kept in a list and resum
   assert.deepEqual(got, want);
 });
 
+// A case for the normal finish that uses the effect again (L57): it runs
+// on the code's value with its handler off, so its yield is the outer
+// handler's; it is given the rest too (one waiting, the other not).
+test("a case for the normal finish that yields to the handler outside, on WebAssembly as ters run (L57)", async () => {
+  for (const [out, finish] of [
+    ["outer 1\nouter 2\nouter 9\n[1, 2]\n", (k: Lang, Y: { op: Record<string, Id> }, v: Id) => k.seq(k.call(Y.op.yield, k.lit(9)), v)],
+    ["outer 1\nouter 2\n[1, 2, 7]\n", (k: Lang, _: unknown, v: Id) => k.call(lib("append"), v, k.list(k.lit(7)))],
+  ] as [string, (k: Lang, Y: { op: Record<string, Id> }, v: Id) => Id][]) {
+    const { want, got } = await onWasm((k) => {
+      const Y = k.effect("Yield", [["yield", [["item", () => k.tref(NUMBER)]], () => k.tref(UNIT), "later"]]);
+      const inner = k.def("inner");
+      k.define(inner, k.thunk(() => k.handle(k.seq(k.call(Y.op.yield, k.lit(1)), k.call(Y.op.yield, k.lit(2)), k.x(NIL)), [
+        { variant: Y.op.yield, names: ["item", "rest"], body: ([item, rest]) => k.seq(k.call(Y.op.yield, item), k.call(CONS, item, k.call(rest, k.x(UNIT_V)))) },
+      ], ["value", (v) => finish(k, Y, v)])));
+      k.define(k.def("main"), k.thunk(() => say(k, k.call(SHOW_ANY, k.handle(k.call(inner), [
+        { variant: Y.op.yield, names: ["item", "rest"], body: ([item, rest]) => k.seq(say(k, k.lit("outer "), k.call(S.show, item)), k.call(rest, k.x(UNIT_V))) },
+      ])))));
+    });
+    assert.deepEqual(want, [out, "", 0]);
+    assert.deepEqual(got, want);
+  }
+});
+
 test("tumble builds for WebAssembly (C325)", () => {
   const dir = mkdtempSync(join(tmpdir(), "later-wasm-"));
   const made = spawnSync(process.execPath, [lab, "wasi", join(import.meta.dirname, "../../ters/examples/tumble"), "-o", join(dir, "t.wasm")], { encoding: "utf8" });

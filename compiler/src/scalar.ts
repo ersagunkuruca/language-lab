@@ -1131,6 +1131,8 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // A program's own handlers that answer later: C's on fibers (C44b), and
   // JavaScript's and WebAssembly's (`passing`, C325) by continuation passing.
   const fibers = !!opts.handlers && !opts.host && !opts.passing;
+  // The first ready of some tickets as functions of their own, per list type (WebAssembly, L57).
+  const readyMade = new Map<string, { at: number; first: number }>();
   const passing = !!opts.host || (!!opts.handlers && !fibers);
   let parallel: Set<Id> | undefined, inPlace: Set<Id> | undefined, parallelList: Map<Id, ListJob> | undefined, foldsShared: Set<Id> | undefined, counts: Map<Id, "count" | "all" | "first"> | undefined;
   const countsShared = () => (counts ??= parallelCounts(code, info));
@@ -4482,20 +4484,23 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     g.body = body((i) => ({ k: "cap", t, shape, i }), g);
     return { k: "closure", t, fn, shape, caps };
   }
-  function laterHandler(e: Id, cases: Extract<SExpr, { k: "closure" }>[], body: Extract<SExpr, { k: "closure" }>, t: LType, tb: LType, now: number[], passes: boolean, f: SFunc, waiting: boolean): SExpr {
-    if (!waiting) return handlerIn(e, f, cases, cases.map((c) => c.t), body, body.t, t, tb, now, passes, null);
+  function laterHandler(e: Id, cases: Extract<SExpr, { k: "closure" }>[], body: Extract<SExpr, { k: "closure" }>, t: LType, tb: LType, now: number[], passes: boolean, f: SFunc, waiting: boolean, fin?: Extract<SExpr, { k: "closure" }>): SExpr {
+    const fins = fin ? [fin] : [];
+    if (!waiting) return handlerIn(e, f, cases, cases.map((c) => c.t), body, body.t, t, tb, now, passes, null, fin && { c: fin, t: fin.t });
     // Inside code that waits for a handler outside it (C185): its value
     // given where it goes (`out`), so the handler is a function that takes
     // the rest, called there.
     const ht = performerType([], t);
-    const h = madeClosure(ht, [...cases, body], [...cases.map((c) => c.t), body.t], `${f.name}.handler`, f.def, [kOf(t)], "i32", true, (cap, g) =>
-      handlerIn(e, g, cases.map((_, j) => cap(j)), cases.map((c) => c.t), cap(cases.length), body.t, t, tb, now, passes, local(1)));
+    const h = madeClosure(ht, [...cases, body, ...fins], [...cases.map((c) => c.t), body.t, ...fins.map((x) => x.t)], `${f.name}.handler`, f.def, [kOf(t)], "i32", true, (cap, g) =>
+      handlerIn(e, g, cases.map((_, j) => cap(j)), cases.map((c) => c.t), cap(cases.length), body.t, t, tb, now, passes, local(1), fin && { c: cap(cases.length + 1), t: fin.t }));
     return { k: "apply", fn: h, t: ht, args: [], tail: false, tmp: f.locals.push(ht) - 1 };
   }
   // The handler run in g: its value kept in a box and given back, or with
   // `out`, given to it. `kc` holds where the handler's value goes now:
   // the box, out, or the rest a case runs (deep handlers).
-  function handlerIn(e: Id, g: SFunc, cases: SExpr[], caseTs: FType[], body: SExpr, bodyT: FType, t: LType, tb: LType, now: number[], passes: boolean, out: SExpr | null): SExpr {
+  // `fin`: a case for the normal finish (L57), run on the code's value
+  // with the handler off, its value where the handler's goes.
+  function handlerIn(e: Id, g: SFunc, cases: SExpr[], caseTs: FType[], body: SExpr, bodyT: FType, t: LType, tb: LType, now: number[], passes: boolean, out: SExpr | null, fin?: { c: SExpr; t: FType }): SExpr {
     const kt = kOf(t), kcT = boxOf(kt), box = boxOf(t), flag = boxOf("i32"), at = (h: SFunc, ty: LType) => h.locals.push(ty) - 1;
     const rt = (fn: string, args: SExpr[], ty: LType): SExpr => ({ k: "rt", fn, args, host: { t: ty, partial: false } });
     const lets = (h: SFunc, xs: [LType, SExpr][], then: (ls: SExpr[]) => SExpr): SExpr => {
@@ -4549,9 +4554,18 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         });
       });
       // The code handled: its end goes where the handler's value goes now.
-      const end = (): SExpr => madeClosure(kOf(tb), [kc], [kcT], `${g.name}.end`, g.def, [tb], "i32", true, (cap, h) => call(h, get(cap(0), kcT), kt, [local(1)], true));
+      // With a case for the finish (L57), the code's value goes to it
+      // first, the handler's frame (the nearest of e, the code having
+      // ended) taken off: an operation there is the next handler's.
+      const finish = (h: SFunc, x: SExpr, kcell: SExpr, fc: SExpr | null): SExpr => {
+        if (!fin || !fc) return call(h, get(kcell, kcT), kt, [x], true);
+        return lets(h, [["host", rt(`hoff:${e}`, [], "host")]], () => fin.t.several
+          ? call(h, fc, fin.t, [x, get(kcell, kcT)], true)
+          : lets(h, [[t, call(h, fc, fin.t, [x])]], ([v]) => call(h, get(kcell, kcT), kt, [v], true)));
+      };
+      const end = (): SExpr => madeClosure(kOf(tb), [kc, ...(fin ? [fin.c] : [])], [kcT, ...(fin ? [fin.t] : [])], `${g.name}.end`, g.def, [tb], "i32", true, (cap, h) => finish(h, local(1), cap(0), fin ? cap(1) : null));
       const run = passes ? lets(g, [["i32", call(g, body, bodyT, [end()], true)]], ([s]) => s)
-        : lets(g, [[tb, call(g, body, bodyT, [])]], ([x]) => lets(g, [["i32", call(g, get(kc, kcT), kt, [x], true)]], ([s]) => s));
+        : lets(g, [[tb, call(g, body, bodyT, [])]], ([x]) => lets(g, [["i32", finish(g, x, kc, fin ? fin.c : null)]], ([s]) => s));
       const value = lets(g, [["i32", rt(`hpush:${e}`, performers, "i32")], ["i32", run]], ([, s]) => (boxed ? get(b, box) : s));
       return { k: "released", body: value, release: rt(`hcut:${e}`, [n], "i32"), t: boxed ? t : "i32", st: at(g, "i32") };
     }));
@@ -4601,8 +4615,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // WebAssembly (C325): the same continuation passing, made of closures
     // over the handler stack (laterHandler).
     if (later && !opts.host) {
-      if (fin) throw new Refused(`handles ${nm(e)}, answered later, with a case for the finish (not on WebAssembly yet)`);
-      return laterHandler(e, cases as Extract<SExpr, { k: "closure" }>[], body as Extract<SExpr, { k: "closure" }>, t, tb, now, how === "k", f, waitingIn(f));
+      return laterHandler(e, cases as Extract<SExpr, { k: "closure" }>[], body as Extract<SExpr, { k: "closure" }>, t, tb, now, how === "k", f, waitingIn(f), finished[0] as Extract<SExpr, { k: "closure" }> | undefined);
     }
     if (later) {
       // The cases given where their answer goes (continuation passing).
@@ -4662,14 +4675,59 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // The first ready of some tickets: the runtime sleeps till the first
     // is (c.ts `fready:`), and which gives its position.
     const first = tt.cases.findIndex((c) => c.variant === TICKET_V.firstReady);
-    // WebAssembly has no fibers: there, only tickets of the world's clock
-    // are awaited (L57).
-    const never: SExpr = { k: "abort", reason: { k: "text", v: "the first ready of some tickets, awaited on WebAssembly (L57)" } };
+    const firstReady = (c: number) => firstReadyIn(tt, c, scrut, f);
     const ready = (): SExpr => {
       const lt = tt.cases[first].fields[0].t as DType, wt = tt.cases[first].fields[1].t as FType, i = f.locals.push("int") - 1;
       return { k: "let", i, value: { k: "rt", fn: `fready:${lt.key}`, args: [{ k: "field", rec: scrut, t: tt, c: first, i: 0 }], host: { t: "int", partial: true } }, body: { k: "apply", fn: { k: "field", rec: scrut, t: tt, c: first, i: 1 }, t: wt, args: [{ k: "local", i }], tail: false, tmp: f.locals.push(wt) - 1 } };
     };
-    return { k: "case", scrut: expr(args[0], env, f, false), s, t: tt, result: r, arms: tt.cases.map((_, c): SExpr => (c === timer ? sleep({ k: "op", op: "add", args: [now, { k: "field", rec: scrut, t: tt, c, i: 0 }] }, c) : c === at ? sleep({ k: "field", rec: scrut, t: tt, c, i: 0 }, c) : c === first ? (fibers ? ready() : never) : other)) };
+    return { k: "case", scrut: expr(args[0], env, f, false), s, t: tt, result: r, arms: tt.cases.map((_, c): SExpr => (c === timer ? sleep({ k: "op", op: "add", args: [now, { k: "field", rec: scrut, t: tt, c, i: 0 }] }, c) : c === at ? sleep({ k: "field", rec: scrut, t: tt, c, i: 0 }, c) : c === first ? (fibers ? ready() : firstReady(first)) : other)) };
+  }
+  // The first ready of some tickets without fibers (WebAssembly, L57):
+  // when each is ready on the world's clock, the program sleeps till the
+  // soonest, and its position (the first of those tied) goes to `which`,
+  // as C's fibers have it (c.ts `fready:`).
+  function firstReadyIn(tt: DType, first: number, scrut: SExpr, f: SFunc): SExpr {
+    const lt = tt.cases[first].fields[0].t as DType, wt = tt.cases[first].fields[1].t as FType, i = f.locals.push("int") - 1;
+    return { k: "let", i, value: { k: "call", fn: readyFns(lt, f.def).first, args: [{ k: "field", rec: scrut, t: tt, c: first, i: 0 }], tail: false }, body: { k: "apply", fn: { k: "field", rec: scrut, t: tt, c: first, i: 1 }, t: wt, args: [{ k: "local", i }], tail: false, tmp: f.locals.push(wt) - 1 } };
+  }
+  function readyFns(lt: DType, def: Id): { at: number; first: number } {
+    const made = readyMade.get(lt.key);
+    if (made) return made;
+    // The list's tickets (of Unit, as `ticket id` makes them).
+    const cons = lt.cases.findIndex((c) => c.variant === CONS), head = lt.cases[cons].fields.findIndex((x) => !isData(x.t) || x.t.key !== lt.key), next = 1 - head;
+    const tt = lt.cases[cons].fields[head].t as DType;
+    const fn = (name: string, params: LType[], result: LType): number => funcs.push({ def, name: `${name}.${lt.key}`, params, result, locals: [...params], body: { k: "num", v: 0 }, spends: false, budgeted: false, inner: true, partial: true }) - 1;
+    const at = fn("ready at", [tt, "f64"], "f64"), soonest = fn("ready soonest", [lt, "f64", "f64"], "f64"), which = fn("ready which", [lt, "f64", "f64", "int"], "int"), first = fn("first ready", [lt], "int");
+    readyMade.set(lt.key, { at, first });
+    const L = (i: number): SExpr => ({ k: "local", i }), num = (v: number): SExpr => ({ k: "num", v });
+    const call = (g: number, args: SExpr[]): SExpr => ({ k: "call", fn: g, args, tail: false });
+    const never = (why: string): SExpr => ({ k: "abort", reason: { k: "text", v: why } });
+    const timer = tt.cases.findIndex((c) => c.variant === TICKET_V.timer), atC = tt.cases.findIndex((c) => c.variant === TICKET_V.at), firstC = tt.cases.findIndex((c) => c.variant === TICKET_V.firstReady);
+    // When ticket 0 is ready, the clock reading 1.
+    funcs[at].body = { k: "case", scrut: L(0), s: funcs[at].locals.push(tt) - 1, t: tt, result: "f64", arms: tt.cases.map((_, c): SExpr => {
+      const fl = (i: number): SExpr => ({ k: "field", rec: L(funcs[at].locals.length - 1), t: tt, c, i });
+      if (c === timer) return { k: "op", op: "add", args: [L(1), fl(0)] };
+      if (c === atC) return fl(0);
+      if (c === firstC && (tt.cases[c].fields[0].t as DType).key === lt.key) return call(soonest, [fl(0), L(1), num(Number.MAX_VALUE)]);
+      return never("a ticket of the world's other than a timer, awaited on WebAssembly (L57)");
+    }) };
+    // The soonest of list 0's and 2, the clock reading 1.
+    const g = funcs[soonest], gs = g.locals.push(lt) - 1, r = g.locals.push("f64") - 1;
+    g.body = { k: "case", scrut: L(0), s: gs, t: lt, result: "f64", arms: lt.cases.map((_, c): SExpr => c !== cons ? L(2) : {
+      k: "let", i: r, value: call(at, [{ k: "field", rec: L(gs), t: lt, c, i: head }, L(1)]),
+      body: call(soonest, [{ k: "field", rec: L(gs), t: lt, c, i: next }, L(1), { k: "if", cond: { k: "op", op: "less", args: [L(r), L(2)] }, then: L(r), else: L(2), t: "f64" }]),
+    }) };
+    // The position of the first of list 0 ready at 2, counting from 3.
+    const w = funcs[which], ws = w.locals.push(lt) - 1;
+    w.body = { k: "case", scrut: L(0), s: ws, t: lt, result: "int", arms: lt.cases.map((_, c): SExpr => c !== cons ? never("any of no tickets is never ready") : {
+      k: "if", cond: { k: "op", op: "equal", args: [call(at, [{ k: "field", rec: L(ws), t: lt, c, i: head }, L(1)]), L(2)] }, then: L(3),
+      else: call(which, [{ k: "field", rec: L(ws), t: lt, c, i: next }, L(1), L(2), { k: "rt", fn: "int.add", args: [L(3), { k: "int", v: 1n }] }]), t: "int",
+    }) };
+    // Sleep till then; its position.
+    const h = funcs[first], now = h.locals.push("f64") - 1, m = h.locals.push("f64") - 1, i = h.locals.push("int") - 1;
+    h.body = { k: "let", i: now, value: { k: "world", op: "now", aborts: false, args: [], t: "f64" }, body: { k: "let", i: m, value: call(soonest, [L(0), L(now), num(Number.MAX_VALUE)]),
+      body: { k: "let", i, value: call(which, [L(0), L(now), L(m), { k: "int", v: 0n }]), body: { k: "let", i: h.locals.push("i32") - 1, value: { k: "rt", fn: "fpark", args: [L(m)], host: { t: "i32", partial: false } }, body: L(i) } } } };
+    return { at, first };
   }
   // A partial function type of these, keyed as stype keys one.
   // One whose closures turned out to take the rest (NeedsSeveral) is
