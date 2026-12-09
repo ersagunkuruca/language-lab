@@ -73,7 +73,7 @@ test("a function of nothing named where an action goes is that function", () => 
   assert.match(s.view("gives"), /gives#\w+ : \(\) -> \(\) -\[Console\]-> Unit/);
 });
 
-// I487: a program's own function named as a library one is the program's
+// I498: a program's own function named as a library one is the program's
 // where it is called with its own count of inputs: neighbours(p) of a pair
 // was refused as "a Tuple2 or a List", the library's neighbours taking
 // three.
@@ -84,7 +84,7 @@ test("a program's own function sharing a library name is the program's", () => {
   assert.match(s.view("lc"), /lc#\w+ : \(a, \(b, c\)\) -> Int/);
 });
 
-// I488: arithmetic named alone is the one for every number type, as abs
+// I499: arithmetic named alone is the one for every number type, as abs
 // is called: partially(multiply, 3) was the library's Nat multiply, so a
 // lambda beside it in a list was refused.
 test("arithmetic named alone is every number type's", () => {
@@ -95,7 +95,7 @@ test("arithmetic named alone is every number type's", () => {
   assert.match(s.view("ps"), /ps#\w+ : \(\) -> List \(\(a\) -> a\) where a is a Number/);
 });
 
-// I489: a name as it is called elsewhere is told the library's, where
+// I500: a name as it is called elsewhere is told the library's, where
 // the library's note starts with it: filter is keep.
 test("filter, not a name here, is told keep", () => {
   const { fill } = session();
