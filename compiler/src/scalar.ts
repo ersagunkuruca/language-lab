@@ -4678,7 +4678,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // JavaScript's too where the code has several answers (I486): the
     // same stack of frames as the runtime's handleOps keeps.
     const stacked = tailOwn.has(e) || (!!opts.host && !later && !fin && cps(body) && !waits(funcs[(body as Extract<SExpr, { k: "closure" }>).fn].body));
-    if ((cps(body) && !(stacked && !waits(funcs[(body as Extract<SExpr, { k: "closure" }>).fn].body))) || finTag === ":finK") throw new Refused(`handles ${nm(e)} around a wait or several answers (not lowered yet)`);
+    // On WebAssembly a branch's rest parks with the frames over its
+    // together's (C412), so a tail handler's frames are there when it runs.
+    if ((cps(body) && !(stacked && (branching || !waits(funcs[(body as Extract<SExpr, { k: "closure" }>).fn].body)))) || finTag === ":finK") throw new Refused(`handles ${nm(e)} around a wait or several answers (not lowered yet)`);
     if (stacked) {
       // C (L213c4): the cases pushed, the code run, and popped however it
       // ends (a release).
@@ -4888,19 +4890,30 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       return r.i;
     })();
     const fi = g.locals.push(flag) - 1, ci = g.locals.push(count) - 1, wi = g.locals.push(box) - 1, bi = g.locals.push(bb) - 1, ki = g.locals.push(kt) - 1, oi = g.locals.push(pt) - 1, qi = g.locals.push(qb) - 1, li = g.locals.push(lt) - 1;
-    // This frame's case: the rest wrapped to run with the frame on, and not
-    // once race has its winner; parked where the outer frame parks, or here.
-    const parks = (outer: SExpr | null): SExpr => madeClosure(pt, [L(fi), outer ?? L(qi)], [flag, outer ? pt : qb], `${g.name}.park`, g.def, ["f64", th], "i32", false, (cap, h) => {
-      const wrapped = madeClosure(th, [L(2), cap(0), L(0)], [th, flag, pt], `${g.name}.parked`, g.def, ["i32"], "i32", true, (c2, h2) => ({ k: "if", cond: get(c2(1), flag), then: yes,
-        else: { k: "let", i: h2.locals.push("i32") - 1, value: { k: "rt", fn: `hpush:${BRANCHES}`, args: [c2(2)], host: { t: "i32", partial: false } }, body: { k: "released", body: { k: "apply", fn: c2(0), t: th, args: [{ k: "bool", v: false }], tail: false, tmp: h2.locals.push(th) - 1 }, release: rt(`hpop:${BRANCHES}`), t: "i32", st: h2.locals.push("i32") - 1 } }, t: "i32" }));
-      const put: SExpr = outer ? { k: "apply", fn: cap(1), t: pt, args: [L(1), wrapped], tail: false, tmp: h.locals.push(pt) - 1 }
-        : { k: "set", rec: cap(1), t: qb, i: 0, value: { k: "call", fn: branchInsert(g.def), args: [get(cap(1), qb), L(1), wrapped], tail: false }, then: yes };
-      return put;
+    // This frame's case: the rest wrapped not to run once race has its
+    // winner; parked where the outer frame parks, or here, with the frames
+    // over the outermost (this together's and any handler's inside it, a
+    // program's own one's too) to run with on again, as at the await.
+    const di = g.locals.push("i32") - 1;
+    const parks = (outer: SExpr | null): SExpr => madeClosure(pt, [L(fi), outer ?? L(qi), ...(outer ? [] : [L(di)])], [flag, outer ? pt : qb, ...(outer ? [] : ["i32" as LType])], `${g.name}.park`, g.def, ["f64", th], "i32", false, (cap, h) => {
+      const run = (c: SExpr, h2: SFunc): SExpr => ({ k: "apply", fn: c, t: th, args: [{ k: "bool", v: false }], tail: false, tmp: h2.locals.push(th) - 1 });
+      if (outer) {
+        const wrapped = madeClosure(th, [L(2), cap(0)], [th, flag], `${g.name}.parked`, g.def, ["i32"], "i32", true, (c2, h2) => ({ k: "if", cond: get(c2(1), flag), then: yes, else: run(c2(0), h2), t: "i32" }));
+        return { k: "apply", fn: cap(1), t: pt, args: [L(1), wrapped], tail: false, tmp: h.locals.push(pt) - 1 };
+      }
+      const seg = h.locals.push("host") - 1;
+      const wrapped = madeClosure(th, [L(2), cap(0), L(seg)], [th, flag, "host"], `${g.name}.parked`, g.def, ["i32"], "i32", true, (c2, h2) => {
+        const d = h2.locals.push("i32") - 1;
+        return { k: "if", cond: get(c2(1), flag), then: yes, else: { k: "let", i: d, value: rt(`hdepth:${BRANCHES}`), body: { k: "let", i: h2.locals.push("i32") - 1, value: { k: "rt", fn: `hon:${BRANCHES}`, args: [c2(2)], host: { t: "i32", partial: false } },
+          body: { k: "released", body: run(c2(0), h2), release: { k: "rt", fn: `hcut:${BRANCHES}`, args: [L(d)], host: { t: "i32", partial: false } }, t: "i32", st: h2.locals.push("i32") - 1 } } }, t: "i32" };
+      });
+      return { k: "let", i: seg, value: { k: "rt", fn: `hfrom:${BRANCHES}`, args: [cap(2)], host: { t: "host", partial: false } },
+        body: { k: "set", rec: cap(1), t: qb, i: 0, value: { k: "call", fn: branchInsert(g.def), args: [get(cap(1), qb), L(1), wrapped], tail: false }, then: yes } };
     });
     const start = (frame: SExpr): SExpr => ({ k: "let", i: g.locals.push("i32") - 1, value: { k: "rt", fn: `hpush:${BRANCHES}`, args: [frame], host: { t: "i32", partial: false } },
       body: { k: "released", body: { k: "call", fn: st.i, args: [L(li), L(fi), L(ci), L(wi), L(bi), L(ki)], tail: false }, release: rt(`hpop:${BRANCHES}`), t: "i32", st: g.locals.push("i32") - 1 } });
     const nested: SExpr = { k: "let", i: oi, value: { k: "rt", fn: `handler:${BRANCHES}:0`, args: [], host: { t: pt, partial: false } }, body: start(parks(L(oi))) };
-    const top: SExpr = { k: "let", i: qi, value: { k: "make", t: qb, args: [{ k: "new", t: q, c: 0, args: [] }] }, body: { k: "let", i: g.locals.push("i32") - 1, value: start(parks(null)), body: { k: "call", fn: rn, args: [L(qi)], tail: false } } };
+    const top: SExpr = { k: "let", i: qi, value: { k: "make", t: qb, args: [{ k: "new", t: q, c: 0, args: [] }] }, body: { k: "let", i: di, value: rt(`hdepth:${BRANCHES}`), body: { k: "let", i: g.locals.push("i32") - 1, value: start(parks(null)), body: { k: "call", fn: rn, args: [L(qi)], tail: false } }  } };
     // None to start: together's answer at once.
     const none: SExpr = race ? { k: "abort", reason: { k: "text", v: "race of no actions never ends" } } : { k: "apply", fn: L(ki), t: kt, args: [{ k: "new", t: t as DType, c: (t as DType).cases.findIndex((c) => c.variant !== CONS), args: [] }], tail: false, tmp: g.locals.push(kt) - 1 };
     const counted: SExpr = { k: "call", fn: branchCount(lt, g.def), args: [L(li)], tail: false };

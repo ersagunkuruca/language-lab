@@ -21,7 +21,7 @@ const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
 
 const CHATTY = "{ print(name); t = start timer(ms); await(t); print(show(ms)); name }";
-const programs: [string, string][] = [
+const programs: [string, string, [string, string[], string][]?][] = [
   ["x\nz\nq\nz\n10\n10\n30\n30\n[[\"x\", \"z\"], [\"q\", \"z\"]]\n",
     "print(show(together([() => together([() => chatty(\"x\", 30.0), () => chatty(\"z\", 10.0)]), () => together([() => chatty(\"q\", 30.0), () => chatty(\"z\", 10.0)])])))"],
   ["slow\nquick\n30\n\"quick\"\n", "print(show(race([() => chatty(\"slow\", 60.0), () => chatty(\"quick\", 30.0)])))"],
@@ -32,10 +32,16 @@ const programs: [string, string][] = [
   // none and the timer's none never won; C's race answered a boxed
   // Optional where its actions gave the f64 (I488).
   ["none\nsome(5)\n", "print(show(within(5.0, () => slow(30.0)))); print(show(within(30.0, () => slow(5.0))))"],
+  // A program's own handler around a together, and inside a branch: a
+  // branch's rest parks with the frames over the outermost together, so
+  // they are on again when it runs (WebAssembly refused "handles Ask
+  // around a wait or several answers", I489).
+  ["[41, 41]\n", "print(show(handle together([() => slowask(10.0), () => slowask(5.0)]); ask() → 40))"],
+  ["[11, 101]\n", "print(show(together([() => own(20.0, 10), () => own(5.0, 100)])))", [["own", ["ms", "v"], "handle slowask(ms); ask() → v"]]],
 ];
 
 test("together and race on JavaScript, WebAssembly and C run their branches by time, as the evaluator does (C412)", () => {
-  for (const [want, text] of programs) {
+  for (const [want, text, defs = []] of programs) {
     const dir = join(mkdtempSync(join(tmpdir(), "branches-wasm-")), "p");
     mkdirSync(dir);
     writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
@@ -44,6 +50,13 @@ test("together and race on JavaScript, WebAssembly and C run their branches by t
     ask("open", { path: dir });
     ask("define", { name: "chatty", kind: "function", params: ["name", "ms"] });
     ask("replace", { at: "chatty", find: "□", text: CHATTY });
+    ask("define", { name: "Ask", kind: "effect", first: "ask() returns Int" });
+    ask("define", { name: "slowask", kind: "function", params: ["ms"] });
+    ask("replace", { at: "slowask", find: "□", text: "{ t = start timer(ms); await(t); ask() + 1 }" });
+    for (const [name, params, body] of defs) {
+      ask("define", { name, kind: "function", params });
+      ask("replace", { at: name, find: "□", text: body });
+    }
     ask("define", { name: "slow", kind: "function", params: ["ms"] });
     ask("replace", { at: "slow", find: "□", text: "{ t = start timer(ms); await(t); ms }" });
     ask("define", { name: "main", kind: "function", params: [] });
