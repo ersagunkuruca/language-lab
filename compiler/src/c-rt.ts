@@ -1425,7 +1425,7 @@ static int lab_handlers_give(int e) { (void)e; if (lab_htn) lab_hs[lab_htaken[--
   // (c.ts FIBERS_FIRST).
   // Windows' own fibers there (C296): a stack switched by hand would break
   // its unwinding; each thread becomes a fiber the first time it switches.
-  "fibers": { uses: [], c: `#if defined(_WIN32)
+  "fibers": { uses: ["handlers"], c: `#if defined(_WIN32)
 __declspec(dllimport) void *__stdcall CreateFiberEx(size_t, size_t, unsigned long, void (__stdcall *)(void *), void *);
 __declspec(dllimport) void __stdcall SwitchToFiber(void *);
 __declspec(dllimport) void __stdcall DeleteFiber(void *);
@@ -1477,7 +1477,7 @@ typedef ucontext_t lab__ctx;
 #endif
 typedef struct lab__frame lab__frame;
 typedef struct { lab__ctx ctx; void *stack; } lab__fiber;
-struct lab__frame { int e, op, noff; lab__ctx driver; lab__fiber *fiber, *at; void (*entry)(lab__frame *); lab__frame **off; };
+struct lab__frame { int e, op, noff, hbase, hback, nh; lab__ctx driver; lab__fiber *fiber, *at; void (*entry)(lab__frame *); lab__frame **off; lab_hframe *hs; };
 typedef struct { lab_cell h; void (*code)(void); void *k; } lab__frest; // a rest: its handler's frame
 #define LAB_FIBER_STACK ((size_t)1 << 26)
 #if LAB_CSTACK
@@ -1541,9 +1541,10 @@ static void lab__fstart(lab__frame *h, int e, void (*entry)(lab__frame *)) {
 static int lab__fgo(lab__frame *h) {
   lab__fiber *prev = lab__fcur;
   lab__fcur = h->at;
+  h->hbase = lab_hn - h->hback; h->hback = 0;
   LAB_CSWAP(&h->driver, &h->at->ctx);
   lab__fcur = prev;
-  if (h->op < 0) { LAB_CFREE(&h->fiber->ctx); lab__fdone(h->fiber->stack); free(h->fiber); h->fiber = 0; free(h->off); h->off = 0; }
+  if (h->op < 0) { LAB_CFREE(&h->fiber->ctx); lab__fdone(h->fiber->stack); free(h->fiber); h->fiber = 0; free(h->off); h->off = 0; free(h->hs); h->hs = 0; }
   return h->op;
 }
 static void lab__fperform(int e, int op) {
@@ -1556,10 +1557,22 @@ static void lab__fperform(int e, int op) {
   if (!h->off) lab_oom();
   for (int j = 0; j < h->noff; j++) h->off[j] = lab__fs[k + j];
   lab__fn = k; h->op = op; h->at = lab__fcur;
+  // The program's own handlers pushed on the fiber (I490) go off with it:
+  // another branch run meanwhile pushes its own.
+  h->nh = lab_hn - h->hbase;
+  h->hs = realloc(h->hs, (h->nh ? h->nh : 1) * sizeof *h->hs);
+  if (!h->hs) lab_oom();
+  memcpy(h->hs, lab_hs + h->hbase, h->nh * sizeof *h->hs);
+  lab_hn = h->hbase;
   LAB_CSWAP(&lab__fcur->ctx, &h->driver);
 }
 static int lab__fhas(int e) { for (int k = lab__fn; k-- > 0;) if (lab__fs[k]->e == e) return 1; return 0; }
-static void lab__fresume(lab__frame *h) { for (int j = 0; j < h->noff; j++) lab__fpush(h->off[j]); }` },
+static void lab__fresume(lab__frame *h) {
+  for (int j = 0; j < h->noff; j++) lab__fpush(h->off[j]);
+  if (lab_hn + h->nh > 4096) { fputs("too many handlers\\n", stderr); exit(3); }
+  memcpy(lab_hs + lab_hn, h->hs, h->nh * sizeof *h->hs);
+  lab_hn += h->nh; h->hback = h->nh; h->nh = 0;
+}` },
   // A branch of together or race waits till a moment (C44): it parks, out
   // to the nearest scheduler (c.ts `fbranches:`), which goes on with the
   // branch whose moment is soonest; outside any, the program sleeps.
