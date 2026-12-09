@@ -7140,13 +7140,16 @@ function niches(funcs: SFunc[], records: RType[], datas: DType[], arrays: AType[
   const is = (x: SExpr, v: number): SExpr => op("equal", x, { k: "num", v });
   const found = new Map<string, Niche>();
   const fits = (t: LType) => plain(t) || (typeof t === "object" && found.has((t as DType).key));
+  // One already holding NaN (an Optional's none) leaves none for another:
+  // some(none) and none would be the same f64.
+  const nan = (t: LType) => typeof t === "object" && !!found.get((t as DType).key)?.values.some((v) => Number.isNaN(v));
   for (let more = true; more;) {
     more = false;
     for (const d of datas) {
       if (found.has(d.key)) continue;
       const v = (id: Id) => d.cases.findIndex((c) => c.variant === id), [none, some] = [v(NONE), v(SOME)];
       const [minus, fin, plus] = [v(EXTENDED_V.minus), v(EXTENDED_V.finite), v(EXTENDED_V.plus)];
-      if (d.cases.length === 2 && none >= 0 && some >= 0 && !d.cases[none].fields.length && d.cases[some].fields.length === 1 && fits(d.cases[some].fields[0].t)) {
+      if (d.cases.length === 2 && none >= 0 && some >= 0 && !d.cases[none].fields.length && d.cases[some].fields.length === 1 && fits(d.cases[some].fields[0].t) && !nan(d.cases[some].fields[0].t)) {
         // x = x for every f64 but NaN.
         found.set(d.key, { values: d.cases.map((_, c) => (c === none ? NaN : 0)), test: (c, x) => (c === some ? op("equal", x, x) : op("not", op("equal", x, x))) });
         more = true;
@@ -7201,6 +7204,9 @@ function niches(funcs: SFunc[], records: RType[], datas: DType[], arrays: AType[
           return { k: "let", i: e.s, value: e.scrut, body };
         }
         case "if": case "budget": case "attempt": case "world": case "handle": case "released": case "zero": return { ...e, t: ty(e.t) } as SExpr;
+        // C's together and race are made from their types (c.ts), so
+        // their answer is held as the actions' is.
+        case "rt": return e.host && on(e.host.t) && e.fn.startsWith("fbranches:") ? { ...e, host: { ...e.host, t: "f64" } } : e;
         default: return e;
       }
     };
