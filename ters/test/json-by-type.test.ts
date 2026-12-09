@@ -128,3 +128,23 @@ test("a Map with Text keys is an object, one with other keys a list of [key, val
   assert.deepEqual(JSON.parse(out[0]), [{ a: 1, b: 2 }, [[3, true]], ["x", "y"], "aGkh"]);
   assert.deepEqual(JSON.parse(out[1]), JSON.parse(out[0]));
 });
+
+// I492: a program run as `ters run` and the compilers run it has its Map
+// stored as the chooser picks (a weight-balanced tree), and json of was
+// written out after that, so it spelled the tree, {"bin": {"size": 2, …}}.
+// It is written out before the choice now, so the Map is an object, and
+// from json reads one back into the store chosen.
+test("a stored Map is an object, not its store, and from json reads one back", async () => {
+  const { represented } = await import("../cli/represented.ts");
+  const p = program((k) => {
+    const m = k.call(lib("as map"), k.listOf(k.call("std.tuple2.tuple", k.lit("x"), k.int(1)), k.call("std.tuple2.tuple", k.lit("a"), k.int(2))));
+    const back = k.call(S.first, k.thunk(() => k.call(lib("json printed"), k.call(JSON_OPS.of, k.call(lib("put"), k.call(JSON_OPS.from, k.call(lib("json read"), k.lit('{"c":3}'))), k.lit("d"), k.int(4))))), k.thunk(() => k.lit("no answer")));
+    return k.call(SHOW_ANY, k.listOf(k.call(lib("json printed"), k.call(JSON_OPS.of, m)), back));
+  });
+  const own = p.code.defs.filter((d) => !LIBRARY.code.nodes[d]);
+  const given: import("../cli/represented.ts").Program = { title: "maps", code: p.code, own, names: p.names, info: p.info, reps: [] };
+  const q = represented(given, p.main, true);
+  assert.ok(q.chosen?.some((c) => /Map as /.test(c)), `chosen: ${q.chosen}`);
+  const out = JSON.parse(runMain(q.code, q.info, p.main, { print: () => {}, names: q.names }) as string) as string[];
+  assert.deepEqual(out.map((o) => JSON.parse(o)), [{ a: 2, x: 1 }, { c: 3, d: 4 }]);
+});
