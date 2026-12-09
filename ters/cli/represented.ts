@@ -17,6 +17,7 @@ import { replaceReads } from "../../compiler/src/replace-reads.ts";
 import { poolShapes } from "../../compiler/src/pool-shapes.ts";
 import { firstSorted } from "../../compiler/src/first-sorted.ts";
 import { intCases, usesIntCases } from "../src/lang/int-cases.ts";
+import { jsonByType, usesJsonByType } from "../src/lang/json-by-type.ts";
 import { expandArrayGradients } from "../src/lang/pullback.ts";
 import { TREES } from "../src/lang/library.ts";
 import { keptMap } from "../src/kept.ts";
@@ -131,7 +132,13 @@ function representedIn<P extends Program>(p00: P, main: Id, hostMaps: boolean, t
   // A match on an Int's cases written out on Int first (int-cases.ts,
   // L249b): what it gives is a Nat, stored as the chooser picks.
   const cased = usesIntCases(p00.code) ? intCases(p00.code, p00.info, p00.names) : null;
-  const p01 = cased ? { ...p00, ...cased } : p00;
+  const p02 = cased ? { ...p00, ...cased } : p00;
+  // json of and from json written out per type first (json-by-type.ts),
+  // the program's own, so a Map they spell is stored as the program's
+  // are and read through that store's entries of (I492: a Map with Text
+  // keys printed its tree, {"bin": {"size": 2, …}}).
+  const spelled = usesJsonByType(p02.code) ? jsonByType(p02.code, p02.info, p02.names) : null;
+  const p01 = spelled && spelled.code !== p02.code ? { ...p02, ...spelled, own: [...p02.own, ...spelled.code.defs.filter((d) => !p02.code.defs.includes(d))] } : p02;
   // gradient(f) over an array, of a function written there, made ahead as
   // the code of its pullback (pullback.ts, L285), the program's own.
   const grads = expandArrayGradients(p01.code, p01.names, p01.info);
