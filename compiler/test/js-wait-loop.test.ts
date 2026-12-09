@@ -1,4 +1,4 @@
-// A loop that waits, compiled to JavaScript (I502): each wait or await
+// A loop that waits, compiled to JavaScript (I505): each wait or await
 // the world answers called its rest inside itself, so twenty thousand of
 // them ran out of JavaScript's stack, where the evaluator, C and WASI ran
 // on. In a function's heap copy such a wait now hands its rest back
@@ -15,7 +15,7 @@ import { call } from "../../ters/mcp/server.ts";
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
 
-test("a loop of twenty thousand waits and awaits runs compiled to JavaScript (I502)", () => {
+test("a loop of twenty thousand waits and awaits runs compiled to JavaScript (I505)", () => {
   const dir = join(mkdtempSync(join(tmpdir(), "js-wait-loop-")), "p");
   mkdirSync(dir);
   writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");

@@ -866,7 +866,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           return `${rtName(e.fn)}(${xs.join(", ")})`;
         }
         // A wait or an await the world may answer, in a heap copy: its
-        // rest is run on the heap too (I502, R.wy), so waiting in a loop
+        // rest is run on the heap too (I505, R.wy), so waiting in a loop
         // doesn't grow the stack.
         case "world": { const xs = exs(e.args, pre, d); return cycle && e.cps && /^(await|wait|perform:std\.(await|wait):0)$/.test(e.op) ? `(yield [R.wy, [${[worldName(e.op), ...xs].join(", ")}]])` : `${worldName(e.op)}(${xs.join(", ")})`; }
         // No answer leaves the way a partial call's FAIL does (onFail),

@@ -736,7 +736,7 @@ export const moded = (make: (...a: unknown[]) => (...xs: unknown[]) => Iterable<
   return planned(() => (...xs: unknown[]) => solve(...xs.map(inn)), all, none, true);
 };
 // RUNTIME.wy's: whether the world may hand its rest back, and the rest
-// and its answer handed back (I502).
+// and its answer handed back (I505).
 let tailArmed = false, tailNext: [unknown, unknown] | null = null;
 const DEFERRED = Symbol("handed back");
 export const RUNTIME = {
@@ -818,7 +818,7 @@ export const RUNTIME = {
     if (h) return yield [h, [f, ...xs]];
     return RUNTIME.ap(f, ...xs);
   },
-  // A wait or an await the world answers, from a heap copy (I502): the
+  // A wait or an await the world answers, from a heap copy (I505): the
   // world gives its rest the answer last, so that call is handed back
   // here and run on the heap too, and a loop that waits a million times
   // doesn't grow JavaScript's stack. Armed only till the world's own
