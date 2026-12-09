@@ -599,6 +599,50 @@ test("a name that starts with fold, match or handle is read as the name (I410)",
   assert.match(text("eval", { text: "twice([1, 1])" }), /^= 4 :/);
 });
 
+// I500: a handler's case for an operation answered later, as the view
+// prints it, `note(t) with rest → …`, didn't read back ("there's no
+// function named rest"), nor the normal finish as LANGUAGE.md writes it,
+// `done(v) → …`.
+test("a handler case naming the rest, and done, read as written (I500)", async () => {
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  text("open", { path: dir });
+  text("define", { name: "Log", kind: "effect", params: [], first: "note(t: Text) returns Unit, later" });
+  text("define", { name: "work", kind: "function", params: [] });
+  text("replace", { at: "work", find: "□", text: '{ note("a"); note("b"); 3 }' });
+  text("define", { name: "logged", kind: "function", params: [] });
+  const view = text("replace", { at: "logged", find: "□", text: "handle work()\n  note(t) with rest →\n    r = rest(unit)\n    (r.first, cons(t, r.second))\n  done(v) → (v, [])" });
+  assert.match(view, /note\(t#\w+\) with rest#\w+ →/);
+  assert.equal(text("eval", { text: "logged()" }), '= (3, ["a", "b"]) : (a, List Text) where a is a Number');
+  // The same, read from the view's own spelling, as a match.
+  text("define", { name: "again", kind: "function", params: [] });
+  text("replace", { at: "again", find: "□", text: "match work(); note(t) with rest → rest(unit); otherwise → (v) => v + 1" });
+  assert.match(text("eval", { text: "again()" }), /^= 4 :/);
+});
+
+// I499: `fold tags(xs, m)` with no cases, written before the function
+// `fold tags` is, was read as a fold ("no data type has just the cases :
+// a fold writes every case"); it is a call of a function not written yet.
+test("a call of a fold-named function not written yet says so (I499)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "tag count", kind: "function", params: ["xs"] });
+  assert.match(call("replace", { at: "tag count", find: "□", text: "fold tags(xs, 0)" }).text, /no function named fold tags/);
+  text("define", { name: "fold tags", kind: "function", params: ["ts", "n"] });
+  text("replace", { at: "fold tags", find: "□", text: "match ts; nil → n; cons(t, rest) → fold tags(rest, n + 1)" });
+  text("replace", { at: "tag count", find: "□", text: "fold tags(xs, 0)" });
+  assert.match(text("eval", { text: "tag count([7, 7, 7])" }), /^= 3 :/);
+});
+
 // Round 15's text-reader gaps (GAPS.md, I248 to I250): three shows joined
 // by ++ (each show of every type, more ways to read it than were tried),
 // `as` for a field read inside a match's case, and a call of a call's

@@ -434,7 +434,12 @@ export class Session {
     const keyword = (k: string) => new RegExp(`^\\s*${k}\\s`).test(text) && (casesOf(text, k).cases.length > 0 || !Object.values(names).some((n) => n.startsWith(`${k} `) && nameFirst(text, n)));
     if (keyword("match")) return this.matchIn(code, names, hole, text, def, as);
     if (keyword("handle")) return this.handleIn(code, names, hole, text, def, as);
-    if (keyword("fold")) return this.foldIn(code, names, hole, text, def, as);
+    // A fold writes its cases, so `fold tags(xs, m)` with none, before a
+    // function of that name is written, is a call of it (I499: it was read
+    // as a fold, "no data type has just the cases : a fold writes every
+    // case").
+    const called = new RegExp(`^\\s*fold\\s[^;\\n(]*\\(`).test(text) && !casesOf(text, "fold").cases.length;
+    if (keyword("fold") && !called) return this.foldIn(code, names, hole, text, def, as);
     const block = this.blockIn(code, names, hole, text, def, as);
     if (block) return block;
     const solve = this.solveIn(code, names, hole, text);
@@ -805,10 +810,21 @@ export class Session {
     const arms: Id[] = [];
     let otherwise: Id | null = null;
     for (const c of cases) {
-      const k = /^(.+?)\s*(?:\(([^)]*)\))?\s*(?:→|->)\s*([\s\S]*)$/.exec(c.trim());
+      // An operation answered later names the rest after its fields, as
+      // the view prints it, `yield(item) with rest → …` (I500; also read
+      // as one more field, `yield(item, rest)`).
+      const k = /^(.+?)\s*(?:\(([^)]*)\))?(?:\s+with\s+([\p{L}_][\p{L}\p{N}_' ]*?))?\s*(?:→|->)\s*([\s\S]*)$/u.exec(c.trim());
       if (!k) return { ok: false, reason: `a handler's case reads operation(fields) → value, not ${c.trim()}` };
-      const body = dedent(k[3]);
+      const body = dedent(k[4]);
       if (norm(k[1]) === "otherwise") { otherwise = add({ kind: "hole" }); fills.push([otherwise, body]); continue; }
+      // The normal finish written as a case, `done(x) → some(x)`
+      // (LANGUAGE.md, L57), when no operation is named done: the
+      // otherwise slot, a function of the value.
+      if (norm(k[1]) === "done" && !ops.has("done") && k[3] === undefined && k[2]?.trim() && !k[2].includes(",")) {
+        otherwise = add({ kind: "hole" });
+        fills.push([otherwise, `(${norm(k[2])}) =>\n  ${body.replace(/\n/g, "\n  ")}`]);
+        continue;
+      }
       // `release → log(…)`: run once as the handler ends, however it ends
       // (I462; LANGUAGE.md "Effects you define").
       if (norm(k[1]) === "release" && k[2] === undefined) {
@@ -819,7 +835,8 @@ export class Session {
       }
       const op = ops.get(norm(k[1]));
       if (!op) return { ok: false, reason: `no effect has an operation ${norm(k[1])}` };
-      const fields = k[2]?.trim() ? k[2].split(",").map(norm) : [];
+      const fields = [...(k[2]?.trim() ? k[2].split(",").map(norm) : []), ...(k[3] !== undefined ? [norm(k[3])] : [])];
+      if (k[3] !== undefined && !op.later) return { ok: false, reason: `${norm(k[1])} is answered at once, so its case has no rest to name: ${norm(k[1])}(…) → value` };
       if (fields.length !== op.fields.length && !(op.later && fields.length === op.fields.length + 1)) return { ok: false, reason: `${norm(k[1])} has ${op.fields.length} field${op.fields.length === 1 ? "" : "s"}, not ${fields.length}` };
       const binds = fields.map((f) => { const b = add({ kind: "binder" }); out[b] = f; return b; });
       const at = add({ kind: "hole" });
@@ -1926,7 +1943,7 @@ function nestedMatches(t: string): { from: number; to: number; text: string }[] 
 // Whether every case written (otherwise aside) names an effect's operation
 // and no data type has them all: a handler written as a match.
 function handlesOps(code: Code, all: Names, cases: string[]): boolean {
-  const written = cases.map((c) => /^(.+?)\s*(?:\([^)]*\))?\s*(?:→|->)/.exec(c.trim())?.[1]).map((w) => (w === undefined ? undefined : norm(w))).filter((w) => w !== "otherwise");
+  const written = cases.map((c) => /^(.+?)\s*(?:\([^)]*\))?(?:\s+with\s+[^→]+?)?\s*(?:→|->)/.exec(c.trim())?.[1]).map((w) => (w === undefined ? undefined : norm(w))).filter((w) => w !== "otherwise");
   if (!written.length || written.some((w) => w === undefined)) return false;
   const ops = new Set<string>(), data: Set<string>[] = [];
   for (const n of nodesOfKindIn(code.nodes, "typedef")) {
@@ -1934,7 +1951,8 @@ function handlesOps(code: Code, all: Names, cases: string[]): boolean {
     const vs = n.variants.map((v) => norm(all[v] ?? ""));
     if (n.effect) vs.forEach((v) => ops.add(v)); else data.push(new Set(vs));
   }
-  return written.every((w) => ops.has(w!) || w === "release") && !data.some((d) => written.every((w) => d.has(w!)));
+  // `done(x) →` is the normal finish (I500) when no operation is named so.
+  return written.some((w) => ops.has(w!)) && written.every((w) => ops.has(w!) || w === "release" || w === "done") && !data.some((d) => written.every((w) => d.has(w!)));
 }
 
 function withCases(text: string): boolean {
