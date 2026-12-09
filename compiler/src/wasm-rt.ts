@@ -9125,6 +9125,7 @@ export const WASI_IMPORTS: Record<string, { params: ("i32" | "i64")[]; result: "
   proc_exit: { params: ["i32"], result: null },
   random_get: { params: ["i32", "i32"], result: "i32" },
   clock_time_get: { params: ["i32", "i64", "i32"], result: "i32" },
+  poll_oneoff: { params: ["i32", "i32", "i32", "i32"], result: "i32" },
 };
 // WASI's errors (wasi_snapshot_preview1 errno) and rights.
 const E = { ACCES: 2, ISDIR: 31, NOENT: 44, NOTDIR: 54, PERM: 63, NOTCAPABLE: 76 };
@@ -9335,6 +9336,51 @@ const WASI: Record<string, Omit<RtFn, "name">> = {
       i64.const 1000000
       i64.div_u
       f64.convert_i64_u` },
+  // A wait of so many milliseconds (C44a, as C's lab_world_sleep): one
+  // subscription to the monotonic clock, relative, at 0 (48 bytes), its
+  // event at 48, the count at 80; none for a wait that isn't after now.
+  "wasi.sleep": { params: [["ms", "f64"]], result: "void", locals: [], uses: ["wasi_poll_oneoff"], body: `
+      local.get $ms
+      f64.const 0
+      f64.gt
+      if void
+        i32.const 0
+        i64.const 0
+        i64.store
+        i32.const 8
+        i64.const 0
+        i64.store
+        i32.const 16
+        i32.const 1
+        i32.store
+        i32.const 24
+        local.get $ms
+        f64.const 1000000
+        f64.mul
+        i64.trunc_sat_f64_s
+        i64.store
+        i32.const 32
+        i64.const 0
+        i64.store
+        i32.const 40
+        i64.const 0
+        i64.store
+        i32.const 0
+        i32.const 48
+        i32.const 1
+        i32.const 80
+        call $wasi_poll_oneoff
+        drop
+      end` },
+  // An await of a timer or a ticket at a moment (C44): with no together
+  // or race to park in (WebAssembly has no fibers yet, L57), the program
+  // sleeps till then, as C's lab__fpark does outside any.
+  "fpark": { params: [["at", "f64"]], result: "i32", locals: [], uses: ["wasi.sleep", "wasi.now"], body: `
+      local.get $at
+      call $wasi.now
+      f64.sub
+      call $wasi.sleep
+      i32.const 0` },
   "wasi.print": { params: [["t", "text"]], result: "void", locals: [], uses: ["wasi.line"], body: "i32.const 1\nlocal.get $t\ncall $wasi.line" },
   "wasi.logLine": { params: [["t", "text"]], result: "void", locals: [], uses: ["wasi.line"], body: "i32.const 2\nlocal.get $t\ncall $wasi.line" },
   "wasi.printError": { params: [["t", "text"]], result: "void", locals: [], uses: ["wasi.line"], body: "i32.const 2\nlocal.get $t\ncall $wasi.line" },
