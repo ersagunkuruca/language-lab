@@ -275,7 +275,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
       ].join("\n"),
     };
     // The nearest frame of effect n taken while the rest of a search runs
-    // outside it (I482), as htake takes it, its case not called.
+    // outside it (I485), as htake takes it, its case not called.
     if (kind === "hrest") return {
       name, params: [], result: "i32", locals: [["k", "i32"], ["t", "i32"]], uses: [], native: true,
       body: [

@@ -1402,7 +1402,7 @@ static lab_cell *lab_handlers_take(int e, int i) {
   exit(3);
 }
 // While the rest of a search runs outside a handler around several
-// answers (I482), its frame is taken as for a case, its case not called.
+// answers (I485), its frame is taken as for a case, its case not called.
 static int lab_handlers_rest(int e) {
   for (int k = lab_hn; k-- > 0;) if (lab_hs[k].e == e && !lab_hs[k].busy) { lab_hs[k].busy = 1; lab_htaken[lab_htn++] = k; return 0; }
   fputs("nothing handles an operation\\n", stderr);

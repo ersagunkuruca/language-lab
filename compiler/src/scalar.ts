@@ -534,7 +534,7 @@ export type SExpr =
   // A handler's release (L213a, core IR only): body's value, with release
   // run once after it however body ends (its value, an Abort, a stop),
   // as the evaluator runs it on every exit.
-  // `outside` (I482): where body has several answers, run as the rest of
+  // `outside` (I485): where body has several answers, run as the rest of
   // the search starts on each, and once it ends however it ends: a
   // program's own handler's frame taken there and given back, or a
   // perform's frame, taken for its case, given back there and taken again.
@@ -1219,7 +1219,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   }
   // The program's own effects a case of which may wait (WAIT, AWAIT, an
   // operation answered later, or another such effect): elsewhere a case's
-  // closure is taken to wait wherever its type is a several one (I482).
+  // closure is taken to wait wherever its type is a several one (I485).
   const waitingOwn = new Set<Id>();
   for (let more = failingArms.length > 0; more;) {
     more = false;
@@ -4652,7 +4652,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // C (L213c4): the cases pushed, the code run, and popped however it
       // ends (a release).
       // A several type's closures are taken to wait (fnOf); this one's code
-      // only searches (I482).
+      // only searches (I485).
       const bc = body as Extract<SExpr, { k: "closure" }>, bt: FType = bc.t.waits && !waits(funcs[bc.fn].body) ? (({ waits: _, ...t0 }) => t0)(bc.t) : bc.t;
       const i = f.locals.push("i32") - 1;
       return { k: "let", i, value: { k: "rt", fn: `hpush:${e}`, args: cases, host: { t: "i32", partial: false } },
@@ -6195,7 +6195,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         } };
         return { ...e, body: cps(e.body, rest, false, g), arm: cps(e.arm, j, false, g), t: "i32", frame: fr };
       }
-      // A program's own handler around several answers (I482): each answer
+      // A program's own handler around several answers (I485): each answer
       // goes on to the rest outside it, so while the rest runs the frame is
       // taken (an operation there is the next handler's, as the evaluator
       // runs it), and given back however the rest ends.
