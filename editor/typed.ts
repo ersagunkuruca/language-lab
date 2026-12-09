@@ -746,7 +746,11 @@ function narrow(code: Code, info: Info, top: Typed): Typed {
     // first(() => x, () => y), where every meaning takes a function of
     // nothing there (E178).
     const byName = (i: number) => use.every((op) => { if (caseOf(op)) return false; const f = typeOfOp(op); const p = f && f.params.length === args.length ? info.subst.resolve(f.params[i]) : null; return p?.t === "fn" && p.params.length === 0; });
-    const passed = args.map((a, i): Typed => (!("params" in a.t) && byName(i) ? { params: [], body: a.t } : a.t));
+    // A function of nothing named there is that function, not an action
+    // that gives it: twice(hello) runs hello twice (I478; the text prints
+    // `() => hello` for the other).
+    const action = (a: Typed) => { if (!("ref" in a)) return false; const ty = info.schemes.get(a.ref)?.type ?? info.typeOf.get(a.ref); const r = ty && info.subst.resolve(ty); return r?.t === "fn" && r.params.length === 0; };
+    const passed = args.map((a, i): Typed => (!("params" in a.t) && !action(a.t) && byName(i) ? { params: [], body: a.t } : a.t));
     return { t: { op: use[0], args: passed, ...(use.length > 1 ? { alts: use } : {}), ...(t.glyph ? { glyph: true as const } : {}) }, heads };
   };
   return go(top).t;

@@ -281,9 +281,15 @@ test("a first draw past its time runs again once, and one past that too stays st
   const slow = (ms: number, again = ms) => { let first = true; return () => { const end = performance.now() + (first ? ms : again); first = false; while (performance.now() < end) spendStep(); return "drawn"; }; };
   const text = (ms: number, again?: number) => ({ tag: HTML_V.text, fields: [slow(ms, again) as never] }) as Data;
   const page = { tag: HTML_V.element, fields: ["div", toList([]), toList([text(40, 2), text(400)])] } as Data;
-  const e = mountHtml(page, { cells: new Cells(), doc: fakeDoc(), call, within: 20 }) as FakeEl;
+  const cells = new Cells();
+  cells.kept = [];
+  const e = mountHtml(page, { cells, doc: fakeDoc(), call, within: 20 }) as FakeEl;
   const shown = () => e.kids.map((c) => c.textContent);
   assert.deepEqual(shown(), [STUCK, STUCK]);
+  // What runs it again is the runtime's, not a cell of the program's: a
+  // paused page counts the program's cells against the compiled page's
+  // (I475: Lights and panes couldn't be paused, 1 cell against 2).
+  assert.deepEqual(cells.kept, []);
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(shown(), ["drawn", STUCK]);
   await new Promise((r) => setTimeout(r, 0));

@@ -1016,3 +1016,52 @@ test("replace: a call of a name that starts with a keyword, after else", async (
   assert.doesNotMatch(text("replace", { at: "fold in", find: "□", text: "if length(ts) < 1 then s else fold in(s + item at(ts, 0, 0), drop(ts, 1))" }), /reads as|isn't read/);
   assert.equal(text("eval", { text: "fold in(1, [2, 3])" }), "= 6 : a where a is a Number");
 });
+
+// I477: a match whose cases are an effect's operations is a handler, as
+// LANGUAGE.md says Abort is handled ("a match with an abort(reason)
+// case"); text read it as a match on the value, so date read ran first
+// and the abort case was refused ("it's cases are date").
+test("replace: a match on an effect's operations reads as a handler", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "day or why", kind: "function", params: ["t"] });
+  assert.doesNotMatch(text("replace", { at: "day or why", find: "□", text: "match date text(date read(t)); abort(r) → \"no: \" ++ r" }), /cases|isn't read|reads/);
+  assert.equal(text("eval", { text: "day or why(\"2026-11-03\")" }), "= \"2026-11-03\" : Text");
+  assert.match(text("eval", { text: "day or why(\"2026-13-01\")" }), /^= "no: date of: a month from 1 to 12/);
+});
+
+// I479: a block whose last step is a match with its cases on the lines
+// after, `{ print("x"); match t` then `nil → 1`, wasn't read ("isn't read
+// as a whole"); steps written on lines read.
+test("replace: a block ending in a match whose cases are on the lines after", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "second or", kind: "function", params: ["xs"] });
+  assert.doesNotMatch(text("replace", { at: "second or", find: "□", text: "match xs\n  nil → 0\n  cons(h, t) → { n = h * 10; match t\n    nil → n\n    cons(a, b) → n + a }" }), /isn't read|reads as/);
+  assert.equal(text("eval", { text: "[second or([1, 2]), second or([3]), second or([])]" }), "= [12, 30, 0] : List a where a is a Number");
+});
+
+// I480: a fold over a rose tree, `node(label, kids) with kids′ → …`, was
+// refused ("node has 0 fields to fold, not 1"): text counted only fields
+// of the type itself, where a List Tree field folds too, to a List
+// (LANGUAGE.md "Loops").
+test("replace: a fold names the folded value of a field that holds the type in a list", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Rose", kind: "type", first: "rose(label: Text, kids: List Rose)" });
+  text("define", { name: "rose size", kind: "function", params: ["t"] });
+  assert.doesNotMatch(text("replace", { at: "rose size", find: "□", text: "fold t\n  rose(label, kids) with kids′ → 1 + sum(kids′)" }), /to fold|isn't read/);
+  assert.equal(text("eval", { text: "rose size(rose(\"a\", [rose(\"b\", []), rose(\"c\", [rose(\"d\", [])])]))" }), "= 4 : a where a is a Number");
+});

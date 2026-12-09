@@ -491,6 +491,11 @@ export class Session {
   // when the text has no such match.
   private nestedIn(code: Code, names: Names, hole: Id, t: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } | null {
     const groups = nestedMatches(t);
+    // A block whose last steps are a match with its cases on the lines
+    // after, `{ print("x"); match t` then `nil → 1` (I479): read as its
+    // steps on lines, the match's cases under it.
+    const lined = !groups.length && t.includes("\n") ? blockSteps(t, []) : null;
+    if (lined && lined.some((x) => x.includes("\n") && /^(match|handle|fold)\s/.test(x))) return this.fill(code, names, hole, lined.join("\n"), def, as);
     if (!groups.length) return null;
     if (groups.length === 1 && !t.slice(0, groups[0].from).trim() && !t.slice(groups[0].to).trim()) return this.fill(code, names, hole, groups[0].text, def, as);
     // A block on one line, `{ q = (handle …); fmt(q.first) }`, read as its
@@ -699,7 +704,10 @@ export class Session {
       const vf = (code.nodes[variant] as NodeOf<"variant">).fields;
       const fields = k[2]?.trim() ? k[2].split(",").map(norm) : [];
       if (fields.length && fields.length !== vf.length) return { ok: false, reason: `${norm(k[1])} has ${vf.length} field${vf.length === 1 ? "" : "s"}, not ${fields.length}` };
-      const recursive = vf.map((f) => { const t = code.nodes[(code.nodes[f] as NodeOf<"field">).type]; return t?.kind === "tref" && self.has(t.target); });
+      // A field whose type holds the type itself folds: Tree gives R, and
+      // a rose tree's List Tree gives List R (infer.ts foldedType; I480).
+      const holds = (id: Id): boolean => { const t = code.nodes[id]; return t?.kind === "tref" && (self.has(t.target) || t.args.some(holds)); };
+      const recursive = vf.map((f) => holds((code.nodes[f] as NodeOf<"field">).type));
       const folded = k[3]?.trim() ? k[3].split(",").map(norm) : [];
       if (folded.length > recursive.filter(Boolean).length) return { ok: false, reason: `${norm(k[1])} has ${recursive.filter(Boolean).length} field${recursive.filter(Boolean).length === 1 ? "" : "s"} to fold, not ${folded.length}` };
       const binds = vf.map((_, i) => { const b = add({ kind: "binder" }); out[b] = fields[i] ?? `field ${i + 1}`; return b; });
@@ -785,6 +793,10 @@ export class Session {
     const { head, cases } = casesOf(text, "match");
     const all = this.namesOver(names);
     const on = norm(head);
+    // A match whose cases are an effect's operations is a handler
+    // (LANGUAGE.md: Abort is handled by "a match with an abort(reason)
+    // case"), read as `handle` reads it.
+    if (handlesOps(code, all, cases)) return this.handleIn(code, names, hole, text.replace(/^(\s*)match\b/, "$1handle"), def, as);
     const scope = T.scopeAt(code, def, hole);
     const binder = scope.filter((b) => all[b] === on).at(-1);
     // A match on a value that isn't a name in scope (`match cases of(x)`,
@@ -870,7 +882,7 @@ export class Session {
     const seen = new Set<Id>();
     for (const k of read as RegExpExecArray[]) {
       const arm = arms.find((a) => caseName(a) === norm(k[1]));
-      if (!arm) return { ok: false, reason: `${on}'s cases are ${arms.map(caseName).join(", ")}, not ${norm(k[1])}` };
+      if (!arm) return { ok: false, reason: `${on} has the cases ${arms.map(caseName).join(", ")}, not ${norm(k[1])}` };
       if (seen.has(arm.id)) return { ok: false, reason: `the case ${norm(k[1])} is written twice` };
       seen.add(arm.id);
       const fields = k[2]?.trim() ? k[2].split(",").map(norm) : [];
@@ -1620,7 +1632,9 @@ function blockSteps(t: string, groups: { from: number; to: number }[]): string[]
   }
   parts.push(s.slice(start, -1));
   const out = parts.map((x) => x.trim());
-  return out.length > 1 && out.every(Boolean) && !out.some((x) => x.includes("\n")) ? out : null;
+  // A step over lines (`{ print(x); match t` with its cases on the lines
+  // after, I479) stays one step: its later lines go under it.
+  return out.length > 1 && out.every(Boolean) ? out.map((x) => x.replace(/\n/g, "\n  ")) : null;
 }
 
 function nestedMatches(t: string): { from: number; to: number; text: string }[] {
@@ -1688,6 +1702,20 @@ function nestedMatches(t: string): { from: number; to: number; text: string }[] 
 // A match, handler or fold has cases; with none, the keyword is a name's
 // first word, `else fold in(s, ts)` a call of `fold in` (I469, as I410
 // reads one alone). Text that doesn't start with the keyword is kept.
+// Whether every case written (otherwise aside) names an effect's operation
+// and no data type has them all: a handler written as a match.
+function handlesOps(code: Code, all: Names, cases: string[]): boolean {
+  const written = cases.map((c) => /^(.+?)\s*(?:\([^)]*\))?\s*(?:→|->)/.exec(c.trim())?.[1]).map((w) => (w === undefined ? undefined : norm(w))).filter((w) => w !== "otherwise");
+  if (!written.length || written.some((w) => w === undefined)) return false;
+  const ops = new Set<string>(), data: Set<string>[] = [];
+  for (const n of nodesOfKindIn(code.nodes, "typedef")) {
+    if (n.kind !== "typedef") continue;
+    const vs = n.variants.map((v) => norm(all[v] ?? ""));
+    if (n.effect) vs.forEach((v) => ops.add(v)); else data.push(new Set(vs));
+  }
+  return written.every((w) => ops.has(w!) || w === "release") && !data.some((d) => written.every((w) => d.has(w!)));
+}
+
 function withCases(text: string): boolean {
   const kw = /^\s*(match|handle|fold)\s/.exec(text);
   return !kw || casesOf(text.trim(), kw[1]).cases.length > 0;

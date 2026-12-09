@@ -313,9 +313,12 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
       // before stopping changes.
       try { budget(run); } catch (e) {
         // A frame past its time that will be drawn smaller next (I400,
-        // frame-render.ts) runs again at once, and says nothing yet.
+        // frame-render.ts) runs again at once, and says nothing yet. What
+        // runs it again is the runtime's own cell, not one of the
+        // program's (I475: a paused page counts those against the
+        // compiled page's).
         if (e instanceof OutOfSteps && (e as { again?: boolean }).again && timedOut !== timed) {
-          const cell = (again ??= cells.cell(0, "again"));
+          const cell = (again ??= cells.own(0, "again"));
           cells.read(cell);
           setTimeout(() => { if (!node.disposed) cells.write(cell, ++runs); }, 0);
           return;
@@ -330,7 +333,7 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
           // that never ends held the editor's thread 4 s (thread-probe).
           if (first && timedOut !== timed && tries < 1) {
             tries++;
-            const cell = (again ??= cells.cell(0, "again"));
+            const cell = (again ??= cells.own(0, "again"));
             cells.read(cell);
             setTimeout(() => { if (!node.disposed) cells.write(cell, ++runs); }, 0);
           }
