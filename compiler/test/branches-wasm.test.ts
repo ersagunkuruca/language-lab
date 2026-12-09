@@ -1,0 +1,72 @@
+// together and race on WebAssembly (C412): without fibers, an await in a
+// branch parks the rest of that branch on its together's queue (a frame
+// on the module's handler stack), and the queue runs soonest first, the
+// command sleeping till each. A together inside a branch parks its rests
+// on the outer queue, so the branches of both interleave by time as the
+// evaluator's do; race drops the losers' rests; an Abort handler around a
+// together catches an abort from a branch, and lets one from the rest
+// after it go on outward. Each program prints under Node's WASI, and as a
+// native program, what the evaluator prints.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { call } from "../../ters/mcp/server.ts";
+import { wasiImportsSource } from "../src/wasi-imports.ts";
+
+const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
+const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
+
+const CHATTY = "{ print(name); t = start timer(ms); await(t); print(show(ms)); name }";
+const programs: [string, string][] = [
+  ["x\nz\nq\nz\n10\n10\n30\n30\n[[\"x\", \"z\"], [\"q\", \"z\"]]\n",
+    "print(show(together([() => together([() => chatty(\"x\", 30.0), () => chatty(\"z\", 10.0)]), () => together([() => chatty(\"q\", 30.0), () => chatty(\"z\", 10.0)])])))"],
+  ["slow\nquick\n30\n\"quick\"\n", "print(show(race([() => chatty(\"slow\", 60.0), () => chatty(\"quick\", 30.0)])))"],
+  ["slow\nrefused(\"no luck\")\n", "print(show(attempt(() => together([() => chatty(\"slow\", 60.0), () => { t = start timer(10.0); await(t); abort(\"no luck\") }]))))"],
+  ["a\n5\nrefused(\"after\")\n", "print(show(attempt(() => { v = attempt(() => race([() => chatty(\"a\", 5.0), () => { t = start timer(20.0); await(t); \"b\" }])); abort(\"after\") })))"],
+  // An Optional of an Optional Float64 (within's answer, inside race's
+  // first done) was held as one f64 on JavaScript, so some(none) read as
+  // none and the timer's none never won; C's race answered a boxed
+  // Optional where its actions gave the f64 (I488).
+  ["none\nsome(5)\n", "print(show(within(5.0, () => slow(30.0)))); print(show(within(30.0, () => slow(5.0))))"],
+];
+
+test("together and race on JavaScript, WebAssembly and C run their branches by time, as the evaluator does (C412)", () => {
+  for (const [want, text] of programs) {
+    const dir = join(mkdtempSync(join(tmpdir(), "branches-wasm-")), "p");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+    writeFileSync(join(dir, "names.default.json"), "{}\n");
+    const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+    ask("open", { path: dir });
+    ask("define", { name: "chatty", kind: "function", params: ["name", "ms"] });
+    ask("replace", { at: "chatty", find: "□", text: CHATTY });
+    ask("define", { name: "slow", kind: "function", params: ["ms"] });
+    ask("replace", { at: "slow", find: "□", text: "{ t = start timer(ms); await(t); ms }" });
+    ask("define", { name: "main", kind: "function", params: [] });
+    ask("replace", { at: "main", find: "□", text });
+    const ev = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env });
+    assert.equal(ev.stdout, want, ev.stderr);
+    const js = join(dir, "..", "p.mjs");
+    const cj = spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env });
+    assert.equal(cj.status, 0, cj.stderr);
+    assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, want, text);
+    const wasm = join(dir, "..", "p.wasm");
+    const made = spawnSync(process.execPath, [lab, "wasi", dir, "-o", wasm], { encoding: "utf8", env });
+    assert.equal(made.status, 0, made.stderr);
+    writeFileSync(join(dir, "..", "run.cjs"), `const { readFileSync } = require("node:fs"), { WASI } = require("node:wasi"); ${wasiImportsSource}
+const w = new WASI({ version: "preview1", args: ["p"], returnOnExit: true });
+process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(${JSON.stringify(wasm)})), wasiImports(w)));
+`);
+    const r = spawnSync(process.execPath, [join(dir, "..", "run.cjs")], { encoding: "utf8" });
+    assert.equal(r.stdout, want, `${text}\n${r.stderr}`);
+    const nat = join(dir, "..", "nat");
+    const cn = spawnSync(process.execPath, [lab, "native", dir, "-o", nat], { encoding: "utf8", env });
+    if (cn.status !== 0 && /no C compiler|cc: not found/.test(cn.stderr)) continue;
+    assert.equal(cn.status, 0, cn.stderr);
+    assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want, text);
+  }
+});
