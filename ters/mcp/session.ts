@@ -1609,13 +1609,57 @@ function stepsInBrackets(text: string): string {
     let j = i;
     while (j + 1 < lines.length && indent(lines[j + 1]) === at && step.test(lines[j]) && !/,\s*$/.test(lines[j])) j++;
     const part = lines.slice(i, j + 1).map((l) => l.trim());
-    // The last is the value, and no step is left open.
-    if (j === i || step.test(lines[j]) || part.some((l) => bracketDepth(l) !== 0 && !(l === part.at(-1) && /,\s*$/.test(l)))) { out.push(lines[i]); continue; }
+    // The last is the value, and no step is left open; a value that goes
+    // on deeper lines is a group of its own (stepBlocksIn).
+    if (j === i || step.test(lines[j]) || (j + 1 < lines.length && indent(lines[j + 1]) > at) || part.some((l) => bracketDepth(l) !== 0 && !(l === part.at(-1) && /,\s*$/.test(l)))) { out.push(lines[i]); continue; }
     const last = part.at(-1)!, comma = /,\s*$/.test(last);
     out.push(`${" ".repeat(at)}{ ${[...part.slice(0, -1), last.replace(/,\s*$/, "")].join("; ")} }${comma ? "," : ""}`);
     i = j;
   }
   return out.join("\n");
+}
+
+// A call's input that is steps on lines whose lines go deeper, as the view
+// prints one (I498),
+//   first(
+//     i = first(find(t, "*"), else -1)
+//     if i < 0
+//       then fail()
+//       else i + 1,
+//     else t
+//   )
+// a group of its own, read as steps (stepsInBrackets takes those a line
+// each): from its first step to the end of its last line, the comma left.
+function stepBlocksIn(t: string): { from: number; to: number; text: string }[] {
+  if (!t.includes("\n")) return [];
+  const lines = t.split("\n"), starts: number[] = [];
+  for (let i = 0, at = 0; i < lines.length; i++) { starts.push(at); at += lines[i].length + 1; }
+  const indent = (l: string) => l.length - l.trimStart().length;
+  const step = /^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*=(?![=>])/u;
+  const out: { from: number; to: number; text: string }[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    if (!step.test(lines[i]) || !/[(,]\s*$/.test(lines[i - 1]) || bracketDepth(lines.slice(0, i).join("\n")) <= 0) continue;
+    const at = indent(lines[i]);
+    // Its items: a line at its indent and the deeper lines under it, up to
+    // the one that ends with a comma outside brackets or the lines after it
+    // go back out.
+    let j = i, end = -1;
+    while (j < lines.length) {
+      let k = j + 1;
+      while (k < lines.length && (indent(lines[k]) > at || (indent(lines[k]) === at && /^\s*[)\]}]/.test(lines[k])))) k++;
+      const item = lines.slice(j, k).join("\n");
+      if (bracketDepth(item) !== 0) break;
+      if (/,\s*$/.test(lines[k - 1])) { end = k - 1; break; }
+      if (k >= lines.length || indent(lines[k]) < at) { end = k - 1; break; }
+      j = k;
+    }
+    if (end <= i || !lines.slice(i + 1, end + 1).some((l) => indent(l) > at || /^\s*[)\]}]/.test(l))) continue;
+    const last = lines[end].replace(/,\s*$/, "");
+    const from = starts[i] + at, to = starts[end] + last.length;
+    out.push({ from, to, text: lines.slice(i, end).concat(last).map((l) => l.slice(Math.min(at, indent(l)))).join("\n") });
+    i = end;
+  }
+  return out;
 }
 
 // How many brackets the text leaves open, quotes skipped.
@@ -1872,6 +1916,7 @@ function nestedMatches(t: string): { from: number; to: number; text: string }[] 
   }
   const tail = elseMatch(t);
   if (tail >= 0) found.push({ from: tail, to: t.length, text: t.slice(tail) });
+  found.push(...stepBlocksIn(t));
   return found.filter((g) => withCases(g.text) && !found.some((o) => o !== g && o.from <= g.from && g.to <= o.to)).sort((a, b) => a.from - b.from);
 }
 
