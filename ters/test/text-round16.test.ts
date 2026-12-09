@@ -111,6 +111,15 @@ test("min, upper and zip, not names here, are told minimum, uppercase and zipped
   assert.match(fill("c", ["xs"], "zip(xs, xs)"), /did you mean zipped\?/);
 });
 
+// I516: the remainder written as % or mod is told remainder; I517: a
+// function read as a field is told the call.
+test("% and mod are told remainder, and xs.length is told length(xs)", () => {
+  const { fill } = session();
+  assert.match(fill("a", ["xs"], "keep(xs, (x) => x % 2 = 0)"), /^refused: % isn't Ters: the remainder is remainder/);
+  assert.match(fill("b", ["xs"], "keep(xs, (x) => x mod 2 = 0)"), /^refused: mod isn't Ters: the remainder is remainder\(x, 2\)/);
+  assert.match(fill("c", ["xs"], "xs.length"), /^refused: there's no field named length; length is a function: length\(xs\)/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
