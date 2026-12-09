@@ -436,3 +436,18 @@ test("a divide by as float32(3) or as fraction(2) needs no first", () => {
     assert.ok(r.error && /while a Choice is open/.test(r.text), `${text}: ${r.text}`);
   }
 });
+
+// A function whose only Choice is read number's (an interface's operation,
+// Reading) was taken as total where it was called, as a divide by 3 is:
+// print(f("0.1")) then printed under an unhandled Choice, and the compiled
+// targets broke (JS "too big for a Float64", C didn't build) (I473).
+test("a call of a function that reads a number is a Choice the caller handles", () => {
+  did("open", { path: fresh() });
+  did("define", { name: "f", kind: "function", params: ["t"] });
+  did("replace", { at: "f", find: "□", text: "show(read number(t))" });
+  did("define", { name: "main", kind: "function", params: [] });
+  const r = call("replace", { at: "main", find: "□", text: 'print(f("0.1"))' });
+  assert.ok(r.error && /while a Choice is open/.test(r.text), r.text);
+  did("replace", { at: "main", find: "□", text: 'print(first(f("0.1"), else "none"))' });
+  assert.equal(did("eval", { text: 'first(f("x"), else "none")' }), '= "none" : Text');
+});

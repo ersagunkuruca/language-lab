@@ -12,6 +12,7 @@ import { base, baseNames } from "../../ters/src/lang/load.ts";
 import { infer } from "../../ters/src/lang/infer.ts";
 import { runProgram } from "../../ters/src/lang/run.ts";
 import { LOCALE_V, ORDER_V, S, TEXT_OPS } from "../../ters/src/lang/std.ts";
+import { SHOW_ANY } from "../../ters/src/lang/std-ids.ts";
 import { lowerScalar } from "../src/scalar.ts";
 import { emitC } from "../src/c.ts";
 import { emitWasm, runMain } from "../src/wasm.ts";
@@ -23,6 +24,9 @@ import { call } from "../../ters/mcp/server.ts";
 
 // Pairs collate orders, each in a locale with a tailoring and in root.
 const PAIRS: [string, string, string][] = [["çay", "cevap", "tr"], ["ıl", "il", "tr"], ["ñu", "nz", "es"], ["бык", "bus", "ru"], ["łza", "lza", "pl"], ["cote", "côte", "en"], ["ärm", "zon", "sv"]];
+// Texts joined from two pieces, so the whole isn't NFC where the pieces
+// are: `normalized` composes them (C409).
+const JOINED: [string, string][] = [["e", "\u0301"], ["a", "\u0323\u0302"], ["\u1100", "\u1161\u11a8"], ["\u212b", "\u0316"], ["q", "\u0307\u0323"], ["\u1ea1", "\u0302 \u0f73"], ["ﬃ plain", ""], ["\u0345", "\u03b1\u0313\u0300"]];
 const LINES = ["Hello, World", "straße", "İstanbul DIŞ ıi Iİ", "ΟΔΟΣ ΟΔΟΣ. Σ ΑΣ", "ǅungla ﬃ", "é 👍🏽 🇹🇷 각"];
 
 function program() {
@@ -34,7 +38,11 @@ function program() {
       k.call(S.print, k.call(TEXT_OPS.uppercase, k.lit(l), loc(tag))),
       k.call(S.print, k.call(TEXT_OPS.lowercase, k.lit(l), loc(tag)))]),
     k.call(S.print, k.call(TEXT_OPS.joinAll, k.call(TEXT_OPS.graphemes, k.lit(l)), k.lit("|"))),
-  ]), ...PAIRS.flatMap(([a, b, tag]) => [tag, "und"].map((t) => k.call(S.print, k.match(k.call(TEXT_OPS.collate, k.lit(a), k.lit(b), loc(t)), [
+    // grapheme count too, the length of `table graphemes` (it was refused).
+    k.call(S.print, k.call(SHOW_ANY, k.call(TEXT_OPS.graphemeCount, k.lit(l)))),
+  ]), ...JOINED.flatMap(([a, b]) => [k.call(S.print, k.call(TEXT_OPS.normalized, k.text(k.lit(a), k.lit(b)))),
+    k.call(S.print, k.call(SHOW_ANY, k.call(TEXT_OPS.length, k.call(TEXT_OPS.normalized, k.text(k.lit(a), k.lit(b))))))]),
+  ...PAIRS.flatMap(([a, b, tag]) => [tag, "und"].map((t) => k.call(S.print, k.match(k.call(TEXT_OPS.collate, k.lit(a), k.lit(b), loc(t)), [
     { variant: ORDER_V.before, names: [], body: () => k.lit(`${a} < ${b} in ${t}`) },
     { variant: ORDER_V.same, names: [], body: () => k.lit(`${a} = ${b} in ${t}`) },
     { variant: ORDER_V.after, names: [], body: () => k.lit(`${a} > ${b} in ${t}`) },
@@ -50,7 +58,7 @@ function evaluator(p: ReturnType<typeof program>): string {
 }
 
 
-test("C runs the cases module's uppercase, lowercase and graphemes, as the evaluator does", { skip }, () => {
+test("C runs the cases module's uppercase, lowercase, graphemes and normalized, as the evaluator does", { skip }, () => {
   const p = program();
   assert.deepEqual(p.info.errors.map((e) => e.message), []);
   const exe = compile(emitC(lowerScalar(p.code, p.info, p.names, [p.main], { data: true }), { main: p.main }).c);

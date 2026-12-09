@@ -125,11 +125,12 @@ test("a map of an array of Float64s runs on threads, the evaluator's array", { s
   assert.equal(p.run("0").out, p.evaluator);
 });
 
-// Items 0 to 3 abort, on other threads, after the last ones have
-// started them: the map's abort is item 3's, which in order is met first.
-test("a map whose items abort on other threads aborts as in order: at the last item that does (L101)", { skip }, () => {
-  const p = program(12, (k, x, _big, _list, work) => k.if(k.call(INT_OPS.less, k.call(INT_OPS.add, k.call(INT_OPS.mul, work, k.int(0)), x), k.int(4)), k.call(ABORT_OP, k.call(SHOW_ANY, x)), x));
-  assert.equal(p.evaluator, "aborted 3");
+// Items 8 to 11 abort, on other threads, after the first ones have
+// started them: the map's abort is item 8's, which in order is met first
+// (a map runs its function on the items in order, C408).
+test("a map whose items abort on other threads aborts as in order: at the first item that does (L101)", { skip }, () => {
+  const p = program(12, (k, x, _big, _list, work) => k.if(k.call(INT_OPS.less, k.int(7), k.call(INT_OPS.add, k.call(INT_OPS.mul, work, k.int(0)), x)), k.call(ABORT_OP, k.call(SHOW_ANY, x)), x));
+  assert.equal(p.evaluator, "aborted 8");
   const many = p.run("3");
   assert.equal(many.out, p.evaluator);
   assert.ok(many.threads > 0, "no item ran on another thread");
