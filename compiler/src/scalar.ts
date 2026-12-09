@@ -153,6 +153,9 @@ const TOGETHER = libDef("together"), RACE = libDef("race"), NEIGHBOURS = libDef(
 const SIMULATED = libDef("simulated");
 // The frames of together and race on WebAssembly's handler stack (C412).
 const BRANCHES = "branches" as Id;
+// The simulated world on WebAssembly (C413): its clock and schedule, and
+// the frames of together and race under it.
+const SIMWORLD = "simworld" as Id, SIMBR = "simbranches" as Id;
 
 export const ARRAY_RT: Record<Id, string> = {
   [ARRAY_OPS.empty]: "array.empty", [ARRAY_OPS.of]: "array.of", [ARRAY_OPS.items]: "array.items",
@@ -1141,7 +1144,11 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   let simUsed = false;
   // Without fibers or a host (WebAssembly, C412), where together or race
   // is called: an await may park the rest of its branch.
-  const branching = !!opts.handlers && !opts.host && !fibers && nodesOfKind(code, "call").some((c) => { const r = code.nodes[c.fn]; return r?.kind === "ref" && ((r as NodeOf<"ref">).target === TOGETHER || (r as NodeOf<"ref">).target === RACE); });
+  const callsTo = (...ts: (Id | undefined)[]) => nodesOfKind(code, "call").some((c) => { const r = code.nodes[c.fn]; return r?.kind === "ref" && ts.includes((r as NodeOf<"ref">).target); });
+  // simulated(seed, action) there (C413): its world a frame on the handler
+  // stack, which now, wait and await read and move while it's on.
+  const simulating = !!opts.handlers && !opts.host && !fibers && callsTo(SIMULATED);
+  const branching = !!opts.handlers && !opts.host && !fibers && (simulating || callsTo(TOGETHER, RACE));
   // The first ready of some tickets as functions of their own, per list type (WebAssembly, L57).
   const readyMade = new Map<string, { at: number; first: number; soonest: number; which: number }>();
   const passing = !!opts.host || (!!opts.handlers && !fibers);
@@ -2141,7 +2148,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         }
         // The clock, for JavaScript from the core IR (C137c10): the world's,
         // as the evaluator answers a `now` nothing handles.
-        if ((opts.host || opts.handlers) && target === NOW_OP) return { k: "world", op: "now", aborts: false, args: [], t: "f64" };
+        if ((opts.host || opts.handlers) && target === NOW_OP) return simNow();
         // Asking for a permission (L236): the world's, as the evaluator asks.
         if ((opts.host || opts.handlers) && target === ASK_PERMISSION_OP) return { k: "world", op: "askPermission", aborts: false, args: args(), t: "i32" };
         // A bake's bytes (G16, BAKING.md): compiled JavaScript asks its
@@ -2263,7 +2270,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         if (opts.data && target === S.seeded) return seeded(n, id, env, f);
         // The simulated world on C (C413): the action seeded as the
         // library's is, run with the runtime's clock and schedule.
-        if (opts.data && !opts.host && fibers && target === SIMULATED) { simUsed = true; return seeded(n, id, env, f, true); }
+        if (opts.data && !opts.host && (fibers || simulating) && target === SIMULATED) { simUsed ||= fibers; return seeded(n, id, env, f, fibers ? "c" : "wasm"); }
         if (target === S.valueOf && opts.data) return valueOf(n, id, env, f);
         if (target === S.oneOf && opts.data && n.args.length === 1) {
           const lt = stype(zonk(n.args[0]));
@@ -4704,10 +4711,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // first ready (together, race) need fibers (C44), and abort.
   function blockingWait(n: NodeOf<"call">, target: Id, id: Id, env: Map<Id, number>, f: SFunc): SExpr {
     const unit = stype(zonk(id)), args = n.args ?? [];
-    const now: SExpr = { k: "world", op: "now", aborts: false, args: [], t: "f64" };
+    const now: SExpr = simNow();
     if (target === WAIT_OP) {
       if (!unit) throw new Refused(`uses ${nm(target)} on ${whyNot(zonk(id))}`);
-      return { k: "world", op: "sleep", aborts: false, args: [expr(args[0], env, f, false)], t: unit };
+      return simSleep(expr(args[0], env, f, false), unit, f);
     }
     const tt = stype(zonk(target === START_TIMER_OP ? id : args[0]));
     if (!tt || !isData(tt)) throw new Refused(`uses ${nm(target)} on ${whyNot(zonk(target === START_TIMER_OP ? id : args[0]))}`);
@@ -4944,6 +4951,279 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const g = funcs[i], s = g.locals.push(lt) - 1, L = (j: number): SExpr => ({ k: "local", i: j });
     g.body = { k: "case", scrut: L(0), s, t: lt, result: "int", arms: lt.cases.map((_, c): SExpr => c !== cons ? { k: "int", v: 0n } : { k: "rt", fn: "int.add", args: [{ k: "int", v: 1n }, { k: "call", fn: i, args: [{ k: "field", rec: L(s), t: lt, c, i: next }], tail: false }] }) };
     return i;
+  }
+  // The simulated world on WebAssembly (C413), as the library's
+  // `simulated` runs it and C's runtime does (c-rt.ts "sim"): its clock
+  // and its schedule's Park and Miller state in a record on the handler
+  // stack (SIMWORLD's frame, the nearest the one), which now and wait read
+  // and move. A ticket there is a moment or a list of tickets (the first
+  // ready of them). A together or race (simBranches) starts its actions
+  // with its own frame on (SIMBR), whose case parks the branch running
+  // with its ticket; then, till it has its answer, it awaits the first
+  // ready of its waiting branches' tickets (one draw among those tied, in
+  // branch order) and that branch's ticket again before the branch goes
+  // on, both outside the together: in the world, a moment moves the clock;
+  // inside a branch of another together, that branch parks on it.
+  const M31 = 2147483647;
+  const sL = (i: number): SExpr => ({ k: "local", i }), sNum = (v: number): SExpr => ({ k: "num", v }), sInt = (v: number): SExpr => ({ k: "int", v: BigInt(v) });
+  const sOp = (op: Op, ...args: SExpr[]): SExpr => ({ k: "op", op, args });
+  const sRt = (fn: string, args: SExpr[] = [], t: LType = "i32"): SExpr => ({ k: "rt", fn, args, host: { t, partial: false } });
+  const sIf = (cond: SExpr, then: SExpr, els: SExpr, t: LType): SExpr => ({ k: "if", cond, then, else: els, t });
+  const sGet = (rec: SExpr, t: RType, i: number): SExpr => ({ k: "get", rec, t, i });
+  const sSet = (rec: SExpr, t: RType, i: number, value: SExpr, then: SExpr): SExpr => ({ k: "set", rec, t, i, value, then });
+  const sYes: SExpr = { k: "bool", v: true };
+  function simTypes(): { t: DType; l: DType; w: RType; k: FType; park: FType } {
+    const k = kOf("int"), pk = "fn(sim.ticket,k)>i32";
+    if (!records.has("sim.world")) records.set("sim.world", { key: "sim.world", name: "SimWorld", def: "sim.world" as Id, variant: "sim.world" as Id, fields: [{ name: "clock", t: "f64" }, { name: "schedule", t: "f64" }], mutable: true });
+    if (!datas.has("sim.ticket")) {
+      const t = dataOf("sim.ticket", "SimTicket"), l = dataOf("sim.tickets", "SimTickets");
+      t.cases.push({ variant: "\u0000sim.at" as Id, name: "at", fields: [{ name: "at", t: "f64" }] }, { variant: "\u0000sim.list" as Id, name: "list", fields: [{ name: "items", t: l }] });
+      l.cases.push({ variant: "\u0000sim.none" as Id, name: "none", fields: [] }, { variant: "\u0000sim.one" as Id, name: "one", fields: [{ name: "item", t }, { name: "rest", t: l }] });
+    }
+    const t = datas.get("sim.ticket")!;
+    if (!fns.has(pk)) fns.set(pk, { key: pk, params: [t, k], result: "i32", partial: true });
+    return { t, l: datas.get("sim.tickets")!, w: records.get("sim.world")!, k, park: fns.get(pk)! };
+  }
+  const simWorld = (): SExpr => sRt(`handler:${SIMWORLD}:0`, [], simTypes().w);
+  // now: the simulated clock while one is on, else the world's.
+  function simNow(): SExpr {
+    const now: SExpr = { k: "world", op: "now", aborts: false, args: [], t: "f64" };
+    return simulating ? sIf(sRt(`hhas:${SIMWORLD}`), sGet(simWorld(), simTypes().w, 0), now, "f64") : now;
+  }
+  // wait(ms): the simulated clock moved on, else the world's sleep.
+  function simSleep(ms: SExpr, unit: LType, f: SFunc): SExpr {
+    const sleep = (v: SExpr): SExpr => ({ k: "world", op: "sleep", aborts: false, args: [v], t: unit });
+    if (!simulating) return sleep(ms);
+    const { w } = simTypes(), m = f.locals.push("f64") - 1, wl = f.locals.push(w) - 1;
+    const moved: SExpr = { k: "let", i: wl, value: simWorld(), body: sSet(sL(wl), w, 0, sOp("add", sGet(sL(wl), w, 0), sL(m)), { k: "zero", t: unit }) };
+    return { k: "let", i: m, value: ms, body: sIf(sRt(`hhas:${SIMWORLD}`), moved, sleep(sL(m)), unit) };
+  }
+  // k given the answer of plain or, while a simulated world is on, of
+  // sim; vals in locals first, and k a closure, each made once.
+  function simOr(t: LType, k: Cont, g: SFunc, vals: SExpr[], sim: (vs: SExpr[], k: Cont) => SExpr, plain: (vs: SExpr[], k: Cont) => SExpr): SExpr {
+    if (!simulating) return plain(vals, k);
+    const kt = kOf(t), kl = g.locals.push(kt) - 1, ls = vals.map((v) => g.locals.push(typeIn(v, g)) - 1);
+    const kk: Cont = { direct: sL(kl), gen: (v, tl) => ({ k: "apply", fn: sL(kl), t: kt, args: [v], tail: tl, tmp: g.locals.push(kt) - 1 }) };
+    const body: SExpr = { k: "let", i: kl, value: restOf(t, k, g), body: sIf(sRt(`hhas:${SIMWORLD}`), sim(ls.map(sL), kk), plain(ls.map(sL), kk), "i32") };
+    return ls.reduceRight<SExpr>((b, l, j) => ({ k: "let", i: l, value: vals[j], body: b }), body);
+  }
+  // body run in the world of simulated(seed, …): its frame on, and over
+  // it one of SIMBR whose case lets the world answer, so a branch of a
+  // together outside it (another world's) doesn't wait on this one's
+  // tickets.
+  function simBegun(seed: SExpr, body: SExpr, t: LType, f: SFunc): SExpr {
+    const { t: T, k: kt, park } = simTypes();
+    const answers = madeClosure(park, [], [], "sim world answers", f.def, [T, kt], "i32", true, (_, h) => ({ k: "apply", fn: sL(2), t: kt, args: [{ k: "call", fn: simWorldFn(f.def), args: [sL(1)], tail: false }], tail: true, tmp: h.locals.push(kt) - 1 }));
+    const both = (a: SExpr, b: SExpr): SExpr => ({ k: "let", i: f.locals.push("i32") - 1, value: a, body: b });
+    return both(sRt(`hpush:${SIMWORLD}`, [simWorldOf(seed, f)]), both(sRt(`hpush:${SIMBR}`, [answers]),
+      { k: "released", body, release: both(stackOp("hpop", SIMBR), stackOp("hpop", SIMWORLD)), t, st: f.locals.push("i32") - 1,
+        outside: [both(stackOp("hrest", SIMBR), stackOp("hrest", SIMWORLD)), both(stackOp("hgive", SIMWORLD), stackOp("hgive", SIMBR))] }));
+  }
+  // x mod 2^31 − 1, and the schedule's next state, as the library's.
+  function simMod(x: SExpr, g: SFunc): SExpr {
+    const xi = g.locals.push("f64") - 1, r = g.locals.push("f64") - 1;
+    return { k: "let", i: xi, value: x, body: { k: "let", i: r, value: sOp("sub", sL(xi), sOp("mul", sOp("floor", sOp("mul", sL(xi), sNum(1 / M31))), sNum(M31))),
+      body: sIf(sOp("less", sL(r), sNum(0)), sOp("add", sL(r), sNum(M31)), sIf(sOp("less", sL(r), sNum(M31)), sL(r), sOp("sub", sL(r), sNum(M31)), "f64"), "f64") } };
+  }
+  const simNext = (x: SExpr, g: SFunc): SExpr => simMod(sOp("mul", x, sNum(16807)), g);
+  // The world of simulated(seed, …): clock 0, the schedule as `first
+  // schedule draw` makes it from the seed.
+  function simWorldOf(seed: SExpr, g: SFunc): SExpr {
+    const { w } = simTypes(), m = g.locals.push("f64") - 1;
+    const st = sOp("add", sNum(1), sIf(sOp("less", sL(m), sNum(M31 - 1)), sL(m), sNum(0), "f64"));
+    return { k: "let", i: m, value: simMod(sOp("abs", sOp("floor", seed)), g), body: { k: "make", t: w, args: [sNum(0), simNext(simNext(simNext(st, g), g), g)] } };
+  }
+  function simFn(name: string, def: Id, params: LType[], result: LType): SFunc & { i: number } {
+    const had = funcs.findIndex((x) => x.name === name);
+    if (had >= 0) return Object.assign(funcs[had], { i: had });
+    const h: SFunc = { def, name, params, result, locals: [...params], body: { k: "num", v: 0 }, spends: false, budgeted: false, inner: true, partial: true };
+    return Object.assign(h, { i: funcs.push(h) - 1 });
+  }
+  const sCall = (h: { i: number }, args: SExpr[], tail = false): SExpr => ({ k: "call", fn: h.i, args, tail });
+  const sField = (rec: SExpr, t: DType, c: number, i: number): SExpr => ({ k: "field", rec, t, c, i });
+  // The world's answer to a ticket: a moment moves the clock to it (if
+  // later) and answers 0; a list, the position of one of those ready
+  // first, picked by the schedule's draw among them (as `pick at`), the
+  // clock moved to then and the schedule on to its next.
+  function simWorldFn(def: Id): number {
+    const done = funcs.findIndex((x) => x.name === "sim world");
+    if (done >= 0) return done;
+    const { t, l, w } = simTypes();
+    const world = simFn("sim world", def, [t], "int"), ready = simFn("sim ready", def, [t], "f64"), least = simFn("sim least", def, [l, "f64"], "f64");
+    const tied = simFn("sim tied", def, [l, "f64", "f64"], "f64"), pick = simFn("sim pick", def, [l, "f64", "f64", "int", "f64"], "int");
+    // ready(ticket): when it is.
+    {
+      const s = ready.locals.push(t) - 1, s2 = ready.locals.push(l) - 1, items = sField(sL(s), t, 1, 0);
+      ready.body = { k: "case", scrut: sL(0), s, t, result: "f64", arms: [sField(sL(s), t, 0, 0), { k: "case", scrut: items, s: s2, t: l, result: "f64", arms: [
+        { k: "abort", reason: { k: "text", v: "any of no tickets is never ready" } }, sCall(least, [sField(sL(s2), l, 1, 1), sCall(ready, [sField(sL(s2), l, 1, 0)])])] }] };
+    }
+    // least(list, so far): the soonest.
+    {
+      const s = least.locals.push(l) - 1, r = least.locals.push("f64") - 1;
+      least.body = { k: "case", scrut: sL(0), s, t: l, result: "f64", arms: [sL(1), { k: "let", i: r, value: sCall(ready, [sField(sL(s), l, 1, 0)]),
+        body: sCall(least, [sField(sL(s), l, 1, 1), sIf(sOp("less", sL(r), sL(1)), sL(r), sL(1), "f64")], true) }] };
+    }
+    // tied(list, at, so far): how many are ready at `at`.
+    {
+      const s = tied.locals.push(l) - 1;
+      tied.body = { k: "case", scrut: sL(0), s, t: l, result: "f64", arms: [sL(2), sCall(tied, [sField(sL(s), l, 1, 1), sL(1), sIf(sOp("equal", sCall(ready, [sField(sL(s), l, 1, 0)]), sL(1)), sOp("add", sL(2), sNum(1)), sL(2), "f64")], true)] };
+    }
+    // pick(list, at, x, position, tied left): the first of those ready at
+    // `at` when x < 1 or it's the last, else the next with x − 1.
+    {
+      const s = pick.locals.push(l) - 1;
+      const on = (x: SExpr, left: SExpr): SExpr => sCall(pick, [sField(sL(s), l, 1, 1), sL(1), x, sRt("int.add", [sL(3), sInt(1)], "int"), left], true);
+      pick.body = { k: "case", scrut: sL(0), s, t: l, result: "int", arms: [sL(3), sIf(sOp("equal", sCall(ready, [sField(sL(s), l, 1, 0)]), sL(1)),
+        sIf(sOp("or", sOp("less", sL(2), sNum(1)), sOp("equal", sL(4), sNum(1))), sL(3), on(sOp("sub", sL(2), sNum(1)), sOp("sub", sL(4), sNum(1))), "int"), on(sL(2), sL(4)), "int")] };
+    }
+    {
+      const s = world.locals.push(t) - 1, at = world.locals.push("f64") - 1, n = world.locals.push("f64") - 1, j = world.locals.push("int") - 1, wl = world.locals.push(w) - 1;
+      const later = (moment: SExpr, then: SExpr, rt0: LType): SExpr => sIf(sOp("less", moment, sGet(sL(wl), w, 0)), then, sSet(sL(wl), w, 0, moment, then), rt0);
+      const items = sField(sL(s), t, 1, 0), sch = sGet(sL(wl), w, 1);
+      const listed: SExpr = { k: "let", i: at, value: sCall(ready, [sL(0)]), body: { k: "let", i: n, value: sCall(tied, [items, sL(at), sNum(0)]),
+        body: { k: "let", i: j, value: sCall(pick, [items, sL(at), sOp("mul", sOp("mul", sch, sNum(1 / M31)), sL(n)), sInt(0), sL(n)]),
+          body: later(sL(at), sSet(sL(wl), w, 1, simNext(sch, world), sL(j)), "int") } } };
+      world.body = { k: "let", i: wl, value: simWorld(), body: { k: "case", scrut: sL(0), s, t, result: "int", arms: [later(sField(sL(s), t, 0, 0), sInt(0), "int"), listed] } };
+    }
+    return world.i;
+  }
+  // A ticket awaited in the simulated world, its answer given to kc: in a
+  // branch of a together there, the branch parks on it (the frame's
+  // case); outside every one, the world answers.
+  // tail: where it's the function's last (a together's steps run on
+  // without the stack growing).
+  function simAwait(ticket: SExpr, kc: SExpr, g: SFunc, tail = false): SExpr {
+    const { k: kt, park } = simTypes(), tl = g.locals.push(simTypes().t) - 1;
+    const parked: SExpr = { k: "apply", fn: sRt(`handler:${SIMBR}:0`, [], park), t: park, args: [sL(tl), kc], tail, tmp: g.locals.push(park) - 1 };
+    const answered: SExpr = { k: "apply", fn: kc, t: kt, args: [{ k: "call", fn: simWorldFn(g.def), args: [sL(tl)], tail: false }], tail, tmp: g.locals.push(kt) - 1 };
+    return { k: "let", i: tl, value: ticket, body: sIf(sRt(`hhas:${SIMBR}`), parked, answered, "i32") };
+  }
+  // A ticket of the program's as the simulated world's: a timer's moment
+  // from the clock now.
+  function simOf(tt: DType, def: Id): number {
+    const name = `sim of.${tt.key}`, had = funcs.findIndex((x) => x.name === name);
+    if (had >= 0) return had;
+    const { t, l } = simTypes(), g = simFn(name, def, [tt, "f64"], t), s = g.locals.push(tt) - 1;
+    g.body = { k: "case", scrut: sL(0), s, t: tt, result: t, arms: tt.cases.map((c, ci): SExpr => {
+      if (c.variant === TICKET_V.timer) return { k: "new", t, c: 0, args: [sOp("add", sL(1), sField(sL(s), tt, ci, 0))] };
+      if (c.variant === TICKET_V.at) return { k: "new", t, c: 0, args: [sField(sL(s), tt, ci, 0)] };
+      if (c.variant === TICKET_V.firstReady) return { k: "new", t, c: 1, args: [{ k: "call", fn: listOf(c.fields[0].t as DType), args: [sField(sL(s), tt, ci, 0), sL(1)], tail: false }] };
+      return { k: "abort", reason: { k: "text", v: "a ticket of the world's other than a timer, awaited on WebAssembly (L57)" } };
+    }) };
+    return g.i;
+    function listOf(lt: DType): number {
+      const h = simFn(`sim list of.${lt.key}`, def, [lt, "f64"], l);
+      if (h.body.k !== "num") return h.i;
+      const s2 = h.locals.push(lt) - 1, cons = lt.cases.findIndex((c) => c.variant === CONS), head = lt.cases[cons].fields.findIndex((x) => !isData(x.t) || x.t.key !== lt.key);
+      h.body = { k: "case", scrut: sL(0), s: s2, t: lt, result: l, arms: lt.cases.map((_, c): SExpr => c !== cons ? { k: "new", t: l, c: 0, args: [] } : { k: "new", t: l, c: 1, args: [
+        { k: "call", fn: simOf(lt.cases[cons].fields[head].t as DType, def), args: [sField(sL(s2), lt, c, head), sL(1)], tail: false },
+        { k: "call", fn: h.i, args: [sField(sL(s2), lt, c, 1 - head), sL(1)], tail: false }] }) };
+      return h.i;
+    }
+  }
+  // An await of ticket tk (of type tt) in the simulated world: its value
+  // given to k once the world, or the branch's together, answers.
+  function simTicketAwait(tk: SExpr, tt: DType, r: LType, k: Cont, g: SFunc): SExpr {
+    const { k: kt } = simTypes(), s = g.locals.push(tt) - 1, kr = kOf(r), kl = g.locals.push(kr) - 1;
+    const kc = madeClosure(kt, [sL(s), sL(kl)], [tt, kr], `${g.name}.simulated`, g.def, ["int"], "i32", true, (cap, h) => {
+      const s2 = h.locals.push(tt) - 1;
+      const value: SExpr = { k: "case", scrut: cap(0), s: s2, t: tt, result: r, arms: tt.cases.map((c, ci): SExpr => {
+        if (c.variant === TICKET_V.timer || c.variant === TICKET_V.at) return sField(sL(s2), tt, ci, 1);
+        if (c.variant !== TICKET_V.firstReady) return { k: "abort", reason: { k: "text", v: "a ticket of the world's other than a timer, awaited on WebAssembly (L57)" } };
+        const wt = c.fields[1].t as FType;
+        return { k: "apply", fn: sField(sL(s2), tt, ci, 1), t: wt, args: [sL(1)], tail: false, tmp: h.locals.push(wt) - 1 };
+      }) };
+      return { k: "apply", fn: cap(1), t: kr, args: [value], tail: true, tmp: h.locals.push(kr) - 1 };
+    });
+    return { k: "let", i: s, value: tk, body: { k: "let", i: kl, value: restOf(r, k, g), body: simAwait({ k: "call", fn: simOf(tt, g.def), args: [sL(s), simNow()], tail: false }, kc, g) } };
+  }
+  // together or race in the simulated world. Each action has a slot:
+  // its state (0 running, 1 waiting, 2 done), the ticket it waits on and
+  // the rest of it, given the ticket's answer, and its value.
+  function simBranches(list: SExpr, lt: DType, race: boolean, t: LType, k: Cont, g: SFunc): SExpr {
+    const { t: T, l: TL, k: kt, park } = simTypes();
+    const cons = lt.cases.findIndex((c) => c.variant === CONS), head = lt.cases[cons].fields.findIndex((x) => !isData(x.t) || x.t.key !== lt.key);
+    const at = lt.cases[cons].fields[head].t as FType, A = at.several ? at.answer! : at.result, ak = keyOf(A);
+    const sk = `sim.slot<${ak}>`;
+    if (!records.has(sk)) records.set(sk, { key: sk, name: "SimSlot", def: sk as Id, variant: sk as Id, fields: [{ name: "state", t: "f64" }, { name: "ticket", t: T }, { name: "rest", t: kt }, { name: "value", t: A }], mutable: true });
+    const slot = records.get(sk)!;
+    if (!datas.has(`sim.slots<${ak}>`)) { const d = dataOf(`sim.slots<${ak}>`, "SimSlots"); d.cases.push({ variant: "\u0000slots.none" as Id, name: "none", fields: [] }, { variant: "\u0000slots.one" as Id, name: "one", fields: [{ name: "slot", t: slot }, { name: "rest", t: d }] }); }
+    const sl = datas.get(`sim.slots<${ak}>`)!, sb = boxOf(sl), cb = boxOf(slot), kr = kOf(t);
+    const fn = (name: string, params: LType[], result: LType) => simFn(`${name}.${lt.key}.${keyOf(t)}${race ? ".race" : ""}`, g.def, params, result);
+    const one = (s: number, i: number): SExpr => sField(sL(s), sl, 1, i);
+    const blank = (): SExpr => ({ k: "make", t: slot, args: [sNum(0), { k: "new", t: T, c: 0, args: [sNum(0)] }, { k: "zero", t: kt }, { k: "zero", t: A }] });
+    // The slots with one more at the end.
+    const append = simFn(`sim append.${ak}`, g.def, [sl, slot], sl);
+    if (append.body.k === "num") { const s = append.locals.push(sl) - 1; append.body = { k: "case", scrut: sL(0), s, t: sl, result: sl, arms: [{ k: "new", t: sl, c: 1, args: [sL(1), sL(0)] }, { k: "new", t: sl, c: 1, args: [one(s, 0), sCall(append, [one(s, 1), sL(1)])] }] }; }
+    // start(actions, slots' box, running's box): each in its slot, run
+    // till it waits or ends.
+    const start = fn("sim start", [lt, sb, cb], "i32");
+    if (start.body.k === "num") {
+      const s = start.locals.push(lt) - 1, b = start.locals.push(slot) - 1, x = start.locals.push(at) - 1;
+      const done = madeClosure(kOf(A), [sL(b)], [slot], `${start.name}.done`, g.def, [A], "i32", true, (cap) => sSet(cap(0), slot, 3, sL(1), sSet(cap(0), slot, 0, sNum(2), sYes)));
+      const run: SExpr = at.several ? { k: "apply", fn: sL(x), t: at, args: [done], tail: false, tmp: start.locals.push(at) - 1, cps: true }
+        : { k: "apply", fn: done, t: kOf(A), args: [{ k: "apply", fn: sL(x), t: at, args: [], tail: false, tmp: start.locals.push(at) - 1 }], tail: false, tmp: start.locals.push(kOf(A)) - 1 };
+      start.body = { k: "case", scrut: sL(0), s, t: lt, result: "i32", arms: lt.cases.map((_, c): SExpr => c !== cons ? sYes : {
+        k: "let", i: x, value: sField(sL(s), lt, c, head), body: { k: "let", i: b, value: blank(),
+          body: sSet(sL(1), sb, 0, sCall(append, [sGet(sL(1), sb, 0), sL(b)]), sSet(sL(2), cb, 0, sL(b), { k: "let", i: start.locals.push("i32") - 1, value: run, body: sCall(start, [sField(sL(s), lt, c, 1 - head), sL(1), sL(2)], true) })) },
+      }) };
+    }
+    const state = (s: number, v: number): SExpr => sOp("equal", sGet(one(s, 0), slot, 0), sNum(v));
+    // The waiting ones' tickets, in order.
+    const waiting = simFn(`sim waiting.${ak}`, g.def, [sl], TL);
+    if (waiting.body.k === "num") { const s = waiting.locals.push(sl) - 1, more = sCall(waiting, [one(s, 1)]); waiting.body = { k: "case", scrut: sL(0), s, t: sl, result: TL, arms: [{ k: "new", t: TL, c: 0, args: [] }, sIf(state(s, 1), { k: "new", t: TL, c: 1, args: [sGet(one(s, 0), slot, 1), more] }, more, TL)] }; }
+    // The j-th waiting one.
+    const nth = simFn(`sim nth waiting.${ak}`, g.def, [sl, "int"], slot);
+    if (nth.body.k === "num") { const s = nth.locals.push(sl) - 1; nth.body = { k: "case", scrut: sL(0), s, t: sl, result: slot, arms: [{ k: "abort", reason: { k: "text", v: "no such branch waiting" } }, sIf(state(s, 1), sIf(sRt("int.equal", [sL(1), sInt(0)]), one(s, 0), sCall(nth, [one(s, 1), sRt("int.sub", [sL(1), sInt(1)], "int")], true), slot), sCall(nth, [one(s, 1), sL(1)], true), slot)] }; }
+    // settle(slots' box, running's box, where the answer goes).
+    const settle = fn("sim settle", [sb, cb, kr], "i32");
+    if (settle.body.k === "num") {
+      const W = settle.locals.push(TL) - 1;
+      const picked = madeClosure(kt, [sL(0), sL(1), sL(2)], [sb, cb, kr], `${settle.name}.picked`, g.def, ["int"], "i32", true, (cap, h) => {
+        const sv = h.locals.push(slot) - 1;
+        const resumed = madeClosure(kt, [sL(sv), cap(0), cap(1), cap(2)], [slot, sb, cb, kr], `${settle.name}.resumed`, g.def, ["int"], "i32", true, (c2, h2) => sSet(c2(2), cb, 0, c2(0), sSet(c2(0), slot, 0, sNum(0),
+          { k: "let", i: h2.locals.push("i32") - 1, value: { k: "apply", fn: sGet(c2(0), slot, 2), t: kt, args: [sL(1)], tail: false, tmp: h2.locals.push(kt) - 1 }, body: sCall(settle, [c2(1), c2(2), c2(3)], true) })));
+        return { k: "let", i: sv, value: sCall(nth, [sGet(cap(0), sb, 0), sL(1)]), body: simAwait(sGet(sL(sv), slot, 1), resumed, h, true) };
+      });
+      const answer = (v: SExpr): SExpr => ({ k: "apply", fn: sL(2), t: kr, args: [v], tail: false, tmp: settle.locals.push(kr) - 1 });
+      let none: SExpr = { k: "abort", reason: { k: "text", v: "race of no actions never ends" } };
+      if (!race) {
+        // together's values, in order.
+        const vs = simFn(`sim values.${ak}.${keyOf(t)}`, g.def, [sl], t), tl = t as DType;
+        if (vs.body.k === "num") {
+          const s = vs.locals.push(sl) - 1, tc = tl.cases.findIndex((c) => c.variant === CONS), th = tl.cases[tc].fields.findIndex((x) => !isData(x.t) || x.t.key !== tl.key);
+          const item = sGet(one(s, 0), slot, 3), more = sCall(vs, [one(s, 1)]);
+          vs.body = { k: "case", scrut: sL(0), s, t: sl, result: t, arms: [{ k: "new", t: tl, c: 1 - tc, args: [] }, { k: "new", t: tl, c: tc, args: th === 0 ? [item, more] : [more, item] }] };
+        }
+        none = answer(sCall(vs, [sGet(sL(0), sb, 0)]));
+      }
+      const step: SExpr = { k: "let", i: W, value: sCall(waiting, [sGet(sL(0), sb, 0)]), body: { k: "case", scrut: sL(W), s: settle.locals.push(TL) - 1, t: TL, result: "i32", arms: [none, simAwait({ k: "new", t: T, c: 1, args: [sL(W)] }, picked, settle, true)] } };
+      if (!race) settle.body = step;
+      else {
+        // race: the first done, in order, wins, before each step.
+        const ended = simFn(`sim ended.${ak}`, g.def, [sl], "i32"), first = simFn(`sim first done.${ak}`, g.def, [sl], A);
+        if (ended.body.k === "num") { const s = ended.locals.push(sl) - 1; ended.body = { k: "case", scrut: sL(0), s, t: sl, result: "i32", arms: [{ k: "bool", v: false }, sIf(state(s, 2), sYes, sCall(ended, [one(s, 1)], true), "i32")] }; }
+        if (first.body.k === "num") { const s = first.locals.push(sl) - 1; first.body = { k: "case", scrut: sL(0), s, t: sl, result: A, arms: [{ k: "abort", reason: { k: "text", v: "no branch done" } }, sIf(state(s, 2), sGet(one(s, 0), slot, 3), sCall(first, [one(s, 1)], true), A)] }; }
+        settle.body = sIf(sCall(ended, [sGet(sL(0), sb, 0)]), answer(sCall(first, [sGet(sL(0), sb, 0)])), step, "i32");
+      }
+    }
+    // This together's frame's case: the branch running waits on the
+    // ticket, its rest to run with the frames from this one up on again.
+    const sbi = g.locals.push(sb) - 1, cbi = g.locals.push(cb) - 1, di = g.locals.push("i32") - 1, li = g.locals.push(lt) - 1;
+    const parks = madeClosure(park, [sL(cbi), sL(di)], [cb, "i32"], `${g.name}.simpark`, g.def, [T, kt], "i32", true, (cap, h) => {
+      const seg = h.locals.push("host") - 1, sv = h.locals.push(slot) - 1;
+      const rest = madeClosure(kt, [sL(2), sL(seg)], [kt, "host"], `${g.name}.simparked`, g.def, ["int"], "i32", true, (c2, h2) => {
+        const d = h2.locals.push("i32") - 1;
+        return { k: "let", i: d, value: sRt(`hdepth:${SIMBR}`), body: { k: "let", i: h2.locals.push("i32") - 1, value: sRt(`hon:${SIMBR}`, [c2(1)]),
+          body: { k: "released", body: { k: "apply", fn: c2(0), t: kt, args: [sL(1)], tail: false, tmp: h2.locals.push(kt) - 1 }, release: sRt(`hcut:${SIMBR}`, [sL(d)]), t: "i32", st: h2.locals.push("i32") - 1 } } };
+      });
+      return { k: "let", i: seg, value: sRt(`hfrom:${SIMBR}`, [cap(1)], "host"), body: { k: "let", i: sv, value: sGet(cap(0), cb, 0),
+        body: sSet(sL(sv), slot, 1, sL(1), sSet(sL(sv), slot, 2, rest, sSet(sL(sv), slot, 0, sNum(1), sYes))) } };
+    });
+    const begun: SExpr = { k: "let", i: g.locals.push("i32") - 1, value: sRt(`hpush:${SIMBR}`, [parks]),
+      body: { k: "released", body: sCall(start, [sL(li), sL(sbi), sL(cbi)]), release: sRt(`hpop:${SIMBR}`), t: "i32", st: g.locals.push("i32") - 1 } };
+    return { k: "let", i: li, value: list, body: { k: "let", i: sbi, value: { k: "make", t: sb, args: [{ k: "new", t: sl, c: 0, args: [] }] }, body: { k: "let", i: cbi, value: { k: "make", t: cb, args: [blank()] },
+      body: { k: "let", i: di, value: sRt(`hdepth:${SIMBR}`), body: { k: "let", i: g.locals.push("i32") - 1, value: begun, body: sCall(settle, [sL(sbi), sL(cbi), restOf(t, k, g)]) } } } } };
   }
   // A partial function type of these, keyed as stype keys one.
   // One whose closures turned out to take the rest (NeedsSeveral) is
@@ -6410,8 +6690,8 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       case "apply": if (e.t.several && !e.cps) return inOrder([e.fn, ...e.args], ([fv, ...vs], tl) => ({ k: "apply", fn: fv, t: e.t, args: [...vs, restOf(e.t.answer!, k, g)], tail: tl, tmp: e.tmp, cps: true }), tail, g); break;
       // A wait is given the rest of the handler (C40 step 4).
       case "world":
-        if (e.suspends && !e.cps && e.op === "branch.await") return inOrder(e.args, ([tk]) => branchAwait(tk, typeIn(tk, g) as DType, e.t, k, g), tail, g);
-        if (e.suspends && !e.cps && (e.op === "branch.together" || e.op === "branch.race")) return inOrder(e.args, ([l]) => branches(l, typeIn(l, g) as DType, e.op === "branch.race", e.t, k, g), tail, g);
+        if (e.suspends && !e.cps && e.op === "branch.await") return inOrder(e.args, ([tk0]) => simOr(e.t, k, g, [tk0], ([tk], kk) => simTicketAwait(tk, typeIn(tk, g) as DType, e.t, kk, g), ([tk], kk) => branchAwait(tk, typeIn(tk, g) as DType, e.t, kk, g)), tail, g);
+        if (e.suspends && !e.cps && (e.op === "branch.together" || e.op === "branch.race")) return inOrder(e.args, ([l0]) => simOr(e.t, k, g, [l0], ([l], kk) => simBranches(l, typeIn(l, g) as DType, e.op === "branch.race", e.t, kk, g), ([l], kk) => branches(l, typeIn(l, g) as DType, e.op === "branch.race", e.t, kk, g)), tail, g);
         if (e.suspends && !e.cps) return inOrder(e.args, (vs) => ({ ...e, args: [...vs, restOf(e.t, k, g)], t: "i32", cps: true }), tail, g);
         break;
       case "let":
@@ -6465,7 +6745,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       case "released": {
         if (!e.outside || !several(e.body)) break;
         const [enter, leave] = e.outside;
-        const rest: Cont = { gen: (v) => ({ k: "let", i: g.locals.push("i32") - 1, value: enter, body: { k: "released", body: k.gen(v, false), release: leave, t: "i32", st: g.locals.push("i32") - 1 } }) };
+        // The answer worked out first, with the frame on (`now()` last in
+        // a simulated world's action read the world's clock, C413).
+        const rest: Cont = { gen: (v) => { const x = g.locals.push(typeIn(v, g)) - 1; return { k: "let", i: x, value: v, body: { k: "let", i: g.locals.push("i32") - 1, value: enter, body: { k: "released", body: k.gen(local(x), false), release: leave, t: "i32", st: g.locals.push("i32") - 1 } } }; } };
         return { ...e, body: cps(e.body, rest, false, g), t: "i32" };
       }
       case "attempt": {
@@ -6897,7 +7179,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // seeded(seed, body) (C106): the generator's words as the body found
   // them are kept, it's seeded, the body runs, and they're put back, so an
   // outer seeded goes on where it was. random() is rand.next.
-  function seeded(n: Call, id: Id, env: Map<Id, number>, f: SFunc, sim = false): SExpr {
+  function seeded(n: Call, id: Id, env: Map<Id, number>, f: SFunc, sim: false | "c" | "wasm" = false): SExpr {
     const t = stype(zonk(id));
     if (!t || n.args.length !== 2) throw new Refused(`seeds Random around ${whyNot(zonk(id))}`);
     const lam = code.nodes[n.args[1]];
@@ -6913,7 +7195,8 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const ran: SExpr = !own ? body : { k: "let", i: f.locals.push("i32") - 1, value: { k: "rt", fn: `seeded.in:${RANDOM}`, args: [], host: { t: "i32", partial: false } },
       body: { k: "released", body, release: { k: "rt", fn: `seeded.out:${RANDOM}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1 } };
     const seedV = f.locals.push("f64") - 1;
-    const simmed: SExpr = !sim ? ran : { k: "let", i: f.locals.push("f64") - 1, value: rt("sim.begin", { k: "local", i: seedV }), body: { k: "released", body: ran, release: rt("sim.end"), t, st: f.locals.push("i32") - 1 } };
+    const simmed: SExpr = !sim ? ran : sim === "c" ? { k: "let", i: f.locals.push("f64") - 1, value: rt("sim.begin", { k: "local", i: seedV }), body: { k: "released", body: ran, release: rt("sim.end"), t, st: f.locals.push("i32") - 1 } }
+      : simBegun({ k: "local", i: seedV }, ran, t, f);
     const lets: [number, SExpr][] = [
       ...keep.map((l, k): [number, SExpr] => [l, rt(`rand.s${k}`)]),
       [seedV, expr(n.args[0], env, f, false)],
