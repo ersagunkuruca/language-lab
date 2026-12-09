@@ -831,6 +831,7 @@ export class Session {
         // `..more` last: the rest of the list, however long (I340: read as
         // a fourth item, `[before, at, after, ..more]` matched four items).
         const at = items.findIndex((x) => x.startsWith(".."));
+        if (items.some((x) => x.startsWith("..."))) return { ok: false, reason: `a list pattern's rest is written with two dots, ..${items.find((x) => x.startsWith("..."))!.slice(3)}` };
         if (at >= 0 && at !== items.length - 1) return { ok: false, reason: `a list pattern's rest, ${items[at]}, comes last` };
         const rest = at >= 0 ? items.pop()!.slice(2).trim() || "_" : undefined;
         written.push({ names: items, rest, body: dedent(k[2]) || "□" });
@@ -870,7 +871,9 @@ export class Session {
     const written = read.map((k) => norm(k![1]));
     const types = code.defs.filter((d) => {
       const b = (code.nodes[d] as NodeOf<"def"> | undefined)?.body, td = b ? code.nodes[b] : undefined;
-      return td?.kind === "typedef" && written.every((w) => td.variants.some((v) => norm(all[v] ?? "") === w));
+      // A case written with its fields names a variant with that many
+      // (`tuple(x, y)` is Tuple2's, not Tuple3's; I482).
+      return td?.kind === "typedef" && read.every((k) => td.variants.some((v) => norm(all[v] ?? "") === norm(k![1]) && (!k![2]?.trim() || (code.nodes[v] as NodeOf<"variant">).fields.length === topLevel(k![2], ",").length)));
     });
     const of = types.length === 1 ? types[0] : types.find((d) => !LIBRARY.code.nodes[d]);
     const split = T.splitOn(code, names, editorInfo(code, names), hole, binder, of);
@@ -1492,6 +1495,19 @@ function arrowAt(t: string): number {
   return -1;
 }
 
+// Whether the bracket opening t closes at its end, `(a, b)` and not `(a)(b)`.
+function closesAtEnd(t: string): boolean {
+  let depth = 0, q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === "\\") i++; else if (c === '"') q = false; continue; }
+    if (c === '"') q = true;
+    else if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c) && --depth === 0 && i < t.length - 1) return false;
+  }
+  return true;
+}
+
 function readPattern(t: string, isCase: (n: string) => boolean): P | string {
   t = t.trim();
   if (t === "_") return { k: "any" };
@@ -1506,6 +1522,7 @@ function readPattern(t: string, isCase: (n: string) => boolean): P | string {
     const items = t.slice(1, -1).trim() ? topLevel(t.slice(1, -1), ",") : [];
     const last = items.at(-1);
     const rest = last?.startsWith("..") ? items.pop()!.slice(2).trim() || "_" : undefined;
+    if (last?.startsWith("...")) return `a list pattern's rest is written with two dots, ..${last.slice(3)}`;
     if (items.some((x) => x.startsWith(".."))) return `a list pattern's rest comes last: ${t}`;
     let out: P | string = rest === undefined ? { k: "con", name: "nil", args: [] } : readPattern(rest, isCase);
     for (const x of items.reverse()) {
@@ -1515,6 +1532,14 @@ function readPattern(t: string, isCase: (n: string) => boolean): P | string {
       out = { k: "con", name: "cons", args: [head, out] };
     }
     return out;
+  }
+  // `(x, y)`: a tuple, Tuple2's case (I482); `(p)` is p.
+  if (t.startsWith("(") && t.endsWith(")") && topLevel(t.slice(1, -1), ",").length > 0 && closesAtEnd(t)) {
+    const items = topLevel(t.slice(1, -1), ",");
+    if (items.length === 1) return readPattern(items[0], isCase);
+    const args = items.map((a) => readPattern(a, isCase));
+    const bad = args.find((a) => typeof a === "string");
+    return bad !== undefined ? bad : { k: "con", name: "tuple", args: args as P[] };
   }
   const call = /^([^()]+?)\s*\(([\s\S]*)\)$/.exec(t);
   if (call) {
@@ -1596,7 +1621,7 @@ function nestedPatterns(on: string, cases: string[]): string | { ok: false; reas
     if (head === "otherwise") { fallback = body; continue; }
     const p = readPattern(head, (n) => n === "nil");
     if (typeof p === "string") return null;
-    if (p.k === "as" || (p.k === "con" && p.args.some((a) => a.k === "lit" || a.k === "con" || a.k === "as") && !(head.startsWith("[") && listOnly(p)))) deep = true;
+    if (p.k === "as" || head.startsWith("(") || (p.k === "con" && p.args.some((a) => a.k === "lit" || a.k === "con" || a.k === "as") && !(head.startsWith("[") && listOnly(p)))) deep = true;
     rows.push({ pats: [p], lets: [], body });
   }
   if (!deep) return null;
