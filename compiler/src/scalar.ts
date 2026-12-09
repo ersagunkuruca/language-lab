@@ -4660,8 +4660,11 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       });
       return { k: "world", op: `${name}:out`, aborts: false, args: [body, ...cases, ...finished], t, suspends: true };
     }
-    if ((cps(body) && !(tailOwn.has(e) && !waits(funcs[(body as Extract<SExpr, { k: "closure" }>).fn].body))) || finTag === ":finK") throw new Refused(`handles ${nm(e)} around a wait or several answers (not lowered yet)`);
-    if (tailOwn.has(e)) {
+    // JavaScript's too where the code has several answers (I486): the
+    // same stack of frames as the runtime's handleOps keeps.
+    const stacked = tailOwn.has(e) || (!!opts.host && !later && !fin && cps(body) && !waits(funcs[(body as Extract<SExpr, { k: "closure" }>).fn].body));
+    if ((cps(body) && !(stacked && !waits(funcs[(body as Extract<SExpr, { k: "closure" }>).fn].body))) || finTag === ":finK") throw new Refused(`handles ${nm(e)} around a wait or several answers (not lowered yet)`);
+    if (stacked) {
       // C (L213c4): the cases pushed, the code run, and popped however it
       // ends (a release).
       // A several type's closures are taken to wait (fnOf); this one's code
