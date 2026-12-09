@@ -1,4 +1,4 @@
-// The library's `with state` compiled (I501): State is std's, and every
+// The library's `with state` compiled (I504): State is std's, and every
 // std effect counted as one no program handles, so its operations were
 // never the program's own and the action was refused ("takes or gives a
 // function with effects (Console, State)") on JavaScript, C and
@@ -26,7 +26,7 @@ const programs: [string, string][] = [
   ["([1, 2, 3], 3)\n(5, \"ab\")\n((101, 101), 0)\n", "print(show(with state(0, () => [bump(), bump(), bump()]))); print(show(with state(\"a\", () => { put state(get state() ++ \"b\"); 5 }))); print(show(with state(0, () => with state(100, () => { put state(get state() + 1); get state() }))))"],
 ];
 
-test("with state compiles on JavaScript, C and WebAssembly as the evaluator runs it (I501)", () => {
+test("with state compiles on JavaScript, C and WebAssembly as the evaluator runs it (I504)", () => {
   for (const [want, text] of programs) {
     const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
     mkdirSync(dir);

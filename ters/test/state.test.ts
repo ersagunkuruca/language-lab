@@ -50,7 +50,7 @@ test("with state passes the state from each operation to the rest", async () => 
   const [ran] = await both(lines);
   const want = ["(15, 10)", '("summed", 6)', '(7, "unused")'];
   assert.deepEqual(ran, want);
-  // Compiled too (I501). The second's numbers have no type here (this
+  // Compiled too (I504). The second's numbers have no type here (this
   // harness doesn't default literals as a program's load does, so the
   // state's show isn't chosen): compiler/test/with-state-compiled.test.ts
   // runs it as a program on every target.

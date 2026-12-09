@@ -1110,7 +1110,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // (C137d19).
   const arms = new Set(nodesOfKindIn(code.nodes, "arm").flatMap((n) => (n.kind === "arm" && n.variant ? [n.variant] : [])));
   // The library's own effects that no world answers (State: `with state`
-  // handles it, I501) are the program's where its reached code handles
+  // handles it, I504) are the program's where its reached code handles
   // them, as one written in the program is.
   const libraryOwn = (n: NodeOf<"def">) => n.id === "std.state" && (code.nodes[n.body!] as NodeOf<"typedef"> | undefined)?.variants?.some((v) => arms.has(v));
   const notOwn = (n: NodeOf<"def">, td: NodeOf<"typedef">) => (n.id.startsWith("std.") && !libraryOwn(n)) || (BUILTIN_EFFECTS.includes(n.id) && !td.variants.some((v) => arms.has(v)));
