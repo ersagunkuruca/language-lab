@@ -1583,6 +1583,86 @@ static int lab__fpark(double at) {
   else lab_world_sleep(at - lab_world_now());
   return 0;
 }` },
+  // The simulated world (C413, the library's `simulated`): a clock that
+  // starts at 0 and moves only as the program waits, and the schedule's
+  // own Park and Miller draws, which pick among tickets ready at the same
+  // moment as the simulated world's handler does (prelude-source.ts).
+  // A ticket is a moment or a list of tickets (the first ready of them).
+  "sim": { uses: ["world.now", "world.sleep"], c: `#define LAB_M31 2147483647.0
+typedef struct lab__simt { double at; int n; struct lab__simt **k; } lab__simt;
+static int lab__sim_on;
+static double lab__sim_clock, lab__sim_sch;
+static double lab__sim_saved[3 * 64];
+static int lab__sim_depth;
+static double lab__sim_mod(double x) {
+  double r = x - floor(x * (1.0 / LAB_M31)) * LAB_M31;
+  return r < 0 ? r + LAB_M31 : r < LAB_M31 ? r : r - LAB_M31;
+}
+static double lab__sim_next(double st) { return lab__sim_mod(st * 16807.0); }
+static double lab_sim_begin(double seed) {
+  if (lab__sim_depth == 64) { fputs("simulated worlds nested too deep\\n", stderr); exit(3); }
+  double *k = lab__sim_saved + 3 * lab__sim_depth++;
+  k[0] = lab__sim_on; k[1] = lab__sim_clock; k[2] = lab__sim_sch;
+  double m = lab__sim_mod(fabs(floor(seed)));
+  double st = 1.0 + (m < LAB_M31 - 1.0 ? m : 0.0);
+  lab__sim_on = 1; lab__sim_clock = 0; lab__sim_sch = lab__sim_next(lab__sim_next(lab__sim_next(st)));
+  return 0;
+}
+static double lab_sim_end(void) {
+  double *k = lab__sim_saved + 3 * --lab__sim_depth;
+  lab__sim_on = (int)k[0]; lab__sim_clock = k[1]; lab__sim_sch = k[2];
+  return 0;
+}
+static double lab__sim_now(void) { return lab__sim_on ? lab__sim_clock : lab_world_now(); }
+static double lab__sim_sleep(double ms) { if (lab__sim_on) { lab__sim_clock += ms; return 0; } return lab_world_sleep(ms); }
+static lab__simt *lab__sim_at(double at) { lab__simt *t = calloc(1, sizeof *t); if (!t) lab_oom(); t->at = at; t->n = -1; return t; }
+static lab__simt *lab__sim_list(int n) { lab__simt *t = calloc(1, sizeof *t); if (!t) lab_oom(); t->n = n; t->k = calloc(n ? n : 1, sizeof *t->k); if (!t->k) lab_oom(); return t; }
+static void lab__sim_free(lab__simt *t) { if (!t) return; for (int i = 0; i < t->n; i++) lab__sim_free(t->k[i]); free(t->k); free(t); }
+static lab__simt *lab__sim_copy(const lab__simt *t) {
+  if (t->n < 0) return lab__sim_at(t->at);
+  lab__simt *c = lab__sim_list(t->n);
+  for (int i = 0; i < t->n; i++) c->k[i] = lab__sim_copy(t->k[i]);
+  return c;
+}
+static double lab__sim_ready(const lab__simt *t) {
+  if (t->n < 0) return t->at;
+  if (!t->n) { lab_reason = lab__text_of("any of no tickets is never ready", 32); lab_st = 2; return 0; }
+  double e = lab__sim_ready(t->k[t->n - 1]);
+  for (int i = t->n - 1; i-- > 0;) { double r = lab__sim_ready(t->k[i]); e = e < r ? e : r; }
+  return e;
+}
+// Answered by the simulated world: a moment moves the clock there (if
+// it is later); the first ready of some is the one the schedule's draw
+// picks among those soonest, its position the answer. t is freed.
+static int64_t lab__sim_world(lab__simt *t) {
+  int64_t picked = 0;
+  if (t->n < 0) { if (!(t->at < lab__sim_clock)) lab__sim_clock = t->at; }
+  else {
+    double at = lab__sim_ready(t);
+    if (lab_st) { lab__sim_free(t); return 0; }
+    int tied = 0;
+    for (int i = 0; i < t->n; i++) if (lab__sim_ready(t->k[i]) == at) tied++;
+    double x = lab__sim_sch * (1.0 / LAB_M31) * (double)tied;
+    int seen = 0;
+    for (int i = 0; i < t->n; i++) if (lab__sim_ready(t->k[i]) == at) { picked = i; if (x < 1 || ++seen == tied) break; x -= 1; }
+    if (!(at < lab__sim_clock)) lab__sim_clock = at;
+    lab__sim_sch = lab__sim_next(lab__sim_sch);
+  }
+  lab__sim_free(t);
+  return picked;
+}` },
+  // A ticket awaited in the simulated world (C413): inside a branch of
+  // together or race, the branch parks on it and its scheduler answers;
+  // outside, the world does.
+  "sim.fibers": { uses: ["sim", "fibers.park"], c: `static lab__simt *lab__park_t;
+static int64_t lab__sim_ans;
+static int64_t lab__sim_await(lab__simt *t) {
+  if (lab__fhas(LAB_PARK)) { lab__park_t = t; lab__park_at = 0; lab__fperform(LAB_PARK, 0); return lab__sim_ans; }
+  return lab__sim_world(t);
+}
+static int lab__sim_park(double at) { if (lab__sim_on) { lab__sim_await(lab__sim_at(at)); return 0; } return lab__fpark(at); }` },
+  "sim.begin": { uses: ["sim"], c: "" },
+  "sim.end": { uses: ["sim"], c: "" },
   // A line of the program's Log nothing handles (L213a6, a release's):
   // standard error, as Node's world writes it.
   "world.logLine": { uses: [], c: `static void lab_world_logLine(lab_cell *t) { fflush(stdout); fwrite(LAB_TB(t), 1, LAB_TN(t), stderr); fputc('\\n', stderr); lab_drop(t); }` },
