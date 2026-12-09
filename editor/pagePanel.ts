@@ -789,7 +789,7 @@ export function pagePanels(host: PageHost) {
     catch (e) { pauseFailed(e); return; }
     page.root = page.now.root as unknown as globalThis.Node;
     // Why its own picture didn't finish (html.ts `late`, said once) is
-    // said when a step takes the kept one off (I491: Back left a blank
+    // said when a step takes the kept one off (I494: Back left a blank
     // canvas with nothing said).
     keptSaid = old && keepPictures(old, page.root) ? page.status.textContent ?? "" : "";
     if (old?.parentNode) (old as ChildNode).replaceWith(page.root);
