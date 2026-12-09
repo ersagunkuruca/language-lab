@@ -140,8 +140,9 @@ export interface Preview {
   window?: LogWindow<PageSnapshot>;
   steps?: Steps;
   // A compiled page's (I239f): what an interpreted page built to step
-  // through its log takes (PageOptions `stepFrom`).
-  stepFrom?: () => NonNullable<PageOptions["stepFrom"]>;
+  // through its log takes (PageOptions `stepFrom`); `here`, a snapshot
+  // taken of the page as it is now too, so it starts there (I476).
+  stepFrom?: (here?: boolean) => NonNullable<PageOptions["stepFrom"]>;
   // Stops the clock and any sound: nothing on this page runs on frames,
   // and nothing plays, any more.
   stop(): void;

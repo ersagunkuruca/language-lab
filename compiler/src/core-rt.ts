@@ -433,6 +433,15 @@ function rtFn(name: string, builtin?: BuiltinOf, tables?: TableSpec[], rand?: Re
       return fin && v !== FAIL ? RUNTIME.ap(fin as never, v) : v;
     };
   }
+  // The same frames pushed and popped around code with several answers
+  // (I486, scalar.ts handleOps `stacked`): while the rest of the search
+  // runs outside the handler, its frame and those above are off, and put
+  // back once the rest ends.
+  if (name.startsWith("hpush:")) { const e = name.slice(6); return (...cases) => { handlers.push(Object.assign(cases as Cases, { e })); return true; }; }
+  if (name.startsWith("hpop:")) { const e = name.slice(5); return () => { const i = nearest(handlers, e); if (i >= 0) handlers.splice(i, 1); return true; }; }
+  const restOff = ((handlers as { off?: Frame[][] }).off ??= []);
+  if (name.startsWith("hrest:")) { const e = name.slice(6); return () => { restOff.push(handlers.splice(nearest(handlers, e))); return true; }; }
+  if (name.startsWith("hgive:")) return () => { handlers.push(...(restOff.pop() ?? [])); return true; };
   // A program's own effect answered later (C137c24): handleK above.
   // Prior art: CPS for effect handlers (Hillerström and Lindley), here
   // only for the performers of such an effect (selective, as Koka and

@@ -139,6 +139,9 @@ export function pagePanels(host: PageHost) {
     // which the compiled page's cells can't be handed (cells.ts handOver
     // carries only cells made with the same value).
     deferred: false,
+    // What the status says stays when the compiled page next mounts: why a
+    // pause failed (I476).
+    keepSaid: false,
     for: null as Code | null, root: null as globalThis.Node | null, now: null as Preview | null, program: null as Program | null,
     // This run's log (C172e): the world's answers and the events its
     // handlers were given, in order, from the interpreted page and then
@@ -522,6 +525,7 @@ export function pagePanels(host: PageHost) {
     page.for = prog();
     page.program = doc().program;
     page.status.title = "", page.status.textContent = "";
+    page.keepSaid = false;
     page.log = [];
     page.started = { info, main };
     page.handFrom = handFrom;
@@ -742,6 +746,7 @@ export function pagePanels(host: PageHost) {
     const steps = page.now?.steps;
     if (!steps) return;
     const was = steps.at;
+    unkeepPictures();
     try { steps.to(Math.max(steps.from(), Math.min(n, steps.events()))); }
     catch (e) {
       // The replay went another way: back to the step it was at, or, from
@@ -762,7 +767,7 @@ export function pagePanels(host: PageHost) {
   // worker the first time (runCodeAsk.ts, E319j), and the interpreted page
   // is built when it comes.
   function pauseCompiled() {
-    const from = page.now?.stepFrom?.(), started = page.started, now = page.now;
+    const from = page.now?.stepFrom?.(true), started = page.started, now = page.now;
     if (!from || !started || !now) return;
     now.stop();
     const code = page.for ?? prog();
@@ -775,16 +780,55 @@ export function pagePanels(host: PageHost) {
     void runCode(code, started.main).then((run) => after(() => { if (page.now === now && !resolvedKnown(run.code, run.info)) resolvedFor(run.code, run.info, run.names); return run; })).then((run) => after(() => run)).then((run) => {
       if (page.now !== now) return;
       pausedAt(started, from, run);
-    }, (e) => { if (page.now === now) { sayStopped("Couldn't pause the page", e); page.now = null; page.root = null; page.for = null; render(); } });
+    }, (e) => { if (page.now === now) pauseFailed(e); });
   }
   function pausedAt(started: NonNullable<typeof page.started>, from: NonNullable<ReturnType<NonNullable<Preview["stepFrom"]>>>, run: RunCode) {
     const old = page.root;
     delete page.frame.dataset.compiled;
     try { page.now = interpreted(started.info, started.main, from, run); }
-    catch (e) { sayStopped("Couldn't pause the page", e); page.now = null; page.root = null; page.for = null; render(); return; }
+    catch (e) { pauseFailed(e); return; }
     page.root = page.now.root as unknown as globalThis.Node;
+    if (old) keepPictures(old, page.root);
     if (old?.parentNode) (old as ChildNode).replaceWith(page.root);
     page.status.title = "", page.status.textContent = "";
+    drawSteps();
+  }
+  // The compiled page's last picture, and its Pick, on the paused page's
+  // canvas where its own draw doesn't finish in its time (I476: Lights and
+  // panes drawn on the CPU takes the evaluator 11 s a frame, at a quarter
+  // of its size). It is the same moment's; a step away takes it off.
+  type Drawn = HTMLCanvasElement & { tersFrame?: unknown };
+  const keptFrame = new WeakMap<Drawn, unknown>();
+  const canvases = (n: globalThis.Node) => [...((n as ParentNode).querySelectorAll?.<Drawn>("canvas") ?? [])];
+  function keepPictures(from: globalThis.Node, to: globalThis.Node) {
+    const was = canvases(from);
+    canvases(to).forEach((c, i) => {
+      const o = was[i];
+      if (!o?.tersFrame || c.tersFrame) return;
+      c.width = o.width, c.height = o.height;
+      c.getContext("2d")?.drawImage(o, 0, 0);
+      c.tersFrame = o.tersFrame;
+      keptFrame.set(c, o.tersFrame);
+      c.dataset.kept = "";
+    });
+  }
+  function unkeepPictures() {
+    for (const c of page.root ? canvases(page.root) : []) {
+      if (!("kept" in c.dataset)) continue;
+      delete c.dataset.kept;
+      // Unless its own draw has finished since.
+      if (c.tersFrame !== undefined && c.tersFrame !== keptFrame.get(c)) continue;
+      delete c.tersFrame;
+      c.getContext("2d")?.clearRect(0, 0, c.width, c.height);
+    }
+  }
+  // A pause that fails says why, and the compiled page goes on from where
+  // it stopped, handed its cells as Go on hands them (I476: it started
+  // over, and starting cleared what it said).
+  function pauseFailed(e: unknown) {
+    sayStopped("Couldn't pause the page", e);
+    page.keepSaid = true;
+    if (page.started) compilePage(page.started.main);
     drawSteps();
   }
   // Whichever page shows when it's pressed.
@@ -917,7 +961,8 @@ export function pagePanels(host: PageHost) {
       // Cleared before it mounts: what its first drawing says (a picture
       // that didn't finish, I392) stays.
       const said = { title: page.status.title, text: page.status.textContent ?? "" };
-      page.status.title = "", page.status.textContent = "";
+      if (!page.keepSaid) page.status.title = "", page.status.textContent = "";
+      page.keepSaid = false;
       try { m = core.mountCorePage(tables, worlds, defs, name, titleOf(doc()), nodes, o); }
       catch (e) { page.status.title = said.title, page.status.textContent = said.text; throw e; }
     } catch (e) {
@@ -935,7 +980,7 @@ export function pagePanels(host: PageHost) {
     const mounted = m;
     page.deferred = false;
     writers.set(m.kept, m.cells);
-    page.now = { root: m.root, cells: null as never, kept: m.kept, stop: m.stop, hush: m.hush, window: undefined, stepFrom: mounted.window && (() => ({ firsts: mounted.kept.map((k) => k.first), snapshots: mounted.window!.snapshots })) };
+    page.now = { root: m.root, cells: null as never, kept: m.kept, stop: m.stop, hush: m.hush, window: undefined, stepFrom: mounted.window && ((here) => { if (here) mounted.window!.takeHere(); return { firsts: mounted.kept.map((k) => k.first), snapshots: mounted.window!.snapshots }; }) };
     compiledNow.add(page.now);
     // Which page runs, for a test to wait for.
     page.frame.dataset.compiled = "";

@@ -383,6 +383,38 @@ test("a page stepped to the window's start reads nothing more from the log, and 
   assert.match((back.root as FakeEl).find("status").textContent, /^Rolls: 1;/);
 });
 
+// I476: a compiled page paused takes a snapshot where it is, once, so the
+// interpreted page built from its snapshots starts there: Lights and panes
+// replayed 10 s of frames in the evaluator before it could show anything.
+test("a compiled page paused takes a snapshot where it is, which the page built from it starts at", async () => {
+  const { lowerCore, corePageScript } = await import("../../compiler/src/core-js.ts");
+  const core = await import("../../compiler/src/core-page-runtime.ts");
+  const p = loadProgram(join(import.meta.dirname, "../examples", "dice"));
+  const info = infer(p.code, p.pres.names, undefined, p.options);
+  const main = pageMain(p.own.defs, info, p.pres.names)!;
+  const ir = lowerCore(p.code, info, p.pres.names, p.own.defs);
+  let given: unknown[] | null = null;
+  new Function("$core", corePageScript(ir, p.pres.names[main], "$core", ""))({ ...core, startCorePage: (...a: unknown[]) => { given = a; } });
+  const [tables, worlds, defs, name, , nodes] = given! as never[];
+  const window = { seconds: 10, keep: 30, clock: () => 0 };
+  const log: import("../src/lang/worldlog.ts").LogEntry[] = [];
+  const m = core.mountCorePage(tables, worlds, defs, name, "dice", nodes, { doc: fakeDoc(), store: store(), frame: () => {}, log, window });
+  for (let i = 0; i < 4; i++) (m.root as FakeEl).find("roll").fire("click");
+  const shownIn = (root: FakeEl) => root.find("status").textContent;
+  const shown = shownIn(m.root as FakeEl);
+  const before = m.window!.snapshots.length;
+  m.window!.takeHere();
+  m.window!.takeHere();
+  assert.equal(m.window!.snapshots.length, before + 1);
+  assert.equal(m.window!.lastAt, log.length);
+  m.stop();
+  const page = showPage({ code: p.code, info, names: p.pres.names, main, program: "dice", console: { log() {}, error() {} }, frame: () => {}, doc: fakeDoc(), store: store(), log, window, stepFrom: { firsts: m.kept.map((k) => k.first), snapshots: m.window!.snapshots } });
+  assert.equal(shownIn(page.root as FakeEl), shown);
+  assert.equal(page.steps!.at, 4);
+  page.steps!.to(1);
+  assert.match((page.root as FakeEl).find("status").textContent, /^Rolls: 1;/);
+});
+
 // I265: a view reads the clock on every frame the page draws; the page
 // answers that itself, so it isn't logged, and a step's replay, which
 // gives only the events, meets no clock read it doesn't make (dice in the

@@ -1128,3 +1128,23 @@ test("replace: a case left to otherwise doesn't hide a name in scope", async () 
   text("replace", { at: "leaves", find: "□", text: "match t\n  leaf → 0\n  node(leaf, v, leaf) → 1\n  node(l, v, r) → leaves(l) + leaves(r)" });
   assert.equal(text("eval", { text: "[past(node(leaf, 1, leaf), 5), twice(node(leaf, 1, leaf), 7), leaves(node(node(leaf, 1, leaf), 2, node(leaf, 3, node(leaf, 4, leaf))))]" }), "= [6, 14, 2] : List a where a is a Number");
 });
+
+// I487: text laid out as the view prints it didn't read back: a call's
+// inputs on lines of their own (`state(` … `)`: "a ( isn't closed"), an
+// if's `then` and `else` lines with `else if` at the if's indent, and a
+// case of an if that is steps on lines.
+test("replace: a call's inputs on lines, and an if's cases on lines, as the view prints them", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "spread", kind: "function", params: ["a", "b"] });
+  assert.doesNotMatch(text("replace", { at: "spread", find: "□", text: "larger(\n  a + b,\n  a · b\n)" }), /isn't closed|isn't read/);
+  text("define", { name: "sign of", kind: "function", params: ["x"] });
+  assert.doesNotMatch(text("replace", { at: "sign of", find: "□", text: 'if x < 0\n  then "minus"\nelse if x = 0\n  then "zero"\nelse "plus"' }), /isn't read|doesn't read/);
+  text("define", { name: "halves", kind: "function", params: ["k"] });
+  assert.doesNotMatch(text("replace", { at: "halves", find: "□", text: "if k = 0\n  then nil\n  else\n    rest = halves(k − 1)\n    cons(k · 2, rest)" }), /isn't read|nothing is named/);
+  assert.equal(text("eval", { text: '(spread(2, 5), sign of(-3), sign of(0), sign of(4), halves(3))' }), '= (10, "minus", "zero", "plus", [6, 4, 2]) : (a, Text, Text, Text, List b) where b is a Number, and a is a Number with <');
+});
