@@ -887,6 +887,23 @@ export class Session {
     const m = split.code.nodes[hole] as NodeOf<"match">;
     const arms = m.arms.map((a) => split.code.nodes[a] as NodeOf<"arm">);
     const caseName = (a: NodeOf<"arm">) => norm(all[a.variant] ?? this.name(a.variant));
+    // A case's fields the text doesn't name (a case left to otherwise, or
+    // written without its fields) are named after the type's fields; where
+    // that hides a name in scope, `node(l, v, r)` under an outer l, the
+    // case's value would read the field: they get a name nothing here has
+    // (I484).
+    const inScope = new Set(scope.map((b) => all[b]));
+    const unhide = (arm: NodeOf<"arm">) => {
+      const taken = new Set([...inScope, ...arm.binds.map((b) => (cur as { names: Names }).names[b])]);
+      for (const b of arm.binds) {
+        const n = (cur as { names: Names }).names[b];
+        if (!n || !inScope.has(n)) continue;
+        let i = 2;
+        while (taken.has(`${n} ${i}`)) i++;
+        (cur as { names: Names }).names[b] = `${n} ${i}`;
+        taken.add(`${n} ${i}`);
+      }
+    };
     const seen = new Set<Id>();
     for (const k of read as RegExpExecArray[]) {
       const arm = arms.find((a) => caseName(a) === norm(k[1]));
@@ -896,13 +913,15 @@ export class Session {
       const fields = k[2]?.trim() ? k[2].split(",").map(norm) : [];
       if (fields.length && fields.length !== arm.binds.length) return { ok: false, reason: `${norm(k[1])} has ${arm.binds.length} field${arm.binds.length === 1 ? "" : "s"}, not ${fields.length}` };
       if (!cur.ok) return cur;
-      fields.forEach((f, i) => { (cur as { names: Names }).names[arm.binds[i]] = f; });
+      if (fields.length) fields.forEach((f, i) => { (cur as { names: Names }).names[arm.binds[i]] = f; });
+      else unhide(arm);
       const body = dedent(k[3]);
       if (body && body !== "□" && body !== "?") cur = this.fill(cur.code, cur.names, arm.body, body.replace(/[‹›]/g, ""), def, as);
     }
     const rest = otherwise[0] && dedent(otherwise[0][3]);
     if (rest && rest !== "□" && rest !== "?") for (const arm of arms) if (!seen.has(arm.id)) {
       if (!cur.ok) return cur;
+      unhide(arm);
       cur = this.fill(cur.code, cur.names, arm.body, rest.replace(/[‹›]/g, ""), def, as);
     }
     return cur;
