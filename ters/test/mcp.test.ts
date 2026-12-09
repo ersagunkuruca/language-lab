@@ -1087,3 +1087,23 @@ test("replace: a match on tuples, and a list rest written with three dots", asyn
   text("define", { name: "two and rest", kind: "function", params: ["xs"] });
   assert.match(call("replace", { at: "two and rest", find: "□", text: "match xs; [a, b, ...more] → a + b; otherwise → 0" }).text, /written with two dots, \.\.more/);
 });
+
+// I483: a case with no fields inside a pattern, `cons(lp, rest)` (as the
+// view prints it), read as a name for the field, so it took every list
+// and the cases after it were dropped without a word.
+test("replace: a case with no fields inside a pattern, and a case never reached", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Tok", kind: "type", first: "num(v: Int)" });
+  text("add_case", { at: "Tok", case: "sym(c: Text)" });
+  text("add_case", { at: "Tok", case: "lp" });
+  text("define", { name: "kind", kind: "function", params: ["ts"] });
+  assert.doesNotMatch(text("replace", { at: "kind", find: "□", text: 'match ts\n  cons(lp, rest) → 1\n  cons(sym("-"), rest) → 2\n  otherwise → 3' }), /never|isn't read/);
+  assert.equal(text("eval", { text: '[kind([lp]), kind([sym("-")]), kind([num(4)]), kind([])]' }), "= [1, 2, 3, 3] : List a where a is a Number");
+  text("define", { name: "shadowed", kind: "function", params: ["ts"] });
+  assert.match(call("replace", { at: "shadowed", find: "□", text: 'match ts\n  cons(x, rest) → 1\n  cons(sym("-"), rest) → 2\n  otherwise → 3' }).text, /the case cons\(sym\("-"\), rest\) is never reached/);
+});
