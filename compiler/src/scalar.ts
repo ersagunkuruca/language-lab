@@ -150,6 +150,7 @@ const LOG_EFFECT = "std.log";
 // together and race (C44): in C, each action on a fiber.
 const libDef = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name);
 const TOGETHER = libDef("together"), RACE = libDef("race"), NEIGHBOURS = libDef("neighbours");
+const SIMULATED = libDef("simulated");
 // The frames of together and race on WebAssembly's handler stack (C412).
 const BRANCHES = "branches" as Id;
 
@@ -623,7 +624,7 @@ export interface DrawSite { site: number; at: Id; vertex: Id; fragment: Id; caps
 // `partSlots`: the registers records' parts are given back in
 // (call-parts.ts), each slot's type; `parts.out.<slot>…` writes them and
 // `parts.in.<slot>` reads one.
-export interface CoreIR { partSlots?: LType[]; stops?: { node: Id; def: Id; name?: string }[]; funcs: SFunc[]; refused: Map<Id, string>; records: RType[]; data: DType[]; arrays: AType[]; tables: TType[]; fns: FType[]; shapes: Shape[]; code: Code; info: Info; escapes: DType[]; rounded: Set<Id>; shader?: true; int32?: true; awayMaps?: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[] }[]; drawSites?: DrawSite[]; sharedSites?: { site: number; at: Id; how: string }[]; nearSites?: { at: Id; by: "grid" | "k-d tree" }[]; threadSites?: { e: SExpr; at: Id; how: string }[]; derived?: Map<string, FType>; intFields?: Map<string, (readonly [number, number] | null)[]>; columnItems?: Map<number, (x: Extract<SExpr, { k: "local" }>, j: Extract<SExpr, { k: "local" }>) => SExpr> }
+export interface CoreIR { sim?: true; partSlots?: LType[]; stops?: { node: Id; def: Id; name?: string }[]; funcs: SFunc[]; refused: Map<Id, string>; records: RType[]; data: DType[]; arrays: AType[]; tables: TType[]; fns: FType[]; shapes: Shape[]; code: Code; info: Info; escapes: DType[]; rounded: Set<Id>; shader?: true; int32?: true; awayMaps?: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[] }[]; drawSites?: DrawSite[]; sharedSites?: { site: number; at: Id; how: string }[]; nearSites?: { at: Id; by: "grid" | "k-d tree" }[]; threadSites?: { e: SExpr; at: Id; how: string }[]; derived?: Map<string, FType>; intFields?: Map<string, (readonly [number, number] | null)[]>; columnItems?: Map<number, (x: Extract<SExpr, { k: "local" }>, j: Extract<SExpr, { k: "local" }>) => SExpr> }
 
 class Refused extends Error {}
 // A closure of a function type, at `key`, gives several answers: lowering
@@ -1137,6 +1138,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // A program's own handlers that answer later: C's on fibers (C44b), and
   // JavaScript's and WebAssembly's (`passing`, C325) by continuation passing.
   const fibers = !!opts.handlers && !opts.host && !opts.passing;
+  let simUsed = false;
   // Without fibers or a host (WebAssembly, C412), where together or race
   // is called: an await may park the rest of its branch.
   const branching = !!opts.handlers && !opts.host && !fibers && nodesOfKind(code, "call").some((c) => { const r = code.nodes[c.fn]; return r?.kind === "ref" && ((r as NodeOf<"ref">).target === TOGETHER || (r as NodeOf<"ref">).target === RACE); });
@@ -2259,6 +2261,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           return { k: "if", cond: { k: "rt", fn: "rand.unset", args: [] }, then: { k: "let", i: tmp, value: { k: "rt", fn: "rand.seed", args: [{ k: "world", op: "randomSeed", aborts: false, args: [], t: "f64" }] }, body: next }, else: next, t: "f64" };
         }
         if (opts.data && target === S.seeded) return seeded(n, id, env, f);
+        // The simulated world on C (C413): the action seeded as the
+        // library's is, run with the runtime's clock and schedule.
+        if (opts.data && !opts.host && fibers && target === SIMULATED) { simUsed = true; return seeded(n, id, env, f, true); }
         if (target === S.valueOf && opts.data) return valueOf(n, id, env, f);
         if (target === S.oneOf && opts.data && n.args.length === 1) {
           const lt = stype(zonk(n.args[0]));
@@ -6892,7 +6897,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // seeded(seed, body) (C106): the generator's words as the body found
   // them are kept, it's seeded, the body runs, and they're put back, so an
   // outer seeded goes on where it was. random() is rand.next.
-  function seeded(n: Call, id: Id, env: Map<Id, number>, f: SFunc): SExpr {
+  function seeded(n: Call, id: Id, env: Map<Id, number>, f: SFunc, sim = false): SExpr {
     const t = stype(zonk(id));
     if (!t || n.args.length !== 2) throw new Refused(`seeds Random around ${whyNot(zonk(id))}`);
     const lam = code.nodes[n.args[1]];
@@ -6907,10 +6912,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const own = tailOps.get(RANDOM_OP) === RANDOM;
     const ran: SExpr = !own ? body : { k: "let", i: f.locals.push("i32") - 1, value: { k: "rt", fn: `seeded.in:${RANDOM}`, args: [], host: { t: "i32", partial: false } },
       body: { k: "released", body, release: { k: "rt", fn: `seeded.out:${RANDOM}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1 } };
+    const seedV = f.locals.push("f64") - 1;
+    const simmed: SExpr = !sim ? ran : { k: "let", i: f.locals.push("f64") - 1, value: rt("sim.begin", { k: "local", i: seedV }), body: { k: "released", body: ran, release: rt("sim.end"), t, st: f.locals.push("i32") - 1 } };
     const lets: [number, SExpr][] = [
       ...keep.map((l, k): [number, SExpr] => [l, rt(`rand.s${k}`)]),
-      [seedL, rt("rand.seed", expr(n.args[0], env, f, false))],
-      [v, ran],
+      [seedV, expr(n.args[0], env, f, false)],
+      [seedL, rt("rand.seed", { k: "local", i: seedV })],
+      [v, simmed],
       [done, rt("rand.restore", ...keep.map((l): SExpr => ({ k: "local", i: l })))],
     ];
     // The let of the body's value is marked: a body with several answers
@@ -7085,7 +7093,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   const derived = new Map([...fns.values()].flatMap((t): [string, FType][] => (derivedKeys.has(plainKey(t)) ? [[t.key, derivativeType(t)]] : [])));
   // Refusals by definition; those of one specialization stay inside.
   const niche = opts.data ? niches(funcs, [...records.values()], [...datas.values()], [...arrays.values()], [...fns.values()], shapes, [...tables.values()]) : new Set<string>();
-  const ir: CoreIR = { stops: sites, funcs, refused: new Map([...refused].filter(([k]) => !k.includes("|"))), records: [...records.values()], data: [...datas.values()].filter((d) => !niche.has(d.key)), arrays: [...arrays.values()], tables: [...tables.values()], fns: [...fns.values()], shapes, code, info, escapes: escapes.map((e) => stype({ t: "con", id: e, args: [] }) as DType), rounded, ...(opts.shader && !opts.data ? { shader: true as const } : {}), ...(!opts.data ? { int32: true as const } : {}), ...(awayMaps.length ? { awayMaps } : {}), ...(drawSites.length ? { drawSites } : {}), ...(sharedSites.length ? { sharedSites } : {}), ...(nearSites.length ? { nearSites } : {}), ...(threadSites.length ? { threadSites } : {}), ...(derived.size ? { derived } : {}) };
+  const ir: CoreIR = { ...(simUsed ? { sim: true as const } : {}), stops: sites, funcs, refused: new Map([...refused].filter(([k]) => !k.includes("|"))), records: [...records.values()], data: [...datas.values()].filter((d) => !niche.has(d.key)), arrays: [...arrays.values()], tables: [...tables.values()], fns: [...fns.values()], shapes, code, info, escapes: escapes.map((e) => stype({ t: "con", id: e, args: [] }) as DType), rounded, ...(opts.shader && !opts.data ? { shader: true as const } : {}), ...(!opts.data ? { int32: true as const } : {}), ...(awayMaps.length ? { awayMaps } : {}), ...(drawSites.length ? { drawSites } : {}), ...(sharedSites.length ? { sharedSites } : {}), ...(nearSites.length ? { nearSites } : {}), ...(threadSites.length ? { threadSites } : {}), ...(derived.size ? { derived } : {}) };
   // A record's Int field proved to fit 32 bits, stored as a machine word
   // (C150e): WebAssembly and C, not core JS, whose values the host reads.
   // A record a loop carries, its fields as values of their own (C68a); a

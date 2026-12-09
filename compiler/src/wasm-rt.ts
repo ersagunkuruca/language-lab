@@ -394,6 +394,12 @@ const R: Record<string, Omit<RtFn, "name">> = {
       global.get $r3
       i32.or
       i32.eqz` },
+  // The simulated world's clock and schedule (C413): C's runtime keeps
+  // them (c-rt.ts "sim"); WebAssembly doesn't lower `simulated` yet.
+  "sim.begin": { params: [["seed", "f64"]], result: "f64", locals: [], uses: [], body: `
+      unreachable` },
+  "sim.end": { params: [], result: "f64", locals: [], uses: [], body: `
+      unreachable` },
   "rand.restore": {
     params: [["a", "f64"], ["b", "f64"], ["c", "f64"], ["d", "f64"]], result: "f64", locals: [], uses: [],
     body: `

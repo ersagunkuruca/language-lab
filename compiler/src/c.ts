@@ -2943,6 +2943,7 @@ int main(int argc, char **argv) {
         const timer = tt.cases.findIndex((c) => c.variant === TICKET_V.timer), at = tt.cases.findIndex((c) => c.variant === TICKET_V.at), first = tt.cases.findIndex((c) => c.variant === TICKET_V.firstReady);
         if (!fiberC.some((x) => x.includes(`${F}(`))) {
           rts.add("world.now"); rts.add("world.sleep"); rts.add("fibers.park");
+          if (lowered.sim) rts.add("sim.fibers");
           const items = (l: string, body: string) => `for (lab_cell *c = ${l}; c->tag == ${tag}; c = ((${cons} *)c)->f${1 - head}) { lab_cell *x = ((${cons} *)c)->f${head}; ${body} }`;
           const never = (why: string) => `{ lab_reason = ${textLit(why)}; lab_st = 2; return 0; }`;
           fiberC.push([
@@ -2954,7 +2955,30 @@ int main(int argc, char **argv) {
             `    default: return NAN;`,
             "  }",
             "}",
+            ...(lowered.sim ? [
+              // The simulated world's (C413): the tickets as a list of
+              // moments, awaited there.
+              `static lab__simt *lab__simof_${tnum.get(tt.key)}(lab_cell *t, double now) {`,
+              `  switch (t->tag) {`,
+              `    case ${timer}: return lab__sim_at(now + ((${cname(tt, timer)} *)t)->f0);`,
+              `    case ${at}: return lab__sim_at(((${cname(tt, at)} *)t)->f0);`,
+              `    case ${first}: { int n = 0; ${items(`((${cname(tt, first)} *)t)->f0`, "n++;")} lab__simt *l = lab__sim_list(n); n = 0; ${items(`((${cname(tt, first)} *)t)->f0`, `l->k[n++] = lab__simof_${tnum.get(tt.key)}(x, now);`)} return l; }`,
+              `    default: return 0;`,
+              "  }",
+              "}",
+            ] : []),
             `static lab_int ${F}(lab_cell *ts) {`,
+            ...(lowered.sim ? [
+              `  if (lab__sim_on) {`,
+              `    double now = lab__sim_now(); int n = 0;`,
+              `    ${items("ts", "n++;")}`,
+              `    lab__simt *l = lab__sim_list(n); n = 0;`,
+              `    ${items("ts", `lab__simt *k = lab__simof_${tnum.get(tt.key)}(x, now); if (!k) { lab__sim_free(l); lab_drop(ts); ${never("a ticket of the world's other than a timer, awaited in C (C44)")} } l->k[n++] = k;`)}`,
+              "    lab_drop(ts);",
+              "    int64_t i = lab__sim_await(l);",
+              "    return LAB_SMALL(i);",
+              "  }",
+            ] : []),
             `  double now = lab_world_now(), m = INFINITY; int64_t k = 0, i = -1;`,
             `  ${items("ts", `double r = ${R}(x, now); if (r != r) ${never("a ticket of the world's other than a timer, awaited in C (C44)")} if (i < 0 || r < m) { m = r; i = k; } k++;`)}`,
             `  lab_drop(ts);`,
@@ -2966,13 +2990,18 @@ int main(int argc, char **argv) {
         }
         return checked(`${F}(${args(e.args, pre, d, after).join(", ")})`, "int", pre, d, after);
       }
-      if (kind === "fpark") { rts.add("world.now"); rts.add("world.sleep"); rts.add("fibers.park"); return stated(`lab__fpark(${args(e.args, pre, d, after)[0]})`, "i32", pre, d); }
+      if (kind === "fpark") {
+        rts.add("world.now"); rts.add("world.sleep"); rts.add("fibers.park");
+        if (lowered.sim) rts.add("sim.fibers");
+        return stated(`${lowered.sim ? "lab__sim_park" : "lab__fpark"}(${args(e.args, pre, d, after)[0]})`, "i32", pre, d);
+      }
       // together and race (C44): each action on a fiber of its own, run
       // till it parks or finishes, in order; then the parked one soonest
       // ready (the first of those tied) goes on, till every one has its
       // value (together) or one has (race: the first in order).
       if (kind === "fbranches") {
         rts.add("world.now"); rts.add("world.sleep"); rts.add("fibers.park");
+        if (lowered.sim) rts.add("sim.fibers");
         const race = rest[0] === "first", T = e.host!.t, lt = typeOf(e.args[0], f.locals) as DType;
         const ltag = lt.cases.findIndex((c) => c.fields.length > 0), lcons = cname(lt, ltag), lhead = lt.cases[ltag].fields.findIndex((x) => x.t !== lt);
         const at = lt.cases[ltag].fields[lhead].t as FType, A = at.result, N = fiberC.length, Bn = `lab__br_${N}`;
@@ -2985,9 +3014,9 @@ int main(int argc, char **argv) {
           made = `lab_cell *r = (&${cname(rt, 1 - rtag)}); for (int k = n; k-- > 0;) { ${rcons} *c = lab_new(sizeof(${rcons}), ${tnum.get(rt.key)}, ${rtag}); c->f${rhead} = bs[k]->v; c->f${1 - rhead} = r; r = (lab_cell *)c; free(bs[k]); } free(bs); return r;`;
         }
         fiberC.push([
-          `typedef struct { lab__frame f; lab_cell *act; ${ty(A)} v; double at; int done; } ${Bn};`,
+          `typedef struct { lab__frame f; lab_cell *act; ${ty(A)} v; double at; int done;${lowered.sim ? " lab__simt *t;" : ""} } ${Bn};`,
           `static void lab__bre_${N}(lab__frame *f) { ${Bn} *b = (${Bn} *)f; lab_cell *a = b->act; b->act = 0; b->v = ${call}; }`,
-          `static void lab__brs_${N}(${Bn} *b) { if (lab__fgo(&b->f) < 0) b->done = 1; else b->at = lab__park_at; }`,
+          `static void lab__brs_${N}(${Bn} *b) { if (lab__fgo(&b->f) < 0) b->done = 1; else { b->at = lab__park_at;${lowered.sim ? " b->t = lab__park_t; lab__park_t = 0;" : ""} } }`,
           `static ${ty(T)} lab__brun_${N}(lab_cell *acts) {`,
           `  int n = 0, k = 0;`,
           `  ${each("acts", "n++;")}`,
@@ -2995,6 +3024,30 @@ int main(int argc, char **argv) {
           `  if (!bs) lab_oom();`,
           `  ${each("acts", `${Bn} *b = bs[k++] = calloc(1, sizeof *b); if (!b) lab_oom(); lab_dup(x); b->act = x; lab__fstart(&b->f, LAB_PARK, lab__bre_${N}); lab__brs_${N}(b); if (lab_st) { lab_drop(acts); return ${zero(T)}; }`)}`,
           `  lab_drop(acts);`,
+          // In a simulated world (C413), as the library's together and
+          // race do it there: the world asked which waiting branch's
+          // ticket is ready first (a draw among those tied), and that
+          // branch's ticket awaited again outside, before it goes on.
+          ...(lowered.sim ? [
+            "  if (lab__sim_on) for (;;) {",
+            ...(race ? [`    for (k = 0; k < n; k++) if (bs[k]->done) { ${ty(A)} r = bs[k]->v; for (int j = k + 1; j < n; j++) if (bs[j]->done) { ${dropV("bs[j]->v")} } return r; }`] : []),
+            "    int w = 0;",
+            "    for (k = 0; k < n; k++) if (!bs[k]->done) w++;",
+            `    if (!w) ${race ? `{ lab_reason = ${textLit("race of no actions has no first")}; lab_st = 2; return ${zero(T)}; }` : "break;"}`,
+            "    lab__simt *l = lab__sim_list(w); int *ix = malloc(w * sizeof *ix); if (!ix) lab_oom(); w = 0;",
+            "    for (k = 0; k < n; k++) if (!bs[k]->done) { ix[w] = k; l->k[w++] = lab__sim_copy(bs[k]->t); }",
+            "    int64_t j = lab__sim_await(l);",
+            `    if (lab_st) { free(ix); return ${zero(T)}; }`,
+            "    int m = ix[j]; free(ix);",
+            "    lab__simt *t = bs[m]->t; bs[m]->t = 0;",
+            "    int64_t a = lab__sim_await(t);",
+            `    if (lab_st) return ${zero(T)};`,
+            "    lab__sim_ans = a;",
+            `    lab__fresume(&bs[m]->f); lab__brs_${N}(bs[m]);`,
+            `    if (lab_st) return ${zero(T)};`,
+            "  }",
+          ] : []),
+          ...(lowered.sim && !race ? ["  if (!lab__sim_on)"] : []),
           "  for (;;) {",
           ...(race ? [`    for (k = 0; k < n; k++) if (bs[k]->done) { ${ty(A)} r = bs[k]->v; for (int j = k + 1; j < n; j++) if (bs[j]->done) { ${dropV("bs[j]->v")} } return r; }`] : []),
           "    int m = -1;",
@@ -3260,7 +3313,10 @@ int main(int argc, char **argv) {
         // fails has set lab_st to 2, with the reason.
         case "world": {
           rts.add(`world.${e.op}`);
-          const c = `${cName(`world.${e.op}`)}(${args(e.args, pre, d, after).join(", ")})`;
+          // In a program that runs a simulated world (C413), its clock.
+          const simmed = lowered.sim && (e.op === "now" || e.op === "sleep");
+          if (simmed) rts.add("sim");
+          const c = `${simmed ? `lab__sim_${e.op}` : cName(`world.${e.op}`)}(${args(e.args, pre, d, after).join(", ")})`;
           const unit = isRecord(e.t) && !e.t.fields.length;
           if (!unit) return e.aborts ? checked(c, e.t, pre, d, after) : stated(c, e.t, pre, d);
           pre.push(`${d}${c};`, ...(e.aborts ? [`${d}if (lab_st) {`, ...out(d + "  ", after), `${d}}`] : []));
