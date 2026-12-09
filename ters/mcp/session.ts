@@ -34,7 +34,7 @@ import { equal, mainProblem, pageProblem, runProgram, runMain, showerFor, withSt
 import { nodeWorld } from "../src/lang/world.ts";
 import { runTests, savedFrom } from "../src/lang/tests.ts";
 import * as T from "../../editor/typed.ts";
-import { RELEASE_V, S, SIGS, TRUE } from "../src/lang/std.ts";
+import { FALSE, RELEASE_V, S, SIGS, TRUE } from "../src/lang/std.ts";
 import { printSaved, readJsonFile, readSaved } from "../src/saved.ts";
 import { setDisplayNames } from "../../editor/typed.ts";
 import { addField, addParameter, addWay, deleteDefinition, nameClash, newDefinition, setLater, setWay, type Shape } from "../src/lang/toplevel.ts";
@@ -424,6 +424,8 @@ export class Session {
     const apart = /^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*\([^()]*\)\s*=(?![=>])/u.test(head);
     const step = /^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*=(?![=>])/u.test(head);
     if (semi > 0 && !head.includes("\n") && (apart || (step && text.slice(semi + 1).includes("\n")))) return this.fillIn(code, names, hole, `${head.trim()}\n${text.slice(semi + 1).replace(/^[ \t]+/, "")}`, def, as);
+    const branches = this.ifLinesIn(code, names, hole, text, def, as);
+    if (branches) return branches;
     const steps = this.stepsIn(code, names, hole, text, def, as);
     if (steps) return steps;
     // A name that starts with the keyword, `fold edits(xs)`, is the name
@@ -613,12 +615,57 @@ export class Session {
   // so the last may be a match on lines (`ds = …` then `match ds`, M4).
   // Null when the text isn't steps: one line, or a first line that isn't
   // `name = value` with more at its indent.
+  // An if as the view prints one whose case is steps on lines (I487):
+  //   if k = 0
+  //     then nil
+  //     else
+  //       qs = queens(n, k − 1)
+  //       cons(1, qs)
+  // read as `if k = 0 then □ else □`, each case's lines into its hole.
+  // An `else if …` goes on as an if of its own. Null for any other text.
+  private ifLinesIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } | null {
+    const lines = text.replace(/^\s*\n/, "").split("\n").filter((l) => l.trim());
+    if (!/^\s*if\s/.test(lines[0] ?? "") || !lines.some((l) => /^\s*(?:then|else)\s*$/.test(l))) return null;
+    const indent = (l: string) => l.length - l.trimStart().length;
+    const at = (re: RegExp, from: number, deepest: number) => lines.findIndex((l, i) => i >= from && indent(l) <= deepest && re.test(l) && bracketDepth(lines.slice(0, i).join("\n")) === 0);
+    const yes = at(/^\s*then\b/, 1, Infinity);
+    if (yes < 0) return null;
+    const no = at(/^\s*else\b/, yes + 1, indent(lines[yes]));
+    if (no < 0) return null;
+    // A case: what follows its word on the line, then its deeper lines.
+    const branch = (from: number, to: number, word: string) => {
+      const own = lines[from].trim().slice(word.length).trim();
+      const rest = lines.slice(from + 1, to);
+      const cut = Math.min(...rest.map(indent));
+      return [...(own ? [own] : []), ...rest.map((l) => l.slice(cut))].join("\n");
+    };
+    const cond = [lines[0].trim().slice(2), ...lines.slice(1, yes).map((l) => l.trim())].join(" ").trim();
+    const r = this.fillOne(code, names, hole, `if (${cond}) then □ else □`, def, as);
+    if (!r.ok) return r;
+    const m = r.code.nodes[hole];
+    if (m?.kind !== "match") return { ok: false, reason: `if ${cond} doesn't read as an if` };
+    const body = (v: Id) => (r.code.nodes[m.arms.find((a) => (r.code.nodes[a] as NodeOf<"arm">).variant === v) ?? ""] as NodeOf<"arm"> | undefined)?.body;
+    const holes = [[body(TRUE), branch(yes, no, "then")], [body(FALSE), branch(no, lines.length, "else")]] as const;
+    let cur: { ok: true; code: Code; names: Names } | { ok: false; reason: string } = r;
+    for (const [h, t] of holes) {
+      if (!cur.ok) return cur;
+      if (!h || cur.code.nodes[h]?.kind !== "hole") return { ok: false, reason: `if ${cond} doesn't read as an if` };
+      cur = this.fill(cur.code, cur.names, h, t, def, as);
+    }
+    return cur;
+  }
+
   private stepsIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } | null {
     const lines = text.replace(/^\s*\n/, "").split("\n").filter((l) => l.trim());
     if (lines.length < 2) return null;
     const indent = (l: string) => l.length - l.trimStart().length;
     const top = indent(lines[0]);
-    const next = lines.findIndex((l, i) => i > 0 && indent(l) <= top);
+    // A line at the first's indent starts the next step, but for one that
+    // goes on a value the view printed over lines (I487): inside a bracket
+    // still open, `state(` then its fields and `)`, or an if's `then` and
+    // `else` lines.
+    const open = lines.map((_, i) => bracketDepth(lines.slice(0, i).join("\n")));
+    const next = lines.findIndex((l, i) => i > 0 && indent(l) <= top && open[i] <= 0 && !/^\s*(?:then|else)\b|^\s*[)\]}]/.test(l));
     if (next < 0) return null;
     const after = lines.slice(next).map((l) => l.slice(Math.min(top, indent(l)))).join("\n");
     // `tuple(a, b) = e` (M6): a match on e with its one case, the lines
@@ -1530,6 +1577,19 @@ function closesAtEnd(t: string): boolean {
     else if (")]}".includes(c) && --depth === 0 && i < t.length - 1) return false;
   }
   return true;
+}
+
+// How many brackets the text leaves open, quotes skipped.
+function bracketDepth(t: string): number {
+  let depth = 0, q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === "\\") i++; else if (c === '"') q = false; continue; }
+    if (c === '"') q = true;
+    else if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+  }
+  return depth;
 }
 
 function readPattern(t: string, isCase: (n: string) => boolean): P | string {
