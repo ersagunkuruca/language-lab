@@ -60,3 +60,15 @@ test("not before a name or a field read reads as not of it", () => {
   fill("not done", [], "7");
   assert.equal(fill("uses", [], "not done() + 1"), "uses() = ‹not done›() + 1");
 });
+
+// I478: a function of nothing given by name is that function, not an
+// action that gives it; `() => hello` stays written so.
+test("a function of nothing named where an action goes is that function", () => {
+  const { s, fill } = session();
+  fill("hello", [], 'print("hi")');
+  fill("twice", ["f"], "f()\nf()");
+  assert.equal(fill("go", [], "twice(hello)"), "go() = twice(hello)");
+  assert.match(s.view("go"), /go#\w+ : \(\) -\[Console\]-> Unit/);
+  assert.equal(fill("gives", [], "twice(() => hello)"), "gives() = twice(() => hello)");
+  assert.match(s.view("gives"), /gives#\w+ : \(\) -> \(\) -\[Console\]-> Unit/);
+});
