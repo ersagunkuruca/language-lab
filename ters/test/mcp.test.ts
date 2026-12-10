@@ -653,6 +653,23 @@ test("apply … to (…) and a case's function on lines read as the view prints 
   assert.match(text("eval", { text: "adder(some(2))(3)" }), /^= 5 :/);
 });
 
+// I518: "main does Console while a Choice is open" didn't say where the
+// Choice came from; it names the call that may have no answer and the
+// program's own functions it is called through.
+test("a world effect under a Choice names where the Choice comes from (I518)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "code of", kind: "function", params: ["c"] });
+  text("replace", { at: "code of", find: "□", text: "character code(c) + 1" });
+  text("define", { name: "shout code", kind: "function", params: ["c"] });
+  const why = call("replace", { at: "shout code", find: "□", text: "print(show(first(code of(c), else 0)) ++ show(code of(c)))" }).text;
+  assert.match(why, /shout code does Console while a Choice is open, so it .* act on its result\. The Choice: character code may have no answer, called through code of/);
+});
+
 // I499: `fold tags(xs, m)` with no cases, written before the function
 // `fold tags` is, was read as a fold ("no data type has just the cases :
 // a fold writes every case"); it is a call of a function not written yet.
