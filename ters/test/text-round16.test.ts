@@ -479,6 +479,20 @@ test("a method given a function, toFixed, and a written value's method nothing h
   assert.equal(fill("e", ["x"], "show(\"ab\".find(\"a\"))"), "refused: there's no field named find: a function is called on the value, as in find(\"ab\", \"a\")");
 });
 
+// I717: xs[2:] was told take(drop(xs, 1), 2) whatever its numbers; case
+// x of, <|, 1 `div` 2, typeof, x is None and m["a"] were told wrongly.
+test("a slice with its own numbers, case of, <|, backquotes, typeof, is None and m[\"a\"]", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs[2:])"), "refused: [2:] isn't Ters: a part of a list is drop(xs, 2)");
+  assert.equal(fill("b", ["xs"], "show(sort(xs)[:2])"), "refused: [:2] isn't Ters: a part of a list is take(sort(xs), 2)");
+  assert.equal(fill("c", ["x"], "show(case x of 1 -> 2)"), "refused: a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3");
+  assert.equal(fill("d", ["xs"], "show(sum <| xs)"), "refused: <| isn't Ters: call the function on it, as in sum(xs)");
+  assert.equal(fill("e", ["x"], "show(x `div` 2)"), "refused: `div` isn't Ters: whole division is quotient(a, b)");
+  assert.equal(fill("f", ["x"], "show(typeof x)"), "refused: typeof isn't Ters: a type is known before the program runs, not asked of a value: a match tells a type's cases apart");
+  assert.equal(fill("g", ["x"], "show(x is None)"), "refused: is None isn't Ters: an Option with no value is none: x = none tests it");
+  assert.equal(fill("h", ["m"], "show(m[\"a\"])"), "refused: [\"a\"] isn't Ters: a map's value for a key is value at(m, \"a\")");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
