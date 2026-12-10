@@ -329,6 +329,16 @@ test("\"a\" * 3 and \"a\" + 1 are told arithmetic is a Number's", () => {
   assert.doesNotMatch(fill("d", [], "show(\"a\" < 1)"), /show gives/);
 });
 
+// I703: a module's function, as other languages qualify one, is told
+// Ters's, not given the module as an input.
+test("Math.max(1, 2) and console.log(1) are told Ters's function", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(Math.max(1, 2))"), "refused: there's no function named Math.max: Ters's is maximum(1, 2)");
+  assert.equal(fill("b", [], "console.log(1)"), "refused: there's no function named console.log: Ters's is print(show(x))");
+  assert.equal(fill("c", ["xs"], "show(JSON.stringify(xs))"), "refused: there's no function named JSON.stringify: Ters's is show(xs)");
+  assert.equal(fill("d", ["xs"], "show(xs.sum())"), "refused: there's no function named xs.sum: a function is called on the value, as in sum(xs)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
