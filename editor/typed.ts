@@ -351,6 +351,14 @@ const FOREIGN: [RegExp, string][] = [
   [/\d+(?:_\d+)+/, "a number is written without separators, as in 1000"],
   [/(?<=^|\s)#(?=\s|$)/, "a comment goes in the node's Comment field"],
 ];
+// The name a refusal says nothing has, for Make a definition: cut where the
+// hint after it starts, and only a name a definition can have (I545: after
+// xs.map(f) the button read "Make a definition named xs.map: a function is
+// called on the value, …").
+export function missingName(reason: string): string | undefined {
+  const named = /^there's no function named (.+?)(?:[;:]|$)/.exec(reason)?.[1];
+  return named && /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(named) ? named : undefined;
+}
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
   for (const [re, say] of FOREIGN) { const m = re.exec(bare); if (m) return `${m[0]} isn't Ters: ${say}`; }
