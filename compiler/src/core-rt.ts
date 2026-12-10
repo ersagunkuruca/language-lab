@@ -739,6 +739,8 @@ export const moded = (make: (...a: unknown[]) => (...xs: unknown[]) => Iterable<
 // and its answer handed back (I505).
 let tailArmed = false, tailNext: [unknown, unknown] | null = null;
 const DEFERRED = Symbol("handed back");
+// What a heap copy gives back to call last, in its place (RUNTIME.drive).
+export class TailCall { fn: (...xs: unknown[]) => Generator; xs: unknown[]; constructor(fn: (...xs: unknown[]) => Generator, xs: unknown[]) { this.fn = fn; this.xs = xs; } }
 export const RUNTIME = {
   FAIL, OUT, Aborted, Pending, Unsupported, planned, moded,
   // An array's item read in place (core-js.ts, G3d).
@@ -774,6 +776,8 @@ export const RUNTIME = {
   // A printed partial function says it has no answer by giving FAIL
   // (C137c15), which is cheap; where that answer is used inside an
   // expression, or by the evaluator's runtime, it is thrown, as before.
+  // A heap copy's last call, made in its place (TailCall, I751).
+  tc: (fn: (...xs: unknown[]) => Generator, xs: unknown[]) => new TailCall(fn, xs),
   ck: <T>(v: T): T => { if ((v as unknown) === FAIL) throw FAIL; return v; },
   // Runs a heap copy (core-js.ts, C137c18): each yield names a heap copy
   // to call and its inputs, whose answer (or exception) goes back in where
@@ -796,6 +800,10 @@ export const RUNTIME = {
       if (r.done) {
         stack.pop();
         v = r.value;
+        // A call it ends with (I751), run in its place: a chain of them,
+        // as a handler's cases that each give the next one's function
+        // (with state, simulated), doesn't keep a frame each.
+        if (v instanceof TailCall) { stack.push(v.fn(...v.xs)); v = undefined; continue; }
         if (!stack.length) return v;
       } else {
         const [fn, xs] = r.value as [(...xs: unknown[]) => Generator, unknown[]];
@@ -815,10 +823,10 @@ export const RUNTIME = {
   // it has one, run by R.drive; otherwise as R.ap.
   aph: function* (f: { code?: ((...xs: unknown[]) => unknown) & { h?: (...xs: unknown[]) => Generator } } & ((...xs: unknown[]) => unknown), ...xs: unknown[]): Generator<[(...xs: unknown[]) => Generator, unknown[]], unknown, unknown> {
     const h = f.code?.h;
-    if (h) return yield [h, [f, ...xs]];
+    if (h) return new TailCall(h, [f, ...xs]);
     // The runtime's own (a perform's rest, I506).
     const g = (f as { h?: (...xs: unknown[]) => Generator }).h;
-    if (g) return yield [g, xs];
+    if (g) return new TailCall(g, xs);
     return RUNTIME.ap(f, ...xs);
   },
   // A wait or an await the world answers, from a heap copy (I505): the
