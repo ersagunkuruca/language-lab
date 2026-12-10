@@ -36,7 +36,7 @@ export function deepLoops(ir: CoreIR): number {
 // state in locals mapLocals doesn't move or go on after a call.
 const OPAQUE = new Set(["handle", "budget", "search", "released"]);
 // What only reads: given beside a call of f, it may be read after the call.
-const READS = new Set(["local", "num", "int", "bool", "text", "zero", "field", "get"]);
+const READS = new Set(["local", "num", "int", "bool", "text", "zero", "field", "get", "new", "make"]);
 
 function deepLoop(ir: CoreIR, fi: number): boolean {
   const f = ir.funcs[fi];
@@ -64,6 +64,8 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
     const v = val(e);
     if (v.k === "rt" && /^array\.(rest|drop|slice)\.a\d+$/.test(v.fn) && v.args[0]?.k === "local" && v.args[0].i === j) return true;
     if (v.k === "rt" && (v.fn === "int.add" || v.fn === "i64.add") && v.args[0]?.k === "local" && v.args[0].i === j && one(v.args[1]) && indexes(j)) return true;
+    // Or a count going down by one (I802): `n + sum(n - 1)`, as deep as n.
+    if (v.k === "rt" && (v.fn === "int.sub" || v.fn === "i64.sub") && v.args[0] && atJ(v.args[0], j) && one(v.args[1])) return true;
     return v.k === "field" && v.rec.k === "local" && (v.rec.i === j || scruts.get(v.rec.i) === j) && v.t === f.params[j];
   };
   const sites: Site[] = [];
@@ -73,11 +75,13 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
   const ok = (e: SExpr): boolean => {
     switch (e.k) {
       case "let": {
-        if (e.value.k === "call" && e.value.fn === fi && !e.value.cps && !e.value.args.some(calls) && !calls(e.body)) {
+        if (e.value.k === "call" && e.value.fn === fi && !e.value.cps && !e.value.args.some(calls)) {
           const c = e.value;
           if (!c.args.some((a, j) => down(a, j))) return false;
           sites.push({ at: e, call: c, live: freeLocals(e.body).filter((i) => i !== e.i) });
-          return true;
+          // What comes after may call f again (a tree's `size(a) +
+          // size(b)`, I802): its frame is pushed on the way back up.
+          return ok(e.body);
         }
         return !calls(e.value) && ok(e.body);
       }
@@ -100,11 +104,27 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
       case "if": return { ...e, then: hoist(e.then), else: hoist(e.else) };
       case "case": return { ...e, arms: e.arms.map((x) => x && hoist(x)) };
       default: {
-        if (!(e.k === "call" || e.k === "rt" || e.k === "op") || (e.k === "call" && e.fn === fi) || calls(e) !== 1) return e;
+        if (!(e.k === "call" || e.k === "rt" || e.k === "op" || e.k === "new" || e.k === "make") || (e.k === "call" && e.fn === fi) || calls(e) < 1) return e;
+        // Several calls of f given to one, each a call of f or a read: each
+        // worked out into a local, left to right (I802).
+        if (calls(e) > 1) {
+          const own = (x: SExpr) => x.k === "call" && x.fn === fi && !x.cps && !x.args.some(calls);
+          if (!e.args.every((x) => own(x) || reads(x))) return e;
+          const rs = e.args.map((x) => (own(x) ? f.locals.push(f.result) - 1 : -1));
+          const inner = { ...e, args: e.args.map((x, i) => (rs[i] >= 0 ? { k: "local", i: rs[i] } : x)) } as SExpr;
+          return rs.reduceRight<SExpr>((body, r, i) => (r < 0 ? body : { k: "let", i: r, value: { ...(e.args[i] as Call), tail: false }, body } as SExpr), inner);
+        }
         const j = e.args.findIndex((x) => x.k === "call" && x.fn === fi);
-        if (j < 0 || !e.args.every((x, i) => i === j || reads(x))) return e;
+        // A call of another function given before it (`append([n],
+        // build(n - 1))`'s list made of [n], I802) is worked out first,
+        // into a local, so the order stays.
+        const first = (x: SExpr, i: number) => i < j && x.k === "call" && x.fn !== fi && !x.cps && !ir.funcs[x.fn].multi && !calls(x);
+        // What is given after it is worked out after it, as before.
+        if (j < 0 || !e.args.every((x, i) => i === j || reads(x) || first(x, i) || (i > j && !calls(x)))) return e;
+        const before = e.args.map((x, i) => (first(x, i) && !reads(x) ? f.locals.push(ir.funcs[(x as Call).fn].result) - 1 : -1));
         const r = f.locals.push(f.result) - 1;
-        return { k: "let", i: r, value: { ...(e.args[j] as Call), tail: false }, body: { ...e, args: e.args.map((x, i) => (i === j ? { k: "local", i: r } : x)) } as SExpr } as SExpr;
+        const inner = { k: "let", i: r, value: { ...(e.args[j] as Call), tail: false }, body: { ...e, args: e.args.map((x, i) => (i === j ? { k: "local", i: r } : before[i] >= 0 ? { k: "local", i: before[i] } : x)) } as SExpr } as SExpr;
+        return before.reduceRight<SExpr>((body, l, i) => (l < 0 ? body : { k: "let", i: l, value: { ...(e.args[i] as Call), tail: false }, body } as SExpr), inner);
       }
     }
   };
@@ -149,10 +169,20 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
   const V: SExpr = { k: "local", i: 0 }, F: SExpr = { k: "local", i: 1 };
   const toU = (e: SExpr, next: SExpr): SExpr => {
     switch (e.k) {
-      case "let": return { ...e, i: uShift(e.i), value: mapLocals(e.value, uShift), body: toU(e.body, next) };
+      case "let": {
+        // A call of f after one: down again, its frame on top of next.
+        const k = sites.findIndex((s) => s.at === e);
+        if (k >= 0) {
+          const s = sites[k];
+          return { k: "call", fn: gi, args: [...s.call.args.map((a) => mapLocals(a, uShift)), { k: "new", t: frames, c: k + 1, args: [...s.live.map((i): SExpr => ({ k: "local", i: uShift(i) })), next] }], tail: true };
+        }
+        return { ...e, i: uShift(e.i), value: mapLocals(e.value, uShift), body: toU(e.body, next) };
+      }
       case "if": return { ...e, cond: mapLocals(e.cond, uShift), then: toU(e.then, next), else: toU(e.else, next) };
       case "case": return { ...e, scrut: mapLocals(e.scrut, uShift), s: uShift(e.s), arms: e.arms.map((x) => x && toU(x, next)) };
-      default: return { k: "call", fn: ui, args: [untail(mapLocals(e, uShift)), next], tail: true };
+      default:
+        if (e.k === "call" && e.fn === fi) return { ...e, fn: gi, args: [...e.args.map((a) => mapLocals(a, uShift)), next], tail: true };
+        return { k: "call", fn: ui, args: [untail(mapLocals(e, uShift)), next], tail: true };
     }
   };
   const field = (c: number, i: number): SExpr => ({ k: "field", rec: { k: "local", i: sAt }, t: frames, c, i });

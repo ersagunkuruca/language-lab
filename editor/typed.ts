@@ -345,6 +345,8 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I701: xs[-1] was told the item at 0.
   [/(?<=[\p{L}\p{N}_')\]])\[\s*[-−]\s*1\s*\]/u, "the last item is item at(reverse(xs), 0, otherwise)"],
   [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, otherwise)"],
+  // I704: an infix mod was said as "“mod” isn't read".
+  [/(?<=[\p{N})\]]\s+)(?:mod|div|rem)(?=\s+[\p{L}\p{N}_(−-])/u, "an infix mod, div or rem isn't read: the remainder is remainder(a, b), whole division quotient(a, b)", true],
   // I700: Python's a if c else b was said as "“if” isn't read".
   [/(?<=[\p{L}\p{N}_')\]]\s+)if\s+(?:(?!\bthen\b)[\s\S])+?\selse\b/u, "a if c else b isn't Ters: a choice of two is if c then a else b", true],
   [/\blambda\b|\\(?=[\p{L}_])/u, "a function is (x) => x + 1"],
@@ -369,6 +371,10 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I542: these were said as "“_000” isn't read" and "no case named show".
   [/\d+(?:_\d+)+/, "a number is written without separators, as in 1000"],
   [/(?<=^|\s)#(?=\s|$)/, "a comment goes in the node's Comment field"],
+  // I705: these were said as "isn't read as a whole".
+  [/::/, "a list with an item in front is cons(1, xs)"],
+  [/\.\.\.(?=[\p{L}_\[(])/u, "two lists join with append(a, b), as in append([1], xs)"],
+  [/(?<=[\p{L}\p{N}_')\]"]\s+)in\s+(?=[\p{L}_\[(])/u, "x in xs isn't read: whether a list holds an item is contains(xs, 1)", true],
 ];
 // The name a refusal says nothing has, for Make a definition: cut where the
 // hint after it starts, and only a name a definition can have (I545: after
@@ -567,10 +573,20 @@ function listsJoined(e: TEdit): TEdit {
   // meant", the cause last as "or 1 more").
   const joined = !e.ok && /\bjoin text needs Text here, got (List[^;]*?)(?=;|$| \(|, )/.exec(e.reason);
   if (joined) return { ...e, reason: `++ joins texts, and this is a ${joined[1]}: two lists join with append(a, b)` };
+  // I705: xs + [1] led with "nothing fits whichever show or add is meant",
+  // and append(xs, 1) said only that append needs a List.
+  const added = !e.ok && /\badd needs [^;]*? here, got (List\b[^;]*?)(?=;|$| \(|, )/.exec(e.reason);
+  if (added) return { ...e, reason: `+ adds numbers, and this is a ${added[1]}: two lists join with append(a, b)` };
+  if (!e.ok && /^append needs List a here, (and a number isn't one|got (?!List)\S+)/.test(e.reason)) return { ...e, reason: `${e.reason}; append joins two lists, as in append(xs, [1])` };
   // The library's function of that name for the type given (I534:
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // A List's item at takes what it gives past the end (I563: the Array's
+  // two-input one was meant, the List's said only "takes 3 inputs").
+  const past = "a List's item at takes what it gives past the end too, as in item at(xs, i, otherwise)";
+  if (/^item at needs Array a here, got List\b/.test(e.reason)) return listsJoined({ ...e, reason: `item at with two inputs is an Array's: ${past}` });
+  if (/\bitem at takes 3 inputs, given 2(?! \()/.test(e.reason)) return listsJoined({ ...e, reason: e.reason.replace(/\bitem at takes 3 inputs, given 2\b/, `item at takes 3 inputs, given 2 (${past})`) });
   // I541: print(1) said only that print needs Text, and a number isn't one.
   // I702: arithmetic on a text was told it as well ("a" * 3 was told
   // multiply(show(x))), and a reason with several meanings named "nothing
@@ -578,6 +594,15 @@ function listsJoined(e: TEdit): TEdit {
   const texted = /(?:^|: |; or )(\p{L}[\p{L} ]*?) needs Text here, (and a number isn't one|got (Int|Float64|Float32|Bool|Rational|Fixed|Nat|Algebraic|Complex))\b/u.exec(e.reason);
   if (texted && /^(add|subtract|multiply|divide|power|remainder|negate)$/.test(texted[1])) return { ...e, reason: `${texted[1]} works only on a Number, and a Text isn't one${texted[1] === "add" ? "; ++ joins texts, as in \"a\" ++ show(1)" : texted[1] === "multiply" ? "; repeated(\"ab\", 3) is a text written over" : ""}` };
   if (texted && !/; show /.test(e.reason) && !/^(less than|more than|at most|at least|comes before|comes after|larger|smaller|equal)$/.test(texted[1])) { const callee = texted[1]; return { ...e, reason: `${e.reason}; show gives a value's text, as in ${callee === "join text" ? "\"n = \" ++ show(n)" : `${callee}(show(x))`}` }; }
+  // A library function whose name goes on from this one's and that takes
+  // as many inputs (I704: range(1, 5) said only "range takes 1 input,
+  // given 2"; range from(1, 5) counts from a start).
+  const counted = /^([\p{L}_][\p{L}\p{N}_' ]*?) takes \d+ inputs?, given (\d+)$/u.exec(e.reason);
+  if (counted) {
+    const lib = LIBRARY.code as Code, n = +counted[2];
+    const sibling = Object.keys(LIBRARY.names).find((id) => { const d = lib.nodes[id]; const b = d?.kind === "def" && d.body ? lib.nodes[d.body] : null; return LIBRARY.names[id].startsWith(`${counted[1]} `) && !LIBRARY.hidden.has(id) && b?.kind === "lambda" && b.params.length === n; });
+    if (sibling) return { ...e, reason: `${e.reason}; ${LIBRARY.names[sibling]} takes ${n}` };
+  }
   // I537: "a" + "b" said only that add works only on a Number.
   if (/^add works only on a Number\b/.test(e.reason)) return { ...e, reason: `${e.reason}; ++ joins texts` };
   // And a List's item at, a Map's value at (I535: at([1, 2], 5) was read
@@ -705,8 +730,13 @@ function refusal(first: TEdit & { ok: false }, why: string[], shared: string[]):
   // When some version's count fits, the others' counts aren't said at all
   // (I342: a print in for each's lambda under a Choice still ended "or for
   // each takes 3 inputs, given 2").
+  // Unless most readings stop at one count (I563: `r < 0 or … item at(g,
+  // r)` was said only as `<` taken as Text's comes before, one reading in
+  // four, where the other three said item at takes 3 inputs, given 2);
+  // several counts are several versions (a tuple of 3, of 4, …).
   const fits = [...places].filter(([key]) => !count(key));
-  const kinds = (fits.length ? fits : [...places]).sort((a, b) => b[1].n - a[1].n).map(([key, p]) => p.other ?? `${key.split("\u0000")[0]} needs ${p.wants.join(" or ")} here, got ${p.got}`);
+  const counts = [...places].filter(([key]) => count(key));
+  const kinds = (fits.length && !(counts.length === 1 && counts[0][1].n * 2 > why.length) ? fits : [...places]).sort((a, b) => b[1].n - a[1].n).map(([key, p]) => p.other ?? `${key.split("\u0000")[0]} needs ${p.wants.join(" or ")} here, got ${p.got}`);
   if (kinds.length < 2) return { ...first, reason: kinds[0] };
   const which = shared.length ? `whichever ${shared.length > 1 ? `${shared.slice(0, -1).join(", ")} or ${shared.at(-1)}` : shared[0]} is meant` : "however it's read";
   return { ...first, reason: `nothing fits ${which}: ${kinds.slice(0, 2).join("; or ")}${kinds.length > 2 ? `; or ${kinds.length - 2} more` : ""}` };
@@ -1695,9 +1725,10 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     .filter((id) => !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant"> | undefined)?.private)))
     .sort((x, y) => +fromLibrary(x) - +fromLibrary(y) || +generic(y) - +generic(x) || +isOperation(code, y) - +isOperation(code, x));
   if (fns.length) return meanings(fns[0]) ?? { ref: fns[0] };
-  // x mod 2 reads as one name with spaces in it; mod isn't Ters (I516).
+  // x mod 2 reads as one name with spaces in it (I516); mod is a function,
+  // not an operator (I704: it said mod isn't Ters).
   const mod = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) ? /^(.+?)\s+mod\s+(.+)$/u.exec(t) : null;
-  if (mod) return { error: `mod isn't Ters: the remainder is remainder(${mod[1]}, ${mod[2]})` };
+  if (mod) return { error: `${mod[1]} mod ${mod[2]} isn't read: the remainder is remainder(${mod[1]}, ${mod[2]})` };
   // Other languages' words for a missing value and for truth (I537).
   if (/^(null|nil|None|undefined|Nothing)$/.test(t) && !scope.has(t)) return { error: `there's no ${t} in Ters: a value that may be missing is an Option, none or some(x)` };
   if (/^(True|False)$/.test(t) && !scope.has(t)) return { error: `nothing is named ${t} here; did you mean ${t.toLowerCase()}?` };
@@ -1847,7 +1878,7 @@ const ELSEWHERE: Record<string, string[]> = {
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], ceil: ["ceiling"],
-  indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
+  enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
 // A name as Ters calls it: its own, else the first of ELSEWHERE's there.
 function tersName(word: string, fns: string[]): string {
