@@ -1698,3 +1698,20 @@ test("a language named as a Locale, int as read whole number, toUpperCase as upp
   assert.match(said("w.toUpperCase()"), /as in uppercase\(w\)/);
   assert.match(said('uppercase(w, locale("en"))'), /\+\s+shout#\w+ : \(Text\) -> Text/);
 });
+
+// I900: k.startsWith("a") was told startsWith(k, "a"), k.join(",") join(k,
+// ","), and k.trim() trim(k), none of which Ters has.
+test("a method's name told as Ters spells it, or said to be nothing's (I900)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "tidy", kind: "function", params: ["k"] });
+  const said = (body: string) => { try { return text("replace", { at: "tidy", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said('k.startsWith("a")'), /as in starts with\(k, "a"\)\s/);
+  assert.match(said('k.join(",")'), /as in join all\(k, ","\)\s/);
+  assert.match(said("k.trim()"), /as in trim\(k\), though nothing is named trim\s/);
+  assert.match(said("float(k)"), /no function named float; did you mean as float64/);
+});

@@ -1769,7 +1769,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       const fn = tersName(method[2], fnNames!);
       return { error: fnNames!.includes(fn) ? `there's no function named ${call[1]}: Ters's is ${fn}(${call[2].trim()})` : `there's no function named ${call[1]}${closest(method[2], fnNames!, scope)}` };
     }
-    if (method) { const fn = tersName(method[2], fnNames!); return { error: `there's no function named ${call[1]}: a function is called on the value, as in ${fn}(${[method[1], call[2].trim()].filter(Boolean).join(", ")})${fnNames!.includes(fn) ? "" : closest(method[2], fnNames!, scope)}` }; }
+    // I900: a name nothing has (k.trim() was told trim(k) alone) is said so.
+    if (method) { const fn = tersName(method[2], fnNames!), near = fnNames!.includes(fn) ? "" : closest(method[2], fnNames!, scope); return { error: `there's no function named ${call[1]}: a function is called on the value, as in ${fn}(${[method[1], call[2].trim()].filter(Boolean).join(", ")})${near || (fnNames!.includes(fn) ? "" : `, though nothing is named ${fn}`)}` }; }
     // A test for empty is a comparison (I548: is empty(xs) said only that
     // there's no function named is empty).
     if (!alts.length && /^(is ?empty|isEmpty|empty)$/.test(call[1])) return { error: `there's no function named ${call[1]}: a list is empty when ${call[2].trim() || "xs"} = []` };
@@ -2015,11 +2016,13 @@ const ELSEWHERE: Record<string, string[]> = {
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], float: ["as float64"], double: ["as float64"], ceil: ["ceiling"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
-  toUpperCase: ["uppercase"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
+  toUpperCase: ["uppercase"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
 // A name as Ters calls it: its own, else the first of ELSEWHERE's there.
 function tersName(word: string, fns: string[]): string {
-  return fns.includes(word) ? word : (ELSEWHERE[word] ?? []).find((n) => fns.includes(n)) ?? noted(word).find((n) => fns.includes(n)) ?? word;
+  // I900: startsWith and ends_with are Ters's starts with and ends with.
+  const spaced = word.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase();
+  return fns.includes(word) ? word : (ELSEWHERE[word] ?? []).find((n) => fns.includes(n)) ?? noted(word).find((n) => fns.includes(n)) ?? (fns.includes(spaced) ? spaced : word);
 }
 // Library functions whose note starts with the name typed, as it is called
 // elsewhere: filter is keep.
