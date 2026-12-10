@@ -5023,7 +5023,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // the queue of the branch's together, so one runs them all in order of
   // their moments. When the last branch ends (together) or the first does
   // (race), k is given the answer with the frame off.
-  function branches(list: SExpr, lt: DType, race: boolean, t: LType, k: Cont, g: SFunc): SExpr {
+  function branches(list: SExpr, lt: DType, race: boolean, t: LType, k: Cont, g: SFunc, tail = false): SExpr {
     const cons = lt.cases.findIndex((c) => c.variant === CONS), head = lt.cases[cons].fields.findIndex((x) => !isData(x.t) || x.t.key !== lt.key), next = 1 - head;
     const at = lt.cases[cons].fields[head].t as FType, A = at.several ? at.answer! : at.result;
     const q = branchQueue(), qb = boxOf(q), box = boxOf(A), flag = boxOf("i32"), count = boxOf("int"), th = branchThunk(), pt = branchPark(), kt = kOf(t);
@@ -5155,14 +5155,27 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       return { k: "let", i: r, value: { k: "call", fn: rn, args: [queue], tail: false }, body: keptOut(det) };
     }
     function keptOut(det: SExpr): SExpr { return { k: "if", cond: { k: "rt", fn: `hcaught:${KEPT}`, args: [], host: { t: "i32", partial: false } }, then: { k: "set", rec: det, t: flag, i: 0, value: yes, then: yes }, else: yes, t: "i32" }; }
-    const start = (frame: SExpr, det?: SExpr): SExpr => {
-      const call: SExpr = { k: "call", fn: st.i, args: [L(li), L(fi), L(ci), L(wi), L(bi), L(ki), L(pi)], tail: false };
+    const start = (frame: SExpr, det?: SExpr, kl = ki): SExpr => {
+      const call: SExpr = { k: "call", fn: st.i, args: [L(li), L(fi), L(ci), L(wi), L(bi), L(kl), L(pi)], tail: false };
       const body: SExpr = det ? { k: "let", i: g.locals.push("i32") - 1, value: call, body: keptOut(det) } : call;
       return { k: "let", i: g.locals.push("i32") - 1, value: { k: "rt", fn: `hpush:${BRANCHES}`, args: [frame], host: { t: "i32", partial: false } },
         body: { k: "released", body, release: rt(`hpop:${BRANCHES}`), t: "i32", st: g.locals.push("i32") - 1 } };
     };
     const nested: SExpr = { k: "let", i: oi, value: { k: "rt", fn: `handler:${BRANCHES}:0`, args: [], host: { t: pt, partial: false } }, body: start(parks(L(oi))) };
-    const top: SExpr = { k: "let", i: qi, value: { k: "make", t: qb, args: [{ k: "new", t: q, c: 0, args: [] }] }, body: { k: "let", i: di, value: rt(`hdepth:${BRANCHES}`), body: { k: "let", i: g.locals.push("i32") - 1, value: start(parks(null), L(ti)), body: { k: "if", cond: { k: "get", rec: L(ti), t: flag, i: 0 }, then: yes, else: runs(L(qi), L(ti), g.locals.push("i32") - 1), t: "i32" } }  } };
+    // The outermost together's answer, while its parked rests run here:
+    // kept (dv, got) and given to k after they have, out of the queue's
+    // run and with the frame off, so a loop of togethers doesn't run each
+    // round inside the last one's queue (I813). Once detached (an answer
+    // goes on from a handler's case), or for a race (the losers' rests
+    // still sleep in the queue), k is given it at once.
+    const ab = boxOf(t), gi = g.locals.push(flag) - 1, vi = g.locals.push(ab) - 1, kdi = g.locals.push(kt) - 1;
+    const keeps = madeClosure(kt, [L(ki), L(gi), L(vi), L(ti)], [kt, flag, ab, flag], `${g.name}.kept answer`, g.def, [t], "i32", true, (cap, h) => ({
+      k: "if", cond: get(cap(3), flag), then: { k: "apply", fn: cap(0), t: kt, args: [L(1)], tail: true, tmp: h.locals.push(kt) - 1 },
+      else: { k: "set", rec: cap(2), t: ab, i: 0, value: L(1), then: { k: "set", rec: cap(1), t: flag, i: 0, value: yes, then: yes } }, t: "i32" }));
+    const queued: SExpr = { k: "let", i: qi, value: { k: "make", t: qb, args: [{ k: "new", t: q, c: 0, args: [] }] }, body: { k: "let", i: di, value: rt(`hdepth:${BRANCHES}`), body: { k: "let", i: g.locals.push("i32") - 1, value: start(parks(null), L(ti), race ? ki : kdi), body: { k: "if", cond: { k: "get", rec: L(ti), t: flag, i: 0 }, then: yes, else: runs(L(qi), L(ti), g.locals.push("i32") - 1), t: "i32" } }  } };
+    const top: SExpr = race ? queued : { k: "let", i: gi, value: { k: "make", t: flag, args: [{ k: "bool", v: false }] }, body: { k: "let", i: vi, value: { k: "make", t: ab, args: [{ k: "zero", t }] }, body: { k: "let", i: kdi, value: keeps,
+      body: { k: "let", i: g.locals.push("i32") - 1, value: queued, body: { k: "set", rec: L(ti), t: flag, i: 0, value: yes,
+        then: { k: "if", cond: get(L(gi), flag), then: { k: "apply", fn: L(ki), t: kt, args: [get(L(vi), ab)], tail, tmp: g.locals.push(kt) - 1 }, else: yes, t: "i32" } } } } } };
     // None to start: together's answer at once.
     const none: SExpr = race ? { k: "abort", reason: { k: "text", v: "race of no actions never ends" } } : { k: "apply", fn: L(ki), t: kt, args: [{ k: "new", t: t as DType, c: (t as DType).cases.findIndex((c) => c.variant !== CONS), args: [] }], tail: false, tmp: g.locals.push(kt) - 1 };
     const counted: SExpr = { k: "call", fn: branchCount(lt, g.def), args: [L(li)], tail: false };
@@ -6970,7 +6983,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // A wait is given the rest of the handler (C40 step 4).
       case "world":
         if (e.suspends && !e.cps && e.op === "branch.await") return inOrder(e.args, ([tk0], tl) => simOr(e.t, k, g, [tk0], ([tk], kk) => simTicketAwait(tk, typeIn(tk, g) as DType, e.t, kk, g, tl), ([tk], kk) => branchAwait(tk, typeIn(tk, g) as DType, e.t, kk, g)), tail, g);
-        if (e.suspends && !e.cps && (e.op === "branch.together" || e.op === "branch.race")) return inOrder(e.args, ([l0], tl) => simOr(e.t, k, g, [l0], ([l], kk) => simBranches(l, typeIn(l, g) as DType, e.op === "branch.race", e.t, kk, g, tl), ([l], kk) => branches(l, typeIn(l, g) as DType, e.op === "branch.race", e.t, kk, g)), tail, g);
+        if (e.suspends && !e.cps && (e.op === "branch.together" || e.op === "branch.race")) return inOrder(e.args, ([l0], tl) => simOr(e.t, k, g, [l0], ([l], kk) => simBranches(l, typeIn(l, g) as DType, e.op === "branch.race", e.t, kk, g, tl), ([l], kk) => branches(l, typeIn(l, g) as DType, e.op === "branch.race", e.t, kk, g, tl)), tail, g);
         if (e.suspends && !e.cps) return inOrder(e.args, (vs) => ({ ...e, args: [...vs, restOf(e.t, k, g)], t: "i32", cps: true }), tail, g);
         break;
       case "let":

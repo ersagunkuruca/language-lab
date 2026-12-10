@@ -30,6 +30,11 @@ const programs: [string, [string, string[], string][], string][] = [
   // A program's own handler around the await (I812): its frame, taken
   // while the rest after it ran, went along with every rest kept after.
   ["40000\n", [["one", [], "{ t = start timer(1.0); await(t); ask() }"], ["asked", [], "handle one(); ask() → 2"], ["loop", ["n", "acc"], "if n = 0 then acc else { r = asked(); loop(n - 1, acc + r) }"]], "print(show(simulated(1.0, () => loop(20000, 0))))"],
+  // A together with real waits in a loop (I813): its answer went to the
+  // rest from inside its parked rests' run, so each round ran inside the
+  // last one's. The answer now goes on after that run, the frame off.
+  ["40000\n", [["loop", ["n", "acc"], "if n = 0 then acc else { xs = together([() => { t = start timer(0.0); await(t); 1 }, () => 2]); loop(n - 1, acc + length(xs)) }"]], "print(show(loop(20000, 0)))"],
+  ["40000\n", [["loop", ["n", "acc"], "if n = 0 then acc else { xs = together([() => attempt(() => { t = start timer(0.0); await(t); 1 }), () => attempt(() => 2)]); loop(n - 1, acc + length(xs)) }"]], "print(show(loop(20000, 0)))"],
   // After a simulated inside another's world, now and await are the
   // outer world's again (I811: they read the inner's frames, taken).
   ["[5, 3, 4]\n", [], "print(show(simulated(1.0, () => { t = start timer(3.0); await(t); a = simulated(2.0, () => { t = start timer(5.0); await(t); now() }); b = now(); t2 = start timer(1.0); await(t2); [a, b, now()] })))"],
