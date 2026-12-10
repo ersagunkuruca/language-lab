@@ -319,6 +319,22 @@ test("a call back into a group under first leaves the first's Choice out of the 
   assert.ok(loud.errors.some((m) => /while a Choice is open/.test(m)), loud.errors.join("\n"));
 });
 
+// I909: the same when the group's function is handed over by name rather
+// than called: r(n) = first(ap(r, n − 1) + one of([0]), else 0) put the
+// first's Choice in r's own row, so printing r(3) was refused.
+test("a group's function handed over under first leaves the first's Choice out of the group", () => {
+  const p = program((k) => {
+    const ap = k.def("ap"), r = k.def("r"), main = k.def("main");
+    k.define(ap, k.fn(["f", "n"], (f, n) => k.call(f, n)));
+    k.define(r, k.fn(["n"], (n) => k.if(k.call(INT_OPS.less, n, k.lit(1)), k.lit(0),
+      k.call(S.first, k.thunk(() => k.call(INT_OPS.add, k.call(ap, r, k.call(INT_OPS.sub, n, k.lit(1))), k.call(S.oneOf, k.list(k.lit(1))))), k.thunk(() => k.lit(0))))));
+    k.define(main, k.thunk(() => k.call(S.print, show(k, k.call(r, k.lit(3))))));
+    return main;
+  });
+  assert.deepEqual(p.errors, []);
+  assert.deepEqual(p.run(), ["3"]);
+});
+
 test("a function that acts can't be run backwards", () => {
   const p = program((k) => {
     const loud = k.def("loud");
