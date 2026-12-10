@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I733 | A number with a unit that has · in it reads back as the view prints it: `2.0 kg·m/s²` said "nothing is named m here" (the unit word stopped at the ·), so a unit with no name of its own didn't round-trip; `2.0 m · 3.0 m` with spaces is still a product. Found by Language lane QA. | #PR |
 | I732 | Ruby's forms point at Ters's: `xs.empty?` and `x.even?` (told "a choice of two is if x < 1 then a else b") give the comparison, `x.to_s` and `xs.uniq` (told only that no field has the name) show and as set, `puts x` (told nothing is named puts x) print(x), and `xs.size`'s Queue and File info ambiguity adds a list's length. Found by Editor lane QA. | #4191 |
 | I731 | JavaScript's sort with a comparison, slice from a position, Array.from and flat point at Ters's forms: `xs.sort((a, b) => a - b)` (told sort(xs, …), which takes one input) gives sort and sort with; `xs.slice(1)` (told slice(xs, 1), which takes three) gives drop or a text's slice to its length; `Array.from(xs)` (told from(Array, xs)) and `Array.of(1, 2)` say a list is written as it is; `xs.flat()` is flatten. Found by Editor lane QA. | #4190 |
 | I730 | `let y = 1 in y` (told "x in xs isn't read") says a step is y = 1; y + 1; `1 to 5`, `1..5` and `1 until 5` give range from with their own numbers (all said range from(1, 4) whatever the numbers, and until wasn't read); `xs.at(-1)` and `xs.last` give the last item, and `xs.first`'s Tuple ambiguity adds a list's first item. Found by Editor lane QA. | #4189 |
