@@ -367,13 +367,14 @@ test("sort(xs).reverse() and sort(xs).first are told Ters's", () => {
   assert.equal(fill("c", ["xs"], "show(sort(xs).first)"), "refused: first is a pair's part, and this is a List: a list's first item is item at(xs, 0, otherwise)");
 });
 
-// I707: a call of two inputs given them the other way round is told so.
-test("drop(2, xs) and map(f, xs) are told the inputs go the other way round", () => {
+// I708: a text indexed, an if with no else inside a call, and other
+// languages' Option and Result cases are told Ters's.
+test("\"abc\"[0], show(if c then 1), Ok(1) and Just(1) are told Ters's", () => {
   const { fill } = session();
-  assert.equal(fill("a", ["xs"], "show(drop(2, xs))"), "refused: drop's inputs go the other way round: drop(xs, 2)");
-  assert.equal(fill("b", ["xs"], "show(map((x) => x + 1, xs))"), "refused: map's inputs go the other way round: map(xs, (x) => x + 1)");
-  assert.equal(fill("c", [], "show(repeated(3, \"ab\"))"), "refused: repeated's inputs go the other way round: repeated(\"ab\", 3)");
-  assert.equal(fill("d", ["xs"], "show(drop(xs, \"a\"))"), "refused: drop needs Int here, got Text");
+  assert.equal(fill("a", [], "show(\"abc\"[0])"), "refused: [0] isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, otherwise)");
+  assert.equal(fill("b", [], "show(if true then 1)"), "refused: an if needs an else, as in if x > 1 then a else b (an action's else can be unit)");
+  assert.equal(fill("c", [], "show(Ok(1))"), "refused: there's no function named Ok; did you mean done?");
+  assert.equal(fill("d", [], "show(Just(1))"), "refused: there's no function named Just; did you mean some?");
 });
 
 // I514: a reason that holds whichever meaning is taken leads, alone: a
