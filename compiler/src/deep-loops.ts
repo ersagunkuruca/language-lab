@@ -36,7 +36,7 @@ export function deepLoops(ir: CoreIR): number {
 // state in locals mapLocals doesn't move or go on after a call.
 const OPAQUE = new Set(["handle", "budget", "search", "released"]);
 // What only reads: given beside a call of f, it may be read after the call.
-const READS = new Set(["local", "num", "int", "bool", "text", "zero", "field", "get"]);
+const READS = new Set(["local", "num", "int", "bool", "text", "zero", "field", "get", "new", "make"]);
 
 function deepLoop(ir: CoreIR, fi: number): boolean {
   const f = ir.funcs[fi];
@@ -64,6 +64,8 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
     const v = val(e);
     if (v.k === "rt" && /^array\.(rest|drop|slice)\.a\d+$/.test(v.fn) && v.args[0]?.k === "local" && v.args[0].i === j) return true;
     if (v.k === "rt" && (v.fn === "int.add" || v.fn === "i64.add") && v.args[0]?.k === "local" && v.args[0].i === j && one(v.args[1]) && indexes(j)) return true;
+    // Or a count going down by one (I802): `n + sum(n - 1)`, as deep as n.
+    if (v.k === "rt" && (v.fn === "int.sub" || v.fn === "i64.sub") && v.args[0] && atJ(v.args[0], j) && one(v.args[1])) return true;
     return v.k === "field" && v.rec.k === "local" && (v.rec.i === j || scruts.get(v.rec.i) === j) && v.t === f.params[j];
   };
   const sites: Site[] = [];
@@ -100,11 +102,18 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
       case "if": return { ...e, then: hoist(e.then), else: hoist(e.else) };
       case "case": return { ...e, arms: e.arms.map((x) => x && hoist(x)) };
       default: {
-        if (!(e.k === "call" || e.k === "rt" || e.k === "op") || (e.k === "call" && e.fn === fi) || calls(e) !== 1) return e;
+        if (!(e.k === "call" || e.k === "rt" || e.k === "op" || e.k === "new" || e.k === "make") || (e.k === "call" && e.fn === fi) || calls(e) !== 1) return e;
         const j = e.args.findIndex((x) => x.k === "call" && x.fn === fi);
-        if (j < 0 || !e.args.every((x, i) => i === j || reads(x))) return e;
+        // A call of another function given before it (`append([n],
+        // build(n - 1))`'s list made of [n], I802) is worked out first,
+        // into a local, so the order stays.
+        const first = (x: SExpr, i: number) => i < j && x.k === "call" && x.fn !== fi && !x.cps && !ir.funcs[x.fn].multi && !calls(x);
+        // What is given after it is worked out after it, as before.
+        if (j < 0 || !e.args.every((x, i) => i === j || reads(x) || first(x, i) || (i > j && !calls(x)))) return e;
+        const before = e.args.map((x, i) => (first(x, i) && !reads(x) ? f.locals.push(ir.funcs[(x as Call).fn].result) - 1 : -1));
         const r = f.locals.push(f.result) - 1;
-        return { k: "let", i: r, value: { ...(e.args[j] as Call), tail: false }, body: { ...e, args: e.args.map((x, i) => (i === j ? { k: "local", i: r } : x)) } as SExpr } as SExpr;
+        const inner = { k: "let", i: r, value: { ...(e.args[j] as Call), tail: false }, body: { ...e, args: e.args.map((x, i) => (i === j ? { k: "local", i: r } : before[i] >= 0 ? { k: "local", i: before[i] } : x)) } as SExpr } as SExpr;
+        return before.reduceRight<SExpr>((body, l, i) => (l < 0 ? body : { k: "let", i: l, value: { ...(e.args[i] as Call), tail: false }, body } as SExpr), inner);
       }
     }
   };

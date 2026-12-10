@@ -1,0 +1,59 @@
+// Recursion that isn't a tail call going down a count, on WebAssembly
+// (I802): `sum(n) = if n = 0 then 0 else n + sum(n - 1)` ran out of
+// Node's stack between 5,000 and 20,000 deep, where the evaluator,
+// JavaScript and C run it a million deep. deep-loops.ts (C222) keeps the
+// frames of a function going down an array or a case on the heap; it now
+// also takes an Int going down by one, a call of itself given to a case
+// being made (`plus(num(n), deep(n - 1))`), and a call of itself beside a
+// call of another function (`append([n], build(n - 1))`), worked out in
+// the order written.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { call } from "../../ters/mcp/server.ts";
+import { wasiImportsSource } from "../src/wasi-imports.ts";
+
+const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
+const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
+
+type Program = { want: string; types?: [string, string, string[]][]; defs: [string, string[], string][]; main: string };
+const programs: Program[] = [
+  { want: "200010000\n", defs: [["sum", ["n"], "if n = 0 then 0 else n + sum(n - 1)"]], main: "print(show(sum(20000)))" },
+  { want: "20001\n", types: [["Expr", "num(n: Int)", ["plus(a: Expr, b: Expr)"]]], defs: [["deep", ["n"], "if n = 0 then num(1) else plus(num(n), deep(n - 1))"], ["right", ["e"], "match e\n  num(n) → n\n  plus(a, b) → 1 + right(b)"]], main: "print(show(right(deep(20000))))" },
+  { want: "30000\n", defs: [["build", ["n"], "if n = 0 then [] else append([n], build(n - 1))"]], main: "print(show(length(build(30000))))" },
+  { want: "[1, 2, 3]\n", defs: [["build", ["n"], "if n = 0 then [] else append(build(n - 1), [n])"]], main: "print(show(build(3)))" },
+];
+
+test("recursion going down a count runs twenty thousand deep on WebAssembly (I802)", () => {
+  for (const { want, types, defs, main } of programs) {
+    const dir = join(mkdtempSync(join(tmpdir(), "deep-counts-")), "p");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+    writeFileSync(join(dir, "names.default.json"), "{}\n");
+    const ask = (tool: string, args: Record<string, unknown>) => { const r = call(tool, args); assert.ok(!r.error, r.text); };
+    ask("open", { path: dir });
+    for (const [name, first, more] of types ?? []) {
+      ask("define", { name, kind: "type", params: [], first });
+      for (const c of more) ask("add_case", { at: name, case: c });
+    }
+    for (const [d, params, body] of defs) {
+      ask("define", { name: d, kind: "function", params });
+      ask("replace", { at: d, find: "□", text: body });
+    }
+    ask("define", { name: "main", kind: "function", params: [] });
+    ask("replace", { at: "main", find: "□", text: main });
+    assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, want);
+    const wasm = join(dir, "..", "p.wasm"), made = spawnSync(process.execPath, [lab, "wasi", dir, "-o", wasm], { encoding: "utf8", env });
+    assert.equal(made.status, 0, made.stderr);
+    writeFileSync(join(dir, "..", "run.cjs"), `const { readFileSync } = require("node:fs"), { WASI } = require("node:wasi"); ${wasiImportsSource}
+const w = new WASI({ version: "preview1", args: ["p"], returnOnExit: true });
+process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(${JSON.stringify(wasm)})), wasiImports(w)));
+`);
+    const r = spawnSync(process.execPath, [join(dir, "..", "run.cjs")], { encoding: "utf8" });
+    assert.equal(r.stdout, want, `${main}\n${r.stderr.split("\n").slice(0, 3).join("\n")}`);
+  }
+});
