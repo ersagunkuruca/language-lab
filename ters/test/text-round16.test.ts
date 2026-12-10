@@ -165,6 +165,13 @@ test("describe(car(…)) is Describe's operation, not its case", () => {
   assert.doesNotMatch(fill("go", [], "print(describe(car(\"fiat\", 1972)))"), /^refused/);
 });
 
+// I533: a case the library keeps private, called by name, says how to
+// build its type.
+test("map of(…) is told how a Map is built", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "map of([(\"a\", 1)])"), "refused: map of is private to the library, which keeps Map's rule: build a Map with the library's functions (empty map, as map or put)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
