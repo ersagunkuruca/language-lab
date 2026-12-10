@@ -1401,3 +1401,24 @@ test("an action's steps on lines as a call's input read back (I553)", async () =
   text("define", { name: "counter again", kind: "function", params: ["xs"] });
   assert.match(text("replace", { at: "counter again", find: "□", text: "with state(\n  empty map,\n  tally(xs)\n  length(xs)\n)" }), /‹counter again›#\w+ : \(List a\) -> \(Int, Map a b\)/);
 });
+
+// I554: `if … length(prog) … else match item at(prog, pc, pop)` read the
+// text around the match first, where prog could be a List or a Text, and
+// was refused with the internal "((nested match 1) => …)(□)"; and a case
+// of the program's own named as a library function, `add` in
+// `[push(5), add]`, was the library's add.
+test("text around a match is read the one way the match settles; an own case shadows a library name (I554)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Op", kind: "type", first: "push(n: Int)" });
+  text("add_case", { at: "Op", case: "add" });
+  text("add_case", { at: "Op", case: "dup" });
+  text("define", { name: "run", kind: "function", params: ["prog", "pc", "st"] });
+  assert.match(text("replace", { at: "run", find: "□", text: "if pc >= length(prog) then st else match item at(prog, pc, dup)\n  push(n) → run(prog, pc + 1, cons(n, st))\n  add → run(prog, pc + 1, cons(item at(st, 0, 0) + item at(st, 1, 0), drop(st, 2)))\n  dup → run(prog, pc + 1, cons(item at(st, 0, 0), st))" }), /run#\w+ : \(List Op, Int, List Int\) -\[Diverge\]-> List Int/);
+  text("define", { name: "code", kind: "value" });
+  assert.match(text("replace", { at: "code", find: "□", text: "[push(2), dup, add]" }), /code#\w+ : List Op/);
+});
