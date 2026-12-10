@@ -898,7 +898,7 @@ export function searchPure(search: unknown, site: number, how: How, always?: boo
   const n = Math.max(1, k) * m - 1, t0 = performance.now(), send = () => { const g = encode(search, names!); return g === NO ? NO : { search: g, how, ways: m, ...(how === "first" ? { until: "first" as const } : {}) }; };
   const rest = how === "first" ? sharedUntil(n, (i) => answers(search, piece(i + 1, m), how), send, (search as Closure).code, always) : shared(n, (i) => answers(search, piece(i + 1, m), how), send, (search as Closure).code, always);
   perItem[site] = (performance.now() - t0) / n;
-  if (how === "first") { const found = rest[rest.length - 1]; return found instanceof ArrayView && decides(found) ? itemsOf(found) : []; }
+  if (how === "first") { const found = rest[rest.length - 1]; if (found instanceof Thrown) throw found.e; return found instanceof ArrayView && decides(found) ? itemsOf(found) : []; }
   return how === "all" ? [first, ...rest].flatMap((a) => itemsOf(a)) : rest.reduce((a: number, b) => a + (b as number), first as number);
 }
 
