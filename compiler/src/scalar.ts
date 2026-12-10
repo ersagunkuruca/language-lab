@@ -4792,11 +4792,14 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       const a = arms.find((x) => x.variant === v)!;
       if (now.includes(i)) return;
       const rt = zonk(a.binds[a.binds.length - 1]), st = stype(rt);
-      if (rt.t === "fn" && st && typeof st === "object" && "params" in st && !st.several && info.subst.resolveRow(rt.eff).effs.some((x) => laterEffs.has(x))) throw new NeedsSeveral(st.key);
+      if (rt.t === "fn" && st && typeof st === "object" && "params" in st && !st.several && info.subst.resolveRow(rt.eff).effs.some((x) => laterEffs.has(x) || (branching && x === AWAIT))) throw new NeedsSeveral(st.key);
     });
     if (later && !opts.host) {
-      if (waitingIn(f)) restsWait();
-      return laterHandler(e, cases as Extract<SExpr, { k: "closure" }>[], body as Extract<SExpr, { k: "closure" }>, t, tb, now, how === "k", f, waitingIn(f), finished[0] as Extract<SExpr, { k: "closure" }> | undefined);
+      // Code that awaits where a branch's await parks its rest (C412): the
+      // handler goes on by the rest too, not by a value returned (I589).
+      const waiting = waitingIn(f) || (branching && !!ownEffects(code, info, n.scrutinee)?.has(AWAIT));
+      if (waiting) restsWait();
+      return laterHandler(e, cases as Extract<SExpr, { k: "closure" }>[], body as Extract<SExpr, { k: "closure" }>, t, tb, now, how === "k", f, waiting, finished[0] as Extract<SExpr, { k: "closure" }> | undefined);
     }
     if (later) {
       // The cases given where their answer goes (continuation passing).
