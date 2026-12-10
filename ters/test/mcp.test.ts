@@ -1520,3 +1520,22 @@ test("the braces hint is for items, not steps; otherwise after a value is said (
   assert.match(said('print(show({"a": 1}))'), /\{ isn't Ters: a set is/);
   assert.match(said("{ x = item([1], 0) otherwise 0; x }"), /otherwise after a value isn't read: it starts a match's last case, and a default where there may be no answer is first\(x, else 0\)/);
 });
+
+// I560: a newcomer's `return 1`, `x += 1`, `if … then …` with no else and
+// `1 to 3` were "nothing is named return 1 here", "isn't read as a whole",
+// "nothing is named if k here" and "“to” isn't read".
+test("return, +=, an if with no else and 1 to 3 say the Ters form (I560)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "f", kind: "function", params: ["k"] });
+  const said = (body: string) => { try { return text("replace", { at: "f", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("return 1"), /Ters has no return: a definition's body is its value/);
+  assert.match(said("{ x = 1; x += 1; x }"), /\+= isn't Ters: a name is given once: the next value is a new step, as in y = x \+ 1/);
+  assert.match(said('if k > 1 then print("a")'), /an if needs an else, as in if x > 1 then a else b/);
+  assert.match(said("print(show(1 to 3))"), /a range of Ints is range from\(1, 4\), the end left out/);
+  assert.match(said('if k > 1 then print("a") else unit'), /\+\s+f#\w+ : \(a\) -\[Console/);
+});

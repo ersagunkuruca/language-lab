@@ -294,6 +294,22 @@ test("\"abc\".upper() and [3, 1].sort() are told the Ters form", () => {
   assert.match(fill("c", [], "(1 + 2).show()"), /as in show\(1 \+ 2\)$/);
 });
 
+// I548: a test for empty is told xs = [].
+test("is empty(xs) and xs.isEmpty() are told xs = []", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "is empty(xs)"), "refused: there's no function named is empty: a list is empty when xs = []");
+  assert.equal(fill("b", ["xs"], "xs.isEmpty()"), "refused: there's no function named xs.isEmpty: a list is empty when xs = []");
+});
+
+// I700: a slice, Python's a if c else b, and an f-string are told the
+// Ters form.
+test("xs[1:3], 1 if c else 2 and f\"…\" are told the Ters form", () => {
+  const { fill } = session();
+  assert.match(fill("a", ["xs"], "show(xs[1:3])"), /^refused: \[1:3\] isn't Ters: a part of a list is take\(drop\(xs, 1\), 2\)$/);
+  assert.equal(fill("b", [], "show(1 if true else 2)"), "refused: a if c else b isn't Ters: a choice of two is if c then a else b");
+  assert.equal(fill("c", [], "print(f\"{1}\")"), "refused: f\"…\" isn't Ters: a text with a value in it is \"n = \" ++ show(n)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

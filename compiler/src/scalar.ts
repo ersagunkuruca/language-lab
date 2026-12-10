@@ -558,7 +558,10 @@ export type SExpr =
   // handler's search (first, optional, all, count) to be made into code
   // once it's known whether it has several answers.
   | { k: "choose"; list: SExpr; t: DType }
-  | { k: "search"; kind: "first" | "optional" | "all" | "count"; body: SExpr; res: number; t: LType; bt: LType; dflt?: SExpr; splits?: boolean }
+  // `spent`: the whole of a budget's body (first of with fuel), so running
+  // out inside is no answer here, on JavaScript, where a run resumed after a
+  // wait throws it past the budget (I588).
+  | { k: "search"; kind: "first" | "optional" | "all" | "count"; body: SExpr; res: number; t: LType; bt: LType; dflt?: SExpr; splits?: boolean; spent?: true }
   // Field i of the box rec set to value, then `then`; and the zero of t
   // (what a box starts as, before a search sets it).
   | { k: "set"; rec: SExpr; t: RType; i: number; value: SExpr; then: SExpr }
@@ -7037,7 +7040,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       const answer = local(e.res);
       const [ok, otherwise]: [SExpr, SExpr] = e.kind === "first" ? [answer, dflt()] : e.kind === "count" ? [countOf(e.t, 1), countOf(e.t, 0)]
         : e.kind === "optional" ? [made(SOME, [answer]), made(NONE, [])] : [made(CONS, [answer, made(NIL, [])]), made(NIL, [])];
-      return { k: "attempt", body: e.body, res: e.res, ok, otherwise, t: e.t };
+      return { k: "attempt", body: e.body, res: e.res, ok, otherwise, t: e.t, ...(e.spent ? { spent: true as const } : {}) };
     }
     if (waits(e.body) && !opts.host) throw new Refused(`waits inside ${e.kind} (not lowered yet)`);
     const acc: LType = e.kind === "count" ? e.t : e.kind === "all" ? e.t : e.bt, box = boxOf(acc);
@@ -7051,7 +7054,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const run = cps(e.body, { gen: keep }, false, g), r = g.locals.push("i32") - 1;
     const back: SExpr = { k: "call", fn: e.kind === "all" ? reverse(d) : -1, args: [got, made(NIL, [])], tail: false };
     const [ok, otherwise]: [SExpr, SExpr] = e.kind === "first" ? [got, dflt()] : e.kind === "optional" ? [made(SOME, [got]), made(NONE, [])] : e.kind === "all" ? [back, back] : [got, got];
-    const searched: SExpr = { k: "attempt", body: run, res: r, ok, otherwise, t: e.t };
+    const searched: SExpr = { k: "attempt", body: run, res: r, ok, otherwise, t: e.t, ...(e.spent ? { spent: true as const } : {}) };
     // Where a count's alternatives are shared (C43), a search inside the
     // one split keeps every item of its own choices.
     let inner: SExpr = searched;
@@ -7479,7 +7482,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const ot = stype({ t: "con", id: OPTIONAL, args: [zonk(id)] });
     if (!ot || !isData(ot)) throw new Refused(`has a budget whose value is ${OTHER}`);
     const some = ot.cases.findIndex((c) => c.variant === SOME), none = ot.cases.findIndex((c) => c.variant === NONE);
-    const found: SExpr = { k: "search", kind: "optional", body: inside, res: f.locals.push(t) - 1, t: ot, bt: t };
+    const found: SExpr = { k: "search", kind: "optional", body: inside, res: f.locals.push(t) - 1, t: ot, bt: t, ...(opts.host ? { spent: true as const } : {}) };
     const ran: SExpr = { k: "budget", n: v, body: sets(found), otherwise: { k: "new", t: ot, c: none, args: [] }, t: ot, save, res: f.locals.push(ot) - 1 };
     const s = f.locals.push(ot) - 1;
     return around({ k: "case", scrut: ran, s, t: ot, result: t, arms: ot.cases.map((_, ci): SExpr => (ci === some ? { k: "field", rec: { k: "local", i: s }, t: ot, c: ci, i: 0 } : expr(otherwise!, env, f, false))) });

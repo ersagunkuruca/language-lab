@@ -340,7 +340,11 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I537: these were said as "“<” isn't read" or "an operator or a word in
   // it isn't Ters's".
   [/\?/, "a choice of two is if x < 1 then a else b"],
+  // I700: a slice was told item at.
+  [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*:[^\[\]]*\]/u, "a part of a list is take(drop(xs, 1), 2)"],
   [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, otherwise)"],
+  // I700: Python's a if c else b was said as "“if” isn't read".
+  [/(?<=[\p{L}\p{N}_')\]]\s+)if\s+(?:(?!\bthen\b)[\s\S])+?\selse\b/u, "a if c else b isn't Ters: a choice of two is if c then a else b", true],
   [/\blambda\b|\\(?=[\p{L}_])/u, "a function is (x) => x + 1"],
   // I538: braces and single quotes were said as "unexpected text at 2".
   // I559: only braces around items, not steps (`{ c = 3; max(2, c) }`
@@ -349,6 +353,10 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/(?<![\p{L}\p{N}_'])'[^'\s]*'|`[^`]*`/u, "a text is in double quotes, as in \"a\""],
   // I559: `item([1], 0) otherwise 0` was "no case named item".
   [/(?<=[\p{L}\p{N}_')\]][ \t]+)otherwise\b(?![ \t]*(?:→|->))/u, "otherwise after a value isn't read: it starts a match's last case, and a default where there may be no answer is first(x, else 0)", true],
+  // I560: words a newcomer brings, said as "nothing is named return 1
+  // here", "isn't read as a whole" and "“to” isn't read".
+  [/(?<![<>=!+\-*/])[+\-*/]=(?![=>])/, "a name is given once: the next value is a new step, as in y = x + 1"],
+  [/(?<![\p{L}\p{N}_'.])(\d+)\s*(?:\bto\b|\.\.)\s*\d/u, "a range of Ints is range from(1, 4), the end left out", true],
   // I542: a step is written as the text prints one (I538 sent it to a menu).
   [/^let\b(?=\s)/, "a step is y = 1; y + 1"],
   // I542: these were said as "“_000” isn't read" and "no case named show".
@@ -370,7 +378,14 @@ export function missingName(reason: string): string | undefined {
 }
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
+  // I700: an f-string read as a case f given a text.
+  if (/(?<![\p{L}\p{N}_'])[fF]"/u.test(text)) return `f"…" isn't Ters: a text with a value in it is "n = " ++ show(n)`;
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
+  // An if with no else, and return (I560), unless a name of the program's
+  // starts so.
+  const own = (w: string) => [...(scope?.keys() ?? []), ...Object.values(names)].some((n) => n.startsWith(w));
+  if (/^\s*if\s/.test(bare) && /\sthen\s/.test(bare) && !/\belse\b/.test(bare)) return "an if needs an else, as in if x > 1 then a else b (an action's else can be unit)";
+  if (/^\s*return\s+\S/.test(bare) && !own("return ")) return "Ters has no return: a definition's body is its value, as in f(x) = x + 1";
   const open: string[] = [], pair: Record<string, string> = { ")": "(", "]": "[", "}": "{", "›": "‹" };
   for (const c of bare) {
     if ("([{‹".includes(c)) open.push(c);
@@ -1591,7 +1606,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // t.upper() said only that there's no function named t.upper).
     const method = !alts.length ? /^([\p{L}_][\p{L}\p{N}_' ]*)\.([\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(call[1]) : null;
     const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
+    if (method && /^(is ?empty|isEmpty|empty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list is empty when ${method[1]} = []` };
     if (method) return { error: `there's no function named ${call[1]}: a function is called on the value, as in ${method[2]}(${[method[1], call[2].trim()].filter(Boolean).join(", ")})${fnNames!.includes(method[2]) ? "" : closest(method[2], fnNames!, scope)}` };
+    // A test for empty is a comparison (I548: is empty(xs) said only that
+    // there's no function named is empty).
+    if (!alts.length && /^(is ?empty|isEmpty|empty)$/.test(call[1])) return { error: `there's no function named ${call[1]}: a list is empty when ${call[2].trim() || "xs"} = []` };
     if (!alts.length && call[1] === "resume") return { error: "there's no function named resume: a handler's arm names what goes on, as in ask(q) with rest → rest(answer)" };
     const side = !alts.length ? juxtaposed(call[1], code, names, call[2].trim()) : undefined;
     if (side) return { error: `there's no function named ${call[1]}: a function's inputs go in parentheses, as in ${side}` };
