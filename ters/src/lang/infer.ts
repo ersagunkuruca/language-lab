@@ -1184,7 +1184,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   // one hole take a minute).
   let passed: Map<Id, [Call, number][]> | null = null, passedFor: Id[] | null = null;
   let current: Id[] = [];
-  const recursiveCalls: { call: Call; params: Type[]; args: Type[] }[] = [];
+  const recursiveCalls: { call: Call; at: Id; params: Type[]; args: Type[] }[] = [];
   // The rows of calls back into the group (I457).
   const backRows: { from: Row; to: Row; at: Id }[] = [];
   const settleInsideCalls = () => {
@@ -1247,6 +1247,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       // A definition's own value must be pure: anything that acts is a
       // function (an "action" with no inputs) and acts when called.
       const t = expr(body, new Map(), { effs: [], tail: null });
+      // A call back into it given another number of inputs is said there
+      // (I558: f0(1) in f0(xs, t) was "expected (a) -> b, got (a, b) -> c").
+      const tt = s.resolve(t), miscounted = tt.t === "fn" ? recursiveCalls.filter((c) => (code.nodes[c.call.fn] as NodeOf<"ref">).target === d && c.params.length !== tt.params.length) : [];
+      if (tt.t === "fn" && miscounted.length) { for (const c of miscounted) err(c.at, `${callee(c.call)} takes ${tt.params.length} input${tt.params.length === 1 ? "" : "s"}, given ${c.params.length}`); continue; }
       unifyAt(d, mono.get(d)!, t);
     }
     // The group's recursive calls' inputs, now that its bodies are checked.
@@ -1908,6 +1912,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           const whole: Type = { t: "con", id: tupleType(fr.params.length), args: fr.params };
           try { s.trial().unify(args[0], whole); }
           catch { err(n.args[0], `${callee(n)} takes ${fr.params.length} inputs: given one, it needs ${show(whole)} here, got ${show(args[0])}`); t = fr.ret; break; }
+          // A number written there is one input, not a tuple of all of them
+          // (I558: g(1) with g(a, b) ran as g(1, 1), since a tuple of
+          // numbers is a Number).
+          if (code.nodes[n.args[0]]?.kind === "lit") { err(id, `${callee(n)} takes ${fr.params.length} inputs, given 1`); t = fr.ret; break; }
           const a0 = code.nodes[n.args[0]];
           if (a0?.kind === "ref" && s.resolve(args[0]).t === "var") spreadNames.push({ name: nm(a0.target), callee: callee(n), whole, count: fr.params.length });
           s.unify(args[0], whole);
@@ -1935,7 +1943,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         // blamed, not a right use that came after it.
         const back = given?.kind === "ref" && current.includes(given.target) && fr.t === "var";
         const params = back ? args.map(() => s.fresh()) : args;
-        if (back) recursiveCalls.push({ call: n, params, args });
+        if (back) recursiveCalls.push({ call: n, at: id, params, args });
         if (!back && fr.t === "fn" && fr.params.length === params.length) liftThrough(n, given?.kind === "ref" ? given.target : null, fr, params);
         const reshapedBefore = s.reshaped;
         // What a search is given gives, before the call can open a Choice in
