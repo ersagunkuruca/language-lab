@@ -1749,3 +1749,22 @@ test("k.first() named item at, unique as set, puts print (I902)", async () => {
   assert.match(said("unique(k)"), /no function named unique; did you mean as set/);
   assert.match(said("puts(k)"), /no function named puts; did you mean print/);
 });
+
+// I903: other languages' match braces, elif, try/catch, $, ?? and function(…)
+// got readings that didn't say what Ters writes instead.
+test("other languages' match, elif, try, $, ?? and function are told Ters's (I903)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "elsewise", kind: "function", params: ["k"] });
+  const said = (body: string) => { try { return text("replace", { at: "elsewise", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("match k { 1 => 2, _ => 3 }"), /a match is written match x, then each case on a line below it/);
+  assert.match(said("if k then 1 elif k then 2 else 3"), /elif isn't Ters: write else if/);
+  assert.match(said("try k catch 0"), /Ters has no exceptions: abort\(reason\)/);
+  assert.match(said("show $ k"), /\$ isn't Ters: call the function on it/);
+  assert.match(said("k ?? 0"), /first\(x, else 0\)/);
+  assert.match(said("function(x) { x }"), /a function is \(x\) => x \+ 1/);
+});

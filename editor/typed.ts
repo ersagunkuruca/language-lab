@@ -343,11 +343,18 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/%/, "the remainder is remainder(x, 2)"],
   // I537: these were said as "“<” isn't read" or "an operator or a word in
   // it isn't Ters's".
+  // I903: these were said as the ? of a choice of two, or not at all.
+  [/\?\?/, "a default where there may be no answer is first(x, else 0)", true],
+  [/\?\./, "?. isn't Ters: a value that may be missing is an Option, and first(value of(o), else d) gives a default", true],
   [/\?/, "a choice of two is if x < 1 then a else b"],
   // I700: a slice was told item at.
   [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*:[^\[\]]*\]/u, "a part of a list is take(drop(xs, 1), 2)"],
   // I717: these were said as "nothing is named case x of 1", "{ isn't
   // Ters: a set is …", "| isn't Ters" and "nothing is named typeof x".
+  [/(?<![\p{L}\p{N}_'])elif\b/u, "elif isn't Ters: write else if", true],
+  [/(?<![\p{L}\p{N}_'])(?:try\b[\s\S]*\bcatch|throw|raise)\b/u, "Ters has no exceptions: abort(reason) stops with a reason, and attempt(() => …) keeps it as data, or a match with an abort(reason) case catches it", true],
+  [/(?<=[\p{L}\p{N}_')\]]\s+)\$\s+(?=[\p{L}\p{N}_(\[])/u, "$ isn't Ters: call the function on it, as in show(x)", true],
+  [/(?<![\p{L}\p{N}_'])function\s*\(/u, "a function is (x) => x + 1", true],
   [/(?<![\p{L}\p{N}_'])(?:case\s+\S[^]*\s+of|switch\s*\()/u, "a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3", true],
   [/<\|/, "call the function on it, as in sum(xs)"],
   [/(?<![\p{L}\p{N}_'])(?:typeof|instanceof)(?![\p{L}\p{N}_'])/u, "a type is known before the program runs, not asked of a value: a match tells a type's cases apart"],
