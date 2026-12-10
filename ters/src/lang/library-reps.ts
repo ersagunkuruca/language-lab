@@ -1212,14 +1212,46 @@ function asMeanings(k: Lang, code: Code, info: Info, names: Names, chosen: Repre
 // map read again after a change is still right; one holder is what makes
 // each change constant.
 function inPlace(code: Code, info: Info, main: Id, defs: Id[], row: Representation, tabled: ReadonlySet<Id> = new Set(), dataKeys = false): boolean {
+  // Each definition's type where the program's definitions use it (I572):
+  // a key that is one of its own type variables is checked as what it is
+  // fixed to there, a float too, though no definition names the map's
+  // type with it (`mode(xs) = entries of(counts(xs, empty map))`).
+  const inDefs = new Set(defs), usedAs = new Map<Id, { by: Id; t: Type }[]>();
+  for (const by of defs) for (const id of subtree(code, by)) {
+    const n = code.nodes[id];
+    if (n?.kind !== "ref" || n.target === by || !inDefs.has(n.target)) continue;
+    const t = info.typeOf.get(id);
+    if (t) (usedAs.get(n.target) ?? usedAs.set(n.target, []).get(n.target)!).push({ by, t: info.subst.zonk(t) });
+  }
+  const typeOfDef = (d: Id): Type => info.subst.zonk(info.typeOf.get(d) ?? { t: "con", id: "", args: [] });
+  // What d's variable v is at a use: read off d's type against the use's.
+  const at = (p: Type, a: Type, v: number): Type | undefined => {
+    if (p.t === "var") return p.v === v ? a : undefined;
+    if (p.t === "con" && a.t === "con") { for (let i = 0; i < p.args.length; i++) { const r = a.args[i] && at(p.args[i], info.subst.zonk(a.args[i]), v); if (r) return r; } return undefined; }
+    if (p.t === "fn" && a.t === "fn") { for (let i = 0; i < p.params.length; i++) { const r = a.params[i] && at(p.params[i], info.subst.zonk(a.params[i]), v); if (r) return r; } return at(p.ret, info.subst.zonk(a.ret), v); }
+    return undefined;
+  };
+  const seen = new Set<string>();
+  // Every type d's variable v is fixed to is a key the table keeps.
+  const fixedKey = (d: Id, v: number): boolean => {
+    const key = `${d} ${v}`;
+    if (seen.has(key)) return true;
+    seen.add(key);
+    return (usedAs.get(d) ?? []).every(({ by, t }) => {
+      const a = at(typeOfDef(d), t, v);
+      if (!a) return true;
+      const byOwn = freeVars(typeOfDef(by), info.subst).vars;
+      return hashable(a, new Set(), (z) => (z.t === "var" ? !byOwn.has(z.v) || fixedKey(by, z.v) : hashable(z))) && (a.t !== "var" || !byOwn.has(a.v) || fixedKey(by, a.v));
+    });
+  };
   for (const d of defs) {
     // The definition's own type variables, fixed where it is used; any
     // other left in a key is one nothing fixes, which the compiled code
     // holds as a Float64, no hash key (C366: fuzz seed 5's keys of
     // zipped(zipped(take(keys of(empty map), n), texts), …)).
-    const own = freeVars(info.subst.zonk(info.typeOf.get(d) ?? { t: "con", id: "", args: [] }), info.subst).vars;
-    const part = (z: Type) => (z.t === "var" ? own.has(z.v) : hashable(z));
-    for (const t of typesIn(code, info, d)) if (t.t === "con" && t.id === row.of && !hashable(t.args[0], new Set(), part)) return false;
+    const own = freeVars(typeOfDef(d), info.subst).vars;
+    const part = (z: Type) => (z.t === "var" ? own.has(z.v) && fixedKey(d, z.v) : hashable(z));
+    for (const t of typesIn(code, info, d)) if (t.t === "con" && t.id === row.of && !(t.args[0]?.t === "var" && own.has(t.args[0].v) ? fixedKey(d, t.args[0].v) : hashable(t.args[0], new Set(), part))) return false;
   }
   return true;
   // Int, Text, or a tuple of them (C63f, std.ts `spelling`), or a record
