@@ -156,6 +156,35 @@ test("State inside a search with several answers is refused on JavaScript and We
   }
 });
 
+// A program's own effect whose case answers at once but puts state, with
+// state outside, performed inside a search: the put's rest is the
+// search's too, so JavaScript printed (0, []) for (2, [1, 2]). Refused as
+// State's own perform is (I821); C runs it on fibers.
+test("an effect whose case puts state, performed inside a search, is refused on JavaScript and WebAssembly (I821)", () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+  ask("open", { path: dir });
+  ask("define", { name: "Emit", kind: "effect", first: "emit(x: Int) returns Unit" });
+  ask("define", { name: "f", kind: "function", params: [] });
+  ask("replace", { at: "f", find: "□", text: "first({ x = one of([1, 2, 3]); emit(x); if x = 2 then x else fail() }, else 0)" });
+  ask("define", { name: "main", kind: "function", params: [] });
+  ask("replace", { at: "main", find: "□", text: "print(show(with state([], () => handle f(); emit(x) → put state(append(get state(), [x])))))" });
+  const want = "(2, [1, 2])\n";
+  assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, want);
+  assert.equal(spawnSync(process.execPath, [lab, "run", dir], { encoding: "utf8", env }).stdout, want, "run");
+  for (const [how, out] of [["compile", "p.mjs"], ["wasi", "p.wasm"]]) {
+    const r = spawnSync(process.execPath, [lab, how, dir, "-o", join(dir, "..", out)], { encoding: "utf8", env });
+    assert.notEqual(r.status, 0, how);
+    assert.match(r.stderr, /performs Emit inside first, its handler outside/, how);
+  }
+  const nat = join(dir, "..", "nat"), made = spawnSync(process.execPath, [lab, "native", dir, "-o", nat], { encoding: "utf8", env });
+  assert.equal(made.status, 0, made.stderr);
+  assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want, "native");
+});
+
 // I583's refusal took in the world's waits on JavaScript, which go on by a
 // resumed run (C181): a search that awaits compiled before and was then
 // refused. Only a program's own handler of them (simulated) around such a
