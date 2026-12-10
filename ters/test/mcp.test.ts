@@ -1348,3 +1348,17 @@ test("a library name passed alone means what its call would (I571)", async () =>
   text("define", { name: "counted", kind: "value" });
   assert.match(text("replace", { at: "counted", find: "□", text: "map(range(3), as float64)" }), /counted#\w+ : List Float64/);
 });
+
+// I551: a default written into a call that takes none,
+// minimum(xs, else 0), was refused "nothing is named else 0 here".
+test("a default in a call that takes none says where else goes (I551)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "least", kind: "value" });
+  assert.match(call("replace", { at: "least", find: "□", text: "minimum([3, 1], else 0)" }).text, /^minimum takes no default \(else 0\): else goes in first\(…, else …\), around a call that may have no answer/m);
+  assert.match(text("replace", { at: "least", find: "□", text: "first(one of([3, 1]), else 0)" }), /least#\w+ = first\(/);
+});

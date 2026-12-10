@@ -87,3 +87,33 @@ process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readF
     assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want, text);
   }
 });
+
+// with state around a together whose actions get and put the state: the
+// rest State's case is given ends where the branch does on WebAssembly,
+// not at with state's handler, so the state was lost ((0, 0) for (10,
+// 10)) or the module trapped. Refused there till the branches run by
+// continuation passing (I575, I576); JavaScript and C answer as the
+// evaluator does.
+test("State used inside together's actions, with state around it, is refused on WebAssembly and answered on JavaScript and C (I575)", () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "branches-wasm-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+  ask("open", { path: dir });
+  ask("define", { name: "main", kind: "function", params: [] });
+  ask("replace", { at: "main", find: "□", text: "print(show(with state(0, () => { together([() => put state(get state() + 1), () => put state(get state() * 10)]); get state() })))" });
+  const want = "(10, 10)\n";
+  assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, want);
+  const js = join(dir, "..", "p.mjs");
+  assert.equal(spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env }).status, 0);
+  assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, want);
+  const made = spawnSync(process.execPath, [lab, "wasi", dir, "-o", join(dir, "..", "p.wasm")], { encoding: "utf8", env });
+  assert.notEqual(made.status, 0);
+  assert.match(made.stderr, /uses State inside together's actions, with its handler outside them/);
+  const nat = join(dir, "..", "nat");
+  const cn = spawnSync(process.execPath, [lab, "native", dir, "-o", nat], { encoding: "utf8", env });
+  if (cn.status !== 0 && /no C compiler|cc: not found/.test(cn.stderr)) return;
+  assert.equal(cn.status, 0, cn.stderr);
+  assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want);
+});
