@@ -117,7 +117,7 @@ const INT32_RT: Op[] = ["iadd", "isub", "imul", "ineg", "iabs", "iquot", "irem",
 // Where a shader's flag is set or read.
 // A program's own handlers (L213c8): their runtime names, and the stack's
 // frames, each an effect's number and up to FRAME - 1 cases.
-const STACK = /^(hpush|hpop|handler|hhas|htake|hrest|hgive|hdepth|hcut|hoff|hon|hfrom|hat|hcatch|hcaught|hcatches|hclear):([^:]+)(?::(\d+))?$/;
+const STACK = /^(hpush|hpop|handler|hnear|hhas|htake|hrest|hgive|hdepth|hcut|hdown|hdrop|hoff|hon|hfrom|hat|hcatch|hcaught|hcatches|hclear):([^:]+)(?::(\d+))?$/;
 // A fold's stack's own functions (C327d), by the data type's place.
 const FSTACK = /^fstack\.(push|top|pop)\.(\d+)$/;
 // A view held by value's (C327c2, wasm-views.ts).
@@ -265,6 +265,14 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
     const taken = (at: string[]) => ["global.get $hs", `i32.const ${TAKEN}`, ...at];
     // How many are taken (0 before the first).
     const count = [...taken(["array.get $hstack", "ref.test i31"]), "if i32", ...taken(["array.get $hstack", "ref.cast i31", "i31.get_s"]), "else", "i32.const 0", "end"];
+    // The case of the nearest frame that isn't busy or taken (the
+    // simulated world's and its answers, I811: after an inner simulated,
+    // its frames are taken while the rest outside it runs).
+    if (kind === "hnear") return {
+      name, params: [], result: "int", locals: [["k", "i32"]], uses: [], native: true,
+      body: [...free, "local.get $k", "i32.const 0", "i32.lt_s", "if void", "unreachable", "end",
+        "global.get $hs", "local.get $k", `i32.const ${FRAME}`, "i32.mul", `i32.const ${Number(op) + 1}`, "i32.add", "array.get $hstack"].join("\n"),
+    };
     if (kind === "hhas") return { name, params: [], result: "i32", locals: [["k", "i32"]], uses: [], native: true, body: [...free, "local.get $k", "i32.const 0", "i32.ge_s"].join("\n") };
     if (kind === "htake") return {
       name, params: [], result: "int", locals: [["k", "i32"], ["t", "i32"]], uses: [], native: true,
@@ -305,6 +313,15 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
     // of effect n up taken off as one value (a perform's), and put back on top.
     if (kind === "hdepth") return { name, params: [], result: "i32", locals: [], uses: [], native: true, body: "global.get $hn" };
     if (kind === "hcut") return { name, params: [["d", "i32"]], result: "i32", locals: [], uses: [], native: true, body: "local.get $d\nglobal.set $hn\ni32.const 0" };
+    // Back to d frames only if there are more (an attempt's frame its
+    // rest took off, I807); the top frame off if it is effect n's.
+    if (kind === "hdown") return { name, params: [["d", "i32"]], result: "i32", locals: [], uses: [], native: true, body: "local.get $d\nglobal.get $hn\ni32.lt_s\nif void\nlocal.get $d\nglobal.set $hn\nend\ni32.const 0" };
+    if (kind === "hdrop") return {
+      name, params: [], result: "i32", locals: [], uses: [], native: true,
+      body: ["global.get $hn", "i32.eqz", "if void", "i32.const 0", "return", "end",
+        "global.get $hs", "global.get $hn", "i32.const 1", "i32.sub", `i32.const ${FRAME}`, "i32.mul", "array.get $hstack", "ref.cast i31", "i31.get_s", `i32.const ${n}`, "i32.eq",
+        "if void", "global.get $hn", "i32.const 1", "i32.sub", "global.set $hn", "end", "i32.const 0"].join("\n"),
+    };
     if (kind === "hoff") return {
       name, params: [], result: "int", locals: [["k", "i32"], ["a", "int"]], uses: [], native: true,
       body: [
@@ -1385,7 +1402,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
         const put = inPlace(e, String);
         if (put) return put.code;
       }
-      return [...e.args.flatMap(code1), 0x10, ...u(resolve.func(e.fn)), ...(/^(handler|htake|hcatch):/.test(e.fn) ? [0xfb, 0x16, ...s(handlerCast(e.host!.t))] : []), ...(rtPartial(e.fn) ? check(d, fl) : [])];
+      return [...e.args.flatMap(code1), 0x10, ...u(resolve.func(e.fn)), ...(/^(handler|hnear|htake|hcatch):/.test(e.fn) ? [0xfb, 0x16, ...s(handlerCast(e.host!.t))] : []), ...(rtPartial(e.fn) ? check(d, fl) : [])];
       case "bool": return [0x41, ...s(e.v ? 1 : 0)];
       case "local": return [0x20, ...u(e.i)];
       case "let":
@@ -1597,7 +1614,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
         const put = inPlace(e, (i) => local(f, i));
         if (put) return put.wat.map((x) => `${d}${x}`).join("\n");
       }
-      return [...e.args.map(w), `${d}call $${e.fn}`, ...(/^(handler|htake|hcatch):/.test(e.fn) ? [`${d}ref.cast (ref ${sname(handlerCast(e.host!.t))})`] : []), ...(rtPartial(e.fn) ? check(ld) : [])].join("\n");
+      return [...e.args.map(w), `${d}call $${e.fn}`, ...(/^(handler|hnear|htake|hcatch):/.test(e.fn) ? [`${d}ref.cast (ref ${sname(handlerCast(e.host!.t))})`] : []), ...(rtPartial(e.fn) ? check(ld) : [])].join("\n");
       case "bool": return `${d}i32.const ${e.v ? 1 : 0}`;
       case "local": return `${d}local.get ${local(f, e.i)}`;
       case "let":

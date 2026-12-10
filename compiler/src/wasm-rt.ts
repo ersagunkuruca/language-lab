@@ -8910,7 +8910,7 @@ export function wasiStop(sites: { name?: string }[]): Omit<RtFn, "name"> {
 export const runtime = (name: string): RtFn => {
   // A program's own handlers (L213c8): only their shapes here; wasm.ts
   // writes each (`stackRt`), knowing its cases and its effect's number.
-  if (/^(hpush|hpop|handler|hhas|htake|hrest|hgive|hdepth|hcut|hoff|hon|hfrom|hat|hcatch|hcaught|hcatches|hclear):/.test(name)) return { name, params: [], result: "i32", locals: [], uses: [], body: "unreachable", native: true };
+  if (/^(hpush|hpop|handler|hnear|hhas|htake|hrest|hgive|hdepth|hcut|hdown|hdrop|hoff|hon|hfrom|hat|hcatch|hcaught|hcatches|hclear):/.test(name)) return { name, params: [], result: "i32", locals: [], uses: [], body: "unreachable", native: true };
   const tb = /^table\.(\w+)\.t\d+(?:\.e\d+)?(?:\.a(\d+))?$/.exec(name);
   if (tb) {
     if (!TABLES[tb[1]]) throw new Error(`no runtime function ${name}`);
