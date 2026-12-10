@@ -1632,3 +1632,21 @@ test("an Int needed where a / b gave a fraction names quotient (I565)", async ()
   assert.match(said("take(xs, length(xs) / 2)"), /take needs Int here, got Rational \(a \/ b of Ints is an exact fraction: the whole one is quotient\(a, b\)/);
   assert.match(said("take(xs, quotient(length(xs), 2))"), /\+\s+half#\w+ : \(List a\) -> List a/);
 });
+
+// I566: a word-tally probe's length(words("a b")) was told only "length
+// needs List a or Text here, got Html" (words is the html module's), and
+// get(m, k) and size(m) named only a List's item at and length.
+test("words named as html's, get and size name a Map's too (I566)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "tally", kind: "function", params: ["t"] });
+  const said = (body: string) => { try { return text("replace", { at: "tally", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("length(words(t))"), /got Html \(words is the html module's text for a page: a text's words are split\(t, " "\)\)/);
+  assert.match(said("get(t, 0)"), /no function named get; did you mean item at, value at/);
+  assert.match(said("size(t)"), /no function named size; did you mean length, map size/);
+  assert.match(said('length(split(t, " "))'), /\+\s+tally#\w+ : \(Text\) -> Int/);
+});
