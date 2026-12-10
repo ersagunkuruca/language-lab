@@ -728,6 +728,11 @@ function listsJoined(e: TEdit, text = ""): TEdit {
     return { ...e, reason: two[1] === "list of" ? `a list's items are of one type, and these are ${a} and ${b}` : `each branch gives the same type, and these give ${a} and ${b}` };
   }
   const texted = /(?:^|: |; or )(\p{L}[\p{L} ]*?) needs Text here, (and a number isn't one|got (Int|Float64|Float32|Bool|Rational|Fixed|Nat|Algebraic|Complex))\b/u.exec(e.reason);
+  // I719: the other way round, a Text where a number goes (length(t) + "a"
+  // said only that add needs Int here, got Text), and a Text where a List
+  // goes (reverse("abc") said only that reverse needs List a; at the end).
+  const numbered = /^(add|subtract|multiply|divide|power|remainder|negate) needs (?:Int|Float64|Float32|Rational|Fixed|Nat|Algebraic|Complex)(?: or \w+)* here, got Text$/.exec(e.reason);
+  if (numbered) return { ...e, reason: `${numbered[1]} works only on a Number, and a Text isn't one${numbered[1] === "add" ? "; ++ joins texts, as in show(1) ++ \"a\"" : ""}` };
   if (texted && /^(add|subtract|multiply|divide|power|remainder|negate)$/.test(texted[1])) return { ...e, reason: `${texted[1]} works only on a Number, and a Text isn't one${texted[1] === "add" ? "; ++ joins texts, as in \"a\" ++ show(1)" : texted[1] === "multiply" ? "; repeated(\"ab\", 3) is a text written over" : ""}` };
   if (texted && !/; show /.test(e.reason) && !/^(less than|more than|at most|at least|comes before|comes after|larger|smaller|equal|length|read number)$/.test(texted[1])) { const callee = texted[1]; return { ...e, reason: `${e.reason}; show gives a value's text, as in ${callee === "join text" ? "\"n = \" ++ show(n)" : `${callee}(show(x))`}` }; }
   // A library function whose name goes on from this one's and that takes
@@ -754,6 +759,7 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   const offeredDef = (n: string) => Object.keys(LIBRARY.names).some((id) => LIBRARY.names[id] === n && ["def", "builtin"].includes(LIBRARY.code.nodes[id]?.kind) && !LIBRARY.hidden.has(id));
   const kin = kins.find(offeredDef);
   if (kin) return { ...e, reason: `${e.reason}; for a ${m![2]}, write ${kin}` };
+  if (/^\p{L}[\p{L} ]*? needs List \w+ here, got Text$/u.test(e.reason)) return { ...e, reason: `${e.reason}; a Text isn't a List: characters(t) lists its characters` };
   return e;
 }
 
