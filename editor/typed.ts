@@ -452,6 +452,14 @@ export function readError(text: string, error: string, code: Code, names: Names,
     const part = !a && !b ? xs : !a ? `take(${xs}, ${b})` : !b ? `drop(${xs}, ${a})` : `take(drop(${xs}, ${a}), ${count})`;
     return `${sliced[0].slice(sliced[0].indexOf("["))} isn't Ters: a part of a list is ${part}`;
   }
+  // A pipe told as the call it stands for (I724: xs |> map(f) was told
+  // sum(map(xs, f)) whatever was piped).
+  const piped = /\|>\s*([\p{L}_][\p{L}\p{N}_' ]*?)\s*(?:\(((?:[^()]|\([^()]*\))*)\))?\s*(?=$|\)|,|\|>)/u.exec(plain);
+  if (piped) {
+    const before = plain.slice(0, piped.index).trimEnd();
+    const lhs = /[)\]]$/.test(before) ? grouped(before) : /[\p{L}\p{N}_'.]+$/u.exec(before)?.[0];
+    if (lhs) return `|> isn't Ters: call the function on it, as in ${piped[1]}(${[lhs, piped[2]?.trim()].filter(Boolean).join(", ")})`;
+  }
   // A map's value by its key (I717: m["a"] was told “[   ]” isn't Ters).
   const keyed = /([\p{L}_][\p{L}\p{N}_']*)\s*\[\s*("(?:[^"\\]|\\.)*")\s*\]/u.exec(text);
   if (keyed) return `[${keyed[2]}] isn't Ters: a map's value for a key is value at(${keyed[1]}, ${keyed[2]})`;
@@ -502,7 +510,9 @@ export function readError(text: string, error: string, code: Code, names: Names,
   if (/(?:^|[(,=])\s*if\s/.test(bare) && /\sthen\s/.test(bare) && !/\belse\b/.test(bare)) return "an if needs an else, as in if x > 1 then a else b (an action's else can be unit)";
   const word = /^\s*(def|fun|func|function|fn|var|val|const)\s+[\p{L}_]/u.exec(bare);
   if (word && !own(`${word[1]} `)) return "a definition is named f(x) = x + 1, and a step y = 1; y + 1, with no word before it";
-  if (/^\s*return\s+\S/.test(bare) && !own("return ")) return "Ters has no return: a definition's body is its value, as in f(x) = x + 1";
+  // Or in a function's braces (I724: (x) => { return x + 1 } said
+  // "nothing is named return x").
+  if (/(?:^|[{;(,>])\s*return\s+\S/.test(bare) && !own("return ")) return "Ters has no return: a definition's body is its value, as in f(x) = x + 1";
   const open: string[] = [], pair: Record<string, string> = { ")": "(", "]": "[", "}": "{", "›": "‹" };
   for (const c of bare) {
     if ("([{‹".includes(c)) open.push(c);
@@ -728,6 +738,11 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // I724: map(xs, show(x)) said only "map needs (a) -> b here, got Text",
+  // map(xs, () => 1) "got () -> a".
+  const wanting = /^(\p{L}[\p{L} ]*?) needs \((\w+)\) -> \w+ here, got (.+)$/u.exec(e.reason);
+  if (wanting && /^\(\) ->/.test(wanting[3])) return { ...e, reason: `${e.reason}; the function ${wanting[1]} is given takes one input, as in (x) => …` };
+  if (wanting && !/^\(/.test(wanting[3])) return { ...e, reason: `${e.reason}; a function goes here, as in (x) => …` };
   // I723: xs.head said only that head belongs to one case of List.
   if (/^(head|tail) belongs to one case of List;/.test(e.reason)) return { ...e, reason: `${e.reason}; the first item is item at(xs, 0, otherwise), the rest drop(xs, 1)` };
   // I722: not x > 1 is (not x) > 1, said only "more than needs Bool here".
@@ -1837,6 +1852,10 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
     // I902: k.first() was told first(k), the Choice's default.
     if (method && /^(first|head)$/.test(method[2]) && !call[2].trim()) return { error: `there's no function named ${call[1]}: the first item is item at(${method[1]}, 0, otherwise)` };
+    // I906: k.charAt(1) and k.charCodeAt(0) were told charAt(k, 1), which
+    // nothing is named; a text's character is a slice of one.
+    const charPart = method && /^(charAt|charCodeAt|codePointAt)$/.test(method[2]) && topLevel(call[2])?.length === 1 ? `slice(${method[1]}, ${call[2].trim()}, ${/^\d+$/.test(call[2].trim()) ? +call[2].trim() + 1 : `${call[2].trim()} + 1`})` : undefined;
+    if (charPart) return { error: `there's no function named ${call[1]}: ${method![2] === "charAt" ? `a text's character is ${charPart}` : `a character's number is character code(${charPart})`}` };
     // I905: an Option's value taken (k.unwrap(), k.getOrElse(0)) was told
     // unwrap(k), which nothing is named.
     if (method && /^(unwrap|unwrapOr|unwrap_or|getOrElse|get_or_else|orElse|or_else|expect)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a value that may be missing is an Option, and first(value of(${method[1]}), else ${call[2].trim() && !/^expect$/.test(method[2]) ? call[2].trim() : "d"}) gives a default` };
@@ -2112,7 +2131,7 @@ const ELSEWHERE: Record<string, string[]> = {
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], zip: ["zipped"], panic: ["abort"], error: ["abort"], die: ["abort"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
-  toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
+  toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
 };
 // The digits of a whole number written with an exponent or a point, exactly:
 // 1.0e21 is 1000000000000000000000; undefined where it isn't whole.

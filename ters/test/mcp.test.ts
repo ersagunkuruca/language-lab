@@ -1808,3 +1808,22 @@ test("!==, isdigit, at, round to places and unwrap are told Ters's (I905)", asyn
   assert.match(said("round(k, 2)"), /round takes 1 input, given 2; show decimals\(x, 2\)/);
   assert.match(said("k.getOrElse(0)"), /first\(value of\(k\), else 0\) gives a default/);
 });
+
+// I906: ord, chr and String.fromCharCode named nothing Ters has, and
+// k.charAt(1) / k.charCodeAt(0) were told charAt(k, 1), which nothing is named.
+test("ord, chr, charAt and charCodeAt are told Ters's (I906)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "coded", kind: "function", params: ["k"] });
+  const said = (body: string) => { try { return text("replace", { at: "coded", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("ord(k)"), /did you mean character code/);
+  assert.match(said("chr(k)"), /did you mean character\?/);
+  assert.match(said("String.fromCharCode(k)"), /Ters's is character\(k\)/);
+  assert.match(said("k.charAt(i)"), /a text's character is slice\(k, i, i \+ 1\)/);
+  assert.match(said("k.charCodeAt(0)"), /a character's number is character code\(slice\(k, 0, 1\)\)/);
+  assert.match(said("k.chars()"), /as in characters\(k\)/);
+});
