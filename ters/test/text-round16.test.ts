@@ -154,6 +154,17 @@ test("h(1)(2) says there's no h, and resume is told the arm's name", () => {
   assert.match(fill("b", ["ys"], "resume(unit)(cons(1, ys))"), /^refused: there's no function named resume: a handler's arm names what goes on/);
 });
 
+// I532: a case named as its interface's operation, given a value, is the
+// operation called: describe(car(…)) was read as Describe's case.
+test("describe(car(…)) is Describe's operation, not its case", () => {
+  const { s, fill } = session();
+  s.define("Car", "type", [], "car(make: Text, year: Int)");
+  s.define("Describe", "interface", ["a"], "describe: (a) -> Text");
+  s.define("describe car", "value", []);
+  s.replace(/□#(\w+)/.exec(s.view("describe car"))![1], "describe((c) => c.make)");
+  assert.doesNotMatch(fill("go", [], "print(describe(car(\"fiat\", 1972)))"), /^refused/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
