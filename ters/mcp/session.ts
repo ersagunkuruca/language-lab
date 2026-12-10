@@ -1825,6 +1825,9 @@ function patternMatch(on: string[], rows: PRow[], fallback: string, fresh: (base
       const said = mine.map((r) => r.pats[col]).filter((p): p is Extract<P, { k: "con" }> => p.k === "con").map((p) => p.args[i]);
       const named = (p: P) => (p.k === "var" || p.k === "as" ? p.name : undefined);
       const name = said.map(named).find(Boolean);
+      // A field no row names or tests is _, as written (I557: `cons(cons(x,
+      // _), rest)` read back as `cons(cons(x, rest 2), rest)`).
+      if (said.every((p) => p.k === "any")) return "_";
       return name && !on.includes(name) && said.every((p) => named(p) === undefined || named(p) === name) ? name : fresh(h === "cons" ? (i ? "rest" : "item") : "field");
     });
     const sub = mine.map((r) => { const p = r.pats[col]; return p.k === "con" ? { ...r, pats: without(r.pats, p.args) } : taking(r, fields.map((): P => ({ k: "any" }))); });

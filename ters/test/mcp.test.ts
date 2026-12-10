@@ -1462,3 +1462,21 @@ test("++ between lists leads among other readings' reasons (I556)", async () => 
   assert.throws(() => text("replace", { at: "run", find: "□", text: body("log ++ [show(e.at) ++ e.name]") }), /replace: \+\+ joins texts, and this is a List Text: two lists join with append\(a, b\)\n/);
   assert.match(text("replace", { at: "run", find: "□", text: body("append(log, [show(e.at) ++ e.name])") }), /\+\s+run#\w+ : \(List Event, List Text, a\) -\[Diverge\]-> List Text/);
 });
+
+// I557: a field no row names or tests inside a nested pattern was named
+// fresh, `cons(cons(x, _), rest)` read back as `cons(cons(x, rest 2), rest)`
+// (a round trip of a transpose probe found it); it is _ as written.
+test("a field nobody names in a nested pattern stays _ (I557)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "heads", kind: "function", params: ["rows"] });
+  const printed = text("replace", { at: "heads", find: "□", text: "match rows\n  nil → nil\n  cons(nil, rest) → heads(rest)\n  cons(cons(x, _), rest) → cons(x, heads(rest))" });
+  assert.match(printed, /cons\(cons\(x#\w+, _#\w+\), rest#\w+\) → cons\(x, heads\(rest\)\)/);
+  assert.doesNotMatch(printed, /rest 2/);
+  text("define", { name: "tails", kind: "function", params: ["rows"] });
+  assert.match(text("replace", { at: "tails", find: "□", text: "match rows\n  nil → nil\n  cons(nil, rest) → tails(rest)\n  cons(cons(_, t), rest) → cons(t, tails(rest))" }), /cons\(cons\(_#\w+, t#\w+\), rest#\w+\) → cons\(t, tails\(rest\)\)/);
+});
