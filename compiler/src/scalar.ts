@@ -553,7 +553,7 @@ export type SExpr =
   // the search starts on each, and once it ends however it ends: a
   // program's own handler's frame taken there and given back, or a
   // perform's frame, taken for its case, given back there and taken again.
-  | { k: "released"; body: SExpr; release: SExpr; t: LType; st?: number; outside?: [SExpr, SExpr]; drain?: number }
+  | { k: "released"; body: SExpr; release: SExpr; t: LType; st?: number; outside?: [SExpr, SExpr]; drain?: number; lifts?: Id }
   // W4d, gone after lowering: `one of` a list (t), anywhere, and a
   // handler's search (first, optional, all, count) to be made into code
   // once it's known whether it has several answers.
@@ -4869,8 +4869,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // only searches (I485).
       const bc = body as Extract<SExpr, { k: "closure" }>, bt: FType = bc.t.waits && !waits(funcs[bc.fn].body) ? (({ waits: _, ...t0 }) => t0)(bc.t) : bc.t;
       const i = f.locals.push("i32") - 1;
+      const run: SExpr = { k: "apply", fn: body, t: bt, args: [], tail: false, tmp: f.locals.push(bt) - 1 };
       return { k: "let", i, value: { k: "rt", fn: `hpush:${e}`, args: cases, host: { t: "i32", partial: false } },
-        body: { k: "released", body: { k: "apply", fn: body, t: bt, args: [], tail: false, tmp: f.locals.push(bt) - 1 }, release: { k: "rt", fn: `hpop:${e}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", e), stackOp("hgive", e)] } };
+        body: { k: "released", body: run, release: { k: "rt", fn: `hpop:${e}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", e), stackOp("hgive", e)], ...(!opts.host && !fibers ? { lifts: e } : {}) } };
     }
     return { k: "rt", fn: `handleOps:${e}${t === "i32" ? ":bool" : ""}${finTag}`, args: [body, ...cases, ...finished], host: { t, partial: true } };
   }
@@ -7041,7 +7042,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         const [enter, leave] = e.outside;
         // The answer worked out first, with the frame on (`now()` last in
         // a simulated world's action read the world's clock, C413).
-        const rest: Cont = { gen: (v) => { const x = g.locals.push(typeIn(v, g)) - 1; return { k: "let", i: x, value: v, body: { k: "let", i: g.locals.push("i32") - 1, value: enter, body: { k: "released", body: k.gen(local(x), false), release: leave, t: "i32", st: g.locals.push("i32") - 1 } } }; } };
+        const rest: Cont = { gen: (v) => {
+          const x = g.locals.push(typeIn(v, g)) - 1, on = g.locals.push(e.lifts ? "host" : "i32") - 1;
+          // A handler's frame lifted off while its rest runs when it's the
+          // top one, put back after (I812): a rest kept and run later from
+          // a queue (simulated's, together's) doesn't carry it, taken, into
+          // every round after.
+          const [enter1, leave1] = e.lifts ? [{ k: "rt", fn: `hlift:${e.lifts}`, args: [], host: { t: "host", partial: false } } as SExpr, { k: "rt", fn: `hland:${e.lifts}`, args: [local(on)], host: { t: "i32", partial: false } } as SExpr] : [enter, leave];
+          return { k: "let", i: x, value: v, body: { k: "let", i: on, value: enter1, body: { k: "released", body: k.gen(local(x), false), release: leave1, t: "i32", st: g.locals.push("i32") - 1 } } };
+        } };
         const ran = cps(e.body, rest, false, g);
         if (e.drain === undefined) return { ...e, body: ran, t: "i32" };
         // simulated's body (simBegun): what its world kept run after it.
