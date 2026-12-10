@@ -326,7 +326,7 @@ export function fill(code: Code, names: Names, info: Info, hole: Id, f: Filling,
 // language named with Ters's own, a bracket left open, else the token the
 // reader stopped at. The reader's own words ("a binder", "unexpected text
 // at 3") named neither the token nor what to write instead.
-const FOREIGN: [RegExp, string][] = [
+const FOREIGN: [RegExp, string, true?][] = [
   [/===?/, "equality is one =, as in if x = 1 then …"],
   [/&&/, "write and"],
   [/\|\|/, "write or"],
@@ -343,8 +343,12 @@ const FOREIGN: [RegExp, string][] = [
   [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, otherwise)"],
   [/\blambda\b|\\(?=[\p{L}_])/u, "a function is (x) => x + 1"],
   // I538: braces and single quotes were said as "unexpected text at 2".
-  [/\{/, "a set is as set([1, 2]), a map as map([(\"a\", 1)])"],
+  // I559: only braces around items, not steps (`{ c = 3; max(2, c) }`
+  // led with this, hiding "no function named max").
+  [/\{(?=[^{};=]*[,:][^{};=]*\})|\{(?=\s*\})/, "a set is as set([1, 2]), a map as map([(\"a\", 1)])"],
   [/(?<![\p{L}\p{N}_'])'[^'\s]*'|`[^`]*`/u, "a text is in double quotes, as in \"a\""],
+  // I559: `item([1], 0) otherwise 0` was "no case named item".
+  [/(?<=[\p{L}\p{N}_')\]][ \t]+)otherwise\b(?![ \t]*(?:→|->))/u, "otherwise after a value isn't read: it starts a match's last case, and a default where there may be no answer is first(x, else 0)", true],
   // I542: a step is written as the text prints one (I538 sent it to a menu).
   [/^let\b(?=\s)/, "a step is y = 1; y + 1"],
   // I542: these were said as "“_000” isn't read" and "no case named show".
@@ -366,7 +370,7 @@ export function missingName(reason: string): string | undefined {
 }
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
-  for (const [re, say] of FOREIGN) { const m = re.exec(bare); if (m) return `${m[0]} isn't Ters: ${say}`; }
+  for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
   const open: string[] = [], pair: Record<string, string> = { ")": "(", "]": "[", "}": "{", "›": "‹" };
   for (const c of bare) {
     if ("([{‹".includes(c)) open.push(c);
@@ -1587,7 +1591,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // t.upper() said only that there's no function named t.upper).
     const method = !alts.length ? /^([\p{L}_][\p{L}\p{N}_' ]*)\.([\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(call[1]) : null;
     const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
+    if (method && /^(is ?empty|isEmpty|empty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list is empty when ${method[1]} = []` };
     if (method) return { error: `there's no function named ${call[1]}: a function is called on the value, as in ${method[2]}(${[method[1], call[2].trim()].filter(Boolean).join(", ")})${fnNames!.includes(method[2]) ? "" : closest(method[2], fnNames!, scope)}` };
+    // A test for empty is a comparison (I548: is empty(xs) said only that
+    // there's no function named is empty).
+    if (!alts.length && /^(is ?empty|isEmpty|empty)$/.test(call[1])) return { error: `there's no function named ${call[1]}: a list is empty when ${call[2].trim() || "xs"} = []` };
     if (!alts.length && call[1] === "resume") return { error: "there's no function named resume: a handler's arm names what goes on, as in ask(q) with rest → rest(answer)" };
     const side = !alts.length ? juxtaposed(call[1], code, names, call[2].trim()) : undefined;
     if (side) return { error: `there's no function named ${call[1]}: a function's inputs go in parentheses, as in ${side}` };
