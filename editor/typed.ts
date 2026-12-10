@@ -1888,6 +1888,12 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // nothing is named; a list is never changed in place.
     const inPlace = method && !call[2].trim() ? ({ pop: `its last item is item at(reverse(${method[1]}), 0, otherwise), the rest take(${method[1]}, length(${method[1]}) − 1)`, clear: "an empty one is []", copy: `so ${method[1]} needs no copy`, clone: `so ${method[1]} needs no copy` } as Record<string, string>)[method[2]] : undefined;
     if (inPlace) return { error: `there's no function named ${call[1]}: a list is never changed in place${inPlace.startsWith("so") ? ", " : ": "}${inPlace}` };
+    // I731: xs.sort((a, b) => a - b) was told sort(xs, …), which takes one
+    // input; xs.slice(1) slice(xs, 1), which takes three; Array.from(xs)
+    // from(Array, xs).
+    if (method && method[2] === "sort" && /=>|↦/.test(call[2])) return { error: `there's no function named ${call[1]}: sort(${method[1]}) puts numbers in order by value, and sort with(${method[1]}, (a, b) => compare(b, a)) takes a function giving an Order` };
+    if (method && /^(slice|substring|substr)$/.test(method[2]) && topLevel(call[2])?.length === 1) return { error: `there's no function named ${call[1]}: ${method[2] === "slice" ? `a list's items from ${call[2].trim()} on are drop(${method[1]}, ${call[2].trim()}), ` : ""}a text's characters from ${call[2].trim()} on are slice(${method[1]}, ${call[2].trim()}, length(${method[1]}))` };
+    if (method && /^(Array|List)$/.test(method[1]) && /^(from|of)$/.test(method[2])) return { error: `there's no function named ${call[1]}: ${method[2] === "of" ? `a list is written [${call[2].trim()}]` : `a list needs no making: ${call[2].trim()} is used as it is`}` };
     // I730: xs.at(-1) was told item at(xs, -1).
     if (method && /^(at|get|nth)$/.test(method[2]) && /^\s*[-−]\s*1\s*$/.test(call[2])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${method[1]}), 0, otherwise)` };
     // I725: k.isNotEmpty() and k.getOrDefault(1, 0) were told isNotEmpty(k),
@@ -2175,7 +2181,7 @@ const ELSEWHERE: Record<string, string[]> = {
   // I725: a map's methods (k.delete(1), k.containsKey(1), k.items(), dict()).
   remove: ["remove key", "remove item"], delete: ["remove key", "remove item"], containsKey: ["has key"], has: ["has key", "has item"], items: ["entries of", "items of"], dict: ["as map"], toDouble: ["as float64"],
   // I728: xs.insert(0, 1), xs.extend([1]) and divmod(x, 2).
-  insert: ["inserted at"], extend: ["append"], divmod: ["quotient", "remainder"],
+  insert: ["inserted at"], extend: ["append"], flat: ["flatten"], divmod: ["quotient", "remainder"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
 };
