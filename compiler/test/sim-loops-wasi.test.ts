@@ -27,6 +27,9 @@ const programs: [string, [string, string[], string][], string][] = [
   // attempt's frame comes off as its rest starts.
   ["done(7)\n", [["loop", ["n"], "{ r = attempt(() => { t = start timer(1.0); await(t); 7 }); if n = 1 then r else loop(n - 1) }"]], "print(show(simulated(1.0, () => loop(20000))))"],
   ["done(done(1))\n", [["loop", ["n"], "{ r = attempt(() => attempt(() => { t = start timer(1.0); await(t); if n = 2 then abort(\"two\") else n })); if n = 1 then r else loop(n - 1) }"]], "print(show(simulated(1.0, () => loop(10000))))"],
+  // A program's own handler around the await (I812): its frame, taken
+  // while the rest after it ran, went along with every rest kept after.
+  ["40000\n", [["one", [], "{ t = start timer(1.0); await(t); ask() }"], ["asked", [], "handle one(); ask() → 2"], ["loop", ["n", "acc"], "if n = 0 then acc else { r = asked(); loop(n - 1, acc + r) }"]], "print(show(simulated(1.0, () => loop(20000, 0))))"],
   // After a simulated inside another's world, now and await are the
   // outer world's again (I811: they read the inner's frames, taken).
   ["[5, 3, 4]\n", [], "print(show(simulated(1.0, () => { t = start timer(3.0); await(t); a = simulated(2.0, () => { t = start timer(5.0); await(t); now() }); b = now(); t2 = start timer(1.0); await(t2); [a, b, now()] })))"],
@@ -40,6 +43,7 @@ test("loops of awaits, together, within and attempt under simulated run 20,000 r
     writeFileSync(join(dir, "names.default.json"), "{}\n");
     const ask = (tool: string, args: Record<string, unknown>) => { const r = call(tool, args); assert.ok(!r.error, r.text); };
     ask("open", { path: dir });
+    ask("define", { name: "Ask", kind: "effect", first: "ask() returns Int" });
     for (const [d, params] of defs) ask("define", { name: d, kind: "function", params });
     for (const [d, , body] of defs) ask("replace", { at: d, find: "□", text: body });
     ask("define", { name: "main", kind: "function", params: [] });
