@@ -1665,3 +1665,18 @@ test("a where after a value names a step (I567)", async () => {
   assert.match(said("show(a + 1) where a = 1"), /a where after a value isn't read: a step comes first and the value after it, as in a = 1; a \+ 1/);
   assert.match(said("first(value of(first where([1], (x) => x = k)), else 0)"), /\+\s+shown#\w+ : \(a\) -> a where a is a Number/);
 });
+
+// I568: a capitalizing probe's take text(w, 1) was told "a function's
+// inputs go in parentheses, as in take(text(w, 1))", and take takes two.
+test("a name and its input side by side only for a function of one input (I568)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "cap", kind: "function", params: ["w"] });
+  const said = (body: string) => { try { return text("replace", { at: "cap", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("take text(w, 1)"), /there's no function named take text; did you mean slice/);
+  assert.match(said("length characters(w)"), /a function's inputs go in parentheses, as in length\(characters\(w\)\)/);
+});
