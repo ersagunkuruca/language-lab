@@ -610,6 +610,69 @@ test("is, new, triple quotes and raw texts as Ters writes them", () => {
   assert.equal(fill("f", ["x"], 'show("a\\nb")'), 'f(x) = show("a\\nb")');
 });
 
+// I728: Python's list methods and divmod were told a name nothing has
+// (xs.pop() as pop(xs), xs.insert(0, 1) as insert(xs, 0, 1)).
+test("a list's methods that change it in place, insert, extend, divmod and isinstance", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.pop())"), "refused: there's no function named xs.pop: a list is never changed in place: its last item is item at(reverse(xs), 0, otherwise), the rest take(xs, length(xs) − 1)");
+  assert.equal(fill("b", ["xs"], "show(xs.clear())"), "refused: there's no function named xs.clear: a list is never changed in place: an empty one is []");
+  assert.equal(fill("c", ["xs"], "show(xs.copy())"), "refused: there's no function named xs.copy: a list is never changed in place, so xs needs no copy");
+  assert.equal(fill("d", ["xs"], "show(xs.insert(0, 1))"), "refused: there's no function named xs.insert: a function is called on the value, as in inserted at(xs, 0, 1)");
+  assert.equal(fill("e", ["xs"], "show(xs.extend([1]))"), "refused: there's no function named xs.extend: a function is called on the value, as in append(xs, [1])");
+  assert.equal(fill("f", ["x"], "show(divmod(x, 2))"), "refused: there's no function named divmod; did you mean quotient, remainder?");
+  assert.equal(fill("g", ["x"], "show(isinstance(x, int))"), "refused: isinstance isn't Ters: a type is known before the program runs, not asked of a value: a match tells a type's cases apart");
+});
+
+// I729: () where unit goes was told "a choice of two is if c then a else
+// b" or "expected a value" (Language lane's big117).
+test("() is told to be written unit", () => {
+  const { fill } = session();
+  const unit = "refused: () isn't Ters's unit: write unit, as in if x = 0 then unit else print(\"a\")";
+  assert.equal(fill("a", ["x"], 'evens = (n) => if n = 0 then () else evens(n - 1); evens(x)'), unit);
+  assert.equal(fill("b", ["x"], 'if x = 0 then print("a") else ();'), unit);
+  assert.equal(fill("c", ["x"], 'print("a"); rest(())'), unit);
+  assert.equal(fill("d", ["x"], "show(now())"), "d(x) = show(now())");
+});
+
+// I730: let y = 1 in y was told "x in xs isn't read", 1 to 5 range
+// from(1, 4) whatever its numbers, xs.at(-1) item at(xs, -1), xs.last
+// only that there's no field named last, xs.first only the Tuples.
+test("let, ranges with their numbers, and a list's last and first", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(let y = 1 in y)"), "refused: let isn't Ters: a step is written y = 1; y + 1");
+  assert.equal(fill("b", ["x"], "show(1 to 5)"), "refused: 1 to 5 isn't Ters: the Ints from 1 to 5 are range from(1, 6), the end left out");
+  assert.equal(fill("c", ["x"], "show(1 until 5)"), "refused: 1 until 5 isn't Ters: the Ints from 1 up to 5 are range from(1, 5), the end left out");
+  assert.equal(fill("d", ["xs"], "show(xs.at(-1))"), "refused: there's no function named xs.at: the last item is item at(reverse(xs), 0, otherwise)");
+  assert.equal(fill("e", ["xs"], "show(xs.last)"), "refused: there's no field named last: the last item is item at(reverse(xs), 0, otherwise)");
+  assert.match(fill("f", ["xs"], "show(xs.first)"), /; if xs is a list, its first item is item at\(xs, 0, otherwise\)$/);
+});
+
+// I731: xs.sort((a, b) => a - b) was told sort(xs, …), which takes one
+// input; xs.slice(1) slice(xs, 1), which takes three; Array.from(xs)
+// from(Array, xs); xs.flat() flat(xs).
+test("a sort given a comparison, a slice from a position, Array.from and flat", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.sort((a, b) => a - b))"), "refused: there's no function named xs.sort: sort(xs) puts numbers in order by value, and sort with(xs, (a, b) => compare(b, a)) takes a function giving an Order");
+  assert.equal(fill("b", ["xs"], "show(xs.slice(1))"), "refused: there's no function named xs.slice: a list's items from 1 on are drop(xs, 1), a text's characters from 1 on are slice(xs, 1, length(xs))");
+  assert.equal(fill("c", ["x"], "show(x.substring(1))"), "refused: there's no function named x.substring: a text's characters from 1 on are slice(x, 1, length(x))");
+  assert.equal(fill("d", ["xs"], "show(Array.from(xs))"), "refused: there's no function named Array.from: a list needs no making: xs is used as it is");
+  assert.equal(fill("e", ["xs"], "show(Array.of(1, 2))"), "refused: there's no function named Array.of: a list is written [1, 2]");
+  assert.equal(fill("f", ["xs"], "show(xs.flat())"), "refused: there's no function named xs.flat: a function is called on the value, as in flatten(xs)");
+});
+
+// I732: Ruby's forms: xs.empty? was told "a choice of two is if x < 1
+// then a else b", x.to_s and xs.uniq only that no field has the name,
+// puts x that nothing is named puts x, xs.size only Queue and File info.
+test("Ruby's question methods, to_s, uniq, puts and size", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.empty?)"), "refused: xs.empty? isn't Ters: a question about a value is a comparison or a function's answer, as in xs = []");
+  assert.equal(fill("b", ["x"], "show(x.even?)"), "refused: x.even? isn't Ters: a question about a value is a comparison or a function's answer, as in remainder(x, 2) = 0");
+  assert.equal(fill("c", ["x"], "show(x.to_s)"), "refused: there's no field named to_s: Ters's is show(x)");
+  assert.equal(fill("d", ["xs"], "show(xs.uniq)"), "refused: there's no field named uniq: Ters's is as set(xs)");
+  assert.equal(fill("e", ["x"], "show(puts x)"), "refused: nothing is named puts x here: a function's inputs go in parentheses, as in print(x)");
+  assert.match(fill("f", ["xs"], "show(xs.size)"), /; if xs is a list, its length is length\(xs\)$/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

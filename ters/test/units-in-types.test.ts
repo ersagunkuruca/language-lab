@@ -24,6 +24,19 @@ test("a unit reads back as formatUnit writes it", () => {
   for (const s of ["Float64", "metre", "m/s/s", ""]) assert.equal(parseUnit(s), null, s);
 });
 
+// I910: temperature and amount of substance are SI base units too; a
+// Float64 K field was refused "no type named K".
+test("kelvin and mole are base units: written, printed and checked", () => {
+  for (const s of ["K", "mol", "mol/m³", "m²·kg/s²·K"]) assert.equal(formatUnit(parseUnit(s)!), s);
+  assert.deepEqual(parseUnit("J/mol·K"), parseUnit("m²·kg/s²·mol·K"));
+  const s = program(["sample(temp: Float64 K, amount: Float64 mol, size: Float64 m)"]);
+  assert.match(s.view("Body"), /sample\(temp#\w+: Float64 K, amount#\w+: Float64 mol, size#\w+: Float64 m\)/);
+  const fill = (name: string, text: string) => { s.define(name, "function", ["b"]); return s.replace(/□#(\w+)/.exec(s.view(name))![1], text); };
+  fill("warmer", "b.temp + b.temp");
+  assert.equal(s.errors(), "ok");
+  assert.throws(() => fill("wrong", "b.temp + b.size"), /units don't agree here: temp\(…\) is K, size\(…\) is m/);
+});
+
 function program(text: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "units-in-types-"));
   writeFileSync(join(dir, "code.json"), JSON.stringify({ defs: [], nodes: {} }));

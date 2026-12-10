@@ -1256,7 +1256,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   });
   // The world's waits on JavaScript go on by a resumed run there (C181,
   // handledThen), not by a rest a case keeps (I587).
-  const notAroundSeveral = (e: Id) => laterEffs.has(e) && !fibers && (!opts.host || (keepsRest(e) && e !== AWAIT && e !== WAIT && e !== TIME));
+  // Or one whose case answers at once but performs such an effect (I577's,
+  // Emit's case putting state, with state outside): that perform's rest
+  // is the search's too (I821).
+  const keepsRestIn = (e: Id, seen = new Set<Id>()): boolean => keepsRest(e) || (!seen.has(e) && (seen.add(e), (nodesOfKindIn(code.nodes, "arm") as NodeOf<"arm">[]).some((a) => {
+    if (info.owner.get(a.variant) !== e) return false;
+    const own = ownEffects(code, info, a.body);
+    return !!own && [...own].some((x) => x !== e && laterEffs.has(x) && x !== AWAIT && x !== WAIT && x !== TIME && keepsRestIn(x, seen));
+  })));
+  const notAroundSeveral = (e: Id) => laterEffs.has(e) && !fibers && (!opts.host || (keepsRestIn(e) && e !== AWAIT && e !== WAIT && e !== TIME));
   // A handler of one around an action whose choices go out past it: C's
   // fiber runs the action once, not by a rest it's given (I584).
   const notHandledAroundSeveral = (e: Id) => laterEffs.has(e) && (fibers || notAroundSeveral(e));

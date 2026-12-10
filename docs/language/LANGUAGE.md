@@ -1781,7 +1781,8 @@ function backwards is like running a test, not a change to the program.
 Declare a unit on a parameter, or write a number with one (`9.81 m/s²`), and
 the rest is inferred: `period` is in seconds, `drift` and `drop` in metres.
 A plain number is dimensionless, so a plain `29.62` where a length is needed
-is a type error. Radians are gone as a base unit: an angle is a plain number,
+is a type error. The base units are SI's m, s, kg, A, K and mol (I910).
+Radians are gone as a base unit: an angle is a plain number,
 as in SI. A record's field can say its unit in its type, `speed: Float64 m/s`
 (L252): what a case is made with, what reading the field gives and what a
 match takes out of it are in that unit. The view prints units on fields and

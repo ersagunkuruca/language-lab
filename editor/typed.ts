@@ -369,7 +369,7 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/(?<![\p{L}\p{N}_'])function\s*\(/u, "a function is (x) => x + 1", true],
   [/(?<![\p{L}\p{N}_'])(?:case\s+\S[^]*\s+of|switch\s*\()/u, "a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3", true],
   [/<\|/, "call the function on it, as in sum(xs)"],
-  [/(?<![\p{L}\p{N}_'])(?:typeof|instanceof)(?![\p{L}\p{N}_'])/u, "a type is known before the program runs, not asked of a value: a match tells a type's cases apart"],
+  [/(?<![\p{L}\p{N}_'])(?:typeof|instanceof|isinstance)(?![\p{L}\p{N}_'])/u, "a type is known before the program runs, not asked of a value: a match tells a type's cases apart"],
   [/(?<=[\p{L}\p{N}_')\]]\s+)is\s+(?:not\s+)?(?:None|null|nil|undefined)\b/u, "an Option with no value is none: x = none tests it"],
   // I727: x is 1 said "nothing is named x is 1", new Map() "there's no
   // function named new Map".
@@ -444,6 +444,23 @@ export function readError(text: string, error: string, code: Code, names: Names,
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
   // I700: an f-string read as a case f given a text.
   if (/(?<![\p{L}\p{N}_'])[fF]"/u.test(text)) return `f"…" isn't Ters: a text with a value in it is "n = " ++ show(n)`;
+  // I729: () said "expected a value", or in an if "a choice of two is if c
+  // then a else b".
+  if ([...bare.matchAll(/([\p{L}\p{N}_')\]]*)\s*\(\s*\)(?!\s*(?:=>|->|↦))/gu)].some((m) => /^(|then|else|and|or|not|return)$/.test(m[1]))) return "() isn't Ters's unit: write unit, as in if x = 0 then unit else print(\"a\")";
+  // I730: 1 to 5 was told range from(1, 4) whatever its numbers, and
+  // 1 until 5 "“until” isn't read".
+  const ranged = /(?<![\p{L}\p{N}_'.])(\d+)\s*(\bto\b|\buntil\b|\.\.<|\.\.=?)\s*(\d+)(?![\d.])/u.exec(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'));
+  if (ranged && !/^\s*\[/.test(text.slice(Math.max(0, ranged.index - 1), ranged.index))) {
+    const end = /until|<$/.test(ranged[2]) ? Number(ranged[3]) : Number(ranged[3]) + 1;
+    return `${ranged[0]} isn't Ters: the Ints from ${ranged[1]} ${/until|<$/.test(ranged[2]) ? "up to" : "to"} ${ranged[3]} are range from(${ranged[1]}, ${end}), the end left out`;
+  }
+  // I732: Ruby's xs.empty? and x.even? were told "a choice of two is if x
+  // < 1 then a else b".
+  const asked = /([\p{L}_][\p{L}\p{N}_']*)\.([\p{L}_][\p{L}\p{N}_']*)\?(?![.?\p{L}])/u.exec(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'));
+  if (asked) {
+    const v = asked[1], test = ({ empty: `${v} = []`, blank: `${v} = ""`, zero: `${v} = 0`, nil: `${v} = none`, none: `${v} = none`, even: `remainder(${v}, 2) = 0`, odd: `remainder(${v}, 2) = 1`, positive: `${v} > 0`, negative: `${v} < 0` } as Record<string, string>)[asked[2]];
+    return `${asked[0]} isn't Ters: a question about a value is a comparison or a function's answer${test ? `, as in ${test}` : ""}`;
+  }
   // I727: """a""" said "unexpected text", r"a" "no case named r".
   if (/"""/.test(text)) return `"""…""" isn't Ters: a text is in one pair of double quotes, and a line break in it is \\n, as in "a\\nb"`;
   if (/(?<![\p{L}\p{N}_'])[rR]"/u.test(text)) return `r"…" isn't Ters: a text is in double quotes, and a \\ in it is written \\\\`;
@@ -504,6 +521,8 @@ export function readError(text: string, error: string, code: Code, names: Names,
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
   // x in xs, read where texts are kept as "" (I720: "a" in "abc" was
   // said as "“in” isn't read", the text blanked before it).
+  // I730: let y = 1 in y was told "x in xs isn't read".
+  if (/(?<![\p{L}\p{N}_'])let\s+[\p{L}_][\p{L}\p{N}_' ]*=/u.test(bare) && ![...(scope?.keys() ?? []), ...Object.values(names)].some((n) => n.startsWith("let "))) return "let isn't Ters: a step is written y = 1; y + 1";
   if (/(?<=[\p{L}\p{N}_')\]"]\s+)in\s+(?=[\p{L}_\[("])/u.test(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) return "x in xs isn't read: whether a list holds an item is contains(xs, 1), and a text a part contains text(t, \"a\")";
   // I709: a function written as its body alone, keep(xs, x > 1), said only
   // that nothing is named x.
@@ -1872,6 +1891,18 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // unwrap(k), which nothing is named.
     if (method && /^(unwrap|unwrapOr|unwrap_or|getOrElse|get_or_else|orElse|or_else|expect)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a value that may be missing is an Option, and first(value of(${method[1]}), else ${call[2].trim() && !/^expect$/.test(method[2]) ? call[2].trim() : "d"}) gives a default` };
     if (method && /^(is ?empty|isEmpty|empty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list is empty when ${method[1]} = []` };
+    // I728: xs.pop(), xs.clear() and xs.copy() were told pop(xs), which
+    // nothing is named; a list is never changed in place.
+    const inPlace = method && !call[2].trim() ? ({ pop: `its last item is item at(reverse(${method[1]}), 0, otherwise), the rest take(${method[1]}, length(${method[1]}) − 1)`, clear: "an empty one is []", copy: `so ${method[1]} needs no copy`, clone: `so ${method[1]} needs no copy` } as Record<string, string>)[method[2]] : undefined;
+    if (inPlace) return { error: `there's no function named ${call[1]}: a list is never changed in place${inPlace.startsWith("so") ? ", " : ": "}${inPlace}` };
+    // I731: xs.sort((a, b) => a - b) was told sort(xs, …), which takes one
+    // input; xs.slice(1) slice(xs, 1), which takes three; Array.from(xs)
+    // from(Array, xs).
+    if (method && method[2] === "sort" && /=>|↦/.test(call[2])) return { error: `there's no function named ${call[1]}: sort(${method[1]}) puts numbers in order by value, and sort with(${method[1]}, (a, b) => compare(b, a)) takes a function giving an Order` };
+    if (method && /^(slice|substring|substr)$/.test(method[2]) && topLevel(call[2])?.length === 1) return { error: `there's no function named ${call[1]}: ${method[2] === "slice" ? `a list's items from ${call[2].trim()} on are drop(${method[1]}, ${call[2].trim()}), ` : ""}a text's characters from ${call[2].trim()} on are slice(${method[1]}, ${call[2].trim()}, length(${method[1]}))` };
+    if (method && /^(Array|List)$/.test(method[1]) && /^(from|of)$/.test(method[2])) return { error: `there's no function named ${call[1]}: ${method[2] === "of" ? `a list is written [${call[2].trim()}]` : `a list needs no making: ${call[2].trim()} is used as it is`}` };
+    // I730: xs.at(-1) was told item at(xs, -1).
+    if (method && /^(at|get|nth)$/.test(method[2]) && /^\s*[-−]\s*1\s*$/.test(call[2])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${method[1]}), 0, otherwise)` };
     // I725: k.isNotEmpty() and k.getOrDefault(1, 0) were told isNotEmpty(k),
     // which nothing is named.
     if (method && /^(isNotEmpty|is_not_empty|nonEmpty|notEmpty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list has items when ${method[1]} ≠ []` };
@@ -1930,6 +1961,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       // A function by that name is called on the value, not read off it
       // (I517: xs.length said only that there's no field named length).
       const fn = offered(Object.keys(names).filter((id) => names[id] === word && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
+      // I730: xs.last said only that there's no field named last.
+      if (/^last$/.test(word)) return { error: `there's no field named last: the last item is item at(reverse(${t.slice(0, dot).trim()}), 0, otherwise)` };
       // I723: xs.isEmpty said only that there's no field named isEmpty.
       if (/^(is ?empty|isEmpty|empty)$/.test(word)) return { error: `there's no field named ${word}: a list is empty when ${t.slice(0, dot).trim()} = []` };
       // Or by the name Ters gives it (I714: "a".len said only that there's
@@ -2140,8 +2173,10 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
     const head = words.slice(0, i).join(" "), rest = words.slice(i).join(" ");
     // Only a function that takes one input (I568: take text(w, 1) was told
     // take(text(w, 1)), and take takes two).
-    const takesOne = Object.keys(names).filter((id) => names[id] === head).some((id) => [1, -1].includes(inputCount(code, id)));
-    if (fns.has(head) && takesOne) return `${head}(${after ? `${rest}(${after})` : rest})`;
+    // I732: puts x was told only that nothing is named puts x.
+    const fn = fns.has(head) ? head : i === 1 ? (ELSEWHERE[head] ?? []).find((n) => fns.has(n)) : undefined;
+    const takesOne = !!fn && Object.keys(names).filter((id) => names[id] === fn).some((id) => [1, -1].includes(inputCount(code, id)));
+    if (fn && takesOne) return `${fn}(${after ? `${rest}(${after})` : rest})`;
   }
   return undefined;
 }
@@ -2154,6 +2189,8 @@ const ELSEWHERE: Record<string, string[]> = {
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], zip: ["zipped"], panic: ["abort"], error: ["abort"], die: ["abort"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
   // I725: a map's methods (k.delete(1), k.containsKey(1), k.items(), dict()).
   remove: ["remove key", "remove item"], delete: ["remove key", "remove item"], containsKey: ["has key"], has: ["has key", "has item"], items: ["entries of", "items of"], dict: ["as map"], toDouble: ["as float64"],
+  // I728: xs.insert(0, 1), xs.extend([1]) and divmod(x, 2).
+  insert: ["inserted at"], extend: ["append"], flat: ["flatten"], to_s: ["show"], uniq: ["as set"], divmod: ["quotient", "remainder"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
 };
