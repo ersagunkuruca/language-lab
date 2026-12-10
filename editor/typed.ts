@@ -760,6 +760,10 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // and append(xs, 1) said only that append needs a List.
   const added = !e.ok && /\badd needs [^;]*? here, got (List\b[^;]*?)(?=;|$| \(|, )/.exec(e.reason);
   if (added) return { ...e, reason: `+ adds numbers, and this is a ${added[1]}: two lists join with append(a, b)` };
+  // I734: add(seen, x) with seen a Set said only "add works only on a
+  // Number … or add needs Set Text here, got Text"; a set's is add item.
+  const putIn = !e.ok && /\badd needs (Set|List|Map)\b[^;]*? here, (?:got|and)/.exec(e.reason);
+  if (putIn) return { ...e, reason: `add adds numbers: ${putIn[1] === "Set" ? "an item goes into a set with add item(s, x)" : putIn[1] === "List" ? "an item goes on a list with append(xs, [x])" : "a key's value goes into a map with put(m, k, v)"}` };
   if (!e.ok && /^append needs List a here, (and a number isn't one|got (?!List)\S+)/.test(e.reason)) return { ...e, reason: `${e.reason}; append joins two lists, as in append(xs, [1])` };
   // The library's function of that name for the type given (I534:
   // contains("abc", "b") said only "contains needs List a here, got Text";
@@ -938,6 +942,11 @@ function refusal(first: TEdit & { ok: false }, why: string[], shared: string[]):
   // "length needs List a here, got Float64" and "length needs Text here,
   // got Float64" are one place: "length needs List a or Text here, got
   // Float64". The place most readings stop at first.
+  // I734: add on a Set or a Map, whichever other readings there are, is
+  // said as the set's or map's (the hint is listsJoined's).
+  const numeric = why.some((w) => /^add works only on a Number\b/.test(w));
+  const putIn = why.map((w) => /^add needs (Set|Map)\b[^;]* here, (?:got|and)/.exec(w)?.[1] ?? (numeric ? /\bgot (Set|Map)\b/.exec(w)?.[1] : undefined)).find(Boolean);
+  if (putIn) return { ...first, reason: `add adds numbers: ${putIn === "Set" ? "an item goes into a set with add item(s, x)" : "a key's value goes into a map with put(m, k, v)"}` };
   const places = new Map<string, { n: number; wants: string[]; got: string; other?: string }>();
   for (const w of why) {
     const m = /^(.+?) needs (.+?) here, got (.+)$/.exec(w);
@@ -1542,7 +1551,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // A number with its unit, 9.81 m/s², as the view prints it (L252): the
   // word after it reads as a unit and names nothing in scope, so 2 m with
   // a variable m in scope is not a length.
-  const united = /^(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s+([^\s()[\],"+\-−·×÷=<>]+)$/i.exec(t);
+  // I733: a unit with · in it (kg·m/s², J/mol·K) as the view prints it;
+  // the · only between unit words, with no space around it.
+  const united = /^(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s+([^\s()[\],"+\-−·×÷=<>]+(?:·[^\s()[\],"+\-−·×÷=<>]+)*)$/i.exec(t);
   if (united && !scope.has(united[2])) {
     const u = parseUnit(united[2]);
     if (u && Object.keys(u).length) return { value: Number(united[1]), float: true, unit: u };

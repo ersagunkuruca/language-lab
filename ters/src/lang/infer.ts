@@ -2820,6 +2820,19 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     const whole = show(s.zonk(p.whole)), why = `; ${p.name} is ${whole} because ${p.callee}(${p.name}) gives it for ${p.count === 2 ? "both" : `all ${p.count}`} of ${p.callee}'s inputs`;
     for (const e of info.errors) if (e.message.includes(whole) && !e.message.includes(why) && !/ takes \d+ inputs: given one/.test(e.message)) e.message += why;
   }
+  // I911: a definition's own input made such a tuple carries it into its
+  // type, so a refusal elsewhere (defs are read one at a time) says why too.
+  if (info.errors.length) for (const id of info.spread!) {
+    const n = code.nodes[id], args = n?.kind === "call" ? n.args : undefined, a0 = args?.length === 1 ? code.nodes[args[0]] : undefined;
+    if (n?.kind !== "call" || !args || a0?.kind !== "ref") continue;
+    const d = valueDefs.find((d) => { const b = code.nodes[(code.nodes[d] as NodeOf<"def">).body ?? ""]; return b?.kind === "lambda" && b.params.includes(a0.target); });
+    const t = info.typeOf.get(args[0]), c = callee(n as Call);
+    if (!d || !t) continue;
+    const z = s.zonk(t), count = z.t === "con" ? z.args.length : 0, whole = show(z), said = `${nm(a0.target)} is ${whole} because`;
+    if (count < 2) continue;
+    const why = `; ${nm(d)}'s ${said} ${c}(${nm(a0.target)}) gives it for ${count === 2 ? "both" : `all ${count}`} of ${c}'s inputs`;
+    for (const e of info.errors) if (e.message.includes(whole) && !e.message.includes(said) && !/ takes \d+ inputs: given one/.test(e.message)) e.message += why;
+  }
   if (again) return infer(code, names, reuse, opts);
   // Under a layer only this check's own are zonked: the layer's are already.
   const own = <V>(m: Map<Id, V>) => [...(m instanceof OverMap ? m.own() : m.entries())];
