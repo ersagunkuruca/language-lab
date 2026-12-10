@@ -735,6 +735,10 @@ export const moded = (make: (...a: unknown[]) => (...xs: unknown[]) => Iterable<
   if (all === "one" && solve.one) { const { one, wrap } = solve; return (...xs: unknown[]) => { const r = one(...xs.map(inn)); if (r === NO_ANSWER) throw FAIL; return wrap ? [r] : r; }; }
   return planned(() => (...xs: unknown[]) => solve(...xs.map(inn)), all, none, true);
 };
+// RUNTIME.wy's: whether the world may hand its rest back, and the rest
+// and its answer handed back (I505).
+let tailArmed = false, tailNext: [unknown, unknown] | null = null;
+const DEFERRED = Symbol("handed back");
 export const RUNTIME = {
   FAIL, OUT, Aborted, Pending, Unsupported, planned, moded,
   // An array's item read in place (core-js.ts, G3d).
@@ -812,7 +816,33 @@ export const RUNTIME = {
   aph: function* (f: { code?: ((...xs: unknown[]) => unknown) & { h?: (...xs: unknown[]) => Generator } } & ((...xs: unknown[]) => unknown), ...xs: unknown[]): Generator<[(...xs: unknown[]) => Generator, unknown[]], unknown, unknown> {
     const h = f.code?.h;
     if (h) return yield [h, [f, ...xs]];
+    // The runtime's own (a perform's rest, I506).
+    const g = (f as { h?: (...xs: unknown[]) => Generator }).h;
+    if (g) return yield [g, xs];
     return RUNTIME.ap(f, ...xs);
+  },
+  // A wait or an await the world answers, from a heap copy (I505): the
+  // world gives its rest the answer last, so that call is handed back
+  // here and run on the heap too, and a loop that waits a million times
+  // doesn't grow JavaScript's stack. Armed only till the world's own
+  // answer (RUNTIME.tailAp); a handler of the program's answering it
+  // calls its rest as before.
+  wy: function* (w: ((...xs: unknown[]) => unknown) & { h?: (...xs: unknown[]) => Generator }, ...xs: unknown[]): Generator<[(...xs: unknown[]) => Generator, unknown[]], unknown, unknown> {
+    // A perform of the program's handlers, its own heap copy (I506).
+    if (w.h) return yield [w.h, xs];
+    tailArmed = true;
+    let r: unknown;
+    try { r = w(...xs); } finally { tailArmed = false; }
+    if (r !== DEFERRED) return r;
+    const [k, v] = tailNext!;
+    tailNext = null;
+    return yield [RUNTIME.aph as never, [k, v]];
+  },
+  tailAp: (k: unknown, v: unknown): unknown => {
+    if (!tailArmed) return RUNTIME.ap(k as never, v);
+    tailArmed = false;
+    tailNext = [k, v];
+    return DEFERRED;
   },
   // What a handler of Abort around a wait does with what its body threw
   // (C182): its case, or, for a page's wait, the same once the run is
@@ -975,22 +1005,13 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
     // Wait and Time likewise: the world's wait, and its clock.
     const world = e === "std.await" ? [worldFn("await", rt, timers, handlers), worldFn("startTimer", rt, timers, handlers)]
       : e === "std.wait" ? [worldFn("wait", rt, timers, handlers)] : e === "std.time" ? [worldFn("now", rt, timers, handlers)] : undefined;
-    return (...xs) => {
-      const k = xs.pop(), i = nearest(handlers, e);
-      if (i < 0 && world) return e === "std.time" ? RUNTIME.ap(k as never, world[0]()) : i_ === "0" ? world[0](xs[0], k) : RUNTIME.ap(k as never, world[1](xs[0]));
-      if (i < 0) throw new Error(`nothing handles ${e}`);
-      // The handler and those inside it, off while the case runs; the
-      // rest puts them back, and is told where the handler's value goes
-      // (or keeps it, called and returning).
-      const off = handlers.splice(i) as Frame[], frame = off[0], kk = frame.k!;
+    // The rest of the operation, k, the handler's frames over it again:
+    // called (rest) or, from a heap copy, run on the heap (rest.h, I506).
+    const restOf = (k: unknown, off: Frame[], frame: Frame, st: { used: boolean; answered: unknown }) => {
       // A rest runs once, as the evaluator's (run.ts).
-      // A rest run while its case runs, called and returning: what the
-      // code's rest answered (FAIL: a search in it goes on to its next
-      // choice), which the perform answers.
-      let used = false, answered: unknown = true;
-      const rest = (y: unknown, kr?: (v: unknown) => unknown) => {
-        if (used) throw new Error("the rest of the operation was resumed a second time: a rest runs once");
-        used = true;
+      const enter = (kr?: (v: unknown) => unknown) => {
+        if (st.used) throw new Error("the rest of the operation was resumed a second time: a rest runs once");
+        st.used = true;
         // (A case called and returning, in a handler that isn't: the
         // handler's value from here kept for it.)
         const box = frame.box ?? { v: undefined as unknown };
@@ -998,36 +1019,90 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
         else if (!frame.box) frame.k = (v: unknown) => { box.v = v; return true; };
         const n = handlers.length;
         handlers.push(...off);
+        return { box, n };
+      };
+      // What the rest threw, to the handlers of Abort it was inside when
+      // this kept it, innermost first, as their try/catch would have had
+      // it, each with those outside it put back.
+      const thrown = (x0: unknown, n: number, kr: unknown, box: { v: unknown }) => {
+        let x = x0;
+        for (let j = off.length - 1; j >= 0; j--) {
+          const h = off[j].abort;
+          if (!h) continue;
+          handlers.length = n;
+          handlers.push(...off.slice(0, j));
+          try { const r = RUNTIME.caught(x, h); if (!kr) st.answered = r; return kr ? r : box.v; } catch (y2) { x = y2; }
+        }
+        throw x;
+      };
+      // A rest run while its case runs, called and returning: what the
+      // code's rest answered (FAIL: a search in it goes on to its next
+      // choice), which the perform answers.
+      const rest = Object.assign((y: unknown, kr?: (v: unknown) => unknown) => {
+        const { box, n } = enter(kr);
         try {
           const r = RUNTIME.ap(k as never, y);
-          if (!kr) answered = r;
+          if (!kr) st.answered = r;
           return kr ? r : box.v;
-        } catch (x0) {
-          // What the rest threw, to the handlers of Abort it was inside
-          // when this kept it, innermost first, as their try/catch would
-          // have had it, each with those outside it put back.
-          let x = x0;
-          for (let j = off.length - 1; j >= 0; j--) {
-            const h = off[j].abort;
-            if (!h) continue;
-            handlers.length = n;
-            handlers.push(...off.slice(0, j));
-            try { const r = RUNTIME.caught(x, h); if (!kr) answered = r; return kr ? r : box.v; } catch (y2) { x = y2; }
-          }
-          throw x;
-        } finally { handlers.length = n; }
-      };
-      const j = Number(i_), c = frame[j];
+        } catch (x0) { return thrown(x0, n, kr, box); } finally { handlers.length = n; }
+      }, {
+        h: function* (y: unknown, kr?: (v: unknown) => unknown): Generator<[(...xs: unknown[]) => Generator, unknown[]], unknown, unknown> {
+          const { box, n } = enter(kr);
+          try {
+            const r = yield [RUNTIME.aph as never, [k, y]];
+            if (!kr) st.answered = r;
+            return kr ? r : box.v;
+          } catch (x0) { return thrown(x0, n, kr, box); } finally { handlers.length = n; }
+        },
+      });
+      return rest;
+    };
+    // The handler and those inside it, off while the case runs; the rest
+    // puts them back, and is told where the handler's value goes (or
+    // keeps it, called and returning).
+    const taken = (i: number) => {
+      tailArmed = false;
+      if (i < 0) throw new Error(`nothing handles ${e}`);
+      const off = handlers.splice(i) as Frame[], frame = off[0], st = { used: false, answered: true as unknown };
+      return { off, frame, kk: frame.k!, st, j: Number(i_), c: frame[Number(i_)] };
+    };
+    const perform = (...xs: unknown[]) => {
+      const k = xs.pop(), i = nearest(handlers, e);
+      if (i < 0 && world) return e === "std.time" ? RUNTIME.ap(k as never, world[0]()) : i_ === "0" ? world[0](xs[0], k) : RUNTIME.ap(k as never, world[1](xs[0]));
+      const { off, frame, kk, st, j, c } = taken(i), rest = restOf(k, off, frame, st);
       try {
         // A case that leaves the rest out answers at once (L63, L229e).
-        if (frame.now?.has(j)) return frame.ks?.has(j) ? RUNTIME.ap(c as never, ...xs, (v: unknown) => rest(v, kk)) : frame.box ? (rest(c(...xs)), answered) : rest(c(...xs), kk);
+        if (frame.now?.has(j)) return frame.ks?.has(j) ? RUNTIME.ap(c as never, ...xs, (v: unknown) => rest(v, kk)) : frame.box ? (rest(c(...xs)), st.answered) : rest(c(...xs), kk);
         if (frame.ks?.has(j)) return RUNTIME.ap(c as never, ...xs, rest, kk);
         const v = c(...xs, rest);
         if (!frame.box) return kk(v);
         frame.box.v = v;
-        return answered;
+        return st.answered;
       } finally { handlers.push(...off); }
     };
+    // The same from a heap copy (I506): the case, the rest and where the
+    // handler's value goes run on the heap, so a loop whose every round
+    // goes through a handler of the program's (together's branches)
+    // doesn't grow JavaScript's stack.
+    perform.h = function* (...xs: unknown[]): Generator<[(...xs: unknown[]) => Generator, unknown[]], unknown, unknown> {
+      const k = xs.pop(), i = nearest(handlers, e), aph = RUNTIME.aph as never;
+      if (i < 0 && world) return e === "std.time" ? yield [aph, [k, world[0]()]] : i_ === "0" ? yield [RUNTIME.wy as never, [world[0], xs[0], k]] : yield [aph, [k, world[1](xs[0])]];
+      const { off, frame, kk, st, j, c } = taken(i), rest = restOf(k, off, frame, st);
+      try {
+        if (frame.now?.has(j)) {
+          if (frame.ks?.has(j)) return yield [aph, [c, ...xs, Object.assign((v: unknown) => rest(v, kk), { h: (v: unknown) => rest.h(v, kk) })]];
+          const v = c(...xs);
+          if (frame.box) { yield [rest.h as never, [v]]; return st.answered; }
+          return yield [rest.h as never, [v, kk]];
+        }
+        if (frame.ks?.has(j)) return yield [aph, [c, ...xs, rest, kk]];
+        const v = c(...xs, rest);
+        if (!frame.box) return yield [aph, [kk, v]];
+        frame.box.v = v;
+        return st.answered;
+      } finally { handlers.push(...off); }
+    };
+    return perform;
   }
   const w = <K extends keyof World>(k: K): World[K] => {
     const f = rt.world?.[k];
@@ -1046,7 +1121,15 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
   };
   const awaited = (t: Data, k: unknown): unknown => {
     let now = clock(), at = timers.when(t, now);
-    const answer = (a: { at: number; first?: number }) => RUNTIME.ap(k as never, a.first !== undefined ? (t.fields[1] as (x: number) => unknown)(a.first) : t.tag === TICKET_V.timer || t.tag === TICKET_V.at ? t.fields[1] : timers.value(t) ?? unit);
+    const answer = (a: { at: number; first?: number }) => {
+      // The answer worked out with the hand-back off (a first ready's
+      // value is a function's).
+      const armed = tailArmed;
+      tailArmed = false;
+      const v = a.first !== undefined ? (t.fields[1] as (x: number) => unknown)(a.first) : t.tag === TICKET_V.timer || t.tag === TICKET_V.at ? t.fields[1] : timers.value(t) ?? unit;
+      tailArmed = armed;
+      return RUNTIME.tailAp(k, v);
+    };
     try {
       while (at.at > now && timers.pending(t)) { sleep(Math.min(5, at.at - now)); now = clock(); at = timers.when(t, now); }
     } catch (e) { paused(e, () => awaited(t, k)); }
@@ -1057,7 +1140,7 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
     case "startTimer": return (ms) => timers.start(clock(), ms as number);
     // A map or a search on a page's workers (core-branches.ts).
     case "mapAway": case "searchAway": return branched().world(op)!;
-    case "wait": return (ms, k) => { try { sleep(ms as number); } catch (e) { paused(e, () => RUNTIME.ap(k as never, unit)); } return RUNTIME.ap(k as never, unit); };
+    case "wait": return (ms, k) => { try { sleep(ms as number); } catch (e) { paused(e, () => RUNTIME.ap(k as never, unit)); } return RUNTIME.tailAp(k, unit); };
     case "await": return (t, k) => awaited(t as Data, k);
     case "randomSeed": return () => (rt.world?.randomSeed ?? (() => Math.floor(Math.random() * 4294967296)))();
     // A stop with a reason (L51c): the program ends, as an overflow's stop.

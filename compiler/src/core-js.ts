@@ -66,7 +66,7 @@ import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/p
 import { markZipped, zippedArrays } from "./zipped-arrays.ts";
 import { earlyAnd } from "./early-and.ts";
 import { intArgs } from "./int-args.ts";
-import { ARRAY_RT, emptyArray, isArray, isDual, isTable, endsAsBefore, fails, keyList, kids, listSteps, mapKids, RT, isData, isFloat32, isRecord, lowerScalar, mapsFromBack, poolHeld, type AType, type CoreIR, type LType, type Op, type RType, type SExpr, type SFunc, type TType } from "./scalar.ts";
+import { ARRAY_RT, emptyArray, isArray, isDual, isTable, endsAsBefore, fails, keyList, kids, listSteps, mapKids, RT, isData, isFloat32, isFn, isRecord, lowerScalar, mapsFromBack, poolHeld, type AType, type CoreIR, type FType, type LType, type Op, type RType, type SExpr, type SFunc, type TType } from "./scalar.ts";
 import type { Type } from "../../ters/src/lang/types.ts";
 import { runtime } from "./wasm-rt.ts";
 import { siteOf, STOPS } from "./stops.ts";
@@ -290,7 +290,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   // Each gets a second copy, a generator whose calls in its cycle yield
   // what to call instead; past DEPTH plain calls deep, a call runs that
   // copy, and R.drive keeps the calls waiting in an array.
-  const deep = deepFuncs(ir.funcs);
+  const { deep, coded } = deepFuncs(ir.funcs);
   // Arrays and tables of a type written in place (owned-arrays.ts,
   // owned-tables.ts): a definition giving one gives a new one each time it
   // is named, as holders.ts reads it (G3f).
@@ -305,10 +305,8 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   ir.funcs.forEach((f) => writes(f.body));
   const gens = names.map((n) => `${n}$h`);
   // A closure's code with a heap copy has it as `.h`, and a heap copy's
-  // apply that may call back into its cycle runs it on the heap (R.aph).
-  const coded = new Map<string, Set<number>>();
-  const closures = (e: SExpr): void => { if (e.k === "closure") { const s = coded.get(e.t.key) ?? new Set(); coded.set(e.t.key, s.add(e.fn)); } kidsOf(e).forEach(closures); };
-  ir.funcs.forEach((f) => closures(f.body));
+  // apply that may call back into its cycle runs it on the heap (R.aph):
+  // `coded`, the functions an apply of a type may run (deepFuncs).
   const keptOf = keptArraysOf(ir);
   const selfLoops = (e: SExpr, i: number): boolean => (e.k === "call" && e.fn === i && e.tail) || kidsOf(e).some((k) => selfLoops(k, i));
   const heapCodes = [...deep.keys()].filter((i) => [...coded.values()].some((s) => s.has(i)));
@@ -865,7 +863,11 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           { const m = /^table\.at(\.t\d+(?:\.e\d+)?)$/.exec(e.fn); if (m && onFail) { const t = temp(); pre.push(`${d}const ${t} = ${rvName(`table.atv${m[1]}`)}(${xs.join(", ")});`, `${d}if (${t} === R.FAIL) ${onFail}`); return t; } }
           return `${rtName(e.fn)}(${xs.join(", ")})`;
         }
-        case "world": { const xs = exs(e.args, pre, d); return `${worldName(e.op)}(${xs.join(", ")})`; }
+        // A wait or an await the world may answer, in a heap copy: its
+        // rest is run on the heap too (I505, R.wy), so waiting in a loop
+        // doesn't grow the stack; a perform a handler of the program's
+        // answers, its case and rest likewise (I506).
+        case "world": { const xs = exs(e.args, pre, d); return cycle && e.cps && /^(await|wait|perform:)/.test(e.op) ? `(yield [R.wy, [${[worldName(e.op), ...xs].join(", ")}]])` : `${worldName(e.op)}(${xs.join(", ")})`; }
         // No answer leaves the way a partial call's FAIL does (onFail),
         // without a throw; thrown only where it must be (C137d12: calc's
         // parser spent 41% of its time throwing it).
@@ -1304,18 +1306,38 @@ const DEPTH = 1000;
 // The functions with a heap copy, each with the functions of its cycle
 // (the ones it calls that call it back): those in a cycle of two or more,
 // or calling themselves other than as the loop's next round.
-function deepFuncs(funcs: SFunc[]): Map<number, Set<number>> {
+function deepFuncs(funcs: SFunc[]): { deep: Map<number, Set<number>>; coded: Map<string, Set<number>> } {
   // An apply may call the code of any closure of its type (L72e1d): a
   // search's rest, in continuation passing, is such a cycle.
   const coded = new Map<string, Set<number>>();
   const closures = (e: SExpr): void => { if (e.k === "closure") { const s = coded.get(e.t.key) ?? new Set(); coded.set(e.t.key, s.add(e.fn)); } kidsOf(e).forEach(closures); };
   funcs.forEach((f) => closures(f.body));
+  // A perform of the program's handlers (I506) calls a case of a handler
+  // of its effect, which may call where the handler's value goes and the
+  // perform's rest; and the world, answering, calls the rest given it.
+  // Each a closure handed to the runtime: the cases and ends given a
+  // handler (handleK), the rest given a perform. So a perform reaches
+  // every case of its effect, and a function of a case's own function
+  // inputs' types (its rest, where its value goes) reaches every rest
+  // handed to such a perform.
+  const fnsOf = (e: SExpr, f: SFunc): number[] => (e.k === "closure" ? [e.fn] : e.k === "local" && isFn(f.locals[e.i]) ? [...coded.get((f.locals[e.i] as FType).key) ?? []] : []);
+  const effOf = (op: string) => /^(?:perform|handleK):([^:]+)/.exec(op)?.[1] ?? (op === "await" ? "std.await" : op === "wait" ? "std.wait" : undefined);
+  const cases = new Map<string, Set<number>>(), rests = new Map<string, Set<number>>();
+  const add = (m: Map<string, Set<number>>, e: string, fs: number[]) => { const s = m.get(e) ?? new Set(); fs.forEach((g) => s.add(g)); m.set(e, s); };
+  funcs.forEach((f) => { const walk = (e: SExpr): void => {
+    const op = e.k === "world" ? e.op : e.k === "rt" ? e.fn : undefined, eff = op && effOf(op);
+    if (eff && op!.startsWith("handleK:")) add(cases, eff, (e as { args: SExpr[] }).args.slice(1).flatMap((x) => fnsOf(x, f)));
+    else if (eff && e.k === "world" && e.cps) add(rests, eff, fnsOf(e.args[e.args.length - 1], f));
+    kidsOf(e).forEach(walk);
+  }; walk(f.body); });
+  for (const [eff, cs] of cases) for (const c of cs) for (const t of funcs[c].params) if (isFn(t)) { const s = coded.get(t.key) ?? new Set(); rests.get(eff)?.forEach((g) => s.add(g)); coded.set(t.key, s); }
   const calls = funcs.map((f, me) => {
     const out = new Set<number>();
     let other = false;
     const walk = (e: SExpr, tail: boolean): void => {
       if (e.k === "call") { out.add(e.fn); if (e.fn === me && !(e.tail && tail)) other = true; }
       if (e.k === "apply") coded.get(e.t.key)?.forEach((g) => { out.add(g); if (g === me) other = true; });
+      if (e.k === "world" && e.cps) { const eff = effOf(e.op); [...fnsOf(e.args[e.args.length - 1], f), ...(eff ? cases.get(eff) ?? [] : [])].forEach((g) => { out.add(g); if (g === me) other = true; }); }
       // Only a call where block() makes the loop counts as the loop.
       const inTail = (x: SExpr) => tail && (e.k === "case" ? x !== e.scrut : e.k === "let" ? x === e.body : e.k === "if" ? x !== e.cond : false);
       kidsOf(e).forEach((x) => walk(x, inTail(x)));
@@ -1334,7 +1356,7 @@ function deepFuncs(funcs: SFunc[]): Map<number, Set<number>> {
     const cycle = new Set([...reach[i]].filter((j) => reach[j].has(i)));
     if (cycle.size > 1 || calls[i].other) deep.set(i, cycle);
   });
-  return deep;
+  return { deep, coded };
 }
 
 // The functions the printed `roots` reach: called, made a closure of, or
