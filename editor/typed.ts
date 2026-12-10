@@ -1086,7 +1086,7 @@ function readings(t: Typed): Typed[] {
 // time · time, gives that many (L128b, the text L128c prints): the parts
 // written out are its tuple. A relation, (s, d) → a, b = condition, has
 // its results among its inputs and the condition as its body (L225e).
-type Typed = { value: Value; float?: true; unit?: Unit } | { ref: Id } | { hole: true } | { let: { id: Id; name: string }; be: Typed; rest: Typed } | { op: Id; args: Typed[]; alts?: Id[]; guess?: Record<Id, Id>; glyph?: true; listed?: true } | { params: { id: Id; name: string }[]; body: Typed; results?: { id: Id; name: string }[] } | { cond: Typed; then: Typed; else: Typed } | { apply: Typed; args: Typed[] } | { use: Id; ports: string[]; args: Typed[]; binds?: { port: string; id: Id; name: string }[] };
+type Typed = { value: Value; float?: true; unit?: Unit } | { ref: Id } | { hole: true } | { let: { id: Id; name: string }; be: Typed; rest: Typed } | { op: Id; args: Typed[]; alts?: Id[]; guess?: Record<Id, Id>; glyph?: true; listed?: true } | { params: { id: Id; name: string }[]; body: Typed; results?: { id: Id; name: string }[]; eta?: true } | { cond: Typed; then: Typed; else: Typed } | { apply: Typed; args: Typed[] } | { use: Id; ports: string[]; args: Typed[]; binds?: { port: string; id: Id; name: string }[] };
 // The operators are read from the notation itself (styles/blocks.json),
 // loosest first: each glyph is every function drawn with it, and the first
 // that type-checks is the one meant. The generic arithmetic comes first, so
@@ -1157,6 +1157,20 @@ function typedOut(text: string, code: Code, names: Names, scope: Map<string, Id>
   return r;
 }
 function reading(text: string, code: Code, names: Names, scope: Map<string, Id>): Typed | { error: string } {
+  // A library function named alone where several share the name, as
+  // map(ns, as float64): read as a call of it, (x) => as float64(x), so
+  // its meaning is chosen as a call's is, and written back as the name
+  // alone (`eta`). It was the last one the library defines, Float32's,
+  // which rounded every number through a Float32 (I571).
+  const meanings = (id: Id): Typed | null => {
+    const arity = (a: Id) => { const d = code.nodes[a]; const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null; return b?.kind === "lambda" ? b.params.length : -1; };
+    const n = arity(id);
+    if (!LIBRARY.code.nodes[id] || n < 1) return null;
+    const alts = Object.keys(names).filter((a) => names[a] === names[id] && fromLibrary(a) && (arity(a) === n || (code.nodes[a]?.kind === "builtin" && !!SIGS[a])) && !(LIBRARY.code.nodes[a] as NodeOf<"variant"> | undefined)?.private);
+    if (alts.length < 2) return null;
+    const params = Array.from({ length: n }, (_, i) => ({ id: freshId(), name: `input ${i + 1}` }));
+    return { params, body: { op: id, args: params.map((p) => ({ ref: p.id })), alts: [id, ...alts.filter((a) => a !== id)] }, eta: true };
+  };
   const t = text.trim();
   // A name of several words alone, quoted as the view prints it: map(xs,
   // ‹rack row›) (I187), as ‹rack row›(r) already reads.
@@ -1171,7 +1185,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   const arith = (id: Id) => !!LIBRARY.code.nodes[id] && Object.keys(names).some((o) => o.startsWith("builtin.arith.") && names[o] === t);
   if (named && !arith(named)) {
     const v = LIBRARY.code.nodes[named]?.kind === "def" ? parseValue(t, code, names) : undefined;
-    if (!v || "error" in v || namesDef(v.value)) return { ref: named };
+    if (!v || "error" in v || namesDef(v.value)) return meanings(named) ?? { ref: named };
   }
   // A number with its unit, 9.81 m/s², as the view prints it (L252): the
   // word after it reads as a unit and names nothing in scope, so 2 m with
@@ -1516,7 +1530,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   const fns = offered(Object.keys(names).filter((id) => names[id] === t && (isOperation(code, id) || code.nodes[id]?.kind === "builtin" || code.nodes[id]?.kind === "def"))
     .filter((id) => !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant"> | undefined)?.private)))
     .sort((x, y) => +fromLibrary(x) - +fromLibrary(y) || +generic(y) - +generic(x) || +isOperation(code, y) - +isOperation(code, x));
-  if (fns.length) return { ref: fns[0] };
+  if (fns.length) return meanings(fns[0]) ?? { ref: fns[0] };
   // x mod 2 reads as one name with spaces in it; mod isn't Ters (I516).
   const mod = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) ? /^(.+?)\s+mod\s+(.+)$/u.exec(t) : null;
   if (mod) return { error: `mod isn't Ters: the remainder is remainder(${mod[1]}, ${mod[2]})` };
@@ -1840,6 +1854,9 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
     if ("value" in t && t.unit) { const id = place ?? freshId(); nodes[id] = { id, kind: "lit", value: t.value as number, unit: t.unit }; return id; }
     if ("value" in t && t.float) { const id = place ?? freshId(); nodes[id] = { id, kind: "lit", value: t.value as number, of: NUMBER }; return id; }
     if ("value" in t) return build(t.value, place);
+    // A name read as a call of it (I571), written back as the name.
+    const called = "params" in t && t.eta && "op" in t.body ? t.body : null;
+    if (called && "params" in t && called.args.length === t.params.length && called.args.every((a, i) => "ref" in a && a.ref === t.params[i].id)) return tree({ ref: called.op }, place);
     if ("params" in t) {
       const id = place ?? freshId();
       for (const p of [...t.params, ...(t.results ?? [])]) { nodes[p.id] = { id: p.id, kind: "binder" }; nn[p.id] = p.name; }

@@ -1328,3 +1328,23 @@ test("an operation called on a function names the interface's case (I550)", asyn
   assert.match(call("replace", { at: "box measure", find: "□", text: "size(box size)" }).text, /\(Box\) -> Int has no Measure: give it one, a definition of type Measure \(\(Box\) -> Int\)\. An implementation for Box is written with Measure's case, measure\(…\)/);
   assert.doesNotMatch(call("replace", { at: "box measure", find: "size(box size)", text: "measure(box size)" }).text, /has no Measure/);
 });
+
+// I571: a library function named alone where several share the name,
+// map(ns, as float64), was the last one the library defines, Float32's,
+// so 16777217 came back 16777216 on every target. It is read as a call
+// of it is, and written back as the name alone.
+test("a library name passed alone means what its call would (I571)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "wide", kind: "value" });
+  assert.match(text("replace", { at: "wide", find: "□", text: "map([16777217, 4], as float64)" }), /wide#\w+ = map\(\[16777217, 4\], ‹as float64›\)/);
+  assert.match(text("eval", { text: "wide" }), /\[16777217, 4\]/);
+  text("define", { name: "narrow", kind: "value" });
+  assert.match(text("replace", { at: "narrow", find: "□", text: "map([as float32(1.5)], as float64)" }), /narrow#\w+ : List Float64/);
+  text("define", { name: "counted", kind: "value" });
+  assert.match(text("replace", { at: "counted", find: "□", text: "map(range(3), as float64)" }), /counted#\w+ : List Float64/);
+});
