@@ -555,8 +555,10 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   // A call of two inputs given them the other way round (I707: drop(2, xs)
   // said only that drop needs List a here): told alone when swapping them
   // fits.
-  // A hint of its own already said (at on a List is item at) stands.
-  if (!swapped && !refused.ok && !plainly.ok && (refused.reason === plainly.reason || refused.reason.startsWith(`${plainly.reason}; show gives`)) && !/ takes \d+ inputs?, given /.test(refused.reason)) {
+  // A hint of its own already said (at on a List is item at) stands, and
+  // only a type that doesn't fit is told so (remainder(3, n) refused for
+  // its Choice isn't swapped to one that has none).
+  if (!swapped && !refused.ok && !plainly.ok && (refused.reason === plainly.reason || refused.reason.startsWith(`${plainly.reason}; show gives`)) && !/ takes \d+ inputs?, given /.test(refused.reason) && /\bneeds\b[^;]*\bhere\b/.test(plainly.reason)) {
     for (const [at, name, a, b, end] of pairCalls(text)) {
       const other = `${text.slice(0, at)}${name}(${b.trim()}, ${a.trim()})${text.slice(end)}`;
       if (fillValue(code, names, info, hole, other, defId, true).ok) return { ...refused, reason: `${name.trim()}'s inputs go the other way round: ${name.trim()}(${b.trim()}, ${a.trim()})` };
