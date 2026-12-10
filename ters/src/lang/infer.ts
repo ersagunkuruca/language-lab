@@ -1560,6 +1560,14 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     return row.tail === null ? { ...r, eff: { effs: row.effs, tail: s.next++ } } : t;
   }
 
+  // A call given a definition of the group being checked as a value
+  // (map([n − 1], g) inside g) does what the group does, as a call back
+  // into it does: under a first, what the first handles stays its own
+  // (I909: g(n) = 1 + first(value of(largest of(map([n − 1], g))), else 0)
+  // put the first's Choice in g's own row, and print said a Choice was open).
+  function handsOver(n: NodeOf<"call">): boolean {
+    return (n.args ?? []).some((a) => { const x = code.nodes[a]; return x?.kind === "ref" && current.includes(x.target); });
+  }
   function refType(id: Id, target: Id, env: Map<Id, Type>): Type {
     const t = code.nodes[target];
     if (!t) { err(id, "points at nothing"); return s.fresh(); }
@@ -1963,7 +1971,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           // (k(n) = first(if n < 1 then one of([1]) else k(n − 1), else 0)
           // said Choice). Outside a search's body the two are made one at
           // the group's end (backRows), as before.
-          else if (!search && given?.kind === "ref" && current.includes(given.target)) { here = s.freshRow(); const c = { from: here, to: row, at: id }; s.subs.push(c); backRows.push(c); }
+          else if (!search && ((given?.kind === "ref" && current.includes(given.target)) || handsOver(n))) { here = s.freshRow(); const c = { from: here, to: row, at: id }; s.subs.push(c); backRows.push(c); }
           // A call of a lambda's input called under a search and outside
           // one, whose row nothing has fixed yet: settled with the group
           // (insideCalls).
