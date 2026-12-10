@@ -156,6 +156,11 @@ const BRANCHES = "branches" as Id;
 // The simulated world on WebAssembly (C413): its clock and schedule, and
 // the frames of together and race under it.
 const SIMWORLD = "simworld" as Id, SIMBR = "simbranches" as Id;
+// Abort handlers around code that waits for a handler outside, on
+// WebAssembly's handler stack (I579): a rest that handler keeps and runs
+// once the handler of Abort has returned still has its aborts go to it,
+// as core-rt.ts keeps them on JavaScript.
+const ABORTS = "aborts" as Id;
 
 export const ARRAY_RT: Record<Id, string> = {
   [ARRAY_OPS.empty]: "array.empty", [ARRAY_OPS.of]: "array.of", [ARRAY_OPS.items]: "array.items",
@@ -4619,7 +4624,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           // The code's rest run with the frames taken off back on top, its
           // handler's value going to kr: what it answered.
           const resumed = (q: SFunc, seg: SExpr, kcell: SExpr, kr: SExpr, y: SExpr, kq: SExpr) => ({ k: "set", rec: kcell, t: kcT, i: 0, value: kr, then:
-            lets(q, [["i32", rt(`hdepth:${e}`, [], "i32")], ["i32", rt(`hon:${e}`, [seg], "i32")], ["i32", call(q, kq, ka, [y], true)]], ([d, , s]) => lets(q, [["i32", rt(`hcut:${e}`, [d], "i32")]], () => s)) } as SExpr);
+            lets(q, [["i32", rt(`hdepth:${e}`, [], "i32")], ["i32", rt(`hon:${e}`, [seg], "i32")]], ([d]) => lets(q, [["i32", catching(q, d, call(q, kq, ka, [y], true))]], ([s]) => lets(q, [["i32", rt(`hcut:${e}`, [d], "i32")]], () => s))) } as SExpr);
           return lets(h, [["host", rt(`hoff:${e}`, [], "host")], [kt, get(cap(0), kcT)]], ([seg, kk]) => {
             const after = (s: SExpr) => lets(h, [["i32", s], ["i32", rt(`hon:${e}`, [seg], "i32")]], ([x]) => x);
             if (!later) {
@@ -4664,6 +4669,25 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       const value = lets(g, [["i32", rt(`hpush:${e}`, performers, "i32")], ["i32", run]], ([, s]) => (boxed ? get(b, box) : s));
       return { k: "released", body: value, release: rt(`hcut:${e}`, [n], "i32"), t: boxed ? t : "i32", st: at(g, "i32") };
     }));
+  }
+  // A rest run from a later handler's case (I579, WebAssembly): an abort
+  // in it goes to the handlers of Abort it was inside when the case was
+  // given it, the frames from depth d up, nearest first, each arm run
+  // with those above it off; else on out.
+  let catchFn = -1;
+  function catching(q: SFunc, d: SExpr, run: SExpr): SExpr {
+    if (!opts.passing || opts.host) return run;
+    const kt = kOf("text"), st = (fn: string, args: SExpr[], t: LType = "i32"): SExpr => ({ k: "rt", fn: `${fn}:${ABORTS}`, args, host: { t, partial: false } });
+    if (catchFn < 0) {
+      const c: SFunc = { def: q.def, name: "aborts.caught", params: ["i32", "text"], result: "i32", locals: ["i32", "text"], body: { k: "num", v: 0 }, spends: false, budgeted: false, partial: true };
+      catchFn = funcs.push(c) - 1;
+      const r = c.locals.push("text") - 1;
+      const arm: SExpr = { k: "apply", fn: st("hcatch", [local(0)], kt), t: kt, args: [local(1)], tail: false, tmp: c.locals.push(kt) - 1 };
+      c.body = { k: "if", cond: st("hat", [local(0)]), then: { k: "handle", body: arm, reason: r, arm: { k: "call", fn: catchFn, args: [local(0), local(r)], tail: false }, t: "i32", save: c.locals.push("f64") - 1 },
+        else: { k: "abort", reason: local(1) }, t: "i32" };
+    }
+    const r = q.locals.push("text") - 1;
+    return { k: "handle", body: run, reason: r, arm: { k: "call", fn: catchFn, args: [d, local(r)], tail: false }, t: "i32", save: q.locals.push("f64") - 1 };
   }
   // An operation on a program's own handlers' stack of frames (L213c4).
   function stackOp(op: "hrest" | "hgive" | "hpop", e: Id): SExpr { return { k: "rt", fn: `${op}:${e}`, args: [], host: { t: "i32", partial: false } }; }
@@ -6788,7 +6812,18 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           return { k: "let", i: a, value: v, body: put(true, run) };
         } };
         const arm: SExpr = { k: "if", cond: { k: "get", rec: at, t: flag, i: 0 }, then: { k: "abort", reason: local(e.reason), ...(e.esc ? { esc: e.esc } : {}) }, else: cps(e.arm, j, false, g), t: "i32" };
-        return { k: "let", i: fr, value: { k: "make", t: flag, args: [{ k: "bool", v: false }] }, body: { ...e, body: cps(e.body, inner, false, g), arm, t: "i32" } };
+        const made: SExpr = { k: "make", t: flag, args: [{ k: "bool", v: false }] };
+        if (!opts.passing || e.esc || !laterEffs.size) return { k: "let", i: fr, value: made, body: { ...e, body: cps(e.body, inner, false, g), arm, t: "i32" } };
+        // With a handler answering later outside it (I579, WebAssembly):
+        // the arm a closure, on the handler stack while the body runs, so
+        // a rest kept by that handler and run after this has returned
+        // finds it there (resumedCatching).
+        const kt = kOf("text"), c = g.locals.push(kt) - 1, dn = g.locals.push("i32") - 1;
+        const armC = restOf("text", { gen: (v) => ({ k: "let", i: e.reason, value: v, body: arm }) }, g);
+        const st = (fn: string, args: SExpr[]): SExpr => ({ k: "rt", fn: `${fn}:${ABORTS}`, args, host: { t: "i32", partial: false } });
+        const handled: SExpr = { ...e, body: cps(e.body, inner, false, g), arm: { k: "let", i: g.locals.push("i32") - 1, value: st("hcut", [local(dn)]), body: { k: "apply", fn: local(c), t: kt, args: [local(e.reason)], tail: false, tmp: g.locals.push(kt) - 1 } }, t: "i32" };
+        return { k: "let", i: fr, value: made, body: { k: "let", i: c, value: armC, body: { k: "let", i: dn, value: st("hdepth", []), body: { k: "let", i: g.locals.push("i32") - 1, value: st("hpush", [local(c)]),
+          body: { k: "released", body: handled, release: st("hcut", [local(dn)]), t: "i32", st: g.locals.push("i32") - 1 } } } } };
       }
       // A program's own handler around several answers (I485): each answer
       // goes on to the rest outside it, so while the rest runs the frame is

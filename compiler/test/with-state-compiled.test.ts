@@ -35,6 +35,15 @@ const programs: [string, string][] = [
   ["(0, 5)\n", "print(show(with state(0, () => handle { give(1); put state(5); 0 }; give(x) with rest → rest(unit))))"],
   ["(0, 10)\n", "print(show(with state(0, () => handle given(4); give(x) with rest → { put state(get state() + x); rest(unit) })))"],
   ["(0, 10)\n", "print(show(with state(0, () => handle counted(4); give(x) with rest → rest(unit))))"],
+  // An abort after an operation answered later, inside attempt, with the
+  // handler outside it: State's case runs the rest once attempt has
+  // returned, so on WebAssembly the abort found no handler and trapped.
+  // attempt's arm is now on the handler stack, where the rest finds it (I579).
+  ["(refused(\"no\"), 5)\n", "print(show(with state(0, () => attempt(() => { put state(5); abort(\"no\") }))))"],
+  ["(refused(\"b\"), 12)\n", "print(show(with state(0, () => attempt(() => { put state(1); x = attempt(() => { put state(2); abort(\"a\") }); put state(get state() + 10); abort(\"b\") }))))"],
+  ["((refused(\"x\"), done(2)), 2)\n", "print(show(with state(0, () => { a = attempt(() => { put state(1); abort(\"x\") }); b = attempt(() => { put state(get state() + 1); 2 }); (a, b) })))"],
+  ["refused(\"out\")\n", "print(show(attempt(() => with state(0, () => { r = attempt(() => { put state(5); 7 }); put state(get state() + 1); abort(\"out\") }))))"],
+  ["(refused(\"g\"), 5)\n", "print(show(with state(0, () => attempt(() => handle { give(1); put state(5); abort(\"g\") }; give(x) with rest → rest(unit)))))"],
 ];
 
 test("with state compiles on JavaScript, C and WebAssembly as the evaluator runs it (I504)", () => {
