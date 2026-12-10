@@ -399,7 +399,6 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/(?:^|(?<=[(\[,=]))\s*\+(?=\s*[\p{N}\p{L}_(])/u, "a + in front isn't read: a number is written without one, as in 1", true],
   [/::/, "a list with an item in front is cons(1, xs)"],
   [/\.\.\.(?=[\p{L}_\[(])/u, "two lists join with append(a, b), as in append([1], xs)"],
-  [/(?<=[\p{L}\p{N}_')\]"]\s+)in\s+(?=[\p{L}_\[(])/u, "x in xs isn't read: whether a list holds an item is contains(xs, 1)", true],
   // I567: Haskell's `print(…) where a = …` was "no case named print:
   // “(a.name” isn't read".
   [/(?<=[\p{L}\p{N}_')\]"]\s+)where\s+[\p{L}_][\p{L}\p{N}_' ]*?\s*=(?![=>])/u, "a where after a value isn't read: a step comes first and the value after it, as in a = 1; a + 1", true],
@@ -459,11 +458,14 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // I711: a text and a value side by side was said as "“"b”" isn't read".
   // A text from its own opening quote, not from one's closing quote to the
   // next's opening (I713: "a b".split(" ") read `".split("` as a text).
-  if (/^(?:[^"]*"(?:[^"\\]|\\.)*")*?[^"]*"(?:[^"\\]|\\.)*"[ \t]+(?!(?:and|or|then|else|as|with)\b)["\p{L}\p{N}(]/u.test(text)) return `a text and a value side by side: ++ joins texts, as in "n = " ++ show(n)`;
+  if (/^(?:[^"]*"(?:[^"\\]|\\.)*")*?[^"]*"(?:[^"\\]|\\.)*"[ \t]+(?!(?:and|or|then|else|as|with|in)\b)["\p{L}\p{N}(]/u.test(text)) return `a text and a value side by side: ++ joins texts, as in "n = " ++ show(n)`;
   // A comma after the last item, a text written in its place still a value
   // (I715: join(xs, ",") was told it had one, its text blanked).
   if (/,\s*[\])]/.test(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) return "a comma after the last item isn't read: a list ends at its last item, as in [1, 2]";
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
+  // x in xs, read where texts are kept as "" (I720: "a" in "abc" was
+  // said as "“in” isn't read", the text blanked before it).
+  if (/(?<=[\p{L}\p{N}_')\]"]\s+)in\s+(?=[\p{L}_\[("])/u.test(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) return "x in xs isn't read: whether a list holds an item is contains(xs, 1), and a text a part contains text(t, \"a\")";
   // I709: a function written as its body alone, keep(xs, x > 1), said only
   // that nothing is named x.
   const unnamed = /^nothing is named ([\p{L}_][\p{L}\p{N}_']*) here/u.exec(error);
@@ -2071,7 +2073,7 @@ const ELSEWHERE: Record<string, string[]> = {
   head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
-  String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], double: ["as float64"], ceil: ["ceiling"],
+  String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
