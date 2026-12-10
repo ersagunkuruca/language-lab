@@ -232,6 +232,7 @@ Ersagun 2026-11-17: "A universal instrument tuner, metronome, looper app. This I
 | id | item | source | pri | size | status |
 |---|---|---|---|---|---|
 | I438 | Show run backwards inside a definition generic in its input lists nothing, in both runners: with `f(xs) = map(xs, (x) => show(x))`, `first(inverse((x) => f(x), ["4", "5"]), else [0])` gives [0]. relate.ts reads show backwards by its input's static type, which is a type variable in f; the caller's Int isn't passed down at run time. Same gap as inverse(show, "-12") with x's type open. Needs a design call: pass types to the solver per call (dictionary-like), or read as the literal default (L330) and check the type after | Language thread probe round 2026-12-07 | P3 | M | ⏸ design call (Ersagun) |
+| I571 | `as float64` given as a function rounds through Float32 on every target, the evaluator too: `map([16777217, 4], as float64)` prints [16777216, 4], while `map([16777217, 4], (x) => as float64(x))` and `as float64(16777217)` print 16777217. Passed whole, the overload chosen gives a Float32 (the compiled list is of Float32 records, I570). LIBRARY.md: `as float64 : (Int) -> Float64`. Found by the Compiler lane from the Language lane's big58 probe. | Compiler lane probe 2026-12-10 (big58) | P2 | S | open |
 
 ### Grammars, modules and sharing
 
@@ -301,5 +302,3 @@ Not lane work; the coordinator does these or asks Ersagun.
 |---|---|---|---|---|
 | P7 | A foundation row every fourth item in each lane; the weekly review tracks kind tests across the code (2,805 on 11-03; 3,421 on 11-13), tests reached by a one-line text.ts edit (145/150 + 44/44 on 11-03; 139/219 + 91/125 on 11-13) and readers of a kind's fields | [FOUNDATIONS-2026-11-03](docs/reports/reviews/FOUNDATIONS-2026-11-03.md) §10 | P2 | |
 | P8 | Add a LICENSE (and say what examples and programs written in Ters carry) once Ersagun picks one | [BLIND-SPOTS-2026-11-03](docs/reports/reviews/BLIND-SPOTS-2026-11-03.md) §3 | P3 | postponed (Ersagun 2026-11-10: until people want to use Ters) |
-
-| I571 | `as float64` given as a function rounds through Float32 on every target, the evaluator too: `map([16777217, 4], as float64)` prints [16777216, 4], while `map([16777217, 4], (x) => as float64(x))` and `as float64(16777217)` print 16777217. Passed whole, the overload chosen gives a Float32 (the compiled list is of Float32 records, I570). LIBRARY.md: `as float64 : (Int) -> Float64`. Found by the Compiler lane from the Language lane's big58 probe. | open |
