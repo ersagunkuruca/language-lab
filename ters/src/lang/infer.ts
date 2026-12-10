@@ -2576,8 +2576,17 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       } else if (w.iface === DIVISION && t.t === "con" && t.id === INT) {
         // Int has no ÷ (L155): a whole number divided isn't one.
         err(w.at || current[0], "Int has no divide: use quotient and remainder, or turn it into a Float64 (as float64) or a fraction (as fraction) first", { iface: w.iface, type: t });
-      } else err(w.at || current[0], `${show(t)} has no ${nm(w.iface)}: give it one, a definition of type ${of}`, { iface: w.iface, type: t });
+      } else err(w.at || current[0], `${show(t)} has no ${nm(w.iface)}: give it one, a definition of type ${of}${madeAs(w.iface, t)}`, { iface: w.iface, type: t });
     }
+  }
+  // An operation called on a function, `size(box size)`, where the
+  // implementation was meant: it is made with the interface's case,
+  // `measure(box size)` (I550: a probe wrote the operation's name, which
+  // is the case's name only when the interface is named for it).
+  function madeAs(iface: Id, t: Type): string {
+    const td = code.nodes[(code.nodes[iface] as { body?: Id })?.body ?? ""];
+    if (t.t !== "fn" || !t.params.length || td?.kind !== "typedef" || !td.interface || td.variants.length !== 1) return "";
+    return `. An implementation for ${show(t.params[0])} is written with ${nm(iface)}'s case, ${nm(td.variants[0])}(…)`;
   }
 
   // Units are part of a number's type: a conflict is a type error.
