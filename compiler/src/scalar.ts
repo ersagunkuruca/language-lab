@@ -1251,7 +1251,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const rest = a.binds[a.binds.length - 1], inPlace = new Set(subtree(code, a.body).flatMap((x) => { const c = code.nodes[x]; return c && isCall(c) && code.nodes[c.fn]?.kind === "lambda" ? [c.fn] : []; }));
     return subtree(code, a.body).some((x) => { const l = code.nodes[x]; return l?.kind === "lambda" && !inPlace.has(l.id) && subtree(code, l.body).some((y) => { const r = code.nodes[y]; return r?.kind === "ref" && r.target === rest; }); });
   });
-  const notAroundSeveral = (e: Id) => laterEffs.has(e) && !fibers && (!opts.host || keepsRest(e));
+  // The world's waits on JavaScript go on by a resumed run there (C181,
+  // handledThen), not by a rest a case keeps (I587).
+  const notAroundSeveral = (e: Id) => laterEffs.has(e) && !fibers && (!opts.host || (keepsRest(e) && e !== AWAIT && e !== WAIT && e !== TIME));
   // A handler of one around an action whose choices go out past it: C's
   // fiber runs the action once, not by a rest it's given (I584).
   const notHandledAroundSeveral = (e: Id) => laterEffs.has(e) && (fibers || notAroundSeveral(e));
@@ -1267,6 +1269,16 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       if (p.t !== "fn" || a?.kind !== "lambda") continue;
       const e = info.subst.resolveRow(p.eff).effs.find((x) => notHandledAroundSeveral(x) && !own.includes(x));
       if (e && ownEffects(code, info, a.body)?.has(CHOICE)) return e;
+      // A program's own handler of the world's waits (simulated's) around
+      // a search that waits, on JavaScript: refused as State is (I587).
+      if (!opts.host || fibers) continue;
+      const w = info.subst.resolveRow(p.eff).effs.find((x) => (x === AWAIT || x === WAIT || x === TIME) && laterEffs.has(x) && keepsRest(x) && !own.includes(x));
+      if (w && subtree(code, a.body).some((x) => {
+        const c = code.nodes[x], g = c && isCall(c) ? code.nodes[c.fn] : undefined;
+        if (!c || !isCall(c) || g?.kind !== "ref" || ![S.first, S.optional, S.all, S.count].includes(g.target) || !c.args.length) return false;
+        const st = zonk(c.args[0]);
+        return st.t === "fn" && info.subst.resolveRow(st.eff).effs.includes(w);
+      })) return w;
     }
     return undefined;
   };
@@ -5080,7 +5092,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         const wrapped = madeClosure(th, [L(2), cap(0), L(seg)], [th, flag, "host"], `${g.name}.parked`, g.def, ["i32"], "i32", true, (c2, h2) => {
           const d = h2.locals.push("i32") - 1;
           return { k: "if", cond: get(c2(1), flag), then: yes, else: { k: "let", i: d, value: rt(`hdepth:${BRANCHES}`), body: { k: "let", i: h2.locals.push("i32") - 1, value: { k: "rt", fn: `hon:${BRANCHES}`, args: [c2(2)], host: { t: "i32", partial: false } },
-            body: { k: "released", body: run(c2(0), h2), release: { k: "rt", fn: `hcut:${BRANCHES}`, args: [L(d)], host: { t: "i32", partial: false } }, t: "i32", st: h2.locals.push("i32") - 1 } } }, t: "i32" };
+            body: { k: "released", body: catching(h2, L(d), run(c2(0), h2)), release: { k: "rt", fn: `hcut:${BRANCHES}`, args: [L(d)], host: { t: "i32", partial: false } }, t: "i32", st: h2.locals.push("i32") - 1 } } }, t: "i32" };
         });
         // Going on (-1): the actions not started yet, then the parked rests.
         const resume: SExpr = { k: "if", cond: get(det, flag), then: { k: "set", rec: det, t: flag, i: 0, value: { k: "bool", v: false }, then: { k: "let", i: h.locals.push("i32") - 1, value: sched(h, sc), body: { k: "if", cond: { k: "rt", fn: `hcaught:${KEPT}`, args: [], host: { t: "i32", partial: false } }, then: { k: "set", rec: det, t: flag, i: 0, value: yes, then: yes }, else: runs(cap(1), det, r), t: "i32" } } }, else: yes, t: "i32" };
@@ -6920,11 +6932,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         } };
         const arm: SExpr = { k: "if", cond: { k: "get", rec: at, t: flag, i: 0 }, then: { k: "abort", reason: local(e.reason), ...(e.esc ? { esc: e.esc } : {}) }, else: cps(e.arm, j, false, g), t: "i32" };
         const made: SExpr = { k: "make", t: flag, args: [{ k: "bool", v: false }] };
-        if (!opts.passing || e.esc || !laterEffs.size) return { k: "let", i: fr, value: made, body: { ...e, body: cps(e.body, inner, false, g), arm, t: "i32" } };
-        // With a handler answering later outside it (I579, WebAssembly):
-        // the arm a closure, on the handler stack while the body runs, so
-        // a rest kept by that handler and run after this has returned
-        // finds it there (resumedCatching).
+        if (!opts.passing || e.esc || (!laterEffs.size && !branching)) return { k: "let", i: fr, value: made, body: { ...e, body: cps(e.body, inner, false, g), arm, t: "i32" } };
+        // With a handler answering later outside it (I579, WebAssembly), or
+        // in a branch whose await parks the rest (I585): the arm a closure,
+        // on the handler stack while the body runs, so a rest kept by that
+        // handler, or run from together's queue, after this has returned
+        // finds it there (catching).
         const kt = kOf("text"), c = g.locals.push(kt) - 1, dn = g.locals.push("i32") - 1;
         const armC = restOf("text", { gen: (v) => ({ k: "let", i: e.reason, value: v, body: arm }) }, g);
         const st = (fn: string, args: SExpr[]): SExpr => ({ k: "rt", fn: `${fn}:${ABORTS}`, args, host: { t: "i32", partial: false } });
