@@ -336,7 +336,7 @@ type Cases = ((...xs: unknown[]) => unknown)[];
 // `abort`: a handler of Abort around a wait (core-js.ts `handle`), its
 // case as a function.
 // `box`: a handler called and returning keeps its value there.
-type Frame = Cases & { e: string; k?: (v: unknown) => unknown; box?: { v: unknown }; now?: Set<number>; ks?: Set<number>; seeded?: true; abort?: (x: unknown) => unknown };
+type Frame = Cases & { e: string; k?: (v: unknown) => unknown; out?: (v: unknown) => unknown; box?: { v: unknown }; now?: Set<number>; ks?: Set<number>; seeded?: true; abort?: (x: unknown) => unknown };
 const nearest = (s: Frame[], e: string) => { for (let i = s.length - 1; i >= 0; i--) if (s[i].e === e) return i; return -1; };
 // A handler whose cases may take the rest (scalar.ts handleOps `later`,
 // C137c24): the code it handles takes the rest of its run, and its value
@@ -357,7 +357,7 @@ function handleK(name: string, handlers: Frame[]): (...xs: unknown[]) => unknown
     // Called and returning: one box, which whatever ends last (the code,
     // or a case) leaves the handler's value in.
     const box = { v: undefined as unknown };
-    const frame = Object.assign(cases as Cases, { e, now, ks, box: out ? undefined : box, k: out ?? ((v: unknown) => { box.v = v; return true; }) }) as Frame;
+    const frame = Object.assign(cases as Cases, { e, now, ks, out, box: out ? undefined : box, k: out ?? ((v: unknown) => { box.v = v; return true; }) }) as Frame;
     const end = (x: unknown) => {
       if (x === FAIL) return out ? FAIL : frame.k!(x);
       const i = handlers.lastIndexOf(frame);
@@ -369,7 +369,16 @@ function handleK(name: string, handlers: Frame[]): (...xs: unknown[]) => unknown
     // next round) doesn't grow JavaScript's stack.
     end.h = function* (x: unknown): Generator<[(...xs: unknown[]) => Generator, unknown[]], unknown, unknown> {
       const aph = RUNTIME.aph as never;
-      if (x === FAIL) return out ? FAIL : yield [aph, [frame.k!, x]];
+      // Where it goes is outside the code (`out`): nothing runs inside it
+      // after, so the frame comes off for good and that is a call in this
+      // one's place (I815); a loop of handlings doesn't keep one a round.
+      if (out) {
+        const i = handlers.lastIndexOf(frame);
+        if (i >= 0) handlers.length = i;
+        if (x === FAIL) return FAIL;
+        return fk === "finK" ? new TailCall(aph, [fin, x, frame.k]) : new TailCall(aph, [frame.k!, fin ? RUNTIME.ap(fin as never, x) : x]);
+      }
+      if (x === FAIL) return yield [aph, [frame.k!, x]];
       const i = handlers.lastIndexOf(frame);
       handlers.splice(i, 1);
       try { return fk === "finK" ? yield [aph, [fin, x, frame.k]] : yield [aph, [frame.k!, fin ? RUNTIME.ap(fin as never, x) : x]]; } finally { handlers.splice(i, 0, frame); }
@@ -392,9 +401,12 @@ function handleK(name: string, handlers: Frame[]): (...xs: unknown[]) => unknown
       const { out, box, frame, end } = begun(cases);
       const n = handlers.length;
       handlers.push(frame);
-      let r: unknown;
-      try { r = yield [RUNTIME.aph as never, [body, end]]; } finally { handlers.length = n; }
-      return out ? r : box.v;
+      // Its value going outside the code: the code's end, or a case's
+      // value given there, takes the frame off (I815), so the code runs
+      // in this one's place.
+      if (out) return new TailCall(RUNTIME.aph as never, [body, end]);
+      try { yield [RUNTIME.aph as never, [body, end]]; } finally { handlers.length = n; }
+      return box.v;
     },
   });
 }
@@ -863,14 +875,14 @@ export const RUNTIME = {
   // calls its rest as before.
   wy: function* (w: ((...xs: unknown[]) => unknown) & { h?: (...xs: unknown[]) => Generator }, ...xs: unknown[]): Generator<[(...xs: unknown[]) => Generator, unknown[]], unknown, unknown> {
     // A perform of the program's handlers, its own heap copy (I506).
-    if (w.h) return yield [w.h, xs];
+    if (w.h) return new TailCall(w.h, xs);
     tailArmed = true;
     let r: unknown;
     try { r = w(...xs); } finally { tailArmed = false; }
     if (r !== DEFERRED) return r;
     const [k, v] = tailNext!;
     tailNext = null;
-    return yield [RUNTIME.aph as never, [k, v]];
+    return new TailCall(RUNTIME.aph as never, [k, v]);
   },
   tailAp: (k: unknown, v: unknown): unknown => {
     if (!tailArmed) return RUNTIME.ap(k as never, v);
@@ -1039,6 +1051,14 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
     // Wait and Time likewise: the world's wait, and its clock.
     const world = e === "std.await" ? [worldFn("await", rt, timers, handlers), worldFn("startTimer", rt, timers, handlers)]
       : e === "std.wait" ? [worldFn("wait", rt, timers, handlers)] : e === "std.time" ? [worldFn("now", rt, timers, handlers)] : undefined;
+    // The code's handlers of Abort (core-js.ts `handle`, their frames
+    // among those taken off) while what runs is outside the code: the
+    // case, and where its value goes, with the rest kept (I816); an abort
+    // there isn't theirs, as their `rest.in` says for their own rest. A
+    // rest run puts them back on for itself. What each said before comes
+    // back after.
+    const aside = (off: Frame[], away: boolean) => off.map((f) => { const was = (f as { inRest?: boolean }).inRest; if (f.abort) (f as { inRest?: boolean }).inRest = away; return was; });
+    const back = (off: Frame[], was: (boolean | undefined)[]) => off.forEach((f, j) => { if (f.abort) (f as { inRest?: boolean }).inRest = was[j]; });
     // The rest of the operation, k, the handler's frames over it again:
     // called (rest) or, from a heap copy, run on the heap (rest.h, I506).
     const restOf = (k: unknown, off: Frame[], frame: Frame, st: { used: boolean; answered: unknown }) => {
@@ -1053,7 +1073,7 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
         else if (!frame.box) frame.k = (v: unknown) => { box.v = v; return true; };
         const n = handlers.length;
         handlers.push(...off);
-        return { box, n };
+        return { box, n, was: aside(off, false) };
       };
       // What the rest threw, to the handlers of Abort it was inside when
       // this kept it, innermost first, as their try/catch would have had
@@ -1073,20 +1093,25 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
       // code's rest answered (FAIL: a search in it goes on to its next
       // choice), which the perform answers.
       const rest = Object.assign((y: unknown, kr?: (v: unknown) => unknown) => {
-        const { box, n } = enter(kr);
+        const { box, n, was } = enter(kr);
         try {
           const r = RUNTIME.ap(k as never, y);
           if (!kr) st.answered = r;
           return kr ? r : box.v;
-        } catch (x0) { return thrown(x0, n, kr, box); } finally { handlers.length = n; }
+        } catch (x0) { return thrown(x0, n, kr, box); } finally { handlers.length = n; back(off, was); }
       }, {
         h: function* (y: unknown, kr?: (v: unknown) => unknown): Generator<[(...xs: unknown[]) => Generator, unknown[]], unknown, unknown> {
-          const { box, n } = enter(kr);
+          const { box, n, was } = enter(kr);
+          // Given where the handler's value goes outside its code, the
+          // handler the only one it puts back, no Abort among them (I815):
+          // the code's end or a case takes it off, so it runs in this
+          // one's place.
+          if (kr && frame.out && off.length === 1 && !frame.abort) return new TailCall(RUNTIME.aph as never, [k, y]);
           try {
             const r = yield [RUNTIME.aph as never, [k, y]];
             if (!kr) st.answered = r;
             return kr ? r : box.v;
-          } catch (x0) { return thrown(x0, n, kr, box); } finally { handlers.length = n; }
+          } catch (x0) { return thrown(x0, n, kr, box); } finally { handlers.length = n; back(off, was); }
         },
       });
       return rest;
@@ -1098,12 +1123,15 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
       tailArmed = false;
       if (i < 0) throw new Error(`nothing handles ${e}`);
       const off = handlers.splice(i) as Frame[], frame = off[0], st = { used: false, answered: true as unknown };
-      return { off, frame, kk: frame.k!, st, j: Number(i_), c: frame[Number(i_)] };
+      return { off, frame, kk: frame.k!, st, j: Number(i_), c: frame[Number(i_)], was: aside(off, true) };
     };
     const perform = (...xs: unknown[]) => {
       const k = xs.pop(), i = nearest(handlers, e);
       if (i < 0 && world) return e === "std.time" ? RUNTIME.ap(k as never, world[0]()) : i_ === "0" ? world[0](xs[0], k) : RUNTIME.ap(k as never, world[1](xs[0]));
-      const { off, frame, kk, st, j, c } = taken(i), rest = restOf(k, off, frame, st);
+      const { off, frame, kk, st, j, c, was } = taken(i), rest = restOf(k, off, frame, st);
+      // What goes out through here isn't the code's: its handlers of
+      // Abort stay aside while it does (I816).
+      let threw = false;
       try {
         // A case that leaves the rest out answers at once (L63, L229e).
         if (frame.now?.has(j)) return frame.ks?.has(j) ? RUNTIME.ap(c as never, ...xs, (v: unknown) => rest(v, kk)) : frame.box ? (rest(c(...xs)), st.answered) : rest(c(...xs), kk);
@@ -1112,7 +1140,7 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
         if (!frame.box) return kk(v);
         frame.box.v = v;
         return st.answered;
-      } finally { handlers.push(...off); }
+      } catch (x) { threw = true; throw x; } finally { if (!threw) back(off, was); handlers.push(...off); }
     };
     // The same from a heap copy (I506): the case, the rest and where the
     // handler's value goes run on the heap, so a loop whose every round
@@ -1120,8 +1148,19 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
     // doesn't grow JavaScript's stack.
     perform.h = function* (...xs: unknown[]): Generator<[(...xs: unknown[]) => Generator, unknown[]], unknown, unknown> {
       const k = xs.pop(), i = nearest(handlers, e), aph = RUNTIME.aph as never;
-      if (i < 0 && world) return e === "std.time" ? yield [aph, [k, world[0]()]] : i_ === "0" ? yield [RUNTIME.wy as never, [world[0], xs[0], k]] : yield [aph, [k, world[1](xs[0])]];
-      const { off, frame, kk, st, j, c } = taken(i), rest = restOf(k, off, frame, st);
+      if (i < 0 && world) return e === "std.time" ? new TailCall(aph, [k, world[0]()]) : i_ === "0" ? new TailCall(RUNTIME.wy as never, [world[0], xs[0], k]) : new TailCall(aph, [k, world[1](xs[0])]);
+      const { off, frame, kk, st, j, c, was } = taken(i), rest = restOf(k, off, frame, st);
+      // The handler's value going outside its code (`out`), and it the
+      // nearest open (I815): nothing inside the code runs after the case,
+      // so the handler stays off (a rest the case runs puts it back for
+      // itself) and the case, or where its value goes, is a call in this
+      // one's place, which a loop of handlings doesn't keep a round.
+      if (frame.out && off.length === 1) {
+        if (frame.now?.has(j)) return frame.ks?.has(j) ? new TailCall(aph, [c, ...xs, Object.assign((v: unknown) => rest(v, kk), { h: (v: unknown) => rest.h(v, kk) })]) : new TailCall(rest.h as never, [c(...xs), kk]);
+        if (frame.ks?.has(j)) return new TailCall(aph, [c, ...xs, rest, kk]);
+        return new TailCall(aph, [kk, c(...xs, rest)]);
+      }
+      let threw = false;
       try {
         if (frame.now?.has(j)) {
           if (frame.ks?.has(j)) return yield [aph, [c, ...xs, Object.assign((v: unknown) => rest(v, kk), { h: (v: unknown) => rest.h(v, kk) })]];
@@ -1134,7 +1173,7 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
         if (!frame.box) return yield [aph, [kk, v]];
         frame.box.v = v;
         return st.answered;
-      } finally { handlers.push(...off); }
+      } catch (x) { threw = true; throw x; } finally { if (!threw) back(off, was); handlers.push(...off); }
     };
     return perform;
   }
