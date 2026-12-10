@@ -402,6 +402,8 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // I708: a text's character by position was said as "“[0]” isn't read".
   const indexed = /"(?:[^"\\]|\\.)*"\s*(\[[^\[\]]*\])/.exec(text);
   if (indexed) return `${indexed[1]} isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, otherwise)`;
+  // I711: a text and a value side by side was said as "“"b”" isn't read".
+  if (/"(?:[^"\\]|\\.)*"[ \t]+(?!(?:and|or|then|else|as|with)\b)["\p{L}\p{N}(]/u.test(text)) return `a text and a value side by side: ++ joins texts, as in "n = " ++ show(n)`;
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
   // I709: a function written as its body alone, keep(xs, x > 1), said only
   // that nothing is named x.
@@ -1358,12 +1360,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   const meanings = (id: Id): Typed | null => {
     // A builtin's from its type (I562: show alone was Float64's, so
     // map(xs, show) on a List Int was refused).
-    const arity = (a: Id) => {
-      const d = code.nodes[a];
-      if (d?.kind === "builtin") { const t = SIGS[a]?.(new Subst()); return t?.t === "fn" ? t.params.length : -1; }
-      const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null;
-      return b?.kind === "lambda" ? b.params.length : -1;
-    };
+    const arity = (a: Id) => inputCount(code, a);
     const n = arity(id);
     if (!LIBRARY.code.nodes[id] || n < 1) return null;
     const alts = Object.keys(names).filter((a) => names[a] === names[id] && fromLibrary(a) && arity(a) === n && !(LIBRARY.code.nodes[a] as NodeOf<"variant"> | undefined)?.private);
@@ -1772,11 +1769,14 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       return { error: `there's no field named ${method[1]}: a function is called on the value, as in ${fn}(${[ungrouped(obj), method[2].trim()].filter(Boolean).join(", ")})${fnNames.includes(fn) ? "" : closest(method[1], fnNames, scope)}` };
     }
     if (!Object.keys(names).some((id) => names[id] === field && code.nodes[id]?.kind === "field")) {
+      // The name before an operator, not the rest of the text with it (I711:
+      // xs.length > 0 said there's no field named length > 0).
+      const word = /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*(?:\+\+|[-+*/^<>=≤≥≠·−]|\band\b|\bor\b)/u.exec(field)?.[1] ?? field;
       // A function by that name is called on the value, not read off it
       // (I517: xs.length said only that there's no field named length).
-      const fn = offered(Object.keys(names).filter((id) => names[id] === field && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
-      if (fn) return { error: `there's no field named ${field}; ${field} is a function: ${field}(${t.slice(0, dot).trim()})` };
-      return { error: `there's no field named ${field}${closest(field, Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]), scope)}` };
+      const fn = offered(Object.keys(names).filter((id) => names[id] === word && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
+      if (fn) return { error: `there's no field named ${word}; ${word} is a function: ${word}(${t.slice(0, dot).trim()})` };
+      return { error: `there's no field named ${word}${closest(word, Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]), scope)}` };
     }
     return typedOut(t.slice(0, dot), code, names, scope);
   }
@@ -1935,13 +1935,23 @@ function ungrouped(t: string): string {
 // one: `length xs` is length(xs), `show sum(xs)` show(sum(xs)) (I543:
 // they were read as one name, length xs, that nothing has). The longest
 // words in front that name a function, the rest its input.
+// How many inputs a function takes, -1 when that isn't known.
+function inputCount(code: Code, a: Id): number {
+  const d = code.nodes[a];
+  if (d?.kind === "builtin") { const t = SIGS[a]?.(new Subst()); return t?.t === "fn" ? t.params.length : -1; }
+  const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null;
+  return b?.kind === "lambda" ? b.params.length : -1;
+}
 function juxtaposed(t: string, code: Code, names: Names, after = ""): string | undefined {
   const words = t.trim().split(/\s+/);
   if (words.length < 2) return undefined;
   const fns = new Set(Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]));
   for (let i = words.length - 1; i >= 1; i--) {
     const head = words.slice(0, i).join(" "), rest = words.slice(i).join(" ");
-    if (fns.has(head)) return `${head}(${after ? `${rest}(${after})` : rest})`;
+    // Only a function that takes one input (I568: take text(w, 1) was told
+    // take(text(w, 1)), and take takes two).
+    const takesOne = Object.keys(names).filter((id) => names[id] === head).some((id) => [1, -1].includes(inputCount(code, id)));
+    if (fns.has(head) && takesOne) return `${head}(${after ? `${rest}(${after})` : rest})`;
   }
   return undefined;
 }
@@ -1950,7 +1960,7 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
 const ELSEWHERE: Record<string, string[]> = {
   head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
-  max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
+  max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], ceil: ["ceiling"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
