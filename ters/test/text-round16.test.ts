@@ -411,6 +411,15 @@ test("if c then 1 else \"a\", [1, \"a\"] and print(\"a\", \"b\") are told what's
   assert.equal(fill("e", [], "show(read number(1))"), "refused: read number needs Text here, and a number isn't one");
 });
 
+// I711: a field read with an operator after it names the field alone, and
+// a text beside a value is told ++.
+test("xs.length > 0 and print(\"n = \" n) are told what's wrong", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.length > 0)"), "refused: there's no field named length; length is a function: length(xs)");
+  assert.equal(fill("b", ["p"], "show(p.nme + 1)"), "refused: there's no field named nme; did you mean name?");
+  assert.equal(fill("c", ["n"], "print(\"n = \" n)"), "refused: a text and a value side by side: ++ joins texts, as in \"n = \" ++ show(n)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
