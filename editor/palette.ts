@@ -332,7 +332,7 @@ export function palette(host: PaletteHost) {
     // What's typed is refused because its type has no implementation of an
     // interface it needs: say so, and offer to write one (BACKLOG E140).
     const lacks = typed && !typed.ok ? typed.missing : undefined;
-    if (lacks) list.append(h("p", { class: "hint" }, `${ui.query.trim()} doesn't fit here: ${typed!.ok ? "" : typed!.reason}.`), h("div", { class: "acts" }, implementButton(info, lacks.iface, lacks.type, `Implement ${names[lacks.iface] ?? "it"} for ${showIn(lacks.type, names, info.subst)}`)));
+    if (lacks) list.append(h("p", { class: "hint" }, `${ui.query.trim()} doesn't fit here: ${T.sentence(typed!.ok ? "" : typed!.reason)}`), h("div", { class: "acts" }, implementButton(info, lacks.iface, lacks.type, `Implement ${names[lacks.iface] ?? "it"} for ${showIn(lacks.type, names, info.subst)}`)));
     // Refused, it says why (E174): the reading's own reason, when the text
     // is an expression or nothing listed matches it.
     else if (typed && !typed.ok && !value && !why && (!shown.length || /[^\p{L}\p{N}_' ]/u.test(q))) {
@@ -340,8 +340,8 @@ export function palette(host: PaletteHost) {
       // the way out is offered right there (E179).
       const reason = heldReason(typed.reason.replace(/\.$/, ""));
       const loosen = held()[ui.def] && reason !== typed.reason.replace(/\.$/, "") ? h("div", { class: "acts" }, loosenButton(names[ui.def] ?? "It")) : null;
-      const missing = /^there's no function named (.+?)(?:;|$)/.exec(typed.reason)?.[1];
-      list.prepend(h("p", { class: "hint refused" }, `${ui.query.trim()} doesn't fit here: ${reason}.`), ...(loosen ? [loosen] : []), ...(missing ? [h("div", { class: "acts" }, makeNamed(info, missing))] : []));
+      const missing = T.missingName(typed.reason);
+      list.prepend(h("p", { class: "hint refused" }, `${ui.query.trim()} doesn't fit here: ${T.sentence(reason)}`), ...(loosen ? [loosen] : []), ...(missing ? [h("div", { class: "acts" }, makeNamed(info, missing))] : []));
     }
     else if (!shown.length && !value && later) list.append(h("p", { class: "hint", role: "status" }, "Checking…"));
     else if (!shown.length && !value && pending && q) list.append(h("p", { class: "hint", role: "status" }, "Reading…"));

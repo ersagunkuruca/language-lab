@@ -39,6 +39,7 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
+| I547 | A method call on a written value isn't told the Ters form: `"abc".upper()` says "there's no field named upper(); did you mean uppers?", `[3, 1].sort()` "no field named sort()", where `xs.map(f)` is told map(xs, f) (I538) | QA-2026-12-10 L2 | 2026-12-10 |
 
 ## E: Editor
 

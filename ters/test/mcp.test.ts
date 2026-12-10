@@ -1462,3 +1462,43 @@ test("++ between lists leads among other readings' reasons (I556)", async () => 
   assert.throws(() => text("replace", { at: "run", find: "□", text: body("log ++ [show(e.at) ++ e.name]") }), /replace: \+\+ joins texts, and this is a List Text: two lists join with append\(a, b\)\n/);
   assert.match(text("replace", { at: "run", find: "□", text: body("append(log, [show(e.at) ++ e.name])") }), /\+\s+run#\w+ : \(List Event, List Text, a\) -\[Diverge\]-> List Text/);
 });
+
+// I557: a field no row names or tests inside a nested pattern was named
+// fresh, `cons(cons(x, _), rest)` read back as `cons(cons(x, rest 2), rest)`
+// (a round trip of a transpose probe found it); it is _ as written.
+test("a field nobody names in a nested pattern stays _ (I557)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "heads", kind: "function", params: ["rows"] });
+  const printed = text("replace", { at: "heads", find: "□", text: "match rows\n  nil → nil\n  cons(nil, rest) → heads(rest)\n  cons(cons(x, _), rest) → cons(x, heads(rest))" });
+  assert.match(printed, /cons\(cons\(x#\w+, _#\w+\), rest#\w+\) → cons\(x, heads\(rest\)\)/);
+  assert.doesNotMatch(printed, /rest 2/);
+  text("define", { name: "tails", kind: "function", params: ["rows"] });
+  assert.match(text("replace", { at: "tails", find: "□", text: "match rows\n  nil → nil\n  cons(nil, rest) → tails(rest)\n  cons(cons(_, t), rest) → cons(t, tails(rest))" }), /cons\(cons\(_#\w+, t#\w+\), rest#\w+\) → cons\(t, tails\(rest\)\)/);
+});
+
+// I558: with g(a, b) = a + b, `show(g(1))` ran as g(1, 1): one value given
+// for several inputs (L128) took the 1 as the tuple (1, 1), since a tuple
+// of numbers is a Number. And f0(1) inside f0(xs, t) was "expected (a) ->
+// b, got (a, b) -> c". Both now say the count.
+test("a number given alone for several inputs, and a recursive call given too few, say the count (I558)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "g", kind: "function", params: ["a", "b"] });
+  text("replace", { at: "g", find: "□", text: "a + b" });
+  text("define", { name: "h", kind: "function", params: ["k"] });
+  const said = (at: string, body: string) => { try { return text("replace", { at, find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("h", "show(g(1))"), /\bg takes 2 inputs, given 1$/m);
+  text("define", { name: "f0", kind: "function", params: ["xs", "t"] });
+  assert.match(said("f0", "if t = 0 then xs else f0(1)"), /\bf0 takes 2 inputs, given 1$/m);
+  text("define", { name: "p2", kind: "function", params: ["k"] });
+  assert.match(text("replace", { at: "p2", find: "□", text: "{ p = (1, 2); g(p) }" }), /p2#\w+ : \(a\) -> b where b is a Number/);
+});
