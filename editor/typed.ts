@@ -1520,6 +1520,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const type = owner ? names[owner] ?? names[owner.replace(/\.type$/, "")] ?? "value" : "value";
     if (kept) return { error: `${call[1]} is private to the library, which keeps ${type}'s rule: build a ${type} with the library's functions (${SMART[kept]})` };
     // An effect's going on is named by the arm that answers it (I531).
+    // A fold walks a type's cases; it isn't a function (I536: fold was
+    // said to be near folder).
+    if (!alts.length && /^(fold|foldl|foldr|reduce|inject)$/.test(call[1])) return { error: `there's no function named ${call[1]}: a fold is written over a type's cases, in the case analysis rows (fold xs · a type); sum(xs) adds a list up` };
     if (!alts.length && call[1] === "resume") return { error: "there's no function named resume: a handler's arm names what goes on, as in ask(q) with rest → rest(answer)" };
     if (!alts.length) return { error: `there's no function named ${call[1]}${closest(call[1], [...scope.keys(), ...Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || k === "variant" || isOperation(code, id)) && !LIBRARY.hidden.has(id) && !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant">).private); }).map((id) => names[id])], scope)}` };
     return args.find((a) => "error" in a) as { error: string };
@@ -1675,9 +1678,16 @@ function closest(word: string, among: Iterable<string>, scope: Map<string, Id>):
   // chars is characters (I522).
   const shortens = (n: string) => { let i = 0; for (const c of n) if (c === word[i]) i++; return i === word.length; };
   const longer = word.length < 3 ? [] : [...pool].filter((n) => (n.startsWith(word) && /^\p{Ll}+$/u.test(n.slice(word.length))) || (/^\p{Ll}+$/u.test(n) && n.slice(0, 2) === word.slice(0, 2) && n.length > word.length && n.length <= 2 * word.length && shortens(n))).sort((a, b) => +!a.startsWith(word) - +!b.startsWith(word) || a.length - b.length || +scope.has(b) - +scope.has(a)).slice(0, 2);
-  const near = [...new Set([...called, ...longer, ...scored.slice(0, 3).map(([n]) => n)])].slice(0, 3);
+  const near = [...new Set([...(ELSEWHERE[word] ?? []).filter((n) => pool.has(n)), ...called, ...longer, ...scored.slice(0, 3).map(([n]) => n)])].slice(0, 3);
   return near.length ? `; did you mean ${near.join(", ")}?` : "";
 }
+// Ters's names for what other languages call so (I536: head, len and
+// includes were said to be near read, nothing and nothing).
+const ELSEWHERE: Record<string, string[]> = {
+  head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at"], len: ["length"], size: ["length"], includes: ["contains"],
+  any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
+  parseInt: ["read number"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
+};
 // Two letters swapped count as one edit (Damerau, 1964).
 function distance(a: string, b: string): number {
   const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));

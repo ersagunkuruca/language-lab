@@ -185,6 +185,16 @@ test("at on a List is told item at", () => {
   assert.match(fill("a", [], "at([1, 2], 5)"), /; for a List, write item at$/);
 });
 
+// I536: names other languages use are told Ters's, and a fold isn't a
+// function.
+test("head, len and includes are told item at, length and contains", () => {
+  const { fill } = session();
+  assert.match(fill("a", ["xs"], "head(xs)"), /; did you mean item at\b/);
+  assert.match(fill("b", ["xs"], "len(xs)"), /; did you mean length\?$/);
+  assert.match(fill("c", ["xs"], "includes(xs, 1)"), /; did you mean contains\?$/);
+  assert.match(fill("d", ["xs"], "fold(xs, 0, add)"), /^refused: there's no function named fold: a fold is written over a type's cases/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
