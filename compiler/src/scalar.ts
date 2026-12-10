@@ -4643,7 +4643,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
                 return { k: "if", cond: get(rc(3), flag), then: { k: "abort", reason: { k: "text", v: "the rest of the operation was resumed a second time: a rest runs once" } }, else: once, t: r!.several ? "i32" : t };
               });
               // The rest not run yet: kept by this handler (I576).
-              const kept = (x: SExpr): SExpr => lets(h, [["i32", x]], ([st]) => ({ k: "if", cond: get(used, flag), then: st, else: lets(h, [["i32", rt(`hcatches:${KEPT}`, [cap(boxed ? 3 : 2)], "i32")]], () => st), t: "i32" }));
+              // (Not when the case itself was kept on the way by a handler
+              // outside this one: that one's mark stays, I576.)
+              const kept = (x: SExpr): SExpr => lets(h, [["i32", x]], ([st]) => ({ k: "if", cond: get(used, flag), then: st, else: { k: "if", cond: rt(`hcaught:${KEPT}`, [], "i32"), then: st, else: lets(h, [["i32", rt(`hcatches:${KEPT}`, [cap(boxed ? 3 : 2)], "i32")]], () => st), t: "i32" }, t: "i32" }));
               if (passed) return kept(after(call(h, cap(1), ct, [...xs, rest, kk], true)));
               return lets(h, [[t, call(h, cap(1), ct, [...xs, rest])]], ([v]) => boxed
                 ? { k: "set", rec: cap(2), t: box, i: 0, value: v, then: kept(after(get(answered, flag))) }
