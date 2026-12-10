@@ -337,6 +337,11 @@ const FOREIGN: [RegExp, string][] = [
   [/\/\//, "whole division is quotient(7, 2)"],
   // I516: % read nothing said.
   [/%/, "the remainder is remainder(x, 2)"],
+  // I537: these were said as "“<” isn't read" or "an operator or a word in
+  // it isn't Ters's".
+  [/\?/, "a choice of two is if x < 1 then a else b"],
+  [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, otherwise)"],
+  [/\blambda\b|\\(?=[\p{L}_])/u, "a function is (x) => x + 1"],
 ];
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
@@ -505,6 +510,8 @@ function listsJoined(e: TEdit): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // I537: "a" + "b" said only that add works only on a Number.
+  if (/^add works only on a Number\b/.test(e.reason)) return { ...e, reason: `${e.reason}; ++ joins texts` };
   // And a List's item at, a Map's value at (I535: at([1, 2], 5) was read
   // as a Ticket's case at).
   const m = /^(.+?) needs .+ here, got (\p{Lu}\p{Ll}+)\b/u.exec(e.reason);
@@ -1282,6 +1289,10 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   }
   // => binds loosest: (x) => x + 1 is a function of x, not (x) => x, plus 1.
   // LANGUAGE.md's and the library's (x) ↦ x + 1 is the same (I280).
+  // A function's input named without parentheses (I537: x => x + 1 was
+  // said "nothing is named x here").
+  const unwrapped = /^([\p{L}_][\p{L}\p{N}_']*)\s*(?:=>|↦)\s*(\S[\s\S]*)$/u.exec(t);
+  if (unwrapped) return { error: `a function's inputs go in parentheses: (${unwrapped[1]}) => ${unwrapped[2]}` };
   const fn = /^\(([^()]*)\)\s*(?:(?:→|->)\s*([^()=↦]+?)\s*)?(?:=>|↦)\s*(\S[\s\S]*)$/.exec(t);
   if (fn) {
     const list = (x: string) => (x.trim() ? x.split(",").map((w) => w.trim()) : []);
@@ -1565,6 +1576,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // x mod 2 reads as one name with spaces in it; mod isn't Ters (I516).
   const mod = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) ? /^(.+?)\s+mod\s+(.+)$/u.exec(t) : null;
   if (mod) return { error: `mod isn't Ters: the remainder is remainder(${mod[1]}, ${mod[2]})` };
+  // Other languages' words for a missing value and for truth (I537).
+  if (/^(null|nil|None|undefined|Nothing)$/.test(t) && !scope.has(t)) return { error: `there's no ${t} in Ters: a value that may be missing is an Option, none or some(x)` };
+  if (/^(True|False)$/.test(t) && !scope.has(t)) return { error: `nothing is named ${t} here; did you mean ${t.toLowerCase()}?` };
   if (/^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !/^(if|then|else)$/.test(t)) return { error: `nothing is named ${t} here${closest(t, scope.keys(), scope)}` };
   return inner ?? r;
 }
