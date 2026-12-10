@@ -5165,17 +5165,22 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // The outermost together's answer, while its parked rests run here:
     // kept (dv, got) and given to k after they have, out of the queue's
     // run and with the frame off, so a loop of togethers doesn't run each
-    // round inside the last one's queue (I813). Once detached (an answer
-    // goes on from a handler's case), or for a race (the losers' rests
-    // still sleep in the queue), k is given it at once.
+    // round inside the last one's queue (I813), a race's too (I817). Once
+    // detached (an answer goes on from a handler's case), k is given it
+    // at once.
     const ab = boxOf(t), gi = g.locals.push(flag) - 1, vi = g.locals.push(ab) - 1, kdi = g.locals.push(kt) - 1;
-    const keeps = madeClosure(kt, [L(ki), L(gi), L(vi), L(ti)], [kt, flag, ab, flag], `${g.name}.kept answer`, g.def, [t], "i32", true, (cap, h) => ({
-      k: "if", cond: get(cap(3), flag), then: { k: "apply", fn: cap(0), t: kt, args: [L(1)], tail: true, tmp: h.locals.push(kt) - 1 },
-      else: { k: "set", rec: cap(2), t: ab, i: 0, value: L(1), then: { k: "set", rec: cap(1), t: flag, i: 0, value: yes, then: yes } }, t: "i32" }));
-    const queued: SExpr = { k: "let", i: qi, value: { k: "make", t: qb, args: [{ k: "new", t: q, c: 0, args: [] }] }, body: { k: "let", i: di, value: rt(`hdepth:${BRANCHES}`), body: { k: "let", i: g.locals.push("i32") - 1, value: start(parks(null), L(ti), race ? ki : kdi), body: { k: "if", cond: { k: "get", rec: L(ti), t: flag, i: 0 }, then: yes, else: runs(L(qi), L(ti), g.locals.push("i32") - 1), t: "i32" } }  } };
-    const top: SExpr = race ? queued : { k: "let", i: gi, value: { k: "make", t: flag, args: [{ k: "bool", v: false }] }, body: { k: "let", i: vi, value: { k: "make", t: ab, args: [{ k: "zero", t }] }, body: { k: "let", i: kdi, value: keeps,
+    // A race's winner, kept so, also empties the queue: the losers' rests
+    // sleeping there are dropped, and the run ends (I817).
+    const kcs: [SExpr, LType][] = [[L(ki), kt], [L(gi), flag], [L(vi), ab], [L(ti), flag], ...(race ? [[L(qi), qb] as [SExpr, LType]] : [])];
+    const keeps = madeClosure(kt, kcs.map((x) => x[0]), kcs.map((x) => x[1]), `${g.name}.kept answer`, g.def, [t], "i32", true, (cap, h) => {
+      const kept: SExpr = { k: "set", rec: cap(2), t: ab, i: 0, value: L(1), then: { k: "set", rec: cap(1), t: flag, i: 0, value: yes, then: yes } };
+      return { k: "if", cond: get(cap(3), flag), then: { k: "apply", fn: cap(0), t: kt, args: [L(1)], tail: true, tmp: h.locals.push(kt) - 1 },
+        else: race ? { k: "set", rec: cap(4), t: qb, i: 0, value: { k: "new", t: q, c: 0, args: [] }, then: kept } : kept, t: "i32" };
+    });
+    const queued: SExpr = { k: "let", i: di, value: rt(`hdepth:${BRANCHES}`), body: { k: "let", i: g.locals.push("i32") - 1, value: start(parks(null), L(ti), kdi), body: { k: "if", cond: { k: "get", rec: L(ti), t: flag, i: 0 }, then: yes, else: runs(L(qi), L(ti), g.locals.push("i32") - 1), t: "i32" } } };
+    const top: SExpr = { k: "let", i: gi, value: { k: "make", t: flag, args: [{ k: "bool", v: false }] }, body: { k: "let", i: vi, value: { k: "make", t: ab, args: [{ k: "zero", t }] }, body: { k: "let", i: qi, value: { k: "make", t: qb, args: [{ k: "new", t: q, c: 0, args: [] }] }, body: { k: "let", i: kdi, value: keeps,
       body: { k: "let", i: g.locals.push("i32") - 1, value: queued, body: { k: "set", rec: L(ti), t: flag, i: 0, value: yes,
-        then: { k: "if", cond: get(L(gi), flag), then: { k: "apply", fn: L(ki), t: kt, args: [get(L(vi), ab)], tail, tmp: g.locals.push(kt) - 1 }, else: yes, t: "i32" } } } } } };
+        then: { k: "if", cond: get(L(gi), flag), then: { k: "apply", fn: L(ki), t: kt, args: [get(L(vi), ab)], tail, tmp: g.locals.push(kt) - 1 }, else: yes, t: "i32" } } } } } } };
     // None to start: together's answer at once.
     const none: SExpr = race ? { k: "abort", reason: { k: "text", v: "race of no actions never ends" } } : { k: "apply", fn: L(ki), t: kt, args: [{ k: "new", t: t as DType, c: (t as DType).cases.findIndex((c) => c.variant !== CONS), args: [] }], tail: false, tmp: g.locals.push(kt) - 1 };
     const counted: SExpr = { k: "call", fn: branchCount(lt, g.def), args: [L(li)], tail: false };

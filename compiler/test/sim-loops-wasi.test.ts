@@ -35,12 +35,16 @@ const programs: [string, [string, string[], string][], string][] = [
   // last one's. The answer now goes on after that run, the frame off.
   ["40000\n", [["loop", ["n", "acc"], "if n = 0 then acc else { xs = together([() => { t = start timer(0.0); await(t); 1 }, () => 2]); loop(n - 1, acc + length(xs)) }"]], "print(show(loop(20000, 0)))"],
   ["40000\n", [["loop", ["n", "acc"], "if n = 0 then acc else { xs = together([() => attempt(() => { t = start timer(0.0); await(t); 1 }), () => attempt(() => 2)]); loop(n - 1, acc + length(xs)) }"]], "print(show(loop(20000, 0)))"],
+  // A race likewise (I817), its winner's answer given after the run, the
+  // losers' rests dropped from the queue.
+  ["20000\n", [["loop", ["n", "acc"], "if n = 0 then acc else { xs = race([() => { t = start timer(5.0); await(t); \"a\" }, () => \"b\"]); loop(n - 1, acc + length(xs)) }"]], "print(show(loop(20000, 0)))"],
+  ["20000\n", [["loop", ["n", "acc"], "if n = 0 then acc else { xs = race([() => { t = start timer(0.0); await(t); \"a\" }, () => { t = start timer(5.0); await(t); \"b\" }]); loop(n - 1, acc + length(xs)) }"]], "print(show(loop(20000, 0)))"],
   // After a simulated inside another's world, now and await are the
   // outer world's again (I811: they read the inner's frames, taken).
   ["[5, 3, 4]\n", [], "print(show(simulated(1.0, () => { t = start timer(3.0); await(t); a = simulated(2.0, () => { t = start timer(5.0); await(t); now() }); b = now(); t2 = start timer(1.0); await(t2); [a, b, now()] })))"],
 ];
 
-test("loops of awaits, together, within and attempt under simulated run 20,000 rounds on WebAssembly (I754, I807)", () => {
+test("loops of awaits, together, race, within and attempt run 20,000 rounds on WebAssembly (I754, I807, I813, I817)", () => {
   for (const [want, defs, main] of programs) {
     const dir = join(mkdtempSync(join(tmpdir(), "sim-loops-")), "p");
     mkdirSync(dir);
