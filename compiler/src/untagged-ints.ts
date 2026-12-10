@@ -44,7 +44,7 @@ export function untaggedLoops(ir: CoreIR, wasm = false): number {
       kids(e).forEach(walk);
     })(f.body);
     if (!calls.length || cps || (other && envSet("NO_UNTAGGED_RECURSION"))) continue;
-    if (!other && valueLoop(ir, i, wasm)) { made++; continue; }
+    if (!other && valueLoop(ir, i, wasm && !f.spends)) { made++; continue; }
     // The counts: parameters, then the lets stepping one of them.
     let params = new Set(f.params.flatMap((t, j) => (t === "int" ? [j] : [])));
     let counts = new Set<number>();
