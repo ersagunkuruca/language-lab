@@ -1617,3 +1617,18 @@ test("a case read before the case that settles its value is read after it (I564)
   assert.match(printed, /\+\s+k#\w+ : \(List a, List a\) -> Int/);
   assert.match(printed, /nil → length\(seen\)/);
 });
+
+// I565: a merge-sort probe's take(xs, length(xs) / 2) said only "take
+// needs Int here, got Rational"; a / b of Ints is an exact fraction.
+test("an Int needed where a / b gave a fraction names quotient (I565)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "half", kind: "function", params: ["xs"] });
+  const said = (body: string) => { try { return text("replace", { at: "half", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("take(xs, length(xs) / 2)"), /take needs Int here, got Rational \(a \/ b of Ints is an exact fraction: the whole one is quotient\(a, b\)/);
+  assert.match(said("take(xs, quotient(length(xs), 2))"), /\+\s+half#\w+ : \(List a\) -> List a/);
+});
