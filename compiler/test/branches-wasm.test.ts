@@ -70,6 +70,10 @@ const programs: [string, string, [string, string[], string][]?][] = [
   ["[refused(\"slow\")]\n", "print(show(together([() => attempt(() => { t = start timer(2.0); await(t); abort(\"slow\") })])))"],
   ["[[refused(\"in\"), done(1)], [done(5)]]\n", "print(show(together([() => together([() => attempt(() => { t = start timer(2.0); await(t); abort(\"in\") }), () => { t = start timer(1.0); await(t); done(1) }]), () => [done(5)]])))"],
   ["([refused(\"s\"), done(4)], 4)\n", "print(show(with state(0, () => together([() => attempt(() => { t = start timer(20.0); await(t); put state(4); abort(\"s\") }), () => attempt(() => { t = start timer(200.0); await(t); get state() })]))))"],
+  // attempt around a function that runs simulated: the thunk's row says no
+  // Wait (simulated's world answers them), yet on WebAssembly its code
+  // takes the rest, so compiling it stopped on NeedsSeveral (I753).
+  ["b\na\ndone([\"a\", \"b\"])\n", "print(show(attempt(() => sim(3.0))))", [["sim", ["seed"], "simulated(seed, () => together([() => { t = start timer(20.0); await(t); print(\"a\"); \"a\" }, () => { t = start timer(10.0); await(t); print(\"b\"); \"b\" }]))"]]],
 ];
 
 test("together and race on JavaScript, WebAssembly and C run their branches by time, as the evaluator does (C412)", () => {
