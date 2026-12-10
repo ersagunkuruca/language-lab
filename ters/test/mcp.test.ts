@@ -1443,3 +1443,22 @@ test("a name given alone for several inputs is said where its tuple is refused; 
   assert.match(refused('print(show(map(["ab"], (w: Text) => uppercase(w))))'), /a function's inputs are written without types: \(w\) => uppercase\(w\)/);
   assert.match(text("replace", { at: "shout", find: "□", text: 'print(show(map(["ab"], (w) => uppercase(w, locale("en")))))' }), /shout#\w+ : \(a\) -\[Console\]-> Unit/);
 });
+
+// I556: `log ++ [show(e.at) ++ e.name]` in an event queue's step led with
+// "nothing fits whichever name, less than, event, add, show or subtract
+// is meant", the cause, ++ between lists, last as "or 1 more".
+test("++ between lists leads among other readings' reasons (I556)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Event", kind: "type", first: "event(at: Int, name: Text)" });
+  text("define", { name: "insert", kind: "function", params: ["e", "q"] });
+  text("replace", { at: "insert", find: "□", text: "match q\n  nil → [e]\n  cons(x, rest) → if e.at < x.at then cons(e, q) else cons(x, insert(e, rest))" });
+  text("define", { name: "run", kind: "function", params: ["q", "log", "n"] });
+  const body = (join: string) => `if n = 0 then log else match q\n  nil → log\n  cons(e, rest) → run(if e.name = "tick" and e.at < 20 then insert(event(e.at + 7, "tick"), rest) else rest, ${join}, n - 1)`;
+  assert.throws(() => text("replace", { at: "run", find: "□", text: body("log ++ [show(e.at) ++ e.name]") }), /replace: \+\+ joins texts, and this is a List Text: two lists join with append\(a, b\)\n/);
+  assert.match(text("replace", { at: "run", find: "□", text: body("append(log, [show(e.at) ++ e.name])") }), /\+\s+run#\w+ : \(List Event, List Text, a\) -\[Diverge\]-> List Text/);
+});

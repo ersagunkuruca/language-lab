@@ -517,7 +517,11 @@ function unlisted(info: Info, t: Typed): Typed {
 // ++ joins texts; lists are joined by append (I377: `++` between lists was
 // "join text needs Text here, got List (Item, Int)", append being meant).
 function listsJoined(e: TEdit): TEdit {
-  if (!e.ok && /\bjoin text needs Text here, got List\b/.test(e.reason)) return { ...e, reason: `${e.reason} (++ joins texts: two lists join with append(a, b))` };
+  // Among other readings' reasons it leads, alone (I556: `log ++ [x]` in
+  // a step led with "nothing fits whichever name, less than, event, … is
+  // meant", the cause last as "or 1 more").
+  const joined = !e.ok && /\bjoin text needs Text here, got (List[^;]*?)(?=;|$| \(|, )/.exec(e.reason);
+  if (joined) return { ...e, reason: `++ joins texts, and this is a ${joined[1]}: two lists join with append(a, b)` };
   // The library's function of that name for the type given (I534:
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
