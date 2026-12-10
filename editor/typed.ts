@@ -378,6 +378,9 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/::/, "a list with an item in front is cons(1, xs)"],
   [/\.\.\.(?=[\p{L}_\[(])/u, "two lists join with append(a, b), as in append([1], xs)"],
   [/(?<=[\p{L}\p{N}_')\]"]\s+)in\s+(?=[\p{L}_\[(])/u, "x in xs isn't read: whether a list holds an item is contains(xs, 1)", true],
+  // I567: Haskell's `print(…) where a = …` was "no case named print:
+  // “(a.name” isn't read".
+  [/(?<=[\p{L}\p{N}_')\]"]\s+)where\s+[\p{L}_][\p{L}\p{N}_' ]*?\s*=(?![=>])/u, "a where after a value isn't read: a step comes first and the value after it, as in a = 1; a + 1", true],
 ];
 // The name a refusal says nothing has, for Make a definition: cut where the
 // hint after it starts, and only a name a definition can have (I545: after
