@@ -356,6 +356,10 @@ export function readError(text: string, error: string, code: Code, names: Names,
     else if (c in pair) { if (open.pop() !== pair[c]) return `a ${c} with no ${pair[c]} before it`; }
   }
   if (open.length) return `a ${open.at(-1)} isn't closed`;
+  // An operator with nothing after it (I540: show(1 +) said "“+” isn't
+  // read").
+  const dangling = /(\+\+|=>|->|↦|>=|<=|!=|[+\-*/^<>=≤≥≠·−]|\band|\bor)\s*(?=[),\]]|$)/.exec(bare);
+  if (dangling) return `${dangling[1]} needs a value after it`;
   // The reader's position is in the whole text only when the whole text
   // gave that error.
   const at = / at (\d+)$/.exec(error);
@@ -1206,6 +1210,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // Not a library type's own arithmetic, where the one for every number
   // type has the name (I511: partially(multiply, 3) was Nat's multiply).
   const arith = (id: Id) => !!LIBRARY.code.nodes[id] && Object.keys(names).some((o) => o.startsWith("builtin.arith.") && names[o] === t);
+  // A case of the program's own with no fields is that case, not a
+  // library function of the name (I554: `[push(5), dup, add]` of a
+  // program's own stack machine read add as the library's add).
+  const ownCase = named && fromLibrary(named) ? Object.keys(names).find((id) => names[id] === t && !fromLibrary(id) && code.nodes[id]?.kind === "variant" && !(code.nodes[id] as NodeOf<"variant">).fields.length) : undefined;
+  if (ownCase) return { value: { tag: ownCase, fields: [] } as Value };
   if (named && !arith(named)) {
     const v = LIBRARY.code.nodes[named]?.kind === "def" ? parseValue(t, code, names) : undefined;
     if (!v || "error" in v || namesDef(v.value)) return meanings(named) ?? { ref: named };
