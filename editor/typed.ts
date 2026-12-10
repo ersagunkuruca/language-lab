@@ -360,6 +360,10 @@ export function readError(text: string, error: string, code: Code, names: Names,
     else if (c in pair) { if (open.pop() !== pair[c]) return `a ${c} with no ${pair[c]} before it`; }
   }
   if (open.length) return `a ${open.at(-1)} isn't closed`;
+  // Two calls side by side (I543: show(1) show(2) said "no case named
+  // show: “(1)” isn't read").
+  const sideBySide = /\)\s*(?!(?:then|else|and|or|with|as|in|for)\b)[\p{L}_][\p{L}\p{N}_' ]*\(/u.exec(bare);
+  if (sideBySide) return "two values side by side: steps are joined with ;, as in show(1); show(2)";
   // An operator with nothing after it (I540: show(1 +) said "“+” isn't
   // read").
   const dangling = /(\+\+|=>|->|↦|>=|<=|!=|[+\-*/^<>=≤≥≠·−]|\band|\bor)\s*(?=[),\]]|$)/.exec(bare);
@@ -1565,6 +1569,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
     if (method) return { error: `there's no function named ${call[1]}: a function is called on the value, as in ${method[2]}(${[method[1], call[2].trim()].filter(Boolean).join(", ")})${fnNames!.includes(method[2]) ? "" : closest(method[2], fnNames!, scope)}` };
     if (!alts.length && call[1] === "resume") return { error: "there's no function named resume: a handler's arm names what goes on, as in ask(q) with rest → rest(answer)" };
+    const side = !alts.length ? juxtaposed(call[1], code, names, call[2].trim()) : undefined;
+    if (side) return { error: `there's no function named ${call[1]}: a function's inputs go in parentheses, as in ${side}` };
     if (!alts.length) return { error: `there's no function named ${call[1]}${closest(call[1], [...scope.keys(), ...Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || k === "variant" || isOperation(code, id)) && !LIBRARY.hidden.has(id) && !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant">).private); }).map((id) => names[id])], scope)}` };
     return args.find((a) => "error" in a) as { error: string };
   }
@@ -1609,6 +1615,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // Other languages' words for a missing value and for truth (I537).
   if (/^(null|nil|None|undefined|Nothing)$/.test(t) && !scope.has(t)) return { error: `there's no ${t} in Ters: a value that may be missing is an Option, none or some(x)` };
   if (/^(True|False)$/.test(t) && !scope.has(t)) return { error: `nothing is named ${t} here; did you mean ${t.toLowerCase()}?` };
+  const side = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !scope.has(t) ? juxtaposed(t, code, names) : undefined;
+  if (side) return { error: `nothing is named ${t} here: a function's inputs go in parentheses, as in ${side}` };
   if (/^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !/^(if|then|else)$/.test(t)) return { error: `nothing is named ${t} here${closest(t, scope.keys(), scope)}` };
   return inner ?? r;
 }
@@ -1724,6 +1732,20 @@ function closest(word: string, among: Iterable<string>, scope: Map<string, Id>):
   const longer = word.length < 3 ? [] : [...pool].filter((n) => (n.startsWith(word) && /^\p{Ll}+$/u.test(n.slice(word.length))) || (/^\p{Ll}+$/u.test(n) && n.slice(0, 2) === word.slice(0, 2) && n.length > word.length && n.length <= 2 * word.length && shortens(n))).sort((a, b) => +!a.startsWith(word) - +!b.startsWith(word) || a.length - b.length || +scope.has(b) - +scope.has(a)).slice(0, 2);
   const near = [...new Set([...(ELSEWHERE[word] ?? []).filter((n) => pool.has(n)), ...called, ...longer, ...scored.slice(0, 3).map(([n]) => n)])].slice(0, 3);
   return near.length ? `; did you mean ${near.join(", ")}?` : "";
+}
+// A function's name and its input side by side, as other languages call
+// one: `length xs` is length(xs), `show sum(xs)` show(sum(xs)) (I543:
+// they were read as one name, length xs, that nothing has). The longest
+// words in front that name a function, the rest its input.
+function juxtaposed(t: string, code: Code, names: Names, after = ""): string | undefined {
+  const words = t.trim().split(/\s+/);
+  if (words.length < 2) return undefined;
+  const fns = new Set(Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]));
+  for (let i = words.length - 1; i >= 1; i--) {
+    const head = words.slice(0, i).join(" "), rest = words.slice(i).join(" ");
+    if (fns.has(head)) return `${head}(${after ? `${rest}(${after})` : rest})`;
+  }
+  return undefined;
 }
 // Ters's names for what other languages call so (I536: head, len and
 // includes were said to be near read, nothing and nothing).
