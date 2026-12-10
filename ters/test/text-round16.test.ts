@@ -434,6 +434,18 @@ test("1 < 2 < 3, <>, xor, &, <<, 0x1F, .. and #xs are told Ters's", () => {
   assert.match(fill("h", [], "show(1 < true)"), /^refused: nothing fits/);
 });
 
+// I713: a chain of method calls said "there's no field named filter((x) =>
+// x > 2)"; := , a trailing comma and a + in front said what isn't read.
+test("a chain of method calls, :=, a trailing comma and a + in front are told Ters's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.map((x) => x * 2).filter((x) => x > 2))"), "refused: there's no field named filter: a function is called on the value, as in keep(map(xs, (x) => x * 2), (x) => x > 2)");
+  assert.equal(fill("b", ["xs"], "xs.sort().reverse().length"), "refused: there's no field named length; length is a function: length(reverse(sort(xs)))");
+  assert.match(fill("c", ["xs"], "\"a b\".split(\" \").map((w) => w)"), /as in map\(split\("a b", " "\), \(w\) => w\)/);
+  assert.equal(fill("d", ["xs"], "y := 1; y"), "refused: := isn't Ters: a step names a value with =, as in y = 1; y + 1");
+  assert.equal(fill("e", ["xs"], "show([1,])"), "refused: a comma after the last item isn't read: a list ends at its last item, as in [1, 2]");
+  assert.equal(fill("f", ["xs"], "show(+1)"), "refused: a + in front isn't read: a number is written without one, as in 1");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
