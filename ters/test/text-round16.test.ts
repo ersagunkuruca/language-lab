@@ -185,6 +185,27 @@ test("at on a List is told item at", () => {
   assert.match(fill("a", [], "at([1, 2], 5)"), /; for a List, write item at$/);
 });
 
+// I536: names other languages use are told Ters's, and a fold isn't a
+// function.
+test("head, len and includes are told item at, length and contains", () => {
+  const { fill } = session();
+  assert.match(fill("a", ["xs"], "head(xs)"), /; did you mean item at\b/);
+  assert.match(fill("b", ["xs"], "len(xs)"), /; did you mean length\?$/);
+  assert.match(fill("c", ["xs"], "includes(xs, 1)"), /; did you mean contains\?$/);
+  assert.match(fill("d", ["xs"], "fold(xs, 0, add)"), /^refused: there's no function named fold: a fold is written over a type's cases/);
+});
+
+// I537: other languages' ways of writing are told Ters's.
+test("x => …, a ? b : c, xs[0], null, True and \"a\" + \"b\" are told Ters's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "map(xs, x => x + 1)"), "refused: a function's inputs go in parentheses: (x) => x + 1");
+  assert.match(fill("b", [], "show(1 < 2 ? 1 : 2)"), /^refused: \? isn't Ters: a choice of two is if x < 1 then a else b$/);
+  assert.match(fill("c", ["xs"], "show(xs[0])"), /^refused: \[0\] isn't Ters: the item at a position is item at/);
+  assert.match(fill("d", [], "show(null)"), /^refused: there's no null in Ters/);
+  assert.match(fill("e", [], "show(True)"), /; did you mean true\?$/);
+  assert.match(fill("f", [], "\"a\" + \"b\""), /; \+\+ joins texts$/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

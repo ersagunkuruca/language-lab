@@ -1382,3 +1382,22 @@ test("a pin keeps an effect's own arguments: with state's State s (I552)", async
   text("define", { name: "misread", kind: "function", params: [] });
   assert.match(call("replace", { at: "misread", find: "□", text: 'with state(0, () => { y = get state() ++ "a"; 3 })' }).text, /with state needs Text here, and a number isn't one/);
 });
+
+// I553: an action's steps as a call's input, printed on lines after the
+// input before them, `with state(\n  empty map,\n  tally(xs)\n
+// length(xs)\n)`, didn't read back: only steps that start with a let did.
+test("an action's steps on lines as a call's input read back (I553)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "tally", kind: "function", params: ["xs"] });
+  text("replace", { at: "tally", find: "□", text: "match xs\n  nil → unit\n  cons(x, rest) → { change state((m) => put(m, x, first(value at(m, x), else 0) + 1)); tally(rest) }" });
+  text("define", { name: "counter", kind: "function", params: ["xs"] });
+  const printed = text("replace", { at: "counter", find: "□", text: "with state(empty map, () => { tally(xs); length(xs) })" });
+  assert.match(printed, /‹empty map›,\n.*tally\(xs\)\n\+\s+length\(xs\)\n/);
+  text("define", { name: "counter again", kind: "function", params: ["xs"] });
+  assert.match(text("replace", { at: "counter again", find: "□", text: "with state(\n  empty map,\n  tally(xs)\n  length(xs)\n)" }), /‹counter again›#\w+ : \(List a\) -> \(Int, Map a b\)/);
+});
