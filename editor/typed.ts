@@ -1601,6 +1601,15 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const fields = new Set(Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]));
     const known = [...fields].filter((f) => field.startsWith(f) && /^\s+\S/.test(field.slice(f.length))).sort((a, b) => b.length - a.length)[0];
     if (!fields.has(field) && known) return { error: `after .${known}, “${field.slice(known.length).trim()}” isn't read: no operator starts it` };
+    // A method call on a written value: the function is called on it
+    // (I547: "abc".upper() said "there's no field named upper(); did you
+    // mean uppers?"; on a name, xs.map(f) was told map(xs, f) by I538).
+    const method = /^([\p{L}_][\p{L}\p{N}_' ]*)\s*\(([\s\S]*)\)$/u.exec(field);
+    const obj = t.slice(0, dot).trim();
+    if (method && (ungrouped(obj) !== obj || /^("(?:[^"\\]|\\.)*"|\[[\s\S]*\]|[\p{L}\p{N}_'. ]+)$/u.test(obj))) {
+      const fnNames = Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
+      return { error: `there's no field named ${method[1]}: a function is called on the value, as in ${method[1]}(${[ungrouped(obj), method[2].trim()].filter(Boolean).join(", ")})${fnNames.includes(method[1]) ? "" : closest(method[1], fnNames, scope)}` };
+    }
     if (!Object.keys(names).some((id) => names[id] === field && code.nodes[id]?.kind === "field")) {
       // A function by that name is called on the value, not read off it
       // (I517: xs.length said only that there's no field named length).
@@ -1752,6 +1761,13 @@ function closest(word: string, among: Iterable<string>, scope: Map<string, Id>):
   const longer = word.length < 3 ? [] : [...pool].filter((n) => (n.startsWith(word) && /^\p{Ll}+$/u.test(n.slice(word.length))) || (/^\p{Ll}+$/u.test(n) && n.slice(0, 2) === word.slice(0, 2) && n.length > word.length && n.length <= 2 * word.length && shortens(n))).sort((a, b) => +!a.startsWith(word) - +!b.startsWith(word) || a.length - b.length || +scope.has(b) - +scope.has(a)).slice(0, 2);
   const near = [...new Set([...(ELSEWHERE[word] ?? []).filter((n) => pool.has(n)), ...called, ...longer, ...scored.slice(0, 3).map(([n]) => n)])].slice(0, 3);
   return near.length ? `; did you mean ${near.join(", ")}?` : "";
+}
+// (a + b) as an input is a + b: the parentheses around it alone go.
+function ungrouped(t: string): string {
+  if (!t.startsWith("(") || !t.endsWith(")")) return t;
+  let depth = 0;
+  for (let i = 0; i < t.length; i++) { depth += t[i] === "(" ? 1 : t[i] === ")" ? -1 : 0; if (depth === 0 && i < t.length - 1) return t; }
+  return t.slice(1, -1).trim();
 }
 // A function's name and its input side by side, as other languages call
 // one: `length xs` is length(xs), `show sum(xs)` show(sum(xs)) (I543:
