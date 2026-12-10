@@ -39,6 +39,9 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
+| I583 | The Fill box's Make a definition button carries the hint: after `xs.map(f)` it reads "Make a definition named xs.map: a function is called on the value, as in map(xs, f)" (palette.ts takes the name up to `;` only). Offer it only for a name that can be defined | QA-2026-12-10 L1 | 2026-12-10 |
+| I584 | "did you mean uppercase?.": palette.ts adds a full stop after a refusal reason that ends in `?` (upper, min, max, filter) | QA-2026-12-10 L3 | 2026-12-10 |
+| I585 | A method call on a written value isn't told the Ters form: `"abc".upper()` says "there's no field named upper(); did you mean uppers?", `[3, 1].sort()` "no field named sort()", where `xs.map(f)` is told map(xs, f) (I538) | QA-2026-12-10 L2 | 2026-12-10 |
 
 ## E: Editor
 
@@ -232,6 +235,7 @@ Ersagun 2026-11-17: "A universal instrument tuner, metronome, looper app. This I
 | id | item | source | pri | size | status |
 |---|---|---|---|---|---|
 | I438 | Show run backwards inside a definition generic in its input lists nothing, in both runners: with `f(xs) = map(xs, (x) => show(x))`, `first(inverse((x) => f(x), ["4", "5"]), else [0])` gives [0]. relate.ts reads show backwards by its input's static type, which is a type variable in f; the caller's Int isn't passed down at run time. Same gap as inverse(show, "-12") with x's type open. Needs a design call: pass types to the solver per call (dictionary-like), or read as the literal default (L330) and check the type after | Language thread probe round 2026-12-07 | P3 | M | ⏸ design call (Ersagun) |
+| I583b | Lower State (and on WebAssembly any effect answered later) inside a search of several answers, refused since I583: on JavaScript and WebAssembly a with state outside first/all/count, or one inside whose choices go out past it, falls back to the evaluator. The evaluator's State is one value threaded through every choice in order (no rollback), so with state can be a cell on the handler stack there, or the search continuation-passing. Programs in compiler/test/with-state-compiled.test.ts (I583). | Compiler lane probe 2026-12-10 | P2 | M | open |
 | I509 | A timer ticket awaited in a branch of together counts its time twice on the evaluator and JavaScript, once on C and WASI: `simulated(3, () => together([() => { await(timer(10.0, 1)); now() }, () => { await(timer(5.0, 1)); now() }]))` gives [30, 10] there and [10, 5] natively. start branch parks the ticket, settle's any of advances to it, and the branch's rest awaits the same relative timer again. Starting the timer when parking (I507, #4058) was reverted (#4059): ters/test/await.test.ts's fake world answers relative timers itself and starts none, and the area example's together reference moves with the prelude. Decide whether a relative timer in a branch is measured from the together's start (C, WASI) or each await, then make all four agree. | Compiler lane probe 2026-12-10 | P2 | M | open |
 
 ### Grammars, modules and sharing
