@@ -1222,7 +1222,12 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // Shown case (I248). (A case of the program's own stays the case.)
   const own = (id: Id) => !fromLibrary(id) && !/^(std|builtin)\./.test(id);
   const shadowed = (v: unknown): boolean => !!v && typeof v === "object" && "tag" in v && ((!own((v as { tag: Id }).tag) && ((id) => !!id && code.nodes[id]?.kind === "def" && own(id))(scope.get(names[(v as { tag: Id }).tag] ?? ""))) as boolean || ((v as { fields?: unknown[] }).fields ?? []).some(shadowed));
-  if (!("error" in r) && !namesDef(r.value) && !shadowed(r.value)) return { value: r.value };
+  // A case named as an interface's operation is (Describe's describe(car(…))
+  // is the operation called on a Car, I532): read as a call, where both
+  // meanings are tried.
+  let ops: Set<string> | undefined;
+  const operated = (v: unknown): boolean => !!v && typeof v === "object" && "tag" in v && ((ops ??= new Set(Object.keys(names).filter((id) => isOperation(code, id)).map((id) => names[id]))).has(names[(v as { tag: Id }).tag]) || ((v as { fields?: unknown[] }).fields ?? []).some(operated));
+  if (!("error" in r) && !namesDef(r.value) && !shadowed(r.value) && !operated(r.value)) return { value: r.value };
   // What the text prints, read back (E178): a □ left to fill later, a
   // step name = value; rest, and a list of anything.
   if (t === "□") return { hole: true };
@@ -1467,6 +1472,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // read past (E178).
     const words = alts.flatMap((id) => (blocksStyle.notation as Record<Id, Notation>)[id]?.words ?? []);
     const args = parts.map((a, i) => { const w = words.length ? alts.map((id) => (blocksStyle.notation as Record<Id, Notation>)[id]?.words?.[i]).find((w) => w && new RegExp(`^\\s*${w}\\s`).test(a)) : undefined; return typedOut(w ? a.trim().slice(w.length) : a, code, names, scope); });
+    // A default written into a call that takes none, minimum(xs, else 0):
+    // it was "nothing is named else 0 here". The default goes in first
+    // around a call that may have no answer (I551).
+    const stray = alts.length ? parts.findIndex((a, i) => /^\s*else\s/.test(a) && !alts.some((id) => (blocksStyle.notation as Record<Id, Notation>)[id]?.words?.[i] === "else")) : -1;
+    if (stray === parts.length - 1 && stray > 0) return { error: `${call[1]} takes no default (${parts[stray].trim()}): else goes in first(…, else …), around a call that may have no answer` };
     // sum(1, 2, 3) is sum([1, 2, 3]) when sum is a definition of one
     // input and nothing of that name takes as many as are written (E166b):
     // a shorthand to type; the text prints it with its brackets (E221).
