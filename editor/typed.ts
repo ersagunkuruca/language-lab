@@ -565,7 +565,12 @@ function listsJoined(e: TEdit): TEdit {
   // contains text is a Text's).
   if (e.ok) return e;
   // I541: print(1) said only that print needs Text, and a number isn't one.
-  if (/ needs Text here, (and a number isn't one|got (Int|Float64|Float32|Bool|Rational|Fixed|Nat|Algebraic|Complex))\b/.test(e.reason) && !/; show /.test(e.reason)) { const callee = e.reason.slice(0, e.reason.indexOf(" needs ")); return { ...e, reason: `${e.reason}; show gives a value's text, as in ${callee === "join text" ? "\"n = \" ++ show(n)" : `${callee}(show(x))`}` }; }
+  // I702: arithmetic on a text was told it as well ("a" * 3 was told
+  // multiply(show(x))), and a reason with several meanings named "nothing
+  // fits whiche…" as the function.
+  const texted = /(?:^|: |; or )(\p{L}[\p{L} ]*?) needs Text here, (and a number isn't one|got (Int|Float64|Float32|Bool|Rational|Fixed|Nat|Algebraic|Complex))\b/u.exec(e.reason);
+  if (texted && /^(add|subtract|multiply|divide|power|remainder|negate)$/.test(texted[1])) return { ...e, reason: `${texted[1]} works only on a Number, and a Text isn't one${texted[1] === "add" ? "; ++ joins texts, as in \"a\" ++ show(1)" : texted[1] === "multiply" ? "; repeated(\"ab\", 3) is a text written over" : ""}` };
+  if (texted && !/; show /.test(e.reason) && !/^(less than|more than|at most|at least|comes before|comes after|larger|smaller|equal)$/.test(texted[1])) { const callee = texted[1]; return { ...e, reason: `${e.reason}; show gives a value's text, as in ${callee === "join text" ? "\"n = \" ++ show(n)" : `${callee}(show(x))`}` }; }
   // I537: "a" + "b" said only that add works only on a Number.
   if (/^add works only on a Number\b/.test(e.reason)) return { ...e, reason: `${e.reason}; ++ joins texts` };
   // And a List's item at, a Map's value at (I535: at([1, 2], 5) was read
