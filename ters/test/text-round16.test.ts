@@ -597,6 +597,19 @@ test("a cast as a function, and a function before a minus", () => {
   assert.equal(fill("d", ["x"], "show(x - 1)"), "d(x) = show(x − 1)");
 });
 
+// I727: x is 1 said "nothing is named x is 1", new Map() "there's no
+// function named new Map", """a""" "unexpected text" and r"a" "no case
+// named r".
+test("is, new, triple quotes and raw texts as Ters writes them", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(x is 1)"), "refused: is isn't Ters: equality is =, as in x = 1");
+  assert.equal(fill("b", ["x"], "show(x is not 1)"), "refused: is not isn't Ters: not equal is ≠, as in x ≠ 1");
+  assert.equal(fill("c", ["x"], "show(new Map())"), "refused: new isn't Ters: call the function alone, as in f(1); an empty map is empty map, an empty set empty set");
+  assert.equal(fill("d", ["x"], 'show("""a""")'), 'refused: """…""" isn\'t Ters: a text is in one pair of double quotes, and a line break in it is \\n, as in "a\\nb"');
+  assert.equal(fill("e", ["x"], 'show(r"a")'), 'refused: r"…" isn\'t Ters: a text is in double quotes, and a \\ in it is written \\\\');
+  assert.equal(fill("f", ["x"], 'show("a\\nb")'), 'f(x) = show("a\\nb")');
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
