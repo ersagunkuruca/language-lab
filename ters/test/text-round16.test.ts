@@ -673,6 +673,17 @@ test("Ruby's question methods, to_s, uniq, puts and size", () => {
   assert.match(fill("f", ["xs"], "show(xs.size)"), /; if xs is a list, its length is length\(xs\)$/);
 });
 
+// I733: 2.0 kg·m/s² said "nothing is named m here": a unit word stopped
+// at the ·, so a unit with no name of its own didn't read back as the view
+// prints it.
+test("a unit with · in it reads back as the view prints it", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(2.0 kg·m/s²)"), "a(x) = show(2 N)");
+  assert.equal(fill("b", ["x"], "show(2.0 kg·m)"), "b(x) = show(2 m·kg)");
+  assert.equal(fill("c", ["x"], "show(1.0 m²·kg/s²)"), "c(x) = show(1 J)");
+  assert.equal(fill("d", ["x"], "show(2.0 m · 3.0 m)"), "d(x) = show(2 m · 3 m)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

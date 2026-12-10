@@ -1542,7 +1542,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // A number with its unit, 9.81 m/s², as the view prints it (L252): the
   // word after it reads as a unit and names nothing in scope, so 2 m with
   // a variable m in scope is not a length.
-  const united = /^(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s+([^\s()[\],"+\-−·×÷=<>]+)$/i.exec(t);
+  // I733: a unit with · in it (kg·m/s², J/mol·K) as the view prints it;
+  // the · only between unit words, with no space around it.
+  const united = /^(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s+([^\s()[\],"+\-−·×÷=<>]+(?:·[^\s()[\],"+\-−·×÷=<>]+)*)$/i.exec(t);
   if (united && !scope.has(united[2])) {
     const u = parseUnit(united[2]);
     if (u && Object.keys(u).length) return { value: Number(united[1]), float: true, unit: u };
