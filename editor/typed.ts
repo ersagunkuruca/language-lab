@@ -1837,6 +1837,10 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
     // I902: k.first() was told first(k), the Choice's default.
     if (method && /^(first|head)$/.test(method[2]) && !call[2].trim()) return { error: `there's no function named ${call[1]}: the first item is item at(${method[1]}, 0, otherwise)` };
+    // I906: k.charAt(1) and k.charCodeAt(0) were told charAt(k, 1), which
+    // nothing is named; a text's character is a slice of one.
+    const charPart = method && /^(charAt|charCodeAt|codePointAt)$/.test(method[2]) && topLevel(call[2])?.length === 1 ? `slice(${method[1]}, ${call[2].trim()}, ${/^\d+$/.test(call[2].trim()) ? +call[2].trim() + 1 : `${call[2].trim()} + 1`})` : undefined;
+    if (charPart) return { error: `there's no function named ${call[1]}: ${method![2] === "charAt" ? `a text's character is ${charPart}` : `a character's number is character code(${charPart})`}` };
     // I905: an Option's value taken (k.unwrap(), k.getOrElse(0)) was told
     // unwrap(k), which nothing is named.
     if (method && /^(unwrap|unwrapOr|unwrap_or|getOrElse|get_or_else|orElse|or_else|expect)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a value that may be missing is an Option, and first(value of(${method[1]}), else ${call[2].trim() && !/^expect$/.test(method[2]) ? call[2].trim() : "d"}) gives a default` };
@@ -2112,7 +2116,7 @@ const ELSEWHERE: Record<string, string[]> = {
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], zip: ["zipped"], panic: ["abort"], error: ["abort"], die: ["abort"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
-  toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
+  toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
 };
 // The digits of a whole number written with an exponent or a point, exactly:
 // 1.0e21 is 1000000000000000000000; undefined where it isn't whole.
