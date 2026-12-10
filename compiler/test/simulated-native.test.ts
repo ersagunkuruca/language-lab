@@ -35,6 +35,10 @@ const programs: [string, string][] = [
   ["i1\ni2\no2\no1\n[[\"o1\"], [\"i1\", \"i2\"], [\"o2\"]]\n", "print(show(simulated(4, () => together([() => [slow(\"o1\", 10.0)], () => simulated(6, () => together([() => slow(\"i1\", 5.0), () => slow(\"i2\", 5.0)])), () => [slow(\"o2\", 10.0)]]))))"],
   ["[3000, 2000]\n0\n", "print(show(simulated(7, () => together([() => tick(3000, 1.0), () => tick(2000, 1.5)])))); print(show(simulated(7, () => now())))"],
   ["a\nc\nb\nd\ne\n[[\"a\", \"b\"], [\"c\"], [\"d\", \"e\"]]\n", nested(5)],
+  // A branch race or within drops while it waits: on C its fiber's stack
+  // (an mmap) was never given back, so 32,000 rounds or so ran out of
+  // memory (I750).
+  ["0\n", "print(show(simulated(1, () => drops(40000, 0))))"],
 ];
 
 test("simulated on C and WebAssembly settles ties by the seed as the evaluator does (C413)", () => {
@@ -49,6 +53,8 @@ test("simulated on C and WebAssembly settles ties by the seed as the evaluator d
     ask("replace", { at: "slow", find: "□", text: "{ t = start timer(ms); await(t); print(n); n }" });
     ask("define", { name: "tick", kind: "function", params: ["n", "ms"] });
     ask("replace", { at: "tick", find: "□", text: "if n = 0 then 0 else { t = start timer(ms); await(t); 1 + tick(n - 1, ms) }" });
+    ask("define", { name: "drops", kind: "function", params: ["n", "acc"] });
+    ask("replace", { at: "drops", find: "□", text: "if n = 0 then acc else { r = within(1.0, () => { t = start timer(5.0); await(t); 1 }); drops(n - 1, acc + first(value of(r), else 0)) }" });
     ask("define", { name: "main", kind: "function", params: [] });
     ask("replace", { at: "main", find: "□", text });
     const ev = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env });
