@@ -934,10 +934,13 @@ export class Session {
     // patterns, the other cases are otherwise"); [] there is nil.
     if (cases.some((c) => /^cons\s*\(/.test(c.trim())) && cases.some((c) => /^\[\s*\]\s*(?:→|->)/.test(c.trim())) && cases.every((c) => !/^\[/.test(c.trim()) || /^\[\s*\]\s*(?:→|->)/.test(c.trim())))
       return this.fill(code, names, hole, `match ${on}\n${cases.map((c) => "  " + c.replace(/^(\s*)\[\s*\]/, "$1nil").replace(/\n/g, "\n  ")).join("\n")}`, def, as);
-    const lists = cases.map((c) => /^\[([^\]]*)\]\s*(?:→|->)[ \t]*([\s\S]*)$/.exec(c.trim()));
+    // I912: `cons(k, rest) →` beside `[k] →` is the list pattern
+    // `[k, ..rest] →` (it was refused "the other cases are otherwise").
+    const listed = cases.some((c) => /^\[/.test(c.trim())) ? cases.map((c) => c.replace(/^(\s*)cons\s*\(\s*([\p{L}_][\p{L}\p{N}_ ]*?)\s*,\s*([\p{L}_][\p{L}\p{N}_ ]*?)\s*\)(?=\s*(?:→|->))/u, "$1[$2, ..$3]")) : cases;
+    const lists = listed.map((c) => /^\[([^\]]*)\]\s*(?:→|->)[ \t]*([\s\S]*)$/.exec(c.trim()));
     if (lists.some(Boolean)) {
-      const other = cases.find((c) => /^otherwise\s*(?:→|->)/.test(c.trim()));
-      const bad = cases.find((c, i) => !lists[i] && c !== other);
+      const other = listed.find((c) => /^otherwise\s*(?:→|->)/.test(c.trim()));
+      const bad = listed.find((c, i) => !lists[i] && c !== other);
       if (bad) return { ok: false, reason: `with list patterns, the other cases are otherwise, not ${bad.trim()}` };
       const fallback = other ? dedent(other.trim().replace(/^otherwise\s*(?:→|->)/, "")) || "□" : "□";
       const written: ListCase[] = [];
