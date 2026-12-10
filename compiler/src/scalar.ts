@@ -544,7 +544,7 @@ export type SExpr =
   // the i32 it answers).
   // `ins`: its inputs' types, where they aren't texts (a host's
   // operation in WebAssembly, L69b2).
-  | { k: "world"; op: string; aborts: boolean; args: SExpr[]; t: LType; suspends?: true; cps?: true; ins?: LType[]; later?: string }
+  | { k: "world"; op: string; aborts: boolean; args: SExpr[]; t: LType; suspends?: true; cps?: true; ins?: LType[] }
   | { k: "handle"; body: SExpr; reason: number; arm: SExpr; t: LType; save: number; esc?: number; frame?: number }
   // A handler's release (L213a, core IR only): body's value, with release
   // run once after it however body ends (its value, an Abort, a stop),
@@ -2182,10 +2182,8 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           // action, its handler outside: the branch whose rest the handler
           // keeps starts the others where it ends or parks, and race's
           // winner waits till they have started (I575, I576).
-          // Such an operation under simulated isn't lowered yet (I819):
-          // said where simulated's together would take it.
-          const inner = simulating ? [...(ownEffects(code, info, n.args[0]) ?? [])].find((x) => laterEffs.has(x) && x !== AWAIT && x !== WAIT && x !== TIME) : undefined;
-          return { k: "world", op: target === RACE ? "branch.race" : "branch.together", aborts: false, args: args(), t, suspends: true, ...(inner ? { later: nm(inner) } : {}) };
+          // Under simulated too (simBranches, I819).
+          return { k: "world", op: target === RACE ? "branch.race" : "branch.together", aborts: false, args: args(), t, suspends: true };
         }
         if (fibers && (target === TOGETHER || target === RACE)) {
           const t = stype(zonk(id));
@@ -4844,12 +4842,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       const a = arms.find((x) => x.variant === v)!;
       if (now.includes(i)) return;
       const rt = zonk(a.binds[a.binds.length - 1]), st = stype(rt);
-      if (rt.t === "fn" && st && typeof st === "object" && "params" in st && !st.several && info.subst.resolveRow(rt.eff).effs.some((x) => laterEffs.has(x) || (branching && x === AWAIT))) throw new NeedsSeveral(st.key);
+      if (rt.t === "fn" && st && typeof st === "object" && "params" in st && !st.several && (simulating || info.subst.resolveRow(rt.eff).effs.some((x) => laterEffs.has(x) || (branching && x === AWAIT)))) throw new NeedsSeveral(st.key);
     });
     if (later && !opts.host) {
       // Code that awaits where a branch's await parks its rest (C412): the
       // handler goes on by the rest too, not by a value returned (I589).
-      const waiting = waitingIn(f) || (branching && !!ownEffects(code, info, n.scrutinee)?.has(AWAIT));
+      // Under simulated too, whose togethers run their actions in turn
+      // (simBranches): a rest called in a case goes on only to its
+      // branch's end or park, so it takes where its answer goes (I819).
+      const waiting = waitingIn(f) || (branching && !!ownEffects(code, info, n.scrutinee)?.has(AWAIT)) || simulating;
       if (waiting) restsWait();
       return laterHandler(e, cases as Extract<SExpr, { k: "closure" }>[], body as Extract<SExpr, { k: "closure" }>, t, tb, now, how === "k", f, waiting, finished[0] as Extract<SExpr, { k: "closure" }> | undefined);
     }
@@ -5442,6 +5443,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const slot = records.get(sk)!;
     if (!datas.has(`sim.slots<${ak}>`)) { const d = dataOf(`sim.slots<${ak}>`, "SimSlots"); d.cases.push({ variant: "\u0000slots.none" as Id, name: "none", fields: [] }, { variant: "\u0000slots.one" as Id, name: "one", fields: [{ name: "slot", t: slot }, { name: "rest", t: d }] }); }
     const sl = datas.get(`sim.slots<${ak}>`)!, sb = boxOf(sl), cb = boxOf(slot), kr = kOf(t);
+    // An operation of a handler outside the together that answers later
+    // (with state's) goes out through it, and the branch's rest goes on by
+    // that handler alone (I819, as branches' I576): the actions not
+    // started yet are kept (pb) and the together marked detached (det), so
+    // the branch's end or park starts them and settles it then (drive).
+    const det = boxOf("i32"), pb = boxOf(lt), nil: SExpr = { k: "new", t: lt, c: 1 - cons, args: [] };
+    const kept = (): SExpr => sRt(`hcaught:${KEPT}`);
     const fn = (name: string, params: LType[], result: LType) => simFn(`${name}.${lt.key}.${keyOf(t)}${race ? ".race" : ""}`, g.def, params, result);
     const one = (s: number, i: number): SExpr => sField(sL(s), sl, 1, i);
     const blank = (): SExpr => ({ k: "make", t: slot, args: [sNum(0), { k: "new", t: T, c: 0, args: [sNum(0)] }, { k: "zero", t: kt }, { k: "zero", t: A }] });
@@ -5450,15 +5458,29 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     if (append.body.k === "num") { const s = append.locals.push(sl) - 1; append.body = { k: "case", scrut: sL(0), s, t: sl, result: sl, arms: [{ k: "new", t: sl, c: 1, args: [sL(1), sL(0)] }, { k: "new", t: sl, c: 1, args: [one(s, 0), sCall(append, [one(s, 1), sL(1)])] }] }; }
     // start(actions, slots' box, running's box): each in its slot, run
     // till it waits or ends.
-    const start = fn("sim start", [lt, sb, cb], "i32");
+    const start = fn("sim start", [lt, sb, cb, det, pb, kr], "i32");
+    const settle = fn("sim settle", [sb, cb, kr, det, pb], "i32");
+    // drive(slots' box, running's box, where the answer goes, det, pb),
+    // with this together's frame on: the actions kept start, then it
+    // settles with the frame off.
+    const drive = fn("sim drive", [sb, cb, kr, det, pb], "i32");
+    if (drive.body.k === "num") {
+      const r = drive.locals.push(lt) - 1;
+      const settled: SExpr = { k: "let", i: drive.locals.push("i32") - 1, value: sRt(`hrest:${SIMBR}`), body: { k: "released", body: sCall(settle, [sL(0), sL(1), sL(2), sL(3), sL(4)]), release: sRt(`hgive:${SIMBR}`), t: "i32", st: drive.locals.push("i32") - 1 } };
+      drive.body = { k: "let", i: r, value: sGet(sL(4), pb, 0), body: sSet(sL(4), pb, 0, nil, { k: "let", i: drive.locals.push("i32") - 1, value: sCall(start, [sL(r), sL(0), sL(1), sL(3), sL(4), sL(2)]), body: sIf(kept(), sYes, settled, "i32") }) };
+    }
+    // The end or park of a branch whose rest went on alone: the together
+    // goes on from there.
+    const goOn = (sbE: SExpr, cbE: SExpr, krE: SExpr, detE: SExpr, pbE: SExpr): SExpr => sIf(sGet(detE, det, 0), sSet(detE, det, 0, { k: "bool", v: false }, sCall(drive, [sbE, cbE, krE, detE, pbE])), sYes, "i32");
     if (start.body.k === "num") {
       const s = start.locals.push(lt) - 1, b = start.locals.push(slot) - 1, x = start.locals.push(at) - 1;
-      const done = madeClosure(kOf(A), [sL(b)], [slot], `${start.name}.done`, g.def, [A], "i32", true, (cap) => sSet(cap(0), slot, 3, sL(1), sSet(cap(0), slot, 0, sNum(2), sYes)));
+      const done = madeClosure(kOf(A), [sL(b), sL(1), sL(2), sL(5), sL(3), sL(4)], [slot, sb, cb, kr, det, pb], `${start.name}.done`, g.def, [A], "i32", true, (cap) => sSet(cap(0), slot, 3, sL(1), sSet(cap(0), slot, 0, sNum(2), goOn(cap(1), cap(2), cap(3), cap(4), cap(5)))));
       const run: SExpr = at.several ? { k: "apply", fn: sL(x), t: at, args: [done], tail: false, tmp: start.locals.push(at) - 1, cps: true }
         : { k: "apply", fn: done, t: kOf(A), args: [{ k: "apply", fn: sL(x), t: at, args: [], tail: false, tmp: start.locals.push(at) - 1 }], tail: false, tmp: start.locals.push(kOf(A)) - 1 };
       start.body = { k: "case", scrut: sL(0), s, t: lt, result: "i32", arms: lt.cases.map((_, c): SExpr => c !== cons ? sYes : {
         k: "let", i: x, value: sField(sL(s), lt, c, head), body: { k: "let", i: b, value: blank(),
-          body: sSet(sL(1), sb, 0, sCall(append, [sGet(sL(1), sb, 0), sL(b)]), sSet(sL(2), cb, 0, sL(b), { k: "let", i: start.locals.push("i32") - 1, value: run, body: sCall(start, [sField(sL(s), lt, c, 1 - head), sL(1), sL(2)], true) })) },
+          body: sSet(sL(1), sb, 0, sCall(append, [sGet(sL(1), sb, 0), sL(b)]), sSet(sL(2), cb, 0, sL(b), { k: "let", i: start.locals.push("i32") - 1, value: run,
+            body: sIf(kept(), sSet(sL(4), pb, 0, sField(sL(s), lt, c, 1 - head), sSet(sL(3), det, 0, sYes, sYes)), sCall(start, [sField(sL(s), lt, c, 1 - head), sL(1), sL(2), sL(3), sL(4), sL(5)], true), "i32") })) },
       }) };
     }
     const state = (s: number, v: number): SExpr => sOp("equal", sGet(one(s, 0), slot, 0), sNum(v));
@@ -5468,14 +5490,14 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // The j-th waiting one.
     const nth = simFn(`sim nth waiting.${ak}`, g.def, [sl, "int"], slot);
     if (nth.body.k === "num") { const s = nth.locals.push(sl) - 1; nth.body = { k: "case", scrut: sL(0), s, t: sl, result: slot, arms: [{ k: "abort", reason: { k: "text", v: "no such branch waiting" } }, sIf(state(s, 1), sIf(sRt("int.equal", [sL(1), sInt(0)]), one(s, 0), sCall(nth, [one(s, 1), sRt("int.sub", [sL(1), sInt(1)], "int")], true), slot), sCall(nth, [one(s, 1), sL(1)], true), slot)] }; }
-    // settle(slots' box, running's box, where the answer goes).
-    const settle = fn("sim settle", [sb, cb, kr], "i32");
+    // settle(slots' box, running's box, where the answer goes, det, pb).
     if (settle.body.k === "num") {
       const W = settle.locals.push(TL) - 1;
-      const picked = madeClosure(kt, [sL(0), sL(1), sL(2)], [sb, cb, kr], `${settle.name}.picked`, g.def, ["int"], "i32", true, (cap, h) => {
+      const picked = madeClosure(kt, [sL(0), sL(1), sL(2), sL(3), sL(4)], [sb, cb, kr, det, pb], `${settle.name}.picked`, g.def, ["int"], "i32", true, (cap, h) => {
         const sv = h.locals.push(slot) - 1;
-        const resumed = madeClosure(kt, [sL(sv), cap(0), cap(1), cap(2)], [slot, sb, cb, kr], `${settle.name}.resumed`, g.def, ["int"], "i32", true, (c2, h2) => sSet(c2(2), cb, 0, c2(0), sSet(c2(0), slot, 0, sNum(0),
-          { k: "let", i: h2.locals.push("i32") - 1, value: { k: "apply", fn: sGet(c2(0), slot, 2), t: kt, args: [sL(1)], tail: false, tmp: h2.locals.push(kt) - 1 }, body: sCall(settle, [c2(1), c2(2), c2(3)], true) })));
+        const resumed = madeClosure(kt, [sL(sv), cap(0), cap(1), cap(2), cap(3), cap(4)], [slot, sb, cb, kr, det, pb], `${settle.name}.resumed`, g.def, ["int"], "i32", true, (c2, h2) => sSet(c2(2), cb, 0, c2(0), sSet(c2(0), slot, 0, sNum(0),
+          { k: "let", i: h2.locals.push("i32") - 1, value: { k: "apply", fn: sGet(c2(0), slot, 2), t: kt, args: [sL(1)], tail: false, tmp: h2.locals.push(kt) - 1 },
+            body: sIf(kept(), sSet(c2(4), det, 0, sYes, sYes), sCall(settle, [c2(1), c2(2), c2(3), c2(4), c2(5)], true), "i32") })));
         return { k: "let", i: sv, value: sCall(nth, [sGet(cap(0), sb, 0), sL(1)]), body: simAwait(sGet(sL(sv), slot, 1), resumed, h, true) };
       });
       const answer = (v: SExpr): SExpr => ({ k: "apply", fn: sL(2), t: kr, args: [v], tail: true, tmp: settle.locals.push(kr) - 1 });
@@ -5504,7 +5526,8 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // ticket, its rest to run with the frames from this one up on again,
     // an abort in it caught by an attempt it was inside (I810).
     const sbi = g.locals.push(sb) - 1, cbi = g.locals.push(cb) - 1, di = g.locals.push("i32") - 1, li = g.locals.push(lt) - 1;
-    const parks = madeClosure(park, [sL(cbi), sL(di)], [cb, "i32"], `${g.name}.simpark`, g.def, [T, kt], "i32", true, (cap, h) => {
+    const deti = g.locals.push(det) - 1, pbi = g.locals.push(pb) - 1, kri = g.locals.push(kr) - 1;
+    const parks = madeClosure(park, [sL(cbi), sL(di), sL(sbi), sL(kri), sL(deti), sL(pbi)], [cb, "i32", sb, kr, det, pb], `${g.name}.simpark`, g.def, [T, kt], "i32", true, (cap, h) => {
       const seg = h.locals.push("host") - 1, sv = h.locals.push(slot) - 1;
       const rest = madeClosure(kt, [sL(2), sL(seg)], [kt, "host"], `${g.name}.simparked`, g.def, ["int"], "i32", true, (c2, h2) => {
         const d = h2.locals.push("i32") - 1;
@@ -5512,12 +5535,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           body: { k: "released", body: catching(h2, sL(d), { k: "apply", fn: c2(0), t: kt, args: [sL(1)], tail: false, tmp: h2.locals.push(kt) - 1 }), release: sRt(`hcut:${SIMBR}`, [sL(d)]), t: "i32", st: h2.locals.push("i32") - 1 } } };
       });
       return { k: "let", i: seg, value: sRt(`hfrom:${SIMBR}`, [cap(1)], "host"), body: { k: "let", i: sv, value: sGet(cap(0), cb, 0),
-        body: sSet(sL(sv), slot, 1, sL(1), sSet(sL(sv), slot, 2, rest, sSet(sL(sv), slot, 0, sNum(1), sYes))) } };
+        body: sSet(sL(sv), slot, 1, sL(1), sSet(sL(sv), slot, 2, rest, sSet(sL(sv), slot, 0, sNum(1), goOn(cap(2), cap(0), cap(3), cap(4), cap(5))))) } };
     });
     const begun: SExpr = { k: "let", i: g.locals.push("i32") - 1, value: sRt(`hpush:${SIMBR}`, [parks]),
-      body: { k: "released", body: sCall(start, [sL(li), sL(sbi), sL(cbi)]), release: sRt(`hpop:${SIMBR}`), t: "i32", st: g.locals.push("i32") - 1 } };
+      body: { k: "released", body: sCall(start, [sL(li), sL(sbi), sL(cbi), sL(deti), sL(pbi), sL(kri)]), release: sRt(`hpop:${SIMBR}`), t: "i32", st: g.locals.push("i32") - 1 } };
     return { k: "let", i: li, value: list, body: { k: "let", i: sbi, value: { k: "make", t: sb, args: [{ k: "new", t: sl, c: 0, args: [] }] }, body: { k: "let", i: cbi, value: { k: "make", t: cb, args: [blank()] },
-      body: { k: "let", i: di, value: sRt(`hdepth:${SIMBR}`), body: { k: "let", i: g.locals.push("i32") - 1, value: begun, body: sCall(settle, [sL(sbi), sL(cbi), restOf(t, k, g)], tail) } } } } };
+      body: { k: "let", i: deti, value: { k: "make", t: det, args: [{ k: "bool", v: false }] }, body: { k: "let", i: pbi, value: { k: "make", t: pb, args: [nil] }, body: { k: "let", i: kri, value: restOf(t, k, g),
+      body: { k: "let", i: di, value: sRt(`hdepth:${SIMBR}`), body: { k: "let", i: g.locals.push("i32") - 1, value: begun, body: sIf(kept(), sYes, sCall(settle, [sL(sbi), sL(cbi), sL(kri), sL(deti), sL(pbi)], tail), "i32") } } } } } } } };
   }
   // A partial function type of these, keyed as stype keys one.
   // One whose closures turned out to take the rest (NeedsSeveral) is
@@ -7015,7 +7039,6 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // A wait is given the rest of the handler (C40 step 4).
       case "world":
         if (e.suspends && !e.cps && e.op === "branch.await") return inOrder(e.args, ([tk0], tl) => simOr(e.t, k, g, [tk0], ([tk], kk) => simTicketAwait(tk, typeIn(tk, g) as DType, e.t, kk, g, tl), ([tk], kk) => branchAwait(tk, typeIn(tk, g) as DType, e.t, kk, g)), tail, g);
-        if (e.suspends && !e.cps && e.later && simulating) throw new Refused(`performs ${e.later} in ${e.op === "branch.race" ? "race" : "together"}'s actions, its handler outside, where simulated may run it (not lowered yet, I819)`);
         if (e.suspends && !e.cps && (e.op === "branch.together" || e.op === "branch.race")) return inOrder(e.args, ([l0], tl) => simOr(e.t, k, g, [l0], ([l], kk) => simBranches(l, typeIn(l, g) as DType, e.op === "branch.race", e.t, kk, g, tl), ([l], kk) => branches(l, typeIn(l, g) as DType, e.op === "branch.race", e.t, kk, g, tl)), tail, g);
         if (e.suspends && !e.cps) return inOrder(e.args, (vs) => ({ ...e, args: [...vs, restOf(e.t, k, g)], t: "i32", cps: true }), tail, g);
         break;
