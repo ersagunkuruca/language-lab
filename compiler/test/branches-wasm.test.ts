@@ -59,6 +59,11 @@ const programs: [string, string, [string, string[], string][]?][] = [
   ["(1, 50)\n", "print(show(with state(1, () => race([() => { put state(5); 1 }, () => { put state(get state() * 10); 2 }]))))"],
   ["(2, 10)\n", "print(show(with state(1, () => race([() => { t = start timer(200.0); await(t); put state(get state() + 1); 1 }, () => { t = start timer(100.0); await(t); put state(get state() * 10); 2 }]))))"],
   ["([1, 9], 2)\n", "print(show(with state(0, () => together([() => race([() => { put state(get state() + 1); 1 }, () => { t = start timer(5.0); await(t); 2 }]), () => { put state(get state() * 2); 9 }]))))"],
+  // A handler answering later whose case runs the rest, inside a branch,
+  // the rest awaiting: the await parked it and the handler gave its box's
+  // nothing as if done, so the program trapped (I589).
+  ["1\n[5]\n", "print(show(together([() => handle { yield(1); t = start timer(10.0); await(t); 5 }; yield(x) with rest → { print(show(x)); rest(unit) }])))"],
+  ["3\n2\n1\n[0, 7]\n", "print(show(together([() => handle gen3(3); yield(x) with rest → { print(show(x)); rest(unit) }, () => { t = start timer(500.0); await(t); 7 }])))", [["gen3", ["n"], "if n = 0 then 0 else { yield(n); t = start timer(10.0); await(t); gen3(n - 1) }"]]],
   // An abort after an await inside attempt in a branch: the rest runs from
   // the queue once attempt has returned, so on WebAssembly the abort found
   // no handler and trapped (I585).
@@ -78,6 +83,7 @@ test("together and race on JavaScript, WebAssembly and C run their branches by t
     ask("define", { name: "chatty", kind: "function", params: ["name", "ms"] });
     ask("replace", { at: "chatty", find: "□", text: CHATTY });
     ask("define", { name: "Ask", kind: "effect", first: "ask() returns Int" });
+    ask("define", { name: "Gen", kind: "effect", first: "yield(x: Int) returns Unit, later" });
     ask("define", { name: "slowask", kind: "function", params: ["ms"] });
     ask("replace", { at: "slowask", find: "□", text: "{ t = start timer(ms); await(t); ask() + 1 }" });
     for (const [name, params, body] of defs) {

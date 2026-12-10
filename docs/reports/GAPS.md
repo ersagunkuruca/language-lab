@@ -9,7 +9,7 @@ gap below gets its evidence, a fix and a rank.
 
 The programs are original, written for this purpose.
 
-**Rounds so far (2026-12-03):** 1 calc, 2 Countdown and chapters, 3
+**Rounds so far (2026-12-10):** 1 calc, 2 Countdown and chapters, 3
 ledger, 4 the guitar pedal, 5 routes, 6 notebook, 7 sheet (written in the
 editor), 8 board (a page, written in the editor), 9 machine (an assembler
 and interpreter, on every target), 10 clinic (a simulation, written in
@@ -19,8 +19,8 @@ search written with Choice), 15 fit (gradients of functions chosen at
 run time), 16 trek (a hiking track with units), 17 depot, 18 pack, 19
 scan (regular expressions made automata), 20 strings, 21 mini, 22 mnist,
 23 bazaar, 24 typeset, 25 larder (exact fractions, and lines read by
-running their printers backwards) and 26 rebuild (an incremental build as
-Cells formulas). Each round's gaps are
+running their printers backwards), 26 rebuild (an incremental build as
+Cells formulas) and 27 quorum (a replicated store in a simulated world). Each round's gaps are
 below, as written then. The gaps still open are rows in BACKLOG.md, lane
 C (C30, C31, C59, C63, C64, C70 to C73, C85 to C88, C91 to C96), and the next round's
 program is chosen when the weekly round is due.
@@ -6404,3 +6404,153 @@ Reactively's later versions do. (I408)
 
 **R5. The driver needed a 7 GB heap.** As in round 25; not measured
 again at a smaller heap this round. No row.
+
+## Round 27: quorum, a replicated store in a simulated world (2026-12-10)
+
+`compiler/gaps/quorum` runs a small replicated key-value store:
+- a cluster file names replicas (each with a mean message time and a
+  chance of losing a message), the read and write quorums, a timeout,
+  retries and a backoff, and each client's ops (`put`, `get`, `pause`);
+- every client runs at once under `simulated(seed, …)`: an op sends a
+  request to every replica with `together`, each under `within(timeout,
+  …)`, the messages being timers (`start timer`, `await`) of random
+  length that may be lost; an op that a quorum didn't answer is tried
+  again after a backoff with jitter;
+- writes carry stamps (a count and the writer, Lamport 1978), a replica
+  keeps the newer, a read takes the newest of its answers and repairs the
+  replicas behind (Dynamo's read repair), and quorums follow Gifford
+  (1979); the stores and the counts are cells;
+- each op is printed as it ends, with the simulated clock, then the
+  stores, whether the replicas agree, and the counts.
+
+It was chosen to try what no round had: the simulated world (`simulated`,
+`together`, `within`, timers, the clock) carrying a long, concurrent run,
+with Random seeded inside it and cells written from its branches.
+**95 definitions** (15 types, 80 functions and values).
+
+It was written through the MCP (`gaps-round27/drive.ts` and
+`gaps-round27/quorum.txt` in the project's files), from a text file of
+definitions: one `define` and one `replace` each. No `replace` was
+refused once the text was right and no `as` was asked; matches after a
+chain of lets, written on the lines below, read as written (round 26
+needed steps for them). One thing was written another way (Q6).
+
+Files:
+- `compiler/gaps/quorum/`: the program, its README (credits) and a sample
+  `cluster.txt`.
+- `compiler/gaps/quorum.ideal.js`: the same by hand, as a discrete-event
+  simulation: a binary heap of timed events, each going on with one client
+  where it waited, a timeout dropped by a flag, and the language's own
+  seeded generator (random.ts) drawn in the order the program draws.
+- `compiler/gaps/quorum.ts`: the evaluator, the core IR's module and the
+  ideal, in one process, and `cluster`, a made-up cluster of five
+  replicas and any number of clients and ops.
+- `compiler/test/quorum.test.ts`: the three print the same on the sample
+  (two seeds), on made-up clusters, on a quorum no round meets (every op
+  tried three times and given up), and on every error; the core IR and
+  the ideal on 20 clients of 10 ops.
+- `compiler/gaps/bench-quorum.ts`: the table below.
+
+**Correctness.** The evaluator, the core IR's module and `ters native`
+print what the ideal prints on every cluster and seed tried (30 runs in
+process; native on 40 clients of 100 ops). A schedule is the same on
+every target, which is what `simulated` promises. Two clients whose
+timers end at the same moment are ordered by the schedule's draw, which
+the ideal doesn't copy: each client starts at a random moment in its
+first 10 ms, so no two clients' events meet. `ters wasi` doesn't build it
+(Q4), and native stops partway on a long run (Q1).
+
+### Results
+
+```
+cluster   way        report     against the ideal
+4x10      evaluator   601 ms     181x
+4x10      core       64.6 ms      19x
+4x10      ideal       3.3 ms
+10x20     core        553 ms     140x
+10x20     ideal       4.0 ms
+20x50     core       4168 ms     268x
+20x50     ideal      15.6 ms
+```
+
+`RUNS=3 node compiler/gaps/bench-quorum.ts 4x10 10x20 20x50` on main of
+2026-12-10 (889ec346): clients by ops per client, seed 1. 100x100 ran out
+of the process's heap in the core IR's run (Q2).
+
+As processes (start-up included), with the most memory each held:
+
+```
+cluster   core JS            native            ideal
+20x50     4.46 s, 515 MB     0.52 s, 24 MB     0.12 s, 65 MB
+40x50     16.6 s, 1258 MB    1.73 s, 47 MB     0.13 s, 70 MB
+40x100    40.2 s, 2404 MB    4.56 s, 90 MB     0.18 s, 73 MB
+100x100   (not run)          stops: out of memory, 18.5 s    0.38 s, 91 MB
+```
+
+### The gaps, ranked
+
+**Q1. Native never frees a branch that `race` or `within` drops, and
+stops after about 32,000.** Every handler runs on a fiber whose stack is
+an mmap with a guard page (c-rt.ts `lab__fstack`), and is given back
+(`lab__fdone`) when its body finishes. A branch that loses a race is
+dropped where it waits, so its body never finishes and its stack is
+never unmapped; two mappings a branch reach Linux's 65,530 and the next
+mmap fails: "out of memory", exit 3. A loop of `within(1, () =>
+await(start timer(5)))` under `simulated` stops between 20,000 and
+40,000 rounds (102 MB at 20,000); quorum at 100x100 stops after 5,989 of
+its 8,338 lines. A server or a simulation that times things out runs
+for minutes, not hours. The fix: when race settles, the branches it
+drops give their fibers back (their stacks to the kept ones, the fiber
+freed), as a finished body does. (I750)
+
+**Q2. The core IR's memory grows with every event.** 515 MB at 1,000
+ops, 1.26 GB at 2,000, 2.4 GB at 4,000, where the ideal holds 65 to 91
+MB; the collector is 1.38 s of the 5.46 s at 20x50, and 100x100 runs
+out of heap. The within loop alone: 316 MB at 20,000 rounds, 554 MB at
+40,000 (native 102 MB at 20,000, Q1's stacks). What holds it is not yet
+found: the simulated world is a parameter-passing handler (each case
+gives a function of the clock and the schedule's state and resumes with
+`rest(answer)(now, schedule)`), and the dropped branches' rests are
+likely kept by the frames that resumed them. The fix: a heap snapshot of
+the within loop names the holder; a tail-resumptive handler with state
+then keeps the state in its frame (as Koka's handlers with a local
+`var` do) rather than a new closure each resume. (I751)
+
+**Q3. Scheduling is quadratic: every await looks at every parked
+ticket.** At each `await` the simulated world works out every ticket's
+time again (`ready times`, `ready at`, `earliest`, `tied at`: 2.07, 0.80,
+0.67 and 0.07 s inclusive of the 5.46 s at 20x50, `simulated world`
+3.97 s in all), `together`'s `settle` makes a new `any of` of every
+parked branch after each step, and a branch resumed re-awaits its ticket
+up through every `together` around it, each of which does the same. So
+an event costs the number of clients times the replicas: core IR 19x the
+ideal at 4 clients, 140x at 10, 268x at 20; native 0.06, 0.64 and 1.96 s
+for 200, 1,000 and 2,000 ops. The ideal keeps events in a binary heap. The
+fix: the runtime's scheduler for `simulated` (and the world's) keeps
+parked tickets in a heap by ready time, and `together` and `race`
+register their branches there rather than rebuilding an `any of` each
+step, drawing for ties only among the tickets at the front, as the
+prelude's does now. (I752)
+
+**Q4. `ters wasi` doesn't build quorum: an internal error escapes.**
+`NeedsSeveral: closures of fn()>std.unit<>! give several answers`, from
+scalar.ts's `several_`, through `lowerScalar`'s retry loop: the key is
+added to the types whose closures take the rest, and the next lowering
+throws for the same key again, so the loop gives up with a stack trace
+instead of building or refusing with a reason. `ters native` lowers the
+same program. Not yet narrowed to a small program (a together of unit
+thunks, and an `attempt` around a `first(read number …)`, both build).
+(I753)
+
+**Q5. On WASI a loop of timeouts overflows the stack after a few
+thousand.** The within loop under `simulated` runs 1,000 rounds and
+stops with "Maximum call stack size exceeded" by 5,000 (`spin(n)` calls
+itself last, after the within). Native and JavaScript run 20,000. The
+compiler lane noted that plain recursion 20,000 deep overflows WASI
+too; here it is a loop the program writes as a tail call, under a
+handler. (I754)
+
+**Q6. Writing it through the MCP.** `as float64(t.ok ops)` of an Int
+field was refused in the report's long body ("as float64 needs Float32 or
+Algebraic or Fixed here, got Int") but taken in a definition of its own;
+the count was made a Float64. Not narrowed; no row until it is.

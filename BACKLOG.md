@@ -39,6 +39,11 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
+| I750 | Native never frees a branch that race or within drops: its fiber's stack (an mmap and a guard page) is given back only when a body finishes, so after about 32,000 dropped branches mmap fails and the program stops with "out of memory", exit 3 (a loop of `within(1, () => await(start timer(5)))` under simulated, 40,000 rounds; quorum 100x100). When race settles, give the dropped branches' fibers back | GAPS round 27 Q1 | 2026-12-10 |
+| I751 | Core JS memory grows with every event of a simulated run (quorum 515 MB at 1,000 ops, 2.4 GB at 4,000, out of heap at 10,000; the within loop 554 MB at 40,000 rounds; the ideal 65-91 MB). Find the holder with a heap snapshot of the within loop; likely the parameter-passing simulated world's rests | GAPS round 27 Q2 | 2026-12-10 |
+| I752 | Scheduling under simulated and together is quadratic: each await recomputes every parked ticket's time (ready times, ready at, earliest: 3.5 s of 5.5 s at quorum 20x50), settle rebuilds an any of every step, and a resumed branch re-awaits up through every together around it. Keep parked tickets in a runtime heap by ready time, ties drawn as now (core 19x to 268x the ideal as clients grow) | GAPS round 27 Q3 | 2026-12-10 |
+| I753 | `ters wasi compiler/gaps/quorum` crashes: NeedsSeveral "closures of fn()>std.unit<>! give several answers" escapes lowerScalar's retry loop (the key is added, the next lowering throws for it again). Native lowers it. Narrow it, then build or refuse with a reason | GAPS round 27 Q4 | 2026-12-10 |
+| I754 | WASI: a tail-called loop of within under simulated overflows the stack between 1,000 and 5,000 rounds ("Maximum call stack size exceeded"); native and JS run 20,000 | GAPS round 27 Q5 | 2026-12-10 |
 
 ## E: Editor
 

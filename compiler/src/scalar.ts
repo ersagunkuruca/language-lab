@@ -1887,7 +1887,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           const t = stype(zonk(n.args[0]));
           if (!t) throw new Refused(`shows ${whyNot(zonk(n.args[0]))}`);
           const [x] = args();
-          return shown(t === "f64" ? fin(f, x) : x, t, f, tail);
+          return shown(x, t, f, tail);
         }
         if (opts.data && target === CASE_NAME) {
           // case name (L162, C99): show's walk stopped at the tag, the
@@ -4461,7 +4461,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // and cases by their names, a list as [a, b], a tuple as (a, b), a
   // fraction as 1/3, an Extended as its number or −∞ and +∞ (C97).
   function shown(x: SExpr, t: LType, f: SFunc, tail: boolean): SExpr {
-    if (t === "f64") return { k: "rt", fn: "number.show", args: [x] };
+    // A Float64 shown is seen, so one that isn't finite stops here, inside
+    // a list, a tuple or a record as alone (I800).
+    if (t === "f64") return { k: "rt", fn: "number.show", args: [fin(f, x)] };
     if (t === "int") return { k: "rt", fn: "int.show", args: [x] };
     if (t === "i32") return { k: "if", cond: x, then: { k: "text", v: nm(TRUE) }, else: { k: "text", v: nm(FALSE) }, t: "text" };
     // Quoted as JSON.stringify quotes it (run.ts showValue, C102).
@@ -4795,11 +4797,14 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       const a = arms.find((x) => x.variant === v)!;
       if (now.includes(i)) return;
       const rt = zonk(a.binds[a.binds.length - 1]), st = stype(rt);
-      if (rt.t === "fn" && st && typeof st === "object" && "params" in st && !st.several && info.subst.resolveRow(rt.eff).effs.some((x) => laterEffs.has(x))) throw new NeedsSeveral(st.key);
+      if (rt.t === "fn" && st && typeof st === "object" && "params" in st && !st.several && info.subst.resolveRow(rt.eff).effs.some((x) => laterEffs.has(x) || (branching && x === AWAIT))) throw new NeedsSeveral(st.key);
     });
     if (later && !opts.host) {
-      if (waitingIn(f)) restsWait();
-      return laterHandler(e, cases as Extract<SExpr, { k: "closure" }>[], body as Extract<SExpr, { k: "closure" }>, t, tb, now, how === "k", f, waitingIn(f), finished[0] as Extract<SExpr, { k: "closure" }> | undefined);
+      // Code that awaits where a branch's await parks its rest (C412): the
+      // handler goes on by the rest too, not by a value returned (I589).
+      const waiting = waitingIn(f) || (branching && !!ownEffects(code, info, n.scrutinee)?.has(AWAIT));
+      if (waiting) restsWait();
+      return laterHandler(e, cases as Extract<SExpr, { k: "closure" }>[], body as Extract<SExpr, { k: "closure" }>, t, tb, now, how === "k", f, waiting, finished[0] as Extract<SExpr, { k: "closure" }> | undefined);
     }
     if (later) {
       // The cases given where their answer goes (continuation passing).

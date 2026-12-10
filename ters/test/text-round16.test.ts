@@ -310,6 +310,25 @@ test("xs[1:3], 1 if c else 2 and f\"…\" are told the Ters form", () => {
   assert.equal(fill("c", [], "print(f\"{1}\")"), "refused: f\"…\" isn't Ters: a text with a value in it is \"n = \" ++ show(n)");
 });
 
+// I701: xs[-1] and last(xs) are told the last item; a method call is
+// told with Ters's name for the method.
+test("xs[-1], last(xs) and xs.indexOf(1) are told the Ters form", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs[-1])"), "refused: [-1] isn't Ters: the last item is item at(reverse(xs), 0, otherwise)");
+  assert.equal(fill("b", ["xs"], "show(last(xs))"), "refused: there's no function named last: the last item is item at(reverse(xs), 0, otherwise)");
+  assert.equal(fill("c", ["xs"], "show(xs.indexOf(1))"), "refused: there's no function named xs.indexOf: a function is called on the value, as in position of(xs, 1)");
+  assert.equal(fill("d", [], "show(\"ab\".repeat(3))"), "refused: there's no field named repeat: a function is called on the value, as in repeated(\"ab\", 3)");
+});
+
+// I702: arithmetic on a text is told so, not told show(x).
+test("\"a\" * 3 and \"a\" + 1 are told arithmetic is a Number's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(\"a\" * 3)"), "refused: multiply works only on a Number, and a Text isn't one; repeated(\"ab\", 3) is a text written over");
+  assert.equal(fill("b", [], "show(\"a\" + 1)"), "refused: add works only on a Number, and a Text isn't one; ++ joins texts, as in \"a\" ++ show(1)");
+  assert.match(fill("c", [], "print(1 + 2)"), /; show gives a value's text, as in print\(show\(x\)\)$/);
+  assert.doesNotMatch(fill("d", [], "show(\"a\" < 1)"), /show gives/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
