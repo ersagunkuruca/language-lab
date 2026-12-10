@@ -717,7 +717,7 @@ function upgradeModules() {
       : failed.length ? `${failed.map((x) => x.name).join(", ")} fail${failed.length === 1 ? "s" : ""} after it` : null;
     if (wrong) { ui.note = `Not upgraded: ${wrong}. Nothing changed.`; ui.refused = true; ui.touched = []; return render(); }
     const said = r.moved.map((m) => `${pres().names[m.to] ?? m.to} to version ${versionOf(ms, m.to)} (${m.uses} use${m.uses === 1 ? "" : "s"})`).join(", ");
-    const kept = r.refused.map((x) => ` ${pres().names[x.from] ?? x.from} stays: ${x.reason}.`).join("");
+    const kept = r.refused.map((x) => ` ${pres().names[x.from] ?? x.from} stays: ${T.sentence(x.reason)}`).join("");
     const renamed = r.renamed.length ? ` Its author renamed ${r.renamed.map((x) => `${x.from} to ${x.to}`).join(", ")}; your names are kept.` : "";
     commit({ code, names: { ...doc.names, short: r.names }, store: r.store }, nodeIds(r.own.nodes),
       `Upgraded: moved ${said}. It checks and its tests pass; every version it had is in its store, saved with it.${kept}${renamed}`);
