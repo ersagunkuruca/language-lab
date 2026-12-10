@@ -5092,7 +5092,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         const wrapped = madeClosure(th, [L(2), cap(0), L(seg)], [th, flag, "host"], `${g.name}.parked`, g.def, ["i32"], "i32", true, (c2, h2) => {
           const d = h2.locals.push("i32") - 1;
           return { k: "if", cond: get(c2(1), flag), then: yes, else: { k: "let", i: d, value: rt(`hdepth:${BRANCHES}`), body: { k: "let", i: h2.locals.push("i32") - 1, value: { k: "rt", fn: `hon:${BRANCHES}`, args: [c2(2)], host: { t: "i32", partial: false } },
-            body: { k: "released", body: run(c2(0), h2), release: { k: "rt", fn: `hcut:${BRANCHES}`, args: [L(d)], host: { t: "i32", partial: false } }, t: "i32", st: h2.locals.push("i32") - 1 } } }, t: "i32" };
+            body: { k: "released", body: catching(h2, L(d), run(c2(0), h2)), release: { k: "rt", fn: `hcut:${BRANCHES}`, args: [L(d)], host: { t: "i32", partial: false } }, t: "i32", st: h2.locals.push("i32") - 1 } } }, t: "i32" };
         });
         // Going on (-1): the actions not started yet, then the parked rests.
         const resume: SExpr = { k: "if", cond: get(det, flag), then: { k: "set", rec: det, t: flag, i: 0, value: { k: "bool", v: false }, then: { k: "let", i: h.locals.push("i32") - 1, value: sched(h, sc), body: { k: "if", cond: { k: "rt", fn: `hcaught:${KEPT}`, args: [], host: { t: "i32", partial: false } }, then: { k: "set", rec: det, t: flag, i: 0, value: yes, then: yes }, else: runs(cap(1), det, r), t: "i32" } } }, else: yes, t: "i32" };
@@ -6932,11 +6932,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         } };
         const arm: SExpr = { k: "if", cond: { k: "get", rec: at, t: flag, i: 0 }, then: { k: "abort", reason: local(e.reason), ...(e.esc ? { esc: e.esc } : {}) }, else: cps(e.arm, j, false, g), t: "i32" };
         const made: SExpr = { k: "make", t: flag, args: [{ k: "bool", v: false }] };
-        if (!opts.passing || e.esc || !laterEffs.size) return { k: "let", i: fr, value: made, body: { ...e, body: cps(e.body, inner, false, g), arm, t: "i32" } };
-        // With a handler answering later outside it (I579, WebAssembly):
-        // the arm a closure, on the handler stack while the body runs, so
-        // a rest kept by that handler and run after this has returned
-        // finds it there (resumedCatching).
+        if (!opts.passing || e.esc || (!laterEffs.size && !branching)) return { k: "let", i: fr, value: made, body: { ...e, body: cps(e.body, inner, false, g), arm, t: "i32" } };
+        // With a handler answering later outside it (I579, WebAssembly), or
+        // in a branch whose await parks the rest (I585): the arm a closure,
+        // on the handler stack while the body runs, so a rest kept by that
+        // handler, or run from together's queue, after this has returned
+        // finds it there (catching).
         const kt = kOf("text"), c = g.locals.push(kt) - 1, dn = g.locals.push("i32") - 1;
         const armC = restOf("text", { gen: (v) => ({ k: "let", i: e.reason, value: v, body: arm }) }, g);
         const st = (fn: string, args: SExpr[]): SExpr => ({ k: "rt", fn: `${fn}:${ABORTS}`, args, host: { t: "i32", partial: false } });
