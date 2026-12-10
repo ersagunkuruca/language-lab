@@ -452,6 +452,14 @@ export function readError(text: string, error: string, code: Code, names: Names,
     const part = !a && !b ? xs : !a ? `take(${xs}, ${b})` : !b ? `drop(${xs}, ${a})` : `take(drop(${xs}, ${a}), ${count})`;
     return `${sliced[0].slice(sliced[0].indexOf("["))} isn't Ters: a part of a list is ${part}`;
   }
+  // A pipe told as the call it stands for (I724: xs |> map(f) was told
+  // sum(map(xs, f)) whatever was piped).
+  const piped = /\|>\s*([\p{L}_][\p{L}\p{N}_' ]*?)\s*(?:\(((?:[^()]|\([^()]*\))*)\))?\s*(?=$|\)|,|\|>)/u.exec(plain);
+  if (piped) {
+    const before = plain.slice(0, piped.index).trimEnd();
+    const lhs = /[)\]]$/.test(before) ? grouped(before) : /[\p{L}\p{N}_'.]+$/u.exec(before)?.[0];
+    if (lhs) return `|> isn't Ters: call the function on it, as in ${piped[1]}(${[lhs, piped[2]?.trim()].filter(Boolean).join(", ")})`;
+  }
   // A map's value by its key (I717: m["a"] was told “[   ]” isn't Ters).
   const keyed = /([\p{L}_][\p{L}\p{N}_']*)\s*\[\s*("(?:[^"\\]|\\.)*")\s*\]/u.exec(text);
   if (keyed) return `[${keyed[2]}] isn't Ters: a map's value for a key is value at(${keyed[1]}, ${keyed[2]})`;
@@ -502,7 +510,9 @@ export function readError(text: string, error: string, code: Code, names: Names,
   if (/(?:^|[(,=])\s*if\s/.test(bare) && /\sthen\s/.test(bare) && !/\belse\b/.test(bare)) return "an if needs an else, as in if x > 1 then a else b (an action's else can be unit)";
   const word = /^\s*(def|fun|func|function|fn|var|val|const)\s+[\p{L}_]/u.exec(bare);
   if (word && !own(`${word[1]} `)) return "a definition is named f(x) = x + 1, and a step y = 1; y + 1, with no word before it";
-  if (/^\s*return\s+\S/.test(bare) && !own("return ")) return "Ters has no return: a definition's body is its value, as in f(x) = x + 1";
+  // Or in a function's braces (I724: (x) => { return x + 1 } said
+  // "nothing is named return x").
+  if (/(?:^|[{;(,>])\s*return\s+\S/.test(bare) && !own("return ")) return "Ters has no return: a definition's body is its value, as in f(x) = x + 1";
   const open: string[] = [], pair: Record<string, string> = { ")": "(", "]": "[", "}": "{", "›": "‹" };
   for (const c of bare) {
     if ("([{‹".includes(c)) open.push(c);
@@ -728,6 +738,11 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // I724: map(xs, show(x)) said only "map needs (a) -> b here, got Text",
+  // map(xs, () => 1) "got () -> a".
+  const wanting = /^(\p{L}[\p{L} ]*?) needs \((\w+)\) -> \w+ here, got (.+)$/u.exec(e.reason);
+  if (wanting && /^\(\) ->/.test(wanting[3])) return { ...e, reason: `${e.reason}; the function ${wanting[1]} is given takes one input, as in (x) => …` };
+  if (wanting && !/^\(/.test(wanting[3])) return { ...e, reason: `${e.reason}; a function goes here, as in (x) => …` };
   // I723: xs.head said only that head belongs to one case of List.
   if (/^(head|tail) belongs to one case of List;/.test(e.reason)) return { ...e, reason: `${e.reason}; the first item is item at(xs, 0, otherwise), the rest drop(xs, 1)` };
   // I722: not x > 1 is (not x) > 1, said only "more than needs Bool here".
@@ -1845,6 +1860,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // unwrap(k), which nothing is named.
     if (method && /^(unwrap|unwrapOr|unwrap_or|getOrElse|get_or_else|orElse|or_else|expect)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a value that may be missing is an Option, and first(value of(${method[1]}), else ${call[2].trim() && !/^expect$/.test(method[2]) ? call[2].trim() : "d"}) gives a default` };
     if (method && /^(is ?empty|isEmpty|empty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list is empty when ${method[1]} = []` };
+    // I725: k.isNotEmpty() and k.getOrDefault(1, 0) were told isNotEmpty(k),
+    // which nothing is named.
+    if (method && /^(isNotEmpty|is_not_empty|nonEmpty|notEmpty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list has items when ${method[1]} ≠ []` };
+    const fallback = method && /^(getOrDefault|get_or_default|getOrElse|get)$/.test(method[2]) ? topLevel(call[2]) : undefined;
+    if (fallback?.length === 2) return { error: `there's no function named ${call[1]}: a key's value with a default is first(value at(${method![1]}, ${fallback[0].trim()}), else ${fallback[1].trim()})` };
     // Named as Ters names it (I701: xs.indexOf(1) was told indexOf(xs, 1),
     // which nothing has).
     // A module's function, as other languages qualify one (I703:
@@ -2115,6 +2135,8 @@ const ELSEWHERE: Record<string, string[]> = {
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], string: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], zip: ["zipped"], panic: ["abort"], error: ["abort"], die: ["abort"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
+  // I725: a map's methods (k.delete(1), k.containsKey(1), k.items(), dict()).
+  remove: ["remove key", "remove item"], delete: ["remove key", "remove item"], containsKey: ["has key"], has: ["has key", "has item"], items: ["entries of", "items of"], dict: ["as map"], toDouble: ["as float64"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
 };

@@ -125,3 +125,24 @@ process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readF
   }
 });
 
+
+// State performed in the actions of a together that simulated may run,
+// with state outside (I819): simulated's together on WebAssembly lost the
+// state, (0, 0) for (11, 11). Refused there till it is lowered; the
+// evaluator and JavaScript answer.
+test("WebAssembly refuses State in a together's actions under simulated, its handler outside (I819)", () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "branches-wasm-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+  ask("open", { path: dir });
+  ask("define", { name: "main", kind: "function", params: [] });
+  ask("replace", { at: "main", find: "□", text: "print(show(simulated(1.0, () => with state(0, () => { together([() => put state(get state() + 1), () => put state(get state() + 10)]); get state() }))))" });
+  const js = join(dir, "..", "p.mjs");
+  assert.equal(spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env }).status, 0);
+  assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, "(11, 11)\n");
+  const made = spawnSync(process.execPath, [lab, "wasi", dir, "-o", join(dir, "..", "p.wasm")], { encoding: "utf8", env });
+  assert.notEqual(made.status, 0);
+  assert.match(made.stderr, /performs State in together's actions, its handler outside, where simulated may run it \(not lowered yet, I819\)/);
+});
