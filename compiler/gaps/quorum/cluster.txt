@@ -1,0 +1,20 @@
+# A small cluster: three replicas, one far and lossy.
+replica a 5 0.01
+replica b 8 0.02
+replica c 20 0.2
+quorum 2 2
+timeout 40
+retries 2
+backoff 10
+
+op alice put x 1
+op alice get x
+op alice pause 30
+op alice put y hello
+op bob get x
+op bob put x 2
+op bob get y
+op carol pause 5
+op carol get x
+op carol put y world
+op carol get y
