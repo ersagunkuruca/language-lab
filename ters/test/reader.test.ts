@@ -782,7 +782,7 @@ test("typed text that doesn't read names the token and what Ters writes", () => 
   assert.match(why("if z.re < 1.0 || z.im < 1.0 then 1.0 else 2.0"), /^\|\| isn't Ters: write or/);
   assert.match(why("if !(z.re < 1.0) then 1.0 else 2.0"), /^! isn't Ters: write not/);
   assert.equal(why("max(z.re, z.im"), "a ( isn't closed");
-  assert.equal(why("1 2"), "unexpected text: “2” isn't read");
+  assert.equal(why("1 2"), "1 2 is two values side by side: inputs and items are written with commas, as in [1, 2]");
   // What Ters writes still reads, and `!=` is read as not (… = …).
   assert.equal(why("if z.re = 1.0 then 1.0 else 2.0"), "");
   assert.equal(why("if z.re != 1.0 then 1.0 else 2.0"), "");
