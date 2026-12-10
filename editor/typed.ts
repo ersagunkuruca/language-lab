@@ -603,6 +603,8 @@ function listsJoined(e: TEdit): TEdit {
     const sibling = Object.keys(LIBRARY.names).find((id) => { const d = lib.nodes[id]; const b = d?.kind === "def" && d.body ? lib.nodes[d.body] : null; return LIBRARY.names[id].startsWith(`${counted[1]} `) && !LIBRARY.hidden.has(id) && b?.kind === "lambda" && b.params.length === n; });
     if (sibling) return { ...e, reason: `${e.reason}; ${LIBRARY.names[sibling]} takes ${n}` };
   }
+  // A tuple's first on a list (I706: sort(xs).first listed eight tuple sizes).
+  if (!e.ok && /^(first|second) needs \(a, b\) or [^;]* here, got List\b/.test(e.reason)) return { ...e, reason: `${e.reason.slice(0, e.reason.indexOf(" "))} is a pair's part, and this is a List: a list's first item is item at(xs, 0, otherwise)` };
   // I537: "a" + "b" said only that add works only on a Number.
   if (/^add works only on a Number\b/.test(e.reason)) return { ...e, reason: `${e.reason}; ++ joins texts` };
   // And a List's item at, a Map's value at (I535: at([1, 2], 5) was read
@@ -1692,7 +1694,10 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // mean uppers?"; on a name, xs.map(f) was told map(xs, f) by I538).
     const method = /^([\p{L}_][\p{L}\p{N}_' ]*)\s*\(([\s\S]*)\)$/u.exec(field);
     const obj = t.slice(0, dot).trim();
-    if (method && (ungrouped(obj) !== obj || /^("(?:[^"\\]|\\.)*"|\[[\s\S]*\]|[\p{L}\p{N}_'. ]+)$/u.test(obj))) {
+    // Or on a call's value (I706: sort(xs).reverse() said "there's no
+    // field named reverse()").
+    const called = /^[\p{L}_][\p{L}\p{N}_' ]*(\([\s\S]*\))$/u.exec(obj);
+    if (method && (ungrouped(obj) !== obj || (called && ungrouped(called[1]) !== called[1]) || /^("(?:[^"\\]|\\.)*"|\[[\s\S]*\]|[\p{L}\p{N}_'. ]+)$/u.test(obj))) {
       const fnNames = Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
       const fn = tersName(method[1], fnNames);
       return { error: `there's no field named ${method[1]}: a function is called on the value, as in ${fn}(${[ungrouped(obj), method[2].trim()].filter(Boolean).join(", ")})${fnNames.includes(fn) ? "" : closest(method[1], fnNames, scope)}` };

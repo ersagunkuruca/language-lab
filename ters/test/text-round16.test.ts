@@ -359,6 +359,14 @@ test("1 :: xs, [1, ...xs], 1 in xs, xs + [1] and append(xs, 1) are told Ters's",
   assert.equal(fill("e", ["xs"], "show(append(xs, 1))"), "refused: append needs List a here, and a number isn't one; append joins two lists, as in append(xs, [1])");
 });
 
+// I706: a method call or a field on a call's value is told the call.
+test("sort(xs).reverse() and sort(xs).first are told Ters's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(sort(xs).reverse())"), "refused: there's no field named reverse: a function is called on the value, as in reverse(sort(xs))");
+  assert.equal(fill("b", ["xs"], "show(map(xs, (x) => x).sum())"), "refused: there's no field named sum: a function is called on the value, as in sum(map(xs, (x) => x))");
+  assert.equal(fill("c", ["xs"], "show(sort(xs).first)"), "refused: first is a pair's part, and this is a List: a list's first item is item at(xs, 0, otherwise)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
