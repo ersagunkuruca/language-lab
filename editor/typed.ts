@@ -340,7 +340,11 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I537: these were said as "“<” isn't read" or "an operator or a word in
   // it isn't Ters's".
   [/\?/, "a choice of two is if x < 1 then a else b"],
+  // I700: a slice was told item at.
+  [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*:[^\[\]]*\]/u, "a part of a list is take(drop(xs, 1), 2)"],
   [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, otherwise)"],
+  // I700: Python's a if c else b was said as "“if” isn't read".
+  [/(?<=[\p{L}\p{N}_')\]]\s+)if\s+(?:(?!\bthen\b)[\s\S])+?\selse\b/u, "a if c else b isn't Ters: a choice of two is if c then a else b", true],
   [/\blambda\b|\\(?=[\p{L}_])/u, "a function is (x) => x + 1"],
   // I538: braces and single quotes were said as "unexpected text at 2".
   // I559: only braces around items, not steps (`{ c = 3; max(2, c) }`
@@ -374,6 +378,8 @@ export function missingName(reason: string): string | undefined {
 }
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
+  // I700: an f-string read as a case f given a text.
+  if (/(?<![\p{L}\p{N}_'])[fF]"/u.test(text)) return `f"…" isn't Ters: a text with a value in it is "n = " ++ show(n)`;
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
   // An if with no else, and return (I560), unless a name of the program's
   // starts so.
