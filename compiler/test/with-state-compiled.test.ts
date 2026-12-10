@@ -112,6 +112,43 @@ test("a case answering at once that uses State, around several answers, is refus
   for (const [how, out] of [["compile", "p.mjs"], ["wasi", "p.wasm"]]) {
     const r = spawnSync(process.execPath, [lab, how, dir, "-o", join(dir, "..", out)], { encoding: "utf8", env });
     assert.notEqual(r.status, 0, how);
-    assert.match(r.stderr, /handles Ask with a case that uses an effect answered later, around several answers/, how);
+    // Its case's get state is inside the search too, which I583 refuses first.
+    assert.match(r.stderr, /handles Ask with a case that uses an effect answered later, around several answers|performs State inside all, its handler outside/, how);
+  }
+});
+
+// State answered inside a search, or with state around one whose choices
+// go out past it: state's case keeps the rest to run once it is given the
+// state, so the search's next choice wasn't in it. JavaScript and
+// WebAssembly printed (0, 0) and ([], 0), or [(1, 1)], for the
+// evaluator's answers; refused there, where `ters run` gives the
+// evaluator's (I583). C runs the first two on fibers; the third, whose
+// fiber was given no rest, C didn't build, and refuses now (I584).
+test("State inside a search with several answers is refused on JavaScript and WebAssembly, not answered wrongly; C agrees or refuses (I583, I584)", () => {
+  const cases: [string, string, RegExp, boolean][] = [
+    ["(2, 3)\n", "print(show(with state(0, () => first(() => { x = one of([1, 2, 3]); put state(get state() + x); if x = 2 then x else fail() }, else 0))))", /performs State inside first, its handler outside/, true],
+    ["([1, 2, 3], 6)\n", "print(show(with state(0, () => all(() => { x = one of([1, 2, 3]); put state(get state() + x); x }))))", /performs State inside all, its handler outside/, true],
+    ["[(1, 1), (3, 3), (6, 6)]\n", "print(show(all(() => with state(0, () => { x = one of([1, 2, 3]); put state(get state() + x); get state() }))))", /handles State around several answers/, false],
+  ];
+  for (const [want, text, why, native] of cases) {
+    const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+    writeFileSync(join(dir, "names.default.json"), "{}\n");
+    const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+    ask("open", { path: dir });
+    ask("define", { name: "main", kind: "function", params: [] });
+    ask("replace", { at: "main", find: "□", text });
+    assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, want);
+    assert.equal(spawnSync(process.execPath, [lab, "run", dir], { encoding: "utf8", env }).stdout, want, "run");
+    for (const [how, out] of [["compile", "p.mjs"], ["wasi", "p.wasm"]]) {
+      const r = spawnSync(process.execPath, [lab, how, dir, "-o", join(dir, "..", out)], { encoding: "utf8", env });
+      assert.notEqual(r.status, 0, how);
+      assert.match(r.stderr, why, how);
+    }
+    const nat = join(dir, "..", "nat"), made = spawnSync(process.execPath, [lab, "native", dir, "-o", nat], { encoding: "utf8", env });
+    if (!native) { assert.notEqual(made.status, 0); assert.match(made.stderr, why, "native"); continue; }
+    assert.equal(made.status, 0);
+    assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want, "native");
   }
 });

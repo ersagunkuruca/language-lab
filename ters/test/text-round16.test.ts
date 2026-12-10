@@ -247,6 +247,15 @@ test("`a`, 1_000 and # are told Ters's", () => {
   assert.match(fill("c", [], "show(1) # one"), /^refused: # isn't Ters: a comment goes in the node's Comment field$/);
 });
 
+// I543: a function and its input side by side, and two calls side by
+// side, are told the Ters form.
+test("length xs, show sum(xs) and show(1) show(2) are told the Ters form", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(length xs)"), "refused: nothing is named length xs here: a function's inputs go in parentheses, as in length(xs)");
+  assert.equal(fill("b", ["xs"], "show sum(xs)"), "refused: there's no function named show sum: a function's inputs go in parentheses, as in show(sum(xs))");
+  assert.equal(fill("c", [], "show(1) show(2)"), "refused: two values side by side: steps are joined with ;, as in show(1); show(2)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
