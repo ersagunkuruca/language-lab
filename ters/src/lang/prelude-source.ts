@@ -2044,13 +2044,7 @@ export function buildPrelude(): Module {
   k.define(anyOf, k.fn(["tickets"], (ts) => k.call(TICKET_V.firstReady, ts, k.fn(["i"], (i) => i))));
   const startBranch = k.def("start branch");
   k.define(startBranch, k.fn(["action"], (a) => k.handle(k.call(a), [
-    // A timer, counted from when it is awaited, is started here, so the
-    // branch's rest awaits that one again and not a new timer from when
-    // it resumes (I507: two waits of 10 and 5 ms ended at 10 and 15).
-    { variant: AWAIT_OP, names: ["ticket", "rest"], body: ([t, rest]) => k.match(t, [
-      { variant: TICKET_V.timer, names: ["milliseconds", "value"], body: ([ms, v]) => k.let("started", k.call(START_TIMER_OP, ms), (s) =>
-        k.call(BRANCH_V.parked, k.call(ticketId, s), k.thunk(() => k.call(rest, k.seq(k.call(AWAIT_OP, s), v))))) },
-    ], k.call(BRANCH_V.parked, k.call(ticketId, t), k.thunk(() => k.call(rest, k.call(AWAIT_OP, t))))) },
+    { variant: AWAIT_OP, names: ["ticket", "rest"], body: ([t, rest]) => k.call(BRANCH_V.parked, k.call(ticketId, t), k.thunk(() => k.call(rest, k.call(AWAIT_OP, t)))) },
     // Starting a timer is answered outward, and the branch goes on at once.
     { variant: START_TIMER_OP, names: ["milliseconds", "rest"], body: ([ms, rest]) => k.call(rest, k.call(START_TIMER_OP, ms)) },
   ], ["value", (v) => k.call(BRANCH_V.done, v)])));
