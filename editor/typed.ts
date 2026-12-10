@@ -564,7 +564,7 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   // Its inputs read as one list and that list refused (sort([1], 2)): the
   // count is what's wrong (I452).
   if ("listed" in r && r.listed) return { ok: false, reason: `${all[r.op] ?? "it"} takes 1 input, given ${(r.args[0] as { args: Typed[] }).args.length}` };
-  const plainly = refusal(first! as TEdit & { ok: false }, why, overloaded(r, all)), refused = listsJoined(plainly);
+  const plainly = refusal(first! as TEdit & { ok: false }, why, overloaded(r, all)), refused = listsJoined(plainly, text);
   // A call of two inputs given them the other way round (I707: drop(2, xs)
   // said only that drop needs List a here): told alone when swapping them
   // fits.
@@ -619,7 +619,7 @@ function unlisted(info: Info, t: Typed): Typed {
 }
 // ++ joins texts; lists are joined by append (I377: `++` between lists was
 // "join text needs Text here, got List (Item, Int)", append being meant).
-function listsJoined(e: TEdit): TEdit {
+function listsJoined(e: TEdit, text = ""): TEdit {
   // Among other readings' reasons it leads, alone (I556: `log ++ [x]` in
   // a step led with "nothing fits whichever name, less than, event, … is
   // meant", the cause last as "or 1 more").
@@ -634,6 +634,9 @@ function listsJoined(e: TEdit): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // I566: words("a b c") is the html module's text for a page; a word
+  // counter was told only "length needs List a or Text here, got Html".
+  if (/(?:^|[^\p{L}\p{N}_ ])\s*words\s*\(/u.test(text) && /\bhere, got Html\b(?! \()/.test(e.reason)) return { ...e, reason: e.reason.replace(/\bhere, got Html\b/, "here, got Html (words is the html module's text for a page: a text's words are split(t, \" \"))") };
   // A List's item at takes what it gives past the end (I563: the Array's
   // two-input one was meant, the List's said only "takes 3 inputs").
   const past = "a List's item at takes what it gives past the end too, as in item at(xs, i, otherwise)";
@@ -1942,7 +1945,7 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
 // Ters's names for what other languages call so (I536: head, len and
 // includes were said to be near read, nothing and nothing).
 const ELSEWHERE: Record<string, string[]> = {
-  head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at"], len: ["length"], size: ["length"], includes: ["contains"],
+  head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], ceil: ["ceiling"],

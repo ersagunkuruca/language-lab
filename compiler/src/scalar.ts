@@ -1369,7 +1369,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // A type that may wait is one only once a closure of it does (a page
       // handler's row says Wait whether it waits or not, and so do the
       // functions its row reaches): its closures' code asks (NeedsSeveral).
-      const chooses = effs.includes(CHOICE) && severalTypes.has(key), waits = passing && (effs.includes(WAIT) || effs.includes(AWAIT) || effs.some((e) => laterEffs.has(e))) && severalTypes.has(key);
+      // Where branches park (WebAssembly's together, race and simulated), a
+      // closure whose row says no Wait may still take the rest: one calling
+      // simulated, whose world answers the waits inside (I753).
+      const chooses = effs.includes(CHOICE) && severalTypes.has(key), waits = passing && (branching || effs.includes(WAIT) || effs.includes(AWAIT) || effs.some((e) => laterEffs.has(e))) && severalTypes.has(key);
       if (chooses || waits) {
         const sk = `${key}*`;
         if (!fns.has(sk)) fns.set(sk, { key: sk, params: [...params as LType[], kOf(result)], result: "i32", partial: true, several: true, answer: result, ...(chooses ? { chooses } : {}), ...(waits ? { waits } : {}) } as FType);
