@@ -346,6 +346,12 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/\?/, "a choice of two is if x < 1 then a else b"],
   // I700: a slice was told item at.
   [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*:[^\[\]]*\]/u, "a part of a list is take(drop(xs, 1), 2)"],
+  // I717: these were said as "nothing is named case x of 1", "{ isn't
+  // Ters: a set is …", "| isn't Ters" and "nothing is named typeof x".
+  [/(?<![\p{L}\p{N}_'])(?:case\s+\S[^]*\s+of|switch\s*\()/u, "a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3", true],
+  [/<\|/, "call the function on it, as in sum(xs)"],
+  [/(?<![\p{L}\p{N}_'])(?:typeof|instanceof)(?![\p{L}\p{N}_'])/u, "a type is known before the program runs, not asked of a value: a match tells a type's cases apart"],
+  [/(?<=[\p{L}\p{N}_')\]]\s+)is\s+(?:not\s+)?(?:None|null|nil|undefined)\b/u, "an Option with no value is none: x = none tests it"],
   // I701: xs[-1] was told the item at 0.
   [/(?<=[\p{L}\p{N}_')\]])\[\s*[-−]\s*1\s*\]/u, "the last item is item at(reverse(xs), 0, otherwise)"],
   [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, otherwise)"],
@@ -417,6 +423,24 @@ export function readError(text: string, error: string, code: Code, names: Names,
   if (/(?<![\p{L}\p{N}_'])[fF]"/u.test(text)) return `f"…" isn't Ters: a text with a value in it is "n = " ++ show(n)`;
   // I712: a hex number was said as "“x1F” isn't read".
   const hex = /(?<![\p{L}\p{N}_'])0[xX]([0-9a-fA-F]+)\b/u.exec(text);
+  // A slice with the numbers it has (I717: xs[2:] was told take(drop(xs,
+  // 1), 2) whatever its numbers).
+  const plain = text.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  const sliced = /([\p{L}_][\p{L}\p{N}_']*)?\s*\[\s*([^\[\]:,"]*?)\s*:\s*([^\[\]:,"]*?)\s*\]/u.exec(plain);
+  const before = sliced ? plain.slice(0, sliced.index + sliced[0].indexOf("[")).trimEnd() : "";
+  if (sliced && (sliced[1] || /[)\]]$/.test(before))) {
+    const [xs, a, b] = [sliced[1] ?? grouped(before), sliced[2], sliced[3]];
+    const count = /^\d+$/.test(a) && /^\d+$/.test(b) ? `${Number(b) - Number(a)}` : `${b} − ${a}`;
+    const part = !a && !b ? xs : !a ? `take(${xs}, ${b})` : !b ? `drop(${xs}, ${a})` : `take(drop(${xs}, ${a}), ${count})`;
+    return `[${a}:${b}] isn't Ters: a part of a list is ${part}`;
+  }
+  // A map's value by its key (I717: m["a"] was told “[   ]” isn't Ters).
+  const keyed = /([\p{L}_][\p{L}\p{N}_']*)\s*\[\s*("(?:[^"\\]|\\.)*")\s*\]/u.exec(text);
+  if (keyed) return `[${keyed[2]}] isn't Ters: a map's value for a key is value at(${keyed[1]}, ${keyed[2]})`;
+  // An infix function in backquotes (I717: 1 `div` 2 was told a text is
+  // in double quotes).
+  const quoted = /(?<=[\p{L}\p{N}_')\]]\s*)`([\p{L}_][\p{L}\p{N}_']*)`(?=\s*[\p{L}\p{N}_(\[])/u.exec(text);
+  if (quoted) return /^(mod|rem)$/.test(quoted[1]) ? `\`${quoted[1]}\` isn't Ters: the remainder is remainder(a, b)` : /^(div|quot)$/.test(quoted[1]) ? `\`${quoted[1]}\` isn't Ters: whole division is quotient(a, b)` : `\`${quoted[1]}\` isn't Ters: a function goes in front of its inputs, as in ${quoted[1]}(a, b)`;
   if (hex) return `0x${hex[1]} isn't Ters: a number is written in decimal, as in ${parseInt(hex[1], 16)}`;
   // I708: a text's character by position was said as "“[0]” isn't read".
   const indexed = /"(?:[^"\\]|\\.)*"\s*(\[[^\[\]]*\])/.exec(text);
@@ -1977,6 +2001,15 @@ function unchained(t: string, fns: string[]): string | undefined {
   if (!m || topLevel(m[2]) === undefined) return undefined;
   const obj = t.slice(0, dot).trim();
   return `${tersName(m[1], fns, m[2])}(${[unchained(obj, fns) ?? ungrouped(obj), m[2].trim()].filter(Boolean).join(", ")})`;
+}
+// The call or bracketed value a text ends with: sort(xs) of show(sort(xs).
+function grouped(t: string): string {
+  let depth = 0;
+  for (let i = t.length - 1; i >= 0; i--) {
+    depth += ")]".includes(t[i]) ? 1 : "([".includes(t[i]) ? -1 : 0;
+    if (depth === 0) return (/[\p{L}\p{N}_' ]*$/u.exec(t.slice(0, i))![0].trim() + t.slice(i)).trim();
+  }
+  return "xs";
 }
 // (a + b) as an input is a + b: the parentheses around it alone go.
 function ungrouped(t: string): string {
