@@ -377,6 +377,17 @@ test("\"abc\"[0], show(if c then 1), Ok(1) and Just(1) are told Ters's", () => {
   assert.equal(fill("d", [], "show(Just(1))"), "refused: there's no function named Just; did you mean some?");
 });
 
+// I707: a call of two inputs given them the other way round is told so.
+test("drop(2, xs) and map(f, xs) are told the inputs go the other way round", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(drop(2, xs))"), "refused: drop's inputs go the other way round: drop(xs, 2)");
+  assert.equal(fill("b", ["xs"], "show(map((x) => x + 1, xs))"), "refused: map's inputs go the other way round: map(xs, (x) => x + 1)");
+  assert.equal(fill("c", [], "show(repeated(3, \"ab\"))"), "refused: repeated's inputs go the other way round: repeated(\"ab\", 3)");
+  assert.equal(fill("d", ["xs"], "show(drop(xs, \"a\"))"), "refused: drop needs Int here, got Text");
+  // Each input fits its place alone: the state is misused, not swapped.
+  assert.doesNotMatch(fill("e", [], "with state(0, () => { y = get state() ++ \"a\"; 3 })"), /other way round/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
