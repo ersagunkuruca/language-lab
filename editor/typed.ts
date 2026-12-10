@@ -1472,6 +1472,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // read past (E178).
     const words = alts.flatMap((id) => (blocksStyle.notation as Record<Id, Notation>)[id]?.words ?? []);
     const args = parts.map((a, i) => { const w = words.length ? alts.map((id) => (blocksStyle.notation as Record<Id, Notation>)[id]?.words?.[i]).find((w) => w && new RegExp(`^\\s*${w}\\s`).test(a)) : undefined; return typedOut(w ? a.trim().slice(w.length) : a, code, names, scope); });
+    // A default written into a call that takes none, minimum(xs, else 0):
+    // it was "nothing is named else 0 here". The default goes in first
+    // around a call that may have no answer (I551).
+    const stray = alts.length ? parts.findIndex((a, i) => /^\s*else\s/.test(a) && !alts.some((id) => (blocksStyle.notation as Record<Id, Notation>)[id]?.words?.[i] === "else")) : -1;
+    if (stray === parts.length - 1 && stray > 0) return { error: `${call[1]} takes no default (${parts[stray].trim()}): else goes in first(…, else …), around a call that may have no answer` };
     // sum(1, 2, 3) is sum([1, 2, 3]) when sum is a definition of one
     // input and nothing of that name takes as many as are written (E166b):
     // a shorthand to type; the text prints it with its brackets (E221).
