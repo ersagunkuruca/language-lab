@@ -1827,3 +1827,18 @@ test("ord, chr, charAt and charCodeAt are told Ters's (I906)", async () => {
   assert.match(said("k.charCodeAt(0)"), /a character's number is character code\(slice\(k, 0, 1\)\)/);
   assert.match(said("k.chars()"), /as in characters\(k\)/);
 });
+
+// I908: `[] → …` beside `cons(w, rest) → …` was refused "with list
+// patterns, the other cases are otherwise"; [] there is nil.
+test("[] beside a cons case reads as nil (I908)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "counted", kind: "function", params: ["ws"] });
+  const out = text("replace", { at: "counted", find: "□", text: "match ws\n  [] → 0\n  cons(w, rest) → 1 + counted(rest)" });
+  assert.match(out, /nil → 0/);
+  assert.match(out, /cons\(w#\w+, rest#\w+\) → 1 \+ counted/);
+});
