@@ -1115,7 +1115,29 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   const libraryOwn = (n: NodeOf<"def">) => n.id === "std.state" && (code.nodes[n.body!] as NodeOf<"typedef"> | undefined)?.variants?.some((v) => arms.has(v));
   const notOwn = (n: NodeOf<"def">, td: NodeOf<"typedef">) => (n.id.startsWith("std.") && !libraryOwn(n)) || (BUILTIN_EFFECTS.includes(n.id) && !td.variants.some((v) => arms.has(v)));
   const builtinOf = new Map(Object.entries(OP_OF_BUILTIN).map(([b, v]) => [v, b]));
-  const tailOps = new Map<Id, Id>(), answeredLater = laterOpsOf(code);
+  const tailOps = new Map<Id, Id>(), answeredLater = new Set(laterOpsOf(code));
+  // An effect whose cases answer at once but use one answered later
+  // (yield's case putting state, with state outside): its performs need
+  // the rest of the code after them, so its operations are answered
+  // later here too, each such case answering at once (I577). C runs them
+  // on fibers as they are.
+  if (!(opts.handlers && !opts.host && !opts.passing)) {
+    const effectOf = (v: Id) => info.owner.get(v);
+    const laterEffects = () => new Set([...answeredLater].flatMap((v) => effectOf(v) ?? []));
+    for (let grew = true; grew; ) {
+      grew = false;
+      const later = laterEffects();
+      for (const a of nodesOfKindIn(code.nodes, "arm")) {
+        if (a.kind !== "arm" || !a.variant || answeredLater.has(a.variant)) continue;
+        const e = effectOf(a.variant), td = e ? code.nodes[(code.nodes[e] as NodeOf<"def">).body!] : undefined;
+        if (!e || e.startsWith("std.") || td?.kind !== "typedef" || !td.effect || !td.variants.every((v: Id) => (code.nodes[v] as NodeOf<"variant">).returns)) continue;
+        const own = ownEffects(code, info, a.body);
+        if (!own || ![...own].some((x) => x !== e && later.has(x))) continue;
+        td.variants.forEach((v: Id) => answeredLater.add(v));
+        grew = true;
+      }
+    }
+  }
   // Without `host`, only the effects `hosted` names (C's hosts/c.c).
   // And the file `with open file` keeps open (L213c3), the library's.
   // With `handlers` (C, L213c4), the program's own too, on C's stack.
