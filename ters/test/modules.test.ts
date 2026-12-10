@@ -214,6 +214,18 @@ test("adopt: a copy of a library function becomes a reference to it, and its nam
   assert.deepEqual(info.errors, []);
 });
 
+// A type is adopted only under the library's name (I578): chomsky's Edge
+// record has the shape of the cases module's Collation tailoring, and
+// typeset's Totals of another of its types, but each is its own type, as
+// sameAs keeps them apart. build.ts rewrote both programs on every run.
+test("adopt leaves a program's record of a library type's shape, named otherwise, its own (I578)", () => {
+  for (const dir of [join(root, "examples", "chomsky"), join(root, "..", "compiler", "gaps", "typeset")]) {
+    const p = loadProgram(dir);
+    const r = adopt(p.code, p.pres.names, LIBRARY);
+    assert.deepEqual(r.adopted.filter((d) => !isPublished(d)), [], dir);
+  }
+});
+
 test("sameAs: a draft with a library definition's hash, or another draft's, is shown as the same, and stops on an edit (SHARING.md §7)", () => {
   const k = new Lang();
   const { map } = listHelpers(k);
