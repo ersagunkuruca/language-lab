@@ -338,6 +338,10 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/\|>/, "call the function on it, as in sum(map(xs, f))"],
   // I530: these were said as "unexpected text at 3", inside a call.
   [/\*\*/, "a power is ^, as in 2 ^ 3"],
+  // I721: a comment was said as whole division, // and -- after a value,
+  // and "no function named / show" for /* c */.
+  [/(?:^|\n)[ \t]*(?:\/\/|--)|(?:\/\/|--)[ \t]*\p{L}+[ \t]+\p{L}|\/\*/u, "a comment isn't read in a value: it goes in the node's Comment field", true],
+  [/;\s*(?:;|$)|^\s*;/, "a ; stands between two steps, and nothing follows the last one, as in y = 1; y + 1", true],
   [/\/\//, "whole division is quotient(7, 2)"],
   // I516: % read nothing said.
   [/%/, "the remainder is remainder(x, 2)"],
@@ -447,6 +451,10 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // in double quotes).
   const quoted = /(?<=[\p{L}\p{N}_')\]]\s*)`([\p{L}_][\p{L}\p{N}_']*)`(?=\s*[\p{L}\p{N}_(\[])/u.exec(text);
   if (quoted) return /^(mod|rem)$/.test(quoted[1]) ? `\`${quoted[1]}\` isn't Ters: the remainder is remainder(a, b)` : /^(div|quot)$/.test(quoted[1]) ? `\`${quoted[1]}\` isn't Ters: whole division is quotient(a, b)` : `\`${quoted[1]}\` isn't Ters: a function goes in front of its inputs, as in ${quoted[1]}(a, b)`;
+  // A function defined as a step (I721: f(x) = x + 1 said "there's no
+  // function named f; did you mean curry?").
+  const defined = /^\s*([\p{L}_][\p{L}\p{N}_']*)\s*\(([^()]*)\)\s*=(?![=>])\s*([^;\n]+)/u.exec(text);
+  if (defined) return `${defined[1]}(${defined[2]}) = … isn't read in a body: a step names a function, as in ${defined[1]} = (${defined[2]}) => ${defined[3].trim()}; ${defined[1]}(1), or Make a definition makes one beside this`;
   // I718: a tuple's part by number, t.0 or Scala's t._1, and Haskell's
   // fst(t) said "isn't read as a whole" and "no function named fst".
   const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"];

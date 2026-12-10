@@ -522,6 +522,20 @@ test("a text in a text, and padStart, are told Ters's", () => {
   assert.equal(fill("b", ["x"], "show(\"a\".padStart(3, \" \"))"), "refused: there's no field named padStart: a function is called on the value, as in padded start(\"a\", 3, \" \")");
 });
 
+// I721: f(x) = x + 1 said "no function named f; did you mean curry?" (and
+// with a step after it "no data type has the cases f"), a trailing ;
+// "expected a value at 1", and a comment "// isn't Ters: whole division".
+test("a function written as a step, a trailing ;, and a comment", () => {
+  const { fill } = session();
+  const said = "refused: f(x) = … isn't read in a body: a step names a function, as in f = (x) => x + 1; f(1), or Make a definition makes one beside this";
+  assert.equal(fill("a", ["x"], "f(x) = x + 1"), said);
+  assert.equal(fill("b", ["x"], "f(x) = x + 1; f(2)"), said);
+  assert.equal(fill("c", ["x"], "show(1); show(2);"), "refused: a ; stands between two steps, and nothing follows the last one, as in y = 1; y + 1");
+  assert.equal(fill("d", ["x"], "show(1) // the answer"), "refused: a comment isn't read in a value: it goes in the node's Comment field");
+  assert.equal(fill("e", ["x"], "show(7 // 2)"), "refused: // isn't Ters: whole division is quotient(7, 2)");
+  assert.equal(fill("f", ["x"], "show(x -- 1)"), "f(x) = show(x − −1)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
