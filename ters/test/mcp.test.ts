@@ -1728,6 +1728,8 @@ test("a whole number written with an exponent keeps its digits (I901)", async ()
   text("open", { path: dir });
   text("define", { name: "big", kind: "function", params: ["k"] });
   assert.match(text("replace", { at: "big", find: "□", text: "show(1.0e21 + 1)" }), /big#\w+\(k#\w+\) = show\(1000000000000000000000 \+ 1\)/);
+  text("define", { name: "pointed", kind: "function", params: ["k"] });
+  assert.match(text("replace", { at: "pointed", find: "□", text: "show(12345678901234567890123.0)" }), /show\(12345678901234567890123\)/);
   text("define", { name: "small", kind: "function", params: ["k"] });
   assert.match(text("replace", { at: "small", find: "□", text: "show(2.5e-3)" }), /show\(0\.0025\)/);
 });

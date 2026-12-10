@@ -390,7 +390,6 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I713: these were said as "no case named y: “:=” isn't read", "expected
   // a value at 1" and "“+1” isn't read".
   [/:=/, "a step names a value with =, as in y = 1; y + 1"],
-  [/,\s*[\])]/, "a comma after the last item isn't read: a list ends at its last item, as in [1, 2]", true],
   [/(?:^|(?<=[(\[,=]))\s*\+(?=\s*[\p{N}\p{L}_(])/u, "a + in front isn't read: a number is written without one, as in 1", true],
   [/::/, "a list with an item in front is cons(1, xs)"],
   [/\.\.\.(?=[\p{L}_\[(])/u, "two lists join with append(a, b), as in append([1], xs)"],
@@ -426,6 +425,9 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // A text from its own opening quote, not from one's closing quote to the
   // next's opening (I713: "a b".split(" ") read `".split("` as a text).
   if (/^(?:[^"]*"(?:[^"\\]|\\.)*")*?[^"]*"(?:[^"\\]|\\.)*"[ \t]+(?!(?:and|or|then|else|as|with)\b)["\p{L}\p{N}(]/u.test(text)) return `a text and a value side by side: ++ joins texts, as in "n = " ++ show(n)`;
+  // A comma after the last item, a text written in its place still a value
+  // (I715: join(xs, ",") was told it had one, its text blanked).
+  if (/,\s*[\])]/.test(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) return "a comma after the last item isn't read: a list ends at its last item, as in [1, 2]";
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
   // I709: a function written as its body alone, keep(xs, x > 1), said only
   // that nothing is named x.
@@ -1752,7 +1754,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // The last item (I701: last(xs) said only that there's no function
     // named last).
     if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?last$/u.test(call[1])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${/\./.test(call[1]) ? call[1].slice(0, call[1].lastIndexOf(".")) : call[2].trim() || "xs"}), 0, otherwise)` };
-    if (!alts.length && /^(fold|foldl|foldr|reduce|inject)$/.test(call[1])) return { error: `there's no function named ${call[1]}: a fold is written over a type's cases, in the case analysis rows (fold xs · a type); sum(xs) adds a list up` };
+    if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?(fold|foldl|foldr|reduce|inject)$/u.test(call[1])) return { error: `there's no function named ${call[1]}: a fold is written over a type's cases, in the case analysis rows (fold xs · a type); sum(xs) adds a list up` };
     // A method call: the function is called on the value (I538:
     // t.upper() said only that there's no function named t.upper).
     const method = !alts.length ? /^([\p{L}_][\p{L}\p{N}_' ]*)\.([\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(call[1]) : null;
@@ -1797,6 +1799,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // Or on a method call's value, each call in the chain told in turn
     // (I713: xs.map(f).filter(g) said "there's no field named filter(g)").
     const chain = method ? unchained(obj, fnNames!) : undefined;
+    if (method && /^(fold|foldl|foldr|reduce|inject)$/.test(method[1])) return { error: `there's no field named ${method[1]}: a fold is written over a type's cases, in the case analysis rows (fold xs · a type); sum(xs) adds a list up` };
     if (method && (chain || ungrouped(obj) !== obj || (called && ungrouped(called[1]) !== called[1]) || /^("(?:[^"\\]|\\.)*"|\[[\s\S]*\]|[\p{L}\p{N}_'. ]+)$/u.test(obj))) {
       const fn = tersName(method[1], fnNames!);
       return { error: `there's no field named ${method[1]}: a function is called on the value, as in ${fn}(${[chain ?? ungrouped(obj), method[2].trim()].filter(Boolean).join(", ")})${fnNames!.includes(fn) ? "" : closest(method[1], fnNames!, scope)}` };
@@ -2011,16 +2014,16 @@ const ELSEWHERE: Record<string, string[]> = {
   head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
-  String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], ceil: ["ceiling"],
+  String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], double: ["as float64"], ceil: ["ceiling"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
-// The digits of a whole number written with an exponent, exactly:
+// The digits of a whole number written with an exponent or a point, exactly:
 // 1.0e21 is 1000000000000000000000; undefined where it isn't whole.
 function wholeDigits(t: string): string | undefined {
-  const m = /^(\d*)(?:\.(\d*))?e([+-]?\d+)$/i.exec(t);
+  const m = /^(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(t);
   if (!m) return undefined;
-  let digits = `${m[1]}${m[2] ?? ""}`, exp = Number(m[3]) - (m[2] ?? "").length;
+  let digits = `${m[1]}${m[2] ?? ""}`, exp = Number(m[3] ?? 0) - (m[2] ?? "").length;
   while (exp < 0 && digits.endsWith("0")) { digits = digits.slice(0, -1); exp++; }
   if (exp < 0 || exp > 10000) return undefined;
   return BigInt(`${digits || "0"}${"0".repeat(exp)}`).toString();
@@ -2190,9 +2193,10 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
   // 2]`. The text's numbers, outside quotes, in order; each whole number
   // the value has takes the first one left that reads as it.
   const typedDigits = [...text.replace(/"(?:[^"\\]|\\.)*"/g, '""').matchAll(/(?<![\p{L}\p{N}_.'])\d+(?![\p{L}\p{N}_.']|e[+-]?\d)/giu)].map((m) => m[0]);
-  // A whole number typed with an exponent, 1.0e21, keeps its exact digits
-  // too (I901: it was stored as JS's "1e+21", which no runner reads).
-  const typedExponents = [...text.replace(/"(?:[^"\\]|\\.)*"/g, '""').matchAll(/(?<![\p{L}\p{N}_.'])(?:\d+\.?\d*|\.\d+)e[+-]?\d+(?![\p{L}\p{N}_'])/giu)].map((m) => m[0]);
+  // A whole number typed with an exponent or a point, 1.0e21, keeps its
+  // exact digits too (I901: it was stored as JS's "1e+21", which no runner
+  // reads; a point says no type, L296).
+  const typedExponents = [...text.replace(/"(?:[^"\\]|\\.)*"/g, '""').matchAll(/(?<![\p{L}\p{N}_.'])(?:\d+\.\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|\d+e[+-]?\d+)(?![\p{L}\p{N}_'])/giu)].map((m) => m[0]);
   const digitsOf = (v: number): string | undefined => {
     const i = typedDigits.findIndex((d) => Number(d) === Math.abs(v));
     if (i < 0) {

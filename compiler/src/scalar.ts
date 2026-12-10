@@ -553,7 +553,7 @@ export type SExpr =
   // the search starts on each, and once it ends however it ends: a
   // program's own handler's frame taken there and given back, or a
   // perform's frame, taken for its case, given back there and taken again.
-  | { k: "released"; body: SExpr; release: SExpr; t: LType; st?: number; outside?: [SExpr, SExpr] }
+  | { k: "released"; body: SExpr; release: SExpr; t: LType; st?: number; outside?: [SExpr, SExpr]; drain?: number }
   // W4d, gone after lowering: `one of` a list (t), anywhere, and a
   // handler's search (first, optional, all, count) to be made into code
   // once it's known whether it has several answers.
@@ -4768,7 +4768,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     if (!opts.passing || opts.host) return run;
     const kt = kOf("text"), st = (fn: string, args: SExpr[], t: LType = "i32"): SExpr => ({ k: "rt", fn: `${fn}:${ABORTS}`, args, host: { t, partial: false } });
     if (catchFn < 0) {
-      const c: SFunc = { def: q.def, name: "aborts.caught", params: ["i32", "text"], result: "i32", locals: ["i32", "text"], body: { k: "num", v: 0 }, spends: false, budgeted: false, partial: true };
+      const c: SFunc = { def: q.def, name: "aborts.caught", params: ["i32", "text"], result: "i32", locals: ["i32", "text"], body: { k: "num", v: 0 }, spends: false, budgeted: false, inner: true, partial: true };
       catchFn = funcs.push(c) - 1;
       const r = c.locals.push("text") - 1;
       const arm: SExpr = { k: "apply", fn: st("hcatch", [local(0)], kt), t: kt, args: [local(1)], tail: false, tmp: c.locals.push(kt) - 1 };
@@ -5211,7 +5211,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   const sYes: SExpr = { k: "bool", v: true };
   function simTypes(): { t: DType; l: DType; w: RType; k: FType; park: FType } {
     const k = kOf("int"), pk = "fn(sim.ticket,k)>i32";
-    if (!records.has("sim.world")) records.set("sim.world", { key: "sim.world", name: "SimWorld", def: "sim.world" as Id, variant: "sim.world" as Id, fields: [{ name: "clock", t: "f64" }, { name: "schedule", t: "f64" }], mutable: true });
+    if (!records.has("sim.world")) records.set("sim.world", { key: "sim.world", name: "SimWorld", def: "sim.world" as Id, variant: "sim.world" as Id, fields: [{ name: "clock", t: "f64" }, { name: "schedule", t: "f64" }, { name: "kept", t: "f64" }, { name: "rest", t: k }, { name: "value", t: "int" }, { name: "depth", t: "i32" }], mutable: true });
     if (!datas.has("sim.ticket")) {
       const t = dataOf("sim.ticket", "SimTicket"), l = dataOf("sim.tickets", "SimTickets");
       t.cases.push({ variant: "\u0000sim.at" as Id, name: "at", fields: [{ name: "at", t: "f64" }] }, { variant: "\u0000sim.list" as Id, name: "list", fields: [{ name: "items", t: l }] });
@@ -5221,7 +5221,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     if (!fns.has(pk)) fns.set(pk, { key: pk, params: [t, k], result: "i32", partial: true });
     return { t, l: datas.get("sim.tickets")!, w: records.get("sim.world")!, k, park: fns.get(pk)! };
   }
-  const simWorld = (): SExpr => sRt(`handler:${SIMWORLD}:0`, [], simTypes().w);
+  const simWorld = (): SExpr => sRt(`hnear:${SIMWORLD}:0`, [], simTypes().w);
   // now: the simulated clock while one is on, else the world's.
   function simNow(): SExpr {
     const now: SExpr = { k: "world", op: "now", aborts: false, args: [], t: "f64" };
@@ -5247,14 +5247,40 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // body run in the world of simulated(seed, …): its frame on, and over
   // it one of SIMBR whose case lets the world answer, so a branch of a
   // together outside it (another world's) doesn't wait on this one's
-  // tickets.
+  // tickets. The world's answer goes on from here, not from the await:
+  // the case keeps the rest (with the frames above the world's, as a
+  // together's park does) and the body returns, then this runs what was
+  // kept, so a loop of awaits under an attempt or a handler doesn't keep
+  // a frame per round (I807). With a handler answering later (a rest it
+  // keeps would never come back here), the world answers at the await.
   function simBegun(seed: SExpr, body: SExpr, t: LType, f: SFunc): SExpr {
-    const { t: T, k: kt, park } = simTypes();
-    const answers = madeClosure(park, [], [], "sim world answers", f.def, [T, kt], "i32", true, (_, h) => ({ k: "apply", fn: sL(2), t: kt, args: [{ k: "call", fn: simWorldFn(f.def), args: [sL(1)], tail: false }], tail: true, tmp: h.locals.push(kt) - 1 }));
+    const { t: T, k: kt, park, w } = simTypes();
     const both = (a: SExpr, b: SExpr): SExpr => ({ k: "let", i: f.locals.push("i32") - 1, value: a, body: b });
-    return both(sRt(`hpush:${SIMWORLD}`, [simWorldOf(seed, f)]), both(sRt(`hpush:${SIMBR}`, [answers]),
-      { k: "released", body, release: both(stackOp("hpop", SIMBR), stackOp("hpop", SIMWORLD)), t, st: f.locals.push("i32") - 1,
+    const world = (ticket: SExpr): SExpr => ({ k: "call", fn: simWorldFn(f.def), args: [ticket], tail: false });
+    const begun = (answers: SExpr, drain?: number): SExpr => both(sRt(`hpush:${SIMWORLD}`, [simWorldOf(seed, f)]), both(sRt(`hpush:${SIMBR}`, [answers]),
+      { k: "released", body, ...(drain !== undefined ? { drain } : {}), release: both(stackOp("hpop", SIMBR), stackOp("hpop", SIMWORLD)), t, st: f.locals.push("i32") - 1,
         outside: [both(stackOp("hrest", SIMBR), stackOp("hrest", SIMWORLD)), both(stackOp("hgive", SIMWORLD), stackOp("hgive", SIMBR))] }));
+    if (laterEffs.size) return begun(madeClosure(park, [], [], "sim world answers", f.def, [T, kt], "i32", true, (_, h) => ({ k: "apply", fn: sL(2), t: kt, args: [world(sL(1))], tail: true, tmp: h.locals.push(kt) - 1 })));
+    // The world's record keeps the rest (kept 1), its answer, and how
+    // deep the stack was over the world's frames.
+    return begun(madeClosure(park, [], [], "sim world keeps", f.def, [T, kt], "i32", true, (_, h) => {
+      const seg = h.locals.push("host") - 1, v = h.locals.push("int") - 1, wl = h.locals.push(w) - 1;
+      const rest = madeClosure(kt, [sL(2), sL(seg)], [kt, "host"], "sim world kept", f.def, ["int"], "i32", true, (c2, h2) => {
+        const d = h2.locals.push("i32") - 1;
+        return { k: "let", i: d, value: sRt(`hdepth:${SIMBR}`), body: { k: "let", i: h2.locals.push("i32") - 1, value: sRt(`hon:${SIMBR}`, [c2(1)]),
+          body: { k: "released", body: catching(h2, sL(d), { k: "apply", fn: c2(0), t: kt, args: [sL(1)], tail: false, tmp: h2.locals.push(kt) - 1 }), release: sRt(`hcut:${SIMBR}`, [sL(d)]), t: "i32", st: h2.locals.push("i32") - 1 } } };
+      });
+      return { k: "let", i: v, value: world(sL(1)), body: { k: "let", i: wl, value: simWorld(), body: { k: "let", i: seg, value: sRt(`hfrom:${SIMBR}`, [sGet(sL(wl), w, 5)], "host"),
+        body: sSet(sL(wl), w, 3, rest, sSet(sL(wl), w, 4, sL(v), sSet(sL(wl), w, 2, sNum(1), sYes))) } } };
+    }), simKeptFn(f.def));
+  }
+  // What simulated's world kept (simBegun), run till nothing is: (world,
+  // status so far) to the last status.
+  function simKeptFn(def: Id): number {
+    const { w, k: kt } = simTypes(), runs = simFn("sim world runs", def, [w, "i32"], "i32");
+    if (runs.body.k === "num") runs.body = sIf(sOp("equal", sGet(sL(0), w, 2), sNum(1)), sSet(sL(0), w, 2, sNum(0),
+      sCall(runs, [sL(0), { k: "apply", fn: sGet(sL(0), w, 3), t: kt, args: [sGet(sL(0), w, 4)], tail: false, tmp: runs.locals.push(kt) - 1 }], true)), sL(1), "i32");
+    return runs.i;
   }
   // x mod 2^31 − 1, and the schedule's next state, as the library's.
   function simMod(x: SExpr, g: SFunc): SExpr {
@@ -5268,7 +5294,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   function simWorldOf(seed: SExpr, g: SFunc): SExpr {
     const { w } = simTypes(), m = g.locals.push("f64") - 1;
     const st = sOp("add", sNum(1), sIf(sOp("less", sL(m), sNum(M31 - 1)), sL(m), sNum(0), "f64"));
-    return { k: "let", i: m, value: simMod(sOp("abs", sOp("floor", seed)), g), body: { k: "make", t: w, args: [sNum(0), simNext(simNext(simNext(st, g), g), g)] } };
+    return { k: "let", i: m, value: simMod(sOp("abs", sOp("floor", seed)), g), body: { k: "make", t: w, args: [sNum(0), simNext(simNext(simNext(st, g), g), g), sNum(0), { k: "zero", t: simTypes().k }, sInt(0), { k: "zero", t: "i32" }] } };
   }
   function simFn(name: string, def: Id, params: LType[], result: LType): SFunc & { i: number } {
     const had = funcs.findIndex((x) => x.name === name);
@@ -5331,7 +5357,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // without the stack growing).
   function simAwait(ticket: SExpr, kc: SExpr, g: SFunc, tail = false): SExpr {
     const { k: kt, park } = simTypes(), tl = g.locals.push(simTypes().t) - 1;
-    const parked: SExpr = { k: "apply", fn: sRt(`handler:${SIMBR}:0`, [], park), t: park, args: [sL(tl), kc], tail, tmp: g.locals.push(park) - 1 };
+    const parked: SExpr = { k: "apply", fn: sRt(`hnear:${SIMBR}:0`, [], park), t: park, args: [sL(tl), kc], tail, tmp: g.locals.push(park) - 1 };
     const answered: SExpr = { k: "apply", fn: kc, t: kt, args: [{ k: "call", fn: simWorldFn(g.def), args: [sL(tl)], tail: false }], tail, tmp: g.locals.push(kt) - 1 };
     return { k: "let", i: tl, value: ticket, body: sIf(sRt(`hhas:${SIMBR}`), parked, answered, "i32") };
   }
@@ -6998,9 +7024,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         const kt = kOf("text"), c = g.locals.push(kt) - 1, dn = g.locals.push("i32") - 1;
         const armC = restOf("text", { gen: (v) => ({ k: "let", i: e.reason, value: v, body: arm }) }, g);
         const st = (fn: string, args: SExpr[]): SExpr => ({ k: "rt", fn: `${fn}:${ABORTS}`, args, host: { t: "i32", partial: false } });
-        const handled: SExpr = { ...e, body: cps(e.body, inner, false, g), arm: { k: "let", i: g.locals.push("i32") - 1, value: st("hcut", [local(dn)]), body: { k: "apply", fn: local(c), t: kt, args: [local(e.reason)], tail: false, tmp: g.locals.push(kt) - 1 } }, t: "i32" };
+        // The rest after the attempt takes its frame off as it starts, so
+        // a loop of them whose rests are run from a queue (together's,
+        // simulated's) doesn't keep a frame per round (I807).
+        const dropped: Cont = { gen: (v, tl) => ({ k: "let", i: g.locals.push("i32") - 1, value: st("hdrop", []), body: inner.gen(v, tl) }) };
+        const handled: SExpr = { ...e, body: cps(e.body, dropped, false, g), arm: { k: "let", i: g.locals.push("i32") - 1, value: st("hcut", [local(dn)]), body: { k: "apply", fn: local(c), t: kt, args: [local(e.reason)], tail: false, tmp: g.locals.push(kt) - 1 } }, t: "i32" };
         return { k: "let", i: fr, value: made, body: { k: "let", i: c, value: armC, body: { k: "let", i: dn, value: st("hdepth", []), body: { k: "let", i: g.locals.push("i32") - 1, value: st("hpush", [local(c)]),
-          body: { k: "released", body: handled, release: st("hcut", [local(dn)]), t: "i32", st: g.locals.push("i32") - 1 } } } } };
+          body: { k: "released", body: handled, release: st("hdown", [local(dn)]), t: "i32", st: g.locals.push("i32") - 1 } } } } };
       }
       // A program's own handler around several answers (I485): each answer
       // goes on to the rest outside it, so while the rest runs the frame is
@@ -7012,7 +7042,11 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         // The answer worked out first, with the frame on (`now()` last in
         // a simulated world's action read the world's clock, C413).
         const rest: Cont = { gen: (v) => { const x = g.locals.push(typeIn(v, g)) - 1; return { k: "let", i: x, value: v, body: { k: "let", i: g.locals.push("i32") - 1, value: enter, body: { k: "released", body: k.gen(local(x), false), release: leave, t: "i32", st: g.locals.push("i32") - 1 } } }; } };
-        return { ...e, body: cps(e.body, rest, false, g), t: "i32" };
+        const ran = cps(e.body, rest, false, g);
+        if (e.drain === undefined) return { ...e, body: ran, t: "i32" };
+        // simulated's body (simBegun): what its world kept run after it.
+        const { w } = simTypes(), wl = g.locals.push(w) - 1;
+        return { ...e, drain: undefined, body: { k: "let", i: wl, value: simWorld(), body: sSet(sL(wl), w, 5, sRt(`hdepth:${SIMBR}`), { k: "call", fn: e.drain, args: [sL(wl), ran], tail: false }) }, t: "i32" };
       }
       case "attempt": {
         if (several(e.body)) break;
