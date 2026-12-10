@@ -40,6 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I531 | A call of a call whose head names nothing says so: `h(1)(2)` said "no case named h: “(1)(2)” isn't read", in a function "no case named h at 2", and `resume(unit)(cons(1, xs))` "isn't read as a whole"; now "there's no function named h", and resume adds that a handler's arm names what goes on, `ask(q) with rest → rest(answer)` (typed.ts `typedOut`). Found by the Language lane | #PR |
+| I530 | Text that stops inside a call's input says where: `show(0x10)` said "unexpected text at 2", a position in the input, not the text, and now says "“x10” isn't read"; `**` and `//` are told ^ and quotient (typed.ts `readError`, `FOREIGN`). Also I522's own order: a name the word starts comes before one it shortens (max was told matrix before maximum). Found by Editor-lane QA 12-10 | #PR |
 | I522 | A missing function's hint names a library function the word shortens, its letters in order from the same first two: `chars(t)` said nothing, now "did you mean characters?" (typed.ts `closest`). Asked by the coordinator 12-09 | #4056 |
 | I521 | A missing function's hint names only what can be written: `max of(xs)` was told "did you mean map of", Map's private case, which the reader then refuses; the library's private cases and hidden helpers are left out of the names said (typed.ts `typedOut`). Found by Editor-lane QA 12-09 | #4056 |
 | I520 | A pipe is told the call: `map(xs, f) \|> sum` said "isn't read as a whole: an operator or a word in it isn't Ters's", now "\|> isn't Ters: call the function on it, as in sum(map(xs, f))" (typed.ts `FOREIGN`). Found by Editor-lane QA 12-09 | #4056 |

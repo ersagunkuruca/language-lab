@@ -137,6 +137,23 @@ test("chars, not a name here, is told characters", () => {
   assert.match(fill("a", ["t"], "chars(t)"), /did you mean characters\?/);
 });
 
+// I530: an operator from another language inside a call is named, and
+// a token a call's input stopped at is said, not "unexpected text at 3".
+test("** and 0x inside a call are named, not said at a position", () => {
+  const { fill } = session();
+  assert.match(fill("a", [], "show(2 ** 3)"), /^refused: \*\* isn't Ters: a power is \^/);
+  assert.match(fill("b", [], "show(0x10)"), /^refused: unexpected text: “x10” isn't read/);
+  assert.match(fill("c", ["xs"], "max(xs)"), /did you mean maximum\b/);
+});
+
+// I531: a call of a call whose head names nothing says so; resume is
+// told how a handler's arm goes on.
+test("h(1)(2) says there's no h, and resume is told the arm's name", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["ys"], "h(1)(2)"), "refused: there's no function named h");
+  assert.match(fill("b", ["ys"], "resume(unit)(cons(1, ys))"), /^refused: there's no function named resume: a handler's arm names what goes on/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
