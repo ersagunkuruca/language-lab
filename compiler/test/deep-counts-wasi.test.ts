@@ -21,7 +21,7 @@ import { wasiImportsSource } from "../src/wasi-imports.ts";
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
 
-type Program = { want: string; types?: [string, string, string[]][]; defs: [string, string[], string][]; main: string };
+type Program = { want: string; types?: [string, string, string[]][]; effects?: [string, string][]; defs: [string, string[], string][]; main: string };
 const programs: Program[] = [
   { want: "200010000\n", defs: [["sum", ["n"], "if n = 0 then 0 else n + sum(n - 1)"]], main: "print(show(sum(20000)))" },
   { want: "20001\n", types: [["Expr", "num(n: Int)", ["plus(a: Expr, b: Expr)"]]], defs: [["deep", ["n"], "if n = 0 then num(1) else plus(num(n), deep(n - 1))"], ["right", ["e"], "match e\n  num(n) → n\n  plus(a, b) → 1 + right(b)"]], main: "print(show(right(deep(20000))))" },
@@ -36,11 +36,20 @@ const programs: Program[] = [
   { want: "30000\n", types: [["Shape", "sq(s: Float64)", ["rect(w: Float64, h: Float64)"]]], defs: [["areas", ["xs"], "if length(xs) = 0 then 0.0 else (match item at(xs, 0, sq(0.0))\n  sq(s) → s * s\n  rect(w, h) → w * h) + areas(drop(xs, 1))"]], main: "print(show(areas(map(range(30000), (i) => if remainder(i, 2) = 0 then sq(1.0) else rect(2.0, 0.5)))))" },
   // Two functions calling each other, not last (I805): the other's body
   // put in place, so each calls itself.
+  // A value worked out by first beside the call (I808): `first(value at(m,
+  // k), else 0) + summ(m, rest)`, an attempt, was given before the call
+  // only when it was a call, a match, an if or a case being made.
+  { want: "79997\n", defs: [["summ", ["m", "ks"], "match ks\n  nil → 0\n  cons(k, rest) → first(value at(m, k), else 0) + summ(m, rest)"]], main: "print(show(summ(put(put(empty map, 1, 5), 2, 7), map(range(20000), (i) => remainder(i, 3)))))" },
+  // An operation a handler answers at once, beside the call, before or
+  // after it (I809): its frame taken around the answer was read as code
+  // that keeps the rest.
+  { want: "40000\n", effects: [["Ask", "ask() returns Int"]], defs: [["go", ["n"], "if n = 0 then 0 else ask() + go(n - 1)"]], main: "print(show(handle go(20000); ask() → 2))" },
+  { want: "60000\n", effects: [["Ask", "ask() returns Int"]], defs: [["go", ["n"], "if n = 0 then 0 else go(n - 1) + ask()"]], main: "print(show(handle go(20000); ask() → 3))" },
   { want: "(45000, 8, 0)\n", defs: [["ev", ["n"], "if n = 0 then 0 else 1 + od(n - 1)"], ["od", ["n"], "if n = 0 then 0 else 2 + ev(n - 1)"]], main: "print(show((ev(30000), od(5), ev(0))))" },
 ];
 
 test("recursion going down a count runs twenty thousand deep on WebAssembly (I802)", () => {
-  for (const { want, types, defs, main } of programs) {
+  for (const { want, types, effects, defs, main } of programs) {
     const dir = join(mkdtempSync(join(tmpdir(), "deep-counts-")), "p");
     mkdirSync(dir);
     writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
@@ -51,6 +60,7 @@ test("recursion going down a count runs twenty thousand deep on WebAssembly (I80
       ask("define", { name, kind: "type", params: [], first });
       for (const c of more) ask("add_case", { at: name, case: c });
     }
+    for (const [name, first] of effects ?? []) ask("define", { name, kind: "effect", first });
     for (const [d, params] of defs) ask("define", { name: d, kind: "function", params });
     for (const [d, , body] of defs) ask("replace", { at: d, find: "□", text: body });
     ask("define", { name: "main", kind: "function", params: [] });

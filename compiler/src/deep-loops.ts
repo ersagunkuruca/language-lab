@@ -71,8 +71,11 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
 function deepLoopIn(ir: CoreIR, fi: number): boolean {
   const f = ir.funcs[fi];
   const calls = (e: SExpr): number => (e.k === "call" && e.fn === fi ? 1 : 0) + kids(e).reduce((s, x) => s + calls(x), 0);
+  // A frame taken around a handler's answer (an operation answered at
+  // once, I809) is plain unless it holds a call of f.
+  const opaque = (e: SExpr) => OPAQUE.has(e.k) && !(e.k === "released" && !calls(e));
   let bad = false;
-  const scan = (e: SExpr) => { if (OPAQUE.has(e.k) || (e.k === "call" && e.fn === fi && e.cps)) bad = true; kids(e).forEach(scan); };
+  const scan = (e: SExpr) => { if (opaque(e) || (e.k === "call" && e.fn === fi && e.cps)) bad = true; kids(e).forEach(scan); };
   scan(f.body);
   if (bad) return false;
   // Locals bound to what: the input a call goes down by.
@@ -191,13 +194,15 @@ function deepLoopIn(ir: CoreIR, fi: number): boolean {
             case "call": return x.fn !== fi && !x.cps && !ir.funcs[x.fn].multi ? ir.funcs[x.fn].result : null;
             case "case": return x.result;
             case "if": return x.t;
+            case "attempt": return x.t;
+            case "released": return x.t;
             case "new": case "make": return x.t;
             case "let": return typeOf(x.body);
             case "rt": return x.host ? x.host.t : null;
             default: return null;
           }
         };
-        const later = (x: SExpr): boolean => (x.k === "call" && !!x.cps) || OPAQUE.has(x.k) || kids(x).some(later);
+        const later = (x: SExpr): boolean => (x.k === "call" && !!x.cps) || opaque(x) || kids(x).some(later);
         const first = (x: SExpr, i: number) => i < j && !calls(x) && !later(x) && typeOf(x) !== null;
         // What is given after it is worked out after it, as before.
         if (j < 0 || !e.args.every((x, i) => i === j || reads(x) || first(x, i) || (i > j && !calls(x)))) return e;
