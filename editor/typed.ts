@@ -349,6 +349,10 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/(?<![\p{L}\p{N}_'])'[^'\s]*'|`[^`]*`/u, "a text is in double quotes, as in \"a\""],
   // I559: `item([1], 0) otherwise 0` was "no case named item".
   [/(?<=[\p{L}\p{N}_')\]][ \t]+)otherwise\b(?![ \t]*(?:→|->))/u, "otherwise after a value isn't read: it starts a match's last case, and a default where there may be no answer is first(x, else 0)", true],
+  // I560: words a newcomer brings, said as "nothing is named return 1
+  // here", "isn't read as a whole" and "“to” isn't read".
+  [/(?<![<>=!+\-*/])[+\-*/]=(?![=>])/, "a name is given once: the next value is a new step, as in y = x + 1"],
+  [/(?<![\p{L}\p{N}_'.])(\d+)\s*(?:\bto\b|\.\.)\s*\d/u, "a range of Ints is range from(1, 4), the end left out", true],
   // I542: a step is written as the text prints one (I538 sent it to a menu).
   [/^let\b(?=\s)/, "a step is y = 1; y + 1"],
   // I542: these were said as "“_000” isn't read" and "no case named show".
@@ -371,6 +375,11 @@ export function missingName(reason: string): string | undefined {
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
+  // An if with no else, and return (I560), unless a name of the program's
+  // starts so.
+  const own = (w: string) => [...(scope?.keys() ?? []), ...Object.values(names)].some((n) => n.startsWith(w));
+  if (/^\s*if\s/.test(bare) && /\sthen\s/.test(bare) && !/\belse\b/.test(bare)) return "an if needs an else, as in if x > 1 then a else b (an action's else can be unit)";
+  if (/^\s*return\s+\S/.test(bare) && !own("return ")) return "Ters has no return: a definition's body is its value, as in f(x) = x + 1";
   const open: string[] = [], pair: Record<string, string> = { ")": "(", "]": "[", "}": "{", "›": "‹" };
   for (const c of bare) {
     if ("([{‹".includes(c)) open.push(c);
