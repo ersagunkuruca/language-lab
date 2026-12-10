@@ -454,6 +454,13 @@ export function readError(text: string, error: string, code: Code, names: Names,
     const end = /until|<$/.test(ranged[2]) ? Number(ranged[3]) : Number(ranged[3]) + 1;
     return `${ranged[0]} isn't Ters: the Ints from ${ranged[1]} ${/until|<$/.test(ranged[2]) ? "up to" : "to"} ${ranged[3]} are range from(${ranged[1]}, ${end}), the end left out`;
   }
+  // I732: Ruby's xs.empty? and x.even? were told "a choice of two is if x
+  // < 1 then a else b".
+  const asked = /([\p{L}_][\p{L}\p{N}_']*)\.([\p{L}_][\p{L}\p{N}_']*)\?(?![.?\p{L}])/u.exec(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'));
+  if (asked) {
+    const v = asked[1], test = ({ empty: `${v} = []`, blank: `${v} = ""`, zero: `${v} = 0`, nil: `${v} = none`, none: `${v} = none`, even: `remainder(${v}, 2) = 0`, odd: `remainder(${v}, 2) = 1`, positive: `${v} > 0`, negative: `${v} < 0` } as Record<string, string>)[asked[2]];
+    return `${asked[0]} isn't Ters: a question about a value is a comparison or a function's answer${test ? `, as in ${test}` : ""}`;
+  }
   // I727: """a""" said "unexpected text", r"a" "no case named r".
   if (/"""/.test(text)) return `"""…""" isn't Ters: a text is in one pair of double quotes, and a line break in it is \\n, as in "a\\nb"`;
   if (/(?<![\p{L}\p{N}_'])[rR]"/u.test(text)) return `r"…" isn't Ters: a text is in double quotes, and a \\ in it is written \\\\`;
@@ -2166,8 +2173,10 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
     const head = words.slice(0, i).join(" "), rest = words.slice(i).join(" ");
     // Only a function that takes one input (I568: take text(w, 1) was told
     // take(text(w, 1)), and take takes two).
-    const takesOne = Object.keys(names).filter((id) => names[id] === head).some((id) => [1, -1].includes(inputCount(code, id)));
-    if (fns.has(head) && takesOne) return `${head}(${after ? `${rest}(${after})` : rest})`;
+    // I732: puts x was told only that nothing is named puts x.
+    const fn = fns.has(head) ? head : i === 1 ? (ELSEWHERE[head] ?? []).find((n) => fns.has(n)) : undefined;
+    const takesOne = !!fn && Object.keys(names).filter((id) => names[id] === fn).some((id) => [1, -1].includes(inputCount(code, id)));
+    if (fn && takesOne) return `${fn}(${after ? `${rest}(${after})` : rest})`;
   }
   return undefined;
 }
@@ -2181,7 +2190,7 @@ const ELSEWHERE: Record<string, string[]> = {
   // I725: a map's methods (k.delete(1), k.containsKey(1), k.items(), dict()).
   remove: ["remove key", "remove item"], delete: ["remove key", "remove item"], containsKey: ["has key"], has: ["has key", "has item"], items: ["entries of", "items of"], dict: ["as map"], toDouble: ["as float64"],
   // I728: xs.insert(0, 1), xs.extend([1]) and divmod(x, 2).
-  insert: ["inserted at"], extend: ["append"], flat: ["flatten"], divmod: ["quotient", "remainder"],
+  insert: ["inserted at"], extend: ["append"], flat: ["flatten"], to_s: ["show"], uniq: ["as set"], divmod: ["quotient", "remainder"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
 };
