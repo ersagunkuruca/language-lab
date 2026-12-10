@@ -179,6 +179,12 @@ test("contains of a Text is told contains text", () => {
   assert.equal(fill("a", [], "contains(\"abc\", \"b\")"), "refused: contains needs List a here, got Text; for a Text, write contains text");
 });
 
+// I535: at on a List is told item at, on a Map value at.
+test("at on a List is told item at", () => {
+  const { fill } = session();
+  assert.match(fill("a", [], "at([1, 2], 5)"), /; for a List, write item at$/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

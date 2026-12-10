@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I535 | `at` on a List or a Map is told item at or value at: `at([1, 2], 5)` read as a Ticket's case at and said only "at needs Float64 here, got List a"; I534's hint now also looks for a List's `item …` and a Map's `value …` (typed.ts `listsJoined`). Found by Editor-lane QA 12-10 | #PR |
 | I534 | A call refused at a type the library has a function of that name for says it: `contains("abc", "b")` said only "contains needs List a here, got Text", and now adds "for a Text, write contains text" (typed.ts `listsJoined`). Found by Editor-lane QA 12-10 | #4076 |
 | I533 | A case the library keeps private, called by name, says how to build its type: `map of([("a", 1)])` said "there's no function named map of; did you mean wav of?", now "map of is private to the library, which keeps Map's rule: build a Map with the library's functions (empty map, as map or put)", as the checker says it (typed.ts `typedOut`, std.ts `SMART`). Found by Editor-lane QA 12-10 | #4075 |
 | I532 | A case named as its interface's operation, given a value, is the operation called: with `interface Describe a = describe: (a) -> Text`, `print(describe(car("fiat", 1972)))` was read as Describe's case holding a Car ("describe needs (a) -> Text here, got Car"); inside a generic function the operation was already taken. A value whose case shares an operation's name is now read as a call, where both meanings are tried (typed.ts `typedOut`). Found by the Language lane | #4064 |
