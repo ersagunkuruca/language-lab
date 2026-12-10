@@ -354,7 +354,7 @@ test("1 :: xs, [1, ...xs], 1 in xs, xs + [1] and append(xs, 1) are told Ters's",
   const { fill } = session();
   assert.equal(fill("a", ["xs"], "show(1 :: xs)"), "refused: :: isn't Ters: a list with an item in front is cons(1, xs)");
   assert.equal(fill("b", ["xs"], "show([1, ...xs])"), "refused: ... isn't Ters: two lists join with append(a, b), as in append([1], xs)");
-  assert.equal(fill("c", ["xs"], "show(1 in xs)"), "refused: x in xs isn't read: whether a list holds an item is contains(xs, 1)");
+  assert.equal(fill("c", ["xs"], "show(1 in xs)"), "refused: x in xs isn't read: whether a list holds an item is contains(xs, 1), and a text a part contains text(t, \"a\")");
   assert.equal(fill("d", ["xs"], "show(xs + [1])"), "refused: + adds numbers, and this is a List a: two lists join with append(a, b)");
   assert.equal(fill("e", ["xs"], "show(append(xs, 1))"), "refused: append needs List a here, and a number isn't one; append joins two lists, as in append(xs, [1])");
 });
@@ -512,6 +512,28 @@ test("a Text where a number or a List goes is told so", () => {
   const { fill } = session();
   assert.equal(fill("a", ["x"], "show(length(\"abc\") + \"a\")"), "refused: add works only on a Number, and a Text isn't one; ++ joins texts, as in show(1) ++ \"a\"");
   assert.equal(fill("b", ["x"], "show(reverse(\"abc\"))"), "refused: reverse needs List a here, got Text; a Text isn't a List: characters(t) lists its characters");
+});
+
+// I720: "a" in "abc" was said as a text and a value side by side, then
+// "“in” isn't read"; "a".padStart(3, " ") as padStart, which nothing has.
+test("a text in a text, and padStart, are told Ters's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(\"a\" in \"abc\")"), "refused: x in xs isn't read: whether a list holds an item is contains(xs, 1), and a text a part contains text(t, \"a\")");
+  assert.equal(fill("b", ["x"], "show(\"a\".padStart(3, \" \"))"), "refused: there's no field named padStart: a function is called on the value, as in padded start(\"a\", 3, \" \")");
+});
+
+// I721: f(x) = x + 1 said "no function named f; did you mean curry?" (and
+// with a step after it "no data type has the cases f"), a trailing ;
+// "expected a value at 1", and a comment "// isn't Ters: whole division".
+test("a function written as a step, a trailing ;, and a comment", () => {
+  const { fill } = session();
+  const said = "refused: f(x) = … isn't read in a body: a step names a function, as in f = (x) => x + 1; f(1), or Make a definition makes one beside this";
+  assert.equal(fill("a", ["x"], "f(x) = x + 1"), said);
+  assert.equal(fill("b", ["x"], "f(x) = x + 1; f(2)"), said);
+  assert.equal(fill("c", ["x"], "show(1); show(2);"), "refused: a ; stands between two steps, and nothing follows the last one, as in y = 1; y + 1");
+  assert.equal(fill("d", ["x"], "show(1) // the answer"), "refused: a comment isn't read in a value: it goes in the node's Comment field");
+  assert.equal(fill("e", ["x"], "show(7 // 2)"), "refused: // isn't Ters: whole division is quotient(7, 2)");
+  assert.equal(fill("f", ["x"], "show(x -- 1)"), "f(x) = show(x − −1)");
 });
 
 // I514: a reason that holds whichever meaning is taken leads, alone: a

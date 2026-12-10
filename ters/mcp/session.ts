@@ -698,6 +698,14 @@ export class Session {
     // `tuple(a, b) = e` (M6): a match on e with its one case, the lines
     // after it that case's value.
     const parts = /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*\(([^()]*)\)\s*=(?![=>])\s*(\S[\s\S]*)$/u.exec(lines[0].trim());
+    // A function written as a step, f(x) = x + 1, where no case is named f
+    // (I721: it was read as taking apart a value of case f, "no data type
+    // has the cases f").
+    if (parts) {
+      const all = this.namesOver(names);
+      const cased = Object.keys(all).some((id) => norm(all[id]) === norm(parts[1]) && (code.nodes[id] ?? LIBRARY.code.nodes[id])?.kind === "variant");
+      if (!cased) return { ok: false, reason: `${parts[1]}(${parts[2]}) = … isn't read in a body: a step names a function, as in ${parts[1]} = (${parts[2]}) => ${parts[3].split("\n")[0].trim()}; ${parts[1]}(1), or Make a definition makes one beside this` };
+    }
     if (parts) return this.fill(code, names, hole, `match ${[parts[3], ...lines.slice(1, next).map((l) => l.trim())].join(" ")}\n  ${parts[1]}(${parts[2]}) →\n${after.split("\n").map((l) => "    " + l).join("\n")}`, def, as);
     const step = /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*=(?![=>])\s*(\S[\s\S]*)$/u.exec(lines[0].trim());
     // A case's lines (`nil → 1`, a match's cases written at its own
@@ -881,6 +889,8 @@ export class Session {
   // as →; a case left out, or written □, stays a hole.
   private matchIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
     const { head, cases } = casesOf(text, "match");
+    // I903: `match k { 1 => 2, _ => 3 }` was read as a step it = k { … }.
+    if (/\{/.test(head) && !cases.length) return { ok: false, reason: "a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3" };
     const all = this.namesOver(names);
     const on = norm(head);
     // A match whose cases are an effect's operations is a handler
