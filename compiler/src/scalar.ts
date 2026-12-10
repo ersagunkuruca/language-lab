@@ -1115,7 +1115,37 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   const libraryOwn = (n: NodeOf<"def">) => n.id === "std.state" && (code.nodes[n.body!] as NodeOf<"typedef"> | undefined)?.variants?.some((v) => arms.has(v));
   const notOwn = (n: NodeOf<"def">, td: NodeOf<"typedef">) => (n.id.startsWith("std.") && !libraryOwn(n)) || (BUILTIN_EFFECTS.includes(n.id) && !td.variants.some((v) => arms.has(v)));
   const builtinOf = new Map(Object.entries(OP_OF_BUILTIN).map(([b, v]) => [v, b]));
-  const tailOps = new Map<Id, Id>(), answeredLater = laterOpsOf(code);
+  const tailOps = new Map<Id, Id>(), answeredLater = new Set(laterOpsOf(code));
+  // An effect whose cases answer at once but use one answered later
+  // (yield's case putting state, with state outside): its performs need
+  // the rest of the code after them, so its operations are answered
+  // later here too, each such case answering at once (I577). C runs them
+  // on fibers as they are.
+  // Those kept answered at once, around a body of several answers: their
+  // case can't go on by the rest (refused, I577).
+  const usesLater = new Set<Id>();
+  if (!(opts.handlers && !opts.host && !opts.passing)) {
+    const effectOf = (v: Id) => info.owner.get(v);
+    const laterEffects = () => new Set([...answeredLater].flatMap((v) => effectOf(v) ?? []));
+    for (let grew = true; grew; ) {
+      grew = false;
+      const later = laterEffects();
+      for (const a of nodesOfKindIn(code.nodes, "arm")) {
+        if (a.kind !== "arm" || !a.variant || answeredLater.has(a.variant)) continue;
+        const e = effectOf(a.variant), td = e ? code.nodes[(code.nodes[e] as NodeOf<"def">).body!] : undefined;
+        if (!e || e.startsWith("std.") || td?.kind !== "typedef" || !td.effect || !td.variants.every((v: Id) => (code.nodes[v] as NodeOf<"variant">).returns)) continue;
+        const own = ownEffects(code, info, a.body);
+        if (!own || ![...own].some((x) => x !== e && later.has(x))) continue;
+        // Not around a body of several answers, whose rest would be
+        // resumed more than once (the checker refuses that of a case
+        // that takes the rest).
+        const handled = nodesOfKindIn(code.nodes, "match").filter((m) => m.kind === "match" && m.arms.some((x) => (code.nodes[x] as NodeOf<"arm">)?.variant === a.variant));
+        if (handled.some((m) => { const b = ownEffects(code, info, (m as NodeOf<"match">).scrutinee); return !b || b.has(CHOICE); })) { usesLater.add(e!); continue; }
+        td.variants.forEach((v: Id) => answeredLater.add(v));
+        grew = true;
+      }
+    }
+  }
   // Without `host`, only the effects `hosted` names (C's hosts/c.c).
   // And the file `with open file` keeps open (L213c3), the library's.
   // With `handlers` (C, L213c4), the program's own too, on C's stack.
@@ -2062,6 +2092,17 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         if (branching && (target === TOGETHER || target === RACE)) {
           const t = stype(zonk(id));
           if (!t) throw new Refused(`uses ${nm(target)} on ${whyNot(zonk(id))}`);
+          // An operation answered later (with state's) performed in a
+          // branch, its handler outside the together: the rest its case is
+          // given ends where the branch does, not at the handler, so the
+          // case's value was lost (I575). Refused till the branches run by
+          // continuation passing too (I576).
+          const later = new Set(laterOps.values());
+          if (later.size) for (const a of writtenItems(code.nodes, n.args[0]) ?? [n.args[0]]) {
+            const l = code.nodes[a], own = l?.kind === "lambda" && !l.params.length ? ownEffects(code, info, l.body) : null;
+            const e = own ? [...own].find((x) => later.has(x)) : [...later][0];
+            if (e !== undefined) throw new Refused(`uses ${nm(e)} inside ${nm(target)}'s actions, with its handler outside them, which isn't lowered without fibers yet (I576)`);
+          }
           return { k: "world", op: target === RACE ? "branch.race" : "branch.together", aborts: false, args: args(), t, suspends: true };
         }
         if (fibers && (target === TOGETHER || target === RACE)) {
@@ -2440,6 +2481,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         const later = arms.length ? laterOps.get(arms[0].variant) : undefined;
         if (later && arms.every((a) => laterOps.get(a.variant) === later) && !n.otherwise) return handleOps(n, later, id, env, f, true);
         const pushed = arms.length ? tailOps.get(arms[0].variant) : undefined;
+        if (pushed && usesLater.has(pushed)) throw new Refused(`handles ${nm(pushed)} with a case that uses an effect answered later, around several answers, which isn't lowered yet (I577)`);
         if (pushed && arms.every((a) => tailOps.get(a.variant) === pushed) && !n.otherwise) return handleOps(n, pushed, id, env, f);
         const handled = opts.data && arms.length ? opOf.get(arms[0].variant) : undefined;
         // A match on the world's Console or Files (L145): its operations

@@ -24,7 +24,7 @@ import { partNamed } from "../ters/src/lang/results.ts";
 import { portLabel } from "../ters/src/lang/equations.ts";
 import { planSolve } from "../ters/src/lang/solve.ts";
 import { solveMode } from "../ters/src/lang/modes.ts";
-import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SHOW_ANY, SIGS, TRUE, TUPLE_MAX, WHOLE_POWER } from "../ters/src/lang/std.ts";
+import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SHOW_ANY, SIGS, SMART, TRUE, TUPLE_MAX, WHOLE_POWER } from "../ters/src/lang/std.ts";
 import { tuplePart, tupleVariant } from "../ters/src/lang/std-values.ts";
 import { LIST } from "../ters/src/lang/std-ids.ts";
 import { INT, NUMBER, STRING, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
@@ -500,7 +500,19 @@ function unlisted(info: Info, t: Typed): Typed {
 // ++ joins texts; lists are joined by append (I377: `++` between lists was
 // "join text needs Text here, got List (Item, Int)", append being meant).
 function listsJoined(e: TEdit): TEdit {
-  return !e.ok && /\bjoin text needs Text here, got List\b/.test(e.reason) ? { ...e, reason: `${e.reason} (++ joins texts: two lists join with append(a, b))` } : e;
+  if (!e.ok && /\bjoin text needs Text here, got List\b/.test(e.reason)) return { ...e, reason: `${e.reason} (++ joins texts: two lists join with append(a, b))` };
+  // The library's function of that name for the type given (I534:
+  // contains("abc", "b") said only "contains needs List a here, got Text";
+  // contains text is a Text's).
+  if (e.ok) return e;
+  // And a List's item at, a Map's value at (I535: at([1, 2], 5) was read
+  // as a Ticket's case at).
+  const m = /^(.+?) needs .+ here, got (\p{Lu}\p{Ll}+)\b/u.exec(e.reason);
+  const kins = !m ? [] : [`${m[1]} ${m[2].toLowerCase()}`, ...(m[2] === "List" ? [`item ${m[1]}`] : m[2] === "Map" ? [`value ${m[1]}`] : [])];
+  const offeredDef = (n: string) => Object.keys(LIBRARY.names).some((id) => LIBRARY.names[id] === n && ["def", "builtin"].includes(LIBRARY.code.nodes[id]?.kind) && !LIBRARY.hidden.has(id));
+  const kin = kins.find(offeredDef);
+  if (kin) return { ...e, reason: `${e.reason}; for a ${m![2]}, write ${kin}` };
+  return e;
 }
 
 // A field several types have, read on any value of what's typed (an
@@ -1501,6 +1513,12 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // the name, as a name's words do.
     const notted = /^not\s+(\S[\s\S]*)$/.exec(call[1]);
     if (!alts.length && notted) { const r = typedOut(`not (${notted[1]}(${call[2]}))`, code, names, scope); if (!("error" in r)) return r; }
+    // A case the library keeps private says how to build its type (I533:
+    // map of(…) was told "did you mean wav of?").
+    const kept = !alts.length ? Object.keys(SMART).find((id) => names[id] === call[1] && code.nodes[id]) : undefined;
+    const owner = kept && nodesOfKindIn(code.nodes, "typedef").find((n) => n.kind === "typedef" && n.variants.includes(kept))?.id;
+    const type = owner ? names[owner] ?? names[owner.replace(/\.type$/, "")] ?? "value" : "value";
+    if (kept) return { error: `${call[1]} is private to the library, which keeps ${type}'s rule: build a ${type} with the library's functions (${SMART[kept]})` };
     // An effect's going on is named by the arm that answers it (I531).
     if (!alts.length && call[1] === "resume") return { error: "there's no function named resume: a handler's arm names what goes on, as in ask(q) with rest → rest(answer)" };
     if (!alts.length) return { error: `there's no function named ${call[1]}${closest(call[1], [...scope.keys(), ...Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || k === "variant" || isOperation(code, id)) && !LIBRARY.hidden.has(id) && !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant">).private); }).map((id) => names[id])], scope)}` };
