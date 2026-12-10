@@ -35,7 +35,7 @@ async function both(lines: (k: Lang) => Id[], plain = false): Promise<[string[],
 test("the types", () => {
   const info = infer(base({ nodes: {}, defs: [] }), baseNames({}), undefined, checkOptions);
   const t = (n: string) => showType(info.subst.zonk(info.typeOf.get(L(n))!), baseNames({}));
-  assert.equal(t("with state"), "(a, () -[State, e]-> b) -[e]-> (b, a)");
+  assert.equal(t("with state"), "(a, () -[State a, e]-> b) -[e]-> (b, a)");
 });
 
 test("with state passes the state from each operation to the rest", async () => {

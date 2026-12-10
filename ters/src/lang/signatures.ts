@@ -30,6 +30,15 @@ import { CONSOLE, NUMBER, instantiate, schemeArith, schemeNeeds, showType, Subst
 export type Pin = Scheme & { units?: PinUnits };
 export type Pins = Record<Id, Pin>;
 
+// An effect's own arguments in a row (State s), the same way as the rest
+// of the type: a pin without them made `with state`'s State any state, so
+// a state that was a List a stayed one, and C read its items as Float64s
+// (I552). Only when there are any, so other pins keep their hash.
+const effArgs = (r: Row, go: (t: Type) => Type): { args?: Record<Id, Type[]> } => {
+  const es = Object.keys(r.args ?? {}).filter((e) => r.args![e].length).sort();
+  return es.length ? { args: Object.fromEntries(es.map((e) => [e, r.args![e].map(go)])) } : {};
+};
+
 export function canonical(sc: Scheme): Pin {
   const vars = new Map<number, number>();
   const rows = new Map<number, number>();
@@ -37,7 +46,7 @@ export function canonical(sc: Scheme): Pin {
   const walk = (t: Type) => {
     if (t.t === "var") { if (bound.has(t.v) && !vars.has(t.v)) vars.set(t.v, vars.size); }
     else if (t.t === "con") t.args.forEach(walk);
-    else { t.params.forEach(walk); walk(t.ret); if (t.eff.tail !== null && boundRows.has(t.eff.tail) && !rows.has(t.eff.tail)) rows.set(t.eff.tail, -1); }
+    else { t.params.forEach(walk); walk(t.ret); Object.keys(t.eff.args ?? {}).sort().forEach((e) => t.eff.args![e].forEach(walk)); if (t.eff.tail !== null && boundRows.has(t.eff.tail) && !rows.has(t.eff.tail)) rows.set(t.eff.tail, -1); }
   };
   walk(sc.type);
   let next = vars.size;
@@ -45,7 +54,7 @@ export function canonical(sc: Scheme): Pin {
   const go = (t: Type): Type => {
     if (t.t === "var") return { t: "var", v: vars.get(t.v) ?? t.v };
     if (t.t === "con") return { t: "con", id: t.id, args: t.args.map(go) };
-    const eff: Row = { effs: [...t.eff.effs].sort(), tail: t.eff.tail === null ? null : rows.get(t.eff.tail) ?? t.eff.tail, ...(t.eff.tail === null && t.eff.name !== undefined ? { name: t.eff.name } : {}) };
+    const eff: Row = { effs: [...t.eff.effs].sort(), tail: t.eff.tail === null ? null : rows.get(t.eff.tail) ?? t.eff.tail, ...effArgs(t.eff, go), ...(t.eff.tail === null && t.eff.name !== undefined ? { name: t.eff.name } : {}) };
     return { t: "fn", params: t.params.map(go), ret: go(t.ret), eff };
   };
   const plain = new Set(sc.plain ?? []), numbers = new Set(sc.numbers ?? []);
@@ -116,7 +125,7 @@ export function fresh(p: Pin, s: Subst): Scheme {
   const go = (t: Type): Type => {
     if (t.t === "var") return { t: "var", v: m.get(t.v) ?? t.v };
     if (t.t === "con") return { t: "con", id: t.id, args: t.args.map(go) };
-    return { t: "fn", params: t.params.map(go), ret: go(t.ret), eff: { effs: t.eff.effs, tail: t.eff.tail === null ? null : m.get(t.eff.tail) ?? t.eff.tail, ...(t.eff.name !== undefined ? { name: t.eff.name } : {}) } };
+    return { t: "fn", params: t.params.map(go), ret: go(t.ret), eff: { effs: t.eff.effs, tail: t.eff.tail === null ? null : m.get(t.eff.tail) ?? t.eff.tail, ...effArgs(t.eff, go), ...(t.eff.name !== undefined ? { name: t.eff.name } : {}) } };
   };
   return { vars: p.vars.map((v) => m.get(v)!), rows: p.rows.map((r) => m.get(r)!), type: go(p.type), plain: (p.plain ?? []).map((v) => m.get(v)!), numbers: (p.numbers ?? []).map((v) => m.get(v)!),
     ...(p.arith ? { arith: p.arith.map((v) => m.get(v)!) } : {}), ...(p.less ? { less: p.less.map((v) => m.get(v)!) } : {}), ...(p.ordered ? { ordered: p.ordered.map((v) => m.get(v)!) } : {}),
@@ -142,7 +151,7 @@ export function rigid(sc: Scheme): Type {
     if (t.t === "var") return sc.vars.includes(t.v) ? { t: "con", id: `${RIGID}${kind(t.v)}.${t.v}`, args: [] } : t;
     if (t.t === "con") return { t: "con", id: t.id, args: t.args.map(go) };
     const tail = t.eff.tail;
-    const eff: Row = tail !== null && sc.rows.includes(tail) ? { effs: [...new Set([...t.eff.effs, ...inside(tail), ...(noWorld.has(tail) ? [] : [CONSOLE])])], tail: null } : t.eff;
+    const eff: Row = tail !== null && sc.rows.includes(tail) ? { effs: [...new Set([...t.eff.effs, ...inside(tail), ...(noWorld.has(tail) ? [] : [CONSOLE])])], tail: null, ...effArgs(t.eff, go) } : { ...t.eff, ...effArgs(t.eff, go) };
     return { t: "fn", params: t.params.map(go), ret: go(t.ret), eff };
   };
   return go(sc.type);

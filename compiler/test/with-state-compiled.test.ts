@@ -28,6 +28,13 @@ const programs: [string, string][] = [
   // JavaScript and WebAssembly ran gen's yields directly, so the case's
   // put had no rest to go on with ("main had no answer", I577).
   ["(0, 15)\n", "print(show(with state(0, () => handle gen(5); yield(x) → put state(get state() + x))))"],
+  // A later effect's case resuming its rest, with state outside the
+  // handler: on WebAssembly the rest was lowered as answering once while
+  // State, answered later around it, needed it to answer several times,
+  // and the program trapped (I580).
+  ["(0, 5)\n", "print(show(with state(0, () => handle { give(1); put state(5); 0 }; give(x) with rest → rest(unit))))"],
+  ["(0, 10)\n", "print(show(with state(0, () => handle given(4); give(x) with rest → { put state(get state() + x); rest(unit) })))"],
+  ["(0, 10)\n", "print(show(with state(0, () => handle counted(4); give(x) with rest → rest(unit))))"],
 ];
 
 test("with state compiles on JavaScript, C and WebAssembly as the evaluator runs it (I504)", () => {
@@ -43,6 +50,11 @@ test("with state compiles on JavaScript, C and WebAssembly as the evaluator runs
     ask("define", { name: "Gen", kind: "effect", first: "yield(x: Int) returns Unit" });
     ask("define", { name: "gen", kind: "function", params: ["n"] });
     ask("replace", { at: "gen", find: "□", text: "if n = 0 then 0 else { yield(n); gen(n - 1) }" });
+    ask("define", { name: "Give", kind: "effect", first: "give(x: Int) returns Unit, later" });
+    ask("define", { name: "given", kind: "function", params: ["n"] });
+    ask("replace", { at: "given", find: "□", text: "if n = 0 then 0 else { give(n); given(n - 1) }" });
+    ask("define", { name: "counted", kind: "function", params: ["n"] });
+    ask("replace", { at: "counted", find: "□", text: "if n = 0 then 0 else { give(n); put state(get state() + n); counted(n - 1) }" });
     ask("define", { name: "main", kind: "function", params: [] });
     ask("replace", { at: "main", find: "□", text });
     const ev = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env });
