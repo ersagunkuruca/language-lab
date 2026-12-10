@@ -1,5 +1,5 @@
 // Units as types. Every value in a def has a physical dimension: a vector of
-// exponents over base units (m, s, kg, A). Each builtin says how its
+// exponents over base units (m, s, kg, A, K, mol). Each builtin says how its
 // ports' dimensions relate (add: all equal; mul: exponents add; sqrt: halve),
 // which gives a system of linear equations over the exponents. Inference is
 // solving that system exactly; a type error is the system being
@@ -14,7 +14,7 @@ import type { Code, Id, Node } from "./model.ts";
 import { get, useTarget, isCall, isUse, isBound, bindsOf, isPublished, children, nodesWhere } from "./model.ts";
 
 // Angles are plain numbers, as in SI: a radian is a length over a length.
-export const BASE = ["m", "s", "kg", "A"] as const;
+export const BASE = ["m", "s", "kg", "A", "K", "mol"] as const;
 export type Base = (typeof BASE)[number];
 export type Unit = Partial<Record<Base, number>>;
 type Vec = number[];
