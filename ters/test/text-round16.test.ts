@@ -320,6 +320,15 @@ test("xs[-1], last(xs) and xs.indexOf(1) are told the Ters form", () => {
   assert.equal(fill("d", [], "show(\"ab\".repeat(3))"), "refused: there's no field named repeat: a function is called on the value, as in repeated(\"ab\", 3)");
 });
 
+// I702: arithmetic on a text is told so, not told show(x).
+test("\"a\" * 3 and \"a\" + 1 are told arithmetic is a Number's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(\"a\" * 3)"), "refused: multiply works only on a Number, and a Text isn't one; repeated(\"ab\", 3) is a text written over");
+  assert.equal(fill("b", [], "show(\"a\" + 1)"), "refused: add works only on a Number, and a Text isn't one; ++ joins texts, as in \"a\" ++ show(1)");
+  assert.match(fill("c", [], "print(1 + 2)"), /; show gives a value's text, as in print\(show\(x\)\)$/);
+  assert.doesNotMatch(fill("d", [], "show(\"a\" < 1)"), /show gives/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

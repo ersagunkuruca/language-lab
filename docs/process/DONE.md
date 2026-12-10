@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I702 | In the Fill box, arithmetic on a text was told to show a value: `"a" * 3` was told "multiply needs Text here…; show gives a value's text, as in multiply(show(x))". It now says multiply works only on a Number, and a Text isn't one, with repeated("ab", 3) for multiply and ++ for add. A reason with several meanings no longer names "nothing fits whiche…" as the function (print(1 + 2) is told print(show(x))), and a comparison gets no show hint. Found by Editor lane QA. | #4119 |
 | I701 | In the Fill box, xs[-1] and last(xs) were told the item at 0 or nothing; they are told the last item is item at(reverse(xs), 0, otherwise). A method call is told with Ters's name for the method: xs.indexOf(1) is position of(xs, 1), "ab".repeat(3) repeated("ab", 3). Found by Editor lane QA. | #4115 |
 | I700 | A slice, Python's a if c else b, and an f-string are told the Ters form: `xs[1:3]` was told "the item at a position is item at(xs, 0, otherwise)", `1 if true else 2` "“if” isn't read", `f"{1}"` "no case named f"; now "a part of a list is take(drop(xs, 1), 2)", "a choice of two is if c then a else b", and "a text with a value in it is "n = " ++ show(n)". Found by the Editor lane typing into a new main. | #4112 |
 | I548 | A test for empty is told the Ters form: `is empty(xs)`, `isEmpty(xs)`, `empty(xs)` and `xs.isEmpty()` said only "there's no function named is empty" (no hint); now "a list is empty when xs = []". Found by the Editor lane typing into a new main. | #4110 |
