@@ -117,7 +117,7 @@ const INT32_RT: Op[] = ["iadd", "isub", "imul", "ineg", "iabs", "iquot", "irem",
 // Where a shader's flag is set or read.
 // A program's own handlers (L213c8): their runtime names, and the stack's
 // frames, each an effect's number and up to FRAME - 1 cases.
-const STACK = /^(hpush|hpop|handler|hnear|hhas|htake|hrest|hgive|hdepth|hcut|hdown|hdrop|hoff|hon|hfrom|hat|hcatch|hcaught|hcatches|hclear):([^:]+)(?::(\d+))?$/;
+const STACK = /^(hpush|hpop|handler|hnear|hhas|htake|hrest|hgive|hdepth|hcut|hdown|hdrop|hlift|hland|hoff|hon|hfrom|hat|hcatch|hcaught|hcatches|hclear):([^:]+)(?::(\d+))?$/;
 // A fold's stack's own functions (C327d), by the data type's place.
 const FSTACK = /^fstack\.(push|top|pop)\.(\d+)$/;
 // A view held by value's (C327c2, wasm-views.ts).
@@ -316,6 +316,20 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
     // Back to d frames only if there are more (an attempt's frame its
     // rest took off, I807); the top frame off if it is effect n's.
     if (kind === "hdown") return { name, params: [["d", "i32"]], result: "i32", locals: [], uses: [], native: true, body: "local.get $d\nglobal.get $hn\ni32.lt_s\nif void\nlocal.get $d\nglobal.set $hn\nend\ni32.const 0" };
+    // A handler's frame off while the rest after its code runs (I812):
+    // the top frame, if it is effect n's, as a value (hon puts it back);
+    // else null, the nearest taken as hrest takes it (hland gives it back).
+    if (kind === "hlift") return {
+      name, params: [], result: "int", locals: [["a", "int"]], uses: [`hrest:${eff}`, `hfrom:${eff}`], native: true,
+      body: ["global.get $hn", "if void",
+        "global.get $hs", "global.get $hn", "i32.const 1", "i32.sub", `i32.const ${FRAME}`, "i32.mul", "array.get $hstack", "ref.cast i31", "i31.get_s", `i32.const ${n}`, "i32.eq",
+        "if void", "global.get $hn", "i32.const 1", "i32.sub", `call $hfrom:${eff}`, "local.set $a", "global.get $hn", "i32.const 1", "i32.sub", "global.set $hn", "local.get $a", "return", "end", "end",
+        `call $hrest:${eff}`, "drop", "ref.null eq"].join("\n"),
+    };
+    if (kind === "hland") return {
+      name, params: [["a", "int"]], result: "i32", locals: [], uses: [`hon:${eff}`, `hgive:${eff}`], native: true,
+      body: ["local.get $a", "ref.is_null", "if i32", `call $hgive:${eff}`, "else", "local.get $a", `call $hon:${eff}`, "end"].join("\n"),
+    };
     if (kind === "hdrop") return {
       name, params: [], result: "i32", locals: [], uses: [], native: true,
       body: ["global.get $hn", "i32.eqz", "if void", "i32.const 0", "return", "end",
