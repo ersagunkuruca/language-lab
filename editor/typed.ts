@@ -444,6 +444,9 @@ export function readError(text: string, error: string, code: Code, names: Names,
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
   // I700: an f-string read as a case f given a text.
   if (/(?<![\p{L}\p{N}_'])[fF]"/u.test(text)) return `f"…" isn't Ters: a text with a value in it is "n = " ++ show(n)`;
+  // I729: () said "expected a value", or in an if "a choice of two is if c
+  // then a else b".
+  if ([...bare.matchAll(/([\p{L}\p{N}_')\]]*)\s*\(\s*\)(?!\s*(?:=>|->|↦))/gu)].some((m) => /^(|then|else|and|or|not|return)$/.test(m[1]))) return "() isn't Ters's unit: write unit, as in if x = 0 then unit else print(\"a\")";
   // I727: """a""" said "unexpected text", r"a" "no case named r".
   if (/"""/.test(text)) return `"""…""" isn't Ters: a text is in one pair of double quotes, and a line break in it is \\n, as in "a\\nb"`;
   if (/(?<![\p{L}\p{N}_'])[rR]"/u.test(text)) return `r"…" isn't Ters: a text is in double quotes, and a \\ in it is written \\\\`;
