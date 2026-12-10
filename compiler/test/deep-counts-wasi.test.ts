@@ -6,7 +6,8 @@
 // also takes an Int going down by one, a call of itself given to a case
 // being made (`plus(num(n), deep(n - 1))`), and a call of itself beside a
 // call of another function (`append([n], build(n - 1))`), worked out in
-// the order written.
+// the order written; and since I802, a function calling itself twice on
+// a path, its second call's frame pushed on the way back up.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -26,6 +27,10 @@ const programs: Program[] = [
   { want: "20001\n", types: [["Expr", "num(n: Int)", ["plus(a: Expr, b: Expr)"]]], defs: [["deep", ["n"], "if n = 0 then num(1) else plus(num(n), deep(n - 1))"], ["right", ["e"], "match e\n  num(n) → n\n  plus(a, b) → 1 + right(b)"]], main: "print(show(right(deep(20000))))" },
   { want: "30000\n", defs: [["build", ["n"], "if n = 0 then [] else append([n], build(n - 1))"]], main: "print(show(length(build(30000))))" },
   { want: "[1, 2, 3]\n", defs: [["build", ["n"], "if n = 0 then [] else append(build(n - 1), [n])"]], main: "print(show(build(3)))" },
+  // Two calls of itself on a path (I802): the second's frame is pushed on
+  // the way back up from the first.
+  { want: "20001\n", types: [["Expr", "num(n: Int)", ["plus(a: Expr, b: Expr)"]]], defs: [["deep", ["n"], "if n = 0 then num(1) else plus(deep(n - 1), num(n))"], ["size", ["e"], "match e\n  num(n) → 1\n  plus(a, b) → size(a) + size(b)"]], main: "print(show(size(deep(20000))))" },
+  { want: "(2, 6)\n", types: [["Expr", "num(n: Int)", ["plus(a: Expr, b: Expr)", "neg(e: Expr)"]]], defs: [["deep", ["n"], "if n = 0 then num(1) else if remainder(n, 3) = 0 then neg(deep(n - 1)) else plus(num(n), deep(n - 1))"], ["ev", ["e"], "match e\n  num(n) → n\n  plus(a, b) → ev(a) - ev(b)\n  neg(x) → 0 - ev(x)"]], main: "print(show((ev(deep(20000)), ev(deep(7)))))" },
 ];
 
 test("recursion going down a count runs twenty thousand deep on WebAssembly (I802)", () => {
