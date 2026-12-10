@@ -330,7 +330,9 @@ const FOREIGN: [RegExp, string][] = [
   [/===?/, "equality is one =, as in if x = 1 then …"],
   [/&&/, "write and"],
   [/\|\|/, "write or"],
-  [/(?<![\p{L}\p{N}_')\]])!(?!=)/u, "write not, as in not (x < 1)"],  // I516: % read nothing said.
+  [/(?<![\p{L}\p{N}_')\]])!(?!=)/u, "write not, as in not (x < 1)"],  // I520: a pipe was said only to have a word that isn't Ters's.
+  [/\|>/, "call the function on it, as in sum(map(xs, f))"],
+  // I516: % read nothing said.
   [/%/, "the remainder is remainder(x, 2)"],
 ];
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
@@ -1457,7 +1459,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // the name, as a name's words do.
     const notted = /^not\s+(\S[\s\S]*)$/.exec(call[1]);
     if (!alts.length && notted) { const r = typedOut(`not (${notted[1]}(${call[2]}))`, code, names, scope); if (!("error" in r)) return r; }
-    if (!alts.length) return { error: `there's no function named ${call[1]}${closest(call[1], [...scope.keys(), ...Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return k === "def" || k === "builtin" || k === "variant" || isOperation(code, id); }).map((id) => names[id])], scope)}` };
+    if (!alts.length) return { error: `there's no function named ${call[1]}${closest(call[1], [...scope.keys(), ...Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || k === "variant" || isOperation(code, id)) && !LIBRARY.hidden.has(id) && !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant">).private); }).map((id) => names[id])], scope)}` };
     return args.find((a) => "error" in a) as { error: string };
   }
   if (dot > 0) {
@@ -1607,7 +1609,10 @@ function closest(word: string, among: Iterable<string>, scope: Map<string, Id>):
   // A name the word starts, as the word is shortened elsewhere: min is
   // minimum, upper uppercase, zip zipped (I515: they were said to be near
   // mix, nothing and nothing).
-  const longer = word.length < 3 ? [] : [...pool].filter((n) => n.startsWith(word) && /^\p{Ll}+$/u.test(n.slice(word.length))).sort((a, b) => a.length - b.length || +scope.has(b) - +scope.has(a)).slice(0, 2);
+  // Or one it shortens, its letters in order from the same first two:
+  // chars is characters (I522).
+  const shortens = (n: string) => { let i = 0; for (const c of n) if (c === word[i]) i++; return i === word.length; };
+  const longer = word.length < 3 ? [] : [...pool].filter((n) => (n.startsWith(word) && /^\p{Ll}+$/u.test(n.slice(word.length))) || (/^\p{Ll}+$/u.test(n) && n.slice(0, 2) === word.slice(0, 2) && n.length > word.length && n.length <= 2 * word.length && shortens(n))).sort((a, b) => +!b.startsWith(word) - +!a.startsWith(word) || a.length - b.length || +scope.has(b) - +scope.has(a)).slice(0, 2);
   const near = [...new Set([...called, ...longer, ...scored.slice(0, 3).map(([n]) => n)])].slice(0, 3);
   return near.length ? `; did you mean ${near.join(", ")}?` : "";
 }
