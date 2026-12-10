@@ -168,6 +168,19 @@ const THROWS = /\bR\.(?!FAIL\b|stop\(|step\(|mod\(|remk\(|remv\(|quov\()|\brt\d+
 
 // `only`: the functions printed (reachedFuncs), the rest left out.
 const FILLED = /^filled(·|$)/;
+// Whether the bracket x opens with is the one it ends with (text in
+// quotes skipped): `(yield [f, [a]])`, not `(yield [f, [a]]) + (yield [g, [b]])`.
+function closesLast(x: string): boolean {
+  let depth = 0;
+  for (let j = 0; j < x.length; j++) {
+    const c = x[j];
+    if (c === '"' || c === "'" || c === "`") { for (j++; j < x.length && x[j] !== c; j++) if (x[j] === "\\") j++; continue; }
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") { depth--; if (depth === 0 && j < x.length - 1) return false; }
+  }
+  return depth === 0;
+}
+
 export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names: string[]; worlds: string[]; parts: string[][]; head: string[] } {
   const names = ir.funcs.map((_, i) => `f${i}`);
   // A partial function whose body always has an answer (I409): partial
@@ -944,7 +957,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     function block(e: SExpr, to: { set: string; fails?: true } | "return", d: string): string[] {
       const out: string[] = [];
       const failable = to === "return" ? !!f.partial : !!to.fails;
-      const give = (x: string) => [...out, ...(to === "return" ? [`${d}return ${x};`] : x === to.set ? [] : [`${d}${to.set} = ${x};`])];
+      const give = (x: string) => [...out, ...(to === "return" ? [`${d}return ${last(x)};`] : x === to.set ? [] : [`${d}${to.set} = ${x};`])];
       // No answer leaves where the nearest attempt or the function says
       // (onFail), so the local an attempt sets only ever holds its values,
       // never R.FAIL with them (C394: a Float64 local with R.FAIL in it too
@@ -1000,7 +1013,14 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
         return [...out, `${d}continue;`];
       }
       const x = ex(e, out, d);
-      return [...out, ...(to === "return" ? [`${d}return ${x};`] : x === to.set ? [] : [`${d}${to.set} = ${x};`])];
+      return [...out, ...(to === "return" ? [`${d}return ${last(x)};`] : x === to.set ? [] : [`${d}${to.set} = ${x};`])];
+    }
+    // A heap copy's value that is a call's: the call made in its place by
+    // R.drive (I751), so a chain of such calls (a handler's cases each
+    // giving the next one's function) doesn't keep a frame each.
+    function last(x: string): string {
+      const m = cycle ? /^\(yield \[(.*)\]\)$/s.exec(x) : null;
+      return m && closesLast(x) ? `R.tc(${m[1]})` : x;
     }
 
     // One from the budget per call, and per round of the loop.
