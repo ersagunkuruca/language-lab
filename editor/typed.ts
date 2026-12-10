@@ -518,6 +518,8 @@ function listsJoined(e: TEdit): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // I541: print(1) said only that print needs Text, and a number isn't one.
+  if (/ needs Text here, (and a number isn't one|got (Int|Float64|Float32|Bool|Rational|Fixed|Nat|Algebraic|Complex))\b/.test(e.reason) && !/; show /.test(e.reason)) { const callee = e.reason.slice(0, e.reason.indexOf(" needs ")); return { ...e, reason: `${e.reason}; show gives a value's text, as in ${callee === "join text" ? "\"n = \" ++ show(n)" : `${callee}(show(x))`}` }; }
   // I537: "a" + "b" said only that add works only on a Number.
   if (/^add works only on a Number\b/.test(e.reason)) return { ...e, reason: `${e.reason}; ++ joins texts` };
   // And a List's item at, a Map's value at (I535: at([1, 2], 5) was read
