@@ -332,6 +332,9 @@ const FOREIGN: [RegExp, string][] = [
   [/\|\|/, "write or"],
   [/(?<![\p{L}\p{N}_')\]])!(?!=)/u, "write not, as in not (x < 1)"],  // I520: a pipe was said only to have a word that isn't Ters's.
   [/\|>/, "call the function on it, as in sum(map(xs, f))"],
+  // I530: these were said as "unexpected text at 3", inside a call.
+  [/\*\*/, "a power is ^, as in 2 ^ 3"],
+  [/\/\//, "whole division is quotient(7, 2)"],
   // I516: % read nothing said.
   [/%/, "the remainder is remainder(x, 2)"],
 ];
@@ -348,8 +351,20 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // gave that error.
   const at = / at (\d+)$/.exec(error);
   if (at) {
-    const whole = parseValue(text, code, names);
-    const tok = "error" in whole && whole.error === error ? /^\s*(\S+)/.exec(text.slice(Number(at[1]) - 1))?.[1] : undefined;
+    // Else in the input of a call that gave it, nearest first (I530:
+    // show(0x10) said "unexpected text at 2").
+    const parts = [text];
+    for (let i = 0; i < text.length; i++) if (text[i] === "(") {
+      let depth = 0, from = i + 1;
+      for (let j = i; j < text.length; j++) {
+        const c = text[j];
+        if ("([{".includes(c)) depth++;
+        else if (")]}".includes(c)) { depth--; if (depth === 0) { parts.push(text.slice(from, j)); break; } }
+        else if (c === "," && depth === 1) { parts.push(text.slice(from, j)); from = j + 1; }
+      }
+    }
+    const from = parts.find((p) => { const r = parseValue(p, code, names); return "error" in r && r.error === error; });
+    const tok = from !== undefined ? /^\s*(\S+)/.exec(from.slice(Number(at[1]) - 1))?.[1] : undefined;
     if (tok) return `${error.replace(/ at \d+$/, "")}: “${tok}” isn't read`;
   }
   // A number's unit word that names something in scope is that name (L252b),
@@ -1376,6 +1391,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   if (opening > 0 && t.slice(0, opening).trimEnd().endsWith(")")) {
     const given = topLevel(t.slice(opening + 1, -1));
     const head = typedOut(t.slice(0, opening), code, names, scope);
+    // A head that names nothing says so (I531: h(1)(2) was said as "no
+    // case named h: “(1)(2)” isn't read").
+    if (given && "error" in head && /^there's no function named /.test(head.error)) return head;
     if (given && !("error" in head)) {
       const args = given.map((x) => typedOut(x, code, names, scope));
       const bad = args.find((x) => "error" in x);
@@ -1459,6 +1477,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // the name, as a name's words do.
     const notted = /^not\s+(\S[\s\S]*)$/.exec(call[1]);
     if (!alts.length && notted) { const r = typedOut(`not (${notted[1]}(${call[2]}))`, code, names, scope); if (!("error" in r)) return r; }
+    // An effect's going on is named by the arm that answers it (I531).
+    if (!alts.length && call[1] === "resume") return { error: "there's no function named resume: a handler's arm names what goes on, as in ask(q) with rest → rest(answer)" };
     if (!alts.length) return { error: `there's no function named ${call[1]}${closest(call[1], [...scope.keys(), ...Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || k === "variant" || isOperation(code, id)) && !LIBRARY.hidden.has(id) && !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant">).private); }).map((id) => names[id])], scope)}` };
     return args.find((a) => "error" in a) as { error: string };
   }
@@ -1612,7 +1632,7 @@ function closest(word: string, among: Iterable<string>, scope: Map<string, Id>):
   // Or one it shortens, its letters in order from the same first two:
   // chars is characters (I522).
   const shortens = (n: string) => { let i = 0; for (const c of n) if (c === word[i]) i++; return i === word.length; };
-  const longer = word.length < 3 ? [] : [...pool].filter((n) => (n.startsWith(word) && /^\p{Ll}+$/u.test(n.slice(word.length))) || (/^\p{Ll}+$/u.test(n) && n.slice(0, 2) === word.slice(0, 2) && n.length > word.length && n.length <= 2 * word.length && shortens(n))).sort((a, b) => +!b.startsWith(word) - +!a.startsWith(word) || a.length - b.length || +scope.has(b) - +scope.has(a)).slice(0, 2);
+  const longer = word.length < 3 ? [] : [...pool].filter((n) => (n.startsWith(word) && /^\p{Ll}+$/u.test(n.slice(word.length))) || (/^\p{Ll}+$/u.test(n) && n.slice(0, 2) === word.slice(0, 2) && n.length > word.length && n.length <= 2 * word.length && shortens(n))).sort((a, b) => +!a.startsWith(word) - +!b.startsWith(word) || a.length - b.length || +scope.has(b) - +scope.has(a)).slice(0, 2);
   const near = [...new Set([...called, ...longer, ...scored.slice(0, 3).map(([n]) => n)])].slice(0, 3);
   return near.length ? `; did you mean ${near.join(", ")}?` : "";
 }
