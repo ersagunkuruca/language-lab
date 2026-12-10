@@ -24,6 +24,10 @@ const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
 const programs: [string, string][] = [
   ["(unit, 1)\n(20, 21)\n", "print(show(with state(0, () => put state(get state() + 1)))); print(show(with state(10, () => { change state((n) => n * 2); a = get state(); put state(a + 1); a })))"],
   ["([1, 2, 3], 3)\n(5, \"ab\")\n((101, 101), 0)\n", "print(show(with state(0, () => [bump(), bump(), bump()]))); print(show(with state(\"a\", () => { put state(get state() ++ \"b\"); 5 }))); print(show(with state(0, () => with state(100, () => { put state(get state() + 1); get state() }))))"],
+  // A case answering at once that puts state, with state outside it:
+  // JavaScript and WebAssembly ran gen's yields directly, so the case's
+  // put had no rest to go on with ("main had no answer", I577).
+  ["(0, 15)\n", "print(show(with state(0, () => handle gen(5); yield(x) → put state(get state() + x))))"],
 ];
 
 test("with state compiles on JavaScript, C and WebAssembly as the evaluator runs it (I504)", () => {
@@ -36,6 +40,9 @@ test("with state compiles on JavaScript, C and WebAssembly as the evaluator runs
     ask("open", { path: dir });
     ask("define", { name: "bump", kind: "function", params: [] });
     ask("replace", { at: "bump", find: "□", text: "{ put state(get state() + 1); get state() }" });
+    ask("define", { name: "Gen", kind: "effect", first: "yield(x: Int) returns Unit" });
+    ask("define", { name: "gen", kind: "function", params: ["n"] });
+    ask("replace", { at: "gen", find: "□", text: "if n = 0 then 0 else { yield(n); gen(n - 1) }" });
     ask("define", { name: "main", kind: "function", params: [] });
     ask("replace", { at: "main", find: "□", text });
     const ev = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env });
@@ -58,5 +65,27 @@ process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readF
     if (cn.status !== 0 && /no C compiler|cc: not found/.test(cn.stderr)) continue;
     assert.equal(cn.status, 0, cn.stderr);
     assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want, text);
+  }
+});
+
+// The same kind of case around a search of several answers: its get state
+// can't go on by a rest resumed once per answer. JavaScript printed ([],
+// 0) for the evaluator's ([11, 12, 13], 0); refused there and on
+// WebAssembly, as C refuses it (I577).
+test("a case answering at once that uses State, around several answers, is refused, not answered wrongly (I577)", () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+  ask("open", { path: dir });
+  ask("define", { name: "Ask", kind: "effect", first: "ask() returns Int" });
+  ask("define", { name: "main", kind: "function", params: [] });
+  ask("replace", { at: "main", find: "□", text: "print(show(with state(0, () => all(() => handle { x = one of([1, 2, 3]); x + ask() }; ask() → get state() + 10))))" });
+  assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, "([11, 12, 13], 0)\n");
+  for (const [how, out] of [["compile", "p.mjs"], ["wasi", "p.wasm"]]) {
+    const r = spawnSync(process.execPath, [lab, how, dir, "-o", join(dir, "..", out)], { encoding: "utf8", env });
+    assert.notEqual(r.status, 0, how);
+    assert.match(r.stderr, /handles Ask with a case that uses an effect answered later, around several answers/, how);
   }
 });
