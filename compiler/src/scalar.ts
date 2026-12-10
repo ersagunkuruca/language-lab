@@ -1887,7 +1887,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           const t = stype(zonk(n.args[0]));
           if (!t) throw new Refused(`shows ${whyNot(zonk(n.args[0]))}`);
           const [x] = args();
-          return shown(t === "f64" ? fin(f, x) : x, t, f, tail);
+          return shown(x, t, f, tail);
         }
         if (opts.data && target === CASE_NAME) {
           // case name (L162, C99): show's walk stopped at the tag, the
@@ -4461,7 +4461,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // and cases by their names, a list as [a, b], a tuple as (a, b), a
   // fraction as 1/3, an Extended as its number or −∞ and +∞ (C97).
   function shown(x: SExpr, t: LType, f: SFunc, tail: boolean): SExpr {
-    if (t === "f64") return { k: "rt", fn: "number.show", args: [x] };
+    // A Float64 shown is seen, so one that isn't finite stops here, inside
+    // a list, a tuple or a record as alone (I800).
+    if (t === "f64") return { k: "rt", fn: "number.show", args: [fin(f, x)] };
     if (t === "int") return { k: "rt", fn: "int.show", args: [x] };
     if (t === "i32") return { k: "if", cond: x, then: { k: "text", v: nm(TRUE) }, else: { k: "text", v: nm(FALSE) }, t: "text" };
     // Quoted as JSON.stringify quotes it (run.ts showValue, C102).
