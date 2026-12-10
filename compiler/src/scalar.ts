@@ -1724,7 +1724,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       case "ref": {
         if (n.target === TRUE || n.target === FALSE) return { k: "bool", v: n.target === TRUE };
         // Which binder a local holds, for the map (C143d): noted where it's read.
-        if (env.has(n.target)) { const i = env.get(n.target)!; (f.binders ??= [])[i] = n.target; return { k: "local", i }; }
+        if (env.has(n.target)) {
+          const i = env.get(n.target)!, lt = f.locals[i];
+          (f.binders ??= [])[i] = n.target;
+          // A function that always answers, read where its use may have
+          // none (I801: a field's function, its row widened where it is read).
+          return isFn(lt) && !lt.partial ? widened({ k: "local", i }, lt, stype(zonk(id)), f.def, f.name) : { k: "local", i };
+        }
         const later = inlined.get(n.target);
         if (later) return { ...later, tail };
         // A case with no fields (empty, nothing) written alone.
@@ -1849,7 +1855,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         if (closures && (head.kind !== "ref" || env.has(head.target) || inlined.has(head.target) || (code.nodes[head.target]?.kind === "def" && (code.nodes[(code.nodes[head.target] as NodeOf<"def">).body ?? ""]?.kind !== "lambda")))) {
           const t = stype(zonk(n.fn));
           if (!t || !isFn(t)) throw new Refused(`calls a function of ${whyNot(zonk(n.fn))}`);
-          return { k: "apply", fn: expr(n.fn, env, f, false), t, args: n.args.map((a) => expr(a, env, f, false)), tail, tmp: f.locals.push(t) - 1 };
+          // A local holding a function that always answers, called where
+          // the call's row may have none (a field's function, I801): called
+          // as what it holds.
+          const fx: SExpr = head.kind === "ref" && env.has(head.target) ? { k: "local", i: ((f.binders ??= [])[env.get(head.target)!] = head.target, env.get(head.target)!) } : expr(n.fn, env, f, false), held = fx.k === "local" ? f.locals[fx.i] : null;
+          const ct = held && isFn(held) && t.partial && !held.partial && t.key === `${held.key}!` ? held : t;
+          return { k: "apply", fn: fx, t: ct, args: n.args.map((a) => expr(a, env, f, false)), tail, tmp: f.locals.push(ct) - 1 };
         }
         if (head.kind !== "ref") throw new Refused("calls a computed function (that needs closures)");
         const args = () => given.get(n.id) ?? n.args.map((a) => expr(a, env, f, false));
@@ -2419,10 +2430,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           const r = stype(zonk(n.args[0]));
           if (r && isData(r)) {
             const c = r.cases.findIndex((x) => (code.nodes[x.variant] as NodeOf<"variant">).fields.includes(target));
-            return { k: "field", rec: expr(n.args[0], env, f, false), t: r, c, i: fieldIndex(code, target) };
+            const ft = r.cases[c].fields[fieldIndex(code, target)].t;
+            return widened({ k: "field", rec: expr(n.args[0], env, f, false), t: r, c, i: fieldIndex(code, target) }, ft, isFn(ft) ? stype(zonk(id)) : null, f.def, f.name);
           }
           if (!r || !isRecord(r)) throw new Refused(`takes ${nm(target)} of something that isn't a record of Float64s and Bools`);
-          return { k: "get", rec: expr(n.args[0], env, f, false), t: r, i: fieldIndex(code, target) };
+          const ft = r.fields[fieldIndex(code, target)].t;
+          return widened({ k: "get", rec: expr(n.args[0], env, f, false), t: r, i: fieldIndex(code, target) }, ft, isFn(ft) ? stype(zonk(id)) : null, f.def, f.name);
         }
         if (opts.cells && !opts.host && CELL_C.has(target)) return cellOp(n, target, id, env, f);
         // A place in a cell (L98), written where it's made: a field, a chain
@@ -4629,6 +4642,20 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     passingCode.add(fn);
     g.body = body((i) => ({ k: "cap", t, shape, i }), g);
     return { k: "closure", t, fn, shape, caps };
+  }
+  // A function a field holds, where it is used as one that may have no
+  // answer (I801): a field's type is the one its type names, `step: (Int)
+  // -> Int`, while a use's row may take more (the row of the recursive
+  // function that calls it), so the value is wrapped in a closure of the
+  // use's type that calls it and always answers.
+  function widened(x: SExpr, have: LType, want: LType | null, def: Id, name: string): SExpr {
+    if (!want || want === have || !isFn(have) || !isFn(want) || have.partial || !want.partial || want.several || want.waits || have.several || have.waits || want.key !== `${have.key}!`) return x;
+    const shape = shapes.push({ t: want, caps: [have] }) - 1;
+    const g: SFunc = { def, name: `${name}.widened`, params: [want, ...want.params], result: want.result, locals: [want, ...want.params], body: { k: "num", v: 0 }, spends: false, budgeted: false, inner: true, partial: true };
+    const fn = funcs.push(g) - 1;
+    closureCode.add(fn);
+    g.body = { k: "apply", fn: { k: "cap", t: want, shape, i: 0 }, t: have, args: want.params.map((_, i): SExpr => ({ k: "local", i: i + 1 })), tail: true, tmp: g.locals.push(have) - 1 };
+    return { k: "closure", t: want, fn, shape, caps: [x] };
   }
   function laterHandler(e: Id, cases: Extract<SExpr, { k: "closure" }>[], body: Extract<SExpr, { k: "closure" }>, t: LType, tb: LType, now: number[], passes: boolean, f: SFunc, waiting: boolean, fin?: Extract<SExpr, { k: "closure" }>): SExpr {
     const fins = fin ? [fin] : [];
