@@ -334,6 +334,12 @@ const FOREIGN: [RegExp, string, true?][] = [
   // a whole".
   [/!!/, "the item at a position is item at(xs, 0, otherwise)"],
   [/(?<![\p{L}\p{N}_'])if\s*\([^]*\)\s*\{/u, "an if with braces isn't read: a choice of two is if c then a else b, as in if x > 1 then 1 else 2", true],
+  // I722: Python's if c: a, an if with braces and no parentheses, Ruby's
+  // end, and an if with nothing after then said "nothing is named if x".
+  [/(?<![\p{L}\p{N}_'])if\s[^{:]*(?:\{|:)|(?<![\p{L}\p{N}_'])else\s*:|(?<![\p{L}\p{N}_'])(?:if|then|else)\b[^]*\send\s*$|(?<![\p{L}\p{N}_'])then\s*$/u, "a choice of two is if c then a else b, as in if x > 1 then 1 else 2", true],
+  [/^\s*unless\s/, "unless isn't Ters: a choice of two is if not c then a else b", true],
+  [/(?<![\p{L}\p{N}_'])match\s+[^]*?\swith\b|(?<=[\p{L}\p{N}_')\]]\s+)match\s*\{/u, "a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3", true],
+  [/^\s*try\s/, "Ters has no exceptions: abort(reason) stops with a reason, and attempt(() => …) keeps it as data, or a match with an abort(reason) case catches it", true],
   [/(?<![\p{L}\p{N}_')\]])!(?!=)/u, "write not, as in not (x < 1)"],  // I520: a pipe was said only to have a word that isn't Ters's.
   [/\|>/, "call the function on it, as in sum(map(xs, f))"],
   // I530: these were said as "unexpected text at 3", inside a call.
@@ -720,6 +726,9 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // I722: not x > 1 is (not x) > 1, said only "more than needs Bool here".
+  const negated = /(?<![\p{L}\p{N}_'])not\s+([\p{L}\p{N}_'.]+(?:\([^()]*\))?)\s*(>=|<=|!=|[<>=≤≥≠])\s*([^\s()]+)/u.exec(text);
+  if (negated && /^(less than|more than|at most|at least|equal|not equal) needs Bool here\b/.test(e.reason)) return { ...e, reason: `not ${negated[1]} ${negated[2]} ${negated[3]} reads as (not ${negated[1]}) ${negated[2]} ${negated[3]}: write not (${negated[1]} ${negated[2]} ${negated[3]})` };
   // I566: words("a b c") is the html module's text for a page; a word
   // counter was told only "length needs List a or Text here, got Html".
   if (/(?:^|[^\p{L}\p{N}_ ])\s*words\s*\(/u.test(text) && /\bhere, got Html\b(?! \()/.test(e.reason)) return { ...e, reason: e.reason.replace(/\bhere, got Html\b/, "here, got Html (words is the html module's text for a page: a text's words are split(t, \" \"))") };
@@ -2088,7 +2097,7 @@ const ELSEWHERE: Record<string, string[]> = {
   head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
-  String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
+  String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], panic: ["abort"], error: ["abort"], die: ["abort"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
