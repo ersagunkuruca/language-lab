@@ -117,7 +117,7 @@ const INT32_RT: Op[] = ["iadd", "isub", "imul", "ineg", "iabs", "iquot", "irem",
 // Where a shader's flag is set or read.
 // A program's own handlers (L213c8): their runtime names, and the stack's
 // frames, each an effect's number and up to FRAME - 1 cases.
-const STACK = /^(hpush|hpop|handler|hhas|htake|hrest|hgive|hdepth|hcut|hoff|hon|hfrom|hat|hcatch):([^:]+)(?::(\d+))?$/;
+const STACK = /^(hpush|hpop|handler|hhas|htake|hrest|hgive|hdepth|hcut|hoff|hon|hfrom|hat|hcatch|hcaught|hcatches|hclear):([^:]+)(?::(\d+))?$/;
 // A fold's stack's own functions (C327d), by the data type's place.
 const FSTACK = /^fstack\.(push|top|pop)\.(\d+)$/;
 // A view held by value's (C327c2, wasm-views.ts).
@@ -128,7 +128,10 @@ const FRAME = 17, FRAMES = 4096;
 // and `htake` look past it. The frames taken, last on top, past the
 // frames in the same array: their count at TAKEN, then each frame's
 // number.
-const BUSY = 0x10000, TAKEN = FRAME * FRAMES, SLOTS = TAKEN + 1 + FRAMES;
+// Past them, whether the code's rest was kept by a handler answering
+// later that hasn't run it yet (CAPTURED, I576): what comes after the
+// perform there runs in that rest, not on the way back.
+const BUSY = 0x10000, TAKEN = FRAME * FRAMES, CAPTURED = TAKEN + 1 + FRAMES, SLOTS = CAPTURED + 1;
 const flagged = (e: SExpr): boolean => e.k === "attempt" || (e.k === "rt" && /^array\.at32\./.test(e.fn)) || (e.k === "zero" && !!e.none) || (e.k === "op" && ["iquot", "irem", "ipow", "iwhole"].includes(e.op)) || kids(e).some(flagged);
 
 // `floats`: the exports whose answer is a Float64, which instantiate
@@ -349,6 +352,11 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
       body: [...above, "local.get $k", "i32.const 0", "i32.lt_s", "if void", "unreachable", "end", "local.get $k", "global.set $hn",
         "global.get $hs", "local.get $k", `i32.const ${FRAME}`, "i32.mul", "i32.const 1", "i32.add", "array.get $hstack"].join("\n"),
     };
+    if (kind === "hcaught") return { name, params: [], result: "i32", locals: [], uses: [], native: true, body: ["global.get $hs", `i32.const ${CAPTURED}`, "array.get $hstack", "ref.test i31", "if i32", "global.get $hs", `i32.const ${CAPTURED}`, "array.get $hstack", "ref.cast i31", "i31.get_s", "i32.const 0", "i32.ne", "else", "i32.const 0", "end"].join("\n") };
+    // Kept by the handler whose frame is at v; given back (cleared) by a
+    // handler at d or under it, as its code returns to it.
+    if (kind === "hcatches") return { name, params: [["v", "i32"]], result: "i32", locals: [], uses: [], native: true, body: ["global.get $hs", `i32.const ${CAPTURED}`, "local.get $v", "i32.const 1", "i32.add", "ref.i31", "array.set $hstack", "i32.const 0"].join("\n") };
+    if (kind === "hclear") return { name, params: [["d", "i32"]], result: "i32", locals: [], uses: [`hcaught:${eff}`], native: true, body: ["call $hcaught:" + eff, "if void", "global.get $hs", `i32.const ${CAPTURED}`, "array.get $hstack", "ref.cast i31", "i31.get_s", "i32.const 1", "i32.sub", "local.get $d", "i32.ge_s", "if void", "global.get $hs", `i32.const ${CAPTURED}`, "i32.const 0", "ref.i31", "array.set $hstack", "end", "end", "i32.const 0"].join("\n") };
     if (kind === "hpop") return { name, params: [], result: "i32", locals: [], uses: [], native: true, body: "global.get $hn\ni32.const 1\ni32.sub\nglobal.set $hn\ni32.const 0" };
     if (kind === "hpush") {
       const a = stackArity.get(name) ?? 0;

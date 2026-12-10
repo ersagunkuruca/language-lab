@@ -42,6 +42,16 @@ const programs: [string, string, [string, string[], string][]?][] = [
   // the others while it waited: own(1)'s asks got own(2)'s 2 (I493).
   ["[[2, 2], [3, 3]]\n", "print(show(together([() => own(1), () => own(2)])))", [["own", ["v"], "handle together([() => slowask(10.0), () => slowask(3.0)]); ask() → v"]]],
   ["[21, 1000]\n", "print(show(handle together([() => own(20.0, 10), () => { t = start timer(7.0); await(t); ask() }]); ask() → 1000))", [["own", ["ms", "v"], "handle { a = slowask(ms); t = start timer(ms); await(t); a + ask() }; ask() → v"]]],
+  // with state around a together whose actions get and put the state: a
+  // branch's State operation keeps the rest of the branch, and together
+  // went on starting the others on the way back to with state's handler,
+  // so the state was lost or the module trapped (I575 refused it). The
+  // rest kept is marked (wasm.ts CAPTURED); a together's start stops
+  // there, and the branch's end or park starts the others (I576).
+  ["(10, 10)\n", "print(show(with state(0, () => { together([() => put state(get state() + 1), () => put state(get state() * 10)]); get state() })))"],
+  ["([[1, 2], [3]], 3)\n", "print(show(with state(0, () => together([() => together([() => { put state(get state() + 1); 1 }, () => { put state(get state() * 3); 2 }]), () => [get state()]]))))"],
+  ["([8, 8, 7], 8)\n", "print(show(with state(1, () => together([() => { t = start timer(10.0); await(t); put state(get state() + 1); get state() }, () => { put state(get state() * 7); t = start timer(20.0); await(t); get state() }, () => { t = start timer(5.0); await(t); get state() }]))))"],
+  ["(refused(\"x\"), 4)\n", "print(show(with state(0, () => attempt(() => together([() => { put state(4); abort(\"x\") }, () => 1])))))"],
 ];
 
 test("together and race on JavaScript, WebAssembly and C run their branches by time, as the evaluator does (C412)", () => {
@@ -88,13 +98,10 @@ process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readF
   }
 });
 
-// with state around a together whose actions get and put the state: the
-// rest State's case is given ends where the branch does on WebAssembly,
-// not at with state's handler, so the state was lost ((0, 0) for (10,
-// 10)) or the module trapped. Refused there till the branches run by
-// continuation passing (I575, I576); JavaScript and C answer as the
-// evaluator does.
-test("State used inside together's actions, with state around it, is refused on WebAssembly and answered on JavaScript and C (I575)", () => {
+// with state around a race whose actions put the state: refused on
+// WebAssembly till race drops its losers there as the evaluator does
+// (I575, I576); JavaScript and C answer as the evaluator does.
+test("State used inside race's actions, with state around it, is refused on WebAssembly and answered on JavaScript and C (I575)", () => {
   const dir = join(mkdtempSync(join(tmpdir(), "branches-wasm-")), "p");
   mkdirSync(dir);
   writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
@@ -102,15 +109,15 @@ test("State used inside together's actions, with state around it, is refused on 
   const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
   ask("open", { path: dir });
   ask("define", { name: "main", kind: "function", params: [] });
-  ask("replace", { at: "main", find: "□", text: "print(show(with state(0, () => { together([() => put state(get state() + 1), () => put state(get state() * 10)]); get state() })))" });
-  const want = "(10, 10)\n";
+  ask("replace", { at: "main", find: "□", text: "print(show(with state(1, () => race([() => { t = start timer(20.0); await(t); put state(get state() + 1); 1 }, () => { t = start timer(10.0); await(t); put state(get state() * 10); 2 }]))))" });
+  const want = "(2, 10)\n";
   assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, want);
   const js = join(dir, "..", "p.mjs");
   assert.equal(spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env }).status, 0);
   assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, want);
   const made = spawnSync(process.execPath, [lab, "wasi", dir, "-o", join(dir, "..", "p.wasm")], { encoding: "utf8", env });
   assert.notEqual(made.status, 0);
-  assert.match(made.stderr, /uses State inside together's actions, with its handler outside them/);
+  assert.match(made.stderr, /uses State inside race's actions, with its handler outside them/);
   const nat = join(dir, "..", "nat");
   const cn = spawnSync(process.execPath, [lab, "native", dir, "-o", nat], { encoding: "utf8", env });
   if (cn.status !== 0 && /no C compiler|cc: not found/.test(cn.stderr)) return;
