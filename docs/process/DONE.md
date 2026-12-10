@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I730 | `let y = 1 in y` (told "x in xs isn't read") says a step is y = 1; y + 1; `1 to 5`, `1..5` and `1 until 5` give range from with their own numbers (all said range from(1, 4) whatever the numbers, and until wasn't read); `xs.at(-1)` and `xs.last` give the last item, and `xs.first`'s Tuple ambiguity adds a list's first item. Found by Editor lane QA. | #4189 |
 | I729 | `()` where unit goes is told to be written unit: `if n = 0 then () else …`, `else ();` and `rest(())` said "a choice of two is if c then a else b" or "expected a value". Found by Language lane QA (big117). | #4188 |
 | I728 | Python's list methods and divmod point at Ters's forms: `xs.pop()`, `xs.clear()` and `xs.copy()` (told pop(xs) and the like, which nothing is named) say a list is never changed in place and give its last item, [] or xs itself; `xs.insert(0, 1)` is inserted at, `xs.extend([1])` append, `divmod(x, 2)` quotient and remainder, `isinstance(x, int)` gets typeof's reason. Found by Editor lane QA. | #4186 |
 | I727 | Other languages' is, new, triple quotes and raw texts are told as Ters writes them: `x is 1` (said "nothing is named x is 1") is x = 1, `x is not 1` x ≠ 1, `new Map()` (said "no function named new Map") empty map, `"""a"""` (said "unexpected text") one pair of quotes with \n, `r"a"` (said "no case named r") a text with \\ for a backslash. Found by Editor lane QA. | #4184 |
