@@ -350,6 +350,9 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I700: Python's a if c else b was said as "“if” isn't read".
   [/(?<=[\p{L}\p{N}_')\]]\s+)if\s+(?:(?!\bthen\b)[\s\S])+?\selse\b/u, "a if c else b isn't Ters: a choice of two is if c then a else b", true],
   [/\blambda\b|\\(?=[\p{L}_])/u, "a function is (x) => x + 1"],
+  // I709: these were said as "“(x)” isn't read" and "nothing is named fn x".
+  [/(?<=\)\s*)->|\|[\p{L}_][\p{L}\p{N}_', ]*\||(?<![\p{L}\p{N}_'])(?:fn|fun|function)\s+[\p{L}_][\p{L}\p{N}_']*\s*(?:=>|->)/u, "a function is (x) => x + 1"],
+  [/=</, "at most is <=, as in x <= 1"],
   // I538: braces and single quotes were said as "unexpected text at 2".
   // I559: only braces around items, not steps (`{ c = 3; max(2, c) }`
   // led with this, hiding "no function named max").
@@ -397,6 +400,13 @@ export function readError(text: string, error: string, code: Code, names: Names,
   const indexed = /"(?:[^"\\]|\\.)*"\s*(\[[^\[\]]*\])/.exec(text);
   if (indexed) return `${indexed[1]} isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, otherwise)`;
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
+  // I709: a function written as its body alone, keep(xs, x > 1), said only
+  // that nothing is named x.
+  const unnamed = /^nothing is named ([\p{L}_][\p{L}\p{N}_']*) here/u.exec(error);
+  if (unnamed) {
+    const body = new RegExp(`\\b(map|keep|drop where|any pass|all pass|sort by|position where|first where|for each|count where)\\(\\s*([^,()]+),\\s*([^()]*(?<![\\p{L}\\p{N}_'])${unnamed[1]}(?![\\p{L}\\p{N}_'])[^()]*)\\)`, "u").exec(text);
+    if (body) return `nothing is named ${unnamed[1]} here: a function of ${unnamed[1]} is written (${unnamed[1]}) => ${body[3].trim()}, as in ${body[1]}(${body[2].trim()}, (${unnamed[1]}) => ${body[3].trim()})`;
+  }
   // An if with no else, return (I560) and def or var (I561), unless a name of the program's
   // starts so.
   const own = (w: string) => [...(scope?.keys() ?? []), ...Object.values(names)].some((n) => n.startsWith(w));
@@ -554,7 +564,7 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   // Its inputs read as one list and that list refused (sort([1], 2)): the
   // count is what's wrong (I452).
   if ("listed" in r && r.listed) return { ok: false, reason: `${all[r.op] ?? "it"} takes 1 input, given ${(r.args[0] as { args: Typed[] }).args.length}` };
-  const plainly = refusal(first! as TEdit & { ok: false }, why, overloaded(r, all)), refused = listsJoined(plainly);
+  const plainly = refusal(first! as TEdit & { ok: false }, why, overloaded(r, all)), refused = listsJoined(plainly, text);
   // A call of two inputs given them the other way round (I707: drop(2, xs)
   // said only that drop needs List a here): told alone when swapping them
   // fits.
@@ -609,7 +619,7 @@ function unlisted(info: Info, t: Typed): Typed {
 }
 // ++ joins texts; lists are joined by append (I377: `++` between lists was
 // "join text needs Text here, got List (Item, Int)", append being meant).
-function listsJoined(e: TEdit): TEdit {
+function listsJoined(e: TEdit, text = ""): TEdit {
   // Among other readings' reasons it leads, alone (I556: `log ++ [x]` in
   // a step led with "nothing fits whichever name, less than, event, … is
   // meant", the cause last as "or 1 more").
@@ -624,6 +634,9 @@ function listsJoined(e: TEdit): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // I566: words("a b c") is the html module's text for a page; a word
+  // counter was told only "length needs List a or Text here, got Html".
+  if (/(?:^|[^\p{L}\p{N}_ ])\s*words\s*\(/u.test(text) && /\bhere, got Html\b(?! \()/.test(e.reason)) return { ...e, reason: e.reason.replace(/\bhere, got Html\b/, "here, got Html (words is the html module's text for a page: a text's words are split(t, \" \"))") };
   // A List's item at takes what it gives past the end (I563: the Array's
   // two-input one was meant, the List's said only "takes 3 inputs").
   const past = "a List's item at takes what it gives past the end too, as in item at(xs, i, otherwise)";
@@ -636,9 +649,16 @@ function listsJoined(e: TEdit): TEdit {
   // I702: arithmetic on a text was told it as well ("a" * 3 was told
   // multiply(show(x))), and a reason with several meanings named "nothing
   // fits whiche…" as the function.
+  // I710: an if's branches or a list's items of two types were told
+  // "this case(show(x))" and "list of(show(x))".
+  const two = /^(this case|list of)(?: needs (\S+(?: \S+)?) here, (?:and (a number) isn't one|got (\S+(?: \S+)?))|: (\S+(?: a)?) isn't a Number\b)/u.exec(e.reason);
+  if (two) {
+    const [a, b] = two[5] ? ["a number", two[5]] : [two[2], two[3] ?? two[4]];
+    return { ...e, reason: two[1] === "list of" ? `a list's items are of one type, and these are ${a} and ${b}` : `each branch gives the same type, and these give ${a} and ${b}` };
+  }
   const texted = /(?:^|: |; or )(\p{L}[\p{L} ]*?) needs Text here, (and a number isn't one|got (Int|Float64|Float32|Bool|Rational|Fixed|Nat|Algebraic|Complex))\b/u.exec(e.reason);
   if (texted && /^(add|subtract|multiply|divide|power|remainder|negate)$/.test(texted[1])) return { ...e, reason: `${texted[1]} works only on a Number, and a Text isn't one${texted[1] === "add" ? "; ++ joins texts, as in \"a\" ++ show(1)" : texted[1] === "multiply" ? "; repeated(\"ab\", 3) is a text written over" : ""}` };
-  if (texted && !/; show /.test(e.reason) && !/^(less than|more than|at most|at least|comes before|comes after|larger|smaller|equal)$/.test(texted[1])) { const callee = texted[1]; return { ...e, reason: `${e.reason}; show gives a value's text, as in ${callee === "join text" ? "\"n = \" ++ show(n)" : `${callee}(show(x))`}` }; }
+  if (texted && !/; show /.test(e.reason) && !/^(less than|more than|at most|at least|comes before|comes after|larger|smaller|equal|length|read number)$/.test(texted[1])) { const callee = texted[1]; return { ...e, reason: `${e.reason}; show gives a value's text, as in ${callee === "join text" ? "\"n = \" ++ show(n)" : `${callee}(show(x))`}` }; }
   // A library function whose name goes on from this one's and that takes
   // as many inputs (I704: range(1, 5) said only "range takes 1 input,
   // given 2"; range from(1, 5) counts from a start).
@@ -647,6 +667,7 @@ function listsJoined(e: TEdit): TEdit {
     const lib = LIBRARY.code as Code, n = +counted[2];
     const sibling = Object.keys(LIBRARY.names).find((id) => { const d = lib.nodes[id]; const b = d?.kind === "def" && d.body ? lib.nodes[d.body] : null; return LIBRARY.names[id].startsWith(`${counted[1]} `) && !LIBRARY.hidden.has(id) && b?.kind === "lambda" && b.params.length === n; });
     if (sibling) return { ...e, reason: `${e.reason}; ${LIBRARY.names[sibling]} takes ${n}` };
+    if (counted[1] === "print") return { ...e, reason: `${e.reason}; ++ joins texts, as in print("a" ++ "b")` };
   }
   // A tuple's first on a list (I706: sort(xs).first listed eight tuple sizes).
   if (!e.ok && /^(first|second) needs \(a, b\) or [^;]* here, got List\b/.test(e.reason)) return { ...e, reason: `${e.reason.slice(0, e.reason.indexOf(" "))} is a pair's part, and this is a List: a list's first item is item at(xs, 0, otherwise)` };
@@ -1924,7 +1945,7 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
 // Ters's names for what other languages call so (I536: head, len and
 // includes were said to be near read, nothing and nothing).
 const ELSEWHERE: Record<string, string[]> = {
-  head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at"], len: ["length"], size: ["length"], includes: ["contains"],
+  head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], ceil: ["ceiling"],
