@@ -1133,6 +1133,11 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         if (!e || e.startsWith("std.") || td?.kind !== "typedef" || !td.effect || !td.variants.every((v: Id) => (code.nodes[v] as NodeOf<"variant">).returns)) continue;
         const own = ownEffects(code, info, a.body);
         if (!own || ![...own].some((x) => x !== e && later.has(x))) continue;
+        // Not around a body of several answers, whose rest would be
+        // resumed more than once (the checker refuses that of a case
+        // that takes the rest).
+        const handled = nodesOfKindIn(code.nodes, "match").filter((m) => m.kind === "match" && m.arms.some((x) => (code.nodes[x] as NodeOf<"arm">)?.variant === a.variant));
+        if (handled.some((m) => { const b = ownEffects(code, info, (m as NodeOf<"match">).scrutinee); return !b || b.has(CHOICE); })) continue;
         td.variants.forEach((v: Id) => answeredLater.add(v));
         grew = true;
       }
