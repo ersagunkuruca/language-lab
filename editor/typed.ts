@@ -355,6 +355,11 @@ const FOREIGN: [RegExp, string][] = [
 // hint after it starts, and only a name a definition can have (I545: after
 // xs.map(f) the button read "Make a definition named xs.map: a function is
 // called on the value, …").
+// A reason ended as a sentence: a full stop unless it ends in one, or in
+// ? or ! (I546: "did you mean uppercase?." read with both).
+export function sentence(reason: string): string {
+  return /[.?!]$/.test(reason.trimEnd()) ? reason.trimEnd() : `${reason.trimEnd()}.`;
+}
 export function missingName(reason: string): string | undefined {
   const named = /^there's no function named (.+?)(?:[;:]|$)/.exec(reason)?.[1];
   return named && /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(named) ? named : undefined;
