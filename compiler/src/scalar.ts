@@ -1121,6 +1121,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // the rest of the code after them, so its operations are answered
   // later here too, each such case answering at once (I577). C runs them
   // on fibers as they are.
+  // Those kept answered at once, around a body of several answers: their
+  // case can't go on by the rest (refused, I577).
+  const usesLater = new Set<Id>();
   if (!(opts.handlers && !opts.host && !opts.passing)) {
     const effectOf = (v: Id) => info.owner.get(v);
     const laterEffects = () => new Set([...answeredLater].flatMap((v) => effectOf(v) ?? []));
@@ -1137,7 +1140,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         // resumed more than once (the checker refuses that of a case
         // that takes the rest).
         const handled = nodesOfKindIn(code.nodes, "match").filter((m) => m.kind === "match" && m.arms.some((x) => (code.nodes[x] as NodeOf<"arm">)?.variant === a.variant));
-        if (handled.some((m) => { const b = ownEffects(code, info, (m as NodeOf<"match">).scrutinee); return !b || b.has(CHOICE); })) continue;
+        if (handled.some((m) => { const b = ownEffects(code, info, (m as NodeOf<"match">).scrutinee); return !b || b.has(CHOICE); })) { usesLater.add(e!); continue; }
         td.variants.forEach((v: Id) => answeredLater.add(v));
         grew = true;
       }
@@ -2478,6 +2481,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         const later = arms.length ? laterOps.get(arms[0].variant) : undefined;
         if (later && arms.every((a) => laterOps.get(a.variant) === later) && !n.otherwise) return handleOps(n, later, id, env, f, true);
         const pushed = arms.length ? tailOps.get(arms[0].variant) : undefined;
+        if (pushed && usesLater.has(pushed)) throw new Refused(`handles ${nm(pushed)} with a case that uses an effect answered later, around several answers, which isn't lowered yet (I577)`);
         if (pushed && arms.every((a) => tailOps.get(a.variant) === pushed) && !n.otherwise) return handleOps(n, pushed, id, env, f);
         const handled = opts.data && arms.length ? opOf.get(arms[0].variant) : undefined;
         // A match on the world's Console or Files (L145): its operations

@@ -67,3 +67,25 @@ process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readF
     assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want, text);
   }
 });
+
+// The same kind of case around a search of several answers: its get state
+// can't go on by a rest resumed once per answer. JavaScript printed ([],
+// 0) for the evaluator's ([11, 12, 13], 0); refused there and on
+// WebAssembly, as C refuses it (I577).
+test("a case answering at once that uses State, around several answers, is refused, not answered wrongly (I577)", () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+  ask("open", { path: dir });
+  ask("define", { name: "Ask", kind: "effect", first: "ask() returns Int" });
+  ask("define", { name: "main", kind: "function", params: [] });
+  ask("replace", { at: "main", find: "□", text: "print(show(with state(0, () => all(() => handle { x = one of([1, 2, 3]); x + ask() }; ask() → get state() + 10))))" });
+  assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, "([11, 12, 13], 0)\n");
+  for (const [how, out] of [["compile", "p.mjs"], ["wasi", "p.wasm"]]) {
+    const r = spawnSync(process.execPath, [lab, how, dir, "-o", join(dir, "..", out)], { encoding: "utf8", env });
+    assert.notEqual(r.status, 0, how);
+    assert.match(r.stderr, /handles Ask with a case that uses an effect answered later, around several answers/, how);
+  }
+});
