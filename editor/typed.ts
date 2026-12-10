@@ -342,6 +342,10 @@ const FOREIGN: [RegExp, string][] = [
   [/\?/, "a choice of two is if x < 1 then a else b"],
   [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, otherwise)"],
   [/\blambda\b|\\(?=[\p{L}_])/u, "a function is (x) => x + 1"],
+  // I538: braces and single quotes were said as "unexpected text at 2".
+  [/\{/, "a set is as set([1, 2]), a map as map([(\"a\", 1)])"],
+  [/(?<![\p{L}\p{N}_'])'[^'\s]*'/u, "a text is in double quotes, as in \"a\""],
+  [/^let\b(?=\s)/, "a step names a value: Add step before… on the node that uses it"],
 ];
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
@@ -1202,6 +1206,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // Not a library type's own arithmetic, where the one for every number
   // type has the name (I511: partially(multiply, 3) was Nat's multiply).
   const arith = (id: Id) => !!LIBRARY.code.nodes[id] && Object.keys(names).some((o) => o.startsWith("builtin.arith.") && names[o] === t);
+  // A case of the program's own with no fields is that case, not a
+  // library function of the name (I554: `[push(5), dup, add]` of a
+  // program's own stack machine read add as the library's add).
+  const ownCase = named && fromLibrary(named) ? Object.keys(names).find((id) => names[id] === t && !fromLibrary(id) && code.nodes[id]?.kind === "variant" && !(code.nodes[id] as NodeOf<"variant">).fields.length) : undefined;
+  if (ownCase) return { value: { tag: ownCase, fields: [] } as Value };
   if (named && !arith(named)) {
     const v = LIBRARY.code.nodes[named]?.kind === "def" ? parseValue(t, code, names) : undefined;
     if (!v || "error" in v || namesDef(v.value)) return meanings(named) ?? { ref: named };
@@ -1534,6 +1543,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // A fold walks a type's cases; it isn't a function (I536: fold was
     // said to be near folder).
     if (!alts.length && /^(fold|foldl|foldr|reduce|inject)$/.test(call[1])) return { error: `there's no function named ${call[1]}: a fold is written over a type's cases, in the case analysis rows (fold xs · a type); sum(xs) adds a list up` };
+    // A method call: the function is called on the value (I538:
+    // t.upper() said only that there's no function named t.upper).
+    const method = !alts.length ? /^([\p{L}_][\p{L}\p{N}_' ]*)\.([\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(call[1]) : null;
+    const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
+    if (method) return { error: `there's no function named ${call[1]}: a function is called on the value, as in ${method[2]}(${[method[1], call[2].trim()].filter(Boolean).join(", ")})${fnNames!.includes(method[2]) ? "" : closest(method[2], fnNames!, scope)}` };
     if (!alts.length && call[1] === "resume") return { error: "there's no function named resume: a handler's arm names what goes on, as in ask(q) with rest → rest(answer)" };
     if (!alts.length) return { error: `there's no function named ${call[1]}${closest(call[1], [...scope.keys(), ...Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || k === "variant" || isOperation(code, id)) && !LIBRARY.hidden.has(id) && !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant">).private); }).map((id) => names[id])], scope)}` };
     return args.find((a) => "error" in a) as { error: string };
@@ -1700,7 +1714,7 @@ function closest(word: string, among: Iterable<string>, scope: Map<string, Id>):
 const ELSEWHERE: Record<string, string[]> = {
   head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at"], len: ["length"], size: ["length"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
-  parseInt: ["read number"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
+  max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
 };
 // Two letters swapped count as one edit (Damerau, 1964).
 function distance(a: string, b: string): number {

@@ -206,6 +206,25 @@ test("x => …, a ? b : c, xs[0], null, True and \"a\" + \"b\" are told Ters's",
   assert.match(fill("f", [], "\"a\" + \"b\""), /; \+\+ joins texts$/);
 });
 
+// I538: a method call, braces, single quotes, let and max of two are
+// told Ters's.
+test("t.upper(), {1, 2}, 'a', let and max(1, 2) are told Ters's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["t"], "t.upper()"), "refused: there's no function named t.upper: a function is called on the value, as in upper(t); did you mean uppercase?");
+  assert.equal(fill("b", ["xs"], "xs.map(show)"), "refused: there's no function named xs.map: a function is called on the value, as in map(xs, show)");
+  assert.match(fill("c", [], "show({1, 2})"), /^refused: \{ isn't Ters: a set is as set\(\[1, 2\]\)/);
+  assert.match(fill("d", [], "show('a')"), /^refused: 'a' isn't Ters: a text is in double quotes/);
+  assert.match(fill("e", [], "let y = 1 in y"), /^refused: let isn't Ters: a step names a value/);
+  assert.match(fill("f", [], "max(1, 2)"), /did you mean maximum, larger\b/);
+});
+
+// I539: a number where a function or a Bool goes says so.
+test("map(xs, 1) and if 1 then … say a number isn't what goes there", () => {
+  const { fill } = session();
+  assert.match(fill("a", ["xs"], "map(xs, 1)"), /^refused: map needs a function \(a\) -> b here, and a number isn't one/);
+  assert.match(fill("b", [], "if 1 then 2 else 3"), /^refused: the value examined needs Bool here, and a number isn't one/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

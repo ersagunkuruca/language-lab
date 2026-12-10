@@ -705,12 +705,15 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   }
 
   const unifyAt = (id: Id, want: Type, got: Type, what = "") => {
+    const g = s.resolve(got), aNumber = g.t === "var" && s.arith.has(g.v);
     try {
       s.unify(want, got);
     } catch (e) {
       if (e instanceof EffectError) err(id, `${what || "this"} performs ${effName(e)}, which nothing here handles`);
       else if (e instanceof NumbersError) err(id, `${what ? what + ": " : ""}${show(got)} isn't a record of Float64s (Float64, or one case whose fields are all Float64s)`);
-      else if (e instanceof ArithError) err(id, `${what ? what + ": " : ""}${show(got)} isn't ${ARITH_WHAT[e.kind]}`);
+      // A number where a type that isn't one goes says so (I539: if 1 then
+      // … said "the value examined: Bool isn't a Number").
+      else if (e instanceof ArithError) { const w = s.resolve(want); err(id, aNumber && w.t === "con" ? `${what ? what + " " : ""}needs ${show(w)} here, and a number isn't one` : `${what ? what + ": " : ""}${show(got)} isn't ${ARITH_WHAT[e.kind]}`); }
       else if (e instanceof FractionError) err(id, `${what ? what + ": " : ""}a number with a fraction part can't be an Int`);
       else if (e instanceof PlainError) err(id, `${what ? what + ": " : ""}${show(got)} has functions in it, and only plain data can be used here`);
       else if (e instanceof TypeError) err(id, `${what ? what + ": " : ""}expected ${show(want)}, got ${show(got)}`);
@@ -1996,14 +1999,16 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             const ft = s.resolve(f);
             const given = ft.t === "fn" ? ft.params.findIndex((p, i) => {
               const want = given0(p);
-              return someNumber[i] && want.t === "con" && !isNumberType(want);
+              // Or a function's place (I539: map(xs, 1) said map works only
+              // on a Number).
+              return someNumber[i] && ((want.t === "con" && !isNumberType(want)) || (want.t === "fn" && want.params.length > 0));
             }) : -1;
             // Numbers in one input (a list of them) and a function given
             // beside it that takes something else (I230: for each([1, 2],
             // (n) => print(n)) said for each works only on a Number).
             const fnTakes = (t: Type): Type | undefined => { const r = s.resolve(t); return r.t === "fn" ? r.params.map((x) => s.resolve(x)).find((x) => x.t === "con" && !isNumberType(x)) : undefined; };
             const fnAt = given < 0 && numberIn.some(Boolean) ? args.findIndex((a) => !!fnTakes(a)) : -1;
-            if (given >= 0 && ft.t === "fn") err(n.args[given], `${callee(n)} needs ${show(given0(ft.params[given]))} here, and a number isn't one`);
+            if (given >= 0 && ft.t === "fn") err(n.args[given], `${callee(n)} needs ${given0(ft.params[given]).t === "fn" ? "a function " : ""}${show(given0(ft.params[given]))} here, and a number isn't one`);
             else if (fnAt >= 0) err(n.args[fnAt], `${callee(n)} gives this numbers, and it takes ${show(fnTakes(args[fnAt])!)}`);
             else err(id, `${callee(n)} works only on ${ARITH_WHAT[e.kind]}`);
           }
