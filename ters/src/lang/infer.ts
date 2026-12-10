@@ -1126,6 +1126,9 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   // Named handlers' values (L213b2): a function in one that uses the name
   // would take it out of the handler's scope.
   const escapes: { n: Id; name: Id; tag: Id; types: Type[] }[] = [];
+  // A name not yet known given alone for several inputs (I555): f(w) made
+  // w the tuple of f's inputs, and a later refusal shows that tuple.
+  const spreadNames: { name: string; callee: string; whole: Type; count: number }[] = [];
   const mono = new Map<Id, Type>();
   // A let's binders whose value is generic, and their schemes (L224).
   const letSchemes = new Map<Id, Scheme>();
@@ -1905,6 +1908,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           const whole: Type = { t: "con", id: tupleType(fr.params.length), args: fr.params };
           try { s.trial().unify(args[0], whole); }
           catch { err(n.args[0], `${callee(n)} takes ${fr.params.length} inputs: given one, it needs ${show(whole)} here, got ${show(args[0])}`); t = fr.ret; break; }
+          const a0 = code.nodes[n.args[0]];
+          if (a0?.kind === "ref" && s.resolve(args[0]).t === "var") spreadNames.push({ name: nm(a0.target), callee: callee(n), whole, count: fr.params.length });
           s.unify(args[0], whole);
           info.spread!.add(id);
           args = fr.params;
@@ -2786,6 +2791,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   }
   for (const r of releases) {
     if (s.resolveRow(r.handled).effs.includes(CHOICE)) err(r.n, "a handler with a release can't let a Choice through, since a search could leave it and come back after the release: handle the Choice inside it (first, all, count or optional)");
+  }
+  for (const p of spreadNames) {
+    const whole = show(s.zonk(p.whole)), why = `; ${p.name} is ${whole} because ${p.callee}(${p.name}) gives it for ${p.count === 2 ? "both" : `all ${p.count}`} of ${p.callee}'s inputs`;
+    for (const e of info.errors) if (e.message.includes(whole) && !e.message.includes(why) && !/ takes \d+ inputs: given one/.test(e.message)) e.message += why;
   }
   if (again) return infer(code, names, reuse, opts);
   // Under a layer only this check's own are zonked: the layer's are already.

@@ -654,13 +654,15 @@ function refusal(first: TEdit & { ok: false }, why: string[], shared: string[]):
 // The names in what's typed that have several meanings, as typed.
 function overloaded(t: Typed, names: Names): string[] {
   const out = new Set<string>();
+  // A step's own name is said as written, not as its id (I555).
+  const local = new Map<Id, string>();
   const go = (x: Typed): void => {
-    if ("op" in x) { if (x.alts && x.alts.length > 1) out.add(names[x.op] ?? x.op); x.args.forEach(go); }
+    if ("op" in x) { if (x.alts && x.alts.length > 1) out.add(names[x.op] ?? local.get(x.op) ?? x.op); x.args.forEach(go); }
     else if ("apply" in x) [x.apply, ...x.args].forEach(go);
     else if ("use" in x) x.args.forEach(go);
-    else if ("params" in x) go(x.body);
+    else if ("params" in x) { for (const p of x.params) local.set(p.id, p.name); go(x.body); }
     else if ("cond" in x) [x.cond, x.then, x.else].forEach(go);
-    else if ("let" in x) { go(x.be); go(x.rest); }
+    else if ("let" in x) { local.set(x.let.id, x.let.name); go(x.be); go(x.rest); }
   };
   go(t);
   return [...out];
@@ -1313,6 +1315,10 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const list = (x: string) => (x.trim() ? x.split(",").map((w) => w.trim()) : []);
     const words = list(fn[1]), outs = list(fn[2] ?? "");
     const ok = (w: string) => /^[^\s()[\],"=<>]+( [^\s()[\],"=<>]+)*$/u.test(w);
+    // An input written with its type (I555: (w: Text) => … was said
+    // "nothing is named w here"): its type comes from where it's used.
+    const typed = words.map((w) => /^([^\s:()]+(?: [^\s:()]+)*)\s*:\s*\S/.exec(w));
+    if (typed.some(Boolean)) return { error: `a function's inputs are written without types: (${words.map((w, i) => typed[i]?.[1] ?? w).join(", ")}) => ${fn[3]}` };
     if (words.every(ok) && outs.every(ok) && new Set(words).size === words.length && new Set(outs).size === outs.length && outs.length <= TUPLE_MAX) {
       const params = words.map((name) => ({ id: freshId(), name }));
       const inner = new Map(scope);
