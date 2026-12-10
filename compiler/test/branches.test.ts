@@ -339,6 +339,27 @@ test("a first split by its first choice gives the answer under the first item wi
   for (const workers of ["3", "0"]) assert.deepEqual((await run([file], { TERS_WORKERS: workers })).slice(0, 1), ["107\n"], `${workers} workers`);
 });
 
+// A first whose search aborts under an item before any answer: the abort
+// is the first's, not a failure that its else answers (I574). The search
+// run in turn stopped at the abort and gave it back unthrown, so compiled
+// JavaScript printed the else's -1 where the evaluator, C and WASI abort.
+test("a first whose search aborts before any answer aborts, wherever each ran (I574)", async () => {
+  const program = (heavy: boolean) => module(mkdtempSync(join(tmpdir(), "branches-")), (k) => {
+    const main = k.def("main");
+    k.define(main, k.thunk(() => k.call(S.print, k.call(SHOW_ANY, k.call(S.first, k.thunk(() =>
+      k.let("x", k.call(S.oneOf, k.call(INT_OPS.range, k.int(12))), (x) =>
+        k.let("w", heavy ? k.call(B.add, k.call(INT_OPS.toNumber, x), k.call(B.mul, work(k, 300000, 1), k.lit(0))) : k.call(INT_OPS.toNumber, x), (w) =>
+          k.let("y", k.call(S.oneOf, k.list(k.lit(100), k.lit(200))), (y) =>
+            k.if(k.call(S.equal, w, k.lit(5)), k.call(ABORT_OP, k.lit("five")), k.if(k.call(S.less, w, k.lit(9)), k.call(S.fail), k.call(B.add, w, y))))))), k.thunk(() => k.lit(-1)))))));
+    return main;
+  }, false);
+  for (const heavy of [false, true]) {
+    const file = program(heavy);
+    assert.match(readFileSync(file, "utf8"), /R\.rt\("first\.search"/);
+    for (const workers of ["3", "0"]) assert.deepEqual(await run([file], { TERS_WORKERS: workers }), ["", "five\n", 1], `${heavy ? "heavy" : "light"}, ${workers} workers`);
+  }
+});
+
 // A search of one answer or none has no choice to split: count and first
 // of it stay the compiled search's (C43).
 test("a count and a first of a search of one answer or none stay as compiled (C43)", async () => {
