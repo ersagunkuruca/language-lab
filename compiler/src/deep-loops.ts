@@ -20,7 +20,8 @@
 // an index into an array one on), so that it goes as deep as the array is
 // long.
 
-import { freeLocals, kids, mapLocals, type CoreIR, type DType, type LType, type SExpr, type SFunc } from "./scalar.ts";
+import { freeLocals, kids, mapKids, mapLocals, OPS, type CoreIR, type DType, type LType, type SExpr, type SFunc } from "./scalar.ts";
+import { runtime } from "./wasm-rt.ts";
 
 type Call = SExpr & { k: "call" };
 type Site = { at: SExpr & { k: "let" }; call: Call; live: number[] };
@@ -38,9 +39,37 @@ const OPAQUE = new Set(["handle", "budget", "search", "released"]);
 // What only reads: given beside a call of f, it may be read after the call.
 const READS = new Set(["local", "num", "int", "bool", "text", "zero", "field", "get", "new", "make"]);
 
+// Two functions calling each other (I805: `ev(n) = … 1 + od(n - 1)`, od
+// calling ev the same way): the other's body put in place of each call of
+// it, so f calls itself and is taken as any other. Only one that calls f
+// and not itself, with nothing that stops and goes on. Put back when f
+// isn't taken.
 function deepLoop(ir: CoreIR, fi: number): boolean {
-  const f = ir.funcs[fi];
+  const f = ir.funcs[fi], body = f.body, locals = f.locals.length;
   if (f.multi || f.spends || f.budgeted) return false;
+  const callsTo = (e: SExpr, g: number): boolean => (e.k === "call" && e.fn === g) || kids(e).some((x) => callsTo(x, g));
+  const plain = (e: SExpr): boolean => !OPAQUE.has(e.k) && !((e.k === "call" || e.k === "apply") && e.cps) && kids(e).every(plain);
+  const partner = (g: number) => g !== fi && !ir.funcs[g].multi && !ir.funcs[g].spends && !ir.funcs[g].budgeted && !ir.funcs[g].inner && (!ir.funcs[g].partial || !!f.partial) && callsTo(ir.funcs[g].body, fi) && !callsTo(ir.funcs[g].body, g) && plain(ir.funcs[g].body);
+  const untailed = (e: SExpr): SExpr => mapKids(e.k === "call" || e.k === "apply" ? { ...e, tail: false } : e, untailed);
+  let put = false;
+  const inline = (e: SExpr): SExpr => {
+    const r = mapKids(e, inline);
+    if (r.k !== "call" || r.cps || !partner(r.fn)) return r;
+    const g = ir.funcs[r.fn], at = g.locals.map((t) => f.locals.push(t) - 1);
+    put = true;
+    const inner = mapLocals(g.body, (i) => at[i]);
+    return r.args.reduceRight<SExpr>((b, value, j) => ({ k: "let", i: at[j], value, body: b }), r.tail ? inner : untailed(inner));
+  };
+  if (callsTo(f.body, fi) || !plain(f.body)) return deepLoopIn(ir, fi);
+  f.body = inline(f.body);
+  if (put && deepLoopIn(ir, fi)) return true;
+  f.body = body;
+  f.locals.length = locals;
+  return false;
+}
+
+function deepLoopIn(ir: CoreIR, fi: number): boolean {
+  const f = ir.funcs[fi];
   const calls = (e: SExpr): number => (e.k === "call" && e.fn === fi ? 1 : 0) + kids(e).reduce((s, x) => s + calls(x), 0);
   let bad = false;
   const scan = (e: SExpr) => { if (OPAQUE.has(e.k) || (e.k === "call" && e.fn === fi && e.cps)) bad = true; kids(e).forEach(scan); };
@@ -58,6 +87,15 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
   // walked as `from` a position, an item of the array read at it.
   const one = (e: SExpr): boolean => (e.k === "int" && e.v === 1n) || (e.k === "rt" && e.fn === "i64.lit" && e.args[0]?.k === "int" && e.args[0].v === 1n);
   const atJ = (e: SExpr, j: number): boolean => (e.k === "local" && e.i === j) || (e.k === "rt" && e.fn === "i64.box" && atJ(e.args[0], j));
+  // A field of a case on input j, or on such a field (a match of the
+  // other function put in place, I805).
+  const fieldDown = (e: SExpr, j: number): boolean => {
+    const v = val(e);
+    if (v.k !== "field" || v.rec.k !== "local" || v.t !== f.params[j]) return false;
+    const src = scruts.get(v.rec.i) ?? v.rec.i;
+    return src === j || (bound.has(src) && fieldDown(bound.get(src)!, j));
+  };
+  const decr = (e: SExpr, j: number): boolean => { const v = val(e); return v.k === "rt" && (v.fn === "int.sub" || v.fn === "i64.sub") && !!v.args[0] && one(v.args[1]) && (atJ(v.args[0], j) || decr(v.args[0], j)); };
   const indexes = (j: number): boolean => { let r = false; const go = (e: SExpr) => { if (e.k === "rt" && /^array\.(at|get|atb|getb)\.a\d+$/.test(e.fn) && e.args[1] && atJ(e.args[1], j)) r = true; kids(e).forEach(go); }; go(f.body); return r; };
   // Input j's rest: array rest of it, or a field of a case on it.
   const down = (e: SExpr, j: number): boolean => {
@@ -68,8 +106,9 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
     // or list as deep as it is long.
     if (v.k === "call" && /^(array |list )?(drop|rest)$/.test(ir.funcs[v.fn].name) && v.args[0]?.k === "local" && v.args[0].i === j && ir.funcs[v.fn].result === f.params[j]) return true;
     // Or a count going down by one (I802): `n + sum(n - 1)`, as deep as n.
-    if (v.k === "rt" && (v.fn === "int.sub" || v.fn === "i64.sub") && v.args[0] && atJ(v.args[0], j) && one(v.args[1])) return true;
-    return v.k === "field" && v.rec.k === "local" && (v.rec.i === j || scruts.get(v.rec.i) === j) && v.t === f.params[j];
+    // Down by one more than once (`od(n - 1)`'s `ev(m - 1)`, I805) too.
+    if (decr(v, j)) return true;
+    return fieldDown(v, j);
   };
   const sites: Site[] = [];
   // Every path: control (let, if, case) with no call of f in what it
@@ -101,6 +140,15 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
   // same order, since nothing beside it does anything.
   const locals = f.locals.length, body = f.body;
   const reads = (e: SExpr): boolean => READS.has(e.k) && kids(e).every(reads);
+  const typeOfE = (x: SExpr): LType | null => {
+    switch (x.k) {
+      case "call": return !ir.funcs[x.fn].multi && !x.cps ? ir.funcs[x.fn].result : null;
+      case "op": return OPS[x.op].t;
+      case "rt": { if (x.host) return x.host.t; const r = runtime(x.fn).result; return r === "i32" || r === "int" || r === "f64" || r === "text" ? r : null; }
+      case "new": case "make": return x.t;
+      default: return null;
+    }
+  };
   const hoist = (e: SExpr): SExpr => {
     switch (e.k) {
       case "let": return { ...e, body: hoist(e.body) };
@@ -108,6 +156,20 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
       case "case": return { ...e, arms: e.arms.map((x) => x && hoist(x)) };
       default: {
         if (!(e.k === "call" || e.k === "rt" || e.k === "op" || e.k === "new" || e.k === "make") || (e.k === "call" && e.fn === fi) || calls(e) < 1) return e;
+        // The one call of f inside a let, if or match given to it, what is
+        // given before only reads (I805: `1 + od(n - 1)` with od put in
+        // place): the let, if or match lifted out, `e` in each branch.
+        // One given deeper, `1 + (2 + ev(m - 1))`, is lifted out of what
+        // it is given to first.
+        const jx = e.args.findIndex((x) => calls(x) > 0), a0 = e.args[jx];
+        const ax = a0 && !(a0.k === "call" && a0.fn === fi) && a0.k !== "let" && a0.k !== "if" && a0.k !== "case" ? hoist(a0) : a0;
+        if (calls(e) === 1 && ax && !(ax.k === "call" && ax.fn === fi) && e.args.slice(0, jx).every(reads)) {
+          const at = (x: SExpr): SExpr => ({ ...e, args: e.args.map((y, i) => (i === jx ? x : y)) } as SExpr);
+          if (ax.k === "let") return hoist({ ...ax, body: at(ax.body) });
+          const t = typeOfE(e);
+          if (t !== null && ax.k === "if" && !calls(ax.cond)) return { ...ax, then: hoist(at(ax.then)), else: hoist(at(ax.else)), t };
+          if (t !== null && ax.k === "case" && !calls(ax.scrut)) return { ...ax, arms: ax.arms.map((x) => x && hoist(at(x))), result: t };
+        }
         // Several calls of f given to one, each a call of f or a read: each
         // worked out into a local, left to right (I802).
         if (calls(e) > 1) {

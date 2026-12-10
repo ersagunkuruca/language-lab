@@ -393,11 +393,14 @@ export function readError(text: string, error: string, code: Code, names: Names,
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
   // I700: an f-string read as a case f given a text.
   if (/(?<![\p{L}\p{N}_'])[fF]"/u.test(text)) return `f"…" isn't Ters: a text with a value in it is "n = " ++ show(n)`;
+  // I708: a text's character by position was said as "“[0]” isn't read".
+  const indexed = /"(?:[^"\\]|\\.)*"\s*(\[[^\[\]]*\])/.exec(text);
+  if (indexed) return `${indexed[1]} isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, otherwise)`;
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
   // An if with no else, return (I560) and def or var (I561), unless a name of the program's
   // starts so.
   const own = (w: string) => [...(scope?.keys() ?? []), ...Object.values(names)].some((n) => n.startsWith(w));
-  if (/^\s*if\s/.test(bare) && /\sthen\s/.test(bare) && !/\belse\b/.test(bare)) return "an if needs an else, as in if x > 1 then a else b (an action's else can be unit)";
+  if (/(?:^|[(,=])\s*if\s/.test(bare) && /\sthen\s/.test(bare) && !/\belse\b/.test(bare)) return "an if needs an else, as in if x > 1 then a else b (an action's else can be unit)";
   const word = /^\s*(def|fun|func|function|fn|var|val|const)\s+[\p{L}_]/u.exec(bare);
   if (word && !own(`${word[1]} `)) return "a definition is named f(x) = x + 1, and a step y = 1; y + 1, with no word before it";
   if (/^\s*return\s+\S/.test(bare) && !own("return ")) return "Ters has no return: a definition's body is its value, as in f(x) = x + 1";
@@ -451,7 +454,7 @@ export function readError(text: string, error: string, code: Code, names: Names,
 // values reads too: 1 + 2 is add(1, 2), and so do the names in scope
 // there, the hole's inputs and lets first: x * 2 in double(x). A call
 // reads as it prints, sqrt(x + 1), so it takes one fill, not two.
-export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: string, defId?: Id, swapped = false): TEdit {
+export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: string, defId?: Id): TEdit {
   const all = { ...display, ...names };
   const scope = new Map<string, Id>();
   for (const d of code.defs) if (all[d]) scope.set(all[d], d);
@@ -551,43 +554,7 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   // Its inputs read as one list and that list refused (sort([1], 2)): the
   // count is what's wrong (I452).
   if ("listed" in r && r.listed) return { ok: false, reason: `${all[r.op] ?? "it"} takes 1 input, given ${(r.args[0] as { args: Typed[] }).args.length}` };
-  const plainly = refusal(first! as TEdit & { ok: false }, why, overloaded(r, all)), refused = listsJoined(plainly);
-  // A call of two inputs given them the other way round (I707: drop(2, xs)
-  // said only that drop needs List a here): told alone when swapping them
-  // fits.
-  // A hint of its own already said (at on a List is item at) stands, and
-  // only a type that doesn't fit is told so (remainder(3, n) refused for
-  // its Choice isn't swapped to one that has none).
-  if (!swapped && !refused.ok && !plainly.ok && (refused.reason === plainly.reason || refused.reason.startsWith(`${plainly.reason}; show gives`)) && !/ takes \d+ inputs?, given /.test(refused.reason) && /\bneeds\b[^;]*\bhere\b/.test(plainly.reason)) {
-    for (const [at, name, a, b, end] of pairCalls(text)) {
-      const other = `${text.slice(0, at)}${name}(${b.trim()}, ${a.trim()})${text.slice(end)}`;
-      if (fillValue(code, names, info, hole, other, defId, true).ok) return { ...refused, reason: `${name.trim()}'s inputs go the other way round: ${name.trim()}(${b.trim()}, ${a.trim()})` };
-    }
-  }
-  return refused;
-}
-// Each call of two inputs in the text: where its name starts, the name, the
-// two inputs and where the call ends.
-function pairCalls(text: string): [number, string, string, string, number][] {
-  const out: [number, string, string, string, number][] = [];
-  for (const m of text.matchAll(/[\p{L}_][\p{L}\p{N}_' ]*\(/gu)) {
-    const open = m.index! + m[0].length - 1;
-    let depth = 0, inText = false;
-    const commas: number[] = [];
-    let close = -1;
-    for (let i = open; i < text.length && close < 0; i++) {
-      const c = text[i];
-      if (c === '"' && text[i - 1] !== "\\") inText = !inText;
-      if (inText) continue;
-      if ("([{".includes(c)) depth++;
-      else if (")]}".includes(c)) { depth--; if (depth === 0) close = i; }
-      else if (c === "," && depth === 1) commas.push(i);
-    }
-    if (close < 0 || commas.length !== 1) continue;
-    out.push([m.index!, m[0].slice(0, -1), text.slice(open + 1, commas[0]), text.slice(commas[0] + 1, close), close + 1]);
-    if (out.length >= 4) break;
-  }
-  return out;
+  return listsJoined(refusal(first! as TEdit & { ok: false }, why, overloaded(r, all)));
 }
 // sum(1, 2, 3) is sum([1, 2, 3]) only where the one input is a List
 // (I452): round(0.125, 2) was round of a list, refused as "round works
@@ -1922,6 +1889,7 @@ const ELSEWHERE: Record<string, string[]> = {
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], ceil: ["ceiling"],
+  Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
 // A name as Ters calls it: its own, else the first of ELSEWHERE's there.
