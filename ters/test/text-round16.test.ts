@@ -461,7 +461,7 @@ test("x++, xs!!0, an if with braces, \"a\".len and Math.PI are told Ters's", () 
 // blanked); xs.reduce(f, 0) was told reduce(xs, f, 0), which nothing has.
 test("a text after a comma is an item, and reduce on a value is told a fold", () => {
   const { fill } = session();
-  assert.equal(fill("a", ["xs"], "show(join(xs, \",\"))"), "refused: there's no function named join; did you mean joined?");
+  assert.equal(fill("a", ["xs"], "show(join(xs, \",\"))"), "refused: there's no function named join; did you mean join all, joined?");
   assert.equal(fill("b", ["xs"], "show(f(\"a\",))"), "refused: a comma after the last item isn't read: a list ends at its last item, as in [1, 2]");
   assert.match(fill("c", ["xs"], "show(xs.reduce((a, b) => a + b, 0))"), /no function named xs\.reduce: a fold is written over a type's cases/);
   assert.match(fill("d", ["xs"], "show(xs.map((x) => x).reduce((a, b) => a + b))"), /no field named reduce: a fold is written over a type's cases/);
