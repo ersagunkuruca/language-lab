@@ -7,6 +7,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Session } from "../mcp/session.ts";
+import { missingName, sentence } from "../../editor/typed.ts";
 
 function session() {
   const dir = mkdtempSync(join(tmpdir(), "round16-"));
@@ -263,6 +264,34 @@ test("contains and length on a Map or a Set are told has key, map size, has item
   assert.match(fill("b", [], "length(as map([(1, 2)]))"), /; for a Map, write map size$/);
   assert.match(fill("c", [], "contains(as set([1]), 1)"), /; for a Set, write has item$/);
   assert.match(fill("d", [], "keys(as map([(1, 2)]))"), /did you mean keys of\?$/);
+});
+
+// I545: Make a definition is offered for the missing name alone, and
+// only for one a definition can have.
+test("Make a definition takes the name alone, and none after a method call", () => {
+  const { fill } = session();
+  assert.equal(missingName(fill("a", ["xs", "f"], "xs.map(f)").replace(/^refused: /, "")), undefined);
+  assert.equal(missingName(fill("b", [], "upper(\"abc\")").replace(/^refused: /, "")), "upper");
+  assert.equal(missingName(fill("c", ["xs"], "show sum(xs)").replace(/^refused: /, "")), "show sum");
+  assert.equal(missingName(fill("d", [], "frobnicate(1)").replace(/^refused: /, "")), "frobnicate");
+});
+
+// I546: a reason that ends in ? gets no full stop after it.
+test("a reason ending in ? or . gets no second full stop", () => {
+  const { fill } = session();
+  const r = fill("a", [], "upper(\"abc\")").replace(/^refused: /, "");
+  assert.match(r, /did you mean uppercase\?$/);
+  assert.equal(sentence(r), r);
+  assert.equal(sentence("it stays"), "it stays.");
+  assert.equal(sentence("done."), "done.");
+});
+
+// I547: a method call on a written value is told the Ters form.
+test("\"abc\".upper() and [3, 1].sort() are told the Ters form", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "\"abc\".upper()"), "refused: there's no field named upper: a function is called on the value, as in upper(\"abc\"); did you mean uppercase?");
+  assert.equal(fill("b", [], "[3, 1].sort()"), "refused: there's no field named sort: a function is called on the value, as in sort([3, 1])");
+  assert.match(fill("c", [], "(1 + 2).show()"), /as in show\(1 \+ 2\)$/);
 });
 
 // I514: a reason that holds whichever meaning is taken leads, alone: a

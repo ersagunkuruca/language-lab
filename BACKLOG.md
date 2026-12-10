@@ -39,9 +39,6 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
-| I583 | The Fill box's Make a definition button carries the hint: after `xs.map(f)` it reads "Make a definition named xs.map: a function is called on the value, as in map(xs, f)" (palette.ts takes the name up to `;` only). Offer it only for a name that can be defined | QA-2026-12-10 L1 | 2026-12-10 |
-| I584 | "did you mean uppercase?.": palette.ts adds a full stop after a refusal reason that ends in `?` (upper, min, max, filter) | QA-2026-12-10 L3 | 2026-12-10 |
-| I585 | A method call on a written value isn't told the Ters form: `"abc".upper()` says "there's no field named upper(); did you mean uppers?", `[3, 1].sort()` "no field named sort()", where `xs.map(f)` is told map(xs, f) (I538) | QA-2026-12-10 L2 | 2026-12-10 |
 
 ## E: Editor
 

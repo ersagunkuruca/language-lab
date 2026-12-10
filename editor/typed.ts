@@ -326,7 +326,7 @@ export function fill(code: Code, names: Names, info: Info, hole: Id, f: Filling,
 // language named with Ters's own, a bracket left open, else the token the
 // reader stopped at. The reader's own words ("a binder", "unexpected text
 // at 3") named neither the token nor what to write instead.
-const FOREIGN: [RegExp, string][] = [
+const FOREIGN: [RegExp, string, true?][] = [
   [/===?/, "equality is one =, as in if x = 1 then …"],
   [/&&/, "write and"],
   [/\|\|/, "write or"],
@@ -343,17 +343,34 @@ const FOREIGN: [RegExp, string][] = [
   [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, otherwise)"],
   [/\blambda\b|\\(?=[\p{L}_])/u, "a function is (x) => x + 1"],
   // I538: braces and single quotes were said as "unexpected text at 2".
-  [/\{/, "a set is as set([1, 2]), a map as map([(\"a\", 1)])"],
+  // I559: only braces around items, not steps (`{ c = 3; max(2, c) }`
+  // led with this, hiding "no function named max").
+  [/\{(?=[^{};=]*[,:][^{};=]*\})|\{(?=\s*\})/, "a set is as set([1, 2]), a map as map([(\"a\", 1)])"],
   [/(?<![\p{L}\p{N}_'])'[^'\s]*'|`[^`]*`/u, "a text is in double quotes, as in \"a\""],
+  // I559: `item([1], 0) otherwise 0` was "no case named item".
+  [/(?<=[\p{L}\p{N}_')\]][ \t]+)otherwise\b(?![ \t]*(?:→|->))/u, "otherwise after a value isn't read: it starts a match's last case, and a default where there may be no answer is first(x, else 0)", true],
   // I542: a step is written as the text prints one (I538 sent it to a menu).
   [/^let\b(?=\s)/, "a step is y = 1; y + 1"],
   // I542: these were said as "“_000” isn't read" and "no case named show".
   [/\d+(?:_\d+)+/, "a number is written without separators, as in 1000"],
   [/(?<=^|\s)#(?=\s|$)/, "a comment goes in the node's Comment field"],
 ];
+// The name a refusal says nothing has, for Make a definition: cut where the
+// hint after it starts, and only a name a definition can have (I545: after
+// xs.map(f) the button read "Make a definition named xs.map: a function is
+// called on the value, …").
+// A reason ended as a sentence: a full stop unless it ends in one, or in
+// ? or ! (I546: "did you mean uppercase?." read with both).
+export function sentence(reason: string): string {
+  return /[.?!]$/.test(reason.trimEnd()) ? reason.trimEnd() : `${reason.trimEnd()}.`;
+}
+export function missingName(reason: string): string | undefined {
+  const named = /^there's no function named (.+?)(?:[;:]|$)/.exec(reason)?.[1];
+  return named && /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(named) ? named : undefined;
+}
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
-  for (const [re, say] of FOREIGN) { const m = re.exec(bare); if (m) return `${m[0]} isn't Ters: ${say}`; }
+  for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
   const open: string[] = [], pair: Record<string, string> = { ")": "(", "]": "[", "}": "{", "›": "‹" };
   for (const c of bare) {
     if ("([{‹".includes(c)) open.push(c);
@@ -1588,6 +1605,15 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const fields = new Set(Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]));
     const known = [...fields].filter((f) => field.startsWith(f) && /^\s+\S/.test(field.slice(f.length))).sort((a, b) => b.length - a.length)[0];
     if (!fields.has(field) && known) return { error: `after .${known}, “${field.slice(known.length).trim()}” isn't read: no operator starts it` };
+    // A method call on a written value: the function is called on it
+    // (I547: "abc".upper() said "there's no field named upper(); did you
+    // mean uppers?"; on a name, xs.map(f) was told map(xs, f) by I538).
+    const method = /^([\p{L}_][\p{L}\p{N}_' ]*)\s*\(([\s\S]*)\)$/u.exec(field);
+    const obj = t.slice(0, dot).trim();
+    if (method && (ungrouped(obj) !== obj || /^("(?:[^"\\]|\\.)*"|\[[\s\S]*\]|[\p{L}\p{N}_'. ]+)$/u.test(obj))) {
+      const fnNames = Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
+      return { error: `there's no field named ${method[1]}: a function is called on the value, as in ${method[1]}(${[ungrouped(obj), method[2].trim()].filter(Boolean).join(", ")})${fnNames.includes(method[1]) ? "" : closest(method[1], fnNames, scope)}` };
+    }
     if (!Object.keys(names).some((id) => names[id] === field && code.nodes[id]?.kind === "field")) {
       // A function by that name is called on the value, not read off it
       // (I517: xs.length said only that there's no field named length).
@@ -1739,6 +1765,13 @@ function closest(word: string, among: Iterable<string>, scope: Map<string, Id>):
   const longer = word.length < 3 ? [] : [...pool].filter((n) => (n.startsWith(word) && /^\p{Ll}+$/u.test(n.slice(word.length))) || (/^\p{Ll}+$/u.test(n) && n.slice(0, 2) === word.slice(0, 2) && n.length > word.length && n.length <= 2 * word.length && shortens(n))).sort((a, b) => +!a.startsWith(word) - +!b.startsWith(word) || a.length - b.length || +scope.has(b) - +scope.has(a)).slice(0, 2);
   const near = [...new Set([...(ELSEWHERE[word] ?? []).filter((n) => pool.has(n)), ...called, ...longer, ...scored.slice(0, 3).map(([n]) => n)])].slice(0, 3);
   return near.length ? `; did you mean ${near.join(", ")}?` : "";
+}
+// (a + b) as an input is a + b: the parentheses around it alone go.
+function ungrouped(t: string): string {
+  if (!t.startsWith("(") || !t.endsWith(")")) return t;
+  let depth = 0;
+  for (let i = 0; i < t.length; i++) { depth += t[i] === "(" ? 1 : t[i] === ")" ? -1 : 0; if (depth === 0 && i < t.length - 1) return t; }
+  return t.slice(1, -1).trim();
 }
 // A function's name and its input side by side, as other languages call
 // one: `length xs` is length(xs), `show sum(xs)` show(sum(xs)) (I543:
