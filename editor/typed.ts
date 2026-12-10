@@ -402,6 +402,8 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // I708: a text's character by position was said as "“[0]” isn't read".
   const indexed = /"(?:[^"\\]|\\.)*"\s*(\[[^\[\]]*\])/.exec(text);
   if (indexed) return `${indexed[1]} isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, otherwise)`;
+  // I711: a text and a value side by side was said as "“"b”" isn't read".
+  if (/"(?:[^"\\]|\\.)*"[ \t]+(?!(?:and|or|then|else|as|with)\b)["\p{L}\p{N}(]/u.test(text)) return `a text and a value side by side: ++ joins texts, as in "n = " ++ show(n)`;
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
   // I709: a function written as its body alone, keep(xs, x > 1), said only
   // that nothing is named x.
@@ -1772,11 +1774,14 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       return { error: `there's no field named ${method[1]}: a function is called on the value, as in ${fn}(${[ungrouped(obj), method[2].trim()].filter(Boolean).join(", ")})${fnNames.includes(fn) ? "" : closest(method[1], fnNames, scope)}` };
     }
     if (!Object.keys(names).some((id) => names[id] === field && code.nodes[id]?.kind === "field")) {
+      // The name before an operator, not the rest of the text with it (I711:
+      // xs.length > 0 said there's no field named length > 0).
+      const word = /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*(?:\+\+|[-+*/^<>=≤≥≠·−]|\band\b|\bor\b)/u.exec(field)?.[1] ?? field;
       // A function by that name is called on the value, not read off it
       // (I517: xs.length said only that there's no field named length).
-      const fn = offered(Object.keys(names).filter((id) => names[id] === field && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
-      if (fn) return { error: `there's no field named ${field}; ${field} is a function: ${field}(${t.slice(0, dot).trim()})` };
-      return { error: `there's no field named ${field}${closest(field, Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]), scope)}` };
+      const fn = offered(Object.keys(names).filter((id) => names[id] === word && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
+      if (fn) return { error: `there's no field named ${word}; ${word} is a function: ${word}(${t.slice(0, dot).trim()})` };
+      return { error: `there's no field named ${word}${closest(word, Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]), scope)}` };
     }
     return typedOut(t.slice(0, dot), code, names, scope);
   }
