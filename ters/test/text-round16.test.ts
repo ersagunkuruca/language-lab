@@ -294,6 +294,13 @@ test("\"abc\".upper() and [3, 1].sort() are told the Ters form", () => {
   assert.match(fill("c", [], "(1 + 2).show()"), /as in show\(1 \+ 2\)$/);
 });
 
+// I548: a test for empty is told xs = [].
+test("is empty(xs) and xs.isEmpty() are told xs = []", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "is empty(xs)"), "refused: there's no function named is empty: a list is empty when xs = []");
+  assert.equal(fill("b", ["xs"], "xs.isEmpty()"), "refused: there's no function named xs.isEmpty: a list is empty when xs = []");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
