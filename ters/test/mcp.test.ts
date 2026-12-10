@@ -1309,3 +1309,22 @@ test("a type named as other languages name it says which type is meant (I519)", 
   assert.match(call("define", { name: "Score", kind: "type", first: "score(n: Integer)" }).text, /no type named Integer; did you mean Int\?/);
   assert.match(call("define", { name: "Odd", kind: "type", first: "odd(n: Wibble)" }).text, /no type named Wibble$/m);
 });
+
+// I550: an implementation written with the operation's name,
+// `size(box size)`, was refused "(Box) -> Int has no Measure" with no word
+// that the interface's case, `measure(…)`, makes one.
+test("an operation called on a function names the interface's case (I550)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Measure", kind: "interface", first: "size: (a) -> Int" });
+  text("define", { name: "Box", kind: "type", first: "box(w: Int, h: Int)" });
+  text("define", { name: "box size", kind: "function", params: ["b"] });
+  text("replace", { at: "box size", find: "□", text: "b.w * b.h" });
+  text("define", { name: "box measure", kind: "value" });
+  assert.match(call("replace", { at: "box measure", find: "□", text: "size(box size)" }).text, /\(Box\) -> Int has no Measure: give it one, a definition of type Measure \(\(Box\) -> Int\)\. An implementation for Box is written with Measure's case, measure\(…\)/);
+  assert.doesNotMatch(call("replace", { at: "box measure", find: "size(box size)", text: "measure(box size)" }).text, /has no Measure/);
+});
