@@ -478,7 +478,9 @@ export class Session {
       // I730: xs.first meant as a list's first item was told only the
       // Tuples that have a first.
       const listed = labels.some((l) => /\bTuple2$/.test(l)) ? /([\p{L}_][\p{L}\p{N}_']*)\.first\b/u.exec(t)?.[1] : undefined;
-      const item = listed ? `; if ${listed} is a list, its first item is item at(${listed}, 0, otherwise)` : "";
+      // I732: xs.size the same way, told only Queue and File info.
+      const sized = /([\p{L}_][\p{L}\p{N}_']*)\.(?:size|length|count)\b(?!\s*\()/u.exec(t)?.[1];
+      const item = listed ? `; if ${listed} is a list, its first item is item at(${listed}, 0, otherwise)` : sized ? `; if ${sized} is a list, its length is length(${sized})` : "";
       return { ok: false, reason: `${t.trim()} reads ${labels.map((l) => `as ${l}`).join(" or ")}: a field or a function more than one type has, on a value whose type nothing settles yet. Give \`as\` (${labels.map((l) => JSON.stringify(l.replace(/^an?\s+/i, ""))).join(" or ")}), or settle the type first${item}` };
     }
     if (r.ok || r.reason !== "a name alone is listed already") return r;
