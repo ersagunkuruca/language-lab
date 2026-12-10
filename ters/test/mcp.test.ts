@@ -1733,3 +1733,19 @@ test("a whole number written with an exponent keeps its digits (I901)", async ()
   text("define", { name: "small", kind: "function", params: ["k"] });
   assert.match(text("replace", { at: "small", find: "□", text: "show(2.5e-3)" }), /show\(0\.0025\)/);
 });
+
+// I902: k.first() was told first(k), the default of a Choice; unique(k) and
+// puts(k) named nothing near.
+test("k.first() named item at, unique as set, puts print (I902)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "front", kind: "function", params: ["k"] });
+  const said = (body: string) => { try { return text("replace", { at: "front", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("k.first()"), /the first item is item at\(k, 0, otherwise\)/);
+  assert.match(said("unique(k)"), /no function named unique; did you mean as set/);
+  assert.match(said("puts(k)"), /no function named puts; did you mean print/);
+});
