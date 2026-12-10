@@ -647,6 +647,19 @@ test("let, ranges with their numbers, and a list's last and first", () => {
   assert.match(fill("f", ["xs"], "show(xs.first)"), /; if xs is a list, its first item is item at\(xs, 0, otherwise\)$/);
 });
 
+// I731: xs.sort((a, b) => a - b) was told sort(xs, …), which takes one
+// input; xs.slice(1) slice(xs, 1), which takes three; Array.from(xs)
+// from(Array, xs); xs.flat() flat(xs).
+test("a sort given a comparison, a slice from a position, Array.from and flat", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.sort((a, b) => a - b))"), "refused: there's no function named xs.sort: sort(xs) puts numbers in order by value, and sort with(xs, (a, b) => compare(b, a)) takes a function giving an Order");
+  assert.equal(fill("b", ["xs"], "show(xs.slice(1))"), "refused: there's no function named xs.slice: a list's items from 1 on are drop(xs, 1), a text's characters from 1 on are slice(xs, 1, length(xs))");
+  assert.equal(fill("c", ["x"], "show(x.substring(1))"), "refused: there's no function named x.substring: a text's characters from 1 on are slice(x, 1, length(x))");
+  assert.equal(fill("d", ["xs"], "show(Array.from(xs))"), "refused: there's no function named Array.from: a list needs no making: xs is used as it is");
+  assert.equal(fill("e", ["xs"], "show(Array.of(1, 2))"), "refused: there's no function named Array.of: a list is written [1, 2]");
+  assert.equal(fill("f", ["xs"], "show(xs.flat())"), "refused: there's no function named xs.flat: a function is called on the value, as in flatten(xs)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

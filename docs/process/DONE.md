@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I731 | JavaScript's sort with a comparison, slice from a position, Array.from and flat point at Ters's forms: `xs.sort((a, b) => a - b)` (told sort(xs, …), which takes one input) gives sort and sort with; `xs.slice(1)` (told slice(xs, 1), which takes three) gives drop or a text's slice to its length; `Array.from(xs)` (told from(Array, xs)) and `Array.of(1, 2)` say a list is written as it is; `xs.flat()` is flatten. Found by Editor lane QA. | #PR |
 | I730 | `let y = 1 in y` (told "x in xs isn't read") says a step is y = 1; y + 1; `1 to 5`, `1..5` and `1 until 5` give range from with their own numbers (all said range from(1, 4) whatever the numbers, and until wasn't read); `xs.at(-1)` and `xs.last` give the last item, and `xs.first`'s Tuple ambiguity adds a list's first item. Found by Editor lane QA. | #4189 |
 | I729 | `()` where unit goes is told to be written unit: `if n = 0 then () else …`, `else ();` and `rest(())` said "a choice of two is if c then a else b" or "expected a value". Found by Language lane QA (big117). | #4188 |
 | I728 | Python's list methods and divmod point at Ters's forms: `xs.pop()`, `xs.clear()` and `xs.copy()` (told pop(xs) and the like, which nothing is named) say a list is never changed in place and give its last item, [] or xs itself; `xs.insert(0, 1)` is inserted at, `xs.extend([1])` append, `divmod(x, 2)` quotient and remainder, `isinstance(x, int)` gets typeof's reason. Found by Editor lane QA. | #4186 |
