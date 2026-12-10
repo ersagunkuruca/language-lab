@@ -22,9 +22,17 @@ const programs: [string, [string, string[], string][], string][] = [
   ["20000\n", [["loop", ["n", "acc"], "if n = 0 then acc else { t = start timer(1.0); await(t); loop(n - 1, acc + 1) }"]], "print(show(simulated(1.0, () => loop(20000, 0))))"],
   ["10000\n", [["loop", ["n", "acc"], "if n = 0 then acc else { r = within(5.0, () => { t = start timer(if remainder(n, 2) = 0 then 10.0 else 1.0); await(t); 1 }); loop(n - 1, acc + first(value of(r), else 0)) }"]], "print(show(simulated(1.0, () => loop(20000, 0))))"],
   ["40000\n", [["loop", ["n", "acc"], "if n = 0 then acc else { xs = together([() => { t = start timer(2.0); await(t); 1 }, () => 2]); loop(n - 1, acc + length(xs)) }"]], "print(show(simulated(4.0, () => loop(20000, 0))))"],
+  // An attempt around the await (I807): the rest after it ran inside its
+  // frame. The world now keeps the rest and simulated runs it, and the
+  // attempt's frame comes off as its rest starts.
+  ["done(7)\n", [["loop", ["n"], "{ r = attempt(() => { t = start timer(1.0); await(t); 7 }); if n = 1 then r else loop(n - 1) }"]], "print(show(simulated(1.0, () => loop(20000))))"],
+  ["done(done(1))\n", [["loop", ["n"], "{ r = attempt(() => attempt(() => { t = start timer(1.0); await(t); if n = 2 then abort(\"two\") else n })); if n = 1 then r else loop(n - 1) }"]], "print(show(simulated(1.0, () => loop(10000))))"],
+  // After a simulated inside another's world, now and await are the
+  // outer world's again (I811: they read the inner's frames, taken).
+  ["[5, 3, 4]\n", [], "print(show(simulated(1.0, () => { t = start timer(3.0); await(t); a = simulated(2.0, () => { t = start timer(5.0); await(t); now() }); b = now(); t2 = start timer(1.0); await(t2); [a, b, now()] })))"],
 ];
 
-test("loops of awaits, together and within under simulated run 20,000 rounds on WebAssembly (I754)", () => {
+test("loops of awaits, together, within and attempt under simulated run 20,000 rounds on WebAssembly (I754, I807)", () => {
   for (const [want, defs, main] of programs) {
     const dir = join(mkdtempSync(join(tmpdir(), "sim-loops-")), "p");
     mkdirSync(dir);
