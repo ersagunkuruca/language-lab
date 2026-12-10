@@ -40,9 +40,9 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I522 | A missing function's hint names a library function the word shortens, its letters in order from the same first two: `chars(t)` said nothing, now "did you mean characters?" (typed.ts `closest`). Asked by the coordinator 12-09 | #PR |
-| I521 | A missing function's hint names only what can be written: `max of(xs)` was told "did you mean map of", Map's private case, which the reader then refuses; the library's private cases and hidden helpers are left out of the names said (typed.ts `typedOut`). Found by Editor-lane QA 12-09 | #PR |
-| I520 | A pipe is told the call: `map(xs, f) \|> sum` said "isn't read as a whole: an operator or a word in it isn't Ters's", now "\|> isn't Ters: call the function on it, as in sum(map(xs, f))" (typed.ts `FOREIGN`). Found by Editor-lane QA 12-09 | #PR |
+| I522 | A missing function's hint names a library function the word shortens, its letters in order from the same first two: `chars(t)` said nothing, now "did you mean characters?" (typed.ts `closest`). Asked by the coordinator 12-09 | #4056 |
+| I521 | A missing function's hint names only what can be written: `max of(xs)` was told "did you mean map of", Map's private case, which the reader then refuses; the library's private cases and hidden helpers are left out of the names said (typed.ts `typedOut`). Found by Editor-lane QA 12-09 | #4056 |
+| I520 | A pipe is told the call: `map(xs, f) \|> sum` said "isn't read as a whole: an operator or a word in it isn't Ters's", now "\|> isn't Ters: call the function on it, as in sum(map(xs, f))" (typed.ts `FOREIGN`). Found by Editor-lane QA 12-09 | #4056 |
 | I517 | A function written as a field is told the call: `xs.length` said only "there's no field named length", and now adds "length is a function: length(xs)" (typed.ts `typedOut`). Found by Editor-lane QA 12-09 | #4053 |
 | I516 | The remainder written as another language writes it is told remainder: `x % 2 = 0` said "isn't read as a whole: an operator or a word in it isn't Ters's", and `x mod 2 = 0` "nothing is named x mod 2 here"; now each says "the remainder is remainder(x, 2)" (typed.ts `FOREIGN`, `typedOut`). Found by Editor-lane QA 12-09 | #4053 |
 | I515 | A name the word typed starts is offered, as it is shortened elsewhere: `min(xs)` said "did you mean mix, sin?", `upper(t)` and `zip(xs, ys)` said nothing; now minimum, uppercase and zipped are among the names said (typed.ts `closest`). Found by Editor-lane QA 12-09 | #4051 |
