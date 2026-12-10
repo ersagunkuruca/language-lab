@@ -225,6 +225,13 @@ test("map(xs, 1) and if 1 then … say a number isn't what goes there", () => {
   assert.match(fill("b", [], "if 1 then 2 else 3"), /^refused: the value examined needs Bool here, and a number isn't one/);
 });
 
+// I540: an operator with nothing after it says so.
+test("show(1 +) says + needs a value after it", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(1 +)"), "refused: + needs a value after it");
+  assert.equal(fill("b", ["xs"], "map(xs, (x) => )"), "refused: => needs a value after it");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

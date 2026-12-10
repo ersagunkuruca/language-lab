@@ -356,6 +356,10 @@ export function readError(text: string, error: string, code: Code, names: Names,
     else if (c in pair) { if (open.pop() !== pair[c]) return `a ${c} with no ${pair[c]} before it`; }
   }
   if (open.length) return `a ${open.at(-1)} isn't closed`;
+  // An operator with nothing after it (I540: show(1 +) said "“+” isn't
+  // read").
+  const dangling = /(\+\+|=>|->|↦|>=|<=|!=|[+\-*/^<>=≤≥≠·−]|\band|\bor)\s*(?=[),\]]|$)/.exec(bare);
+  if (dangling) return `${dangling[1]} needs a value after it`;
   // The reader's position is in the whole text only when the whole text
   // gave that error.
   const at = / at (\d+)$/.exec(error);
