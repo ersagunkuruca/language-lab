@@ -587,6 +587,29 @@ test("a map's methods point at Ters's map functions", () => {
   assert.equal(fill("h", ["k"], "show(k.has(1))"), "refused: there's no function named k.has: a function is called on the value, as in has key(k, 1)");
 });
 
+// I726: x as Int said only that nothing is named x as Int, and abs -1
+// "nothing fits whichever show, subtract or abs is meant".
+test("a cast as a function, and a function before a minus", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(x as Int)"), "refused: x as Int isn't read: a cast is a function, as in as int(x)");
+  assert.equal(fill("b", ["x"], "show(x as Double)"), "refused: x as Double isn't read: a cast is a function, as in as float64(x)");
+  assert.equal(fill("c", ["x"], "show(abs -1)"), "refused: abs -1 reads as abs minus 1: a function's inputs go in parentheses, as in abs(-1)");
+  assert.equal(fill("d", ["x"], "show(x - 1)"), "d(x) = show(x − 1)");
+});
+
+// I727: x is 1 said "nothing is named x is 1", new Map() "there's no
+// function named new Map", """a""" "unexpected text" and r"a" "no case
+// named r".
+test("is, new, triple quotes and raw texts as Ters writes them", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(x is 1)"), "refused: is isn't Ters: equality is =, as in x = 1");
+  assert.equal(fill("b", ["x"], "show(x is not 1)"), "refused: is not isn't Ters: not equal is ≠, as in x ≠ 1");
+  assert.equal(fill("c", ["x"], "show(new Map())"), "refused: new isn't Ters: call the function alone, as in f(1); an empty map is empty map, an empty set empty set");
+  assert.equal(fill("d", ["x"], 'show("""a""")'), 'refused: """…""" isn\'t Ters: a text is in one pair of double quotes, and a line break in it is \\n, as in "a\\nb"');
+  assert.equal(fill("e", ["x"], 'show(r"a")'), 'refused: r"…" isn\'t Ters: a text is in double quotes, and a \\ in it is written \\\\');
+  assert.equal(fill("f", ["x"], 'show("a\\nb")'), 'f(x) = show("a\\nb")');
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
