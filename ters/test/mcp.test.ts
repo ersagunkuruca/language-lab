@@ -1539,3 +1539,26 @@ test("return, +=, an if with no else and 1 to 3 say the Ters form (I560)", async
   assert.match(said("print(show(1 to 3))"), /a range of Ints is range from\(1, 4\), the end left out/);
   assert.match(said('if k > 1 then print("a") else unit'), /\+\s+f#\w+ : \(a\) -\[Console/);
 });
+
+// I561: a list comprehension, an f-string, def or var before a name, a
+// while or for loop and switch were "nothing is named x here", "“"a”
+// isn't read", "no function named def f" and "nothing is named while true
+// here".
+test("comprehensions, f-strings, def and var, loops and switch say the Ters form (I561)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "f", kind: "function", params: ["k"] });
+  const said = (body: string) => { try { return text("replace", { at: "f", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("print(show([x * 2 for x in [1, 2]]))"), /a list made from another is map\(xs, \(x\) => …\)/);
+  assert.match(said('print(f"a {k}")'), /a text with values in it is joined, as in "total: " \+\+ show\(n\)/);
+  assert.match(said("def g(x) = x"), /a definition is named f\(x\) = x \+ 1, and a step y = 1; y \+ 1, with no word before it/);
+  assert.match(said("var x = 1"), /with no word before it/);
+  assert.match(said("for x in [1, 2]: print(x)"), /Ters has no loops: a function calls itself, or map, keep or for each goes over a list/);
+  assert.match(said("print(show(while true))"), /Ters has no loops/);
+  assert.match(said("print(show(switch k))"), /a choice among values is a match/);
+  assert.match(said('for each([1, 2], (x) => print(show(x)))'), /\+\s+f#\w+ : \(a\) -\[Console\]-> Unit/);
+});

@@ -340,7 +340,11 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I537: these were said as "“<” isn't read" or "an operator or a word in
   // it isn't Ters's".
   [/\?/, "a choice of two is if x < 1 then a else b"],
+  // I700: a slice was told item at.
+  [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*:[^\[\]]*\]/u, "a part of a list is take(drop(xs, 1), 2)"],
   [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, otherwise)"],
+  // I700: Python's a if c else b was said as "“if” isn't read".
+  [/(?<=[\p{L}\p{N}_')\]]\s+)if\s+(?:(?!\bthen\b)[\s\S])+?\selse\b/u, "a if c else b isn't Ters: a choice of two is if c then a else b", true],
   [/\blambda\b|\\(?=[\p{L}_])/u, "a function is (x) => x + 1"],
   // I538: braces and single quotes were said as "unexpected text at 2".
   // I559: only braces around items, not steps (`{ c = 3; max(2, c) }`
@@ -353,6 +357,11 @@ const FOREIGN: [RegExp, string, true?][] = [
   // here", "isn't read as a whole" and "“to” isn't read".
   [/(?<![<>=!+\-*/])[+\-*/]=(?![=>])/, "a name is given once: the next value is a new step, as in y = x + 1"],
   [/(?<![\p{L}\p{N}_'.])(\d+)\s*(?:\bto\b|\.\.)\s*\d/u, "a range of Ints is range from(1, 4), the end left out", true],
+  // I561: more of them, said as "nothing is named x here", "“"a” isn't
+  // read", "no function named def f" and "nothing is named while true".
+  [/\[[^\[\]]*\sfor\s+[\p{L}_][\p{L}\p{N}_']*\s+in\s/u, "a list made from another is map(xs, (x) => …), and keep(xs, (x) => …) keeps some of it", true],
+  [/(?<![\p{L}\p{N}_'])(?:while|for)\s*\(|(?<![\p{L}\p{N}_'])(?:while\s+true|for\s+[\p{L}_][\p{L}\p{N}_']*\s+in)\b/u, "Ters has no loops: a function calls itself, or map, keep or for each goes over a list", true],
+  [/(?<![\p{L}\p{N}_'])switch\b/u, "a choice among values is a match: match k, then a line for each, 0 → …", true],
   // I542: a step is written as the text prints one (I538 sent it to a menu).
   [/^let\b(?=\s)/, "a step is y = 1; y + 1"],
   // I542: these were said as "“_000” isn't read" and "no case named show".
@@ -374,11 +383,17 @@ export function missingName(reason: string): string | undefined {
 }
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
+  // I700: an f-string read as a case f given a text.
+  if (/(?<![\p{L}\p{N}_'])[fF]"/u.test(text)) return `f"…" isn't Ters: a text with a value in it is "n = " ++ show(n)`;
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
-  // An if with no else, and return (I560), unless a name of the program's
+  // A text with values in it, as other languages write one (I561).
+  if (/(?<![\p{L}\p{N}_'])[fF$]"/u.test(text)) return "a text with values in it is joined, as in \"total: \" ++ show(n)";
+  // An if with no else, return (I560) and def or var (I561), unless a name of the program's
   // starts so.
   const own = (w: string) => [...(scope?.keys() ?? []), ...Object.values(names)].some((n) => n.startsWith(w));
   if (/^\s*if\s/.test(bare) && /\sthen\s/.test(bare) && !/\belse\b/.test(bare)) return "an if needs an else, as in if x > 1 then a else b (an action's else can be unit)";
+  const word = /^\s*(def|fun|func|function|fn|var|val|const)\s+[\p{L}_]/u.exec(bare);
+  if (word && !own(`${word[1]} `)) return "a definition is named f(x) = x + 1, and a step y = 1; y + 1, with no word before it";
   if (/^\s*return\s+\S/.test(bare) && !own("return ")) return "Ters has no return: a definition's body is its value, as in f(x) = x + 1";
   const open: string[] = [], pair: Record<string, string> = { ")": "(", "]": "[", "}": "{", "›": "‹" };
   for (const c of bare) {
