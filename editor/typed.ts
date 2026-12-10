@@ -378,6 +378,9 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/::/, "a list with an item in front is cons(1, xs)"],
   [/\.\.\.(?=[\p{L}_\[(])/u, "two lists join with append(a, b), as in append([1], xs)"],
   [/(?<=[\p{L}\p{N}_')\]"]\s+)in\s+(?=[\p{L}_\[(])/u, "x in xs isn't read: whether a list holds an item is contains(xs, 1)", true],
+  // I567: Haskell's `print(…) where a = …` was "no case named print:
+  // “(a.name” isn't read".
+  [/(?<=[\p{L}\p{N}_')\]"]\s+)where\s+[\p{L}_][\p{L}\p{N}_' ]*?\s*=(?![=>])/u, "a where after a value isn't read: a step comes first and the value after it, as in a = 1; a + 1", true],
 ];
 // The name a refusal says nothing has, for Make a definition: cut where the
 // hint after it starts, and only a name a definition can have (I545: after
@@ -649,9 +652,16 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // I702: arithmetic on a text was told it as well ("a" * 3 was told
   // multiply(show(x))), and a reason with several meanings named "nothing
   // fits whiche…" as the function.
+  // I710: an if's branches or a list's items of two types were told
+  // "this case(show(x))" and "list of(show(x))".
+  const two = /^(this case|list of)(?: needs (\S+(?: \S+)?) here, (?:and (a number) isn't one|got (\S+(?: \S+)?))|: (\S+(?: a)?) isn't a Number\b)/u.exec(e.reason);
+  if (two) {
+    const [a, b] = two[5] ? ["a number", two[5]] : [two[2], two[3] ?? two[4]];
+    return { ...e, reason: two[1] === "list of" ? `a list's items are of one type, and these are ${a} and ${b}` : `each branch gives the same type, and these give ${a} and ${b}` };
+  }
   const texted = /(?:^|: |; or )(\p{L}[\p{L} ]*?) needs Text here, (and a number isn't one|got (Int|Float64|Float32|Bool|Rational|Fixed|Nat|Algebraic|Complex))\b/u.exec(e.reason);
   if (texted && /^(add|subtract|multiply|divide|power|remainder|negate)$/.test(texted[1])) return { ...e, reason: `${texted[1]} works only on a Number, and a Text isn't one${texted[1] === "add" ? "; ++ joins texts, as in \"a\" ++ show(1)" : texted[1] === "multiply" ? "; repeated(\"ab\", 3) is a text written over" : ""}` };
-  if (texted && !/; show /.test(e.reason) && !/^(less than|more than|at most|at least|comes before|comes after|larger|smaller|equal)$/.test(texted[1])) { const callee = texted[1]; return { ...e, reason: `${e.reason}; show gives a value's text, as in ${callee === "join text" ? "\"n = \" ++ show(n)" : `${callee}(show(x))`}` }; }
+  if (texted && !/; show /.test(e.reason) && !/^(less than|more than|at most|at least|comes before|comes after|larger|smaller|equal|length|read number)$/.test(texted[1])) { const callee = texted[1]; return { ...e, reason: `${e.reason}; show gives a value's text, as in ${callee === "join text" ? "\"n = \" ++ show(n)" : `${callee}(show(x))`}` }; }
   // A library function whose name goes on from this one's and that takes
   // as many inputs (I704: range(1, 5) said only "range takes 1 input,
   // given 2"; range from(1, 5) counts from a start).
@@ -660,6 +670,7 @@ function listsJoined(e: TEdit, text = ""): TEdit {
     const lib = LIBRARY.code as Code, n = +counted[2];
     const sibling = Object.keys(LIBRARY.names).find((id) => { const d = lib.nodes[id]; const b = d?.kind === "def" && d.body ? lib.nodes[d.body] : null; return LIBRARY.names[id].startsWith(`${counted[1]} `) && !LIBRARY.hidden.has(id) && b?.kind === "lambda" && b.params.length === n; });
     if (sibling) return { ...e, reason: `${e.reason}; ${LIBRARY.names[sibling]} takes ${n}` };
+    if (counted[1] === "print") return { ...e, reason: `${e.reason}; ++ joins texts, as in print("a" ++ "b")` };
   }
   // A tuple's first on a list (I706: sort(xs).first listed eight tuple sizes).
   if (!e.ok && /^(first|second) needs \(a, b\) or [^;]* here, got List\b/.test(e.reason)) return { ...e, reason: `${e.reason.slice(0, e.reason.indexOf(" "))} is a pair's part, and this is a List: a list's first item is item at(xs, 0, otherwise)` };

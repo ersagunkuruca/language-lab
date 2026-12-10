@@ -1650,3 +1650,18 @@ test("words named as html's, get and size name a Map's too (I566)", async () => 
   assert.match(said("size(t)"), /no function named size; did you mean length, map size/);
   assert.match(said('length(split(t, " "))'), /\+\s+tally#\w+ : \(Text\) -> Int/);
 });
+
+// I567: Haskell's `print(…) where a = …` was "no case named print:
+// “(a.name” isn't read".
+test("a where after a value names a step (I567)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "shown", kind: "function", params: ["k"] });
+  const said = (body: string) => { try { return text("replace", { at: "shown", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("show(a + 1) where a = 1"), /a where after a value isn't read: a step comes first and the value after it, as in a = 1; a \+ 1/);
+  assert.match(said("first(value of(first where([1], (x) => x = k)), else 0)"), /\+\s+shown#\w+ : \(a\) -> a where a is a Number/);
+});
