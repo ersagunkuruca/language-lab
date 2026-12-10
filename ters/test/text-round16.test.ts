@@ -561,6 +561,18 @@ test("xs.head, xs.isEmpty, xs.zip and xs[0..2] are told Ters's", () => {
   assert.equal(fill("d", ["xs"], "show(xs[0..2])"), "refused: [0..2] isn't Ters: a part of a list is take(drop(xs, 0), 2)");
 });
 
+// I724: a pipe was told sum(map(xs, f)) whatever was piped, a return in a
+// function's braces "nothing is named return x", and a value where map
+// takes a function only "map needs (a) -> b here, got Text".
+test("a pipe as its call, a return in braces, and a value where a function goes", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs |> map((x) => x))"), "refused: |> isn't Ters: call the function on it, as in map(xs, (x) => x)");
+  assert.equal(fill("b", ["xs"], "show(sort(xs) |> reverse)"), "refused: |> isn't Ters: call the function on it, as in reverse(sort(xs))");
+  assert.equal(fill("c", ["xs"], "show(map(xs, (x) => { return x + 1 }))"), "refused: Ters has no return: a definition's body is its value, as in f(x) = x + 1");
+  assert.equal(fill("d", ["xs", "x"], "show(map(xs, show(x)))"), "refused: map needs (a) -> b here, got Text; a function goes here, as in (x) => …");
+  assert.equal(fill("e", ["xs"], "show(map(xs, () => 1))"), "refused: map needs (a) -> b here, got () -> a; the function map is given takes one input, as in (x) => …");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
