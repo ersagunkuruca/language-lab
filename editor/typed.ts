@@ -27,7 +27,7 @@ import { solveMode } from "../ters/src/lang/modes.ts";
 import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SHOW_ANY, SIGS, SMART, TRUE, TUPLE_MAX, WHOLE_POWER } from "../ters/src/lang/std.ts";
 import { tuplePart, tupleVariant } from "../ters/src/lang/std-values.ts";
 import { LIST } from "../ters/src/lang/std-ids.ts";
-import { INT, NUMBER, STRING, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
+import { INT, NUMBER, STRING, Subst, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
 import { parseUnit, type Unit } from "../ters/src/units.ts";
 import { keptDigits, litValue, ratioParts, read as readInt } from "../ters/src/lang/int.ts";
 import { DEF_VALUE, type Value } from "../ters/src/lang/run.ts";
@@ -345,6 +345,8 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I701: xs[-1] was told the item at 0.
   [/(?<=[\p{L}\p{N}_')\]])\[\s*[-−]\s*1\s*\]/u, "the last item is item at(reverse(xs), 0, otherwise)"],
   [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, otherwise)"],
+  // I704: an infix mod was said as "“mod” isn't read".
+  [/(?<=[\p{N})\]]\s+)(?:mod|div|rem)(?=\s+[\p{L}\p{N}_(−-])/u, "an infix mod, div or rem isn't read: the remainder is remainder(a, b), whole division quotient(a, b)", true],
   // I700: Python's a if c else b was said as "“if” isn't read".
   [/(?<=[\p{L}\p{N}_')\]]\s+)if\s+(?:(?!\bthen\b)[\s\S])+?\selse\b/u, "a if c else b isn't Ters: a choice of two is if c then a else b", true],
   [/\blambda\b|\\(?=[\p{L}_])/u, "a function is (x) => x + 1"],
@@ -578,6 +580,15 @@ function listsJoined(e: TEdit): TEdit {
   const texted = /(?:^|: |; or )(\p{L}[\p{L} ]*?) needs Text here, (and a number isn't one|got (Int|Float64|Float32|Bool|Rational|Fixed|Nat|Algebraic|Complex))\b/u.exec(e.reason);
   if (texted && /^(add|subtract|multiply|divide|power|remainder|negate)$/.test(texted[1])) return { ...e, reason: `${texted[1]} works only on a Number, and a Text isn't one${texted[1] === "add" ? "; ++ joins texts, as in \"a\" ++ show(1)" : texted[1] === "multiply" ? "; repeated(\"ab\", 3) is a text written over" : ""}` };
   if (texted && !/; show /.test(e.reason) && !/^(less than|more than|at most|at least|comes before|comes after|larger|smaller|equal)$/.test(texted[1])) { const callee = texted[1]; return { ...e, reason: `${e.reason}; show gives a value's text, as in ${callee === "join text" ? "\"n = \" ++ show(n)" : `${callee}(show(x))`}` }; }
+  // A library function whose name goes on from this one's and that takes
+  // as many inputs (I704: range(1, 5) said only "range takes 1 input,
+  // given 2"; range from(1, 5) counts from a start).
+  const counted = /^([\p{L}_][\p{L}\p{N}_' ]*?) takes \d+ inputs?, given (\d+)$/u.exec(e.reason);
+  if (counted) {
+    const lib = LIBRARY.code as Code, n = +counted[2];
+    const sibling = Object.keys(LIBRARY.names).find((id) => { const d = lib.nodes[id]; const b = d?.kind === "def" && d.body ? lib.nodes[d.body] : null; return LIBRARY.names[id].startsWith(`${counted[1]} `) && !LIBRARY.hidden.has(id) && b?.kind === "lambda" && b.params.length === n; });
+    if (sibling) return { ...e, reason: `${e.reason}; ${LIBRARY.names[sibling]} takes ${n}` };
+  }
   // I537: "a" + "b" said only that add works only on a Number.
   if (/^add works only on a Number\b/.test(e.reason)) return { ...e, reason: `${e.reason}; ++ joins texts` };
   // And a List's item at, a Map's value at (I535: at([1, 2], 5) was read
@@ -1255,10 +1266,17 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // alone (`eta`). It was the last one the library defines, Float32's,
   // which rounded every number through a Float32 (I571).
   const meanings = (id: Id): Typed | null => {
-    const arity = (a: Id) => { const d = code.nodes[a]; const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null; return b?.kind === "lambda" ? b.params.length : -1; };
+    // A builtin's from its type (I562: show alone was Float64's, so
+    // map(xs, show) on a List Int was refused).
+    const arity = (a: Id) => {
+      const d = code.nodes[a];
+      if (d?.kind === "builtin") { const t = SIGS[a]?.(new Subst()); return t?.t === "fn" ? t.params.length : -1; }
+      const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null;
+      return b?.kind === "lambda" ? b.params.length : -1;
+    };
     const n = arity(id);
     if (!LIBRARY.code.nodes[id] || n < 1) return null;
-    const alts = Object.keys(names).filter((a) => names[a] === names[id] && fromLibrary(a) && (arity(a) === n || (code.nodes[a]?.kind === "builtin" && !!SIGS[a])) && !(LIBRARY.code.nodes[a] as NodeOf<"variant"> | undefined)?.private);
+    const alts = Object.keys(names).filter((a) => names[a] === names[id] && fromLibrary(a) && arity(a) === n && !(LIBRARY.code.nodes[a] as NodeOf<"variant"> | undefined)?.private);
     if (alts.length < 2) return null;
     const params = Array.from({ length: n }, (_, i) => ({ id: freshId(), name: `input ${i + 1}` }));
     return { params, body: { op: id, args: params.map((p) => ({ ref: p.id })), alts: [id, ...alts.filter((a) => a !== id)] }, eta: true };
@@ -1688,9 +1706,10 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     .filter((id) => !(fromLibrary(id) && (code.nodes[id] as NodeOf<"variant"> | undefined)?.private)))
     .sort((x, y) => +fromLibrary(x) - +fromLibrary(y) || +generic(y) - +generic(x) || +isOperation(code, y) - +isOperation(code, x));
   if (fns.length) return meanings(fns[0]) ?? { ref: fns[0] };
-  // x mod 2 reads as one name with spaces in it; mod isn't Ters (I516).
+  // x mod 2 reads as one name with spaces in it (I516); mod is a function,
+  // not an operator (I704: it said mod isn't Ters).
   const mod = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) ? /^(.+?)\s+mod\s+(.+)$/u.exec(t) : null;
-  if (mod) return { error: `mod isn't Ters: the remainder is remainder(${mod[1]}, ${mod[2]})` };
+  if (mod) return { error: `${mod[1]} mod ${mod[2]} isn't read: the remainder is remainder(${mod[1]}, ${mod[2]})` };
   // Other languages' words for a missing value and for truth (I537).
   if (/^(null|nil|None|undefined|Nothing)$/.test(t) && !scope.has(t)) return { error: `there's no ${t} in Ters: a value that may be missing is an Option, none or some(x)` };
   if (/^(True|False)$/.test(t) && !scope.has(t)) return { error: `nothing is named ${t} here; did you mean ${t.toLowerCase()}?` };
@@ -1840,7 +1859,7 @@ const ELSEWHERE: Record<string, string[]> = {
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], ceil: ["ceiling"],
-  indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
+  enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
 // A name as Ters calls it: its own, else the first of ELSEWHERE's there.
 function tersName(word: string, fns: string[]): string {
