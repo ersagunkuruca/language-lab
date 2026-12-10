@@ -1788,3 +1788,23 @@ test("hints write what Ters reads: (x) =>, append(k, [1]), larger, show (I904)",
   assert.match(said("Math.min(k, 1)"), /Ters's is smaller\(k, 1\)/);
   assert.match(said("string(k)"), /did you mean show/);
 });
+
+// I905: k !== 1 was told == isn't Ters; k.isdigit() isdigit(k) and k.at(1)
+// at(k, 1) "did you mean Nat"; round(k, 2) only that round takes 1 input;
+// k.unwrap() and k.getOrElse(0) a function nothing is named.
+test("!==, isdigit, at, round to places and unwrap are told Ters's (I905)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "elsenamed", kind: "function", params: ["k"] });
+  const said = (body: string) => { try { return text("replace", { at: "elsenamed", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("k !== 1"), /!== isn't Ters: not equal is ≠/);
+  assert.match(said("k.isdigit()"), /as in is digit\(k\)/);
+  assert.match(said('k.startswith("a")'), /as in starts with\(k, "a"\)/);
+  assert.match(said("k.at(1)"), /as in item at\(k, 1\)/);
+  assert.match(said("round(k, 2)"), /round takes 1 input, given 2; show decimals\(x, 2\)/);
+  assert.match(said("k.getOrElse(0)"), /first\(value of\(k\), else 0\) gives a default/);
+});

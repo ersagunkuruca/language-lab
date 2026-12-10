@@ -327,6 +327,8 @@ export function fill(code: Code, names: Names, info: Info, hole: Id, f: Filling,
 // reader stopped at. The reader's own words ("a binder", "unexpected text
 // at 3") named neither the token nor what to write instead.
 const FOREIGN: [RegExp, string, true?][] = [
+  // I905: k !== 1 was told == isn't Ters.
+  [/!==/, "not equal is ≠, as in x ≠ 1"],
   [/===?/, "equality is one =, as in if x = 1 then …"],
   [/&&/, "write and"],
   [/\|\|/, "write or"],
@@ -334,6 +336,12 @@ const FOREIGN: [RegExp, string, true?][] = [
   // a whole".
   [/!!/, "the item at a position is item at(xs, 0, otherwise)"],
   [/(?<![\p{L}\p{N}_'])if\s*\([^]*\)\s*\{/u, "an if with braces isn't read: a choice of two is if c then a else b, as in if x > 1 then 1 else 2", true],
+  // I722: Python's if c: a, an if with braces and no parentheses, Ruby's
+  // end, and an if with nothing after then said "nothing is named if x".
+  [/(?<![\p{L}\p{N}_'])if\s[^{:]*(?:\{|:)|(?<![\p{L}\p{N}_'])else\s*:|(?<![\p{L}\p{N}_'])(?:if|then|else)\b[^]*\send\s*$|(?<![\p{L}\p{N}_'])then\s*$/u, "a choice of two is if c then a else b, as in if x > 1 then 1 else 2", true],
+  [/^\s*unless\s/, "unless isn't Ters: a choice of two is if not c then a else b", true],
+  [/(?<![\p{L}\p{N}_'])match\s+[^]*?\swith\b|(?<=[\p{L}\p{N}_')\]]\s+)match\s*\{/u, "a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3", true],
+  [/^\s*try\s/, "Ters has no exceptions: abort(reason) stops with a reason, and attempt(() => …) keeps it as data, or a match with an abort(reason) case catches it", true],
   [/(?<![\p{L}\p{N}_')\]])!(?!=)/u, "write not, as in not (x < 1)"],  // I520: a pipe was said only to have a word that isn't Ters's.
   [/\|>/, "call the function on it, as in sum(map(xs, f))"],
   // I530: these were said as "unexpected text at 3", inside a call.
@@ -436,13 +444,13 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // A slice with the numbers it has (I717: xs[2:] was told take(drop(xs,
   // 1), 2) whatever its numbers).
   const plain = text.replace(/"(?:[^"\\]|\\.)*"/g, '""');
-  const sliced = /([\p{L}_][\p{L}\p{N}_']*)?\s*\[\s*([^\[\]:,"]*?)\s*:\s*([^\[\]:,"]*?)\s*\]/u.exec(plain);
+  const sliced = /([\p{L}_][\p{L}\p{N}_']*)?\s*\[\s*([^\[\]:,".]*?)\s*(?::|\.\.(?!\.))\s*([^\[\]:,"]*?)\s*\]/u.exec(plain);
   const before = sliced ? plain.slice(0, sliced.index + sliced[0].indexOf("[")).trimEnd() : "";
   if (sliced && (sliced[1] || /[)\]]$/.test(before))) {
     const [xs, a, b] = [sliced[1] ?? grouped(before), sliced[2], sliced[3]];
     const count = /^\d+$/.test(a) && /^\d+$/.test(b) ? `${Number(b) - Number(a)}` : `${b} − ${a}`;
     const part = !a && !b ? xs : !a ? `take(${xs}, ${b})` : !b ? `drop(${xs}, ${a})` : `take(drop(${xs}, ${a}), ${count})`;
-    return `[${a}:${b}] isn't Ters: a part of a list is ${part}`;
+    return `${sliced[0].slice(sliced[0].indexOf("["))} isn't Ters: a part of a list is ${part}`;
   }
   // A map's value by its key (I717: m["a"] was told “[   ]” isn't Ters).
   const keyed = /([\p{L}_][\p{L}\p{N}_']*)\s*\[\s*("(?:[^"\\]|\\.)*")\s*\]/u.exec(text);
@@ -720,6 +728,11 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // I723: xs.head said only that head belongs to one case of List.
+  if (/^(head|tail) belongs to one case of List;/.test(e.reason)) return { ...e, reason: `${e.reason}; the first item is item at(xs, 0, otherwise), the rest drop(xs, 1)` };
+  // I722: not x > 1 is (not x) > 1, said only "more than needs Bool here".
+  const negated = /(?<![\p{L}\p{N}_'])not\s+([\p{L}\p{N}_'.]+(?:\([^()]*\))?)\s*(>=|<=|!=|[<>=≤≥≠])\s*([^\s()]+)/u.exec(text);
+  if (negated && /^(less than|more than|at most|at least|equal|not equal) needs Bool here\b/.test(e.reason)) return { ...e, reason: `not ${negated[1]} ${negated[2]} ${negated[3]} reads as (not ${negated[1]}) ${negated[2]} ${negated[3]}: write not (${negated[1]} ${negated[2]} ${negated[3]})` };
   // I566: words("a b c") is the html module's text for a page; a word
   // counter was told only "length needs List a or Text here, got Html".
   if (/(?:^|[^\p{L}\p{N}_ ])\s*words\s*\(/u.test(text) && /\bhere, got Html\b(?! \()/.test(e.reason)) return { ...e, reason: e.reason.replace(/\bhere, got Html\b/, "here, got Html (words is the html module's text for a page: a text's words are split(t, \" \"))") };
@@ -760,6 +773,8 @@ function listsJoined(e: TEdit, text = ""): TEdit {
     const lib = LIBRARY.code as Code, n = +counted[2];
     const sibling = Object.keys(LIBRARY.names).find((id) => { const d = lib.nodes[id]; const b = d?.kind === "def" && d.body ? lib.nodes[d.body] : null; return LIBRARY.names[id].startsWith(`${counted[1]} `) && !LIBRARY.hidden.has(id) && b?.kind === "lambda" && b.params.length === n; });
     if (sibling) return { ...e, reason: `${e.reason}; ${LIBRARY.names[sibling]} takes ${n}` };
+    // I905: round(x, 2) said only that round takes 1 input.
+    if (counted[1] === "round" && n === 2) return { ...e, reason: `${e.reason}; show decimals(x, 2) writes x with 2 decimals` };
     if (counted[1] === "print") return { ...e, reason: `${e.reason}; ++ joins texts, as in print("a" ++ "b")` };
   }
   // A tuple's first on a list (I706: sort(xs).first listed eight tuple sizes).
@@ -1822,6 +1837,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
     // I902: k.first() was told first(k), the Choice's default.
     if (method && /^(first|head)$/.test(method[2]) && !call[2].trim()) return { error: `there's no function named ${call[1]}: the first item is item at(${method[1]}, 0, otherwise)` };
+    // I905: an Option's value taken (k.unwrap(), k.getOrElse(0)) was told
+    // unwrap(k), which nothing is named.
+    if (method && /^(unwrap|unwrapOr|unwrap_or|getOrElse|get_or_else|orElse|or_else|expect)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a value that may be missing is an Option, and first(value of(${method[1]}), else ${call[2].trim() && !/^expect$/.test(method[2]) ? call[2].trim() : "d"}) gives a default` };
     if (method && /^(is ?empty|isEmpty|empty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list is empty when ${method[1]} = []` };
     // Named as Ters names it (I701: xs.indexOf(1) was told indexOf(xs, 1),
     // which nothing has).
@@ -1876,6 +1894,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       // A function by that name is called on the value, not read off it
       // (I517: xs.length said only that there's no field named length).
       const fn = offered(Object.keys(names).filter((id) => names[id] === word && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
+      // I723: xs.isEmpty said only that there's no field named isEmpty.
+      if (/^(is ?empty|isEmpty|empty)$/.test(word)) return { error: `there's no field named ${word}: a list is empty when ${t.slice(0, dot).trim()} = []` };
       // Or by the name Ters gives it (I714: "a".len said only that there's
       // no field named len, Math.PI that there's none named PI).
       if (!fn && /^(Math\.)?(PI|pi)$/.test(t.trim())) return { error: `there's no field named ${word}: π isn't named in the library; write 3.141592653589793` };
@@ -2087,10 +2107,10 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
 // Ters's names for what other languages call so (I536: head, len and
 // includes were said to be near read, nothing and nothing).
 const ELSEWHERE: Record<string, string[]> = {
-  head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
+  head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], at: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], string: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
-  String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
+  String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], zip: ["zipped"], panic: ["abort"], error: ["abort"], die: ["abort"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
@@ -2123,7 +2143,9 @@ function tersName(word: string, fns: string[], args = ""): string {
   if (/=>|↦/.test(args) && fns.includes(GIVEN_FUNCTION[word] ?? "")) return GIVEN_FUNCTION[word];
   // I900: startsWith and ends_with are Ters's starts with and ends with.
   const spaced = word.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase();
-  return fns.includes(word) ? word : (ELSEWHERE[word] ?? []).find((n) => fns.includes(n)) ?? noted(word).find((n) => fns.includes(n)) ?? (fns.includes(spaced) ? spaced : word);
+  // I905: k.isdigit() and startswith run the words together.
+  const squashed = /^[a-z]+$/.test(word) ? fns.find((n) => n.includes(" ") && n.replace(/ /g, "") === word) : undefined;
+  return fns.includes(word) ? word : (ELSEWHERE[word] ?? []).find((n) => fns.includes(n)) ?? noted(word).find((n) => fns.includes(n)) ?? (fns.includes(spaced) ? spaced : squashed ?? word);
 }
 // Library functions whose note starts with the name typed, as it is called
 // elsewhere: filter is keep.

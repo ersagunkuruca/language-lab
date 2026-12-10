@@ -536,6 +536,31 @@ test("a function written as a step, a trailing ;, and a comment", () => {
   assert.equal(fill("f", ["x"], "show(x -- 1)"), "f(x) = show(x − −1)");
 });
 
+// I722: other languages' ifs and matches said "nothing is named if x",
+// not x > 1 "more than needs Bool here", panic("e") "no function named".
+test("other languages' if, match, try and panic, and not x > 1", () => {
+  const { fill } = session();
+  const choice = "refused: a choice of two is if c then a else b, as in if x > 1 then 1 else 2";
+  assert.equal(fill("a", ["x"], "if x > 1: 1 else: 2"), choice);
+  assert.equal(fill("b", ["x"], "if x > 1 { 1 } else { 2 }"), choice);
+  assert.equal(fill("c", ["x"], "if x > 1 then 1 else 2 end"), choice);
+  assert.equal(fill("d", ["x"], "match x with 1 -> 2"), "refused: a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3");
+  assert.match(fill("e", ["x"], "try show(1)"), /^refused: Ters has no exceptions: abort\(reason\)/);
+  assert.equal(fill("f", ["x"], "panic(\"e\")"), "refused: there's no function named panic; did you mean abort?");
+  assert.equal(fill("g", ["x"], "not x > 1"), "refused: not x > 1 reads as (not x) > 1: write not (x > 1)");
+  assert.equal(fill("h", ["x"], "if x > 1 then \"a: b\" else \"c\""), "h(x) =\nif x > 1 then \"a: b\" else \"c\"");
+});
+
+// I723: xs.head said only that head belongs to one case of List,
+// xs.isEmpty that no field has the name, xs[0..2] item at.
+test("xs.head, xs.isEmpty, xs.zip and xs[0..2] are told Ters's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.head)"), "refused: head belongs to one case of List; use a match to reach it, or say in the other cases that their field is the same one; the first item is item at(xs, 0, otherwise), the rest drop(xs, 1)");
+  assert.equal(fill("b", ["xs"], "show(xs.isEmpty)"), "refused: there's no field named isEmpty: a list is empty when xs = []");
+  assert.equal(fill("c", ["xs"], "show(xs.zip(xs))"), "refused: there's no function named xs.zip: a function is called on the value, as in zipped(xs, xs)");
+  assert.equal(fill("d", ["xs"], "show(xs[0..2])"), "refused: [0..2] isn't Ters: a part of a list is take(drop(xs, 0), 2)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
