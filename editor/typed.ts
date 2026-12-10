@@ -350,6 +350,9 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I700: Python's a if c else b was said as "“if” isn't read".
   [/(?<=[\p{L}\p{N}_')\]]\s+)if\s+(?:(?!\bthen\b)[\s\S])+?\selse\b/u, "a if c else b isn't Ters: a choice of two is if c then a else b", true],
   [/\blambda\b|\\(?=[\p{L}_])/u, "a function is (x) => x + 1"],
+  // I709: these were said as "“(x)” isn't read" and "nothing is named fn x".
+  [/(?<=\)\s*)->|\|[\p{L}_][\p{L}\p{N}_', ]*\||(?<![\p{L}\p{N}_'])(?:fn|fun|function)\s+[\p{L}_][\p{L}\p{N}_']*\s*(?:=>|->)/u, "a function is (x) => x + 1"],
+  [/=</, "at most is <=, as in x <= 1"],
   // I538: braces and single quotes were said as "unexpected text at 2".
   // I559: only braces around items, not steps (`{ c = 3; max(2, c) }`
   // led with this, hiding "no function named max").
@@ -397,6 +400,13 @@ export function readError(text: string, error: string, code: Code, names: Names,
   const indexed = /"(?:[^"\\]|\\.)*"\s*(\[[^\[\]]*\])/.exec(text);
   if (indexed) return `${indexed[1]} isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, otherwise)`;
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
+  // I709: a function written as its body alone, keep(xs, x > 1), said only
+  // that nothing is named x.
+  const unnamed = /^nothing is named ([\p{L}_][\p{L}\p{N}_']*) here/u.exec(error);
+  if (unnamed) {
+    const body = new RegExp(`\\b(map|keep|drop where|any pass|all pass|sort by|position where|first where|for each|count where)\\(\\s*([^,()]+),\\s*([^()]*(?<![\\p{L}\\p{N}_'])${unnamed[1]}(?![\\p{L}\\p{N}_'])[^()]*)\\)`, "u").exec(text);
+    if (body) return `nothing is named ${unnamed[1]} here: a function of ${unnamed[1]} is written (${unnamed[1]}) => ${body[3].trim()}, as in ${body[1]}(${body[2].trim()}, (${unnamed[1]}) => ${body[3].trim()})`;
+  }
   // An if with no else, return (I560) and def or var (I561), unless a name of the program's
   // starts so.
   const own = (w: string) => [...(scope?.keys() ?? []), ...Object.values(names)].some((n) => n.startsWith(w));

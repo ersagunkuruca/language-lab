@@ -388,6 +388,18 @@ test("drop(2, xs) and map(f, xs) are told the inputs go the other way round", ()
   assert.doesNotMatch(fill("e", [], "with state(0, () => { y = get state() ++ \"a\"; 3 })"), /other way round/);
 });
 
+// I709: a function written as its body alone, or as other languages
+// write one, is told (x) => …
+test("keep(xs, x > 1), (x) -> x, |x| x, fn x => x and =< are told Ters's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(keep(xs, x > 1))"), "refused: nothing is named x here: a function of x is written (x) => x > 1, as in keep(xs, (x) => x > 1)");
+  assert.equal(fill("b", ["xs"], "show(map(xs, (x) -> x + 1))"), "refused: -> isn't Ters: a function is (x) => x + 1");
+  assert.equal(fill("c", ["xs"], "show(map(xs, |x| x + 1))"), "refused: |x| isn't Ters: a function is (x) => x + 1");
+  assert.equal(fill("d", ["xs"], "show(map(xs, fn x => x + 1))"), "refused: fn x => isn't Ters: a function is (x) => x + 1");
+  assert.equal(fill("e", [], "show(1 =< 2)"), "refused: =< isn't Ters: at most is <=, as in x <= 1");
+  assert.equal(fill("f", [], "show(y + 1)"), "refused: nothing is named y here");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
