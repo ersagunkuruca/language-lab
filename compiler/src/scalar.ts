@@ -4711,7 +4711,18 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     if (later && fibers) return { k: "rt", fn: `fhandle:${n.id}:${e}:${now.join(",")}:${fin ? "fin" : "-"}`, args: [body, ...cases, ...finished], host: { t, partial: true } };
     // WebAssembly (C325): the same continuation passing, made of closures
     // over the handler stack (laterHandler).
+    // A handler inside code that waits for one outside it (C185): a case's
+    // rest may wait too (an operation of with state's in the code's rest,
+    // whose case answers without resuming), so its type takes where its
+    // answer goes, as on JavaScript below (I580).
+    const restsWait = () => ops.forEach((v, i) => {
+      const a = arms.find((x) => x.variant === v)!;
+      if (now.includes(i)) return;
+      const rt = zonk(a.binds[a.binds.length - 1]), st = stype(rt);
+      if (rt.t === "fn" && st && typeof st === "object" && "params" in st && !st.several && info.subst.resolveRow(rt.eff).effs.some((x) => laterEffs.has(x))) throw new NeedsSeveral(st.key);
+    });
     if (later && !opts.host) {
+      if (waitingIn(f)) restsWait();
       return laterHandler(e, cases as Extract<SExpr, { k: "closure" }>[], body as Extract<SExpr, { k: "closure" }>, t, tb, now, how === "k", f, waitingIn(f), finished[0] as Extract<SExpr, { k: "closure" }> | undefined);
     }
     if (later) {
@@ -4725,12 +4736,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // answer goes.
       const inWaiting = waitingIn(f);
       if (!inWaiting) return { k: "rt", fn: name, args: [body, ...cases, ...finished], host: { t, partial: true } };
-      ops.forEach((v, i) => {
-        const a = arms.find((x) => x.variant === v)!;
-        if (now.includes(i)) return;
-        const rt = zonk(a.binds[a.binds.length - 1]), st = stype(rt);
-        if (rt.t === "fn" && st && typeof st === "object" && "params" in st && !st.several && info.subst.resolveRow(rt.eff).effs.some((x) => laterEffs.has(x))) throw new NeedsSeveral(st.key);
-      });
+      restsWait();
       return { k: "world", op: `${name}:out`, aborts: false, args: [body, ...cases, ...finished], t, suspends: true };
     }
     // JavaScript's too where the code has several answers (I486): the
