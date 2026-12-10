@@ -684,6 +684,18 @@ test("a unit with · in it reads back as the view prints it", () => {
   assert.equal(fill("d", ["x"], "show(2.0 m · 3.0 m)"), "d(x) = show(2 m · 3 m)");
 });
 
+// I734: add(seen, x) with seen a Set said "nothing fits whichever add …
+// is meant: add works only on a Number …" (Language lane's Dijkstra
+// probe); a set's is add item, a map's put, a list's append.
+test("add on a set, a map or a list names their own function", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], 's = as set(["a"]); show(add(s, "b"))'), "refused: add adds numbers: an item goes into a set with add item(s, x)");
+  assert.equal(fill("b", ["x"], "show(add(as set([1]), 2))"), "refused: add adds numbers: an item goes into a set with add item(s, x)");
+  assert.equal(fill("c", ["x"], "show(add(empty map, 1))"), "refused: add adds numbers: a key's value goes into a map with put(m, k, v)");
+  assert.equal(fill("d", ["x"], 'show(add(["a"], "b"))'), "refused: add adds numbers: an item goes on a list with append(xs, [x])");
+  assert.equal(fill("e", ["x"], "show(add(1, 2))"), "e(x) = show(1 + 2)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
