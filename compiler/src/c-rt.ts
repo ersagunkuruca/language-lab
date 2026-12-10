@@ -1536,6 +1536,12 @@ static void lab__fstart(lab__frame *h, int e, void (*entry)(lab__frame *)) {
   lab__fnew = h;
   lab__fpush(h);
 }
+// A fiber given back: one that finished, or a branch race dropped while
+// it waited (I750), whose stack would otherwise stay mapped.
+static void lab__fdrop(lab__frame *h) {
+  if (h->fiber) { LAB_CFREE(&h->fiber->ctx); lab__fdone(h->fiber->stack); free(h->fiber); h->fiber = 0; }
+  free(h->off); h->off = 0; free(h->hs); h->hs = 0;
+}
 // Into the fiber where the handled code is, until it performs one of the
 // frame's operations (its number) or finishes (-1).
 static int lab__fgo(lab__frame *h) {
@@ -1544,7 +1550,7 @@ static int lab__fgo(lab__frame *h) {
   h->hbase = lab_hn - h->hback; h->hback = 0;
   LAB_CSWAP(&h->driver, &h->at->ctx);
   lab__fcur = prev;
-  if (h->op < 0) { LAB_CFREE(&h->fiber->ctx); lab__fdone(h->fiber->stack); free(h->fiber); h->fiber = 0; free(h->off); h->off = 0; free(h->hs); h->hs = 0; }
+  if (h->op < 0) lab__fdrop(h);
   return h->op;
 }
 static void lab__fperform(int e, int op) {
