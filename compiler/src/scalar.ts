@@ -5445,14 +5445,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       }
     }
     // This together's frame's case: the branch running waits on the
-    // ticket, its rest to run with the frames from this one up on again.
+    // ticket, its rest to run with the frames from this one up on again,
+    // an abort in it caught by an attempt it was inside (I810).
     const sbi = g.locals.push(sb) - 1, cbi = g.locals.push(cb) - 1, di = g.locals.push("i32") - 1, li = g.locals.push(lt) - 1;
     const parks = madeClosure(park, [sL(cbi), sL(di)], [cb, "i32"], `${g.name}.simpark`, g.def, [T, kt], "i32", true, (cap, h) => {
       const seg = h.locals.push("host") - 1, sv = h.locals.push(slot) - 1;
       const rest = madeClosure(kt, [sL(2), sL(seg)], [kt, "host"], `${g.name}.simparked`, g.def, ["int"], "i32", true, (c2, h2) => {
         const d = h2.locals.push("i32") - 1;
         return { k: "let", i: d, value: sRt(`hdepth:${SIMBR}`), body: { k: "let", i: h2.locals.push("i32") - 1, value: sRt(`hon:${SIMBR}`, [c2(1)]),
-          body: { k: "released", body: { k: "apply", fn: c2(0), t: kt, args: [sL(1)], tail: false, tmp: h2.locals.push(kt) - 1 }, release: sRt(`hcut:${SIMBR}`, [sL(d)]), t: "i32", st: h2.locals.push("i32") - 1 } } };
+          body: { k: "released", body: catching(h2, sL(d), { k: "apply", fn: c2(0), t: kt, args: [sL(1)], tail: false, tmp: h2.locals.push(kt) - 1 }), release: sRt(`hcut:${SIMBR}`, [sL(d)]), t: "i32", st: h2.locals.push("i32") - 1 } } };
       });
       return { k: "let", i: seg, value: sRt(`hfrom:${SIMBR}`, [cap(1)], "host"), body: { k: "let", i: sv, value: sGet(cap(0), cb, 0),
         body: sSet(sL(sv), slot, 1, sL(1), sSet(sL(sv), slot, 2, rest, sSet(sL(sv), slot, 0, sNum(1), sYes))) } };
