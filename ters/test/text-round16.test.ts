@@ -573,6 +573,20 @@ test("a pipe as its call, a return in braces, and a value where a function goes"
   assert.equal(fill("e", ["xs"], "show(map(xs, () => 1))"), "refused: map needs (a) -> b here, got () -> a; the function map is given takes one input, as in (x) => …");
 });
 
+// I725: a map's methods were told a name nothing has (k.delete(1) as
+// delete(k, 1), k.getOrDefault(1, 0) as getOrDefault(k, 1, 0)).
+test("a map's methods point at Ters's map functions", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["k"], "show(k.delete(1))"), "refused: there's no function named k.delete: a function is called on the value, as in remove key(k, 1)");
+  assert.equal(fill("b", ["k"], "show(k.containsKey(1))"), "refused: there's no function named k.containsKey: a function is called on the value, as in has key(k, 1)");
+  assert.equal(fill("c", ["k"], "show(k.items())"), "refused: there's no function named k.items: a function is called on the value, as in entries of(k)");
+  assert.equal(fill("d", ["k"], "show(k.getOrDefault(1, 0))"), "refused: there's no function named k.getOrDefault: a key's value with a default is first(value at(k, 1), else 0)");
+  assert.equal(fill("e", ["k"], "show(k.isNotEmpty())"), "refused: there's no function named k.isNotEmpty: a list has items when k ≠ []");
+  assert.equal(fill("f", ["k"], "show(dict())"), "refused: there's no function named dict; did you mean as map?");
+  assert.equal(fill("g", ["k"], "show(k.toDouble())"), "refused: there's no function named k.toDouble: a function is called on the value, as in as float64(k)");
+  assert.equal(fill("h", ["k"], "show(k.has(1))"), "refused: there's no function named k.has: a function is called on the value, as in has key(k, 1)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
