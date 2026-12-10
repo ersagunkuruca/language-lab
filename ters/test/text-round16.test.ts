@@ -468,6 +468,17 @@ test("a text after a comma is an item, and reduce on a value is told a fold", ()
   assert.equal(fill("e", ["xs"], "show(float(1))"), "refused: there's no function named float; did you mean as float64?");
 });
 
+// I716: xs.find(f) was told find(xs, f), a text's find; x.toFixed(2)
+// toFixed(x, 2); "ab".trim() trim("ab") as if something had it.
+test("a method given a function, toFixed, and a written value's method nothing has", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.find((x) => x > 1))"), "refused: there's no function named xs.find: a function is called on the value, as in first where(xs, (x) => x > 1)");
+  assert.equal(fill("b", ["xs"], "show(xs.map((x) => x).find((x) => x > 1))"), "refused: there's no field named find: a function is called on the value, as in first where(map(xs, (x) => x), (x) => x > 1)");
+  assert.equal(fill("c", ["x"], "show(x.toFixed(2))"), "refused: there's no function named x.toFixed: a function is called on the value, as in show decimals(x, 2)");
+  assert.equal(fill("d", ["x"], "show(\"ab\".trim())"), "refused: there's no field named trim: a function is called on the value, as in trim(\"ab\"), though nothing is named trim");
+  assert.equal(fill("e", ["x"], "show(\"ab\".find(\"a\"))"), "refused: there's no field named find: a function is called on the value, as in find(\"ab\", \"a\")");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
