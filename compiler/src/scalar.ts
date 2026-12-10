@@ -1241,6 +1241,35 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   if (handledHere(WAIT_OP)) laterOps.set(WAIT_OP, WAIT);
   if (handledHere(NOW_OP)) laterOps.set(NOW_OP, TIME);
   const laterEffs = new Set(laterOps.values());
+  // Answered later and not lowered around several answers (I583): on
+  // WebAssembly every such effect; on JavaScript one whose case keeps
+  // the rest to run after it answers (with state's `(s) => rest(s)(s)`),
+  // since the search's next choice isn't in the rest it keeps. C runs
+  // both on fibers.
+  const keepsRest = (e: Id): boolean => (nodesOfKindIn(code.nodes, "arm") as NodeOf<"arm">[]).some((a) => {
+    if (info.owner.get(a.variant) !== e || a.binds.length <= (code.nodes[a.variant] as NodeOf<"variant">).fields.length) return false;
+    const rest = a.binds[a.binds.length - 1], inPlace = new Set(subtree(code, a.body).flatMap((x) => { const c = code.nodes[x]; return c && isCall(c) && code.nodes[c.fn]?.kind === "lambda" ? [c.fn] : []; }));
+    return subtree(code, a.body).some((x) => { const l = code.nodes[x]; return l?.kind === "lambda" && !inPlace.has(l.id) && subtree(code, l.body).some((y) => { const r = code.nodes[y]; return r?.kind === "ref" && r.target === rest; }); });
+  });
+  const notAroundSeveral = (e: Id) => laterEffs.has(e) && !fibers && (!opts.host || keepsRest(e));
+  // A handler of one around an action whose choices go out past it: C's
+  // fiber runs the action once, not by a rest it's given (I584).
+  const notHandledAroundSeveral = (e: Id) => laterEffs.has(e) && (fibers || notAroundSeveral(e));
+  // The effect a call's function handles around an action it's given
+  // that has several answers: one its input's row has and its own hasn't.
+  const aroundSeveral = (n: Call): Id | undefined => {
+    const fn = code.nodes[n.fn], declared = fn?.kind === "ref" ? info.schemes.get(fn.target)?.type : undefined;
+    const t = declared && info.subst.zonk(declared);
+    if (t?.t !== "fn") return undefined;
+    const own = info.subst.resolveRow(t.eff).effs;
+    for (const [j, p] of t.params.entries()) {
+      const a = code.nodes[n.args[j]];
+      if (p.t !== "fn" || a?.kind !== "lambda") continue;
+      const e = info.subst.resolveRow(p.eff).effs.find((x) => notHandledAroundSeveral(x) && !own.includes(x));
+      if (e && ownEffects(code, info, a.body)?.has(CHOICE)) return e;
+    }
+    return undefined;
+  };
   const tailEffs = new Set([...tailOps.values(), ...laterEffs]);
   // The program's own effects C keeps on its handler stack (L213c4): not
   // a host's.
@@ -1728,6 +1757,11 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           if (!opts.printed?.(code, n.id)) try { return writtenSolve(n, env, f, tail); } catch (e) { if (!(e instanceof Refused)) throw e; }
           return solveUse(n, env, f, tail);
         }
+        // A function given an action with several answers whose own
+        // effect it handles around it (with state's State), answered later
+        // (I583).
+        const around = aroundSeveral(n);
+        if (around) throw new Refused(`handles ${nm(around)} around several answers (not lowered yet, I583)`);
         // g(f(a), f(b)) in f's own body (C61 e): the two calls of f given to
         // the runtime, which may run them on other cores (branches-rt.ts
         // `both`), the first's answer back and the second's after it.
@@ -4703,6 +4737,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const ops = (code.nodes[(code.nodes[e] as NodeOf<"def">).body!] as NodeOf<"typedef">).variants;
     const arms = n.arms.map((a) => code.nodes[a] as NodeOf<"arm">);
     if (!ops.every((v) => arms.some((a) => a.variant === v))) throw new Refused(`handles only some of ${nm(e)}'s operations`);
+    if (later && notHandledAroundSeveral(e) && ownEffects(code, info, n.scrutinee)?.has(CHOICE)) throw new Refused(`handles ${nm(e)} around several answers (not lowered yet, I583)`);
     // A closure of `params` giving what `body` gives, made as a lambda is.
     const closureOf = (at: Id, params: Id[], ts: LType[], body: Id, result: LType): SExpr => {
       const ft = fnOf(ts, result);
@@ -6522,6 +6557,8 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         return { k: "attempt", body: found, res, ok: { k: "local", i: res }, otherwise: expr(dflt!, env, f, false), t };
       }
     }
+    const st = zonk(n.args[0]), inside = st.t === "fn" ? st.eff.effs.find(notAroundSeveral) : undefined;
+    if (inside) throw new Refused(`performs ${nm(inside)} inside ${kind}, its handler outside (not lowered yet, I583)`);
     if (target === S.first) { const only = soleSolve(search); if (only) firstOnly.add(only); }
     // A first of a call of a definition that is one such solve (relations'
     // to polar, a family of answers): the definition's body written in
