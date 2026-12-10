@@ -1715,3 +1715,19 @@ test("a method's name told as Ters spells it, or said to be nothing's (I900)", a
   assert.match(said("k.trim()"), /as in trim\(k\), though nothing is named trim\s/);
   assert.match(said("float(k)"), /no function named float; did you mean as float64/);
 });
+
+// I901: 1.0e21 was stored as JS's "1e+21", and every runner stopped on it
+// ("Cannot convert 1e+21 to a BigInt"); a whole number written with an
+// exponent keeps its exact digits.
+test("a whole number written with an exponent keeps its digits (I901)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "big", kind: "function", params: ["k"] });
+  assert.match(text("replace", { at: "big", find: "□", text: "show(1.0e21 + 1)" }), /big#\w+\(k#\w+\) = show\(1000000000000000000000 \+ 1\)/);
+  text("define", { name: "small", kind: "function", params: ["k"] });
+  assert.match(text("replace", { at: "small", find: "□", text: "show(2.5e-3)" }), /show\(0\.0025\)/);
+});

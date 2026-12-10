@@ -74,6 +74,10 @@ const programs: [string, string, [string, string[], string][]?][] = [
   // Wait (simulated's world answers them), yet on WebAssembly its code
   // takes the rest, so compiling it stopped on NeedsSeveral (I753).
   ["b\na\ndone([\"a\", \"b\"])\n", "print(show(attempt(() => sim(3.0))))", [["sim", ["seed"], "simulated(seed, () => together([() => { t = start timer(20.0); await(t); print(\"a\"); \"a\" }, () => { t = start timer(10.0); await(t); print(\"b\"); \"b\" }]))"]]],
+  // attempt inside a branch under simulated: the branch's rest, parked on
+  // its timer, ran later without the attempt's frame, so the abort after
+  // the await went out of the program on WebAssembly (I810).
+  ["[done(\"a\"), refused(\"big\"), done(\"c\")]\n", "print(show(simulated(1.0, () => together([() => br(1.0, \"a\"), () => br(3.0, \"b\"), () => br(2.0, \"c\")]))))", [["br", ["d", "s"], "attempt(() => { t = start timer(d); await(t); if d > 2.0 then abort(\"big\") else s })"]]],
 ];
 
 test("together and race on JavaScript, WebAssembly and C run their branches by time, as the evaluator does (C412)", () => {

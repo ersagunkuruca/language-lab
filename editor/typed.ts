@@ -2015,6 +2015,16 @@ const ELSEWHERE: Record<string, string[]> = {
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
+// The digits of a whole number written with an exponent, exactly:
+// 1.0e21 is 1000000000000000000000; undefined where it isn't whole.
+function wholeDigits(t: string): string | undefined {
+  const m = /^(\d*)(?:\.(\d*))?e([+-]?\d+)$/i.exec(t);
+  if (!m) return undefined;
+  let digits = `${m[1]}${m[2] ?? ""}`, exp = Number(m[3]) - (m[2] ?? "").length;
+  while (exp < 0 && digits.endsWith("0")) { digits = digits.slice(0, -1); exp++; }
+  if (exp < 0 || exp > 10000) return undefined;
+  return BigInt(`${digits || "0"}${"0".repeat(exp)}`).toString();
+}
 // A name as Ters calls it: its own, else the first of ELSEWHERE's there.
 function tersName(word: string, fns: string[]): string {
   // I900: startsWith and ends_with are Ters's starts with and ends with.
@@ -2180,9 +2190,17 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
   // 2]`. The text's numbers, outside quotes, in order; each whole number
   // the value has takes the first one left that reads as it.
   const typedDigits = [...text.replace(/"(?:[^"\\]|\\.)*"/g, '""').matchAll(/(?<![\p{L}\p{N}_.'])\d+(?![\p{L}\p{N}_.']|e[+-]?\d)/giu)].map((m) => m[0]);
+  // A whole number typed with an exponent, 1.0e21, keeps its exact digits
+  // too (I901: it was stored as JS's "1e+21", which no runner reads).
+  const typedExponents = [...text.replace(/"(?:[^"\\]|\\.)*"/g, '""').matchAll(/(?<![\p{L}\p{N}_.'])(?:\d+\.?\d*|\.\d+)e[+-]?\d+(?![\p{L}\p{N}_'])/giu)].map((m) => m[0]);
   const digitsOf = (v: number): string | undefined => {
     const i = typedDigits.findIndex((d) => Number(d) === Math.abs(v));
-    if (i < 0) return undefined;
+    if (i < 0) {
+      const j = typedExponents.findIndex((d) => Number(d) === Math.abs(v) && wholeDigits(d) !== undefined);
+      if (j < 0) return undefined;
+      const d = wholeDigits(typedExponents.splice(j, 1)[0])!;
+      return v < 0 ? `-${d}` : d;
+    }
     const [d] = typedDigits.splice(i, 1);
     return v < 0 ? `-${d}` : d;
   };
