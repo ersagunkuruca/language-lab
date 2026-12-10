@@ -152,3 +152,30 @@ test("State inside a search with several answers is refused on JavaScript and We
     assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want, "native");
   }
 });
+
+// I583's refusal took in the world's waits on JavaScript, which go on by a
+// resumed run (C181): a search that awaits compiled before and was then
+// refused. Only a program's own handler of them (simulated) around such a
+// search is refused there, as State's is: it printed (0, 0) for (2, 10)
+// (I587).
+test("a search that awaits compiles on JavaScript; simulated around one is refused, not answered wrongly (I587)", () => {
+  const cases: [string, string, boolean][] = [
+    ["[2, 3]\n", "print(show(together([() => count(() => { x = one of(range(5)); t = start timer(1.0); await(t); if x > 2 then x else fail() }), () => 3])))", true],
+    ["(2, 10)\n", "print(show(simulated(0, () => first(() => { x = one of([1, 2, 3]); t = start timer(5.0); await(t); if x = 2 then (x, now()) else fail() }, else (0, 0.0)))))", false],
+  ];
+  for (const [want, text, compiles] of cases) {
+    const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+    writeFileSync(join(dir, "names.default.json"), "{}\n");
+    const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+    ask("open", { path: dir });
+    ask("define", { name: "main", kind: "function", params: [] });
+    ask("replace", { at: "main", find: "□", text });
+    assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, want);
+    const js = join(dir, "..", "p.mjs"), r = spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env });
+    if (!compiles) { assert.notEqual(r.status, 0); assert.match(r.stderr, /handles Await around several answers/); continue; }
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, want);
+  }
+});
