@@ -327,6 +327,8 @@ export function fill(code: Code, names: Names, info: Info, hole: Id, f: Filling,
 // reader stopped at. The reader's own words ("a binder", "unexpected text
 // at 3") named neither the token nor what to write instead.
 const FOREIGN: [RegExp, string, true?][] = [
+  // I905: k !== 1 was told == isn't Ters.
+  [/!==/, "not equal is ≠, as in x ≠ 1"],
   [/===?/, "equality is one =, as in if x = 1 then …"],
   [/&&/, "write and"],
   [/\|\|/, "write or"],
@@ -771,6 +773,8 @@ function listsJoined(e: TEdit, text = ""): TEdit {
     const lib = LIBRARY.code as Code, n = +counted[2];
     const sibling = Object.keys(LIBRARY.names).find((id) => { const d = lib.nodes[id]; const b = d?.kind === "def" && d.body ? lib.nodes[d.body] : null; return LIBRARY.names[id].startsWith(`${counted[1]} `) && !LIBRARY.hidden.has(id) && b?.kind === "lambda" && b.params.length === n; });
     if (sibling) return { ...e, reason: `${e.reason}; ${LIBRARY.names[sibling]} takes ${n}` };
+    // I905: round(x, 2) said only that round takes 1 input.
+    if (counted[1] === "round" && n === 2) return { ...e, reason: `${e.reason}; show decimals(x, 2) writes x with 2 decimals` };
     if (counted[1] === "print") return { ...e, reason: `${e.reason}; ++ joins texts, as in print("a" ++ "b")` };
   }
   // A tuple's first on a list (I706: sort(xs).first listed eight tuple sizes).
@@ -1833,6 +1837,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
     // I902: k.first() was told first(k), the Choice's default.
     if (method && /^(first|head)$/.test(method[2]) && !call[2].trim()) return { error: `there's no function named ${call[1]}: the first item is item at(${method[1]}, 0, otherwise)` };
+    // I905: an Option's value taken (k.unwrap(), k.getOrElse(0)) was told
+    // unwrap(k), which nothing is named.
+    if (method && /^(unwrap|unwrapOr|unwrap_or|getOrElse|get_or_else|orElse|or_else|expect)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a value that may be missing is an Option, and first(value of(${method[1]}), else ${call[2].trim() && !/^expect$/.test(method[2]) ? call[2].trim() : "d"}) gives a default` };
     if (method && /^(is ?empty|isEmpty|empty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list is empty when ${method[1]} = []` };
     // Named as Ters names it (I701: xs.indexOf(1) was told indexOf(xs, 1),
     // which nothing has).
@@ -2100,7 +2107,7 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
 // Ters's names for what other languages call so (I536: head, len and
 // includes were said to be near read, nothing and nothing).
 const ELSEWHERE: Record<string, string[]> = {
-  head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
+  head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], at: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], string: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], zip: ["zipped"], panic: ["abort"], error: ["abort"], die: ["abort"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
@@ -2136,7 +2143,9 @@ function tersName(word: string, fns: string[], args = ""): string {
   if (/=>|↦/.test(args) && fns.includes(GIVEN_FUNCTION[word] ?? "")) return GIVEN_FUNCTION[word];
   // I900: startsWith and ends_with are Ters's starts with and ends with.
   const spaced = word.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase();
-  return fns.includes(word) ? word : (ELSEWHERE[word] ?? []).find((n) => fns.includes(n)) ?? noted(word).find((n) => fns.includes(n)) ?? (fns.includes(spaced) ? spaced : word);
+  // I905: k.isdigit() and startswith run the words together.
+  const squashed = /^[a-z]+$/.test(word) ? fns.find((n) => n.includes(" ") && n.replace(/ /g, "") === word) : undefined;
+  return fns.includes(word) ? word : (ELSEWHERE[word] ?? []).find((n) => fns.includes(n)) ?? noted(word).find((n) => fns.includes(n)) ?? (fns.includes(spaced) ? spaced : squashed ?? word);
 }
 // Library functions whose note starts with the name typed, as it is called
 // elsewhere: filter is keep.
