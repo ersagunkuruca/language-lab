@@ -743,6 +743,10 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   const wanting = /^(\p{L}[\p{L} ]*?) needs \((\w+)\) -> \w+ here, got (.+)$/u.exec(e.reason);
   if (wanting && /^\(\) ->/.test(wanting[3])) return { ...e, reason: `${e.reason}; the function ${wanting[1]} is given takes one input, as in (x) => …` };
   if (wanting && !/^\(/.test(wanting[3])) return { ...e, reason: `${e.reason}; a function goes here, as in (x) => …` };
+  // I726: abs -1 is abs minus 1, and said only "nothing fits whichever
+  // show, subtract or abs is meant".
+  const minus = /(?:^|[(,=\s])([\p{L}_][\p{L}\p{N}_']*)\s+[-−]\s*(\d[\d.]*|[\p{L}_][\p{L}\p{N}_']*)/u.exec(text);
+  if (minus && /\bsubtract needs [^;]* here, got \(/.test(e.reason)) return { ...e, reason: `${minus[1]} -${minus[2]} reads as ${minus[1]} minus ${minus[2]}: a function's inputs go in parentheses, as in ${minus[1]}(-${minus[2]})` };
   // I723: xs.head said only that head belongs to one case of List.
   if (/^(head|tail) belongs to one case of List;/.test(e.reason)) return { ...e, reason: `${e.reason}; the first item is item at(xs, 0, otherwise), the rest drop(xs, 1)` };
   // I722: not x > 1 is (not x) > 1, said only "more than needs Bool here".
@@ -1954,6 +1958,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // not an operator (I704: it said mod isn't Ters).
   const mod = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) ? /^(.+?)\s+mod\s+(.+)$/u.exec(t) : null;
   if (mod) return { error: `${mod[1]} mod ${mod[2]} isn't read: the remainder is remainder(${mod[1]}, ${mod[2]})` };
+  // I726: x as Int said only that nothing is named x as Int; a cast is a
+  // function, as int(x).
+  const cast = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !scope.has(t) ? /^(.+?)\s+as\s+([\p{L}][\p{L}\p{N}]*)$/u.exec(t) : null;
+  const castTo = cast && ({ int: "as int", integer: "as int", i64: "as int", i32: "as int", float: "as float64", double: "as float64", float64: "as float64", f64: "as float64", number: "as float64", float32: "as float32", f32: "as float32", map: "as map", dict: "as map", set: "as set", fraction: "as fraction", rational: "as fraction", real: "as real" } as Record<string, string>)[cast[2].toLowerCase()];
+  if (castTo) return { error: `${t} isn't read: a cast is a function, as in ${castTo}(${cast![1]})` };
   // Other languages' words for a missing value and for truth (I537).
   if (/^Nil$/.test(t) && !scope.has(t)) return { error: "there's no Nil in Ters: an empty list is []" };
   if (/^(null|nil|None|undefined|Nothing)$/.test(t) && !scope.has(t)) return { error: `there's no ${t} in Ters: a value that may be missing is an Option, none or some(x)` };
