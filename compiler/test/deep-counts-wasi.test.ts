@@ -34,6 +34,9 @@ const programs: Program[] = [
   // A match's value given before the call, and the list's drop as the
   // way down (I804).
   { want: "30000\n", types: [["Shape", "sq(s: Float64)", ["rect(w: Float64, h: Float64)"]]], defs: [["areas", ["xs"], "if length(xs) = 0 then 0.0 else (match item at(xs, 0, sq(0.0))\n  sq(s) → s * s\n  rect(w, h) → w * h) + areas(drop(xs, 1))"]], main: "print(show(areas(map(range(30000), (i) => if remainder(i, 2) = 0 then sq(1.0) else rect(2.0, 0.5)))))" },
+  // Two functions calling each other, not last (I805): the other's body
+  // put in place, so each calls itself.
+  { want: "(45000, 8, 0)\n", defs: [["ev", ["n"], "if n = 0 then 0 else 1 + od(n - 1)"], ["od", ["n"], "if n = 0 then 0 else 2 + ev(n - 1)"]], main: "print(show((ev(30000), od(5), ev(0))))" },
 ];
 
 test("recursion going down a count runs twenty thousand deep on WebAssembly (I802)", () => {
@@ -48,10 +51,8 @@ test("recursion going down a count runs twenty thousand deep on WebAssembly (I80
       ask("define", { name, kind: "type", params: [], first });
       for (const c of more) ask("add_case", { at: name, case: c });
     }
-    for (const [d, params, body] of defs) {
-      ask("define", { name: d, kind: "function", params });
-      ask("replace", { at: d, find: "□", text: body });
-    }
+    for (const [d, params] of defs) ask("define", { name: d, kind: "function", params });
+    for (const [d, , body] of defs) ask("replace", { at: d, find: "□", text: body });
     ask("define", { name: "main", kind: "function", params: [] });
     ask("replace", { at: "main", find: "□", text: main });
     assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, want);
