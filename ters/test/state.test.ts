@@ -58,6 +58,27 @@ test("with state passes the state from each operation to the rest", async () => 
   assert.deepEqual(compiled, [want[0], want[2]]);
 });
 
+// State inside a search: the search's row goes inside the row around it,
+// and an effect in both is the same one, so what it holds is the same
+// type. It wasn't tied (I822): `with state(0, …)` took put state("a")
+// inside a first, and with state([], …)'s list stayed of no known type,
+// which native printed as Float64s (its Ints).
+test("State inside a search holds what the with state around it holds (I822)", () => {
+  const check = (inner: (k: Lang) => Id, init: (k: Lang) => Id) => {
+    const k = new Lang(LIBRARY.code);
+    const main = k.def("main");
+    let at = "" as Id;
+    k.define(main, k.thunk(() => (at = k.call(L("with state"), init(k), k.thunk(() => k.call(S.first, k.thunk(() => k.seq(k.call(STATE_OPS.put, inner(k)), k.lit(1))), k.thunk(() => k.lit(0))))))));
+    const code = base(k.code), names = baseNames(k.names);
+    const info = infer(code, names, undefined, checkOptions);
+    return { errors: info.errors.map((e) => e.message), type: showType(info.subst.zonk(info.typeOf.get(at)!), names) };
+  };
+  assert.match(check((k) => k.lit("a"), (k) => k.lit(0)).errors.join("\n"), /what State holds/);
+  const listed = check((k) => k.list(k.lit("x")), (k) => k.list());
+  assert.deepEqual(listed.errors, []);
+  assert.match(listed.type, /, List Text\)$/);
+});
+
 // Send, Receive and piped (L64): the producer goes on only when the
 // consumer asks, so their prints interleave.
 test("piped: each receive takes the producer's next item, none once it has finished", async () => {
