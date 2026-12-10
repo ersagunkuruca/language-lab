@@ -1515,7 +1515,7 @@ test("the braces hint is for items, not steps; otherwise after a value is said (
   text("open", { path: dir });
   text("define", { name: "f", kind: "function", params: ["k"] });
   const said = (body: string) => { try { return text("replace", { at: "f", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
-  assert.match(said("print(show({ c = 3; max(2, c) }))"), /no function named max; did you mean maximum/);
+  assert.match(said("print(show({ c = 3; max(2, c) }))"), /no function named max: the larger of two is larger\(2, c\)/);
   assert.match(said("print(show({1, 2}))"), /\{ isn't Ters: a set is as set\(\[1, 2\]\)/);
   assert.match(said('print(show({"a": 1}))'), /\{ isn't Ters: a set is/);
   assert.match(said("{ x = item([1], 0) otherwise 0; x }"), /otherwise after a value isn't read: it starts a match's last case, and a default where there may be no answer is first\(x, else 0\)/);
@@ -1767,4 +1767,24 @@ test("other languages' match, elif, try, $, ?? and function are told Ters's (I90
   assert.match(said("show $ k"), /\$ isn't Ters: call the function on it/);
   assert.match(said("k ?? 0"), /first\(x, else 0\)/);
   assert.match(said("function(x) { x }"), /a function is \(x\) => x \+ 1/);
+});
+
+// I904: hints wrote a bare x => back (k.map(x => x * 2) was told
+// map(k, x => x * 2), which isn't read), k.append(1) was told append(k, 1),
+// max(k, 1) maximum, which takes a list, and string(k) strong.
+test("hints write what Ters reads: (x) =>, append(k, [1]), larger, show (I904)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "hinted", kind: "function", params: ["k"] });
+  const said = (body: string) => { try { return text("replace", { at: "hinted", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("k.map(x => x * 2)"), /as in map\(k, \(x\) => x \* 2\)/);
+  assert.match(said("k.filter(x => x > 1).map(y => y)"), /as in map\(keep\(k, \(x\) => x > 1\), \(y\) => y\)/);
+  assert.match(said("k.append(1)"), /as in append\(k, \[1\]\)/);
+  assert.match(said("max(k, 1)"), /the larger of two is larger\(k, 1\); maximum\(xs\) is a list's/);
+  assert.match(said("Math.min(k, 1)"), /Ters's is smaller\(k, 1\)/);
+  assert.match(said("string(k)"), /did you mean show/);
 });

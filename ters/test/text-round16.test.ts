@@ -216,7 +216,7 @@ test("t.upper(), {1, 2}, 'a', let and max(1, 2) are told Ters's", () => {
   assert.match(fill("c", [], "show({1, 2})"), /^refused: \{ isn't Ters: a set is as set\(\[1, 2\]\)/);
   assert.match(fill("d", [], "show('a')"), /^refused: 'a' isn't Ters: a text is in double quotes/);
   assert.match(fill("e", [], "let y = 1 in y"), /^refused: let isn't Ters: a step is y = 1; y \+ 1$/);
-  assert.match(fill("f", [], "max(1, 2)"), /did you mean maximum, larger\b/);
+  assert.match(fill("f", [], "max(1, 2)"), /the larger of two is larger\(1, 2\); maximum\(xs\) is a list.s/);
 });
 
 // I539: a number where a function or a Bool goes says so.
@@ -333,7 +333,7 @@ test("\"a\" * 3 and \"a\" + 1 are told arithmetic is a Number's", () => {
 // Ters's, not given the module as an input.
 test("Math.max(1, 2) and console.log(1) are told Ters's function", () => {
   const { fill } = session();
-  assert.equal(fill("a", [], "show(Math.max(1, 2))"), "refused: there's no function named Math.max: Ters's is maximum(1, 2)");
+  assert.equal(fill("a", [], "show(Math.max(1, 2))"), "refused: there's no function named Math.max: Ters's is larger(1, 2)");
   assert.equal(fill("b", [], "console.log(1)"), "refused: there's no function named console.log: Ters's is print(show(x))");
   assert.equal(fill("c", ["xs"], "show(JSON.stringify(xs))"), "refused: there's no function named JSON.stringify: Ters's is show(xs)");
   assert.equal(fill("d", ["xs"], "show(xs.sum())"), "refused: there's no function named xs.sum: a function is called on the value, as in sum(xs)");
@@ -534,6 +534,21 @@ test("a function written as a step, a trailing ;, and a comment", () => {
   assert.equal(fill("d", ["x"], "show(1) // the answer"), "refused: a comment isn't read in a value: it goes in the node's Comment field");
   assert.equal(fill("e", ["x"], "show(7 // 2)"), "refused: // isn't Ters: whole division is quotient(7, 2)");
   assert.equal(fill("f", ["x"], "show(x -- 1)"), "f(x) = show(x − −1)");
+});
+
+// I722: other languages' ifs and matches said "nothing is named if x",
+// not x > 1 "more than needs Bool here", panic("e") "no function named".
+test("other languages' if, match, try and panic, and not x > 1", () => {
+  const { fill } = session();
+  const choice = "refused: a choice of two is if c then a else b, as in if x > 1 then 1 else 2";
+  assert.equal(fill("a", ["x"], "if x > 1: 1 else: 2"), choice);
+  assert.equal(fill("b", ["x"], "if x > 1 { 1 } else { 2 }"), choice);
+  assert.equal(fill("c", ["x"], "if x > 1 then 1 else 2 end"), choice);
+  assert.equal(fill("d", ["x"], "match x with 1 -> 2"), "refused: a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3");
+  assert.match(fill("e", ["x"], "try show(1)"), /^refused: Ters has no exceptions: abort\(reason\)/);
+  assert.equal(fill("f", ["x"], "panic(\"e\")"), "refused: there's no function named panic; did you mean abort?");
+  assert.equal(fill("g", ["x"], "not x > 1"), "refused: not x > 1 reads as (not x) > 1: write not (x > 1)");
+  assert.equal(fill("h", ["x"], "if x > 1 then \"a: b\" else \"c\""), "h(x) =\nif x > 1 then \"a: b\" else \"c\"");
 });
 
 // I514: a reason that holds whichever meaning is taken leads, alone: a
