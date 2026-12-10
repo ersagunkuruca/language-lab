@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I701 | In the Fill box, xs[-1] and last(xs) were told the item at 0 or nothing; they are told the last item is item at(reverse(xs), 0, otherwise). A method call is told with Ters's name for the method: xs.indexOf(1) is position of(xs, 1), "ab".repeat(3) repeated("ab", 3). Found by Editor lane QA. | #PR |
 | I700 | A slice, Python's a if c else b, and an f-string are told the Ters form: `xs[1:3]` was told "the item at a position is item at(xs, 0, otherwise)", `1 if true else 2` "“if” isn't read", `f"{1}"` "no case named f"; now "a part of a list is take(drop(xs, 1), 2)", "a choice of two is if c then a else b", and "a text with a value in it is "n = " ++ show(n)". Found by the Editor lane typing into a new main. | #4112 |
 | I548 | A test for empty is told the Ters form: `is empty(xs)`, `isEmpty(xs)`, `empty(xs)` and `xs.isEmpty()` said only "there's no function named is empty" (no hint); now "a list is empty when xs = []". Found by the Editor lane typing into a new main. | #4110 |
 | I547 | A method call on a written value is told the Ters form: `"abc".upper()` said "there's no field named upper(); did you mean uppers?", `[3, 1].sort()` "there's no field named sort()"; now "there's no field named upper: a function is called on the value, as in upper("abc"); did you mean uppercase?" and sort([3, 1]), as `xs.map(f)` on a name is told (I538); `(1 + 2).show()` is show(1 + 2). Found by the 12-10 click-through QA (L2, filed as I585). | #4108 |
