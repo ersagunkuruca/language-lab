@@ -1562,3 +1562,22 @@ test("comprehensions, f-strings, def and var, loops and switch say the Ters form
   assert.match(said("print(show(switch k))"), /a choice among values is a match/);
   assert.match(said('for each([1, 2], (x) => print(show(x)))'), /\+\s+f#\w+ : \(a\) -\[Console\]-> Unit/);
 });
+
+// I562: `map(inorder(t), show)` with a List Int from a definition was
+// refused "map needs (Int) -> a here, got (Float64) -> Text": show alone
+// was one of its meanings, not read as a call (I571 did that only for
+// library definitions, not builtins).
+test("a builtin with several meanings named alone is chosen as a call's is (I562)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "ints", kind: "function", params: ["k"] });
+  text("replace", { at: "ints", find: "□", text: '[length(characters("ab"))]' });
+  text("define", { name: "g", kind: "function", params: ["k"] });
+  const printed = text("replace", { at: "g", find: "□", text: 'print(join all(map(ints(1), show), " "))' });
+  assert.match(printed, /\+\s+g#\w+ : \(a\) -\[Console\]-> Unit/);
+  assert.match(printed, /map\(ints\(1\), show\)/);
+});

@@ -27,7 +27,7 @@ import { solveMode } from "../ters/src/lang/modes.ts";
 import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SHOW_ANY, SIGS, SMART, TRUE, TUPLE_MAX, WHOLE_POWER } from "../ters/src/lang/std.ts";
 import { tuplePart, tupleVariant } from "../ters/src/lang/std-values.ts";
 import { LIST } from "../ters/src/lang/std-ids.ts";
-import { INT, NUMBER, STRING, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
+import { INT, NUMBER, STRING, Subst, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
 import { parseUnit, type Unit } from "../ters/src/units.ts";
 import { keptDigits, litValue, ratioParts, read as readInt } from "../ters/src/lang/int.ts";
 import { DEF_VALUE, type Value } from "../ters/src/lang/run.ts";
@@ -1266,10 +1266,17 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // alone (`eta`). It was the last one the library defines, Float32's,
   // which rounded every number through a Float32 (I571).
   const meanings = (id: Id): Typed | null => {
-    const arity = (a: Id) => { const d = code.nodes[a]; const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null; return b?.kind === "lambda" ? b.params.length : -1; };
+    // A builtin's from its type (I562: show alone was Float64's, so
+    // map(xs, show) on a List Int was refused).
+    const arity = (a: Id) => {
+      const d = code.nodes[a];
+      if (d?.kind === "builtin") { const t = SIGS[a]?.(new Subst()); return t?.t === "fn" ? t.params.length : -1; }
+      const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null;
+      return b?.kind === "lambda" ? b.params.length : -1;
+    };
     const n = arity(id);
     if (!LIBRARY.code.nodes[id] || n < 1) return null;
-    const alts = Object.keys(names).filter((a) => names[a] === names[id] && fromLibrary(a) && (arity(a) === n || (code.nodes[a]?.kind === "builtin" && !!SIGS[a])) && !(LIBRARY.code.nodes[a] as NodeOf<"variant"> | undefined)?.private);
+    const alts = Object.keys(names).filter((a) => names[a] === names[id] && fromLibrary(a) && arity(a) === n && !(LIBRARY.code.nodes[a] as NodeOf<"variant"> | undefined)?.private);
     if (alts.length < 2) return null;
     const params = Array.from({ length: n }, (_, i) => ({ id: freshId(), name: `input ${i + 1}` }));
     return { params, body: { op: id, args: params.map((p) => ({ ref: p.id })), alts: [id, ...alts.filter((a) => a !== id)] }, eta: true };
