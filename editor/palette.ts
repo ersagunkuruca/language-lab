@@ -340,7 +340,7 @@ export function palette(host: PaletteHost) {
       // the way out is offered right there (E179).
       const reason = heldReason(typed.reason.replace(/\.$/, ""));
       const loosen = held()[ui.def] && reason !== typed.reason.replace(/\.$/, "") ? h("div", { class: "acts" }, loosenButton(names[ui.def] ?? "It")) : null;
-      const missing = /^there's no function named (.+?)(?:;|$)/.exec(typed.reason)?.[1];
+      const missing = T.missingName(typed.reason);
       list.prepend(h("p", { class: "hint refused" }, `${ui.query.trim()} doesn't fit here: ${reason}.`), ...(loosen ? [loosen] : []), ...(missing ? [h("div", { class: "acts" }, makeNamed(info, missing))] : []));
     }
     else if (!shown.length && !value && later) list.append(h("p", { class: "hint", role: "status" }, "Checking…"));
