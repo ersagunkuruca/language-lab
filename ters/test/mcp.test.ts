@@ -1502,3 +1502,21 @@ test("a number given alone for several inputs, and a recursive call given too fe
   text("define", { name: "p2", kind: "function", params: ["k"] });
   assert.match(text("replace", { at: "p2", find: "□", text: "{ p = (1, 2); g(p) }" }), /p2#\w+ : \(a\) -> b where b is a Number/);
 });
+
+// I559: inside a block of steps, `{ c = 3; max(2, c) }` led with "{ isn't
+// Ters: a set is as set([1, 2])…", hiding "no function named max"; and
+// `item([1], 0) otherwise 0` was "no case named item".
+test("the braces hint is for items, not steps; otherwise after a value is said (I559)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "f", kind: "function", params: ["k"] });
+  const said = (body: string) => { try { return text("replace", { at: "f", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("print(show({ c = 3; max(2, c) }))"), /no function named max; did you mean maximum/);
+  assert.match(said("print(show({1, 2}))"), /\{ isn't Ters: a set is as set\(\[1, 2\]\)/);
+  assert.match(said('print(show({"a": 1}))'), /\{ isn't Ters: a set is/);
+  assert.match(said("{ x = item([1], 0) otherwise 0; x }"), /otherwise after a value isn't read: it starts a match's last case, and a default where there may be no answer is first\(x, else 0\)/);
+});
