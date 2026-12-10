@@ -383,6 +383,11 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/(?<![.\d])\.\.(?![.\d])/, "texts join with ++, as in \"a\" ++ \"b\""],
   [/(?<![\p{L}\p{N}_'])#(?=[\p{L}_(])/u, "a list's length is length(xs)"],
   // I705: these were said as "isn't read as a whole".
+  // I713: these were said as "no case named y: “:=” isn't read", "expected
+  // a value at 1" and "“+1” isn't read".
+  [/:=/, "a step names a value with =, as in y = 1; y + 1"],
+  [/,\s*[\])]/, "a comma after the last item isn't read: a list ends at its last item, as in [1, 2]", true],
+  [/(?:^|(?<=[(\[,=]))\s*\+(?=\s*[\p{N}\p{L}_(])/u, "a + in front isn't read: a number is written without one, as in 1", true],
   [/::/, "a list with an item in front is cons(1, xs)"],
   [/\.\.\.(?=[\p{L}_\[(])/u, "two lists join with append(a, b), as in append([1], xs)"],
   [/(?<=[\p{L}\p{N}_')\]"]\s+)in\s+(?=[\p{L}_\[(])/u, "x in xs isn't read: whether a list holds an item is contains(xs, 1)", true],
@@ -414,7 +419,9 @@ export function readError(text: string, error: string, code: Code, names: Names,
   const indexed = /"(?:[^"\\]|\\.)*"\s*(\[[^\[\]]*\])/.exec(text);
   if (indexed) return `${indexed[1]} isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, otherwise)`;
   // I711: a text and a value side by side was said as "“"b”" isn't read".
-  if (/"(?:[^"\\]|\\.)*"[ \t]+(?!(?:and|or|then|else|as|with)\b)["\p{L}\p{N}(]/u.test(text)) return `a text and a value side by side: ++ joins texts, as in "n = " ++ show(n)`;
+  // A text from its own opening quote, not from one's closing quote to the
+  // next's opening (I713: "a b".split(" ") read `".split("` as a text).
+  if (/^(?:[^"]*"(?:[^"\\]|\\.)*")*?[^"]*"(?:[^"\\]|\\.)*"[ \t]+(?!(?:and|or|then|else|as|with)\b)["\p{L}\p{N}(]/u.test(text)) return `a text and a value side by side: ++ joins texts, as in "n = " ++ show(n)`;
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
   // I709: a function written as its body alone, keep(xs, x > 1), said only
   // that nothing is named x.
@@ -1753,7 +1760,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       const fn = tersName(method[2], fnNames!);
       return { error: fnNames!.includes(fn) ? `there's no function named ${call[1]}: Ters's is ${fn}(${call[2].trim()})` : `there's no function named ${call[1]}${closest(method[2], fnNames!, scope)}` };
     }
-    if (method) { const fn = tersName(method[2], fnNames!); return { error: `there's no function named ${call[1]}: a function is called on the value, as in ${fn}(${[method[1], call[2].trim()].filter(Boolean).join(", ")})${fnNames!.includes(fn) ? "" : closest(method[2], fnNames!, scope)}` }; }
+    // I900: a name nothing has (k.trim() was told trim(k) alone) is said so.
+    if (method) { const fn = tersName(method[2], fnNames!), near = fnNames!.includes(fn) ? "" : closest(method[2], fnNames!, scope); return { error: `there's no function named ${call[1]}: a function is called on the value, as in ${fn}(${[method[1], call[2].trim()].filter(Boolean).join(", ")})${near || (fnNames!.includes(fn) ? "" : `, though nothing is named ${fn}`)}` }; }
     // A test for empty is a comparison (I548: is empty(xs) said only that
     // there's no function named is empty).
     if (!alts.length && /^(is ?empty|isEmpty|empty)$/.test(call[1])) return { error: `there's no function named ${call[1]}: a list is empty when ${call[2].trim() || "xs"} = []` };
@@ -1778,10 +1786,13 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // Or on a call's value (I706: sort(xs).reverse() said "there's no
     // field named reverse()").
     const called = /^[\p{L}_][\p{L}\p{N}_' ]*(\([\s\S]*\))$/u.exec(obj);
-    if (method && (ungrouped(obj) !== obj || (called && ungrouped(called[1]) !== called[1]) || /^("(?:[^"\\]|\\.)*"|\[[\s\S]*\]|[\p{L}\p{N}_'. ]+)$/u.test(obj))) {
-      const fnNames = Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
-      const fn = tersName(method[1], fnNames);
-      return { error: `there's no field named ${method[1]}: a function is called on the value, as in ${fn}(${[ungrouped(obj), method[2].trim()].filter(Boolean).join(", ")})${fnNames.includes(fn) ? "" : closest(method[1], fnNames, scope)}` };
+    const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
+    // Or on a method call's value, each call in the chain told in turn
+    // (I713: xs.map(f).filter(g) said "there's no field named filter(g)").
+    const chain = method ? unchained(obj, fnNames!) : undefined;
+    if (method && (chain || ungrouped(obj) !== obj || (called && ungrouped(called[1]) !== called[1]) || /^("(?:[^"\\]|\\.)*"|\[[\s\S]*\]|[\p{L}\p{N}_'. ]+)$/u.test(obj))) {
+      const fn = tersName(method[1], fnNames!);
+      return { error: `there's no field named ${method[1]}: a function is called on the value, as in ${fn}(${[chain ?? ungrouped(obj), method[2].trim()].filter(Boolean).join(", ")})${fnNames!.includes(fn) ? "" : closest(method[1], fnNames!, scope)}` };
     }
     if (!Object.keys(names).some((id) => names[id] === field && code.nodes[id]?.kind === "field")) {
       // The name before an operator, not the rest of the text with it (I711:
@@ -1790,7 +1801,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       // A function by that name is called on the value, not read off it
       // (I517: xs.length said only that there's no field named length).
       const fn = offered(Object.keys(names).filter((id) => names[id] === word && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
-      if (fn) return { error: `there's no field named ${word}; ${word} is a function: ${word}(${t.slice(0, dot).trim()})` };
+      if (fn) return { error: `there's no field named ${word}; ${word} is a function: ${word}(${unchained(t.slice(0, dot).trim(), Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return k === "def" || k === "builtin"; }).map((id) => names[id])) ?? t.slice(0, dot).trim()})` };
       return { error: `there's no field named ${word}${closest(word, Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]), scope)}` };
     }
     return typedOut(t.slice(0, dot), code, names, scope);
@@ -1930,7 +1941,7 @@ function closest(word: string, among: Iterable<string>, scope: Map<string, Id>):
   // A library function whose note starts with the name typed, as it is
   // called elsewhere: filter is keep (I512: filter was said to be near
   // footer and folder).
-  const called = Object.entries(LIBRARY.comments as Record<string, string>).filter(([id, c]) => c.toLowerCase().startsWith(`${word.toLowerCase()},`) && LIBRARY.names[id]).map(([id]) => LIBRARY.names[id]);
+  const called = noted(word);
   // A name the word starts, as the word is shortened elsewhere: min is
   // minimum, upper uppercase, zip zipped (I515: they were said to be near
   // mix, nothing and nothing).
@@ -1940,6 +1951,15 @@ function closest(word: string, among: Iterable<string>, scope: Map<string, Id>):
   const longer = word.length < 3 ? [] : [...pool].filter((n) => (n.startsWith(word) && /^\p{Ll}+$/u.test(n.slice(word.length))) || (/^\p{Ll}+$/u.test(n) && n.slice(0, 2) === word.slice(0, 2) && n.length > word.length && n.length <= 2 * word.length && shortens(n))).sort((a, b) => +!a.startsWith(word) - +!b.startsWith(word) || a.length - b.length || +scope.has(b) - +scope.has(a)).slice(0, 2);
   const near = [...new Set([...(ELSEWHERE[word] ?? []).filter((n) => pool.has(n)), ...called, ...longer, ...scored.slice(0, 3).map(([n]) => n)])].slice(0, 3);
   return near.length ? `; did you mean ${near.join(", ")}?` : "";
+}
+// A chain of method calls as Ters calls them, xs.map(f).sort() as
+// sort(map(xs, f)); undefined when the text isn't one.
+function unchained(t: string, fns: string[]): string | undefined {
+  const dot = lastDot(t);
+  const m = dot > 0 ? /^([\p{L}_][\p{L}\p{N}_' ]*)\s*\(([\s\S]*)\)$/u.exec(t.slice(dot + 1).trim()) : null;
+  if (!m || topLevel(m[2]) === undefined) return undefined;
+  const obj = t.slice(0, dot).trim();
+  return `${tersName(m[1], fns)}(${[unchained(obj, fns) ?? ungrouped(obj), m[2].trim()].filter(Boolean).join(", ")})`;
 }
 // (a + b) as an input is a + b: the parentheses around it alone go.
 function ungrouped(t: string): string {
@@ -1980,11 +2000,18 @@ const ELSEWHERE: Record<string, string[]> = {
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], ceil: ["ceiling"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
-  toUpperCase: ["uppercase"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
+  toUpperCase: ["uppercase"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
 // A name as Ters calls it: its own, else the first of ELSEWHERE's there.
 function tersName(word: string, fns: string[]): string {
-  return fns.includes(word) ? word : (ELSEWHERE[word] ?? []).find((n) => fns.includes(n)) ?? word;
+  // I900: startsWith and ends_with are Ters's starts with and ends with.
+  const spaced = word.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase();
+  return fns.includes(word) ? word : (ELSEWHERE[word] ?? []).find((n) => fns.includes(n)) ?? noted(word).find((n) => fns.includes(n)) ?? (fns.includes(spaced) ? spaced : word);
+}
+// Library functions whose note starts with the name typed, as it is called
+// elsewhere: filter is keep.
+function noted(word: string): string[] {
+  return Object.entries(LIBRARY.comments as Record<string, string>).filter(([id, c]) => c.toLowerCase().startsWith(`${word.toLowerCase()},`) && LIBRARY.names[id]).map(([id]) => LIBRARY.names[id]);
 }
 // Two letters swapped count as one edit (Damerau, 1964).
 function distance(a: string, b: string): number {
