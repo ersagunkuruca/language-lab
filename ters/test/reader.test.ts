@@ -427,7 +427,8 @@ test("typed ≠ and != read as not equal", async () => {
     assert.ok(r.ok, `${text}: ${!r.ok ? r.reason : ""}`);
     if (r.ok) assert.equal((r.code.nodes[(r.code.nodes[hole] as Call).fn] as NodeOf<"ref">).target, "builtin.not", text);
   }
-  const left = fillValue(code, names, infer(code, names), hole, "a.head <> b", f);
+  // (<> is told ≠ since I712, so the leftover here is one Ters has no meaning for.)
+  const left = fillValue(code, names, infer(code, names), hole, "a.head ~~ b", f);
   assert.ok(!left.ok && /after \.head/.test(left.reason), !left.ok ? left.reason : "");
 });
 

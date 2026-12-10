@@ -374,6 +374,14 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I542: these were said as "“_000” isn't read" and "no case named show".
   [/\d+(?:_\d+)+/, "a number is written without separators, as in 1000"],
   [/(?<=^|\s)#(?=\s|$)/, "a comment goes in the node's Comment field"],
+  // I712: these were said as "“<>” isn't read" and "nothing is named
+  // true xor false".
+  [/<>|~=/, "not equal is ≠, as in x ≠ 1"],
+  [/<<|>>/, "bits move with shifted up(x, n) and shifted down(x, n)"],
+  [/(?<![&|])[&|](?![&|>])/, "texts join with ++, and bits with bits and(a, b) or bits or(a, b)"],
+  [/\bxor\b/, "bits xor(a, b), or for two Bools a ≠ b"],
+  [/(?<![.\d])\.\.(?![.\d])/, "texts join with ++, as in \"a\" ++ \"b\""],
+  [/(?<![\p{L}\p{N}_'])#(?=[\p{L}_(])/u, "a list's length is length(xs)"],
   // I705: these were said as "isn't read as a whole".
   [/::/, "a list with an item in front is cons(1, xs)"],
   [/\.\.\.(?=[\p{L}_\[(])/u, "two lists join with append(a, b), as in append([1], xs)"],
@@ -399,6 +407,9 @@ export function readError(text: string, error: string, code: Code, names: Names,
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
   // I700: an f-string read as a case f given a text.
   if (/(?<![\p{L}\p{N}_'])[fF]"/u.test(text)) return `f"…" isn't Ters: a text with a value in it is "n = " ++ show(n)`;
+  // I712: a hex number was said as "“x1F” isn't read".
+  const hex = /(?<![\p{L}\p{N}_'])0[xX]([0-9a-fA-F]+)\b/u.exec(text);
+  if (hex) return `0x${hex[1]} isn't Ters: a number is written in decimal, as in ${parseInt(hex[1], 16)}`;
   // I708: a text's character by position was said as "“[0]” isn't read".
   const indexed = /"(?:[^"\\]|\\.)*"\s*(\[[^\[\]]*\])/.exec(text);
   if (indexed) return `${indexed[1]} isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, otherwise)`;
@@ -573,6 +584,8 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   // A call of two inputs given them the other way round (I707: drop(2, xs)
   // said only that drop needs List a here): told alone when swapping them
   // fits.
+  // I712: 1 < 2 < 3 said less than needs Bool, or comes before needs Text.
+  if (!refused.ok && /\b(less than|more than|at most|at least) needs Bool here, and a number isn't one/.test(refused.reason) && (text.replace(/=>|->|<-/g, "").match(/[<>≤≥]/g) ?? []).length >= 2) return { ...refused, reason: "a comparison has two sides: 1 < x and x < 3, not 1 < x < 3" };
   // A hint of its own already said (at on a List is item at) stands, and
   // only a type that doesn't fit is told so (remainder(3, n) refused for
   // its Choice isn't swapped to one that has none).
