@@ -371,6 +371,10 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I542: these were said as "“_000” isn't read" and "no case named show".
   [/\d+(?:_\d+)+/, "a number is written without separators, as in 1000"],
   [/(?<=^|\s)#(?=\s|$)/, "a comment goes in the node's Comment field"],
+  // I705: these were said as "isn't read as a whole".
+  [/::/, "a list with an item in front is cons(1, xs)"],
+  [/\.\.\.(?=[\p{L}_\[(])/u, "two lists join with append(a, b), as in append([1], xs)"],
+  [/(?<=[\p{L}\p{N}_')\]"]\s+)in\s+(?=[\p{L}_\[(])/u, "x in xs isn't read: whether a list holds an item is contains(xs, 1)", true],
 ];
 // The name a refusal says nothing has, for Make a definition: cut where the
 // hint after it starts, and only a name a definition can have (I545: after
@@ -569,6 +573,11 @@ function listsJoined(e: TEdit): TEdit {
   // meant", the cause last as "or 1 more").
   const joined = !e.ok && /\bjoin text needs Text here, got (List[^;]*?)(?=;|$| \(|, )/.exec(e.reason);
   if (joined) return { ...e, reason: `++ joins texts, and this is a ${joined[1]}: two lists join with append(a, b)` };
+  // I705: xs + [1] led with "nothing fits whichever show or add is meant",
+  // and append(xs, 1) said only that append needs a List.
+  const added = !e.ok && /\badd needs [^;]*? here, got (List\b[^;]*?)(?=;|$| \(|, )/.exec(e.reason);
+  if (added) return { ...e, reason: `+ adds numbers, and this is a ${added[1]}: two lists join with append(a, b)` };
+  if (!e.ok && /^append needs List a here, (and a number isn't one|got (?!List)\S+)/.test(e.reason)) return { ...e, reason: `${e.reason}; append joins two lists, as in append(xs, [1])` };
   // The library's function of that name for the type given (I534:
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
