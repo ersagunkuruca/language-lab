@@ -1860,6 +1860,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // unwrap(k), which nothing is named.
     if (method && /^(unwrap|unwrapOr|unwrap_or|getOrElse|get_or_else|orElse|or_else|expect)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a value that may be missing is an Option, and first(value of(${method[1]}), else ${call[2].trim() && !/^expect$/.test(method[2]) ? call[2].trim() : "d"}) gives a default` };
     if (method && /^(is ?empty|isEmpty|empty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list is empty when ${method[1]} = []` };
+    // I725: k.isNotEmpty() and k.getOrDefault(1, 0) were told isNotEmpty(k),
+    // which nothing is named.
+    if (method && /^(isNotEmpty|is_not_empty|nonEmpty|notEmpty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list has items when ${method[1]} ≠ []` };
+    const fallback = method && /^(getOrDefault|get_or_default|getOrElse|get)$/.test(method[2]) ? topLevel(call[2]) : undefined;
+    if (fallback?.length === 2) return { error: `there's no function named ${call[1]}: a key's value with a default is first(value at(${method![1]}, ${fallback[0].trim()}), else ${fallback[1].trim()})` };
     // Named as Ters names it (I701: xs.indexOf(1) was told indexOf(xs, 1),
     // which nothing has).
     // A module's function, as other languages qualify one (I703:
@@ -2130,6 +2135,8 @@ const ELSEWHERE: Record<string, string[]> = {
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], string: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], zip: ["zipped"], panic: ["abort"], error: ["abort"], die: ["abort"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
+  // I725: a map's methods (k.delete(1), k.containsKey(1), k.items(), dict()).
+  remove: ["remove key", "remove item"], delete: ["remove key", "remove item"], containsKey: ["has key"], has: ["has key", "has item"], items: ["entries of", "items of"], dict: ["as map"], toDouble: ["as float64"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
 };
