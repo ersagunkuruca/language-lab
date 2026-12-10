@@ -35,6 +35,9 @@ const programs: [string, string][] = [
   ["i1\ni2\no2\no1\n[[\"o1\"], [\"i1\", \"i2\"], [\"o2\"]]\n", "print(show(simulated(4, () => together([() => [slow(\"o1\", 10.0)], () => simulated(6, () => together([() => slow(\"i1\", 5.0), () => slow(\"i2\", 5.0)])), () => [slow(\"o2\", 10.0)]]))))"],
   ["[3000, 2000]\n0\n", "print(show(simulated(7, () => together([() => tick(3000, 1.0), () => tick(2000, 1.5)])))); print(show(simulated(7, () => now())))"],
   ["a\nc\nb\nd\ne\n[[\"a\", \"b\"], [\"c\"], [\"d\", \"e\"]]\n", nested(5)],
+  // A timer ticket awaited in a branch counts from when it is awaited,
+  // once (I507: the evaluator and JavaScript gave [30, 10]).
+  ["[10, 5]\n", "print(show(simulated(3, () => together([() => { await(timer(10.0, 1)); now() }, () => { await(timer(5.0, 1)); now() }]))))"],
 ];
 
 test("simulated on C and WebAssembly settles ties by the seed as the evaluator does (C413)", () => {
