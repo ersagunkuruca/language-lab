@@ -3008,6 +3008,9 @@ int main(int argc, char **argv) {
         const call = `((${fname.get(at.key)})((lab_closure *)a)->code)(a)`;
         const each = (l: string, body: string) => `for (lab_cell *c = ${l}; c->tag == ${ltag}; c = ((${lcons} *)c)->f${1 - lhead}) { lab_cell *x = ((${lcons} *)c)->f${lhead}; ${body} }`;
         const dropV = (v: string) => (counted(A) ? drop(A, v) : "");
+        // race's first done: the others' values dropped, and the branches
+        // still waiting given back, their fibers' stacks with them (I750).
+        const won = `    for (k = 0; k < n; k++) if (bs[k]->done) { ${ty(A)} r = bs[k]->v; for (int j = 0; j < n; j++) { if (j > k && bs[j]->done) { ${dropV("bs[j]->v")} } if (!bs[j]->done) { lab__fdrop(&bs[j]->f);${lowered.sim ? " lab__sim_free(bs[j]->t);" : ""} } free(bs[j]); } free(bs); return r; }`;
         let made = "";
         if (!race) {
           const rt = T as DType, rtag = rt.cases.findIndex((c) => c.fields.length > 0), rcons = cname(rt, rtag), rhead = rt.cases[rtag].fields.findIndex((x) => x.t !== rt);
@@ -3030,7 +3033,7 @@ int main(int argc, char **argv) {
           // branch's ticket awaited again outside, before it goes on.
           ...(lowered.sim ? [
             "  if (lab__sim_on) for (;;) {",
-            ...(race ? [`    for (k = 0; k < n; k++) if (bs[k]->done) { ${ty(A)} r = bs[k]->v; for (int j = k + 1; j < n; j++) if (bs[j]->done) { ${dropV("bs[j]->v")} } return r; }`] : []),
+            ...(race ? [won] : []),
             "    int w = 0;",
             "    for (k = 0; k < n; k++) if (!bs[k]->done) w++;",
             `    if (!w) ${race ? `{ lab_reason = ${textLit("race of no actions has no first")}; lab_st = 2; return ${zero(T)}; }` : "break;"}`,
@@ -3049,7 +3052,7 @@ int main(int argc, char **argv) {
           ] : []),
           ...(lowered.sim && !race ? ["  if (!lab__sim_on)"] : []),
           "  for (;;) {",
-          ...(race ? [`    for (k = 0; k < n; k++) if (bs[k]->done) { ${ty(A)} r = bs[k]->v; for (int j = k + 1; j < n; j++) if (bs[j]->done) { ${dropV("bs[j]->v")} } return r; }`] : []),
+          ...(race ? [won] : []),
           "    int m = -1;",
           "    for (k = 0; k < n; k++) if (!bs[k]->done && (m < 0 || bs[k]->at < bs[m]->at)) m = k;",
           `    if (m < 0) ${race ? `{ lab_reason = ${textLit("race of no actions has no first")}; lab_st = 2; return ${zero(T)}; }` : "break;"}`,
