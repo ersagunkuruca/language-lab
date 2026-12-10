@@ -2062,6 +2062,17 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         if (branching && (target === TOGETHER || target === RACE)) {
           const t = stype(zonk(id));
           if (!t) throw new Refused(`uses ${nm(target)} on ${whyNot(zonk(id))}`);
+          // An operation answered later (with state's) performed in a
+          // branch, its handler outside the together: the rest its case is
+          // given ends where the branch does, not at the handler, so the
+          // case's value was lost (I575). Refused till the branches run by
+          // continuation passing too (I576).
+          const later = new Set(laterOps.values());
+          if (later.size) for (const a of writtenItems(code.nodes, n.args[0]) ?? [n.args[0]]) {
+            const l = code.nodes[a], own = l?.kind === "lambda" && !l.params.length ? ownEffects(code, info, l.body) : null;
+            const e = own ? [...own].find((x) => later.has(x)) : [...later][0];
+            if (e !== undefined) throw new Refused(`uses ${nm(e)} inside ${nm(target)}'s actions, with its handler outside them, which isn't lowered without fibers yet (I576)`);
+          }
           return { k: "world", op: target === RACE ? "branch.race" : "branch.together", aborts: false, args: args(), t, suspends: true };
         }
         if (fibers && (target === TOGETHER || target === RACE)) {
