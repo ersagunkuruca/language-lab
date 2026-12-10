@@ -506,6 +506,14 @@ test("a number past Float64, 0b101, t.0, fst(t) and Nil", () => {
   assert.equal(fill("g", ["t"], "show(1.5)"), "g(t) = show(1.5)");
 });
 
+// I719: a Text where a number or a List goes said only "add needs Int
+// here, got Text" and "reverse needs List a here, got Text".
+test("a Text where a number or a List goes is told so", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(length(\"abc\") + \"a\")"), "refused: add works only on a Number, and a Text isn't one; ++ joins texts, as in show(1) ++ \"a\"");
+  assert.equal(fill("b", ["x"], "show(reverse(\"abc\"))"), "refused: reverse needs List a here, got Text; a Text isn't a List: characters(t) lists its characters");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
