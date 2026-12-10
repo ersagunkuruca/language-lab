@@ -12,6 +12,7 @@
 "904cqinrnvtkudm4s9l8u2cju3": "A place on a quad: x and y from −1 to 1, or from 0 to 1 on the canvas.",
 "9osce8rng37r6hmvudcqaidl6u": "How many drops are on the glass.",
 "9phr11ocjth8guql2511ao14ph": "The page's state: the drops, the hand, the seconds the ticks haven't used yet, and the tick.",
+"@2cffeb22vf6lq91e33uel1np1h": "The smaller of two numbers.",
 "aa8t8k08tjned5n9r1ujqpviuk": "v brought within lo and hi.",
 "acggm94sfjlihrp1o89k39g27a": "How much faster a drop slides each tick, for each unit of its size (2⁻⁷): bigger drops run faster.",
 "avccqvpd2qpmhf01dhtk7nf14g": "The hand wiping the glass: whether it is on the glass, and where.",
@@ -42,7 +43,6 @@
 "t0kt119vb2taldid2neve015cp": "How far the hand wipes round where it is, across and up (2⁻⁴).",
 "tj63pnsk3b1apkrdo7kmq8ak33": "A lamp in the greenhouse behind the glass: where it is (0 to 1 along the glass and up it), and how warmly it glows.",
 "tslfr7nuvjissq3kbdnt6tsoei": "A raindrop on the glass: where it is (0 to 1 across and up), how fast it slides down, in glass a tick, how big it is, and its own random seed. Float32 as a graphics card keeps them.",
-"ttbt7f4ipgcjd7frjij29bv2gt": "The smaller of two numbers.",
 "vahn74g8hotmkuu0tconptoueg": "The next zoom: twice as close, up to four times, then the whole glass again.",
 "vuc2bnn1cdnegaafs6k3sgsn0v": "A drop as a bead: round, clear at its edge, lit from the top left.",
 "vvkbsk0lfas54hqc9lde1aoic5": "The glass with the hand off it."}

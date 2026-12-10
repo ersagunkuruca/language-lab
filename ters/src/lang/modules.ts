@@ -353,6 +353,10 @@ export function adopt(code: Code, names: Names, lib: Library, comments: Comments
   for (const d of drafts) {
     const p = `@${h.get(d)}`;
     if (!lib.code.nodes[p]) continue;
+    // A type is the library's only under the library's name: a record of
+    // the same shape named otherwise is another type (chomsky's Edge isn't
+    // the cases module's Collation tailoring, I578), as sameAs keeps them.
+    if (!valueDef(code, d) && names[d] !== lib.names[p]) continue;
     const mine = idsUnder(code, d), theirs = idsUnder(lib.code, p);
     if (mine.length !== theirs.length) continue;
     mine.forEach((id, i) => rename.set(id, theirs[i]));
