@@ -618,6 +618,11 @@ function listsJoined(e: TEdit): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // A List's item at takes what it gives past the end (I563: the Array's
+  // two-input one was meant, the List's said only "takes 3 inputs").
+  const past = "a List's item at takes what it gives past the end too, as in item at(xs, i, otherwise)";
+  if (/^item at needs Array a here, got List\b/.test(e.reason)) return listsJoined({ ...e, reason: `item at with two inputs is an Array's: ${past}` });
+  if (/\bitem at takes 3 inputs, given 2(?! \()/.test(e.reason)) return listsJoined({ ...e, reason: e.reason.replace(/\bitem at takes 3 inputs, given 2\b/, `item at takes 3 inputs, given 2 (${past})`) });
   // I541: print(1) said only that print needs Text, and a number isn't one.
   // I702: arithmetic on a text was told it as well ("a" * 3 was told
   // multiply(show(x))), and a reason with several meanings named "nothing
@@ -763,8 +768,13 @@ function refusal(first: TEdit & { ok: false }, why: string[], shared: string[]):
   // When some version's count fits, the others' counts aren't said at all
   // (I342: a print in for each's lambda under a Choice still ended "or for
   // each takes 3 inputs, given 2").
+  // Unless most readings stop at one count (I563: `r < 0 or … item at(g,
+  // r)` was said only as `<` taken as Text's comes before, one reading in
+  // four, where the other three said item at takes 3 inputs, given 2);
+  // several counts are several versions (a tuple of 3, of 4, …).
   const fits = [...places].filter(([key]) => !count(key));
-  const kinds = (fits.length ? fits : [...places]).sort((a, b) => b[1].n - a[1].n).map(([key, p]) => p.other ?? `${key.split("\u0000")[0]} needs ${p.wants.join(" or ")} here, got ${p.got}`);
+  const counts = [...places].filter(([key]) => count(key));
+  const kinds = (fits.length && !(counts.length === 1 && counts[0][1].n * 2 > why.length) ? fits : [...places]).sort((a, b) => b[1].n - a[1].n).map(([key, p]) => p.other ?? `${key.split("\u0000")[0]} needs ${p.wants.join(" or ")} here, got ${p.got}`);
   if (kinds.length < 2) return { ...first, reason: kinds[0] };
   const which = shared.length ? `whichever ${shared.length > 1 ? `${shared.slice(0, -1).join(", ")} or ${shared.at(-1)}` : shared[0]} is meant` : "however it's read";
   return { ...first, reason: `nothing fits ${which}: ${kinds.slice(0, 2).join("; or ")}${kinds.length > 2 ? `; or ${kinds.length - 2} more` : ""}` };

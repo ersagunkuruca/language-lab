@@ -994,6 +994,17 @@ export class Session {
         taken.add(`${n} ${i}`);
       }
     };
+    // A case whose value reads a field or a function several types have,
+    // on a value only a later case settles (`nil → length(seen)` before
+    // `cons(p, rest) → f(cons(p, seen), rest)`), is read after the others
+    // (I564): the order cases are written in doesn't type them.
+    const later: [Id, string][] = [];
+    const fillCase = (at: Id, body: string) => {
+      if (!cur.ok) return;
+      const r = this.fill(cur.code, cur.names, at, body, def, as);
+      if (!r.ok && /whose type nothing settles yet/.test(r.reason)) later.push([at, body]);
+      else cur = r;
+    };
     const seen = new Set<Id>();
     for (const k of read as RegExpExecArray[]) {
       const arm = arms.find((a) => caseName(a) === norm(k[1]));
@@ -1006,13 +1017,17 @@ export class Session {
       if (fields.length) fields.forEach((f, i) => { (cur as { names: Names }).names[arm.binds[i]] = f; });
       else unhide(arm);
       const body = dedent(k[3]);
-      if (body && body !== "□" && body !== "?") cur = this.fill(cur.code, cur.names, arm.body, body.replace(/[‹›]/g, ""), def, as);
+      if (body && body !== "□" && body !== "?") fillCase(arm.body, body.replace(/[‹›]/g, ""));
     }
     const rest = otherwise[0] && dedent(otherwise[0][3]);
     if (rest && rest !== "□" && rest !== "?") for (const arm of arms) if (!seen.has(arm.id)) {
       if (!cur.ok) return cur;
       unhide(arm);
-      cur = this.fill(cur.code, cur.names, arm.body, rest.replace(/[‹›]/g, ""), def, as);
+      fillCase(arm.body, rest.replace(/[‹›]/g, ""));
+    }
+    for (const [at, body] of later) {
+      if (!cur.ok) return cur;
+      cur = this.fill(cur.code, cur.names, at, body, def, as);
     }
     return cur;
   }

@@ -31,6 +31,9 @@ const programs: Program[] = [
   // the way back up from the first.
   { want: "20001\n", types: [["Expr", "num(n: Int)", ["plus(a: Expr, b: Expr)"]]], defs: [["deep", ["n"], "if n = 0 then num(1) else plus(deep(n - 1), num(n))"], ["size", ["e"], "match e\n  num(n) → 1\n  plus(a, b) → size(a) + size(b)"]], main: "print(show(size(deep(20000))))" },
   { want: "(2, 6)\n", types: [["Expr", "num(n: Int)", ["plus(a: Expr, b: Expr)", "neg(e: Expr)"]]], defs: [["deep", ["n"], "if n = 0 then num(1) else if remainder(n, 3) = 0 then neg(deep(n - 1)) else plus(num(n), deep(n - 1))"], ["ev", ["e"], "match e\n  num(n) → n\n  plus(a, b) → ev(a) - ev(b)\n  neg(x) → 0 - ev(x)"]], main: "print(show((ev(deep(20000)), ev(deep(7)))))" },
+  // A match's value given before the call, and the list's drop as the
+  // way down (I804).
+  { want: "30000\n", types: [["Shape", "sq(s: Float64)", ["rect(w: Float64, h: Float64)"]]], defs: [["areas", ["xs"], "if length(xs) = 0 then 0.0 else (match item at(xs, 0, sq(0.0))\n  sq(s) → s * s\n  rect(w, h) → w * h) + areas(drop(xs, 1))"]], main: "print(show(areas(map(range(30000), (i) => if remainder(i, 2) = 0 then sq(1.0) else rect(2.0, 0.5)))))" },
 ];
 
 test("recursion going down a count runs twenty thousand deep on WebAssembly (I802)", () => {
