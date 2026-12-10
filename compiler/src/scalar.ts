@@ -544,7 +544,7 @@ export type SExpr =
   // the i32 it answers).
   // `ins`: its inputs' types, where they aren't texts (a host's
   // operation in WebAssembly, L69b2).
-  | { k: "world"; op: string; aborts: boolean; args: SExpr[]; t: LType; suspends?: true; cps?: true; ins?: LType[] }
+  | { k: "world"; op: string; aborts: boolean; args: SExpr[]; t: LType; suspends?: true; cps?: true; ins?: LType[]; later?: string }
   | { k: "handle"; body: SExpr; reason: number; arm: SExpr; t: LType; save: number; esc?: number; frame?: number }
   // A handler's release (L213a, core IR only): body's value, with release
   // run once after it however body ends (its value, an Abort, a stop),
@@ -2174,7 +2174,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           // action, its handler outside: the branch whose rest the handler
           // keeps starts the others where it ends or parks, and race's
           // winner waits till they have started (I575, I576).
-          return { k: "world", op: target === RACE ? "branch.race" : "branch.together", aborts: false, args: args(), t, suspends: true };
+          // Such an operation under simulated isn't lowered yet (I819):
+          // said where simulated's together would take it.
+          const inner = simulating ? [...(ownEffects(code, info, n.args[0]) ?? [])].find((x) => laterEffs.has(x) && x !== AWAIT && x !== WAIT && x !== TIME) : undefined;
+          return { k: "world", op: target === RACE ? "branch.race" : "branch.together", aborts: false, args: args(), t, suspends: true, ...(inner ? { later: nm(inner) } : {}) };
         }
         if (fibers && (target === TOGETHER || target === RACE)) {
           const t = stype(zonk(id));
@@ -7004,6 +7007,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // A wait is given the rest of the handler (C40 step 4).
       case "world":
         if (e.suspends && !e.cps && e.op === "branch.await") return inOrder(e.args, ([tk0], tl) => simOr(e.t, k, g, [tk0], ([tk], kk) => simTicketAwait(tk, typeIn(tk, g) as DType, e.t, kk, g, tl), ([tk], kk) => branchAwait(tk, typeIn(tk, g) as DType, e.t, kk, g)), tail, g);
+        if (e.suspends && !e.cps && e.later && simulating) throw new Refused(`performs ${e.later} in ${e.op === "branch.race" ? "race" : "together"}'s actions, its handler outside, where simulated may run it (not lowered yet, I819)`);
         if (e.suspends && !e.cps && (e.op === "branch.together" || e.op === "branch.race")) return inOrder(e.args, ([l0], tl) => simOr(e.t, k, g, [l0], ([l], kk) => simBranches(l, typeIn(l, g) as DType, e.op === "branch.race", e.t, kk, g, tl), ([l], kk) => branches(l, typeIn(l, g) as DType, e.op === "branch.race", e.t, kk, g, tl)), tail, g);
         if (e.suspends && !e.cps) return inOrder(e.args, (vs) => ({ ...e, args: [...vs, restOf(e.t, k, g)], t: "i32", cps: true }), tail, g);
         break;
