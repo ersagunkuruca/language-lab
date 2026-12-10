@@ -525,6 +525,39 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   // to be in whole numbers, so the program is checked again with it so.
   const waiting: { solve: Id; givens: [Id, Type][] }[] = [];
   let again = false;
+  // Where a definition's open Choice comes from (I518): the first call in
+  // its body, outside first, all, count and optional, of a function whose
+  // own type says it may have no answer; through the program's own
+  // definitions to the call that opens it: ["caesar", "shift",
+  // "character code"].
+  const choiceFrom = (d: Id, seen = new Set<Id>()): string[] => {
+    const def = code.nodes[d];
+    if (def?.kind !== "def" || !def.body || seen.has(d) || seen.size > 8) return [];
+    seen.add(d);
+    const opens = (target: Id): boolean => {
+      const n = code.nodes[target];
+      const t = n?.kind === "def" ? info.schemes.get(target)?.type : n?.kind === "builtin" && SIGS[target] ? SIGS[target](s) : undefined;
+      const r = t && s.resolve(t);
+      return r?.t === "fn" && s.resolveRow(r.eff).effs.includes(CHOICE);
+    };
+    const find = (id: Id): string[] | null => {
+      const n = code.nodes[id];
+      if (!n) return null;
+      if (isCall(n)) {
+        const f = code.nodes[n.fn];
+        if (f?.kind === "ref" && SEARCHES.has(f.target)) return null;
+        if (f?.kind === "ref" && opens(f.target)) return [nm(f.target), ...(f.target.startsWith("std.") || library?.has(f.target) ? [] : choiceFrom(f.target, seen))];
+      }
+      for (const c of children(n)) {
+        const r = find(c);
+        if (r) return r;
+      }
+      return null;
+    };
+    // A function's definition: its body, under its parameters.
+    const top = code.nodes[def.body];
+    return find(top?.kind === "lambda" ? top.body : def.body) ?? [];
+  };
   const effName = (e: EffectError) => e.effects.map(nm).join(", ");
   const worldMessage = (what: string, e: EffectError) => `${what} does ${effName(e)} while a Choice is open, so it would act on paths that are later abandoned: handle the Choice first (first, all, count or optional) and act on its result`;
   const worldOrEffect = (e: EffectError) => (e instanceof WorldError ? worldMessage("this", e) : `this performs ${effName(e)}, which nothing here handles`);
@@ -1369,7 +1402,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       // effect anywhere in it is under the Choice.
       if (t.t === "fn") {
         const effs = s.resolveRow(t.eff).effs, w = effs.filter((e) => WORLD.includes(e));
-        if (effs.includes(CHOICE) && w.length) err(d, `${nm(d)} does ${w.map(nm).join(" and ")} while a Choice is open, so it would act on paths that are later abandoned: handle the Choice first (first, all, count or optional) and act on its result`);
+        if (effs.includes(CHOICE) && w.length) {
+          const from = choiceFrom(d);
+          err(d, `${nm(d)} does ${w.map(nm).join(" and ")} while a Choice is open, so it would act on paths that are later abandoned: handle the Choice first (first, all, count or optional) and act on its result${from.length ? `. The Choice: ${from.at(-1)} may have no answer${from.length > 1 ? `, called through ${from.slice(0, -1).join(" → ")}` : ""}` : ""}`);
+        }
       }
       // A pinned definition must keep its pin, and its callers see the pin
       // whatever the body says, so a change that breaks it is an error here

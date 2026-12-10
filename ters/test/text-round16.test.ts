@@ -120,6 +120,23 @@ test("% and mod are told remainder, and xs.length is told length(xs)", () => {
   assert.match(fill("c", ["xs"], "xs.length"), /^refused: there's no field named length; length is a function: length\(xs\)/);
 });
 
+// I520: a pipe is told the call; I521: a hint names only what can be
+// written, not the library's private cases (max of was told map of).
+test("a pipe is told the call, and max of isn't told map of", () => {
+  const { fill } = session();
+  assert.match(fill("a", ["xs"], "map(xs, (x) => x + 1) |> sum"), /^refused: \|> isn't Ters: call the function on it/);
+  const said = fill("b", ["xs"], "max of(xs)");
+  assert.match(said, /^refused: there's no function named max of/);
+  assert.doesNotMatch(said, /map of/);
+});
+
+// I522: a name the word shortens, its letters in order: chars is
+// characters.
+test("chars, not a name here, is told characters", () => {
+  const { fill } = session();
+  assert.match(fill("a", ["t"], "chars(t)"), /did you mean characters\?/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
