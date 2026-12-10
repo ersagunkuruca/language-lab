@@ -330,6 +330,10 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/===?/, "equality is one =, as in if x = 1 then …"],
   [/&&/, "write and"],
   [/\|\|/, "write or"],
+  // I714: these were said as "! isn't Ters: write not" and "isn't read as
+  // a whole".
+  [/!!/, "the item at a position is item at(xs, 0, otherwise)"],
+  [/(?<![\p{L}\p{N}_'])if\s*\([^]*\)\s*\{/u, "an if with braces isn't read: a choice of two is if c then a else b, as in if x > 1 then 1 else 2", true],
   [/(?<![\p{L}\p{N}_')\]])!(?!=)/u, "write not, as in not (x < 1)"],  // I520: a pipe was said only to have a word that isn't Ters's.
   [/\|>/, "call the function on it, as in sum(map(xs, f))"],
   // I530: these were said as "unexpected text at 3", inside a call.
@@ -449,6 +453,9 @@ export function readError(text: string, error: string, code: Code, names: Names,
   if (sideBySide) return "two values side by side: steps are joined with ;, as in show(1); show(2)";
   // An operator with nothing after it (I540: show(1 +) said "“+” isn't
   // read").
+  // A name stepped by one (I714: x++ said "++ needs a value after it").
+  const stepped = /([\p{L}_][\p{L}\p{N}_']*)\s*(\+\+|--)\s*(?=[),\];]|$)/u.exec(bare);
+  if (stepped) return `${stepped[1]}${stepped[2]} isn't Ters: a name is given once: the next value is a new step, as in y = ${stepped[1]} ${stepped[2][0]} 1`;
   const dangling = /(\+\+|=>|->|↦|>=|<=|!=|[+\-*/^<>=≤≥≠·−]|\band|\bor)\s*(?=[),\]]|$)/.exec(bare);
   if (dangling) return `${dangling[1]} needs a value after it`;
   // The reader's position is in the whole text only when the whole text
@@ -1800,6 +1807,12 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       // A function by that name is called on the value, not read off it
       // (I517: xs.length said only that there's no field named length).
       const fn = offered(Object.keys(names).filter((id) => names[id] === word && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
+      // Or by the name Ters gives it (I714: "a".len said only that there's
+      // no field named len, Math.PI that there's none named PI).
+      if (!fn && /^(Math\.)?(PI|pi)$/.test(t.trim())) return { error: `there's no field named ${word}: π isn't named in the library; write 3.141592653589793` };
+      const fns = Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin") && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
+      const other = !fn && tersName(word, fns);
+      if (other && other !== word && fns.includes(other)) return { error: `there's no field named ${word}: Ters's is ${other}(${unchained(t.slice(0, dot).trim(), fns) ?? t.slice(0, dot).trim()})` };
       if (fn) return { error: `there's no field named ${word}; ${word} is a function: ${word}(${unchained(t.slice(0, dot).trim(), Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return k === "def" || k === "builtin"; }).map((id) => names[id])) ?? t.slice(0, dot).trim()})` };
       return { error: `there's no field named ${word}${closest(word, Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]), scope)}` };
     }

@@ -446,6 +446,17 @@ test("a chain of method calls, :=, a trailing comma and a + in front are told Te
   assert.equal(fill("f", ["xs"], "show(+1)"), "refused: a + in front isn't read: a number is written without one, as in 1");
 });
 
+// I714: x++ said "++ needs a value after it", xs!!0 "write not", an if
+// with braces "isn't read as a whole", "a".len "no field named len".
+test("x++, xs!!0, an if with braces, \"a\".len and Math.PI are told Ters's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(x++)"), "refused: x++ isn't Ters: a name is given once: the next value is a new step, as in y = x + 1");
+  assert.equal(fill("b", ["xs"], "show(xs!!0)"), "refused: !! isn't Ters: the item at a position is item at(xs, 0, otherwise)");
+  assert.equal(fill("c", ["x"], "if (x > 1) { 1 } else { 2 }"), "refused: an if with braces isn't read: a choice of two is if c then a else b, as in if x > 1 then 1 else 2");
+  assert.equal(fill("d", ["x"], "show(\"a\".len)"), "refused: there's no field named len: Ters's is length(\"a\")");
+  assert.equal(fill("e", ["x"], "Math.PI"), "refused: there's no field named PI: π isn't named in the library; write 3.141592653589793");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
