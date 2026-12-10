@@ -493,6 +493,19 @@ test("a slice with its own numbers, case of, <|, backquotes, typeof, is None and
   assert.equal(fill("h", ["m"], "show(m[\"a\"])"), "refused: [\"a\"] isn't Ters: a map's value for a key is value at(m, \"a\")");
 });
 
+// I718: 1e400 was read as Infinity, which the view wrote and couldn't read
+// back; 0b101, t.0, fst(t) and Nil said what isn't read.
+test("a number past Float64, 0b101, t.0, fst(t) and Nil", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(1e400)"), "refused: 1e400 is past the largest number a Float64 holds, about 1.8e308");
+  assert.equal(fill("b", ["x"], "show(0b101)"), "refused: 0b101 isn't Ters: a number is written in decimal, as in 5");
+  assert.equal(fill("c", ["t"], "show(t.0)"), "refused: .0 isn't Ters: a tuple's parts are named, as in t.first");
+  assert.equal(fill("d", ["t"], "show(t._2)"), "refused: ._2 isn't Ters: a tuple's parts are named, as in t.second");
+  assert.equal(fill("e", ["t"], "show(snd(t))"), "refused: there's no function named snd: a pair's parts are named, as in t.second");
+  assert.equal(fill("f", ["t"], "show(Nil)"), "refused: there's no Nil in Ters: an empty list is []");
+  assert.equal(fill("g", ["t"], "show(1.5)"), "g(t) = show(1.5)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
