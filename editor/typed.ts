@@ -500,7 +500,15 @@ function unlisted(info: Info, t: Typed): Typed {
 // ++ joins texts; lists are joined by append (I377: `++` between lists was
 // "join text needs Text here, got List (Item, Int)", append being meant).
 function listsJoined(e: TEdit): TEdit {
-  return !e.ok && /\bjoin text needs Text here, got List\b/.test(e.reason) ? { ...e, reason: `${e.reason} (++ joins texts: two lists join with append(a, b))` } : e;
+  if (!e.ok && /\bjoin text needs Text here, got List\b/.test(e.reason)) return { ...e, reason: `${e.reason} (++ joins texts: two lists join with append(a, b))` };
+  // The library's function of that name for the type given (I534:
+  // contains("abc", "b") said only "contains needs List a here, got Text";
+  // contains text is a Text's).
+  if (e.ok) return e;
+  const m = /^(.+?) needs .+ here, got (\p{Lu}\p{Ll}+)$/u.exec(e.reason);
+  const kin = m && `${m[1]} ${m[2].toLowerCase()}`;
+  if (kin && Object.keys(LIBRARY.names).some((id) => LIBRARY.names[id] === kin && LIBRARY.code.nodes[id]?.kind === "def" && !LIBRARY.hidden.has(id))) return { ...e, reason: `${e.reason}; for a ${m![2]}, write ${kin}` };
+  return e;
 }
 
 // A field several types have, read on any value of what's typed (an
