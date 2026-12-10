@@ -441,6 +441,17 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // in double quotes).
   const quoted = /(?<=[\p{L}\p{N}_')\]]\s*)`([\p{L}_][\p{L}\p{N}_']*)`(?=\s*[\p{L}\p{N}_(\[])/u.exec(text);
   if (quoted) return /^(mod|rem)$/.test(quoted[1]) ? `\`${quoted[1]}\` isn't Ters: the remainder is remainder(a, b)` : /^(div|quot)$/.test(quoted[1]) ? `\`${quoted[1]}\` isn't Ters: whole division is quotient(a, b)` : `\`${quoted[1]}\` isn't Ters: a function goes in front of its inputs, as in ${quoted[1]}(a, b)`;
+  // I718: a tuple's part by number, t.0 or Scala's t._1, and Haskell's
+  // fst(t) said "isn't read as a whole" and "no function named fst".
+  const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"];
+  const parted = /([\p{L}_][\p{L}\p{N}_']*|\))\.(_?)(\d)(?![\d.])/u.exec(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'));
+  const nth = parted && ORDINAL[Number(parted[3]) - (parted[2] ? 1 : 0)];
+  if (nth) return `.${parted![2]}${parted![3]} isn't Ters: a tuple's parts are named, as in ${parted![1] === ")" ? grouped(text.replace(/"(?:[^"\\]|\\.)*"/g, '""').slice(0, parted!.index + 1)) : parted![1]}.${nth}`;
+  const paired = /(?<![\p{L}\p{N}_'])(fst|snd)\s*\(([^()]*)\)/u.exec(text);
+  if (paired) return `there's no function named ${paired[1]}: a pair's parts are named, as in ${paired[2].trim() || "t"}.${paired[1] === "fst" ? "first" : "second"}`;
+  // I718: 0b101 and 0o17 were said as "“b101” isn't read".
+  const based = /(?<![\p{L}\p{N}_'])0([bBoO])([0-7]+)\b/u.exec(text);
+  if (based && (/[oO]/.test(based[1]) || /^[01]+$/.test(based[2]))) return `0${based[1]}${based[2]} isn't Ters: a number is written in decimal, as in ${parseInt(based[2], /[bB]/.test(based[1]) ? 2 : 8)}`;
   if (hex) return `0x${hex[1]} isn't Ters: a number is written in decimal, as in ${parseInt(hex[1], 16)}`;
   // I708: a text's character by position was said as "“[0]” isn't read".
   const indexed = /"(?:[^"\\]|\\.)*"\s*(\[[^\[\]]*\])/.exec(text);
@@ -1484,6 +1495,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // meanings are tried.
   let ops: Set<string> | undefined;
   const operated = (v: unknown): boolean => !!v && typeof v === "object" && "tag" in v && ((ops ??= new Set(Object.keys(names).filter((id) => isOperation(code, id)).map((id) => names[id]))).has(names[(v as { tag: Id }).tag]) || ((v as { fields?: unknown[] }).fields ?? []).some(operated));
+  // I718: 1e400 was read as Infinity, which the view then wrote and
+  // couldn't read back.
+  if (!("error" in r) && typeof r.value === "number" && !Number.isFinite(r.value)) return { error: `${t} is past the largest number a Float64 holds, about 1.8e308` };
   if (!("error" in r) && !namesDef(r.value) && !shadowed(r.value) && !operated(r.value)) return { value: r.value };
   // What the text prints, read back (E178): a □ left to fill later, a
   // step name = value; rest, and a list of anything.
@@ -1783,6 +1797,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // t.upper() said only that there's no function named t.upper).
     const method = !alts.length ? /^([\p{L}_][\p{L}\p{N}_' ]*)\.([\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(call[1]) : null;
     const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
+    // I902: k.first() was told first(k), the Choice's default.
+    if (method && /^(first|head)$/.test(method[2]) && !call[2].trim()) return { error: `there's no function named ${call[1]}: the first item is item at(${method[1]}, 0, otherwise)` };
     if (method && /^(is ?empty|isEmpty|empty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list is empty when ${method[1]} = []` };
     // Named as Ters names it (I701: xs.indexOf(1) was told indexOf(xs, 1),
     // which nothing has).
@@ -1871,6 +1887,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   const mod = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) ? /^(.+?)\s+mod\s+(.+)$/u.exec(t) : null;
   if (mod) return { error: `${mod[1]} mod ${mod[2]} isn't read: the remainder is remainder(${mod[1]}, ${mod[2]})` };
   // Other languages' words for a missing value and for truth (I537).
+  if (/^Nil$/.test(t) && !scope.has(t)) return { error: "there's no Nil in Ters: an empty list is []" };
   if (/^(null|nil|None|undefined|Nothing)$/.test(t) && !scope.has(t)) return { error: `there's no ${t} in Ters: a value that may be missing is an Option, none or some(x)` };
   if (/^(True|False)$/.test(t) && !scope.has(t)) return { error: `nothing is named ${t} here; did you mean ${t.toLowerCase()}?` };
   const side = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !scope.has(t) ? juxtaposed(t, code, names) : undefined;
@@ -2050,7 +2067,7 @@ const ELSEWHERE: Record<string, string[]> = {
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], double: ["as float64"], ceil: ["ceiling"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
-  toUpperCase: ["uppercase"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
+  toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
 // The digits of a whole number written with an exponent or a point, exactly:
 // 1.0e21 is 1000000000000000000000; undefined where it isn't whole.
