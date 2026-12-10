@@ -256,6 +256,15 @@ test("length xs, show sum(xs) and show(1) show(2) are told the Ters form", () =>
   assert.equal(fill("c", [], "show(1) show(2)"), "refused: two values side by side: steps are joined with ;, as in show(1); show(2)");
 });
 
+// I544: a List's contains and length on a Map or a Set are told its own.
+test("contains and length on a Map or a Set are told has key, map size, has item, set size", () => {
+  const { fill } = session();
+  assert.match(fill("a", [], "contains(as map([(1, 2)]), 1)"), /; for a Map, write has key$/);
+  assert.match(fill("b", [], "length(as map([(1, 2)]))"), /; for a Map, write map size$/);
+  assert.match(fill("c", [], "contains(as set([1]), 1)"), /; for a Set, write has item$/);
+  assert.match(fill("d", [], "keys(as map([(1, 2)]))"), /did you mean keys of\?$/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
