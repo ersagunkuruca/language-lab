@@ -663,6 +663,8 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // I565: take(xs, length(xs) / 2) said "take needs Int here, got
   // Rational": a / b of Ints is an exact fraction.
   if (/\bneeds Int here, got Rational\b(?! \()/.test(e.reason)) return listsJoined({ ...e, reason: e.reason.replace(/\bneeds Int here, got Rational\b/, "needs Int here, got Rational (a / b of Ints is an exact fraction: the whole one is quotient(a, b), and whole part(x) turns a fraction into an Int)") });
+  // I569: int("3") said only "int is Representation Nat Int, not a function".
+  if (/^(int|integer|float|float64|double|number)\b[^;]* is Representation\b[^;]*, not a function$/.test(e.reason)) return { ...e, reason: `${e.reason}: a text's number is read whole number("3") or read number("3.5"), and as float64(n) turns an Int into a Float64` };
   // I541: print(1) said only that print needs Text, and a number isn't one.
   // I702: arithmetic on a text was told it as well ("a" * 3 was told
   // multiply(show(x))), and a reason with several meanings named "nothing
@@ -1821,6 +1823,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   if (/^(True|False)$/.test(t) && !scope.has(t)) return { error: `nothing is named ${t} here; did you mean ${t.toLowerCase()}?` };
   const side = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !scope.has(t) ? juxtaposed(t, code, names) : undefined;
   if (side) return { error: `nothing is named ${t} here: a function's inputs go in parentheses, as in ${side}` };
+  // I569: uppercase(w, english) said only that nothing is named english.
+  if (/^(english|turkish|german|french|spanish|en|tr|de|fr|es)$/i.test(t) && !scope.has(t)) return { error: `nothing is named ${t} here: a language is a Locale, as in locale("en")` };
   if (/^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !/^(if|then|else)$/.test(t)) return { error: `nothing is named ${t} here${closest(t, scope.keys(), scope)}` };
   return inner ?? r;
 }
@@ -1976,7 +1980,7 @@ const ELSEWHERE: Record<string, string[]> = {
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], ceil: ["ceiling"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
-  enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
+  toUpperCase: ["uppercase"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
 // A name as Ters calls it: its own, else the first of ELSEWHERE's there.
 function tersName(word: string, fns: string[]): string {

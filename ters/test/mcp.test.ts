@@ -1680,3 +1680,21 @@ test("a name and its input side by side only for a function of one input (I568)"
   assert.match(said("take text(w, 1)"), /there's no function named take text; did you mean slice/);
   assert.match(said("length characters(w)"), /a function's inputs go in parentheses, as in length\(characters\(w\)\)/);
 });
+
+// I569: newcomer words: uppercase(w, english) said only that nothing is
+// named english, int("3") that int is a Representation, and
+// w.toUpperCase() was told toUpperCase(w).
+test("a language named as a Locale, int as read whole number, toUpperCase as uppercase (I569)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "shout", kind: "function", params: ["w"] });
+  const said = (body: string) => { try { return text("replace", { at: "shout", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
+  assert.match(said("uppercase(w, english)"), /nothing is named english here: a language is a Locale, as in locale\("en"\)/);
+  assert.match(said('int("3")'), /not a function: a text's number is read whole number\("3"\) or read number\("3\.5"\)/);
+  assert.match(said("w.toUpperCase()"), /as in uppercase\(w\)/);
+  assert.match(said('uppercase(w, locale("en"))'), /\+\s+shout#\w+ : \(Text\) -> Text/);
+});
