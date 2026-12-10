@@ -537,7 +537,10 @@ function listsJoined(e: TEdit): TEdit {
   // And a List's item at, a Map's value at (I535: at([1, 2], 5) was read
   // as a Ticket's case at).
   const m = /^(.+?) needs .+ here, got (\p{Lu}\p{Ll}+)\b/u.exec(e.reason);
-  const kins = !m ? [] : [`${m[1]} ${m[2].toLowerCase()}`, ...(m[2] === "List" ? [`item ${m[1]}`] : m[2] === "Map" ? [`value ${m[1]}`] : [])];
+  // A Map's and a Set's own names for these (I544: contains on a Map said
+  // only "contains needs List a here, got Map a b").
+  const own: Record<string, Record<string, string>> = { Map: { contains: "has key", length: "map size" }, Set: { contains: "has item", length: "set size" } };
+  const kins = !m ? [] : [...(own[m[2]]?.[m[1]] ? [own[m[2]][m[1]]] : []), `${m[1]} ${m[2].toLowerCase()}`, ...(m[2] === "List" ? [`item ${m[1]}`] : m[2] === "Map" ? [`value ${m[1]}`] : [])];
   const offeredDef = (n: string) => Object.keys(LIBRARY.names).some((id) => LIBRARY.names[id] === n && ["def", "builtin"].includes(LIBRARY.code.nodes[id]?.kind) && !LIBRARY.hidden.has(id));
   const kin = kins.find(offeredDef);
   if (kin) return { ...e, reason: `${e.reason}; for a ${m![2]}, write ${kin}` };
@@ -1756,7 +1759,7 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
 const ELSEWHERE: Record<string, string[]> = {
   head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at"], len: ["length"], size: ["length"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
-  max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
+  max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
 };
 // Two letters swapped count as one edit (Damerau, 1964).
 function distance(a: string, b: string): number {
