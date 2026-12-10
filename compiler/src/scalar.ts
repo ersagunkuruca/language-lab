@@ -6810,6 +6810,22 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     if (e.k === "handle" && several(e.body)) return true;
     return kids(e).some(several);
   }
+  // Whether e may give more than one answer (I818): several, less the
+  // waits, which give one; a function or closure whose row says no Choice
+  // doesn't.
+  function chooses(e: SExpr): boolean {
+    if (e.k === "choose") return true;
+    if (e.k === "call" && !e.cps && funcs[e.fn].multi) return choosesByRow(funcs[e.fn]);
+    if (e.k === "apply" && !e.cps && e.t.several) return !!e.t.chooses || !e.t.waits;
+    if (e.k === "world") return false;
+    if (e.k === "search") return !!e.dflt && chooses(e.dflt);
+    return kids(e).some(chooses);
+  }
+  function choosesByRow(f: SFunc): boolean {
+    const d = f.def ? code.nodes[f.def] : undefined, at = d?.kind === "def" ? d.body : d?.kind === "lambda" ? f.def : undefined;
+    const t0 = at && info.typeOf.get(at), t = t0 && info.subst.resolve(t0);
+    return !t || t.t !== "fn" || info.subst.resolveRow(t.eff).effs.includes(CHOICE);
+  }
   // Whether the function being lowered may wait by its row (a page's
   // handler, a main that waits): a lambda's, or a definition's, row
   // saying Wait.
@@ -7017,10 +7033,14 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         // The answer worked out first, inside; the rest's own no answer
         // (going back for the next) ends the rest too.
         const out = (x: SExpr): SExpr => ({ k: "let", i: g.locals.push("i32") - 1, value: mark("rest.out"), body: x });
-        const rest: Cont = { gen: (v) => {
+        // Around one answer only (a wait, no choice, I818): nothing comes
+        // back into the body after the rest, so the rest is the last call
+        // and the frame says so for good.
+        const one = !chooses(e.body);
+        const rest: Cont = { gen: (v, tl) => {
           const a = g.locals.push(e.t) - 1, r = g.locals.push("i32") - 1;
-          const run: SExpr = { k: "attempt", body: j.gen(local(a), false), res: r, ok: out(local(r)), otherwise: out({ k: "fail" }), t: "i32" };
-          return { k: "let", i: a, value: v, body: { k: "let", i: g.locals.push("i32") - 1, value: mark("rest.in"), body: run } };
+          const run: SExpr = one ? j.gen(local(a), tl) : { k: "attempt", body: j.gen(local(a), false), res: r, ok: out(local(r)), otherwise: out({ k: "fail" }), t: "i32" };
+          return { k: "let", i: a, value: v, body: { k: "let", i: g.locals.push("i32") - 1, value: mark(one ? "rest.last" : "rest.in"), body: run } };
         } };
         if (opts.host) return { ...e, body: cps(e.body, rest, false, g), arm: cps(e.arm, j, false, g), t: "i32", frame: fr };
         // On C and WebAssembly (C412) the frame is a box saying whether
