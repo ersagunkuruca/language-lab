@@ -232,6 +232,13 @@ test("show(1 +) says + needs a value after it", () => {
   assert.equal(fill("b", ["xs"], "map(xs, (x) => )"), "refused: => needs a value after it");
 });
 
+// I541: a value given where Text goes is told show.
+test("print(1) is told show gives a value's text", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "print(1)"), "refused: print needs Text here, and a number isn't one; show gives a value's text, as in print(show(x))");
+  assert.match(fill("b", ["t"], "t ++ 1"), /; show gives a value's text, as in "n = " \+\+ show\(n\)$/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
