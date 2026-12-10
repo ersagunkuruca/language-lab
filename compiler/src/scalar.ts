@@ -1251,7 +1251,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const rest = a.binds[a.binds.length - 1], inPlace = new Set(subtree(code, a.body).flatMap((x) => { const c = code.nodes[x]; return c && isCall(c) && code.nodes[c.fn]?.kind === "lambda" ? [c.fn] : []; }));
     return subtree(code, a.body).some((x) => { const l = code.nodes[x]; return l?.kind === "lambda" && !inPlace.has(l.id) && subtree(code, l.body).some((y) => { const r = code.nodes[y]; return r?.kind === "ref" && r.target === rest; }); });
   });
-  const notAroundSeveral = (e: Id) => laterEffs.has(e) && !fibers && (!opts.host || keepsRest(e));
+  // The world's waits on JavaScript go on by a resumed run there (C181,
+  // handledThen), not by a rest a case keeps (I587).
+  const notAroundSeveral = (e: Id) => laterEffs.has(e) && !fibers && (!opts.host || (keepsRest(e) && e !== AWAIT && e !== WAIT && e !== TIME));
   // A handler of one around an action whose choices go out past it: C's
   // fiber runs the action once, not by a rest it's given (I584).
   const notHandledAroundSeveral = (e: Id) => laterEffs.has(e) && (fibers || notAroundSeveral(e));
@@ -1267,6 +1269,16 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       if (p.t !== "fn" || a?.kind !== "lambda") continue;
       const e = info.subst.resolveRow(p.eff).effs.find((x) => notHandledAroundSeveral(x) && !own.includes(x));
       if (e && ownEffects(code, info, a.body)?.has(CHOICE)) return e;
+      // A program's own handler of the world's waits (simulated's) around
+      // a search that waits, on JavaScript: refused as State is (I587).
+      if (!opts.host || fibers) continue;
+      const w = info.subst.resolveRow(p.eff).effs.find((x) => (x === AWAIT || x === WAIT || x === TIME) && laterEffs.has(x) && keepsRest(x) && !own.includes(x));
+      if (w && subtree(code, a.body).some((x) => {
+        const c = code.nodes[x], g = c && isCall(c) ? code.nodes[c.fn] : undefined;
+        if (!c || !isCall(c) || g?.kind !== "ref" || ![S.first, S.optional, S.all, S.count].includes(g.target) || !c.args.length) return false;
+        const st = zonk(c.args[0]);
+        return st.t === "fn" && info.subst.resolveRow(st.eff).effs.includes(w);
+      })) return w;
     }
     return undefined;
   };
