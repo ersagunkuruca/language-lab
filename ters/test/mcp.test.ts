@@ -1536,7 +1536,7 @@ test("return, +=, an if with no else and 1 to 3 say the Ters form (I560)", async
   assert.match(said("return 1"), /Ters has no return: a definition's body is its value/);
   assert.match(said("{ x = 1; x += 1; x }"), /\+= isn't Ters: a name is given once: the next value is a new step, as in y = x \+ 1/);
   assert.match(said('if k > 1 then print("a")'), /an if needs an else, as in if x > 1 then a else b/);
-  assert.match(said("print(show(1 to 3))"), /a range of Ints is range from\(1, 4\), the end left out/);
+  assert.match(said("print(show(1 to 3))"), /1 to 3 isn't Ters: the Ints from 1 to 3 are range from\(1, 4\), the end left out/);
   assert.match(said('if k > 1 then print("a") else unit'), /\+\s+f#\w+ : \(a\) -\[Console/);
 });
 

@@ -634,6 +634,19 @@ test("() is told to be written unit", () => {
   assert.equal(fill("d", ["x"], "show(now())"), "d(x) = show(now())");
 });
 
+// I730: let y = 1 in y was told "x in xs isn't read", 1 to 5 range
+// from(1, 4) whatever its numbers, xs.at(-1) item at(xs, -1), xs.last
+// only that there's no field named last, xs.first only the Tuples.
+test("let, ranges with their numbers, and a list's last and first", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(let y = 1 in y)"), "refused: let isn't Ters: a step is written y = 1; y + 1");
+  assert.equal(fill("b", ["x"], "show(1 to 5)"), "refused: 1 to 5 isn't Ters: the Ints from 1 to 5 are range from(1, 6), the end left out");
+  assert.equal(fill("c", ["x"], "show(1 until 5)"), "refused: 1 until 5 isn't Ters: the Ints from 1 up to 5 are range from(1, 5), the end left out");
+  assert.equal(fill("d", ["xs"], "show(xs.at(-1))"), "refused: there's no function named xs.at: the last item is item at(reverse(xs), 0, otherwise)");
+  assert.equal(fill("e", ["xs"], "show(xs.last)"), "refused: there's no field named last: the last item is item at(reverse(xs), 0, otherwise)");
+  assert.match(fill("f", ["xs"], "show(xs.first)"), /; if xs is a list, its first item is item at\(xs, 0, otherwise\)$/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

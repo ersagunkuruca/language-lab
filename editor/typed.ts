@@ -447,6 +447,13 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // I729: () said "expected a value", or in an if "a choice of two is if c
   // then a else b".
   if ([...bare.matchAll(/([\p{L}\p{N}_')\]]*)\s*\(\s*\)(?!\s*(?:=>|->|↦))/gu)].some((m) => /^(|then|else|and|or|not|return)$/.test(m[1]))) return "() isn't Ters's unit: write unit, as in if x = 0 then unit else print(\"a\")";
+  // I730: 1 to 5 was told range from(1, 4) whatever its numbers, and
+  // 1 until 5 "“until” isn't read".
+  const ranged = /(?<![\p{L}\p{N}_'.])(\d+)\s*(\bto\b|\buntil\b|\.\.<|\.\.=?)\s*(\d+)(?![\d.])/u.exec(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'));
+  if (ranged && !/^\s*\[/.test(text.slice(Math.max(0, ranged.index - 1), ranged.index))) {
+    const end = /until|<$/.test(ranged[2]) ? Number(ranged[3]) : Number(ranged[3]) + 1;
+    return `${ranged[0]} isn't Ters: the Ints from ${ranged[1]} ${/until|<$/.test(ranged[2]) ? "up to" : "to"} ${ranged[3]} are range from(${ranged[1]}, ${end}), the end left out`;
+  }
   // I727: """a""" said "unexpected text", r"a" "no case named r".
   if (/"""/.test(text)) return `"""…""" isn't Ters: a text is in one pair of double quotes, and a line break in it is \\n, as in "a\\nb"`;
   if (/(?<![\p{L}\p{N}_'])[rR]"/u.test(text)) return `r"…" isn't Ters: a text is in double quotes, and a \\ in it is written \\\\`;
@@ -507,6 +514,8 @@ export function readError(text: string, error: string, code: Code, names: Names,
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
   // x in xs, read where texts are kept as "" (I720: "a" in "abc" was
   // said as "“in” isn't read", the text blanked before it).
+  // I730: let y = 1 in y was told "x in xs isn't read".
+  if (/(?<![\p{L}\p{N}_'])let\s+[\p{L}_][\p{L}\p{N}_' ]*=/u.test(bare) && ![...(scope?.keys() ?? []), ...Object.values(names)].some((n) => n.startsWith("let "))) return "let isn't Ters: a step is written y = 1; y + 1";
   if (/(?<=[\p{L}\p{N}_')\]"]\s+)in\s+(?=[\p{L}_\[("])/u.test(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) return "x in xs isn't read: whether a list holds an item is contains(xs, 1), and a text a part contains text(t, \"a\")";
   // I709: a function written as its body alone, keep(xs, x > 1), said only
   // that nothing is named x.
@@ -1879,6 +1888,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // nothing is named; a list is never changed in place.
     const inPlace = method && !call[2].trim() ? ({ pop: `its last item is item at(reverse(${method[1]}), 0, otherwise), the rest take(${method[1]}, length(${method[1]}) − 1)`, clear: "an empty one is []", copy: `so ${method[1]} needs no copy`, clone: `so ${method[1]} needs no copy` } as Record<string, string>)[method[2]] : undefined;
     if (inPlace) return { error: `there's no function named ${call[1]}: a list is never changed in place${inPlace.startsWith("so") ? ", " : ": "}${inPlace}` };
+    // I730: xs.at(-1) was told item at(xs, -1).
+    if (method && /^(at|get|nth)$/.test(method[2]) && /^\s*[-−]\s*1\s*$/.test(call[2])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${method[1]}), 0, otherwise)` };
     // I725: k.isNotEmpty() and k.getOrDefault(1, 0) were told isNotEmpty(k),
     // which nothing is named.
     if (method && /^(isNotEmpty|is_not_empty|nonEmpty|notEmpty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list has items when ${method[1]} ≠ []` };
@@ -1937,6 +1948,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       // A function by that name is called on the value, not read off it
       // (I517: xs.length said only that there's no field named length).
       const fn = offered(Object.keys(names).filter((id) => names[id] === word && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
+      // I730: xs.last said only that there's no field named last.
+      if (/^last$/.test(word)) return { error: `there's no field named last: the last item is item at(reverse(${t.slice(0, dot).trim()}), 0, otherwise)` };
       // I723: xs.isEmpty said only that there's no field named isEmpty.
       if (/^(is ?empty|isEmpty|empty)$/.test(word)) return { error: `there's no field named ${word}: a list is empty when ${t.slice(0, dot).trim()} = []` };
       // Or by the name Ters gives it (I714: "a".len said only that there's
