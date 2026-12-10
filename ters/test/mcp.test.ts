@@ -1294,3 +1294,18 @@ test("replace: steps on lines as one of a call's inputs", async () => {
   assert.doesNotMatch(text("replace", { at: "after star", find: "□", text: "first(\n  i = first(find(t, \"*\"), else -1)\n  if i < 0\n    then fail()\n    else i + 1,\n  else 0\n)" }), /no function named|isn't read|nothing is named/);
   assert.equal(text("eval", { text: "(after star(\"ab*c\"), after star(\"abc\"))" }), "= (3, 0) : (Int, Int)");
 });
+
+// I519: a field typed `Float`, `String` or `Integer`, as other languages
+// name them, was refused "no type named Float" with no hint.
+test("a type named as other languages name it says which type is meant (I519)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  assert.match(call("define", { name: "Shape", kind: "type", first: "circle(r: Float)" }).text, /no type named Float; did you mean Float64 or Float32\?/);
+  assert.match(call("define", { name: "Pet", kind: "type", first: "pet(name: String, tags: List string)" }).text, /no type named String; did you mean Text\?/);
+  assert.match(call("define", { name: "Score", kind: "type", first: "score(n: Integer)" }).text, /no type named Integer; did you mean Int\?/);
+  assert.match(call("define", { name: "Odd", kind: "type", first: "odd(n: Wibble)" }).text, /no type named Wibble$/m);
+});
