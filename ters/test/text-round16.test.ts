@@ -376,6 +376,16 @@ test("drop(2, xs) and map(f, xs) are told the inputs go the other way round", ()
   assert.equal(fill("d", ["xs"], "show(drop(xs, \"a\"))"), "refused: drop needs Int here, got Text");
 });
 
+// I708: a text indexed, an if with no else inside a call, and other
+// languages' Option and Result cases are told Ters's.
+test("\"abc\"[0], show(if c then 1), Ok(1) and Just(1) are told Ters's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(\"abc\"[0])"), "refused: [0] isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, otherwise)");
+  assert.equal(fill("b", [], "show(if true then 1)"), "refused: an if needs an else, as in if x > 1 then a else b (an action's else can be unit)");
+  assert.equal(fill("c", [], "show(Ok(1))"), "refused: there's no function named Ok; did you mean done?");
+  assert.equal(fill("d", [], "show(Just(1))"), "refused: there's no function named Just; did you mean some?");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

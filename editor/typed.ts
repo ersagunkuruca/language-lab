@@ -393,11 +393,14 @@ export function readError(text: string, error: string, code: Code, names: Names,
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
   // I700: an f-string read as a case f given a text.
   if (/(?<![\p{L}\p{N}_'])[fF]"/u.test(text)) return `f"…" isn't Ters: a text with a value in it is "n = " ++ show(n)`;
+  // I708: a text's character by position was said as "“[0]” isn't read".
+  const indexed = /"(?:[^"\\]|\\.)*"\s*(\[[^\[\]]*\])/.exec(text);
+  if (indexed) return `${indexed[1]} isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, otherwise)`;
   for (const [re, say, whole] of FOREIGN) { const m = re.exec(bare); if (m) return whole ? say : `${m[0]} isn't Ters: ${say}`; }
   // An if with no else, return (I560) and def or var (I561), unless a name of the program's
   // starts so.
   const own = (w: string) => [...(scope?.keys() ?? []), ...Object.values(names)].some((n) => n.startsWith(w));
-  if (/^\s*if\s/.test(bare) && /\sthen\s/.test(bare) && !/\belse\b/.test(bare)) return "an if needs an else, as in if x > 1 then a else b (an action's else can be unit)";
+  if (/(?:^|[(,=])\s*if\s/.test(bare) && /\sthen\s/.test(bare) && !/\belse\b/.test(bare)) return "an if needs an else, as in if x > 1 then a else b (an action's else can be unit)";
   const word = /^\s*(def|fun|func|function|fn|var|val|const)\s+[\p{L}_]/u.exec(bare);
   if (word && !own(`${word[1]} `)) return "a definition is named f(x) = x + 1, and a step y = 1; y + 1, with no word before it";
   if (/^\s*return\s+\S/.test(bare) && !own("return ")) return "Ters has no return: a definition's body is its value, as in f(x) = x + 1";
@@ -1919,6 +1922,7 @@ const ELSEWHERE: Record<string, string[]> = {
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], ceil: ["ceiling"],
+  Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
 // A name as Ters calls it: its own, else the first of ELSEWHERE's there.
