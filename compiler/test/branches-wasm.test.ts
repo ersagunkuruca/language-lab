@@ -59,6 +59,12 @@ const programs: [string, string, [string, string[], string][]?][] = [
   ["(1, 50)\n", "print(show(with state(1, () => race([() => { put state(5); 1 }, () => { put state(get state() * 10); 2 }]))))"],
   ["(2, 10)\n", "print(show(with state(1, () => race([() => { t = start timer(20.0); await(t); put state(get state() + 1); 1 }, () => { t = start timer(10.0); await(t); put state(get state() * 10); 2 }]))))"],
   ["([1, 9], 2)\n", "print(show(with state(0, () => together([() => race([() => { put state(get state() + 1); 1 }, () => { t = start timer(5.0); await(t); 2 }]), () => { put state(get state() * 2); 9 }]))))"],
+  // An abort after an await inside attempt in a branch: the rest runs from
+  // the queue once attempt has returned, so on WebAssembly the abort found
+  // no handler and trapped (I585).
+  ["[refused(\"slow\")]\n", "print(show(together([() => attempt(() => { t = start timer(2.0); await(t); abort(\"slow\") })])))"],
+  ["[[refused(\"in\"), done(1)], [done(5)]]\n", "print(show(together([() => together([() => attempt(() => { t = start timer(2.0); await(t); abort(\"in\") }), () => { t = start timer(1.0); await(t); done(1) }]), () => [done(5)]])))"],
+  ["([refused(\"s\"), done(4)], 4)\n", "print(show(with state(0, () => together([() => attempt(() => { t = start timer(1.0); await(t); put state(4); abort(\"s\") }), () => attempt(() => { t = start timer(2.0); await(t); get state() })]))))"],
 ];
 
 test("together and race on JavaScript, WebAssembly and C run their branches by time, as the evaluator does (C412)", () => {
