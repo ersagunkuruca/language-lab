@@ -442,13 +442,13 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // A slice with the numbers it has (I717: xs[2:] was told take(drop(xs,
   // 1), 2) whatever its numbers).
   const plain = text.replace(/"(?:[^"\\]|\\.)*"/g, '""');
-  const sliced = /([\p{L}_][\p{L}\p{N}_']*)?\s*\[\s*([^\[\]:,"]*?)\s*:\s*([^\[\]:,"]*?)\s*\]/u.exec(plain);
+  const sliced = /([\p{L}_][\p{L}\p{N}_']*)?\s*\[\s*([^\[\]:,".]*?)\s*(?::|\.\.(?!\.))\s*([^\[\]:,"]*?)\s*\]/u.exec(plain);
   const before = sliced ? plain.slice(0, sliced.index + sliced[0].indexOf("[")).trimEnd() : "";
   if (sliced && (sliced[1] || /[)\]]$/.test(before))) {
     const [xs, a, b] = [sliced[1] ?? grouped(before), sliced[2], sliced[3]];
     const count = /^\d+$/.test(a) && /^\d+$/.test(b) ? `${Number(b) - Number(a)}` : `${b} − ${a}`;
     const part = !a && !b ? xs : !a ? `take(${xs}, ${b})` : !b ? `drop(${xs}, ${a})` : `take(drop(${xs}, ${a}), ${count})`;
-    return `[${a}:${b}] isn't Ters: a part of a list is ${part}`;
+    return `${sliced[0].slice(sliced[0].indexOf("["))} isn't Ters: a part of a list is ${part}`;
   }
   // A map's value by its key (I717: m["a"] was told “[   ]” isn't Ters).
   const keyed = /([\p{L}_][\p{L}\p{N}_']*)\s*\[\s*("(?:[^"\\]|\\.)*")\s*\]/u.exec(text);
@@ -726,6 +726,8 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // I723: xs.head said only that head belongs to one case of List.
+  if (/^(head|tail) belongs to one case of List;/.test(e.reason)) return { ...e, reason: `${e.reason}; the first item is item at(xs, 0, otherwise), the rest drop(xs, 1)` };
   // I722: not x > 1 is (not x) > 1, said only "more than needs Bool here".
   const negated = /(?<![\p{L}\p{N}_'])not\s+([\p{L}\p{N}_'.]+(?:\([^()]*\))?)\s*(>=|<=|!=|[<>=≤≥≠])\s*([^\s()]+)/u.exec(text);
   if (negated && /^(less than|more than|at most|at least|equal|not equal) needs Bool here\b/.test(e.reason)) return { ...e, reason: `not ${negated[1]} ${negated[2]} ${negated[3]} reads as (not ${negated[1]}) ${negated[2]} ${negated[3]}: write not (${negated[1]} ${negated[2]} ${negated[3]})` };
@@ -1885,6 +1887,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       // A function by that name is called on the value, not read off it
       // (I517: xs.length said only that there's no field named length).
       const fn = offered(Object.keys(names).filter((id) => names[id] === word && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
+      // I723: xs.isEmpty said only that there's no field named isEmpty.
+      if (/^(is ?empty|isEmpty|empty)$/.test(word)) return { error: `there's no field named ${word}: a list is empty when ${t.slice(0, dot).trim()} = []` };
       // Or by the name Ters gives it (I714: "a".len said only that there's
       // no field named len, Math.PI that there's none named PI).
       if (!fn && /^(Math\.)?(PI|pi)$/.test(t.trim())) return { error: `there's no field named ${word}: π isn't named in the library; write 3.141592653589793` };
@@ -2099,7 +2103,7 @@ const ELSEWHERE: Record<string, string[]> = {
   head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], string: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
-  String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], panic: ["abort"], error: ["abort"], die: ["abort"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
+  String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], zip: ["zipped"], panic: ["abort"], error: ["abort"], die: ["abort"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };

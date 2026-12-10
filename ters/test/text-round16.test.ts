@@ -551,6 +551,16 @@ test("other languages' if, match, try and panic, and not x > 1", () => {
   assert.equal(fill("h", ["x"], "if x > 1 then \"a: b\" else \"c\""), "h(x) =\nif x > 1 then \"a: b\" else \"c\"");
 });
 
+// I723: xs.head said only that head belongs to one case of List,
+// xs.isEmpty that no field has the name, xs[0..2] item at.
+test("xs.head, xs.isEmpty, xs.zip and xs[0..2] are told Ters's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.head)"), "refused: head belongs to one case of List; use a match to reach it, or say in the other cases that their field is the same one; the first item is item at(xs, 0, otherwise), the rest drop(xs, 1)");
+  assert.equal(fill("b", ["xs"], "show(xs.isEmpty)"), "refused: there's no field named isEmpty: a list is empty when xs = []");
+  assert.equal(fill("c", ["xs"], "show(xs.zip(xs))"), "refused: there's no function named xs.zip: a function is called on the value, as in zipped(xs, xs)");
+  assert.equal(fill("d", ["xs"], "show(xs[0..2])"), "refused: [0..2] isn't Ters: a part of a list is take(drop(xs, 0), 2)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
