@@ -1600,3 +1600,20 @@ test("a count most readings stop at is said; a List's item at is named (I563)", 
   assert.match(said("print(show(item at([1, 2], 0)))"), /item at with two inputs is an Array's: a List's item at takes what it gives past the end too/);
   assert.match(said('if r < 0 or r >= length(g) then "#" else item at(g, r, "")'), /\+\s+cell#\w+ : \(List Text, Int, a\) -> Text/);
 });
+
+// I564: a flood-fill probe's `nil → length(seen)` before `cons(p, rest) →
+// fill(…, cons(p, seen))` was refused, "length(seen) reads as a List or as
+// a Text: … whose type nothing settles yet": the cases were read in the
+// order written, and only the later case settles seen.
+test("a case read before the case that settles its value is read after it (I564)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "k", kind: "function", params: ["seen", "todo"] });
+  const printed = text("replace", { at: "k", find: "□", text: "match todo\n  nil → length(seen)\n  cons(p, rest) → k(cons(p, seen), rest)" });
+  assert.match(printed, /\+\s+k#\w+ : \(List a, List a\) -> Int/);
+  assert.match(printed, /nil → length\(seen\)/);
+});
