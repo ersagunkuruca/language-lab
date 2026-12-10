@@ -771,7 +771,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
                 const ts = ir.arrays[Number(m[4])].leaves ?? (ir.arrays[Number(m[4])].item as RType).fields.map((x) => x.t);
                 const c = temp(), w = temp();
                 pre.push(`${d}const ${c} = R.itemsOf(${xs[0]}).items(), ${w} = { n: ${c}.length };`);
-                ts.forEach((x, i) => pre.push(`${d}{ const g = new ${kind(m[4], x, i)}(${c}.length); for (let k = 0; k < ${c}.length; k++) { const r = ${c}[k]; g[k] = r.f${i} ?? r.fields[${i}]; } ${w}.c${i} = g; }`));
+                // A Float32 item is its number (C309), not a record (I570).
+                const whole = isFloat32(ir.arrays[Number(m[4])].item);
+                ts.forEach((x, i) => pre.push(`${d}{ const g = new ${kind(m[4], x, i)}(${c}.length); for (let k = 0; k < ${c}.length; k++) { const r = ${c}[k]; g[k] = ${whole ? "r" : `r.f${i} ?? r.fields[${i}]`}; } ${w}.c${i} = g; }`));
                 return w;
               }
               // Its rows, for a host given it whole (C348: the frame's draw
