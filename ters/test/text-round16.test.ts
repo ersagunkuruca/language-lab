@@ -214,7 +214,7 @@ test("t.upper(), {1, 2}, 'a', let and max(1, 2) are told Ters's", () => {
   assert.equal(fill("b", ["xs"], "xs.map(show)"), "refused: there's no function named xs.map: a function is called on the value, as in map(xs, show)");
   assert.match(fill("c", [], "show({1, 2})"), /^refused: \{ isn't Ters: a set is as set\(\[1, 2\]\)/);
   assert.match(fill("d", [], "show('a')"), /^refused: 'a' isn't Ters: a text is in double quotes/);
-  assert.match(fill("e", [], "let y = 1 in y"), /^refused: let isn't Ters: a step names a value/);
+  assert.match(fill("e", [], "let y = 1 in y"), /^refused: let isn't Ters: a step is y = 1; y \+ 1$/);
   assert.match(fill("f", [], "max(1, 2)"), /did you mean maximum, larger\b/);
 });
 
@@ -237,6 +237,14 @@ test("print(1) is told show gives a value's text", () => {
   const { fill } = session();
   assert.equal(fill("a", [], "print(1)"), "refused: print needs Text here, and a number isn't one; show gives a value's text, as in print(show(x))");
   assert.match(fill("b", ["t"], "t ++ 1"), /; show gives a value's text, as in "n = " \+\+ show\(n\)$/);
+});
+
+// I542: backquotes, digit separators and # comments are told Ters's.
+test("`a`, 1_000 and # are told Ters's", () => {
+  const { fill } = session();
+  assert.match(fill("a", [], "show(`a`)"), /^refused: `a` isn't Ters: a text is in double quotes/);
+  assert.match(fill("b", [], "show(1_000)"), /^refused: 1_000 isn't Ters: a number is written without separators, as in 1000$/);
+  assert.match(fill("c", [], "show(1) # one"), /^refused: # isn't Ters: a comment goes in the node's Comment field$/);
 });
 
 // I514: a reason that holds whichever meaning is taken leads, alone: a

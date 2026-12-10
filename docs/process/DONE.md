@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I542 | Backquotes, digit separators and # comments are told Ters's, and let is told the step text: `` show(`a`) `` said "expected a value", `show(1_000)` "“_000” isn't read", `show(1) # c` "no case named show"; now double quotes, "written without separators, as in 1000", and "a comment goes in the node's Comment field". `let y = 1 in y` is now told "a step is y = 1; y + 1", the form the text reads (I538 sent it to Add step before…). Found by the Editor lane typing into a new main. | #4095 |
 | I541 | A value given where Text goes is told show: `print(1)` said only "print needs Text here, and a number isn't one", `print(length(xs))` "got Int", `t ++ 1` the same; each now adds "show gives a value's text, as in print(show(x))" (for ++, `"n = " ++ show(n)`). Found by the Editor lane typing into a new main. | #4093 |
 | I540 | An operator with nothing after it says so: `show(1 +)` said "unexpected text: “+” isn't read", `map(xs, (x) => )` "“>” isn't read"; now "+ needs a value after it", "=> needs a value after it". Found by the Editor lane typing into a new main. | #4091 |
 | I539 | A number where a function or a Bool goes says so: `map(xs, 1)` said "map works only on a Number (Int, Rational, …)", now "map needs a function (a) -> b here, and a number isn't one" (for each, keep, sort by alike); `if 1 then 2 else 3` said "the value examined: Bool isn't a Number", the wrong way round, now "the value examined needs Bool here, and a number isn't one". Found by the Editor lane typing into a new main. | #4089 |

@@ -344,8 +344,12 @@ const FOREIGN: [RegExp, string][] = [
   [/\blambda\b|\\(?=[\p{L}_])/u, "a function is (x) => x + 1"],
   // I538: braces and single quotes were said as "unexpected text at 2".
   [/\{/, "a set is as set([1, 2]), a map as map([(\"a\", 1)])"],
-  [/(?<![\p{L}\p{N}_'])'[^'\s]*'/u, "a text is in double quotes, as in \"a\""],
-  [/^let\b(?=\s)/, "a step names a value: Add step before… on the node that uses it"],
+  [/(?<![\p{L}\p{N}_'])'[^'\s]*'|`[^`]*`/u, "a text is in double quotes, as in \"a\""],
+  // I542: a step is written as the text prints one (I538 sent it to a menu).
+  [/^let\b(?=\s)/, "a step is y = 1; y + 1"],
+  // I542: these were said as "“_000” isn't read" and "no case named show".
+  [/\d+(?:_\d+)+/, "a number is written without separators, as in 1000"],
+  [/(?<=^|\s)#(?=\s|$)/, "a comment goes in the node's Comment field"],
 ];
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
