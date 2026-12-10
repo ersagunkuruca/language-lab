@@ -457,6 +457,17 @@ test("x++, xs!!0, an if with braces, \"a\".len and Math.PI are told Ters's", () 
   assert.equal(fill("e", ["x"], "Math.PI"), "refused: there's no field named PI: π isn't named in the library; write 3.141592653589793");
 });
 
+// I715: join(xs, ",") was told a comma after its last item (the text
+// blanked); xs.reduce(f, 0) was told reduce(xs, f, 0), which nothing has.
+test("a text after a comma is an item, and reduce on a value is told a fold", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(join(xs, \",\"))"), "refused: there's no function named join; did you mean join all, joined?");
+  assert.equal(fill("b", ["xs"], "show(f(\"a\",))"), "refused: a comma after the last item isn't read: a list ends at its last item, as in [1, 2]");
+  assert.match(fill("c", ["xs"], "show(xs.reduce((a, b) => a + b, 0))"), /no function named xs\.reduce: a fold is written over a type's cases/);
+  assert.match(fill("d", ["xs"], "show(xs.map((x) => x).reduce((a, b) => a + b))"), /no field named reduce: a fold is written over a type's cases/);
+  assert.equal(fill("e", ["xs"], "show(float(1))"), "refused: there's no function named float; did you mean as float64?");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
