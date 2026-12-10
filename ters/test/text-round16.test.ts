@@ -623,6 +623,17 @@ test("a list's methods that change it in place, insert, extend, divmod and isins
   assert.equal(fill("g", ["x"], "show(isinstance(x, int))"), "refused: isinstance isn't Ters: a type is known before the program runs, not asked of a value: a match tells a type's cases apart");
 });
 
+// I729: () where unit goes was told "a choice of two is if c then a else
+// b" or "expected a value" (Language lane's big117).
+test("() is told to be written unit", () => {
+  const { fill } = session();
+  const unit = "refused: () isn't Ters's unit: write unit, as in if x = 0 then unit else print(\"a\")";
+  assert.equal(fill("a", ["x"], 'evens = (n) => if n = 0 then () else evens(n - 1); evens(x)'), unit);
+  assert.equal(fill("b", ["x"], 'if x = 0 then print("a") else ();'), unit);
+  assert.equal(fill("c", ["x"], 'print("a"); rest(())'), unit);
+  assert.equal(fill("d", ["x"], "show(now())"), "d(x) = show(now())");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
