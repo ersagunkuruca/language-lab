@@ -64,6 +64,9 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
     const v = val(e);
     if (v.k === "rt" && /^array\.(rest|drop|slice)\.a\d+$/.test(v.fn) && v.args[0]?.k === "local" && v.args[0].i === j) return true;
     if (v.k === "rt" && (v.fn === "int.add" || v.fn === "i64.add") && v.args[0]?.k === "local" && v.args[0].i === j && one(v.args[1]) && indexes(j)) return true;
+    // Or the library's drop or rest of it (`areas(drop(xs, 1))`), an array
+    // or list as deep as it is long.
+    if (v.k === "call" && /^(array |list )?(drop|rest)$/.test(ir.funcs[v.fn].name) && v.args[0]?.k === "local" && v.args[0].i === j && ir.funcs[v.fn].result === f.params[j]) return true;
     // Or a count going down by one (I802): `n + sum(n - 1)`, as deep as n.
     if (v.k === "rt" && (v.fn === "int.sub" || v.fn === "i64.sub") && v.args[0] && atJ(v.args[0], j) && one(v.args[1])) return true;
     return v.k === "field" && v.rec.k === "local" && (v.rec.i === j || scruts.get(v.rec.i) === j) && v.t === f.params[j];
@@ -118,13 +121,28 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
         // A call of another function given before it (`append([n],
         // build(n - 1))`'s list made of [n], I802) is worked out first,
         // into a local, so the order stays.
-        const first = (x: SExpr, i: number) => i < j && x.k === "call" && x.fn !== fi && !x.cps && !ir.funcs[x.fn].multi && !calls(x);
+        // Or anything else of a type known here (a match's value, `(match
+        // …) + areas(rest)`), with no call of f and nothing that goes on
+        // after a call.
+        const typeOf = (x: SExpr): LType | null => {
+          switch (x.k) {
+            case "call": return x.fn !== fi && !x.cps && !ir.funcs[x.fn].multi ? ir.funcs[x.fn].result : null;
+            case "case": return x.result;
+            case "if": return x.t;
+            case "new": case "make": return x.t;
+            case "let": return typeOf(x.body);
+            case "rt": return x.host ? x.host.t : null;
+            default: return null;
+          }
+        };
+        const later = (x: SExpr): boolean => (x.k === "call" && !!x.cps) || OPAQUE.has(x.k) || kids(x).some(later);
+        const first = (x: SExpr, i: number) => i < j && !calls(x) && !later(x) && typeOf(x) !== null;
         // What is given after it is worked out after it, as before.
         if (j < 0 || !e.args.every((x, i) => i === j || reads(x) || first(x, i) || (i > j && !calls(x)))) return e;
-        const before = e.args.map((x, i) => (first(x, i) && !reads(x) ? f.locals.push(ir.funcs[(x as Call).fn].result) - 1 : -1));
+        const before = e.args.map((x, i) => (first(x, i) && !reads(x) ? f.locals.push(typeOf(x)!) - 1 : -1));
         const r = f.locals.push(f.result) - 1;
         const inner = { k: "let", i: r, value: { ...(e.args[j] as Call), tail: false }, body: { ...e, args: e.args.map((x, i) => (i === j ? { k: "local", i: r } : before[i] >= 0 ? { k: "local", i: before[i] } : x)) } as SExpr } as SExpr;
-        return before.reduceRight<SExpr>((body, l, i) => (l < 0 ? body : { k: "let", i: l, value: { ...(e.args[i] as Call), tail: false }, body } as SExpr), inner);
+        return before.reduceRight<SExpr>((body, l, i) => (l < 0 ? body : { k: "let", i: l, value: e.args[i].k === "call" ? { ...(e.args[i] as Call), tail: false } : e.args[i], body } as SExpr), inner);
       }
     }
   };
