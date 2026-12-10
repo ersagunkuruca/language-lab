@@ -570,12 +570,20 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       changed = usesDo();
       for (const c of s.subs) {
         const from = s.resolveRow(c.from), to = s.resolveRow(c.to);
+        // An effect in both is the same effect, its arguments equal: State
+        // (List Int) inside a first's body is the State (List a) of the
+        // with state around it (I822). One added takes its arguments along.
+        for (const e of from.effs) {
+          const x = from.args?.[e], y = to.args?.[e];
+          if (x && y) x.forEach((t, i) => y[i] && unifyAt(c.at ?? current[0], y[i], t, `what ${nm(e)} holds`));
+        }
         const missing = from.effs.filter((e) => !to.effs.includes(e));
         if (!missing.length) continue;
         changed = true;
+        const args = missing.filter((e) => from.args?.[e]);
         try {
           if (to.tail === null) throw new EffectError(missing);
-          s.unifyRow(to, { effs: missing, tail: s.next++ });
+          s.unifyRow(to, { effs: missing, tail: s.next++, ...(args.length ? { args: Object.fromEntries(args.map((e) => [e, from.args![e]])) } : {}) });
         } catch (e) {
           if (!(e instanceof EffectError)) throw e;
           err(c.at ?? current[0], worldOrEffect(e));
