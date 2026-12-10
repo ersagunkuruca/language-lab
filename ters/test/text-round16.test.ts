@@ -286,6 +286,14 @@ test("a reason ending in ? or . gets no second full stop", () => {
   assert.equal(sentence("done."), "done.");
 });
 
+// I547: a method call on a written value is told the Ters form.
+test("\"abc\".upper() and [3, 1].sort() are told the Ters form", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "\"abc\".upper()"), "refused: there's no field named upper: a function is called on the value, as in upper(\"abc\"); did you mean uppercase?");
+  assert.equal(fill("b", [], "[3, 1].sort()"), "refused: there's no field named sort: a function is called on the value, as in sort([3, 1])");
+  assert.match(fill("c", [], "(1 + 2).show()"), /as in show\(1 \+ 2\)$/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
