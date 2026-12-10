@@ -521,7 +521,24 @@ export class Session {
     // m1 * m2)(□))(□)`.
     const wrapped = params.reduceRight((body, p) => `((${p}) => ${body})(□)`, around.trim());
     const r = this.fillOne(code, names, hole, wrapped, def, as);
-    if (!r.ok) return r;
+    // Said of the text as written, not of the function read around its
+    // matches (I554: "((nested match 1) => if … else (nested match 1))(□)
+    // reads as a List or as a Text").
+    const said = (x: { ok: false; reason: string }) => ({ ok: false as const, reason: params.reduce((why, p, i) => why.split(`(${p})`).join(`(${groups[i].text.split("\n")[0].trim()} …)`), x.reason.split(wrapped).join(t.trim())) });
+    if (r.ok) return this.matchesInto(r, groups, hole, t, def, as);
+    // The text around may be read several ways that only the matches
+    // settle (`length(prog)` with prog read as a List in a match's
+    // scrutinee, I554): the one way whose matches read too; when several
+    // do, it is still asked.
+    const ways = /Give `as` \((.*)\), or settle the type first$/.exec(r.reason)?.[1].match(/"[^"]*"/g)?.map((w) => JSON.parse(w) as string);
+    const tried = (as ? [] : ways ?? []).map((w) => { const one = this.fillOne(code, names, hole, wrapped, def, w); return one.ok ? this.matchesInto(one, groups, hole, t, def, as) : one; });
+    const read = tried.filter((x) => x.ok);
+    return read.length === 1 ? read[0] : said(r);
+  }
+
+  // The matches read into their holes, once the text around them is read
+  // as a function of each, called on a hole (nestedIn).
+  private matchesInto(r: { ok: true; code: Code; names: Names }, groups: { text: string }[], hole: Id, t: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
     const nodes = copyNodes(r.code.nodes), out: Names = { ...r.names };
     const bound: Id[] = [];
     for (const _ of groups) {

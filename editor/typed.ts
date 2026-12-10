@@ -1206,6 +1206,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // Not a library type's own arithmetic, where the one for every number
   // type has the name (I511: partially(multiply, 3) was Nat's multiply).
   const arith = (id: Id) => !!LIBRARY.code.nodes[id] && Object.keys(names).some((o) => o.startsWith("builtin.arith.") && names[o] === t);
+  // A case of the program's own with no fields is that case, not a
+  // library function of the name (I554: `[push(5), dup, add]` of a
+  // program's own stack machine read add as the library's add).
+  const ownCase = named && fromLibrary(named) ? Object.keys(names).find((id) => names[id] === t && !fromLibrary(id) && code.nodes[id]?.kind === "variant" && !(code.nodes[id] as NodeOf<"variant">).fields.length) : undefined;
+  if (ownCase) return { value: { tag: ownCase, fields: [] } as Value };
   if (named && !arith(named)) {
     const v = LIBRARY.code.nodes[named]?.kind === "def" ? parseValue(t, code, names) : undefined;
     if (!v || "error" in v || namesDef(v.value)) return meanings(named) ?? { ref: named };
