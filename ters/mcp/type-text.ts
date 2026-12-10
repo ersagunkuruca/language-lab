@@ -45,6 +45,20 @@ export function typeNames(code: Code, names: Names, own: Id[]): Map<string, Id> 
   return out;
 }
 
+// The type a name from another language means, to say "did you mean":
+// String is Text, Float is Float64 (I519: a probe wrote `r: Float` and was
+// told only "no type named Float"). Then a type named the same in other
+// letter case, then types the word starts (Float64, Float32).
+const ELSEWHERE: Record<string, string> = { string: "Text", str: "Text", char: "Text", character: "Text", integer: "Int", long: "Int", boolean: "Bool", float: "Float64", double: "Float64", real: "Float64", number: "Float64", vec: "List", vector: "List", array: "Array", dict: "Map", dictionary: "Map", hashmap: "Map", map: "Map", set: "Set", option: "Optional", maybe: "Optional", unit: "Unit", void: "Unit" };
+function nearType(word: string, known: Map<string, Id>, params: Map<string, Id>): string {
+  const has = (n: string) => known.has(n) || params.has(n);
+  const low = word.toLowerCase();
+  const all = [...params.keys(), ...known.keys()];
+  const near = [ELSEWHERE[low], ...all.filter((n) => n.toLowerCase() === low), ...all.filter((n) => n.startsWith(word) && /^[\d ]/.test(n.slice(word.length))).sort((a, b) => a.length - b.length)];
+  const names = [...new Set(near.filter((n): n is string => !!n && n !== word && has(n)))].slice(0, 2);
+  return names.length ? `; did you mean ${names.join(" or ")}?` : "";
+}
+
 export function readType(text: string, known: Map<string, Id>, params: Map<string, Id> = new Map()): Build {
   const ts = tokens(text);
   let i = 0;
@@ -73,7 +87,7 @@ export function readType(text: string, known: Map<string, Id>, params: Map<strin
     if (!words.length) throw new Error(`expected a type in ${text}`);
     let n = words.length;
     while (n > 0 && !lookup(words.slice(0, n).join(" "))) n--;
-    if (!n) throw new Error(`no type named ${words.join(" ")}`);
+    if (!n) throw new Error(`no type named ${words.join(" ")}${nearType(words[0], known, params)}`);
     const head = lookup(words.slice(0, n).join(" "))!;
     // A unit after Float64 (`Float64 m/s`, L252): a word that names no type
     // and reads as a unit.
@@ -85,7 +99,7 @@ export function readType(text: string, known: Map<string, Id>, params: Map<strin
     for (let j = n; j < words.length;) {
       let k = words.length - j;
       while (k > 0 && !lookup(words.slice(j, j + k).join(" "))) k--;
-      if (!k) throw new Error(`no type named ${words[j]}`);
+      if (!k) throw new Error(`no type named ${words[j]}${nearType(words[j], known, params)}`);
       const id = lookup(words.slice(j, j + k).join(" "))!;
       args.push((add) => add({ kind: "tref", target: id, args: [] }));
       j += k;
