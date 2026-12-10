@@ -117,7 +117,7 @@ test("min, upper and zip, not names here, are told minimum, uppercase and zipped
 test("% and mod are told remainder, and xs.length is told length(xs)", () => {
   const { fill } = session();
   assert.match(fill("a", ["xs"], "keep(xs, (x) => x % 2 = 0)"), /^refused: % isn't Ters: the remainder is remainder/);
-  assert.match(fill("b", ["xs"], "keep(xs, (x) => x mod 2 = 0)"), /^refused: mod isn't Ters: the remainder is remainder\(x, 2\)/);
+  assert.match(fill("b", ["xs"], "keep(xs, (x) => x mod 2 = 0)"), /^refused: x mod 2 isn't read: the remainder is remainder\(x, 2\)/);
   assert.match(fill("c", ["xs"], "xs.length"), /^refused: there's no field named length; length is a function: length\(xs\)/);
 });
 
@@ -337,6 +337,16 @@ test("Math.max(1, 2) and console.log(1) are told Ters's function", () => {
   assert.equal(fill("b", [], "console.log(1)"), "refused: there's no function named console.log: Ters's is print(show(x))");
   assert.equal(fill("c", ["xs"], "show(JSON.stringify(xs))"), "refused: there's no function named JSON.stringify: Ters's is show(xs)");
   assert.equal(fill("d", ["xs"], "show(xs.sum())"), "refused: there's no function named xs.sum: a function is called on the value, as in sum(xs)");
+});
+
+// I704: a call given one input too many names the library function that
+// takes them; an infix mod and enumerate are told Ters's.
+test("range(1, 5), 7 mod 2 and enumerate(xs) are told Ters's function", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(range(1, 5))"), "refused: range takes 1 input, given 2; range from takes 2");
+  assert.equal(fill("b", [], "show(show(1, 2))"), "refused: show takes 1 input, given 2; show decimals takes 2");
+  assert.match(fill("c", [], "show(7 mod 2)"), /^refused: an infix mod, div or rem isn't read: the remainder is remainder\(a, b\)/);
+  assert.equal(fill("d", ["xs"], "show(enumerate(xs))"), "refused: there's no function named enumerate; did you mean numbered?");
 });
 
 // I514: a reason that holds whichever meaning is taken leads, alone: a
