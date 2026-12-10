@@ -371,6 +371,11 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/<\|/, "call the function on it, as in sum(xs)"],
   [/(?<![\p{L}\p{N}_'])(?:typeof|instanceof)(?![\p{L}\p{N}_'])/u, "a type is known before the program runs, not asked of a value: a match tells a type's cases apart"],
   [/(?<=[\p{L}\p{N}_')\]]\s+)is\s+(?:not\s+)?(?:None|null|nil|undefined)\b/u, "an Option with no value is none: x = none tests it"],
+  // I727: x is 1 said "nothing is named x is 1", new Map() "there's no
+  // function named new Map".
+  [/(?<=[\p{L}\p{N}_')\]]\s+)is\s+not\s+(?=[\p{L}\p{N}_(\[−-])/u, "is not isn't Ters: not equal is ≠, as in x ≠ 1", true],
+  [/(?<=[\p{L}\p{N}_')\]]\s+)is\s+(?=[\p{L}\p{N}_(\[−-])/u, "is isn't Ters: equality is =, as in x = 1", true],
+  [/(?<![\p{L}\p{N}_'])new\s+[\p{L}_][\p{L}\p{N}_']*\s*\(/u, "new isn't Ters: call the function alone, as in f(1); an empty map is empty map, an empty set empty set", true],
   // I701: xs[-1] was told the item at 0.
   [/(?<=[\p{L}\p{N}_')\]])\[\s*[-−]\s*1\s*\]/u, "the last item is item at(reverse(xs), 0, otherwise)"],
   [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, otherwise)"],
@@ -439,6 +444,9 @@ export function readError(text: string, error: string, code: Code, names: Names,
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
   // I700: an f-string read as a case f given a text.
   if (/(?<![\p{L}\p{N}_'])[fF]"/u.test(text)) return `f"…" isn't Ters: a text with a value in it is "n = " ++ show(n)`;
+  // I727: """a""" said "unexpected text", r"a" "no case named r".
+  if (/"""/.test(text)) return `"""…""" isn't Ters: a text is in one pair of double quotes, and a line break in it is \\n, as in "a\\nb"`;
+  if (/(?<![\p{L}\p{N}_'])[rR]"/u.test(text)) return `r"…" isn't Ters: a text is in double quotes, and a \\ in it is written \\\\`;
   // I712: a hex number was said as "“x1F” isn't read".
   const hex = /(?<![\p{L}\p{N}_'])0[xX]([0-9a-fA-F]+)\b/u.exec(text);
   // A slice with the numbers it has (I717: xs[2:] was told take(drop(xs,
