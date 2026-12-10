@@ -27,7 +27,7 @@ import { solveMode } from "../ters/src/lang/modes.ts";
 import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SHOW_ANY, SIGS, SMART, TRUE, TUPLE_MAX, WHOLE_POWER } from "../ters/src/lang/std.ts";
 import { tuplePart, tupleVariant } from "../ters/src/lang/std-values.ts";
 import { LIST } from "../ters/src/lang/std-ids.ts";
-import { INT, NUMBER, STRING, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
+import { INT, NUMBER, STRING, Subst, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
 import { parseUnit, type Unit } from "../ters/src/units.ts";
 import { keptDigits, litValue, ratioParts, read as readInt } from "../ters/src/lang/int.ts";
 import { DEF_VALUE, type Value } from "../ters/src/lang/run.ts";
@@ -1255,10 +1255,17 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // alone (`eta`). It was the last one the library defines, Float32's,
   // which rounded every number through a Float32 (I571).
   const meanings = (id: Id): Typed | null => {
-    const arity = (a: Id) => { const d = code.nodes[a]; const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null; return b?.kind === "lambda" ? b.params.length : -1; };
+    // A builtin's from its type (I562: show alone was Float64's, so
+    // map(xs, show) on a List Int was refused).
+    const arity = (a: Id) => {
+      const d = code.nodes[a];
+      if (d?.kind === "builtin") { const t = SIGS[a]?.(new Subst()); return t?.t === "fn" ? t.params.length : -1; }
+      const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null;
+      return b?.kind === "lambda" ? b.params.length : -1;
+    };
     const n = arity(id);
     if (!LIBRARY.code.nodes[id] || n < 1) return null;
-    const alts = Object.keys(names).filter((a) => names[a] === names[id] && fromLibrary(a) && (arity(a) === n || (code.nodes[a]?.kind === "builtin" && !!SIGS[a])) && !(LIBRARY.code.nodes[a] as NodeOf<"variant"> | undefined)?.private);
+    const alts = Object.keys(names).filter((a) => names[a] === names[id] && fromLibrary(a) && arity(a) === n && !(LIBRARY.code.nodes[a] as NodeOf<"variant"> | undefined)?.private);
     if (alts.length < 2) return null;
     const params = Array.from({ length: n }, (_, i) => ({ id: freshId(), name: `input ${i + 1}` }));
     return { params, body: { op: id, args: params.map((p) => ({ ref: p.id })), alts: [id, ...alts.filter((a) => a !== id)] }, eta: true };
@@ -1626,6 +1633,13 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (method && /^(is ?empty|isEmpty|empty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list is empty when ${method[1]} = []` };
     // Named as Ters names it (I701: xs.indexOf(1) was told indexOf(xs, 1),
     // which nothing has).
+    // A module's function, as other languages qualify one (I703:
+    // Math.max(1, 2) was told maximum(Math, 1, 2), console.log(1) log(console, 1)).
+    if (!alts.length && /^(console\.log|System\.out\.print(ln)?|fmt\.Print(ln)?)$/.test(call[1])) return { error: `there's no function named ${call[1]}: Ters's is print(show(x))` };
+    if (method && !scope.has(method[1]) && !Object.values(names).includes(method[1])) {
+      const fn = tersName(method[2], fnNames!);
+      return { error: fnNames!.includes(fn) ? `there's no function named ${call[1]}: Ters's is ${fn}(${call[2].trim()})` : `there's no function named ${call[1]}${closest(method[2], fnNames!, scope)}` };
+    }
     if (method) { const fn = tersName(method[2], fnNames!); return { error: `there's no function named ${call[1]}: a function is called on the value, as in ${fn}(${[method[1], call[2].trim()].filter(Boolean).join(", ")})${fnNames!.includes(fn) ? "" : closest(method[2], fnNames!, scope)}` }; }
     // A test for empty is a comparison (I548: is empty(xs) said only that
     // there's no function named is empty).
@@ -1832,6 +1846,7 @@ const ELSEWHERE: Record<string, string[]> = {
   head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at"], len: ["length"], size: ["length"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
+  String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], ceil: ["ceiling"],
   indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
 };
 // A name as Ters calls it: its own, else the first of ELSEWHERE's there.
