@@ -1587,7 +1587,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // t.upper() said only that there's no function named t.upper).
     const method = !alts.length ? /^([\p{L}_][\p{L}\p{N}_' ]*)\.([\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(call[1]) : null;
     const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
+    if (method && /^(is ?empty|isEmpty|empty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list is empty when ${method[1]} = []` };
     if (method) return { error: `there's no function named ${call[1]}: a function is called on the value, as in ${method[2]}(${[method[1], call[2].trim()].filter(Boolean).join(", ")})${fnNames!.includes(method[2]) ? "" : closest(method[2], fnNames!, scope)}` };
+    // A test for empty is a comparison (I548: is empty(xs) said only that
+    // there's no function named is empty).
+    if (!alts.length && /^(is ?empty|isEmpty|empty)$/.test(call[1])) return { error: `there's no function named ${call[1]}: a list is empty when ${call[2].trim() || "xs"} = []` };
     if (!alts.length && call[1] === "resume") return { error: "there's no function named resume: a handler's arm names what goes on, as in ask(q) with rest → rest(answer)" };
     const side = !alts.length ? juxtaposed(call[1], code, names, call[2].trim()) : undefined;
     if (side) return { error: `there's no function named ${call[1]}: a function's inputs go in parentheses, as in ${side}` };

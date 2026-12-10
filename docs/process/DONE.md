@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I548 | A test for empty is told the Ters form: `is empty(xs)`, `isEmpty(xs)`, `empty(xs)` and `xs.isEmpty()` said only "there's no function named is empty" (no hint); now "a list is empty when xs = []". Found by the Editor lane typing into a new main. | — |
 | I547 | A method call on a written value is told the Ters form: `"abc".upper()` said "there's no field named upper(); did you mean uppers?", `[3, 1].sort()` "there's no field named sort()"; now "there's no field named upper: a function is called on the value, as in upper("abc"); did you mean uppercase?" and sort([3, 1]), as `xs.map(f)` on a name is told (I538); `(1 + 2).show()` is show(1 + 2). Found by the 12-10 click-through QA (L2, filed as I585). | #4108 |
 | I546 | No full stop after a reason that ends in ?: `upper("abc")` read "did you mean uppercase?." (min, max, filter alike), as palette.ts added "." after every reason; typed.ts `sentence` now adds one only when the reason doesn't end in . ? or !, in the Fill box and in Upgrade's "stays" note. Found by the 12-10 click-through QA (L3, filed as I584). | #4104 |
 | I545 | Make a definition is offered for the missing name alone, and only for one a definition can have: after `xs.map(f)` the button read "Make a definition named xs.map: a function is called on the value, as in map(xs, f)", as palette.ts cut the name only at a `;`; typed.ts `missingName` now cuts at `:` too and offers none for a name with a dot. Found by the 12-10 click-through QA (L1, filed as I583, renumbered I545). | #4103 |
