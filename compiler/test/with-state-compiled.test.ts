@@ -124,11 +124,14 @@ test("a case answering at once that uses State, around several answers, is refus
 // evaluator's answers; refused there, where `ters run` gives the
 // evaluator's (I583). C runs the first two on fibers; the third, whose
 // fiber was given no rest, C didn't build, and refuses now (I584).
-test("State inside a search with several answers is refused on JavaScript and WebAssembly, not answered wrongly; C agrees or refuses (I583, I584)", () => {
+test("State inside a search with several answers is refused on JavaScript and WebAssembly, not answered wrongly; C agrees or refuses (I583, I584, I820)", () => {
   const cases: [string, string, RegExp, boolean][] = [
     ["(2, 3)\n", "print(show(with state(0, () => first(() => { x = one of([1, 2, 3]); put state(get state() + x); if x = 2 then x else fail() }, else 0))))", /performs State inside first, its handler outside/, true],
     ["([1, 2, 3], 6)\n", "print(show(with state(0, () => all(() => { x = one of([1, 2, 3]); put state(get state() + x); x }))))", /performs State inside all, its handler outside/, true],
     ["[(1, 1), (3, 3), (6, 6)]\n", "print(show(all(() => with state(0, () => { x = one of([1, 2, 3]); put state(get state() + x); get state() }))))", /handles State around several answers/, false],
+    // A first of with fuel, a budget, went by another path that missed
+    // the refusal: JavaScript printed (0, 0) and WebAssembly trapped (I820).
+    ["(7, 1)\n", "print(show(with state(0, () => first(() => with fuel(10, () => { put state(get state() + 1); 7 }), else 0))))", /performs State inside first, its handler outside/, true],
   ];
   for (const [want, text, why, native] of cases) {
     const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
