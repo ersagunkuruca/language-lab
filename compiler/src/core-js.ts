@@ -911,9 +911,14 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
             // handler outside keeps for later, run once this has
             // returned, still has its aborts caught by it (core-rt.ts).
             const n = temp();
-            pre.push(`${d}${save}let ${t};`, `${d}const ${h} = (x) => {`, `${d}  if (!(x instanceof R.Aborted) || x.esc !== ${e.esc ?? 0} || ${fr}.inRest) throw x;`, `${d}  ${back}${local(e.reason)} = x.reason;`,
-              ...within("return R.FAIL;", () => block(e.arm, { set: t }, d + "  ")), `${d}  return ${t};`, `${d}};`, `${d}${fr} = { inRest: false, abort: ${h} };`, `${d}const ${n} = R.hin(${fr});`,
-              `${d}try {`, ...within(null, () => block(e.body, { set: t }, d + "  ")), `${d}} catch (x) {`, `${d}  R.hout(${n});`, `${d}  ${t} = R.caught(x, ${h});`, `${d}} finally {`, `${d}  R.hout(${n});`, `${d}}`);
+            // In a heap copy its calls yield (I508): the case is a
+            // generator, run on this copy's heap when the body aborts, and
+            // driven on its own when a rest kept for later aborts.
+            const g = temp();
+            const [open, close] = cycle ? [`function* (x) {`, `};`] : [`(x) => {`, `};`];
+            pre.push(`${d}${save}let ${t};`, `${d}const ${cycle ? g : h} = ${open}`, `${d}  if (!(x instanceof R.Aborted) || x.esc !== ${e.esc ?? 0} || ${fr}.inRest) throw x;`, `${d}  ${back}${local(e.reason)} = x.reason;`,
+              ...within("return R.FAIL;", () => block(e.arm, { set: t }, d + "  ")), `${d}  return ${t};`, `${d}${close}`, ...(cycle ? [`${d}const ${h} = (x) => R.drive(${g}(x));`] : []), `${d}${fr} = { inRest: false, abort: ${h} };`, `${d}const ${n} = R.hin(${fr});`,
+              `${d}try {`, ...within(null, () => block(e.body, { set: t }, d + "  ")), `${d}} catch (x) {`, `${d}  R.hout(${n});`, `${d}  ${t} = ${cycle ? `x instanceof R.Pending ? R.caught(x, ${h}) : (yield [${g}, [x]])` : `R.caught(x, ${h})`};`, `${d}} finally {`, `${d}  R.hout(${n});`, `${d}}`);
             if (onFail) pre.push(`${d}if (${t} === R.FAIL) ${onFail}`);
             return t;
           }
