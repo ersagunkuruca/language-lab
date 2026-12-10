@@ -1613,6 +1613,9 @@ function closesAtEnd(t: string): boolean {
 //   )
 // written as a block on a line, `{ s = soonest(q); run(s.first, n − 1) }`
 // (I490). Only steps a line each, at one indent; other text as it was.
+// A line that can start a step after an action: not the rest of an
+// expression (an operator, then, else, and, or) nor a closing bracket.
+const nextStep = /^\s*(?!(?:then|else|and|or|with|to)\b)[\p{L}_\d"‹\[(]/u;
 function stepsInBrackets(text: string): string {
   if (!text.includes("\n")) return text;
   const lines = text.split("\n");
@@ -1621,10 +1624,14 @@ function stepsInBrackets(text: string): string {
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const starts = i > 0 && /[(,]\s*$/.test(out.at(-1) ?? "") && bracketDepth(out.join("\n")) > 0;
-    if (!starts || !step.test(lines[i])) { out.push(lines[i]); continue; }
+    // A step is a let, or an action the next step follows at its indent
+    // (I553: `with state(empty map, () => { tally(xs); length(xs) })`
+    // prints its action's steps so, and they didn't read back).
     const at = indent(lines[i]);
+    const follows = (k: number) => k + 1 < lines.length && indent(lines[k + 1]) === at && !/,\s*$/.test(lines[k]) && bracketDepth(lines[k]) === 0 && nextStep.test(lines[k + 1]);
+    if (!starts || !(step.test(lines[i]) || follows(i))) { out.push(lines[i]); continue; }
     let j = i;
-    while (j + 1 < lines.length && indent(lines[j + 1]) === at && step.test(lines[j]) && !/,\s*$/.test(lines[j])) j++;
+    while (j + 1 < lines.length && indent(lines[j + 1]) === at && (step.test(lines[j]) || follows(j)) && !/,\s*$/.test(lines[j])) j++;
     const part = lines.slice(i, j + 1).map((l) => l.trim());
     // The last is the value, and no step is left open; a value that goes
     // on deeper lines is a group of its own (stepBlocksIn).
