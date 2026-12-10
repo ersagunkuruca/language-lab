@@ -1766,6 +1766,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           const t = stype(zonk(id));
           if (t && isFn(t)) return runtimeValue(n.target, t);
         }
+        // show of any value given as a value, `map(xs, show)` (I803): a
+        // closure showing its input as show called on it does.
+        if (opts.data && n.target === SHOW_ANY) {
+          const t = stype(zonk(id));
+          if (t && isFn(t) && t.params.length === 1 && t.result === "text" && !t.several) return showValue(t);
+        }
         throw new Refused(`uses ${nm(n.target)} as a value (functions and data need a heap)`);
       }
       case "call": {
@@ -5535,6 +5541,18 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
 
   // A runtime builtin as a value: a closure of nothing whose code calls
   // it with its inputs, as a direct call does.
+  function showValue(t: FType): SExpr {
+    const key = `&show|${t.key}`;
+    if (!index.has(key)) {
+      const shape = shapes.push({ t, caps: [] }) - 1;
+      const g: SFunc = { def: SHOW_ANY, name: "show.value", params: [t, ...t.params], result: "text", locals: [t, ...t.params], body: { k: "text", v: "" }, spends: false, budgeted: false, inner: true, ...(t.partial ? { partial: true } : {}) };
+      index.set(key, funcs.push(g) - 1);
+      closureCode.add(index.get(key)!);
+      shapeOfNamed.set(key, shape);
+      g.body = shown({ k: "local", i: 1 }, t.params[0], g, true);
+    }
+    return { k: "closure", t, fn: index.get(key)!, shape: shapeOfNamed.get(key)!, caps: [], src: { prim: SHOW_ANY } };
+  }
   function runtimeValue(target: Id, t: FType): SExpr {
     const key = `&rt:${target}|${t.key}`;
     if (t.several) throw new Refused(`uses ${nm(target)} as a value that gives several answers (not lowered yet)`);
