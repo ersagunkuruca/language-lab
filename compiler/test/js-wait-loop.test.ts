@@ -48,3 +48,15 @@ test("a loop of twenty thousand waits and awaits runs compiled to JavaScript (I5
   ], "print(show(waits(20000))); print(show(awaits(20000)))");
   assert.equal(r.stdout, "0\n7\n", r.stderr.slice(0, 500));
 });
+
+// An attempt around a wait in such a loop (I508): its case, in a heap
+// copy, printed as an arrow function whose calls yielded, which isn't
+// JavaScript, and once a generator, a case that aborted ran the rest of
+// the loop inside it.
+test("a loop of attempts around awaits, some aborting, runs compiled to JavaScript (I508)", () => {
+  const r = compiled([
+    ["step", ["n"], "{ t = start timer(0.0001); await(t); if remainder(n, 2) = 0 then abort(\"x\") else 1 }"],
+    ["tries", ["n", "acc"], "if n = 0 then acc else tries(n - 1, acc + length(show(attempt(() => step(n)))))"],
+  ], "print(show(tries(3000, 0)))");
+  assert.equal(r.stdout, "28500\n", r.stderr.slice(0, 500));
+});
