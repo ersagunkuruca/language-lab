@@ -881,6 +881,8 @@ export class Session {
   // as →; a case left out, or written □, stays a hole.
   private matchIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
     const { head, cases } = casesOf(text, "match");
+    // I903: `match k { 1 => 2, _ => 3 }` was read as a step it = k { … }.
+    if (/\{/.test(head) && !cases.length) return { ok: false, reason: "a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3" };
     const all = this.namesOver(names);
     const on = norm(head);
     // A match whose cases are an effect's operations is a handler
