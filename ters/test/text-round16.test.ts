@@ -610,6 +610,19 @@ test("is, new, triple quotes and raw texts as Ters writes them", () => {
   assert.equal(fill("f", ["x"], 'show("a\\nb")'), 'f(x) = show("a\\nb")');
 });
 
+// I728: Python's list methods and divmod were told a name nothing has
+// (xs.pop() as pop(xs), xs.insert(0, 1) as insert(xs, 0, 1)).
+test("a list's methods that change it in place, insert, extend, divmod and isinstance", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.pop())"), "refused: there's no function named xs.pop: a list is never changed in place: its last item is item at(reverse(xs), 0, otherwise), the rest take(xs, length(xs) − 1)");
+  assert.equal(fill("b", ["xs"], "show(xs.clear())"), "refused: there's no function named xs.clear: a list is never changed in place: an empty one is []");
+  assert.equal(fill("c", ["xs"], "show(xs.copy())"), "refused: there's no function named xs.copy: a list is never changed in place, so xs needs no copy");
+  assert.equal(fill("d", ["xs"], "show(xs.insert(0, 1))"), "refused: there's no function named xs.insert: a function is called on the value, as in inserted at(xs, 0, 1)");
+  assert.equal(fill("e", ["xs"], "show(xs.extend([1]))"), "refused: there's no function named xs.extend: a function is called on the value, as in append(xs, [1])");
+  assert.equal(fill("f", ["x"], "show(divmod(x, 2))"), "refused: there's no function named divmod; did you mean quotient, remainder?");
+  assert.equal(fill("g", ["x"], "show(isinstance(x, int))"), "refused: isinstance isn't Ters: a type is known before the program runs, not asked of a value: a match tells a type's cases apart");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

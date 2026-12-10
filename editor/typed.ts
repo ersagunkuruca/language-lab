@@ -369,7 +369,7 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/(?<![\p{L}\p{N}_'])function\s*\(/u, "a function is (x) => x + 1", true],
   [/(?<![\p{L}\p{N}_'])(?:case\s+\S[^]*\s+of|switch\s*\()/u, "a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3", true],
   [/<\|/, "call the function on it, as in sum(xs)"],
-  [/(?<![\p{L}\p{N}_'])(?:typeof|instanceof)(?![\p{L}\p{N}_'])/u, "a type is known before the program runs, not asked of a value: a match tells a type's cases apart"],
+  [/(?<![\p{L}\p{N}_'])(?:typeof|instanceof|isinstance)(?![\p{L}\p{N}_'])/u, "a type is known before the program runs, not asked of a value: a match tells a type's cases apart"],
   [/(?<=[\p{L}\p{N}_')\]]\s+)is\s+(?:not\s+)?(?:None|null|nil|undefined)\b/u, "an Option with no value is none: x = none tests it"],
   // I727: x is 1 said "nothing is named x is 1", new Map() "there's no
   // function named new Map".
@@ -1872,6 +1872,10 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // unwrap(k), which nothing is named.
     if (method && /^(unwrap|unwrapOr|unwrap_or|getOrElse|get_or_else|orElse|or_else|expect)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a value that may be missing is an Option, and first(value of(${method[1]}), else ${call[2].trim() && !/^expect$/.test(method[2]) ? call[2].trim() : "d"}) gives a default` };
     if (method && /^(is ?empty|isEmpty|empty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list is empty when ${method[1]} = []` };
+    // I728: xs.pop(), xs.clear() and xs.copy() were told pop(xs), which
+    // nothing is named; a list is never changed in place.
+    const inPlace = method && !call[2].trim() ? ({ pop: `its last item is item at(reverse(${method[1]}), 0, otherwise), the rest take(${method[1]}, length(${method[1]}) − 1)`, clear: "an empty one is []", copy: `so ${method[1]} needs no copy`, clone: `so ${method[1]} needs no copy` } as Record<string, string>)[method[2]] : undefined;
+    if (inPlace) return { error: `there's no function named ${call[1]}: a list is never changed in place${inPlace.startsWith("so") ? ", " : ": "}${inPlace}` };
     // I725: k.isNotEmpty() and k.getOrDefault(1, 0) were told isNotEmpty(k),
     // which nothing is named.
     if (method && /^(isNotEmpty|is_not_empty|nonEmpty|notEmpty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list has items when ${method[1]} ≠ []` };
@@ -2154,6 +2158,8 @@ const ELSEWHERE: Record<string, string[]> = {
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], zip: ["zipped"], panic: ["abort"], error: ["abort"], die: ["abort"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
   // I725: a map's methods (k.delete(1), k.containsKey(1), k.items(), dict()).
   remove: ["remove key", "remove item"], delete: ["remove key", "remove item"], containsKey: ["has key"], has: ["has key", "has item"], items: ["entries of", "items of"], dict: ["as map"], toDouble: ["as float64"],
+  // I728: xs.insert(0, 1), xs.extend([1]) and divmod(x, 2).
+  insert: ["inserted at"], extend: ["append"], divmod: ["quotient", "remainder"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
 };
