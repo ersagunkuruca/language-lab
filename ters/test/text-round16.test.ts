@@ -211,7 +211,7 @@ test("x => …, a ? b : c, xs[0], null, True and \"a\" + \"b\" are told Ters's",
 // told Ters's.
 test("t.upper(), {1, 2}, 'a', let and max(1, 2) are told Ters's", () => {
   const { fill } = session();
-  assert.equal(fill("a", ["t"], "t.upper()"), "refused: there's no function named t.upper: a function is called on the value, as in upper(t); did you mean uppercase?");
+  assert.equal(fill("a", ["t"], "t.upper()"), "refused: there's no function named t.upper: a function is called on the value, as in uppercase(t)");
   assert.equal(fill("b", ["xs"], "xs.map(show)"), "refused: there's no function named xs.map: a function is called on the value, as in map(xs, show)");
   assert.match(fill("c", [], "show({1, 2})"), /^refused: \{ isn't Ters: a set is as set\(\[1, 2\]\)/);
   assert.match(fill("d", [], "show('a')"), /^refused: 'a' isn't Ters: a text is in double quotes/);
@@ -289,7 +289,7 @@ test("a reason ending in ? or . gets no second full stop", () => {
 // I547: a method call on a written value is told the Ters form.
 test("\"abc\".upper() and [3, 1].sort() are told the Ters form", () => {
   const { fill } = session();
-  assert.equal(fill("a", [], "\"abc\".upper()"), "refused: there's no field named upper: a function is called on the value, as in upper(\"abc\"); did you mean uppercase?");
+  assert.equal(fill("a", [], "\"abc\".upper()"), "refused: there's no field named upper: a function is called on the value, as in uppercase(\"abc\")");
   assert.equal(fill("b", [], "[3, 1].sort()"), "refused: there's no field named sort: a function is called on the value, as in sort([3, 1])");
   assert.match(fill("c", [], "(1 + 2).show()"), /as in show\(1 \+ 2\)$/);
 });
