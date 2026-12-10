@@ -143,7 +143,7 @@ test("chars, not a name here, is told characters", () => {
 test("** and 0x inside a call are named, not said at a position", () => {
   const { fill } = session();
   assert.match(fill("a", [], "show(2 ** 3)"), /^refused: \*\* isn't Ters: a power is \^/);
-  assert.match(fill("b", [], "show(0x10)"), /^refused: unexpected text: “x10” isn't read/);
+  assert.match(fill("b", [], "show(0x10)"), /^refused: 0x10 isn't Ters: a number is written in decimal, as in 16$/);
   assert.match(fill("c", ["xs"], "max(xs)"), /did you mean maximum\b/);
 });
 
@@ -418,6 +418,20 @@ test("xs.length > 0 and print(\"n = \" n) are told what's wrong", () => {
   assert.equal(fill("a", ["xs"], "show(xs.length > 0)"), "refused: there's no field named length; length is a function: length(xs)");
   assert.equal(fill("b", ["p"], "show(p.nme + 1)"), "refused: there's no field named nme; did you mean name?");
   assert.equal(fill("c", ["n"], "print(\"n = \" n)"), "refused: a text and a value side by side: ++ joins texts, as in \"n = \" ++ show(n)");
+});
+
+// I712: other languages' operators, a hex number and a chained comparison
+// are told Ters's.
+test("1 < 2 < 3, <>, xor, &, <<, 0x1F, .. and #xs are told Ters's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(1 < 2 < 3)"), "refused: a comparison has two sides: 1 < x and x < 3, not 1 < x < 3");
+  assert.equal(fill("b", [], "show(1 <> 2)"), "refused: <> isn't Ters: not equal is ≠, as in x ≠ 1");
+  assert.equal(fill("c", [], "show(true xor false)"), "refused: xor isn't Ters: bits xor(a, b), or for two Bools a ≠ b");
+  assert.equal(fill("d", [], "show(1 << 2)"), "refused: << isn't Ters: bits move with shifted up(x, n) and shifted down(x, n)");
+  assert.equal(fill("e", [], "show(0x1F)"), "refused: 0x1F isn't Ters: a number is written in decimal, as in 31");
+  assert.equal(fill("f", [], "show(\"a\" .. \"b\")"), "refused: .. isn't Ters: texts join with ++, as in \"a\" ++ \"b\"");
+  assert.equal(fill("g", ["xs"], "show(#xs)"), "refused: # isn't Ters: a list's length is length(xs)");
+  assert.match(fill("h", [], "show(1 < true)"), /^refused: nothing fits/);
 });
 
 // I514: a reason that holds whichever meaning is taken leads, alone: a
