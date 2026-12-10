@@ -400,6 +400,17 @@ test("keep(xs, x > 1), (x) -> x, |x| x, fn x => x and =< are told Ters's", () =>
   assert.equal(fill("f", [], "show(y + 1)"), "refused: nothing is named y here");
 });
 
+// I710: an if's branches or a list's items of two types, and print given
+// two texts, are told so, not told show(x).
+test("if c then 1 else \"a\", [1, \"a\"] and print(\"a\", \"b\") are told what's wrong", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(if true then 1 else \"a\")"), "refused: each branch gives the same type, and these give a number and Text");
+  assert.equal(fill("b", [], "show(if true then \"b\" else 2)"), "refused: each branch gives the same type, and these give Text and a number");
+  assert.equal(fill("c", [], "show([1, \"a\"])"), "refused: a list's items are of one type, and these are Text and a number");
+  assert.equal(fill("d", [], "print(\"a\", \"b\")"), "refused: print takes 1 input, given 2; ++ joins texts, as in print(\"a\" ++ \"b\")");
+  assert.equal(fill("e", [], "show(read number(1))"), "refused: read number needs Text here, and a number isn't one");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
