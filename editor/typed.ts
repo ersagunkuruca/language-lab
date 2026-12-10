@@ -1373,12 +1373,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   const meanings = (id: Id): Typed | null => {
     // A builtin's from its type (I562: show alone was Float64's, so
     // map(xs, show) on a List Int was refused).
-    const arity = (a: Id) => {
-      const d = code.nodes[a];
-      if (d?.kind === "builtin") { const t = SIGS[a]?.(new Subst()); return t?.t === "fn" ? t.params.length : -1; }
-      const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null;
-      return b?.kind === "lambda" ? b.params.length : -1;
-    };
+    const arity = (a: Id) => inputCount(code, a);
     const n = arity(id);
     if (!LIBRARY.code.nodes[id] || n < 1) return null;
     const alts = Object.keys(names).filter((a) => names[a] === names[id] && fromLibrary(a) && arity(a) === n && !(LIBRARY.code.nodes[a] as NodeOf<"variant"> | undefined)?.private);
@@ -1953,13 +1948,23 @@ function ungrouped(t: string): string {
 // one: `length xs` is length(xs), `show sum(xs)` show(sum(xs)) (I543:
 // they were read as one name, length xs, that nothing has). The longest
 // words in front that name a function, the rest its input.
+// How many inputs a function takes, -1 when that isn't known.
+function inputCount(code: Code, a: Id): number {
+  const d = code.nodes[a];
+  if (d?.kind === "builtin") { const t = SIGS[a]?.(new Subst()); return t?.t === "fn" ? t.params.length : -1; }
+  const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null;
+  return b?.kind === "lambda" ? b.params.length : -1;
+}
 function juxtaposed(t: string, code: Code, names: Names, after = ""): string | undefined {
   const words = t.trim().split(/\s+/);
   if (words.length < 2) return undefined;
   const fns = new Set(Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]));
   for (let i = words.length - 1; i >= 1; i--) {
     const head = words.slice(0, i).join(" "), rest = words.slice(i).join(" ");
-    if (fns.has(head)) return `${head}(${after ? `${rest}(${after})` : rest})`;
+    // Only a function that takes one input (I568: take text(w, 1) was told
+    // take(text(w, 1)), and take takes two).
+    const takesOne = Object.keys(names).filter((id) => names[id] === head).some((id) => [1, -1].includes(inputCount(code, id)));
+    if (fns.has(head) && takesOne) return `${head}(${after ? `${rest}(${after})` : rest})`;
   }
   return undefined;
 }
@@ -1968,7 +1973,7 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
 const ELSEWHERE: Record<string, string[]> = {
   head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], toString: ["show"],
-  max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"],
+  max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], ceil: ["ceiling"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"],
