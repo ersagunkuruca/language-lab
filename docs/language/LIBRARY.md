@@ -410,8 +410,8 @@ A Queue gives its items back first in, first out; a Priority queue gives back th
 A value a computation reads and replaces as it goes, answered by a handler written in the language: with state gives the action's value and the last state.
 
 - **State** (type). A value a computation reads with get state and replaces with put state as it goes; with state(initial, action) answers both and gives the action's value and the last state.
-- **with state** : `(a, () -[State, e]-> b) -[e]-> (b, a)`. Runs the action with get state and put state answered, starting from initial, and gives (its value, the last state): with state(0, () ↦ put state(get state() + 1)) is ((), 1).
-- **change state** : `((a) -[State, e]-> a) -[State, e]-> Unit`. Puts f(the state) as the state: change state((n) ↦ n + 1).
+- **with state** : `(a, () -[State a, e]-> b) -[e]-> (b, a)`. Runs the action with get state and put state answered, starting from initial, and gives (its value, the last state): with state(0, () ↦ put state(get state() + 1)) is ((), 1).
+- **change state** : `((a) -[State a, e]-> a) -[State a, e]-> Unit`. Puts f(the state) as the state: change state((n) ↦ n + 1).
 - **Open file** (type). An effect: what a file kept open by with open file answers inside it. next line() is the file's next line without its line break, none at the end; write line(text) adds text and a line break at its end; next bytes(count) gives the next count bytes from the same place (fewer at the end, none after it) and add bytes(bytes) adds them at its end. Nothing else can answer it, and outside with open file nothing does, so a file is never used after it is closed.
 - **Kept files** (type). The files with open file keeps open, a world effect the runtime answers around main. Its operations are private to the library, so a program never holds an open file: it shows in with open file's type, as Files does in read file's.
 - **with open file** : `(Text, () -[Abort, Kept files, Open file, e]-> a) -[Abort, Kept files, e]-> a`. Runs body with the file at path kept open: next line() is its next line (none at the end), from its start, and write line(text) adds a line at its end; next bytes(count) and add bytes(bytes) do the same with bytes, read from the same place; the file is made if it isn't there. It is closed once when body ends, however it ends, so a file is never left open or used after closing: with open file("log.txt", () => write line("started")). Aborts if the file can't be opened or written.
@@ -423,7 +423,7 @@ A producer sends items and a consumer receives them; piped joins the two, and th
 - **Send** (type). Hands an item onward: piped(producer, consumer) answers it with the consumer's next receive.
 - **Receive** (type). Asks for the next item: piped answers it with some(item) from the producer's next send, or none once the producer has finished.
 - **Pipe** (type). A producer run to its next send: finished, or sent(item, more), where more runs it on to the send after.
-- **piped** : `(() -[Send, e]-> a, () -[Receive, e]-> b) -[e]-> b`. Runs the consumer with each receive() answered by the producer's next send(item): some(item), or none once the producer has finished. The producer runs only as far as the consumer asks.
+- **piped** : `(() -[Send a, e]-> b, () -[Receive a, e]-> c) -[e]-> c`. Runs the consumer with each receive() answered by the producer's next send(item): some(item), or none once the producer has finished. The producer runs only as far as the consumer asks.
 
 ## Matrices
 

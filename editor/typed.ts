@@ -505,9 +505,13 @@ function listsJoined(e: TEdit): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
-  const m = /^(.+?) needs .+ here, got (\p{Lu}\p{Ll}+)$/u.exec(e.reason);
-  const kin = m && `${m[1]} ${m[2].toLowerCase()}`;
-  if (kin && Object.keys(LIBRARY.names).some((id) => LIBRARY.names[id] === kin && LIBRARY.code.nodes[id]?.kind === "def" && !LIBRARY.hidden.has(id))) return { ...e, reason: `${e.reason}; for a ${m![2]}, write ${kin}` };
+  // And a List's item at, a Map's value at (I535: at([1, 2], 5) was read
+  // as a Ticket's case at).
+  const m = /^(.+?) needs .+ here, got (\p{Lu}\p{Ll}+)\b/u.exec(e.reason);
+  const kins = !m ? [] : [`${m[1]} ${m[2].toLowerCase()}`, ...(m[2] === "List" ? [`item ${m[1]}`] : m[2] === "Map" ? [`value ${m[1]}`] : [])];
+  const offeredDef = (n: string) => Object.keys(LIBRARY.names).some((id) => LIBRARY.names[id] === n && ["def", "builtin"].includes(LIBRARY.code.nodes[id]?.kind) && !LIBRARY.hidden.has(id));
+  const kin = kins.find(offeredDef);
+  if (kin) return { ...e, reason: `${e.reason}; for a ${m![2]}, write ${kin}` };
   return e;
 }
 

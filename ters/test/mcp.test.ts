@@ -1362,3 +1362,23 @@ test("a default in a call that takes none says where else goes (I551)", async ()
   assert.match(call("replace", { at: "least", find: "□", text: "minimum([3, 1], else 0)" }).text, /^minimum takes no default \(else 0\): else goes in first\(…, else …\), around a call that may have no answer/m);
   assert.match(text("replace", { at: "least", find: "□", text: "first(one of([3, 1]), else 0)" }), /least#\w+ = first\(/);
 });
+
+// I552: a library definition's pin dropped an effect's own arguments, so
+// `with state`'s action was any State and a state that started [] stayed
+// a List a (C then read its items as Float64s).
+test("a pin keeps an effect's own arguments: with state's State s (I552)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Log", kind: "effect", first: "log(x: Int) returns Unit" });
+  text("define", { name: "walk", kind: "function", params: ["n"] });
+  text("replace", { at: "walk", find: "□", text: "if n = 0 then 0 else { log(n); walk(n - 1) + n }" });
+  text("define", { name: "logged", kind: "function", params: [] });
+  assert.match(text("replace", { at: "logged", find: "□", text: "with state([], () => handle walk(4); log(x) → put state(append(get state(), [x])))" }), /logged#\w+ : \(\) -\[Diverge\]-> \(Int, List Int\)/);
+  // A read of the state is the state's type (the Compiler lane's I581).
+  text("define", { name: "misread", kind: "function", params: [] });
+  assert.match(call("replace", { at: "misread", find: "□", text: 'with state(0, () => { y = get state() ++ "a"; 3 })' }).text, /with state needs Text here, and a number isn't one/);
+});
