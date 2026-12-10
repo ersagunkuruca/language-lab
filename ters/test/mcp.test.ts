@@ -1422,3 +1422,24 @@ test("text around a match is read the one way the match settles; an own case sha
   text("define", { name: "code", kind: "value" });
   assert.match(text("replace", { at: "code", find: "□", text: "[push(2), dup, add]" }), /code#\w+ : List Op/);
 });
+
+// I555: `(w) => uppercase(w)` made w uppercase's two inputs as one tuple
+// (uppercase takes a Locale too), and the refusal far off at map said
+// only "got ((Text, Locale)) -> Text"; a step's own name in "whichever …
+// is meant" was its id; and `(w: Text) => …` was "nothing is named w".
+test("a name given alone for several inputs is said where its tuple is refused; typed inputs are said (I555)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "shout", kind: "function", params: ["k"] });
+  const refused = (body: string) => { try { text("replace", { at: "shout", find: "□", text: body }); return ""; } catch (e) { return String((e as Error).message); } };
+  assert.match(refused('print(show(map(["ab"], (w) => uppercase(w))))'), /got \(\(Text, Locale\)\) -> Text; w is \(Text, Locale\) because uppercase\(w\) gives it for both of uppercase's inputs/);
+  const local = refused('{ f = (w) => uppercase(w); print(f("ab")) }');
+  assert.match(local, /because uppercase\(w\) gives it/);
+  assert.doesNotMatch(local, /whichever [a-z0-9]{20,} is meant/);
+  assert.match(refused('print(show(map(["ab"], (w: Text) => uppercase(w))))'), /a function's inputs are written without types: \(w\) => uppercase\(w\)/);
+  assert.match(text("replace", { at: "shout", find: "□", text: 'print(show(map(["ab"], (w) => uppercase(w, locale("en")))))' }), /shout#\w+ : \(a\) -\[Console\]-> Unit/);
+});

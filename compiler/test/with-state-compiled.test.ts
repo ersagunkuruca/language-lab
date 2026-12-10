@@ -44,6 +44,11 @@ const programs: [string, string][] = [
   ["((refused(\"x\"), done(2)), 2)\n", "print(show(with state(0, () => { a = attempt(() => { put state(1); abort(\"x\") }); b = attempt(() => { put state(get state() + 1); 2 }); (a, b) })))"],
   ["refused(\"out\")\n", "print(show(attempt(() => with state(0, () => { r = attempt(() => { put state(5); 7 }); put state(get state() + 1); abort(\"out\") }))))"],
   ["(refused(\"g\"), 5)\n", "print(show(with state(0, () => attempt(() => handle { give(1); put state(5); abort(\"g\") }; give(x) with rest → rest(unit)))))"],
+  // A handler inside a race's action whose case puts the state: the
+  // case itself was kept by with state's handler on the way, and the
+  // inner handler's own mark replaced with state's, so race started its
+  // other action and took it as the winner ((99, 0), I582).
+  ["(0, 6)\n", "print(show(with state(0, () => race([() => handle given(3); give(x) with rest → { put state(get state() + x); rest(unit) }, () => { t = start timer(1.0); await(t); 99 }]))))"],
 ];
 
 test("with state compiles on JavaScript, C and WebAssembly as the evaluator runs it (I504)", () => {

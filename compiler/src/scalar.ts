@@ -2101,17 +2101,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         if (branching && (target === TOGETHER || target === RACE)) {
           const t = stype(zonk(id));
           if (!t) throw new Refused(`uses ${nm(target)} on ${whyNot(zonk(id))}`);
-          // An operation answered later (with state's) performed in a
-          // race's action, its handler outside the race: refused (I575)
-          // till race drops its losers as the evaluator does there. A
-          // together's run on (I576): a branch whose rest such a handler
-          // keeps starts the others where it ends or parks.
-          const later = new Set(laterOps.values());
-          if (later.size && target === RACE) for (const a of writtenItems(code.nodes, n.args[0]) ?? [n.args[0]]) {
-            const l = code.nodes[a], own = l?.kind === "lambda" && !l.params.length ? ownEffects(code, info, l.body) : null;
-            const e = own ? [...own].find((x) => later.has(x)) : [...later][0];
-            if (e !== undefined) throw new Refused(`uses ${nm(e)} inside ${nm(target)}'s actions, with its handler outside them, which isn't lowered without fibers yet (I576)`);
-          }
+          // An operation answered later (with state's) performed in an
+          // action, its handler outside: the branch whose rest the handler
+          // keeps starts the others where it ends or parks, and race's
+          // winner waits till they have started (I575, I576).
           return { k: "world", op: target === RACE ? "branch.race" : "branch.together", aborts: false, args: args(), t, suspends: true };
         }
         if (fibers && (target === TOGETHER || target === RACE)) {
@@ -4650,7 +4643,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
                 return { k: "if", cond: get(rc(3), flag), then: { k: "abort", reason: { k: "text", v: "the rest of the operation was resumed a second time: a rest runs once" } }, else: once, t: r!.several ? "i32" : t };
               });
               // The rest not run yet: kept by this handler (I576).
-              const kept = (x: SExpr): SExpr => lets(h, [["i32", x]], ([st]) => ({ k: "if", cond: get(used, flag), then: st, else: lets(h, [["i32", rt(`hcatches:${KEPT}`, [cap(boxed ? 3 : 2)], "i32")]], () => st), t: "i32" }));
+              // (Not when the case itself was kept on the way by a handler
+              // outside this one: that one's mark stays, I576.)
+              const kept = (x: SExpr): SExpr => lets(h, [["i32", x]], ([st]) => ({ k: "if", cond: get(used, flag), then: st, else: { k: "if", cond: rt(`hcaught:${KEPT}`, [], "i32"), then: st, else: lets(h, [["i32", rt(`hcatches:${KEPT}`, [cap(boxed ? 3 : 2)], "i32")]], () => st), t: "i32" }, t: "i32" }));
               if (passed) return kept(after(call(h, cap(1), ct, [...xs, rest, kk], true)));
               return lets(h, [[t, call(h, cap(1), ct, [...xs, rest])]], ([v]) => boxed
                 ? { k: "set", rec: cap(2), t: box, i: 0, value: v, then: kept(after(get(answered, flag))) }
@@ -4964,9 +4959,16 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const pk = (m: number, h: SFunc): SExpr => ({ k: "apply", fn: { k: "rt", fn: `handler:${BRANCHES}:0`, args: [], host: { t: pt, partial: false } }, t: pt, args: [{ k: "num", v: m }, { k: "zero", t: th }], tail: false, tmp: h.locals.push(pt) - 1 });
     // The rest of the actions started (sched), then the outermost
     // together's parked rests run, when detached.
+    // k given v with this frame (the nearest) off.
+    const goes = (h: SFunc, k: SExpr, v: SExpr): SExpr => ({ k: "let", i: h.locals.push("i32") - 1, value: rt(`hrest:${BRANCHES}`), body: { k: "released", body: { k: "apply", fn: k, t: kt, args: [v], tail: false, tmp: h.locals.push(kt) - 1 }, release: rt(`hgive:${BRANCHES}`), t: "i32", st: h.locals.push("i32") - 1 } });
+    // race's winner kept waiting (count 0) till those actions have
+    // started, as the evaluator starts them all first (I576).
+    const waiting = (c: (i: number) => SExpr): SExpr => ({ k: "rt", fn: "int.less", args: [get(c(2), count), { k: "int", v: 1n }] });
     const sched = (h: SFunc, c: (i: number) => SExpr): SExpr => {
       const r = h.locals.push(lt) - 1;
-      return { k: "let", i: r, value: get(c(6), pb), body: { k: "set", rec: c(6), t: pb, i: 0, value: nil, then: { k: "call", fn: st.i, args: [L(r), c(1), c(2), c(3), c(4), c(5), c(6)], tail: false } } };
+      const started: SExpr = { k: "call", fn: st.i, args: [L(r), c(1), c(2), c(3), c(4), c(5), c(6)], tail: false };
+      const won: SExpr = { k: "if", cond: waiting(c), then: { k: "set", rec: c(2), t: count, i: 0, value: { k: "int", v: 1n }, then: goes(h, c(5), get(c(3), box)) }, else: yes, t: "i32" };
+      return { k: "let", i: r, value: get(c(6), pb), body: { k: "set", rec: c(6), t: pb, i: 0, value: nil, then: race ? { k: "let", i: h.locals.push("i32") - 1, value: started, body: { k: "if", cond: { k: "rt", fn: `hcaught:${KEPT}`, args: [], host: { t: "i32", partial: false } }, then: yes, else: won, t: "i32" } } : started } };
     };
     // Each step goes no further once a rest is kept (CAPTURED): what
     // comes after runs in that rest.
@@ -4978,7 +4980,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // this frame (the nearest, the branch having ended) off.
       const kb = madeClosure(kOf(A), [L(b), L(1), L(2), L(3), L(4), L(5), L(6)], [box, flag, count, box, bb, kt, pb], `${st.name}.done`, g.def, [A], "i32", true, (cap, h) => {
         const go = (v: SExpr): SExpr => ({ k: "let", i: h.locals.push("i32") - 1, value: rt(`hrest:${BRANCHES}`), body: { k: "released", body: { k: "apply", fn: cap(5), t: kt, args: [v], tail: false, tmp: h.locals.push(kt) - 1 }, release: rt(`hgive:${BRANCHES}`), t: "i32", st: h.locals.push("i32") - 1 } });
-        if (race) return { k: "if", cond: get(cap(1), flag), then: detached(h, cap), else: { k: "set", rec: cap(1), t: flag, i: 0, value: yes, then: go({ k: "local", i: 1 }) }, t: "i32" };
+        if (race) {
+          // The winner, while actions wait to start in a detached race:
+          // kept in the box (cap 3), given once they have started.
+          const s0 = h.locals.push(lt) - 1;
+          const pending: SExpr = { k: "case", scrut: get(cap(6), pb), s: s0, t: lt, result: "i32", arms: lt.cases.map((_, c): SExpr => ({ k: "bool", v: c === cons })) };
+          const later: SExpr = { k: "set", rec: cap(3), t: box, i: 0, value: { k: "local", i: 1 }, then: { k: "set", rec: cap(2), t: count, i: 0, value: { k: "int", v: 0n }, then: detached(h, cap) } };
+          const wins: SExpr = { k: "if", cond: pending, then: { k: "if", cond: pk(-2, h), then: later, else: go({ k: "local", i: 1 }), t: "i32" }, else: go({ k: "local", i: 1 }), t: "i32" };
+          return { k: "if", cond: get(cap(1), flag), then: detached(h, cap), else: { k: "set", rec: cap(1), t: flag, i: 0, value: yes, then: wins }, t: "i32" };
+        }
         const left: SExpr = { k: "rt", fn: "int.sub", args: [get(cap(2), count), { k: "int", v: 1n }] };
         return { k: "set", rec: cap(0), t: box, i: 0, value: { k: "local", i: 1 }, then: { k: "set", rec: cap(2), t: count, i: 0, value: left, then: { k: "if", cond: { k: "rt", fn: "int.less", args: [{ k: "int", v: 0n }, get(cap(2), count)] }, then: detached(h, cap), else: go({ k: "call", fn: vals!.i, args: [get(cap(4), bb)], tail: false }), t: "i32" } } };
       });
@@ -5022,8 +5032,14 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         const run = (c: SExpr, h2: SFunc): SExpr => ({ k: "apply", fn: c, t: th, args: [{ k: "bool", v: false }], tail: false, tmp: h2.locals.push(th) - 1 });
         if (outer) {
           const wrapped = madeClosure(th, [L(2), cap(0)], [th, flag], `${g.name}.parked`, g.def, ["i32"], "i32", true, (c2, h2) => ({ k: "if", cond: get(c2(1), flag), then: yes, else: run(c2(0), h2), t: "i32" }));
+          // A rest parked here goes to the outermost queue only (its
+          // moment m sent as -10 - m), and this together then starts its
+          // own waiting actions; the outermost goes on when asked (-1),
+          // last, so a rest kept on the way loses nothing after it.
           const ask: SExpr = { k: "apply", fn: cap(1), t: pt, args: [L(1), L(2)], tail: false, tmp: h.locals.push(pt) - 1 };
-          return { k: "if", cond: below(0), then: ask, else: { k: "let", i: h.locals.push("i32") - 1, value: { k: "apply", fn: cap(1), t: pt, args: [L(1), wrapped], tail: false, tmp: h.locals.push(pt) - 1 }, body: unkept(detached(h, sc)) }, t: "i32" };
+          const fwd = (m: SExpr): SExpr => ({ k: "apply", fn: cap(1), t: pt, args: [m, wrapped], tail: false, tmp: h.locals.push(pt) - 1 });
+          const own: SExpr = { k: "let", i: h.locals.push("i32") - 1, value: fwd({ k: "op", op: "sub", args: [{ k: "num", v: -10 }, L(1)] }), body: unkept(detached(h, sc)) };
+          return { k: "if", cond: below(-9.5), then: fwd(L(1)), else: { k: "if", cond: below(0), then: ask, else: own, t: "i32" }, t: "i32" };
         }
         const seg = h.locals.push("host") - 1, det = cap(8), r = h.locals.push("i32") - 1;
         const wrapped = madeClosure(th, [L(2), cap(0), L(seg)], [th, flag, "host"], `${g.name}.parked`, g.def, ["i32"], "i32", true, (c2, h2) => {
@@ -5031,10 +5047,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           return { k: "if", cond: get(c2(1), flag), then: yes, else: { k: "let", i: d, value: rt(`hdepth:${BRANCHES}`), body: { k: "let", i: h2.locals.push("i32") - 1, value: { k: "rt", fn: `hon:${BRANCHES}`, args: [c2(2)], host: { t: "i32", partial: false } },
             body: { k: "released", body: run(c2(0), h2), release: { k: "rt", fn: `hcut:${BRANCHES}`, args: [L(d)], host: { t: "i32", partial: false } }, t: "i32", st: h2.locals.push("i32") - 1 } } }, t: "i32" };
         });
-        const resume: SExpr = { k: "if", cond: get(det, flag), then: { k: "set", rec: det, t: flag, i: 0, value: { k: "bool", v: false }, then: runs(cap(1), det, r) }, else: yes, t: "i32" };
-        const insert: SExpr = { k: "let", i: seg, value: { k: "rt", fn: `hfrom:${BRANCHES}`, args: [cap(2)], host: { t: "host", partial: false } },
-          body: { k: "set", rec: cap(1), t: qb, i: 0, value: { k: "call", fn: branchInsert(g.def), args: [get(cap(1), qb), L(1), wrapped], tail: false }, then: { k: "if", cond: get(det, flag), then: detached(h, sc), else: yes, t: "i32" } } };
-        return { k: "if", cond: below(-1.5), then: get(det, flag), else: { k: "if", cond: below(0), then: resume, else: insert, t: "i32" }, t: "i32" };
+        // Going on (-1): the actions not started yet, then the parked rests.
+        const resume: SExpr = { k: "if", cond: get(det, flag), then: { k: "set", rec: det, t: flag, i: 0, value: { k: "bool", v: false }, then: { k: "let", i: h.locals.push("i32") - 1, value: sched(h, sc), body: { k: "if", cond: { k: "rt", fn: `hcaught:${KEPT}`, args: [], host: { t: "i32", partial: false } }, then: { k: "set", rec: det, t: flag, i: 0, value: yes, then: yes }, else: runs(cap(1), det, r), t: "i32" } } }, else: yes, t: "i32" };
+        const insert = (m: SExpr, then: SExpr): SExpr => ({ k: "let", i: seg, value: { k: "rt", fn: `hfrom:${BRANCHES}`, args: [cap(2)], host: { t: "host", partial: false } },
+          body: { k: "set", rec: cap(1), t: qb, i: 0, value: { k: "call", fn: branchInsert(g.def), args: [get(cap(1), qb), m, wrapped], tail: false }, then } });
+        return { k: "if", cond: below(-9.5), then: insert({ k: "op", op: "sub", args: [{ k: "num", v: -10 }, L(1)] }, yes), else: { k: "if", cond: below(-1.5), then: get(det, flag), else: { k: "if", cond: below(0), then: resume,
+          else: insert(L(1), { k: "if", cond: get(det, flag), then: detached(h, sc), else: yes, t: "i32" }), t: "i32" }, t: "i32" }, t: "i32" };
       });
     };
     // The outermost together's parked rests run (rn), or its actions

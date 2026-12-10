@@ -356,6 +356,10 @@ export function readError(text: string, error: string, code: Code, names: Names,
     else if (c in pair) { if (open.pop() !== pair[c]) return `a ${c} with no ${pair[c]} before it`; }
   }
   if (open.length) return `a ${open.at(-1)} isn't closed`;
+  // An operator with nothing after it (I540: show(1 +) said "“+” isn't
+  // read").
+  const dangling = /(\+\+|=>|->|↦|>=|<=|!=|[+\-*/^<>=≤≥≠·−]|\band|\bor)\s*(?=[),\]]|$)/.exec(bare);
+  if (dangling) return `${dangling[1]} needs a value after it`;
   // The reader's position is in the whole text only when the whole text
   // gave that error.
   const at = / at (\d+)$/.exec(error);
@@ -514,6 +518,8 @@ function listsJoined(e: TEdit): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // I541: print(1) said only that print needs Text, and a number isn't one.
+  if (/ needs Text here, (and a number isn't one|got (Int|Float64|Float32|Bool|Rational|Fixed|Nat|Algebraic|Complex))\b/.test(e.reason) && !/; show /.test(e.reason)) { const callee = e.reason.slice(0, e.reason.indexOf(" needs ")); return { ...e, reason: `${e.reason}; show gives a value's text, as in ${callee === "join text" ? "\"n = \" ++ show(n)" : `${callee}(show(x))`}` }; }
   // I537: "a" + "b" said only that add works only on a Number.
   if (/^add works only on a Number\b/.test(e.reason)) return { ...e, reason: `${e.reason}; ++ joins texts` };
   // And a List's item at, a Map's value at (I535: at([1, 2], 5) was read
@@ -648,13 +654,15 @@ function refusal(first: TEdit & { ok: false }, why: string[], shared: string[]):
 // The names in what's typed that have several meanings, as typed.
 function overloaded(t: Typed, names: Names): string[] {
   const out = new Set<string>();
+  // A step's own name is said as written, not as its id (I555).
+  const local = new Map<Id, string>();
   const go = (x: Typed): void => {
-    if ("op" in x) { if (x.alts && x.alts.length > 1) out.add(names[x.op] ?? x.op); x.args.forEach(go); }
+    if ("op" in x) { if (x.alts && x.alts.length > 1) out.add(names[x.op] ?? local.get(x.op) ?? x.op); x.args.forEach(go); }
     else if ("apply" in x) [x.apply, ...x.args].forEach(go);
     else if ("use" in x) x.args.forEach(go);
-    else if ("params" in x) go(x.body);
+    else if ("params" in x) { for (const p of x.params) local.set(p.id, p.name); go(x.body); }
     else if ("cond" in x) [x.cond, x.then, x.else].forEach(go);
-    else if ("let" in x) { go(x.be); go(x.rest); }
+    else if ("let" in x) { local.set(x.let.id, x.let.name); go(x.be); go(x.rest); }
   };
   go(t);
   return [...out];
@@ -1307,6 +1315,10 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const list = (x: string) => (x.trim() ? x.split(",").map((w) => w.trim()) : []);
     const words = list(fn[1]), outs = list(fn[2] ?? "");
     const ok = (w: string) => /^[^\s()[\],"=<>]+( [^\s()[\],"=<>]+)*$/u.test(w);
+    // An input written with its type (I555: (w: Text) => … was said
+    // "nothing is named w here"): its type comes from where it's used.
+    const typed = words.map((w) => /^([^\s:()]+(?: [^\s:()]+)*)\s*:\s*\S/.exec(w));
+    if (typed.some(Boolean)) return { error: `a function's inputs are written without types: (${words.map((w, i) => typed[i]?.[1] ?? w).join(", ")}) => ${fn[3]}` };
     if (words.every(ok) && outs.every(ok) && new Set(words).size === words.length && new Set(outs).size === outs.length && outs.length <= TUPLE_MAX) {
       const params = words.map((name) => ({ id: freshId(), name }));
       const inner = new Map(scope);
