@@ -216,7 +216,7 @@ test("t.upper(), {1, 2}, 'a', let and max(1, 2) are told Ters's", () => {
   assert.match(fill("c", [], "show({1, 2})"), /^refused: \{ isn't Ters: a set is as set\(\[1, 2\]\)/);
   assert.match(fill("d", [], "show('a')"), /^refused: 'a' isn't Ters: a text is in double quotes/);
   assert.match(fill("e", [], "let y = 1 in y"), /^refused: let isn't Ters: a step is y = 1; y \+ 1$/);
-  assert.match(fill("f", [], "max(1, 2)"), /did you mean maximum, larger\b/);
+  assert.match(fill("f", [], "max(1, 2)"), /the larger of two is larger\(1, 2\); maximum\(xs\) is a list.s/);
 });
 
 // I539: a number where a function or a Bool goes says so.
@@ -333,7 +333,7 @@ test("\"a\" * 3 and \"a\" + 1 are told arithmetic is a Number's", () => {
 // Ters's, not given the module as an input.
 test("Math.max(1, 2) and console.log(1) are told Ters's function", () => {
   const { fill } = session();
-  assert.equal(fill("a", [], "show(Math.max(1, 2))"), "refused: there's no function named Math.max: Ters's is maximum(1, 2)");
+  assert.equal(fill("a", [], "show(Math.max(1, 2))"), "refused: there's no function named Math.max: Ters's is larger(1, 2)");
   assert.equal(fill("b", [], "console.log(1)"), "refused: there's no function named console.log: Ters's is print(show(x))");
   assert.equal(fill("c", ["xs"], "show(JSON.stringify(xs))"), "refused: there's no function named JSON.stringify: Ters's is show(xs)");
   assert.equal(fill("d", ["xs"], "show(xs.sum())"), "refused: there's no function named xs.sum: a function is called on the value, as in sum(xs)");
