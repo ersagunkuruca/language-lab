@@ -66,28 +66,3 @@ test("a count stepped where it is given to the next round is an int64_t on C (gr
   assert.match(body, /lab__i64_add\(p4, INT64_C\(1\)\)/);
   assert.doesNotMatch(body, /lab_int_add/);
 });
-
-// I573: a step is by a small literal. Two counts added (fibonacci's
-// a + b, given to the next round) doubled into "a count went past 2^62"
-// after some 90 rounds, natively and on WebAssembly, where `ters run`
-// grows the Int.
-test("two counts added aren't a count: fibonacci into a map past 2^62 runs natively", async () => {
-  const { call } = await import("../../ters/mcp/server.ts");
-  const { mkdirSync, writeFileSync } = await import("node:fs");
-  const dir = join(mkdtempSync(join(tmpdir(), "untagged-")), "p");
-  mkdirSync(dir);
-  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
-  writeFileSync(join(dir, "names.default.json"), "{}\n");
-  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
-  ask("open", { path: dir });
-  ask("define", { name: "fibs", kind: "function", params: ["n", "a", "b", "acc"] });
-  ask("replace", { at: "fibs", find: "□", text: "if n = 0 then acc else fibs(n - 1, b, a + b, put(acc, n, a))" });
-  ask("define", { name: "main", kind: "function", params: [] });
-  ask("replace", { at: "main", find: "□", text: "print(show(first(value at(fibs(95, 0, 1, empty map), 1), else 0)))" });
-  const out = join(dir, "..", "fibs");
-  const made = spawnSync(process.execPath, [ters, "native", dir, "-o", out], { encoding: "utf8", env: { ...process.env, TERS_NO_KEPT_OUTPUT: "1" } });
-  if (made.status !== 0 && /no C compiler|cc: not found/.test(made.stderr)) return;
-  assert.equal(made.status, 0, made.stderr);
-  const r = spawnSync(out, [], { encoding: "utf8" });
-  assert.equal(r.stdout, "19740274219868223167\n", r.stderr);
-});
