@@ -881,8 +881,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
         // A wait or an await the world may answer, in a heap copy: its
         // rest is run on the heap too (I505, R.wy), so waiting in a loop
         // doesn't grow the stack; a perform a handler of the program's
-        // answers, its case and rest likewise (I506).
-        case "world": { const xs = exs(e.args, pre, d); return cycle && e.cps && /^(await|wait|perform:)/.test(e.op) ? `(yield [R.wy, [${[worldName(e.op), ...xs].join(", ")}]])` : `${worldName(e.op)}(${xs.join(", ")})`; }
+        // answers, its case and rest likewise (I506); a handling of the
+        // program's that answers later, its code and rest likewise (I814).
+        case "world": { const xs = exs(e.args, pre, d); return cycle && e.cps && /^(await|wait|perform:|handleK:)/.test(e.op) ? `(yield [R.wy, [${[worldName(e.op), ...xs].join(", ")}]])` : `${worldName(e.op)}(${xs.join(", ")})`; }
         // No answer leaves the way a partial call's FAIL does (onFail),
         // without a throw; thrown only where it must be (C137d12: calc's
         // parser spent 41% of its time throwing it).
@@ -1353,7 +1354,14 @@ function deepFuncs(funcs: SFunc[]): { deep: Map<number, Set<number>>; coded: Map
   const add = (m: Map<string, Set<number>>, e: string, fs: number[]) => { const s = m.get(e) ?? new Set(); fs.forEach((g) => s.add(g)); m.set(e, s); };
   funcs.forEach((f) => { const walk = (e: SExpr): void => {
     const op = e.k === "world" ? e.op : e.k === "rt" ? e.fn : undefined, eff = op && effOf(op);
-    if (eff && op!.startsWith("handleK:")) add(cases, eff, (e as { args: SExpr[] }).args.slice(1).flatMap((x) => fnsOf(x, f)));
+    if (eff && op!.startsWith("handleK:")) {
+      const args = (e as { args: SExpr[] }).args;
+      add(cases, eff, args.slice(1).flatMap((x) => fnsOf(x, f)));
+      // Where the code's value goes is the runtime's end, which goes on
+      // to the handling's own (I814): an apply of its type in the code
+      // may run that.
+      if (op!.endsWith(":out")) for (const b of fnsOf(args[0], f)) for (const t of funcs[b].params) if (isFn(t)) { const s0 = coded.get(t.key) ?? new Set(); fnsOf(args[args.length - 1], f).forEach((g) => s0.add(g)); coded.set(t.key, s0); }
+    }
     else if (eff && e.k === "world" && e.cps) add(rests, eff, fnsOf(e.args[e.args.length - 1], f));
     kidsOf(e).forEach(walk);
   }; walk(f.body); });
@@ -1364,6 +1372,9 @@ function deepFuncs(funcs: SFunc[]): { deep: Map<number, Set<number>>; coded: Map
     const walk = (e: SExpr, tail: boolean): void => {
       if (e.k === "call") { out.add(e.fn); if (e.fn === me && !(e.tail && tail)) other = true; }
       if (e.k === "apply") coded.get(e.t.key)?.forEach((g) => { out.add(g); if (g === me) other = true; });
+      // A handling runs its code, its cases and where its value goes
+      // (I814: together's, whose code starts the branches).
+      if ((e.k === "world" || e.k === "rt") && (e.k === "world" ? e.op : e.fn).startsWith("handleK:")) e.args.flatMap((x) => fnsOf(x, f)).forEach((g) => { out.add(g); if (g === me) other = true; });
       if (e.k === "world" && e.cps) { const eff = effOf(e.op); [...fnsOf(e.args[e.args.length - 1], f), ...(eff ? cases.get(eff) ?? [] : [])].forEach((g) => { out.add(g); if (g === me) other = true; }); }
       // Only a call where block() makes the loop counts as the loop.
       const inTail = (x: SExpr) => tail && (e.k === "case" ? x !== e.scrut : e.k === "let" ? x === e.body : e.k === "if" ? x !== e.cond : false);

@@ -347,7 +347,8 @@ const nearest = (s: Frame[], e: string) => { for (let i = s.length - 1; i >= 0; 
 function handleK(name: string, handlers: Frame[]): (...xs: unknown[]) => unknown {
   const [, e, at, finTag, how, cs] = name.split(":"), now = new Set((at ?? "").split(",").filter(Boolean).map(Number));
   const ks = new Set((cs ?? "").split(",").filter(Boolean).map(Number)), fk = finTag === "-" ? undefined : finTag;
-  return (body, ...cases) => {
+  // Set up for one handling: its frame, and where the code's end goes.
+  const begun = (cases: unknown[]) => {
     const out = name.endsWith(":out") ? cases.pop() as (v: unknown) => unknown : undefined;
     // A case for the normal finish (C180): run on the code's value with
     // this handler off, what it gives being what the handler gives
@@ -363,6 +364,20 @@ function handleK(name: string, handlers: Frame[]): (...xs: unknown[]) => unknown
       handlers.splice(i, 1);
       try { return fk === "finK" ? RUNTIME.ap(fin as never, x, frame.k) : frame.k!(fin ? RUNTIME.ap(fin as never, x) : x); } finally { handlers.splice(i, 0, frame); }
     };
+    // The same from a heap copy (I814): the rest after the code runs on
+    // the heap too, so a loop of handlings (together's, whose rest is the
+    // next round) doesn't grow JavaScript's stack.
+    end.h = function* (x: unknown): Generator<[(...xs: unknown[]) => Generator, unknown[]], unknown, unknown> {
+      const aph = RUNTIME.aph as never;
+      if (x === FAIL) return out ? FAIL : yield [aph, [frame.k!, x]];
+      const i = handlers.lastIndexOf(frame);
+      handlers.splice(i, 1);
+      try { return fk === "finK" ? yield [aph, [fin, x, frame.k]] : yield [aph, [frame.k!, fin ? RUNTIME.ap(fin as never, x) : x]]; } finally { handlers.splice(i, 0, frame); }
+    };
+    return { out, box, frame, end: end as typeof end & { h: typeof end.h } };
+  };
+  const handled = (body: unknown, ...cases: unknown[]) => {
+    const { out, box, frame, end } = begun(cases);
     const n = handlers.length;
     handlers.push(frame);
     let r: unknown;
@@ -371,6 +386,17 @@ function handleK(name: string, handlers: Frame[]): (...xs: unknown[]) => unknown
     } finally { handlers.length = n; }
     return out ? r : box.v;
   };
+  if (how === "d") return handled;
+  return Object.assign(handled, {
+    h: function* (body: unknown, ...cases: unknown[]): Generator<[(...xs: unknown[]) => Generator, unknown[]], unknown, unknown> {
+      const { out, box, frame, end } = begun(cases);
+      const n = handlers.length;
+      handlers.push(frame);
+      let r: unknown;
+      try { r = yield [RUNTIME.aph as never, [body, end]]; } finally { handlers.length = n; }
+      return out ? r : box.v;
+    },
+  });
 }
 function rtFn(name: string, builtin?: BuiltinOf, tables?: TableSpec[], rand?: Record<string, (...xs: never[]) => unknown>, cells?: Record<Id, (...xs: Value[]) => Value | undefined>, code?: Code, spend?: () => boolean, info?: Info, rt?: Runtime, handlers: Frame[] = [], hostOps?: HostOps): (...xs: unknown[]) => unknown {
   if (name.startsWith("host:")) return hostFn(name, cells);
