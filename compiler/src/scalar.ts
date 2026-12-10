@@ -7579,6 +7579,11 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const shape = `only as a budget, ${opts.data ? `with fuel(n, () => …) or ${BUDGET}` : BUDGET}`;
     if ((!alone && ((code.nodes[n.fn] as NodeOf<"ref">).target !== S.first || !action || !otherwise)) || !isCall(inner) || head?.kind !== "ref" || head.target !== S.fuel || inner.args.length !== 2)
       throw new Refused(`uses first or with fuel, which ${who} takes ${shape}`);
+    // An effect answered later whose case keeps the rest, performed in the
+    // budget's body: refused as inside any first (I583, I820), since the
+    // budget's answer is taken before that rest runs.
+    const bt0 = alone ? undefined : zonk(n.args[0]), kept = bt0?.t === "fn" ? bt0.eff.effs.find(notAroundSeveral) : undefined;
+    if (kept) throw new Refused(`performs ${nm(kept)} inside first, its handler outside (not lowered yet, I583)`);
     // A number written down, rounded to Float32 maybe (NUMBERS.md).
     const rounded = code.nodes[inner.args[0]];
     const under = isCall(rounded) && code.nodes[rounded.fn]?.kind === "ref" && (code.nodes[rounded.fn] as NodeOf<"ref">).target === S.float32 && rounded.args.length === 1;

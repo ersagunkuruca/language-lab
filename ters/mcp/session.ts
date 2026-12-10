@@ -924,6 +924,10 @@ export class Session {
     // List patterns (M2): `[a, b] → …`, `[] → …`, with `otherwise →` for
     // the lengths not written, read as the matches on nil and cons they
     // stand for.
+    // I908: `[] → m` beside `cons(w, rest) → …` was refused ("with list
+    // patterns, the other cases are otherwise"); [] there is nil.
+    if (cases.some((c) => /^cons\s*\(/.test(c.trim())) && cases.some((c) => /^\[\s*\]\s*(?:→|->)/.test(c.trim())) && cases.every((c) => !/^\[/.test(c.trim()) || /^\[\s*\]\s*(?:→|->)/.test(c.trim())))
+      return this.fill(code, names, hole, `match ${on}\n${cases.map((c) => "  " + c.replace(/^(\s*)\[\s*\]/, "$1nil").replace(/\n/g, "\n  ")).join("\n")}`, def, as);
     const lists = cases.map((c) => /^\[([^\]]*)\]\s*(?:→|->)[ \t]*([\s\S]*)$/.exec(c.trim()));
     if (lists.some(Boolean)) {
       const other = cases.find((c) => /^otherwise\s*(?:→|->)/.test(c.trim()));
