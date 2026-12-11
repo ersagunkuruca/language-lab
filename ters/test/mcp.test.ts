@@ -2012,3 +2012,57 @@ test("a recursive call written as a list's item is said to make a list holding i
   assert.match(why, /go's answer would be a list holding itself: \[x, go\(…\)\] holds go's whole list as one item, where cons\(x, go\(…\)\) puts x in front of it/);
   assert.match(text("replace", { at: "go", find: "□", text: "match xs\n  [] → []\n  [h, ..t] → cons(h, go(t))" }), /go#\w+ : \(List \w+\) -> List \w+/);
 });
+
+// I921: a definition named without its inputs where a value goes, `"x" ++
+// q` for "x" ++ q(n - 1), was refused "expected Text, got (a) -> Text".
+test("a definition named without its inputs where a value goes is told to take them (I921)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "q", kind: "function", params: ["n"] });
+  assert.match(call("replace", { at: "q", find: "□", text: 'if n = 0 then "" else "x" ++ q' }).text, /q is a function of 1 input, used here as Text: give it its inputs, q\(…\)/);
+  assert.match(text("replace", { at: "q", find: "□", text: 'if n = 0 then "" else "x" ++ q(n - 1)' }), /q#\w+ : \(\w+\) -\[Diverge\]-> Text/);
+  // Handed over as a value where a function goes, it is fine.
+  text("define", { name: "qs", kind: "function", params: ["ns"] });
+  assert.match(text("replace", { at: "qs", find: "□", text: "map(ns, q)" }), /qs#\w+ : \(List \w+\) -\[Diverge\]-> List Text/);
+});
+
+// I922: a function given itself, f(f), was refused "f is a, not a function";
+// a def handed as a value inside itself, f(ap), said to give ap its inputs.
+test("a function given itself is told its type would hold itself (I922)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "loop", kind: "function", params: ["f"] });
+  assert.match(call("replace", { at: "loop", find: "□", text: "f(f)" }).text, /f is given itself here, so its input would have its own type, a type that holds itself/);
+  text("define", { name: "ap", kind: "function", params: ["f"] });
+  assert.match(call("replace", { at: "ap", find: "□", text: "f(ap)" }).text, /ap is given as a value inside its own definition here, so its type would hold itself/);
+  assert.match(text("replace", { at: "ap", find: "□", text: "f(1)" }), /ap#\w+ : /);
+});
+
+// I923: a run that reaches a hole, here a match read without one of its
+// type's cases, printed the evaluator's stack; it now says which case.
+test("a run stopping at a match's missing case names it (I923)", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  text("open", { path: dir });
+  text("define", { name: "got", kind: "function", params: ["o"] });
+  text("replace", { at: "got", find: "□", text: "match o\n  some(v) → v" });
+  text("define", { name: "main", kind: "function", params: [] });
+  text("replace", { at: "main", find: "□", text: "print(show(got(none)))" });
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, "../cli/ters.ts"), "run", dir, "--evaluator"], { encoding: "utf8" });
+  assert.equal(r.stderr.trim(), "ters: the program reached a hole: got's match has no case for none yet. Write that case, or an otherwise case for the rest");
+  assert.equal(r.status, 1);
+});

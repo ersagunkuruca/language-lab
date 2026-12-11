@@ -1707,7 +1707,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
           else this.push({ t: n.kind, n, env, next: null } as Frame);
           return this.eval(n.scrutinee, named ? bind(env, [named], [token as unknown as Value]) : env);
         }
-        case "hole": throw new Error("the program reached a hole");
+        case "hole": throw Object.assign(new Error("the program reached a hole"), { hole: n.id });
         default: throw new Error(`can't evaluate a ${n.kind}`);
       }
     }

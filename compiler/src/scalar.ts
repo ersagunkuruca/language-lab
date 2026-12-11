@@ -740,7 +740,7 @@ export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], o
   // State inside a search, with state outside it, refused as answered
   // later (I583): lowered again with the state in a cell (I583b), kept
   // where that refuses fewer of the roots.
-  const stateRefused = (r: CoreIR) => roots.filter((d) => /I583/.test(r.refused.get(d) ?? "")).length;
+  const stateRefused = (r: CoreIR) => roots.filter((d) => /I583|waits inside (first|all|count|optional) \(/.test(r.refused.get(d) ?? "")).length;
   if (opts.stateCells || opts.shader || !stateRefused(ir)) return ir;
   let cells: CoreIR;
   try { cells = lowered({ ...opts, stateCells: true }); } catch { return ir; }
@@ -6565,7 +6565,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // a cell doesn't: refused as before.
   function stateCell(n: Call, id: Id, env: Map<Id, number>, f: SFunc): SExpr {
     const at = zonk(n.args[1]);
-    if (at.t !== "fn" || info.subst.resolveRow(at.eff).effs.includes(CHOICE)) throw new Refused(`handles ${nm(STATE)} around several answers (not lowered yet, I583)`);
+    // The action's row is the search's around it where with state is inside
+    // one (unified), so what the action written in place does decides: its
+    // own choices going out past it aren't a cell's (I583c), and with none
+    // its body runs in place, a value of one answer (I828).
+    const lam = code.nodes[n.args[1]], inPlace = lam?.kind === "lambda" && !lam.params.length ? lam : null;
+    const own = inPlace ? ownEffects(code, info, inPlace.body) : null;
+    if (at.t !== "fn" || (own ? own.has(CHOICE) : info.subst.resolveRow(at.eff).effs.includes(CHOICE))) throw new Refused(`handles ${nm(STATE)} around several answers (not lowered yet, I583)`);
     const st = stype(zonk(n.args[0])), unit = stype({ t: "con", id: UNIT, args: [] }), ft = stype(at);
     if (!st || !unit || !ft || !isFn(ft)) throw new Refused(`holds ${nm(STATE)} of ${whyNot(zonk(n.args[0]))} in a cell`);
     const key = `state cell.${keyOf(st)}`;
@@ -6582,13 +6588,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     };
     const get = madeClosure(getT, [{ k: "local", i: c }], [cell], "with state.get", f.def, getT.params, getT.result, true, (cap, g) => answer(getT, { k: "get", rec: cap(0), t: cell, i: 0 }, g));
     const put = madeClosure(putT, [{ k: "local", i: c }], [cell], "with state.put", f.def, putT.params, putT.result, true, (cap, g) => ({ k: "set", rec: cap(0), t: cell, i: 0, value: { k: "local", i: 1 }, then: answer(putT, { k: "zero", t: unit }, g) }));
-    const vt = ft.several ? ft.answer! : ft.result, v = f.locals.push(vt) - 1;
-    const action = expr(n.args[1], env, f, false);
+    const body = inPlace && ft.several && tailOwn.has(STATE) ? inPlace.body : null, bt = body === null ? null : stype(zonk(body));
+    if (body !== null && !bt) throw new Refused(`holds ${nm(STATE)}'s action of ${whyNot(zonk(body))} in a cell`);
+    const vt = bt ?? (ft.several ? ft.answer! : ft.result), v = f.locals.push(vt) - 1;
+    const action = body === null ? expr(n.args[1], env, f, false) : expr(body, env, f, false);
     // As handleOps lowers a handler of cases answering at once: its frame
     // pushed, the action run and the frame popped however it ends (C's,
     // WebAssembly's), or the runtime's handleOps (JavaScript's).
     const held: SExpr = tailOwn.has(STATE) ? { k: "let", i: f.locals.push("i32") - 1, value: { k: "rt", fn: `hpush:${STATE}`, args: [get, put], host: { t: "i32", partial: false } },
-      body: { k: "released", body: { k: "apply", fn: action, t: ft, args: [], tail: false, tmp: f.locals.push(ft) - 1 }, release: stackOp("hpop", STATE), t: vt, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", STATE), stackOp("hgive", STATE)], ...(!opts.host && !fibers ? { lifts: STATE } : {}) } }
+      body: { k: "released", body: body !== null ? action : { k: "apply", fn: action, t: ft, args: [], tail: false, tmp: f.locals.push(ft) - 1 }, release: stackOp("hpop", STATE), t: vt, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", STATE), stackOp("hgive", STATE)], ...(!opts.host && !fibers ? { lifts: STATE } : {}) } }
       : { k: "rt", fn: `handleOps:${STATE}${vt === "i32" ? ":bool" : ""}`, args: [action, get, put], host: { t: vt, partial: true } };
     const t = zonk(id);
     return { k: "let", i: c, value: { k: "make", t: cell, args: [expr(n.args[0], env, f, false)] },

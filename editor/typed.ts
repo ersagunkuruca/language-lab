@@ -1781,6 +1781,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const a = typedOut(neg[1], code, names, scope);
     const alts = NEGATE.filter((id) => code.nodes[id]);
     if (!("error" in a) && alts.length) return { op: alts[0], args: [a], alts };
+    // I1119: -y with no y said "expected a value: “-y” isn't read".
+    if ("error" in a && !/ at \d+$/.test(a.error)) inner ??= a;
   }
   {
     let depth = 0, quoted = false;
@@ -1833,7 +1835,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       return fn.params.reduceRight<Typed>((rest, p, i) => ({ let: p, be: args[i] as Typed, rest }), fn.body);
     }
   }
-  if (t.startsWith("(") && t.endsWith(")")) { const inner = typedOut(t.slice(1, -1), code, names, scope); if (!("error" in inner)) return inner; }
+  // I1117: a wrong name inside one pair of brackets, (s = 4; nosuch(s)),
+  // says so: it was "expected a value: “(s” isn't read".
+  if (t.startsWith("(") && t.endsWith(")")) { const inner = typedOut(t.slice(1, -1), code, names, scope); if (!("error" in inner) || (closing(t, 0) === t.length - 1 && topLevel(t.slice(1, -1))?.length === 1)) return inner; }
   // A tuple as the view prints one, (a, b), is tuple(a, b) (I280, GAPS
   // round 17 D4): its parts written out between one pair of brackets.
   const together = t.startsWith("(") && closing(t, 0) === t.length - 1 ? topLevel(t.slice(1, -1)) : undefined;
@@ -2583,7 +2587,9 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
     return { digits: v < 0 ? `-${d}` : d };
   };
   const open = new Map<Id, { n: number; digits?: string } | { p: number; q: number; op: Id }>();
-  const isWhole = (t: Typed) => ("value" in t && typeof t.value === "number" && Number.isInteger(t.value) ? t.value : null);
+  // I1116: as float64(1) / 3.0 is a Float64's division, not the fraction
+  // 1/3 (it lost its cast and read back as one).
+  const isWhole = (t: Typed) => ("value" in t && typeof t.value === "number" && Number.isInteger(t.value) && !t.float && !t.unit ? t.value : null);
   const build = (v: Value, place?: Id): Id => {
     const id = place ?? freshId();
     if (fit && typeof v === "number" && Number.isInteger(v)) { open.set(id, { n: v, digits: digitsOf(v) }); nodes[id] = { id, kind: "hole" }; }

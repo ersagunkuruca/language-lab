@@ -5,7 +5,7 @@ import { gradeMistakes } from "../src/lang/grades.ts";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { idsSeeded, nodesOfKindIn, merge, nodeEntries, nodeIds, nodeValues, withNodes, type Code, type Id } from "../src/model.ts";
+import { idsSeeded, nodesOfKindIn, merge, nodeEntries, nodeIds, nodeValues, parentLookup, withNodes, type Code, type Id } from "../src/model.ts";
 import type { Names } from "../src/presentation.ts";
 import { fromFile } from "../src/files.ts";
 import { conflictMarkersAt, markersMessage, parseSaved, printSaved, ProgramFileError } from "../src/saved.ts";
@@ -17,6 +17,22 @@ for (const ev of ["uncaughtException", "unhandledRejection"] as const) process.o
   process.exit(1);
 });
 import { cacheChecks, infer, type Info, type Options } from "../src/lang/infer.ts";
+// Where a run stopped at a hole, said instead of a stack (I923): a match
+// read from text without a case for one of its type's cases has a hole
+// there, and `ters run` printed the evaluator's stack.
+function holeSaid(code: Code, names: Names, at: Id): string {
+  const up = parentLookup(code);
+  let def: Id | undefined, arm: Id | undefined;
+  for (let x: Id | undefined = at; x !== undefined; x = up(x)) {
+    const n = code.nodes[x];
+    if (!arm && n?.kind === "arm" && n.body === at) arm = x;
+    if (code.defs.includes(x)) { def = x; break; }
+  }
+  const name = def ? names[def] ?? "a definition" : "main";
+  const variant = arm ? (code.nodes[arm] as { variant?: Id }).variant : undefined;
+  if (variant && names[variant]) return `the program reached a hole: ${name}'s match has no case for ${names[variant]} yet. Write that case, or an otherwise case for the rest`;
+  return `the program reached a hole in ${name}: fill it before running`;
+}
 import { CheckCache } from "../src/lang/check-cache.ts";
 import { decidedStore, groupStore } from "../src/lang/library-store.ts";
 import { LIBRARY } from "../src/lang/library.ts";
@@ -850,7 +866,8 @@ switch (command) {
     }
     {
       const q = kept ? representedHere() : p;
-      process.exitCode = runProgram(q.code, q.info, main, rest, { print: (s) => console.log(s), names: q.names, world: world(), hosts });
+      try { process.exitCode = runProgram(q.code, q.info, main, rest, { print: (s) => console.log(s), names: q.names, world: world(), hosts }); }
+      catch (e) { const at = (e as { hole?: Id }).hole; if (!at) throw e; process.stderr.write(`ters: ${holeSaid(q.code, q.names, at)}\n`); process.exitCode = 1; }
     }
     break;
   }

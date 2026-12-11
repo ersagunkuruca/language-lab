@@ -19,7 +19,8 @@ export function callText(pres: Presentation, namer: Namer, fn: Node, args: R[], 
   if (nota?.fixity === "infix" && args.length === 2) {
     const p = nota.prec ?? 5;
     const [l, r] = args;
-    const lok = l.prec > p || (l.prec === p && nota.assoc !== "right");
+    // I1118: (-2) ^ 2 isn't -2 ^ 2, which reads as −(2 ^ 2).
+    const lok = (l.prec > p || (l.prec === p && nota.assoc !== "right")) && !(nota.glyph === "^" && /^[-−]/.test(l.text));
     // The same operator only: a · (b / c) isn't a · b / c.
     const rok = r.prec > p || (r.prec === p && nota.assoc !== "left" && nota.assoc !== undefined && r.glyph === nota.glyph);
     return { text: `${paren(l, lok)} ${nota.glyph} ${paren(r, rok)}`, prec: p, glyph: nota.glyph };

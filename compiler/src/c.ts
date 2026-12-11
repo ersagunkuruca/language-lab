@@ -3802,8 +3802,10 @@ int main(int argc, char **argv) {
       at.forEach((j, k) => {
         const [, d, x] = sets[k]!;
         for (const w of lines[j]) { count.set(w, count.get(w)! - 1); if (w !== n) work.add(w); }
-        // Pure: names, fields, casts and numbers.
-        if (/^[\w\s().*>{}\-+,]*$/.test(x) && !/[\w)]\s*\(/.test(x)) { gone.add(j); lines[j] = []; return; }
+        // Pure: names, fields, casts and numbers (a small Int's macros too,
+        // else LAB_SMALL(…) alone was a statement with no effect, I829).
+        const bare = x.replace(/\b(LAB_SMALL|U?INT64_C)\(/g, "(");
+        if (/^[\w\s().*>{}\-+,]*$/.test(bare) && !/[\w)]\s*\(/.test(bare)) { gone.add(j); lines[j] = []; return; }
         body[j] = call(x) ? `${d}${x};` : `${d}(void)(${x});`;
         lines[j] = words(body[j]);
         for (const w of lines[j]) count.set(w, count.get(w)! + 1);
@@ -4590,8 +4592,12 @@ static int lab_par_crun_${n}(${J} *j, int64_t m, int *par, const struct timespec
 static ${T} lab_par_search_in_${n}(lab_cell *f);
 static ${T} lab_par_search_${n}(lab_cell *f) {
   size_t mk = lab_mk_n;
+  // A search inside a piece of another (a first in an all's body) leaves
+  // that one's split and counts as they were, its own pieces' too (I829).
+  int64_t was = lab__split, was2 = lab__split2, outer = lab__seen, outer2 = lab__seen2;
   lab_cell *h = lab_dup(f);
   ${T} r = lab_par_search_in_${n}(f);
+  lab__split = was; lab__split2 = was2; lab__seen = outer; lab__seen2 = outer2;
   lab_unshare(mk);
   lab_drop(h);
   return r;
@@ -4734,8 +4740,12 @@ static int64_t lab_par_frun_${n}(${J} *j, int *par, const struct timespec *t0) {
 static ${T} lab_par_search_in_${n}(lab_cell *f);
 static ${T} lab_par_search_${n}(lab_cell *f) {
   size_t mk = lab_mk_n;
+  // A search inside a piece of another (a first in an all's body) leaves
+  // that one's split and counts as they were, its own pieces' too (I829).
+  int64_t was = lab__split, was2 = lab__split2, outer = lab__seen, outer2 = lab__seen2;
   lab_cell *h = lab_dup(f);
   ${T} r = lab_par_search_in_${n}(f);
+  lab__split = was; lab__split2 = was2; lab__seen = outer; lab__seen2 = outer2;
   lab_unshare(mk);
   lab_drop(h);
   return r;
