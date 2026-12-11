@@ -2433,7 +2433,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     unifyAt(n.scrutinee, value, expr(n.scrutinee, inside, handled), "the handled computation");
     if (name) escapes.push({ n: n.id, name, tag: handles, types: [value, result] });
     if (done) {
-      if (code.nodes[done].kind !== "lambda") err(done, `a handler's normal finish is a function written in place, given the computation's value: done(x) → …`);
+      // (A hole there is a finish not written yet: I917, the text reader
+      // fills a handler's cases before its done(v) → ….)
+      if (code.nodes[done].kind === "hole") { /* nothing to check yet */ }
+      else if (code.nodes[done].kind !== "lambda") err(done, `a handler's normal finish is a function written in place, given the computation's value: done(x) → …`);
       else unifyAt(done, { t: "fn", params: [value], ret: result, eff: row }, expr(done, env, row), "the normal finish");
     }
     const seen = new Set<Id>();
