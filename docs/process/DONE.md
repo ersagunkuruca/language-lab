@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I1111 | `trim(x)` was asked "did you mean trig?" and `x.trim()` told trim(x), which nothing is named: trim, strip and their kin now say the library has none that cuts the spaces off a text. Found by Editor lane QA. | #4239 |
 | I1110 | `d(a, b) = a * 1e300 / b` made 1e300 an Int (E192 reads a whole number past 2⁵³ in an open type as an Int), so `d(1.5, 2.0)` was refused and told d(2.0, 1.5), and `f(a) = a * 1e20` took only Ints. Where the open type is a definition's input's, such a number now keeps its digits (exact at an exact type) and follows its use; elsewhere E192 stands. The swap hint no longer moves a whole number written with a point or an exponent where an Int goes. Found by Compiler lane. | #4238 |
 | I1109 | `xs.head + 1` with no xs in scope said "after .head, “+ 1” isn't read: no operator starts it": when an operator follows a field read, the value it is read off is checked first, so it says nothing is named xs (with I1108's head hint). Found by Editor lane QA. | #4235 |
 | I1108 | `xs.head` with no xs in scope said only "nothing is named xs here; did you mean x?", where `xs.length` is told the Ters form: head and tail on a name nothing has now add item at(xs, 0, otherwise) and drop(xs, 1). Found by daily QA (12-11). | #4233 |

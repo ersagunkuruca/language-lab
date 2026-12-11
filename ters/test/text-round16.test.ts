@@ -932,6 +932,13 @@ test("a long whole number in a definition follows its use", () => {
   assert.equal(fill("o", [], "show(q(1.5, 2))"), "refused: q's inputs go the other way round: q(2, 1.5)");
 });
 
+// I1111: trim(x) was asked "did you mean trig?".
+test("trim and strip say the library has none", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(trim(x))"), "refused: there's no function named trim: the library has none that cuts the spaces off a text");
+  assert.equal(fill("b", ["x"], "show(x.strip())"), "refused: there's no function named x.strip: the library has none that cuts the spaces off a text");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
