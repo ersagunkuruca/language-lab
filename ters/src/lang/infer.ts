@@ -534,29 +534,35 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     const def = code.nodes[d];
     if (def?.kind !== "def" || !def.body || seen.has(d) || seen.size > 8) return [];
     seen.add(d);
-    const opens = (target: Id): boolean => {
+    const opens = (target: Id, at?: Id): boolean => {
       const n = code.nodes[target];
-      const t = n?.kind === "def" ? info.schemes.get(target)?.type : n?.kind === "builtin" && SIGS[target] ? SIGS[target](s) : undefined;
+      // I914: a division's Choice waits for its number type (I415), so a
+      // program's own definition dividing by an input has it only at a
+      // call that settles that type: the type there, own definitions only
+      // (a row there is the caller's too), the deepest call first.
+      const t = at ? (n?.kind === "def" && !target.startsWith("std.") && !library?.has(target) ? info.typeOf.get(at) : undefined) : n?.kind === "def" ? info.schemes.get(target)?.type : n?.kind === "builtin" && SIGS[target] ? SIGS[target](s) : undefined;
       const r = t && s.resolve(t);
       return r?.t === "fn" && s.resolveRow(r.eff).effs.includes(CHOICE);
     };
-    const find = (id: Id): string[] | null => {
+    const find = (id: Id, loose = false): string[] | null => {
       const n = code.nodes[id];
       if (!n) return null;
-      if (isCall(n)) {
-        const f = code.nodes[n.fn];
-        if (f?.kind === "ref" && SEARCHES.has(f.target)) return null;
-        if (f?.kind === "ref" && opens(f.target)) return [nm(f.target), ...(f.target.startsWith("std.") || library?.has(f.target) ? [] : choiceFrom(f.target, seen))];
-      }
+      const f = isCall(n) ? code.nodes[n.fn] : undefined;
+      if (f?.kind === "ref" && SEARCHES.has(f.target)) return null;
+      const here = () => f?.kind === "ref" && isCall(n) && opens(f.target, loose ? n.fn : undefined) ? [nm(f.target), ...(f.target.startsWith("std.") || library?.has(f.target) ? [] : choiceFrom(f.target, seen))] : null;
+      if (!loose) { const h = here(); if (h) return h; }
+      // One handed over as a value (map(xs, shift)) is called in there.
+      if (!loose && n.kind === "ref" && opens(n.target)) return [nm(n.target), ...(n.target.startsWith("std.") || library?.has(n.target) ? [] : choiceFrom(n.target, seen))];
       for (const c of children(n)) {
-        const r = find(c);
+        const r = find(c, loose);
         if (r) return r;
       }
-      return null;
+      return loose ? here() : null;
     };
     // A function's definition: its body, under its parameters.
     const top = code.nodes[def.body];
-    return find(top?.kind === "lambda" ? top.body : def.body) ?? [];
+    const body = top?.kind === "lambda" ? top.body : def.body;
+    return find(body) ?? find(body, true) ?? [];
   };
   const effName = (e: EffectError) => e.effects.map(nm).join(", ");
   const worldMessage = (what: string, e: EffectError) => `${what} does ${effName(e)} while a Choice is open, so it would act on paths that are later abandoned: handle the Choice first (first, all, count or optional) and act on its result`;
