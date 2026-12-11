@@ -903,6 +903,35 @@ test("while (true) {} and loop {} are told there are no loops", () => {
   assert.equal(fill("b", [], "show(loop {})"), "refused: Ters has no loops: a function calls itself, or map, keep or for each goes over a list");
 });
 
+// I1108: xs.head with no xs said only "nothing is named xs here".
+test("head and tail on a name nothing has are told the Ters form", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(xs.head)"), "refused: nothing is named xs here: a list's first item is item at(xs, 0, otherwise); did you mean x?");
+  assert.equal(fill("b", ["x"], "show(xs.tail)"), "refused: nothing is named xs here: a list's rest is drop(xs, 1); did you mean x?");
+});
+
+// I1109: xs.head + 1 with no xs said "after .head, “+ 1” isn't read: no
+// operator starts it".
+test("a field read before an operator on a name nothing has says the name", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(xs.head + 1)"), "refused: nothing is named xs here: a list's first item is item at(xs, 0, otherwise); did you mean x?");
+  assert.equal(fill("b", ["x"], "show(xs.first > 2)"), "refused: nothing is named xs here; did you mean x?");
+});
+
+// I1110: d(a, b) = a * 1e300 / b made 1e300 an Int, so d(1.5, 2.0) was
+// refused and told d(2.0, 1.5).
+test("a long whole number in a definition follows its use", () => {
+  const { s, fill } = session();
+  assert.equal(fill("d", ["a", "b"], "a * 1e300 / b"), "d(a, b) = a · 1e+300 / b");
+  assert.equal(fill("m", [], "show(d(1.5, 2.0))"), "m() = show(d(1.5, 2))");
+  assert.equal(fill("f", ["a"], "a + 9007199254740993"), "f(a) = a + 9007199254740993");
+  assert.match(s.eval("f(1.5)"), /^= 9007199254740994\.5\b/);
+  // And a whole number with a point isn't moved where an Int goes.
+  fill("q", ["a", "b"], "show(sqrt(b)) ++ show(take([1], a))");
+  assert.equal(fill("n", [], "show(q(1.5, 2.0))"), "refused: q needs an Int here, and a number with a fraction part can't be one");
+  assert.equal(fill("o", [], "show(q(1.5, 2))"), "refused: q's inputs go the other way round: q(2, 1.5)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
