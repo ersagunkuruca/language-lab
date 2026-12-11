@@ -2066,3 +2066,65 @@ test("a run stopping at a match's missing case names it (I923)", async () => {
   assert.equal(r.stderr.trim(), "ters: the program reached a hole: got's match has no case for none yet. Write that case, or an otherwise case for the rest");
   assert.equal(r.status, 1);
 });
+
+// I924: a definition given a value with a number written where its type
+// has something else, w(put(empty map, 1, 5)) for a map keyed by Text,
+// was refused "w works only on a Number".
+test("a number written where a definition's input has something else is said so (I924)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "w", kind: "function", params: ["t"] });
+  text("replace", { at: "w", find: "□", text: 'first(value at(t, "k"), else 0)' });
+  text("define", { name: "ws", kind: "function", params: [] });
+  assert.match(call("replace", { at: "ws", find: "□", text: "w(put(empty map, 1, 5))" }).text, /w needs Map Text \w+ here, and this has a number where that type has something else/);
+  text("define", { name: "jn", kind: "function", params: ["xs"] });
+  text("replace", { at: "jn", find: "□", text: 'join all(xs, ",")' });
+  text("define", { name: "js", kind: "function", params: [] });
+  assert.match(call("replace", { at: "js", find: "□", text: "jn([1, 2])" }).text, /jn needs List Text here, and this has a number where that type has something else/);
+});
+
+// I925: a generic definition whose divide is inside its own first,
+// ga(x) = first(-2 / x, else x), gave its callers the divide's Choice at
+// Float64 (the op's effect was kept for the row its search's thunk ends
+// in, the caller's), so `ters check` refused print(show(ga(as float64(0)))).
+test("a generic definition's own first keeps its divide's Choice at Float64 (I925)", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const checked = (ga: string) => {
+    const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "p");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+    writeFileSync(join(dir, "names.default.json"), "{}\n");
+    text("open", { path: dir });
+    text("define", { name: "ga", kind: "function", params: ["x"] });
+    text("replace", { at: "ga", find: "□", text: ga });
+    text("define", { name: "main", kind: "function", params: [] });
+    const said = call("replace", { at: "main", find: "□", text: 'print(join all([show(ga(-1)), show(ga(3/3)), show(ga(as float64(0)))], " "))' }).text;
+    return { said, r: spawnSync(process.execPath, [join(import.meta.dirname, "../cli/ters.ts"), "check", dir], { encoding: "utf8" }) };
+  };
+  const { r } = checked("first(-2 / x, else x)");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /ga : \(a\) -> a\nmain : \(\) -\[Console\]-> Unit/);
+  // Outside the first it is still the caller's to handle.
+  assert.match(checked("first(-2 / x, else x) + 1 / x").said, /while a Choice is open/);
+});
+
+// I926: square root(as float64(16)) was refused "square root needs
+// Algebraic here, got Float64", with nothing to say a Float64's is sqrt.
+test("square root given a Float64 points to sqrt (I926)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "r", kind: "function", params: [] });
+  assert.match(call("replace", { at: "r", find: "□", text: "first(square root(as float64(16)), else as float64(0))" }).text, /square root needs Algebraic here, got Float64: an Algebraic is exact, as square root gives; a Float64's square root is sqrt\(x\)/);
+  assert.match(text("replace", { at: "r", find: "□", text: "first(sqrt(as float64(16)), else as float64(0))" }), /r#\w+ : \(\) -> Float64/);
+});

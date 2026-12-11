@@ -1011,6 +1011,21 @@ test("a sum or product of whole numbers as an exponent is a whole power", () => 
   assert.equal(fill("b", [], "show(0.1 ^ (1 · 2))"), "b() = show(0.1 ^ (1 · 2))");
 });
 
+// I1122: 2 m · length(xs) said "a number with a fraction part can't be"
+// an Int: 2 m has none, it is a Float64 for its unit.
+test("a number with a unit times an Int says the unit makes it a Float64", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(2 m · length([1, 2]))"), "refused: multiply needs an Int here, and a number with a unit is a Float64: as float64(n) turns an Int into one");
+});
+
+// I1123: not x > 0 inside a call of several meanings lost its reason:
+// "nothing fits whichever show, multiply or length is meant: more than
+// needs Bool here, …".
+test("not x > 0 is told its reading inside a bigger expression too", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(length([1, 2]) · if not x > 0 then 1 else -2)"), "refused: not x > 0 reads as (not x) > 0: write not (x > 0)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

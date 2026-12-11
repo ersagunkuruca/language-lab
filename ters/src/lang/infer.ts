@@ -1446,8 +1446,12 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       if (subs.length) sc.subs = subs;
       const at: SchemeEffectsAt[] = [];
       for (const e of carried) {
-        const v = (s.resolve(e.t) as { v: number }).v, tail = s.resolveRow(e.row).tail;
+        const v = (s.resolve(e.t) as { v: number }).v, row = s.resolveRow(e.row), tail = row.tail;
         if (!fv.vars.has(v)) continue;
+        // Its row has already all it may do, a search's thunk's Choice
+        // (I925: ga(x) = first(-2 / x, else x) gave its callers the
+        // divide's Choice at Float64, as if the first weren't there).
+        if (mayDo(e.iface, e.field).every((x) => row.effs.includes(x))) continue;
         // A row of another definition's in the group: what it may do, now.
         if (tail !== null && !fv.rows.has(tail) && generalized.has(tail)) { addTo(e, mayDo(e.iface, e.field), s.resolve(e.t)); continue; }
         if (!at.some(([v2, i, f, r]) => v2 === v && i === e.iface && f === e.field && r === tail)) at.push([v, e.iface, e.field, tail]);
@@ -2077,9 +2081,22 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             const fnAt = given < 0 && numberIn.some(Boolean) ? args.findIndex((a) => !!fnTakes(a)) : -1;
             if (given >= 0 && ft.t === "fn") err(n.args[given], `${callee(n)} needs ${given0(ft.params[given]).t === "fn" ? "a function " : ""}${show(given0(ft.params[given]))} here, and a number isn't one`);
             else if (fnAt >= 0) err(n.args[fnAt], `${callee(n)} gives this numbers, and it takes ${show(fnTakes(args[fnAt])!)}`);
-            else err(id, `${callee(n)} works only on ${ARITH_WHAT[e.kind]}`);
+            else {
+              // An input that is no number but has one written inside where
+              // the callee's type has something else (I924: r(m) = value
+              // at(m, "a") given put(empty map, 1, 2) said "r works only on
+              // a Number"; the failed unify already wrote Text over the key,
+              // so the input's type can't say where).
+              // A number written whose type the clash made something else.
+              const misplaced = (x: Id) => { const l = code.nodes[x], t = info.typeOf.get(x); if (l?.kind !== "lit" || typeof l.value !== "number" || !t) return false; const r = s.resolve(t); return r.t === "con" && !isNumberType(r); };
+              const inner = ft.t === "fn" ? ft.params.findIndex((p, i) => { const w = s.resolve(p); const a = code.nodes[n.args[i]]; return w.t === "con" && !isNumberType(w) && a?.kind !== "lit" && subtree(code, n.args[i]).some(misplaced); }) : -1;
+              if (inner >= 0 && ft.t === "fn") err(n.args[inner], `${callee(n)} needs ${show(ft.params[inner])} here, and this has a number where that type has something else`);
+              else err(id, `${callee(n)} works only on ${ARITH_WHAT[e.kind]}`);
+            }
           }
-          else if (e instanceof FractionError) err(id, `${callee(n)} needs an Int here, and a number with a fraction part can't be one`);
+          // I1122: 2 m · length(xs) said "a number with a fraction part":
+          // a number with a unit is a Float64, whole or not.
+          else if (e instanceof FractionError) err(id, n.args.some((a) => { const x = code.nodes[a]; return x?.kind === "lit" && !!x.unit && Object.keys(x.unit).length > 0; }) ? `${callee(n)} needs an Int here, and a number with a unit is a Float64: as float64(n) turns an Int into one` : `${callee(n)} needs an Int here, and a number with a fraction part can't be one`);
           else if (e instanceof PlainError) err(id, `${callee(n)} works only on plain data (no functions inside), and this has functions in it`);
           else if (e instanceof TypeError) {
             // Find the argument that's wrong, for a useful message.
@@ -2091,7 +2108,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             else if (ft.t !== "fn") err(id, `${callee(n)} is ${show(f)}, not a function`);
             else {
               let found = false;
-              ft.params.forEach((p, i) => { try { s.trial().unify(p, args[i]); } catch { found = true; const [w, g] = showApart(p, args[i]); err(n.args[i], `${callee(n)} needs ${w} here, got ${g}`); } });
+              ft.params.forEach((p, i) => { try { s.trial().unify(p, args[i]); } catch { found = true; const [w, g] = showApart(p, args[i]); err(n.args[i], `${callee(n)} needs ${w} here, got ${g}${w === "Algebraic" && /^Float(64|32)$/.test(g) ? `: an Algebraic is exact, as square root gives; a ${g}'s square root is sqrt(x)` : ""}`); } });
               // Every input fits, so it's the effects: an effect's type
               // argument here differs from the one it has around this call
               // (Yield Int there, Yield Text here).
