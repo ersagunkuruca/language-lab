@@ -166,12 +166,22 @@ function deepLoopIn(ir: CoreIR, fi: number): boolean {
         // it is given to first.
         const jx = e.args.findIndex((x) => calls(x) > 0), a0 = e.args[jx];
         const ax = a0 && !(a0.k === "call" && a0.fn === fi) && a0.k !== "let" && a0.k !== "if" && a0.k !== "case" ? hoist(a0) : a0;
-        if (calls(e) === 1 && ax && !(ax.k === "call" && ax.fn === fi) && e.args.slice(0, jx).every(reads)) {
-          const at = (x: SExpr): SExpr => ({ ...e, args: e.args.map((y, i) => (i === jx ? x : y)) } as SExpr);
-          if (ax.k === "let") return hoist({ ...ax, body: at(ax.body) });
+        // With calls of f given after it too (I806: two walks calling each
+        // other twice a node, `sb(a) + sb(b)` with sb's match put in place
+        // twice), the rest of e goes into each branch, which takes the
+        // next apart the same way; what is given before that isn't only
+        // read is worked out first, into a local, so the order stays.
+        const lifts = ax && !(ax.k === "call" && ax.fn === fi) && (calls(e) === 1 || ax.k === "let" || ax.k === "if" || ax.k === "case");
+        const pre = lifts ? e.args.slice(0, jx).map((x) => (reads(x) ? null : calls(x) || OPAQUE.has(x.k) ? undefined : typeOfE(x) ?? undefined)) : [];
+        if (lifts && pre.every((x) => x !== undefined)) {
+          const ls = pre.map((x) => (x === null ? -1 : f.locals.push(x) - 1));
+          const at = (x: SExpr): SExpr => ({ ...e, args: e.args.map((y, i) => (i === jx ? x : ls[i] >= 0 ? { k: "local", i: ls[i] } : y)) } as SExpr);
+          const bound = (x: SExpr): SExpr => ls.reduceRight<SExpr>((b, l, i) => (l < 0 ? b : { k: "let", i: l, value: e.args[i], body: b } as SExpr), x);
           const t = typeOfE(e);
-          if (t !== null && ax.k === "if" && !calls(ax.cond)) return { ...ax, then: hoist(at(ax.then)), else: hoist(at(ax.else)), t };
-          if (t !== null && ax.k === "case" && !calls(ax.scrut)) return { ...ax, arms: ax.arms.map((x) => x && hoist(at(x))), result: t };
+          if (ax.k === "let") return bound(hoist({ ...ax, body: at(ax.body) }));
+          if (t !== null && ax.k === "if" && !calls(ax.cond)) return bound({ ...ax, then: hoist(at(ax.then)), else: hoist(at(ax.else)), t });
+          if (t !== null && ax.k === "case" && !calls(ax.scrut)) return bound({ ...ax, arms: ax.arms.map((x) => x && hoist(at(x))), result: t });
+          f.locals.length -= ls.filter((l) => l >= 0).length;
         }
         // Several calls of f given to one, each a call of f or a read: each
         // worked out into a local, left to right (I802).
@@ -198,7 +208,7 @@ function deepLoopIn(ir: CoreIR, fi: number): boolean {
             case "released": return x.t;
             case "new": case "make": return x.t;
             case "let": return typeOf(x.body);
-            case "rt": return x.host ? x.host.t : null;
+            case "rt": case "op": return typeOfE(x);
             default: return null;
           }
         };
@@ -213,7 +223,12 @@ function deepLoopIn(ir: CoreIR, fi: number): boolean {
       }
     }
   };
+  // Each match lifted out takes what comes after it into each of its
+  // branches: a body grown past a few times its size isn't taken.
+  const size = (e: SExpr): number => 1 + kids(e).reduce((n, x) => n + size(x), 0);
+  const was = size(body);
   f.body = hoist(f.body);
+  if (size(f.body) > 4 * was + 200) { f.body = body; f.locals.length = locals; return false; }
   binds(f.body);
   if (!ok(f.body) || !sites.length) { f.body = body; f.locals.length = locals; return false; }
   const at = f.params.length, gi = ir.funcs.length, ui = gi + 1;

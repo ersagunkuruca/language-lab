@@ -710,6 +710,29 @@ test("a bracket closed by another, an open quote, a stray comma, two numbers sid
   assert.equal(fill("f", ["x"], 'show("say \\"hi\\"")'), 'f(x) = show("say \\"hi\\"")');
 });
 
+// I736: fst (1, 2) was told "1, 2.first", (+) "+ needs a value after it",
+// [x | x <- xs] "| isn't Ters: texts join with ++", sqrt 2.0 "no case
+// named sqrt 2".
+test("Haskell's pair parts, operator sections, comprehensions and a call by a space", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(fst (1, 2))"), "refused: there's no function named fst: a pair's parts are named, as in (1, 2).first");
+  assert.equal(fill("b", ["xs"], "show(foldl (+) 0 xs)"), "refused: an operator alone isn't a function: write one, as in (a, b) => a + b");
+  assert.equal(fill("c", ["xs"], "show([x | x <- xs])"), "refused: a list made from another is map(xs, (x) => …), and keep(xs, (x) => …) keeps some of it");
+  assert.equal(fill("d", ["x"], "show(sqrt 2.0)"), "refused: sqrt 2.0 isn't read: a function's inputs go in parentheses, as in sqrt(2.0)");
+  assert.equal(fill("e", ["x"], "show(2.0 m)"), "e(x) = show(2 m)");
+});
+
+// I737: k > 1 and all(map(…)) was told "and needs Bool here, got List
+// (List Bool)".
+test("all(…) where a Bool goes names all pass", () => {
+  const { fill } = session();
+  const msg = "refused: all(…) isn't a question: whether every item passes is all pass(xs, (x) => …), any pass for some";
+  assert.equal(fill("a", ["xs", "x"], "show(x > 1 and all(map(xs, (d) => d < 2)))"), msg);
+  assert.equal(fill("b", ["xs"], "show(not all(xs))"), msg);
+  assert.equal(fill("c", ["xs"], "show(all(xs) or true)"), msg);
+  assert.equal(fill("d", ["xs"], "show(all pass(xs, (d) => d < 2))"), "d(xs) = show(‹all pass›(xs, (d) => d < 2))");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

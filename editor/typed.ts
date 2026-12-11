@@ -508,8 +508,16 @@ export function readError(text: string, error: string, code: Code, names: Names,
   const parted = /([\p{L}_][\p{L}\p{N}_']*|\))\.(_?)(\d)(?![\d.])/u.exec(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'));
   const nth = parted && ORDINAL[Number(parted[3]) - (parted[2] ? 1 : 0)];
   if (nth) return `.${parted![2]}${parted![3]} isn't Ters: a tuple's parts are named, as in ${parted![1] === ")" ? grouped(text.replace(/"(?:[^"\\]|\\.)*"/g, '""').slice(0, parted!.index + 1)) : parted![1]}.${nth}`;
-  const paired = /(?<![\p{L}\p{N}_'])(fst|snd)\s*\(([^()]*)\)/u.exec(text);
-  if (paired) return `there's no function named ${paired[1]}: a pair's parts are named, as in ${paired[2].trim() || "t"}.${paired[1] === "fst" ? "first" : "second"}`;
+  // I736: fst (1, 2) was told "1, 2.first".
+  const paired = /(?<![\p{L}\p{N}_'])(fst|snd)\s*\(((?:[^()]|\([^()]*\))*)\)/u.exec(text);
+  const paired2 = paired?.[2].trim() || "t";
+  if (paired) return `there's no function named ${paired[1]}: a pair's parts are named, as in ${/[,\s]/.test(paired2) && !/^\(.*\)$/.test(paired2) ? `(${paired2})` : paired2}.${paired[1] === "fst" ? "first" : "second"}`;
+  // I736: (+) said "+ needs a value after it", [x | x <- xs] "| isn't
+  // Ters: texts join with ++", sqrt 2.0 "no case named sqrt 2".
+  if (/\(\s*(?:\+|-|−|\*|·|\/|\^|<|>|<=|>=|=)\s*\)/.test(bare)) return "an operator alone isn't a function: write one, as in (a, b) => a + b";
+  if (/\[[^\[\]|]*\|[^\[\]]*<-/.test(bare)) return "a list made from another is map(xs, (x) => …), and keep(xs, (x) => …) keeps some of it";
+  const spaced = /(?<![\p{L}\p{N}_'.])([\p{L}_][\p{L}\p{N}_']*)\s+(-?\d+\.\d+)(?![\d.])/u.exec(bare);
+  if (spaced && !/^(if|then|else|and|or|not|in|is|as|of|with|mod|div|rem|to|until|return)$/.test(spaced[1]) && Object.values(names).includes(spaced[1]) && !scope?.has(spaced[1])) return `${spaced[1]} ${spaced[2]} isn't read: a function's inputs go in parentheses, as in ${spaced[1]}(${spaced[2]})`;
   // I718: 0b101 and 0o17 were said as "“b101” isn't read".
   const based = /(?<![\p{L}\p{N}_'])0([bBoO])([0-7]+)\b/u.exec(text);
   if (based && (/[oO]/.test(based[1]) || /^[01]+$/.test(based[2]))) return `0${based[1]}${based[2]} isn't Ters: a number is written in decimal, as in ${parseInt(based[2], /[bB]/.test(based[1]) ? 2 : 8)}`;
@@ -776,6 +784,10 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // I737: k > 1 and all(map(…)) said only "and needs Bool here, got List
+  // (List Bool)"; whether every item passes is all pass.
+  const every = /(?<![\p{L}\p{N}_'.])(all|every)\s*\(/u.exec(text);
+  if (every && /\b(?:and|or|not|if|choice of two) needs Bool here, got List\b/.test(e.reason)) return { ...e, reason: `${every[1]}(…) isn't a question: whether every item passes is all pass(xs, (x) => …), any pass for some` };
   // I724: map(xs, show(x)) said only "map needs (a) -> b here, got Text",
   // map(xs, () => 1) "got () -> a".
   // I735: or with an effect, keep(xs, x > 1) "needs (a) -[Choice]-> Bool".
