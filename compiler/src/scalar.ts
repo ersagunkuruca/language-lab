@@ -1695,6 +1695,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     index.set(key, i);
     inProgress.add(def);
     const f: SFunc = { def, name: nm(def), params: params as LType[], result: result!, locals: [...params as LType[]], body: { k: "num", v: 0 }, spends: info.divergent.has(def), budgeted, ...(partial ? { partial } : {}), ...(constant ? { value: true as const } : {}) };
+    if (partial && all.includes(CHOICE)) choosing.add(f);
     funcs.push(f);
     if (away) awayFuncs.add(f);
     const outer = underBudget, outerAt = at, shaped = shapes.length;
@@ -6814,6 +6815,8 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // the locals it reads as inputs or captures.
   type Cont = { gen: (v: SExpr, tail: boolean) => SExpr; direct?: SExpr };
   const closureCode = new Set<number>();
+  // Definitions lowered with a Choice in their type, partial for it (I830).
+  const choosing = new WeakSet<SFunc>();
   // A performer's code (laterHandler): it takes the rest as written, so isn't
   // made to pass its answer on.
   const passingCode = new Set<number>();
@@ -7816,6 +7819,17 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   finishStreams();
   if (opts.data) textWalks();
   funcs.forEach((g, j) => { g.body = tidied(g, j).body; });
+  // A definition whose type has no Choice may still have no answer where
+  // it is lowered: a generic one at a type whose divide has none at 0, as
+  // `d(x, y) = x / y` at Rational (I830). Its calls are then partial, as
+  // the evaluator's are, so a first around them gives its else.
+  // Only no answer counts here, from a call of a definition whose type has
+  // a Choice outside any first: an abort is in the type already.
+  const noAnswer = (e: SExpr): boolean => (e.k === "attempt" ? noAnswer(e.ok) || noAnswer(e.otherwise) : (e.k === "call" && choosing.has(funcs[e.fn])) || kids(e).some(noAnswer));
+  if (opts.data) for (let more = true; more;) {
+    more = false;
+    funcs.forEach((g, j) => { if (!g.partial && !g.inner && !g.piece && !g.multi && !g.answer && !g.value && !closureCode.has(j) && !passingCode.has(j) && noAnswer(g.body)) { more = g.partial = true; choosing.add(g); } });
+  }
   // Every closure `derivative` may be asked of carries its derivative, or
   // the evaluator's derive is lowered instead (I245).
   if (derivedKeys.size) {
