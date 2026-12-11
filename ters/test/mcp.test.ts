@@ -1921,3 +1921,21 @@ test("a definition's input given alone for several inputs is said where its tupl
   const refused = (body: string) => { try { text("replace", { at: "shout", find: "□", text: body }); return ""; } catch (e) { return String((e as Error).message); } };
   assert.match(refused('print(join all(map(["Ab"], (w) => clean(w)), " "))'), /got \(\(Text, Locale\)\) -> Text; clean's t is \(Text, Locale\) because lowercase\(t\) gives it for both of lowercase's inputs/);
 });
+
+// I916: a divide's Choice at an open number type is added where a
+// definition leaves the type to its default (I415), but only in one with
+// no type variables: `say(k) = print(show(half(0)))`, k's type its own,
+// passed the check and then had no answer.
+test("a generic function's open-number divide keeps its Choice (I916)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "half", kind: "function", params: ["n"] });
+  text("replace", { at: "half", find: "□", text: "10 / n" });
+  text("define", { name: "say", kind: "function", params: ["k"] });
+  assert.match(call("replace", { at: "say", find: "□", text: "print(show(half(0)))" }).text, /say does Console while a Choice is open/);
+  assert.match(text("replace", { at: "say", find: "□", text: "print(show(first(half(0), else 0)))" }), /say#\w+ : \(a\) -\[Console\]-> Unit/);
+});

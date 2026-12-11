@@ -1391,9 +1391,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     // has no answer at Rational, as at Float64 (I415).
     let others: Set<number> | undefined, body: Set<Id> | undefined;
     const left = (v: number) => {
-      // (A definition alone, of a type with no variables: main, a step.
-      // In a generic one or a group, the rows are shared too widely.)
-      if (group.length > 1 || genVars.size || !s.arith.has(v)) return false;
+      // (A definition alone: main, a step. In a group the rows are shared
+      // too widely. In a generic one, a type not its own, I916: say(k) =
+      // print(show(half(0))) printed, then had no answer.)
+      if (group.length > 1 || genVars.has(v) || !s.arith.has(v)) return false;
       if (!others) { others = new Set(); for (const [d, t] of mono) if (!group.includes(d)) freeVars(s.zonk(t), s, others); }
       return !others.has(v);
     };
