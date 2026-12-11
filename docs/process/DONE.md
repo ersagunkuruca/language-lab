@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I1122 | A number with a unit times an Int, show(2 m · length(xs)), was refused "multiply needs an Int here, and a number with a fraction part can't be one", though 2 m has none: it now says a number with a unit is a Float64, and as float64(n) turns an Int into one (infer.ts). Found by the Editor lane's random view round trip. | #4261 |
 | I1121 | The Steps and Nested views wrote a number with a unit without it (3 m + 1 m as 3 + 1), and Lisp wrote a Float64 as a plain number and a unit not at all: litText (render/expr.ts) writes the unit, and Lisp writes (as float64 2) and (3 m). Found by the Editor lane comparing the four text views. | #4260 |
 | I1120 | A whole exponent written as a sum or product, 2 ^ (3 + 2) or 0.1 ^ (1 · 2), was refused "reads as an Int or as a Float64" where 2 ^ 5 reads: a sum or product of whole numbers written is the one whole power too (L299o), 32 and 0.01 exactly. Found by the Editor lane reading views back. | #4256 |
 | I1119 | A minus before a name nothing has, show(-y + 1), was refused "expected a value: “-y” isn't read", and -nosuch(1) "no function named -nosuch": the negated part's own reason now leads ("nothing is named y here"). Found by the Editor lane reading views back. | #4255 |

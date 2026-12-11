@@ -2090,7 +2090,9 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
               else err(id, `${callee(n)} works only on ${ARITH_WHAT[e.kind]}`);
             }
           }
-          else if (e instanceof FractionError) err(id, `${callee(n)} needs an Int here, and a number with a fraction part can't be one`);
+          // I1122: 2 m · length(xs) said "a number with a fraction part":
+          // a number with a unit is a Float64, whole or not.
+          else if (e instanceof FractionError) err(id, n.args.some((a) => { const x = code.nodes[a]; return x?.kind === "lit" && !!x.unit && Object.keys(x.unit).length > 0; }) ? `${callee(n)} needs an Int here, and a number with a unit is a Float64: as float64(n) turns an Int into one` : `${callee(n)} needs an Int here, and a number with a fraction part can't be one`);
           else if (e instanceof PlainError) err(id, `${callee(n)} works only on plain data (no functions inside), and this has functions in it`);
           else if (e instanceof TypeError) {
             // Find the argument that's wrong, for a useful message.
