@@ -103,6 +103,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "remove key": "@chhe5ip7c93q4vnmukpr3ui14n",
  "remove item": "@bm180rr26nm2i4rbvv9nfare56",
  "together": "@1o5g8v7mf0toapgikplsnlelu1",
+ "with state": "@go4eqh5o6pvomac0lnut74mvc3",
  "map": "@9902gjnadddgv3jrh6ir29nf4q",
  "flat map": "@h7nla8kekh6mepta8fskumeb6k",
  "array map": "@dom7ap03ujn65jk9krb3tv2v60",
