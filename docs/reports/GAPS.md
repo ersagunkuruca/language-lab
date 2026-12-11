@@ -6689,6 +6689,15 @@ call builds an array of four rings. A list that doesn't depend on its
 input past the branch is a constant per branch, and could be made once.
 (G30c)
 
+*G30c, closed as measured.* The rings in each branch are already
+module constants; only the array of four is made at each call. With
+that array kept once by hand in the compiled JavaScript, 360,000 ticks
+went from 3.07 s to 2.93 s (three runs each), about 4%. That is under
+the 10% a step must buy, so it is not built.
+
+After G30a and G30b a tick compiled to JavaScript costs about 8 µs,
+from 13.7 µs.
+
 **GL4. Whole-number checks on the tick counters.** `f.clock + 1`,
 `f.down + 1` and `tick + 1` each check that they fit in a small integer
 (`> -268435456 && < 268435456`, else `rt12`). The counters are bounded
