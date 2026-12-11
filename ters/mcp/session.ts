@@ -481,7 +481,11 @@ export class Session {
       // I732: xs.size the same way, told only Queue and File info.
       const sized = /([\p{L}_][\p{L}\p{N}_']*)\.(?:size|length|count)\b(?!\s*\()/u.exec(t)?.[1];
       const item = listed ? `; if ${listed} is a list, its first item is item at(${listed}, 0, otherwise)` : sized ? `; if ${sized} is a list, its length is length(${sized})` : "";
-      return { ok: false, reason: `${t.trim()} reads ${labels.map((l) => `as ${l}`).join(" or ")}: a field or a function more than one type has, on a value whose type nothing settles yet. Give \`as\` (${labels.map((l) => JSON.stringify(l.replace(/^an?\s+/i, ""))).join(" or ")}), or settle the type first${item}` };
+      // I749: two calls of length(w) gave "a List, a List or as a Text, a
+      // Text": each type is said once.
+      const once = (l: string) => { const seen = new Set<string>(); return l.split(/\s*,\s*/).filter((x) => { const k = x.replace(/^(an?|the)\s+/i, "").toLowerCase(); return !seen.has(k) && !!seen.add(k); }).join(", "); };
+      const said = labels.map(once);
+      return { ok: false, reason: `${t.trim()} reads ${said.map((l) => `as ${l}`).join(" or ")}: a field or a function more than one type has, on a value whose type nothing settles yet. Give \`as\` (${said.map((l) => JSON.stringify(l.replace(/^an?\s+/i, ""))).join(" or ")}), or settle the type first${item}` };
     }
     if (r.ok || r.reason !== "a name alone is listed already") return r;
     // A name alone, which the editor's palette lists: the nearest in

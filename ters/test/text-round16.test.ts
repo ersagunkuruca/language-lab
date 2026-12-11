@@ -836,6 +836,15 @@ test("an operation named as its case is called on a value its call gives", () =>
   assert.equal(fill("b", [], "show(area(circle(2.0)))"), "b() = show(area(circle(2)))");
 });
 
+// I749: two calls of length(w) were told "reads as a List, a List or as a
+// Text, a Text"; while k > 0 do k "nothing is named while k here".
+test("a type said once per reading, and while told as a loop", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "length(xs) + length(xs)"), "refused: length(xs) + length(xs) reads as a List or as a Text: a field or a function more than one type has, on a value whose type nothing settles yet. Give `as` (\"List\" or \"Text\"), or settle the type first");
+  assert.equal(fill("b", ["x"], "show(while x > 0 do x)"), "refused: Ters has no loops: a function calls itself, or map, keep or for each goes over a list");
+  assert.equal(fill("c", ["x"], "show(while x > 0: x)"), "refused: Ters has no loops: a function calls itself, or map, keep or for each goes over a list");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
