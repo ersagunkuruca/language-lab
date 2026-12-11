@@ -784,6 +784,10 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // I737: k > 1 and all(map(…)) said only "and needs Bool here, got List
+  // (List Bool)"; whether every item passes is all pass.
+  const every = /(?<![\p{L}\p{N}_'.])(all|every)\s*\(/u.exec(text);
+  if (every && /\b(?:and|or|not|if|choice of two) needs Bool here, got List\b/.test(e.reason)) return { ...e, reason: `${every[1]}(…) isn't a question: whether every item passes is all pass(xs, (x) => …), any pass for some` };
   // I724: map(xs, show(x)) said only "map needs (a) -> b here, got Text",
   // map(xs, () => 1) "got () -> a".
   // I735: or with an effect, keep(xs, x > 1) "needs (a) -[Choice]-> Bool".
