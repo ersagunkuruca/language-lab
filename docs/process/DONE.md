@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I744 | `set(xs)`, Python's set of a list, was told what set's field path is ("set needs a field here, a path of fields such as …"): set given a list, or nothing, now names as set(xs) and empty set. Found by Editor lane QA. | #4214 |
 | I743 | `first(value at(m, k), else (y) => y + 0)`, a search whose answers are functions, was refused "first needs () -> a here, got (a) -> a": a lambda that takes inputs is now given by name like any other value. Found by Language lane QA. | #4213 |
 | I742 | `1 < x < 2` was told with other numbers ("1 < x and x < 3"), `x ?: 1` as a choice of two and `x =/= 1` as not read as a whole: the chain is told with its own sides, ?: as a default with first, =/= as ≠. Found by Editor lane QA. | #4211 |
 | I741 | `map(xs, x * 2)` led with "nothing fits whichever show or multiply is meant: map needs a function (a) -> b here, and a number isn't one; …": a value where map, keep, sort by, all pass and the like take a function now says to write it as one, as in (x) => x * 2. Found by Editor lane QA. | #4209 |
