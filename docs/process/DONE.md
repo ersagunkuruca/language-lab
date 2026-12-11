@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I1101 | `not xs.isEmpty()` was told "a list is empty when not xs = []" and `-xs.sum()` "no function named -xs.sum": a not or minus before a method call is now left out of the value the hint names. Found by Editor lane QA. | #PR |
 | I1100 | `xs.sum() + 1`, `xs.indexOf(1) >= 0` and the like said "there's no field named sum() + 1": a method call before an operator is now told as the call, sum(xs), position of(xs, 1). Found by Editor lane QA. | #4222 |
 | I749 | Two calls of `length(w)` with w unsettled were told "reads as a List, a List or as a Text, a Text … Give `as` ("List, a List" or "Text, a Text")": each reading now names its type once, and `as "List"` picks it. `while k > 0 do k` said "nothing is named while k here" and now gets the no-loops hint. Found by Language lane QA. | #4221 |
 | I748 | `area(biggest(xs))`, with an interface whose operation is named as its case (Area's area, as the library's Power has power) and biggest the program's own giving a Shape, was refused "area needs (a) -> Float64 here, got Shape": the operation was taken to be called on the Area record and dropped. An operation now takes a value of any type. Found by Language lane QA. | #4220 |

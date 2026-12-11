@@ -853,6 +853,15 @@ test("a method call before an operator is told as the call", () => {
   assert.equal(fill("c", ["x"], 'show(x.startsWith("a") or false)'), 'refused: there\'s no field named startsWith: a function is called on the value, as in starts with(x, "a")');
 });
 
+// I1101: not xs.isEmpty() was told "a list is empty when not xs = []",
+// -xs.sum() "no function named -xs.sum".
+test("a not or minus before a method call is left out of the value", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(not xs.isEmpty())"), "refused: there's no function named xs.isEmpty: a list is empty when xs = []");
+  assert.equal(fill("b", ["xs"], "show(-xs.sum())"), "refused: there's no function named xs.sum: a function is called on the value, as in sum(xs)");
+  assert.equal(fill("c", ["x"], 'show(not x.startsWith("a"))'), 'refused: there\'s no function named x.startsWith: a function is called on the value, as in starts with(x, "a")');
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
