@@ -851,7 +851,9 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   const negated = /(?<![\p{L}\p{N}_'])not\s+([\p{L}\p{N}_'.]+(?:\([^()]*\))?)\s*(>=|<=|!=|[<>=≤≥≠])\s*([^\s()]+)/u.exec(text);
   // I1123: and inside a call with several meanings, "nothing fits
   // whichever show, multiply or length is meant: more than needs Bool".
-  if (negated && /(?:^|is meant: )(less than|more than|at most|at least|equal|not equal) needs Bool here\b/.test(e.reason)) return { ...e, reason: `not ${negated[1]} ${negated[2]} ${negated[3]} reads as (not ${negated[1]}) ${negated[2]} ${negated[3]}: write not (${negated[1]} ${negated[2]} ${negated[3]})` };
+  // I1130: with a number written after not, `not 1 > 0`, the number is
+  // what's refused first: "not needs Bool here, and a number isn't one".
+  if (negated && /(?:^|is meant: )((less than|more than|at most|at least|equal|not equal) needs Bool here\b|not needs Bool here, and a number isn't one)/.test(e.reason)) return { ...e, reason: `not ${negated[1]} ${negated[2]} ${negated[3]} reads as (not ${negated[1]}) ${negated[2]} ${negated[3]}: write not (${negated[1]} ${negated[2]} ${negated[3]})` };
   // I566: words("a b c") is the html module's text for a page; a word
   // counter was told only "length needs List a or Text here, got Html".
   if (/(?:^|[^\p{L}\p{N}_ ])\s*words\s*\(/u.test(text) && /\bhere, got Html\b(?! \()/.test(e.reason)) return { ...e, reason: e.reason.replace(/\bhere, got Html\b/, "here, got Html (words is the html module's text for a page: a text's words are split(t, \" \"))") };
