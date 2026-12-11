@@ -986,6 +986,15 @@ test("a wrong name inside brackets says which name", () => {
   assert.equal(fill("b", [], "print((s = 4; show(nosuch(s))))"), "refused: there's no function named nosuch");
 });
 
+// I1118: (-2) ^ 2 was viewed as -2 ^ 2, which reads as −(2 ^ 2).
+test("a negative number raised to a power keeps its parentheses", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show((-2) ^ 2)"), "a() = show((-2) ^ 2)");
+  assert.equal(fill("b", ["x"], "show((-x) ^ 2)"), "b(x) = show((−x) ^ 2)");
+  assert.equal(fill("c", ["x"], "show(-x ^ 2)"), "c(x) = show(−(x ^ 2))");
+  assert.equal(fill("d", [], "show(2 ^ -1)"), "d() = show(2 ^ -1)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

@@ -425,7 +425,10 @@ function blocksBare(code: Code, pres: Presentation, info: Info | null, defId: Id
         if (nota?.fixity === "infix" && args.length === 2) {
           const p = nota.prec ?? 5;
           const [l, r] = args;
-          const lok = l.prec > p || (l.prec === p && nota.assoc !== "right");
+          // I1118: (-2) ^ 2 and (−x) ^ 2 aren't -2 ^ 2 and −x ^ 2, which
+          // read as −(2 ^ 2).
+          const first = (ps: Piece[]): string => { const x = ps[0]; return x === undefined ? "" : typeof x === "string" ? x : first(x.kids); };
+          const lok = (l.prec > p || (l.prec === p && nota.assoc !== "right")) && !(nota.glyph === "^" && /^[-−]/.test(first(l.p)));
           // A right operand at the same level needs none only when it is
           // the same operator, one that associates: a · (b / c) isn't
           // a · b / c, which reads as (a · b) / c.
