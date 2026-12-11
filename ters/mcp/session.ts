@@ -1929,12 +1929,15 @@ const listOnly = (p: P): boolean => p.k !== "con" || (p.name === "nil" ? true : 
 // an `else` outside brackets, `else match xs …`; a bracket around an
 // `if … else match …` is one too. Outermost only, in the order written;
 // what is inside one is read with it.
-// The steps of a block written on one line, `{ a = 1; b = (match …); a + b }`,
+// The steps of a block written on one line, `{ a = 1; b = (match …); a + b }`
+// or `(a = 1; a + b)`,
 // split at its own `;`s (not those in quotes, brackets or the matches
 // found in it); null when the text isn't one such block of two or more.
 function blockSteps(t: string, groups: { from: number; to: number }[]): string[] | null {
   const s = t.trim(), at = t.indexOf(s);
-  if (!s.startsWith("{") || !s.endsWith("}")) return null;
+  // Steps in parentheses too, `(sa = simp(a); match sa` with the cases
+  // on the lines after (I919): they read on one line already.
+  if (!(s.startsWith("{") && s.endsWith("}")) && !(s.startsWith("(") && s.endsWith(")"))) return null;
   const parts: string[] = [];
   let depth = 0, q = false, start = 1;
   for (let i = 0; i < s.length; i++) {
@@ -2084,7 +2087,9 @@ function casesOf(text: string, keyword: string): { head: string; cases: string[]
     return { head: rest.slice(0, under).map((l) => l.slice(cut)).join("\n"), cases: casesOf(`${keyword} □\n${rest.slice(under).join("\n")}`, keyword).cases };
   }
   const cases: string[] = [];
-  for (const l of rest) if (indent(l) === least || !cases.length) cases.push(l.trim()); else cases[cases.length - 1] += "\n" + l;
+  // A line where a case's bracket is still open goes on with that case:
+  // its closing `)` or `}` back at the cases' indent (I919).
+  for (const l of rest) if ((indent(l) === least && !(cases.length && bracketDepth(cases[cases.length - 1]) > 0)) || !cases.length) cases.push(l.trim()); else cases[cases.length - 1] += "\n" + l;
   return { head: first, cases };
 }
 
