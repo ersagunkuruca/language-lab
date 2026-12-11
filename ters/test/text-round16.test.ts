@@ -1043,6 +1043,15 @@ test("a step's value with a function's steps on deeper lines reads back", () => 
   assert.equal(fill("a", [], "p = map(\n  [-1],\n  (y) =>\n    z = y + 3\n    z · 2\n)\np"), "a() =\np = map(\n[-1],\n(y) =>\nz = y + 3\nz · 2\n)\np");
 });
 
+// I1126: a field read on a written tuple, then an operator and a value
+// with a name nothing has, said "after .second, “+ nosuch(1)” isn't read:
+// no operator starts it"; the value's own reason is told.
+test("a field read then an operator tells the unread value's own reason", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show((1, 2).second + nosuch(1))"), "refused: there's no function named nosuch");
+  assert.equal(fill("b", ["x"], "show((2, x).second + first(nosuch(1), else 3))"), "refused: there's no function named nosuch");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

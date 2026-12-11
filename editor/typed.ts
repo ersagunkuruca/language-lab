@@ -2059,6 +2059,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (!fields.has(field) && known && /^\s*(?:\+\+|[-+*/^<>=≤≥≠·−]|and\b|or\b)/u.test(field.slice(known.length))) {
       const read = listHinted(typedOut(t.slice(0, dot), code, names, scope), known, operandBefore(t.slice(0, dot)));
       if ("error" in read) return read;
+      // I1126: (1, 2).second + nosuch(1) said the same: the value after
+      // the operator is what isn't read, and its own reason is told.
+      const op = /^\s*(?:\+\+|[-+*/^<>=≤≥≠·−]=?|and\b|or\b)\s*/u.exec(field.slice(known.length))!;
+      const right = typedOut(field.slice(known.length + op[0].length), code, names, scope);
+      if ("error" in right) return right;
     }
     if (!fields.has(field) && known) return { error: `after .${known}, “${field.slice(known.length).trim()}” isn't read: no operator starts it` };
     // A method call on a written value: the function is called on it
