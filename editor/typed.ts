@@ -1833,7 +1833,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       return fn.params.reduceRight<Typed>((rest, p, i) => ({ let: p, be: args[i] as Typed, rest }), fn.body);
     }
   }
-  if (t.startsWith("(") && t.endsWith(")")) { const inner = typedOut(t.slice(1, -1), code, names, scope); if (!("error" in inner)) return inner; }
+  // I1117: a wrong name inside one pair of brackets, (s = 4; nosuch(s)),
+  // says so: it was "expected a value: “(s” isn't read".
+  if (t.startsWith("(") && t.endsWith(")")) { const inner = typedOut(t.slice(1, -1), code, names, scope); if (!("error" in inner) || (closing(t, 0) === t.length - 1 && topLevel(t.slice(1, -1))?.length === 1)) return inner; }
   // A tuple as the view prints one, (a, b), is tuple(a, b) (I280, GAPS
   // round 17 D4): its parts written out between one pair of brackets.
   const together = t.startsWith("(") && closing(t, 0) === t.length - 1 ? topLevel(t.slice(1, -1)) : undefined;

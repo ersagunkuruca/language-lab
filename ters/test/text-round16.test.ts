@@ -978,6 +978,14 @@ test("a Float64 divided by a number written keeps its cast in the view", () => {
   assert.equal(fill("c", [], "show(1.0 / 3.0)"), "c() = show(1 / 3)");
 });
 
+// I1117: a wrong name in a step block in brackets was "expected a value:
+// “(s” isn't read" (Language lane).
+test("a wrong name inside brackets says which name", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "(s = 4; print(show(nosuch(s))))"), "refused: there's no function named nosuch");
+  assert.equal(fill("b", [], "print((s = 4; show(nosuch(s))))"), "refused: there's no function named nosuch");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
