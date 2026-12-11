@@ -40,8 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I739 | `as list(s)` on a Set was asked "did you mean as int?": as list, to list, list and the like with one input now name items of(s), and entries of for a map. Found by Language lane QA. | #PR |
-| I740 | `item at(sort by(words(t), …), 0)` with the program's own words led with the html module's words ("sort by needs List a here, got Html"): a List's item at given 2 inputs now leads whichever reading. Found by Language lane QA. | #PR |
+| I739 | `as list(s)` on a Set was asked "did you mean as int?": as list, to list, list and the like with one input now name items of(s), and entries of for a map. Found by Language lane QA. | #4206 |
+| I740 | `item at(sort by(words(t), …), 0)` with the program's own words led with the html module's words ("sort by needs List a here, got Html"): a List's item at given 2 inputs now leads whichever reading. Found by Language lane QA. | #4206 |
 | I738 | `head xs` said only "nothing is named head xs here": head, tail, last, init and null with their input by a space now name item at, drop, take and xs = []. Found by Editor lane QA. | #4204 |
 | I737 | `k > 1 and all(map(…))` said only "and needs Bool here, got List (List Bool)": all(…) or every(…) where a Bool goes now names all pass, any pass for some. Found by Language lane QA (primes probe). | #4201 |
 | I736 | Haskell's forms are told as Ters writes them: `fst (1, 2)` (told "1, 2.first") gives (1, 2).first, `foldl (+) 0 xs` (said "+ needs a value after it") says an operator alone isn't a function, `[x \| x <- xs]` (said "\| isn't Ters: texts join with ++") gives map and keep, and `sqrt 2.0` (said "no case named sqrt 2") gives sqrt(2.0). Found by Editor lane QA. | #4199 |
