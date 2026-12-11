@@ -733,11 +733,16 @@ export class Session {
     // on the line under it, as the view prints a handler in a handler,
     // I490).
     const keyed = next > 1 && /^(?:match|handle|fold)(?:\s|$)/.test(step[2]);
-    const value = keyed ? [step[2], ...lines.slice(1, next).map((l) => l.slice(top))].join("\n") : [step[2], ...lines.slice(1, next).map((l) => l.trim())].join(" ");
+    // So do a function's steps on the lines under its `=>`, `p = map(xs,`
+    // then `(y) =>` and `z = y + 3`, `z · 2` deeper (I1125: joined on one
+    // line they read as `(y) => z = y + 3 z · 2`, "nothing is named z").
+    const lined = [step[2], ...lines.slice(1, next).map((l) => l.slice(top))].join("\n");
+    const stepped = next > 1 && !keyed && (lines.slice(0, next - 1).some((l) => /=>\s*$/.test(l)) || stepBlocksIn(lined).length > 0);
+    const value = keyed || stepped ? lined : [step[2], ...lines.slice(1, next).map((l) => l.trim())].join(" ");
     // A value with a match, a handler or a fold inside, `u = 1 + (match
     // xs; …)`, goes into the step's hole as text of its own (I464), so
     // they are read there (nestedIn), not around the step.
-    const inner = keyed || nestedMatches(value).length > 0;
+    const inner = keyed || stepped || nestedMatches(value).length > 0;
     const r = this.fillOne(code, names, hole, `${step[1]} = ${inner ? "□" : value}; □`, def, as);
     if (!r.ok) return r;
     const call = r.code.nodes[hole], fn = isCall(call) ? r.code.nodes[call.fn] : undefined;
