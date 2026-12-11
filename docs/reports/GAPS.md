@@ -6676,11 +6676,27 @@ would be read straight from the columns, as columns.ts does for a small
 function given an item. Why it isn't inlined is not yet found;
 it calls `fresh mote`, which may put it over the inliner's size. (G30b)
 
+*G30b, done.* `risen` is too big to inline (47 nodes, over
+inline-small.ts's 40, and it branches), but call-parts.ts can give it
+the mote as six parts. It didn't, because the fold names the row it
+made from the columns again (`let x = row`), and freshness only counted
+a make named once. Now the parts are read straight from the columns:
+360,000 ticks compiled to JavaScript take 2.9 s, from 3.5 s.
+
 **GL3. `rings of(level)` is made again at each use, three times a tick.**
 It is a function of a small Int whose branches are constant lists. Each
 call builds an array of four rings. A list that doesn't depend on its
 input past the branch is a constant per branch, and could be made once.
 (G30c)
+
+*G30c, closed as measured.* The rings in each branch are already
+module constants; only the array of four is made at each call. With
+that array kept once by hand in the compiled JavaScript, 360,000 ticks
+went from 3.07 s to 2.93 s (three runs each), about 4%. That is under
+the 10% a step must buy, so it is not built.
+
+After G30a and G30b a tick compiled to JavaScript costs about 8 µs,
+from 13.7 µs.
 
 **GL4. Whole-number checks on the tick counters.** `f.clock + 1`,
 `f.down + 1` and `tick + 1` each check that they fit in a small integer
