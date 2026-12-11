@@ -156,6 +156,10 @@ test("State inside a search, with state outside it, runs on JavaScript and WebAs
     ["[(1, 1), (3, 3), (6, 6)]\n", "print(show(all(() => with state(0, () => { x = one of([1, 2, 3]); put state(get state() + x); get state() }))))", /handles State around several answers/],
     ["(7, 1)\n", "print(show(with state(0, () => first(() => with fuel(10, () => { put state(get state() + 1); 7 }), else 0))))", null],
     ["(4, 10)\n", "print(show(with state(0, () => count(() => { x = one of(range(10)); put state(get state() + 1); if remainder(x, 3) = 0 then x else fail() }))))", null],
+    // A with state wholly inside one path of the search: its action's row is
+    // the search's, so WebAssembly refused it as a wait inside all (I828).
+    ["[(1, 1), (2, 2), (3, 3)]\n", "print(show(all(() => { x = one of([1, 2, 3]); with state(0, () => { put state(get state() + x); get state() }) })))", null],
+    ["[((2, 2), 0), ((3, 3), 0)]\n", "print(show(all(() => { x = one of([1, 2]); with state(0, () => with state(x, () => { put state(get state() + 1); get state() })) })))", null],
   ];
   for (const [want, text, why] of cases) {
     const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
