@@ -1,9 +1,10 @@
-// Glider (examples/glider-page, G29a and G29b, GAME-3D-2026-12-11): a paper
+// Glider (examples/glider-page, G29a to G29c, GAME-3D-2026-12-11): a paper
 // glider over hills, flown a tick at a time. Interpreted here: it glides
 // down slowly with no key held, trades speed for height nose up and
 // stalls, turns when it leans, crashes on the ground and starts over;
 // flying through a ring counts it, landing on the pad after every ring
-// wins, landing anywhere else crashes, and dusk ends the flight.
+// wins, landing anywhere else crashes, and dusk ends the flight; a
+// thermal carries it up, and the motes rise in the thermals.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -33,7 +34,7 @@ const ended = (f: Value) => (f as Rec).fields[6] as number;
 // (plane, keys, spare, down, passed, clock, ended).
 const g0 = (start.fields[0] as Rec), v0 = g0.fields[0] as Rec;
 const at = (x: number, y: number, z: number, heading: number, speed: number, rings: number, clock = 0): Value =>
-  ({ ...start, fields: [{ ...g0, fields: [{ ...v0, fields: [x, y, z] }, speed, heading, g0.fields[3], 0] }, start.fields[1], 0, 0, rings, clock, 0] });
+  ({ ...start, fields: [{ ...g0, fields: [{ ...v0, fields: [x, y, z] }, speed, heading, g0.fields[3], 0] }, start.fields[1], 0, 0, rings, clock, 0, start.fields[7]] });
 const ground = (x: number, z: number) => call("height", x, z) as number;
 
 test("glider: checked, and with no key held it glides down slowly and steadily", () => {
@@ -82,10 +83,10 @@ test("glider: the hills' mesh is a 65 by 65 grid of corners, two triangles a squ
 });
 
 test("glider: flying through the next ring counts it; going round it doesn't", () => {
-  // The first ring's middle is (0, 175, -400), facing north (+z).
-  assert.equal(passed(ticks(at(0, 175, -402, 0, 14, 0), 20)), 1);
-  assert.equal(passed(ticks(at(0, 175 + 20, -402, 0, 14, 0), 20)), 0, "over its rim");
-  assert.equal(passed(ticks(at(0, 140, -402, 0, 14, 1), 20)), 1, "not the next ring");
+  // The first ring's middle is (0, 130, -400), facing north (+z).
+  assert.equal(passed(ticks(at(0, 130, -402, 0, 14, 0), 20)), 1);
+  assert.equal(passed(ticks(at(0, 130 + 20, -402, 0, 14, 0), 20)), 0, "over its rim");
+  assert.equal(passed(ticks(at(0, 185, -102, 0.46, 14, 2), 20)), 2, "not the next ring");
 });
 
 test("glider: every ring flown and down on the pad, slow and level, wins", () => {
@@ -104,7 +105,29 @@ test("glider: down anywhere else, or before every ring, crashes", () => {
 });
 
 test("glider: dusk ends a flight still in the air", () => {
-  const f = ticks(at(0, 175, -700, 0, 14, 0, 10800 - 5), 10);
+  const f = ticks(at(0, 175, -700, 0, 14, 0, 14400 - 5), 10);
   assert.equal(ended(f), 2);
   assert.match(call("status", f) as string, /Dusk fell/);
+});
+
+test("glider: a thermal carries it up, still air doesn't", () => {
+  // The first thermal rises at (90, -250), 3.2 m/s at its middle.
+  assert.ok(Math.abs((call("air", { ...v0, fields: [90, 150, -250] }) as number) - 3.2) < 1e-9);
+  assert.equal(call("air", { ...v0, fields: [90, 300, -250] }), 0, "above the thermals' top");
+  assert.equal(call("air", { ...v0, fields: [-700, 150, 700] }), 0, "away from every thermal");
+  // Leaning into a turn round the thermal's middle for twenty seconds.
+  const f = ticks(press(at(90 - 30, 150, -250, 0, 12, 1), "d"), 1200);
+  assert.ok(plane(f).y > 150 + 10, `${plane(f).y}`);
+});
+
+test("glider: the motes rise in their thermals and start again at the foot", () => {
+  const items = (l: Value) => { const out: Rec[] = []; for (let c = l as Rec; c.fields.length; c = c.fields[1] as Rec) out.push(c.fields[0] as Rec); return out; };
+  // A Float32 as the evaluator holds it: its number in a box.
+  const num = (v: Value) => (typeof v === "number" ? v : (v as Rec).fields[0] as number);
+  const before = items(start.fields[7]), after = items((ticks(start, 60) as Rec).fields[7]);
+  assert.equal(before.length, 240);
+  let up = 0, again = 0;
+  before.forEach((m, i) => { const a = num(m.fields[2]), b = num(after[i].fields[2]); if (b > a) up++; else if (b < 20) again++; });
+  assert.ok(up > 200, `${up}`);
+  assert.equal(up + again, 240);
 });
