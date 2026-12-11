@@ -670,6 +670,33 @@ test("a world effect under a Choice names where the Choice comes from (I518)", a
   assert.match(why, /shout code does Console while a Choice is open, so it .* act on its result\. The Choice: character code may have no answer, called through code of/);
 });
 
+// I915: a function that may have no answer handed to map inside another
+// function (`caesar(t) = map(characters(t), shift)`) was taken for one
+// whose inputs answer it, so its Choice was dropped at caesar's callers:
+// main printed, then failed "no result". I914: a function dividing by its
+// input has its Choice only where a caller settles the number type; the
+// message named nothing.
+test("a function handed over that may have no answer keeps its Choice at the caller, and the message names it (I914, I915)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "shift", kind: "function", params: ["c"] });
+  text("replace", { at: "shift", find: "□", text: "character code(c ++ c)" });
+  text("define", { name: "caesar", kind: "function", params: ["t"] });
+  text("replace", { at: "caesar", find: "□", text: "map(characters(t), shift)" });
+  text("define", { name: "shout", kind: "function", params: ["t"] });
+  const why = call("replace", { at: "shout", find: "□", text: "print(show(caesar(t)))" }).text;
+  assert.match(why, /shout does Console while a Choice is open, .* The Choice: character code may have no answer, called through caesar → shift/);
+  assert.match(text("replace", { at: "shout", find: "□", text: "print(show(first(caesar(t), else [])))" }), /shout#\w+ : \(Text\) -\[Console\]-> Unit/);
+  text("define", { name: "thirds", kind: "function", params: ["n"] });
+  text("replace", { at: "thirds", find: "□", text: "map(range(3), (i) => 10 / n)" });
+  text("define", { name: "say thirds", kind: "function", params: [] });
+  assert.match(call("replace", { at: "say thirds", find: "□", text: "print(show(thirds(0)))" }).text, /The Choice: thirds may have no answer/);
+});
+
 // I499: `fold tags(xs, m)` with no cases, written before the function
 // `fold tags` is, was read as a fold ("no data type has just the cases :
 // a fold writes every case"); it is a call of a function not written yet.
@@ -1893,4 +1920,44 @@ test("a definition's input given alone for several inputs is said where its tupl
   text("define", { name: "shout", kind: "function", params: ["k"] });
   const refused = (body: string) => { try { text("replace", { at: "shout", find: "□", text: body }); return ""; } catch (e) { return String((e as Error).message); } };
   assert.match(refused('print(join all(map(["Ab"], (w) => clean(w)), " "))'), /got \(\(Text, Locale\)\) -> Text; clean's t is \(Text, Locale\) because lowercase\(t\) gives it for both of lowercase's inputs/);
+});
+
+// I916: a divide's Choice at an open number type is added where a
+// definition leaves the type to its default (I415), but only in one with
+// no type variables: `say(k) = print(show(half(0)))`, k's type its own,
+// passed the check and then had no answer.
+test("a generic function's open-number divide keeps its Choice (I916)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "half", kind: "function", params: ["n"] });
+  text("replace", { at: "half", find: "□", text: "10 / n" });
+  text("define", { name: "say", kind: "function", params: ["k"] });
+  assert.match(call("replace", { at: "say", find: "□", text: "print(show(half(0)))" }).text, /say does Console while a Choice is open/);
+  assert.match(text("replace", { at: "say", find: "□", text: "print(show(first(half(0), else 0)))" }), /say#\w+ : \(a\) -\[Console\]-> Unit/);
+});
+
+// I917: a handler's case refused for its own reason, `ask(p) → one of([1,
+// 2])` (an answer must be one value), was refused "a handler's normal
+// finish is a function written in place": the text reader fills the cases
+// before `done(v) → …`, and the check took the finish not written yet for
+// one that isn't a function.
+test("a handler's case is refused for its own reason before its done is filled (I917)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Ask", kind: "effect", params: [], first: "ask(p: Text) returns Int" });
+  text("define", { name: "prog", kind: "function", params: [] });
+  text("replace", { at: "prog", find: "□", text: 'ask("x") + 1' });
+  text("define", { name: "run", kind: "function", params: ["k"] });
+  const why = call("replace", { at: "run", find: "□", text: "handle prog(); ask(p) → one of([1, 2]); done(v) → v" }).text;
+  assert.match(why, /the answer to ask must be one value/);
+  assert.doesNotMatch(why, /normal finish/);
+  assert.match(text("replace", { at: "run", find: "□", text: "handle prog(); ask(p) → k; done(v) → v * 10" }), /run#\w+ : \(Int\) -> Int/);
 });

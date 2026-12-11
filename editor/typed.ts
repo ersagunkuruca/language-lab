@@ -357,6 +357,9 @@ const FOREIGN: [RegExp, string, true?][] = [
   // it isn't Ters's".
   // I903: these were said as the ? of a choice of two, or not at all.
   [/\?\?/, "a default where there may be no answer is first(x, else 0)", true],
+  // I742: x ?: 1 was told a choice of two, x =/= 1 "isn't read as a whole".
+  [/\?:/, "?: isn't Ters: a default where there may be no answer is first(x, else 0)", true],
+  [/=\/=/, "=/= isn't Ters: not equal is ≠, as in x ≠ 1", true],
   [/\?\./, "?. isn't Ters: a value that may be missing is an Option, and first(value of(o), else d) gives a default", true],
   [/\?/, "a choice of two is if x < 1 then a else b"],
   // I700: a slice was told item at.
@@ -713,7 +716,12 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   // said only that drop needs List a here): told alone when swapping them
   // fits.
   // I712: 1 < 2 < 3 said less than needs Bool, or comes before needs Text.
-  if (!refused.ok && /\b(less than|more than|at most|at least) needs Bool here, and a number isn't one/.test(refused.reason) && (text.replace(/=>|->|<-/g, "").match(/[<>≤≥]/g) ?? []).length >= 2) return { ...refused, reason: "a comparison has two sides: 1 < x and x < 3, not 1 < x < 3" };
+  if (!refused.ok && /\b(less than|more than|at most|at least) needs Bool here, and a number isn't one/.test(refused.reason) && (text.replace(/=>|->|<-/g, "").match(/[<>≤≥]/g) ?? []).length >= 2) {
+    // I742: 1 < x < 2 was told with other numbers, "1 < x and x < 3".
+    const chain = /([^\s()<>≤≥,=]+)\s*([<>]=?|[≤≥])\s*([^\s()<>≤≥,=]+)\s*([<>]=?|[≤≥])\s*([^\s()<>≤≥,=]+)/u.exec(text);
+    const [a, op1, b, op2, c] = chain ? chain.slice(1) : ["1", "<", "x", "<", "3"];
+    return { ...refused, reason: `a comparison has two sides: ${a} ${op1} ${b} and ${b} ${op2} ${c}, not ${a} ${op1} ${b} ${op2} ${c}` };
+  }
   // A hint of its own already said (at on a List is item at) stands, and
   // only a type that doesn't fit is told so (remainder(3, n) refused for
   // its Choice isn't swapped to one that has none).
@@ -784,6 +792,10 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // contains("abc", "b") said only "contains needs List a here, got Text";
   // contains text is a Text's).
   if (e.ok) return e;
+  // I744: set(xs), Python's set of a list, was told what set's field
+  // path is; a list's items as a set are as set(xs).
+  const setOf = inside(text, "set");
+  if (setOf !== undefined && topLevel(setOf)!.length <= 1 && /(?:^|: |; or )set (?:needs a field here|takes 3 inputs)\b/.test(e.reason)) return { ...e, reason: `set changes a field of a record: ${setOf.trim() ? `a list's items as a set are as set(${setOf.trim()}), and ` : ""}an empty set is empty set` };
   // I737: k > 1 and all(map(…)) said only "and needs Bool here, got List
   // (List Bool)"; whether every item passes is all pass.
   const every = /(?<![\p{L}\p{N}_'.])(all|every)\s*\(/u.exec(text);
@@ -796,10 +808,8 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // isn't one; or …", and map(xs, show(x)) ended "as in (x) => …": the
   // value given is written as the function, (x) => x * 2.
   const given = /(?:^|: |; or )(\p{L}[\p{L} ]*?) needs (?:a function )?\(\w+\) -(?:\[[^\]]*\]-)?> \w+ here, (?:and a number isn't one|got (?!\()[^;]+)/u.exec(e.reason);
-  const at = given ? new RegExp(`(?<![\\p{L}\\p{N}_'])${given[1].replace(/ /g, "\\s+")}\\s*\\(`, "u").exec(text) : null;
-  let close = -1;
-  for (let i = at ? at.index + at[0].length : text.length, depth = 1; i < text.length; i++) { if ("([{".includes(text[i])) depth++; else if (")]}".includes(text[i]) && --depth === 0) { close = i; break; } }
-  const valueArg = at && close > 0 ? topLevel(text.slice(at.index + at[0].length, close))?.[1]?.trim() : undefined;
+  const call = given ? inside(text, given[1]) : undefined;
+  const valueArg = call !== undefined ? topLevel(call)?.[1]?.trim() : undefined;
   const named = valueArg && !/=>|↦|->/.test(valueArg) ? /(?<![\p{L}\p{N}_'])([\p{L}_][\p{L}\p{N}_']*)(?!\s*[(\p{L}])/u.exec(valueArg)?.[1] : undefined;
   if (given && valueArg && named) return { ...e, reason: `${given[1]} takes a function here, and ${valueArg} is a value: write it as one, as in (${named}) => ${valueArg}` };
   const wanting = /^(\p{L}[\p{L} ]*?) needs \((\w+)\) -(?:\[[^\]]*\]-)?> \w+ here, got (.+)$/u.exec(e.reason);
@@ -1164,7 +1174,9 @@ function narrow(code: Code, info: Info, top: Typed): Typed {
     // that gives it: twice(hello) runs hello twice (I478; the text prints
     // `() => hello` for the other).
     const action = (a: Typed) => { if (!("ref" in a)) return false; const ty = info.schemes.get(a.ref)?.type ?? info.typeOf.get(a.ref); const r = ty && info.subst.resolve(ty); return r?.t === "fn" && r.params.length === 0; };
-    const passed = args.map((a, i): Typed => (!("params" in a.t) && !action(a.t) && byName(i) ? { params: [], body: a.t } : a.t));
+    // I743: a function that takes inputs is a value given by name too:
+    // first(value at(m, k), else (y) => y + 0) is else () => (y) => y + 0.
+    const passed = args.map((a, i): Typed => (!("params" in a.t && !a.t.params.length) && !action(a.t) && byName(i) ? { params: [], body: a.t } : a.t));
     return { t: { op: use[0], args: passed, ...(use.length > 1 ? { alts: use } : {}), ...(t.glyph ? { glyph: true as const } : {}) }, heads };
   };
   return go(top).t;
@@ -2408,6 +2420,15 @@ export function callInputs(text: string, name: string): string[] | null {
   return null;
 }
 
+// What's inside the parentheses of the first call of `name` in text, as
+// typed; undefined when there's none or it isn't closed.
+function inside(text: string, name: string): string | undefined {
+  const at = new RegExp(`(?<![\\p{L}\\p{N}_'.])${name.replace(/ /g, "\\s+")}\\s*\\(`, "u").exec(text);
+  if (!at) return undefined;
+  const from = at.index + at[0].length;
+  for (let i = from, depth = 1; i < text.length; i++) { if ("([{".includes(text[i])) depth++; else if (")]}".includes(text[i]) && --depth === 0) return text.slice(from, i); }
+  return undefined;
+}
 function topLevel(text: string, by = ","): string[] | undefined {
   const out: string[] = [];
   let depth = 0, quoted = false, from = 0;

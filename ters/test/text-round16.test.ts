@@ -424,7 +424,7 @@ test("xs.length > 0 and print(\"n = \" n) are told what's wrong", () => {
 // are told Ters's.
 test("1 < 2 < 3, <>, xor, &, <<, 0x1F, .. and #xs are told Ters's", () => {
   const { fill } = session();
-  assert.equal(fill("a", [], "show(1 < 2 < 3)"), "refused: a comparison has two sides: 1 < x and x < 3, not 1 < x < 3");
+  assert.equal(fill("a", [], "show(1 < 2 < 3)"), "refused: a comparison has two sides: 1 < 2 and 2 < 3, not 1 < 2 < 3");
   assert.equal(fill("b", [], "show(1 <> 2)"), "refused: <> isn't Ters: not equal is ≠, as in x ≠ 1");
   assert.equal(fill("c", [], "show(true xor false)"), "refused: xor isn't Ters: bits xor(a, b), or for two Bools a ≠ b");
   assert.equal(fill("d", [], "show(1 << 2)"), "refused: << isn't Ters: bits move with shifted up(x, n) and shifted down(x, n)");
@@ -767,6 +767,32 @@ test("a value where a function goes is written as one", () => {
   assert.equal(fill("b", ["xs", "x"], "show(keep(xs, x > 1))"), "refused: keep takes a function here, and x > 1 is a value: write it as one, as in (x) => x > 1");
   assert.equal(fill("c", ["xs", "x"], "show(sort by(xs, length(x)))"), "refused: sort by takes a function here, and length(x) is a value: write it as one, as in (x) => length(x)");
   assert.equal(fill("d", ["xs"], "show(map(xs, (x) => x * 2))"), "d(xs) = show(map(xs, (x) => x · 2))");
+});
+
+// I742: 1 < x < 2 was told "1 < x and x < 3", x ?: 1 "a choice of two",
+// x =/= 1 "isn't read as a whole".
+test("a chained comparison with its own sides, ?: and =/=", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(1 < x < 2)"), "refused: a comparison has two sides: 1 < x and x < 2, not 1 < x < 2");
+  assert.equal(fill("b", ["x"], "show(x ?: 1)"), "refused: ?: isn't Ters: a default where there may be no answer is first(x, else 0)");
+  assert.equal(fill("c", ["x"], "show(x =/= 1)"), "refused: =/= isn't Ters: not equal is ≠, as in x ≠ 1");
+});
+
+// I743: a search's default that is a function was refused, "first needs
+// () -> a here, got (a) -> a": a lambda with inputs is given by name too.
+test("a function as first's default is given by name", () => {
+  const { fill } = session();
+  const view = "show(first(‹value at›(‹as map›([(1, (y) => y + 1)]), x), else (y) => y + 0)(2))";
+  assert.equal(fill("a", ["x"], "show(first(value at(as map([(1, (y) => y + 1)]), x), else (y) => y + 0)(2))"), `a(x) =\n${view}`);
+  assert.equal(fill("b", ["x"], "show(first(value at(as map([(1, (y) => y + 1)]), x), else () => (y) => y + 0)(2))"), `b(x) =\n${view}`);
+});
+
+// I744: set(xs), Python's set of a list, was told set's field paths.
+test("set of a list names as set", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(set(xs))"), "refused: set changes a field of a record: a list's items as a set are as set(xs), and an empty set is empty set");
+  assert.equal(fill("b", ["xs"], "show(length(set(map(xs, (y) => y + 1))))"), "refused: set changes a field of a record: a list's items as a set are as set(map(xs, (y) => y + 1)), and an empty set is empty set");
+  assert.equal(fill("c", ["xs"], "show(set())"), "refused: set changes a field of a record: an empty set is empty set");
 });
 
 // I514: a reason that holds whichever meaning is taken leads, alone: a

@@ -408,7 +408,9 @@ export function signAnalysis(code: Code) {
     const dn = code.nodes[d], body = dn?.kind === "def" && dn.body ? code.nodes[dn.body] : undefined;
     if (body?.kind !== "lambda" || depth > 6 || entered.has(d)) return false;
     return within(d, () => {
-      for (const id of subtreeOf(body.body)) {
+      const ids = subtreeOf(body.body);
+      if (handsSearch(ids, searches)) return false;
+      for (const id of ids) {
         const n = code.nodes[id];
         if (isUse(n)) return false;
         if (!isCall(n)) continue;
@@ -431,12 +433,28 @@ export function signAnalysis(code: Code) {
       return true;
     });
   };
+  // I915: a function that may have no answer handed over as a value
+  // (map(characters(t), shift), shift a character code) is called where
+  // nothing here sees it: a call holding one isn't known to answer.
+  const handsSearch = (ids: Id[], searches: (f: Id) => boolean): boolean => {
+    const called = new Set(ids.flatMap((id) => { const n = code.nodes[id]; return isCall(n) ? [n.fn] : []; }));
+    return ids.some((id) => {
+      const f = called.has(id) ? undefined : target(id), t = f ? code.nodes[f] : undefined;
+      return !!f && (!!PARTIAL[f] || ((t?.kind === "def" || t?.kind === "builtin") && searches(f)));
+    });
+  };
   const subtreeOf = (root: Id): Id[] => { const out: Id[] = []; const go = (id: Id) => { out.push(id); const n = code.nodes[id]; if (n) for (const c of children(n)) go(c); }; go(root); return out; };
   const totalCall = (call: Id, searches: (f: Id) => boolean): boolean => {
     const n = code.nodes[call];
     if (!isCall(n)) return false;
     const f = target(n.fn), d = f ? code.nodes[f] : undefined, body = d?.kind === "def" && d.body ? code.nodes[d.body] : undefined;
     if (body?.kind !== "lambda" || body.params.length !== n.args.length) return false;
+    // What it is given: a function value may be called inside it (a
+    // lambda's calls counted as if they were the body's).
+    for (const a of n.args) {
+      const ids = subtreeOf(a), lam = ids.filter((id) => code.nodes[id]?.kind === "lambda");
+      if (handsSearch(ids, searches) || lam.some((l) => subtreeOf(l).some((id) => { const c = code.nodes[id]; if (!isCall(c)) return false; const g = target(c.fn), k = g ? code.nodes[g]?.kind : undefined; return !g ? code.nodes[c.fn]?.kind !== "lambda" : !!PARTIAL[g] || k === "binder" || ((k === "def" || k === "builtin" || k === "field") && searches(g)); }))) return false;
+    }
     const env: Env = new Map(body.params.map((p, i) => [p, { signs: of(n.args[i]), lit: numLit(n.args[i]) }]));
     return totalIn(f!, env, searches, 0);
   };
