@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I737 | `k > 1 and all(map(…))` said only "and needs Bool here, got List (List Bool)": all(…) or every(…) where a Bool goes now names all pass, any pass for some. Found by Language lane QA (primes probe). | #PR |
 | I736 | Haskell's forms are told as Ters writes them: `fst (1, 2)` (told "1, 2.first") gives (1, 2).first, `foldl (+) 0 xs` (said "+ needs a value after it") says an operator alone isn't a function, `[x \| x <- xs]` (said "\| isn't Ters: texts join with ++") gives map and keep, and `sqrt 2.0` (said "no case named sqrt 2") gives sqrt(2.0). Found by Editor lane QA. | #4199 |
 | I735 | Typing slips are told as what they are: `[1, 2)` (said "a ) with no ( before it") says the [ is closed by ], `show("a)` (said "no case named show") says the " isn't closed, `show(, 1)` (said "expected a value at 1") a comma with nothing before it, `show(1 2)` (said "unexpected text"; reader.test's I-row expectation updated) two values side by side, and `keep(xs, x > 1)` (said only "needs (a) -[Choice]-> Bool, got Bool") gets the function hint. Found by Editor lane QA. | #4196 |
 | I734 | add on a set, a map or a list names their own function: `add(seen, x)` with seen a Set Text (said "nothing fits whichever add or subtract is meant: add needs Set Text here, got Text; or add works only on a Number …") gives add item(s, x), a map put(m, k, v), a list append(xs, [x]). remove and has already pointed at remove item and has item (I725). Found by Language lane QA (Dijkstra probe). | #4195 |

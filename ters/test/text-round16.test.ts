@@ -722,6 +722,17 @@ test("Haskell's pair parts, operator sections, comprehensions and a call by a sp
   assert.equal(fill("e", ["x"], "show(2.0 m)"), "e(x) = show(2 m)");
 });
 
+// I737: k > 1 and all(map(…)) was told "and needs Bool here, got List
+// (List Bool)".
+test("all(…) where a Bool goes names all pass", () => {
+  const { fill } = session();
+  const msg = "refused: all(…) isn't a question: whether every item passes is all pass(xs, (x) => …), any pass for some";
+  assert.equal(fill("a", ["xs", "x"], "show(x > 1 and all(map(xs, (d) => d < 2)))"), msg);
+  assert.equal(fill("b", ["xs"], "show(not all(xs))"), msg);
+  assert.equal(fill("c", ["xs"], "show(all(xs) or true)"), msg);
+  assert.equal(fill("d", ["xs"], "show(all pass(xs, (d) => d < 2))"), "d(xs) = show(‹all pass›(xs, (d) => d < 2))");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
