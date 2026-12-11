@@ -1961,3 +1961,20 @@ test("a handler's case is refused for its own reason before its done is filled (
   assert.doesNotMatch(why, /normal finish/);
   assert.match(text("replace", { at: "run", find: "□", text: "handle prog(); ask(p) → k; done(v) → v * 10" }), /run#\w+ : \(Int\) -> Int/);
 });
+
+// I918: the signs took 5e-324 · 0.2 for not 0, as a product of numbers
+// that aren't, so the divide by it had no Choice; at run time the product
+// underflows to 0, and first(…, else 3.0) gave 3 in the evaluator but
+// stopped "x / 0 has no answer" in compiled code. Two numbers written are
+// multiplied by the signs now.
+test("a product of two numbers written that underflows to 0 leaves the divide by it a Choice (I918)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "tiny", kind: "function", params: ["k"] });
+  assert.match(call("replace", { at: "tiny", find: "□", text: "print(show(1.0 / (5e-324 * 0.2)))" }).text, /tiny does Console while a Choice is open/);
+  assert.match(text("replace", { at: "tiny", find: "□", text: "print(show(1.0 / (2.0 * 0.5)))" }), /tiny#\w+ : \(a\) -\[Console\]-> Unit/);
+});
