@@ -40,7 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I1107 | `while (true) {}` and `loop {}` in the Fill box got the set and map hint ("{ isn't Ters") instead of the no-loops one that `while (x < 3) { … }` gets: the loops rule now comes before the braces. Found by daily QA (12-11). | #PR |
+| I1107 | `while (true) {}` and `loop {}` in the Fill box got the set and map hint ("{ isn't Ters") instead of the no-loops one that `while (x < 3) { … }` gets: the loops rule now comes before the braces. Found by daily QA (12-11). | #4232 |
 | I1106 | `xs.count(1)` was told count(xs, 1), and count counts a search's answers: a count method is now told length(keep(xs, (y) => y = 1)), length(keep(xs, f)) for a function, length(find(x, "a")) for a text and length(xs) with no input; count(xs, 1) says what count counts. Found by Editor lane QA. | #4230 |
 | I1104 | `absolute(-3)` said only that there's no function named absolute, and `absolute value(-3)` was told abs(value(-3)): both, and fabs, now say "did you mean abs?". Found by Language lane QA. | #4228 |
 | I1103 | `isNaN(x)`, `math.isnan(x)`, `x.isNaN()` and `isFinite(x)` said only that there's no function named isNaN: the hint now says a Float64 is always finite, so there's nothing to check, and a bound with no end is an Extended. Found by Editor lane QA. | #4226 |
