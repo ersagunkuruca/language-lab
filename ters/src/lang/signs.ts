@@ -20,6 +20,8 @@
 //
 // A product of two nonzero floats can still underflow to 0; a divisor
 // proved nonzero that underflows has no answer at run time all the same.
+// Two numbers written are multiplied here, so a product of them that is 0
+// is seen (I918).
 //
 // Prior art: sign analysis is abstract interpretation's first example
 // (Cousot and Cousot, POPL 1977); taking facts from branch tests is
@@ -328,7 +330,15 @@ export function signAnalysis(code: Code) {
     if (ADD.has(f) || f === INT_OPS.add) return plus(a(0), a(1));
     if (SUB.has(f) || f === INT_OPS.sub) return same ? ZERO : plus(a(0), flip(a(1)));
     if (NEGATE.has(f)) return flip(a(0));
-    if (MUL.has(f) || f === INT_OPS.mul) { const s = times(a(0), a(1)); return same ? s & NONNEG : s; }
+    if (MUL.has(f) || f === INT_OPS.mul) {
+      // Two numbers written: their product as a Float64 makes it, which
+      // can be 0 though neither is (5e-324 · 0.2 underflows): then a
+      // divide by it keeps its Choice, and first(1.0 / (5e-324 · 0.2),
+      // else 3.0) gives 3 on every target (I918).
+      const x = numLit(n.args[0], env), y = numLit(n.args[1], env);
+      if (x !== null && y !== null) { const v = x * y; return v > 0 ? POS : v < 0 ? NEG : ZERO; }
+      const s = times(a(0), a(1)); return same ? s & NONNEG : s;
+    }
     // (the one ÷ too, whatever the type: sqrt(0.5 / 2) needs no first)
     if (f === B.div || f === DIVIDE) return times(a(0), a(1) & NONZERO);
     if (f === B.sqrt || f === ALGEBRAIC_OPS.sqrt) return a(0) & POS ? (a(0) & ZERO ? NONNEG : POS) : ZERO;
