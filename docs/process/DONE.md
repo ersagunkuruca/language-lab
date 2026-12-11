@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I741 | `map(xs, x * 2)` led with "nothing fits whichever show or multiply is meant: map needs a function (a) -> b here, and a number isn't one; …": a value where map, keep, sort by, all pass and the like take a function now says to write it as one, as in (x) => x * 2. Found by Editor lane QA. | #4209 |
 | I739 | `as list(s)` on a Set was asked "did you mean as int?": as list, to list, list and the like with one input now name items of(s), and entries of for a map. Found by Language lane QA. | #4206 |
 | I740 | `item at(sort by(words(t), …), 0)` with the program's own words led with the html module's words ("sort by needs List a here, got Html"): a List's item at given 2 inputs now leads whichever reading. Found by Language lane QA. | #4206 |
 | I738 | `head xs` said only "nothing is named head xs here": head, tail, last, init and null with their input by a space now name item at, drop, take and xs = []. Found by Editor lane QA. | #4204 |

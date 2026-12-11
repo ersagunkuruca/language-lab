@@ -569,7 +569,7 @@ test("a pipe as its call, a return in braces, and a value where a function goes"
   assert.equal(fill("a", ["xs"], "show(xs |> map((x) => x))"), "refused: |> isn't Ters: call the function on it, as in map(xs, (x) => x)");
   assert.equal(fill("b", ["xs"], "show(sort(xs) |> reverse)"), "refused: |> isn't Ters: call the function on it, as in reverse(sort(xs))");
   assert.equal(fill("c", ["xs"], "show(map(xs, (x) => { return x + 1 }))"), "refused: Ters has no return: a definition's body is its value, as in f(x) = x + 1");
-  assert.equal(fill("d", ["xs", "x"], "show(map(xs, show(x)))"), "refused: map needs (a) -> b here, got Text; a function goes here, as in (x) => …");
+  assert.equal(fill("d", ["xs", "x"], "show(map(xs, show(x)))"), "refused: map takes a function here, and show(x) is a value: write it as one, as in (x) => show(x)");
   assert.equal(fill("e", ["xs"], "show(map(xs, () => 1))"), "refused: map needs (a) -> b here, got () -> a; the function map is given takes one input, as in (x) => …");
 });
 
@@ -706,7 +706,7 @@ test("a bracket closed by another, an open quote, a stray comma, two numbers sid
   assert.equal(fill("b", ["x"], 'show("a)'), 'refused: a " isn\'t closed: a text ends with ", as in "a"');
   assert.equal(fill("c", ["x"], "show(, 1)"), "refused: a comma with nothing before it: inputs and items are written a, b");
   assert.equal(fill("d", ["x"], "show(1 2)"), "refused: 1 2 is two values side by side: inputs and items are written with commas, as in [1, 2]");
-  assert.equal(fill("e", ["xs", "x"], "show(keep(xs, x > 1))"), "refused: keep needs (a) -[Choice]-> Bool here, got Bool; a function goes here, as in (x) => …");
+  assert.equal(fill("e", ["xs", "x"], "show(keep(xs, x > 1))"), "refused: keep takes a function here, and x > 1 is a value: write it as one, as in (x) => x > 1");
   assert.equal(fill("f", ["x"], 'show("say \\"hi\\"")'), 'f(x) = show("say \\"hi\\"")');
 });
 
@@ -757,6 +757,16 @@ test("a List's item at with two inputs leads whichever words is meant", () => {
   const msg = "refused: item at takes 3 inputs, given 2 (a List's item at takes what it gives past the end too, as in item at(xs, i, otherwise))";
   assert.equal(fill("a", ["x"], 'show(first(value of(item at(sort by(words(x), (w) => length(w)), 0)), else ""))'), msg);
   assert.equal(fill("b", ["x"], "show(item at(sort by(words(x), (w) => length(w)), 0, \"\"))"), 'b(x) = show(‹item at›(‹sort by›(words(x), (w) => length(w)), 0, ""))');
+});
+
+// I741: map(xs, x * 2) led with "nothing fits whichever show or multiply
+// is meant: map needs a function (a) -> b here, and a number isn't one; …".
+test("a value where a function goes is written as one", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs", "x"], "show(map(xs, x * 2))"), "refused: map takes a function here, and x * 2 is a value: write it as one, as in (x) => x * 2");
+  assert.equal(fill("b", ["xs", "x"], "show(keep(xs, x > 1))"), "refused: keep takes a function here, and x > 1 is a value: write it as one, as in (x) => x > 1");
+  assert.equal(fill("c", ["xs", "x"], "show(sort by(xs, length(x)))"), "refused: sort by takes a function here, and length(x) is a value: write it as one, as in (x) => length(x)");
+  assert.equal(fill("d", ["xs"], "show(map(xs, (x) => x * 2))"), "d(xs) = show(map(xs, (x) => x · 2))");
 });
 
 // I514: a reason that holds whichever meaning is taken leads, alone: a

@@ -791,6 +791,17 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // I724: map(xs, show(x)) said only "map needs (a) -> b here, got Text",
   // map(xs, () => 1) "got () -> a".
   // I735: or with an effect, keep(xs, x > 1) "needs (a) -[Choice]-> Bool".
+  // I741: map(xs, x * 2) led with "nothing fits whichever show or
+  // multiply is meant: map needs a function (a) -> b here, and a number
+  // isn't one; or …", and map(xs, show(x)) ended "as in (x) => …": the
+  // value given is written as the function, (x) => x * 2.
+  const given = /(?:^|: |; or )(\p{L}[\p{L} ]*?) needs (?:a function )?\(\w+\) -(?:\[[^\]]*\]-)?> \w+ here, (?:and a number isn't one|got (?!\()[^;]+)/u.exec(e.reason);
+  const at = given ? new RegExp(`(?<![\\p{L}\\p{N}_'])${given[1].replace(/ /g, "\\s+")}\\s*\\(`, "u").exec(text) : null;
+  let close = -1;
+  for (let i = at ? at.index + at[0].length : text.length, depth = 1; i < text.length; i++) { if ("([{".includes(text[i])) depth++; else if (")]}".includes(text[i]) && --depth === 0) { close = i; break; } }
+  const valueArg = at && close > 0 ? topLevel(text.slice(at.index + at[0].length, close))?.[1]?.trim() : undefined;
+  const named = valueArg && !/=>|↦|->/.test(valueArg) ? /(?<![\p{L}\p{N}_'])([\p{L}_][\p{L}\p{N}_']*)(?!\s*[(\p{L}])/u.exec(valueArg)?.[1] : undefined;
+  if (given && valueArg && named) return { ...e, reason: `${given[1]} takes a function here, and ${valueArg} is a value: write it as one, as in (${named}) => ${valueArg}` };
   const wanting = /^(\p{L}[\p{L} ]*?) needs \((\w+)\) -(?:\[[^\]]*\]-)?> \w+ here, got (.+)$/u.exec(e.reason);
   if (wanting && /^\(\) ->/.test(wanting[3])) return { ...e, reason: `${e.reason}; the function ${wanting[1]} is given takes one input, as in (x) => …` };
   if (wanting && !/^\(/.test(wanting[3])) return { ...e, reason: `${e.reason}; a function goes here, as in (x) => …` };
