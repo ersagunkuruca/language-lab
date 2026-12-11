@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I1106 | `xs.count(1)` was told count(xs, 1), and count counts a search's answers: a count method is now told length(keep(xs, (y) => y = 1)), length(keep(xs, f)) for a function, length(find(x, "a")) for a text and length(xs) with no input; count(xs, 1) says what count counts. Found by Editor lane QA. | #4230 |
 | I1104 | `absolute(-3)` said only that there's no function named absolute, and `absolute value(-3)` was told abs(value(-3)): both, and fabs, now say "did you mean abs?". Found by Language lane QA. | #4228 |
 | I1103 | `isNaN(x)`, `math.isnan(x)`, `x.isNaN()` and `isFinite(x)` said only that there's no function named isNaN: the hint now says a Float64 is always finite, so there's nothing to check, and a bound with no end is an Extended. Found by Editor lane QA. | #4226 |
 | I1102 | `x.upper() ++ "a"` said "++ needs a value after it": the dangling-operator check saw the text after the operator as blank. It now reads each text as a value, and the hint names uppercase(x). Found by Editor lane QA. | #4224 |

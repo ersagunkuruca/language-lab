@@ -886,6 +886,16 @@ test("absolute and absolute value are told abs", () => {
   assert.equal(fill("b", [], "show(absolute value(-3))"), "refused: there's no function named absolute value; did you mean abs?");
 });
 
+// I1106: xs.count(1) was told count(xs, 1), and count counts a search's
+// answers.
+test("a count method is told length of keep", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.count(1))"), "refused: there's no function named xs.count: how many items are 1 is length(keep(xs, (y) => y = 1))");
+  assert.equal(fill("b", ["xs"], "show(xs.count((y) => y > 1))"), "refused: there's no function named xs.count: how many items pass is length(keep(xs, (y) => y > 1))");
+  assert.equal(fill("c", ["x"], 'show(x.count("a"))'), 'refused: there\'s no function named x.count: how many times a text holds a part is length(find(x, "a"))');
+  assert.equal(fill("d", ["xs"], "show(count(xs, 1))"), "refused: count takes 1 input, given 2: it counts a search's answers; how many items pass is length(keep(xs, (x) => …))");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
