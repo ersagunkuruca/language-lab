@@ -730,9 +730,28 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       else if (e instanceof ArithError) { const w = s.resolve(want); err(id, aNumber && w.t === "con" ? `${what ? what + " " : ""}needs ${show(w)} here, and a number isn't one` : `${what ? what + ": " : ""}${show(got)} isn't ${ARITH_WHAT[e.kind]}`); }
       else if (e instanceof FractionError) err(id, `${what ? what + ": " : ""}a number with a fraction part can't be an Int`);
       else if (e instanceof PlainError) err(id, `${what ? what + ": " : ""}${show(got)} has functions in it, and only plain data can be used here`);
+      // A type that would hold itself (I920: `[h, go(t)]` for cons(h,
+      // go(t)) said "expected (List a) -> a, got (List a) -> List a").
+      else if (e instanceof TypeError && /infinite type/.test(e.message)) err(id, `${what ? what + ": " : ""}${holdsItself(id) ?? `this would need a type that holds itself: expected ${show(want)}, got ${show(got)}`}`);
       else if (e instanceof TypeError) err(id, `${what ? what + ": " : ""}expected ${show(want)}, got ${show(got)}`);
       else throw e;
     }
+  };
+  // A definition of the group called as an item of a list written out
+  // under id, `[h, go(t)]`: its answer would be a list holding itself.
+  const holdsItself = (id: Id): string | null => {
+    for (const x of subtree(code, id)) {
+      const n = code.nodes[x];
+      if (!isCall(n) || code.nodes[n.fn]?.kind !== "ref" || (code.nodes[n.fn] as NodeOf<"ref">).target !== S.listOf) continue;
+      for (const a of n.args) {
+        const c = code.nodes[a];
+        const f = isCall(c) && code.nodes[c.fn]?.kind === "ref" ? (code.nodes[c.fn] as NodeOf<"ref">).target : undefined;
+        if (!f || !current.includes(f)) continue;
+        const name = nm(f);
+        return `${name}'s answer would be a list holding itself: [x, ${name}(…)] holds ${name}'s whole list as one item, where cons(x, ${name}(…)) puts x in front of it`;
+      }
+    }
+    return null;
   };
 
   // --- types of data

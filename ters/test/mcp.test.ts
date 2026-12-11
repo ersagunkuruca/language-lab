@@ -1740,7 +1740,8 @@ test("a method's name told as Ters spells it, or said to be nothing's (I900)", a
   const said = (body: string) => { try { return text("replace", { at: "tidy", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
   assert.match(said('k.startsWith("a")'), /as in starts with\(k, "a"\)\s/);
   assert.match(said('k.join(",")'), /as in join all\(k, ","\)\s/);
-  assert.match(said("k.trim()"), /as in trim\(k\), though nothing is named trim\s/);
+  // (I1111: trim is now told the library has none.)
+  assert.match(said("k.trim()"), /no function named k\.trim: the library has none that cuts the spaces off a text\s/);
   assert.match(said("float(k)"), /no function named float; did you mean as float64/);
 });
 
@@ -1994,4 +1995,20 @@ test("steps in parentheses ending in a match with cases on lines read, the brack
   const out = text("replace", { at: "pick", find: "□", text: "match xs\n  [a, b] → (s = a + b; match s\n    0 → 100\n    otherwise → s\n  )\n  otherwise → { n = length(xs); match n\n    0 → -1\n    otherwise → n }" });
   assert.match(out, /pick#\w+ : \(List \w+\) -> \w+/);
   assert.match(text("eval", { text: "[pick([1, -1]), pick([2, 3]), pick([]), pick([4, 5, 6])]" }), /^= \[100, 5, -1, 3\] /);
+});
+
+// I920: `[h, go(t)]` written for cons(h, go(t)) was refused "expected
+// (List a) -> a, got (List a) -> List a", an occurs check said as a
+// mismatch; it now names the list holding itself and cons.
+test("a recursive call written as a list's item is said to make a list holding itself (I920)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "go", kind: "function", params: ["xs"] });
+  const why = call("replace", { at: "go", find: "□", text: "match xs\n  [] → []\n  [h, ..t] → [h, go(t)]" }).text;
+  assert.match(why, /go's answer would be a list holding itself: \[x, go\(…\)\] holds go's whole list as one item, where cons\(x, go\(…\)\) puts x in front of it/);
+  assert.match(text("replace", { at: "go", find: "□", text: "match xs\n  [] → []\n  [h, ..t] → cons(h, go(t))" }), /go#\w+ : \(List \w+\) -> List \w+/);
 });
