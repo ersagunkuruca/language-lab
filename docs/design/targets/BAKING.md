@@ -195,8 +195,11 @@ Each target finds the bytes its own way:
 - **G16d**: the decisions entry, and build-web baking what the weighing
   keeps (G16d1, done), with the bytes and the weighing kept in the store
   so a rebuild runs nothing (G16d2, done).
-- **G16e**: lists, records of arrays, and Bytes, beyond an Array of
-  records.
+- **G16e1** (done): Arrays, and records holding them. An Array is
+  written as a list is (its length, then its items) and read back with
+  `array of`, so the glider's hills (G29d) can be read by position.
+  Test: compiler/test/bake-file.test.ts.
+- **G16e**: lists whose items hold lists, and Bytes.
 
 G17 then bakes a lightmap of rain-page's glass from its lamps through
 this.
