@@ -962,6 +962,13 @@ test("a map's set and in are told put and has key", () => {
   assert.equal(fill("b", ["m"], 'show("a" in m)'), 'refused: x in xs isn\'t read: whether a list holds an item is contains(xs, 1), a text a part contains text(t, "a"), and a map a key has key(m, "a")');
 });
 
+// I1115: even(x) was asked "did you mean event?".
+test("even and odd are told the remainder by 2", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(even(x))"), "refused: there's no function named even: a number is even when remainder(x, 2) = 0");
+  assert.equal(fill("b", ["x"], "show(x.isOdd())"), "refused: there's no function named x.isOdd: a number is odd when remainder(x, 2) ≠ 0");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
