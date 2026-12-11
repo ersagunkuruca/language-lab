@@ -939,6 +939,13 @@ test("trim and strip say the library has none", () => {
   assert.equal(fill("b", ["x"], "show(x.strip())"), "refused: there's no function named x.strip: the library has none that cuts the spaces off a text");
 });
 
+// I1112: ", ".join(xs) was told join all(", ", xs), the separator first.
+test("a separator's join is told join all with the separator last", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], 'show(", ".join(x))'), 'refused: there\'s no field named join: texts are joined with join all(x, ", ")');
+  assert.equal(fill("b", ["x"], 'show("".join(map(x, show)))'), 'refused: there\'s no field named join: texts are joined with join all(map(x, show), "")');
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
