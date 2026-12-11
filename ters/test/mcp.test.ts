@@ -2045,3 +2045,24 @@ test("a function given itself is told its type would hold itself (I922)", async 
   assert.match(call("replace", { at: "ap", find: "□", text: "f(ap)" }).text, /ap is given as a value inside its own definition here, so its type would hold itself/);
   assert.match(text("replace", { at: "ap", find: "□", text: "f(1)" }), /ap#\w+ : /);
 });
+
+// I923: a run that reaches a hole, here a match read without one of its
+// type's cases, printed the evaluator's stack; it now says which case.
+test("a run stopping at a match's missing case names it (I923)", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  text("open", { path: dir });
+  text("define", { name: "got", kind: "function", params: ["o"] });
+  text("replace", { at: "got", find: "□", text: "match o\n  some(v) → v" });
+  text("define", { name: "main", kind: "function", params: [] });
+  text("replace", { at: "main", find: "□", text: "print(show(got(none)))" });
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, "../cli/ters.ts"), "run", dir, "--evaluator"], { encoding: "utf8" });
+  assert.equal(r.stderr.trim(), "ters: the program reached a hole: got's match has no case for none yet. Write that case, or an otherwise case for the rest");
+  assert.equal(r.status, 1);
+});
