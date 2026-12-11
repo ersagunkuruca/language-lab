@@ -283,6 +283,19 @@ test("a first and then a count of a search of the same type each run their own l
   assert.equal(p.run("0").out, "[-1, 3]\n");
 });
 
+// A first inside an all's path: the first's pieces set the split and
+// counts after the all's piece had read them, so the all ran its one
+// choice as four and printed [-1, -1, -1, -1] (I829, Language lane fuzz).
+test("a first inside an all's path leaves the all's split as it was natively (I829)", { skip }, () => {
+  for (const [by, want] of [[S.all, "[-1]\n"], [S.count, "1\n"]] as const) {
+    const p = built(/lab_par_search_\d\(/, false, (k) => k.call(S.print, k.call(SHOW_ANY, searchBy(k, by, k.thunk(() =>
+      k.call(S.first, k.thunk(() => k.call(INT_OPS.quotient, k.int(-1), k.call(S.oneOf, k.list(k.int(0), k.int(1), k.int(2), k.int(3))))), k.thunk(() => k.int(9))))))));
+    assert.equal(p.evaluator, want);
+    assert.equal(p.run("3").out, want);
+    assert.equal(p.run("0").out, want);
+  }
+});
+
 // A search whose first choice has one item (C43 deeper splits): the
 // second choice's items run on threads, the answers in order, and an abort
 // the first in order's.
