@@ -17,6 +17,8 @@ import { kids, mapKids, mapLocals, type CoreIR, type SExpr, type SFunc } from ".
 type Closure = SExpr & { k: "closure" };
 
 const walk = (e: SExpr, f: (x: SExpr) => void) => { f(e); kids(e).forEach((x) => walk(x, f)); };
+// Whether e reads a closure's captures.
+const reads = (e: SExpr): boolean => e.k === "cap" || kids(e).some(reads);
 // A place: function h's input m.
 const key = (h: number, m: number) => `${h} ${m}`;
 
@@ -30,7 +32,10 @@ export function closureParts(ir: CoreIR): number {
   const code = new Map<string, { l: number; shape: number } | null>();
   funcs.forEach((f, h) => {
     if (codes.has(h) || f.multi || f.spends || f.budgeted) return;
-    f.params.forEach((t, m) => { if (typeof t !== "string" && "params" in t && !derived.has(t.key)) code.set(key(h, m), { l: -1, shape: -1 }); });
+    // A copy of a closure's code called directly (closure-args.ts) still
+    // reads its own closure, input 0, by its captures.
+    const own = reads(f.body);
+    f.params.forEach((t, m) => { if (typeof t !== "string" && "params" in t && !derived.has(t.key) && !(m === 0 && own)) code.set(key(h, m), { l: -1, shape: -1 }); });
   });
   funcs.forEach((f) => walk(f.body, (x) => {
     if (x.k !== "call") return;
