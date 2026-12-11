@@ -903,6 +903,13 @@ test("while (true) {} and loop {} are told there are no loops", () => {
   assert.equal(fill("b", [], "show(loop {})"), "refused: Ters has no loops: a function calls itself, or map, keep or for each goes over a list");
 });
 
+// I1108: xs.head with no xs said only "nothing is named xs here".
+test("head and tail on a name nothing has are told the Ters form", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(xs.head)"), "refused: nothing is named xs here: a list's first item is item at(xs, 0, otherwise); did you mean x?");
+  assert.equal(fill("b", ["x"], "show(xs.tail)"), "refused: nothing is named xs here: a list's rest is drop(xs, 1); did you mean x?");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

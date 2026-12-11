@@ -2070,7 +2070,16 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       if (fn) return { error: `there's no field named ${word}; ${word} is a function: ${word}(${unchained(recv, Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return k === "def" || k === "builtin"; }).map((id) => names[id])) ?? recv})` };
       return { error: `there's no field named ${word}${closest(word, Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]), scope)}` };
     }
-    return typedOut(t.slice(0, dot), code, names, scope);
+    // I1108: xs.head with no xs said only "nothing is named xs here",
+    // where xs.length is told the Ters form.
+    const read = typedOut(t.slice(0, dot), code, names, scope);
+    const recv = operandBefore(t.slice(0, dot));
+    if ("error" in read && /^nothing is named /.test(read.error) && /^(head|tail)$/.test(field)) {
+      const hint = field === "head" ? `a list's first item is item at(${recv}, 0, otherwise)` : `a list's rest is drop(${recv}, 1)`;
+      const [said, mean] = read.error.split(/(?=; did you mean )/);
+      return { error: `${said}: ${hint}${mean ?? ""}` };
+    }
+    return read;
   }
   // A match isn't read from text yet (E178): say where one is (I142).
   const kw = /^(match|fold)\s+(\S.*)$/.exec(t);
