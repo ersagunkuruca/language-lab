@@ -862,6 +862,14 @@ test("a not or minus before a method call is left out of the value", () => {
   assert.equal(fill("c", ["x"], 'show(not x.startsWith("a"))'), 'refused: there\'s no function named x.startsWith: a function is called on the value, as in starts with(x, "a")');
 });
 
+// I1102: x.upper() ++ "a" said "++ needs a value after it": the text
+// after the operator was blanked out.
+test("an operator before a text has a value after it", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], 'show(x.upper() ++ "a")'), "refused: there's no field named upper: a function is called on the value, as in uppercase(x)");
+  assert.equal(fill("b", ["x"], 'show(x.upper() + "a")'), "refused: there's no field named upper: a function is called on the value, as in uppercase(x)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
