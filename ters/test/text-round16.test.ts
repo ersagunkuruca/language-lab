@@ -733,6 +733,15 @@ test("all(…) where a Bool goes names all pass", () => {
   assert.equal(fill("d", ["xs"], "show(all pass(xs, (d) => d < 2))"), "d(xs) = show(‹all pass›(xs, (d) => d < 2))");
 });
 
+// I738: head xs said only "nothing is named head xs here".
+test("Haskell's list words with their input by a space", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(head xs)"), "refused: head xs isn't read: a list's first item is item at(xs, 0, otherwise)");
+  assert.equal(fill("b", ["xs"], "show(tail xs)"), "refused: tail xs isn't read: a list without its first item is drop(xs, 1)");
+  assert.equal(fill("c", ["xs"], "show(null xs)"), "refused: null xs isn't read: whether a list is empty is xs = []");
+  assert.equal(fill("d", ["xs"], "show(init xs)"), "refused: init xs isn't read: a list without its last item is take(xs, length(xs) - 1)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
