@@ -288,5 +288,7 @@ would keep us a Lisp; docs/process/TESTING.md has the reasoning).
 ## Ids and sizes
 
 Ids are a lane letter and a number (`E3`, `C12`, `L7`), never reused, and an
-item keeps its id if it changes lane. Sizes: **S** a few hours, **M** about a
+item keeps its id if it changes lane. The daily editor QA pass files its finds
+from its own block, I9000 to I9099, so no lane's block takes them; lanes don't
+number from it. Sizes: **S** a few hours, **M** about a
 day, one PR, **L** several PRs or a design note first.
