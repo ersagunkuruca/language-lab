@@ -46,6 +46,12 @@ const programs: Program[] = [
   { want: "40000\n", effects: [["Ask", "ask() returns Int"]], defs: [["go", ["n"], "if n = 0 then 0 else ask() + go(n - 1)"]], main: "print(show(handle go(20000); ask() → 2))" },
   { want: "60000\n", effects: [["Ask", "ask() returns Int"]], defs: [["go", ["n"], "if n = 0 then 0 else go(n - 1) + ask()"]], main: "print(show(handle go(20000); ask() → 3))" },
   { want: "(45000, 8, 0)\n", defs: [["ev", ["n"], "if n = 0 then 0 else 1 + od(n - 1)"], ["od", ["n"], "if n = 0 then 0 else 2 + ev(n - 1)"]], main: "print(show((ev(30000), od(5), ev(0))))" },
+  // Two tree walks calling each other twice a node (I806): the other's
+  // match put in place twice in one sum, each taken out with the rest of
+  // the sum in its branches; a call of another function given first
+  // (tick, which prints) still runs first.
+  { want: "30001\n", types: [["Tree", "leaf", ["pair(a: Tree, b: Tree)"]]], defs: [["sa", ["t"], "match t\n  leaf → 1\n  pair(a, b) → sb(a) + sb(b)"], ["sb", ["t"], "match t\n  leaf → 2\n  pair(a, b) → sa(a) + sa(b)"], ["mk", ["n"], "if n = 0 then leaf else pair(mk(n - 1), leaf)"]], main: "print(show(sa(mk(20000))))" },
+  { want: "3\n5\n3\n5\n23\n", types: [["Tree", "leaf", ["pair(a: Tree, b: Tree)"]]], defs: [["tick", ["x"], "{ print(show(x)); x }"], ["sa", ["t"], "match t\n  leaf → 1\n  pair(a, b) → tick(3) + sb(a) + sb(b)"], ["sb", ["t"], "match t\n  leaf → 2\n  pair(a, b) → tick(5) + sa(a) + sa(b)"], ["mk", ["n"], "if n = 0 then leaf else pair(mk(n - 1), leaf)"]], main: "print(show(sa(mk(4))))" },
 ];
 
 test("recursion going down a count runs twenty thousand deep on WebAssembly (I802)", () => {
