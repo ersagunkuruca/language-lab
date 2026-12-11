@@ -619,6 +619,7 @@ export function readError(text: string, error: string, code: Code, names: Names,
 // there, the hole's inputs and lets first: x * 2 in double(x). A call
 // reads as it prints, sqrt(x + 1), so it takes one fill, not two.
 export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: string, defId?: Id, swapped = false): TEdit {
+  text = tablesIn(text);
   const all = { ...display, ...names };
   const scope = new Map<string, Id>();
   for (const d of code.defs) if (all[d]) scope.set(all[d], d);
@@ -2486,6 +2487,69 @@ function lastDot(text: string): number {
     else if (c === "." && depth === 0 && /[^\s\d.]/u.test(text[i + 1] ?? "")) at = i;
   }
   return at;
+}
+
+// A map or a set written as the views print one (I1124), a table under the
+// name that builds it, a row an entry, key left:
+//   ‹as map›
+//     "a" → 2
+//     "b" → -1,
+// is that name given the list the rows spell, `‹as map›([("a", 2), ("b", -1)]),`.
+// It read nowhere ("“‹as” isn't read"). A set's rows are a value each, one
+// word or bracketed, so the head of an if or a match isn't taken for one.
+export function tablesIn(text: string): string {
+  if (!text.includes("\n")) return text;
+  const lines = text.split("\n");
+  const indent = (l: string) => l.length - l.trimStart().length;
+  const KEYWORD = /(?:^|\s)(?:if|then|else|match|fold|handle|with|to|apply|and|or|not|otherwise|in|case|returns|later)(?:\s|$)/;
+  // Where a row's → is, outside brackets and text.
+  const arrow = (t: string): number => {
+    let depth = 0, quoted = false;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; continue; }
+      if (c === '"') quoted = true;
+      else if ("([{‹".includes(c)) depth++;
+      else if (")]}›".includes(c)) depth--;
+      else if (!depth && (c === "→" || (c === "-" && t[i + 1] === ">"))) return i;
+    }
+    return -1;
+  };
+  // One word, a literal, or one bracketed group: no space outside brackets.
+  const atom = (t: string): boolean => {
+    let depth = 0, quoted = false;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; continue; }
+      if (c === '"') quoted = true;
+      else if ("([{‹".includes(c)) depth++;
+      else if (")]}›".includes(c)) depth--;
+      else if (!depth && /\s/.test(c)) return false;
+    }
+    return depth === 0 && t.length > 0 && !/^[+*/^=<>≤≥≠·−-]{1,2}$/.test(t);
+  };
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const head = /^(\s*|.*[=(,\[→]\s*)(‹[^‹›]+›|[\p{L}_][\p{L}\p{N}_' ]*?)\s*$/u.exec(lines[i]);
+    const at = indent(lines[i]);
+    let j = i + 1;
+    while (j < lines.length && indent(lines[j]) > at && indent(lines[j]) === indent(lines[i + 1])) j++;
+    const rows = lines.slice(i + 1, j).map((l) => l.trim());
+    const last = rows.at(-1)?.replace(/,$/, "");
+    if (!head || KEYWORD.test(head[2].replace(/[‹›]/g, "")) || !rows.length || (j < lines.length && indent(lines[j]) > at) || rows.slice(0, -1).some((r) => r.endsWith(","))) { out.push(lines[i]); continue; }
+    const cells = [...rows.slice(0, -1), last!];
+    // A case's pattern (cons(h, t) with so far) is no key.
+    const map = cells.every((r) => arrow(r) > 0 && !KEYWORD.test(r.slice(0, arrow(r)).trim()));
+    if (!map && !cells.every(atom)) { out.push(lines[i]); continue; }
+    const items = cells.map((r) => {
+      if (!map) return r;
+      const k = arrow(r), w = r[k] === "→" ? 1 : 2;
+      return `(${r.slice(0, k).trim()}, ${r.slice(k + w).trim()})`;
+    });
+    out.push(`${head[1]}${head[2]}([${items.join(", ")}])${rows.at(-1)!.endsWith(",") ? "," : ""}`);
+    i = j - 1;
+  }
+  return out.join("\n");
 }
 
 // The arguments of a call, split at its own commas: none inside brackets
