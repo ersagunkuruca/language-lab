@@ -794,9 +794,11 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
               // Its rows, for a host given it whole (C348: the frame's draw
               // given the flock's birds): each item a record made of its
               // leaves, a record in a field one of its own.
+              // A Float32 field is its number (C373), a column of its own,
+              // not a record of one (G29c1: the glider's motes drawn).
               if (m[1] === "rows") {
                 let l = 0;
-                const row = (t: RType): string => made(t.variant, t.fields.map((x) => (isRecord(x.t) && !x.t.mutable && x.t.fields.length ? row(x.t) : `c.c${l++}[k]`)));
+                const row = (t: RType): string => made(t.variant, t.fields.map((x) => (isRecord(x.t) && !isFloat32(x.t) && !x.t.mutable && x.t.fields.length ? row(x.t) : `c.c${l++}[k]`)));
                 const made1 = row(ir.arrays[Number(m[4])].item as RType);
                 return `R.rowsOf(${xs[0]}, ${l}, (c, k) => ${made1})`;
               }
