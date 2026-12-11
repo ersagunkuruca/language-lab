@@ -1939,3 +1939,25 @@ test("a generic function's open-number divide keeps its Choice (I916)", async ()
   assert.match(call("replace", { at: "say", find: "□", text: "print(show(half(0)))" }).text, /say does Console while a Choice is open/);
   assert.match(text("replace", { at: "say", find: "□", text: "print(show(first(half(0), else 0)))" }), /say#\w+ : \(a\) -\[Console\]-> Unit/);
 });
+
+// I917: a handler's case refused for its own reason, `ask(p) → one of([1,
+// 2])` (an answer must be one value), was refused "a handler's normal
+// finish is a function written in place": the text reader fills the cases
+// before `done(v) → …`, and the check took the finish not written yet for
+// one that isn't a function.
+test("a handler's case is refused for its own reason before its done is filled (I917)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Ask", kind: "effect", params: [], first: "ask(p: Text) returns Int" });
+  text("define", { name: "prog", kind: "function", params: [] });
+  text("replace", { at: "prog", find: "□", text: 'ask("x") + 1' });
+  text("define", { name: "run", kind: "function", params: ["k"] });
+  const why = call("replace", { at: "run", find: "□", text: "handle prog(); ask(p) → one of([1, 2]); done(v) → v" }).text;
+  assert.match(why, /the answer to ask must be one value/);
+  assert.doesNotMatch(why, /normal finish/);
+  assert.match(text("replace", { at: "run", find: "□", text: "handle prog(); ask(p) → k; done(v) → v * 10" }), /run#\w+ : \(Int\) -> Int/);
+});
