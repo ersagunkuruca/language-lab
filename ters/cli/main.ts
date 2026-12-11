@@ -99,6 +99,7 @@ const { lowerScalar } = compiles ? await import("../../compiler/src/scalar.ts") 
 const { Aborted: CoreAborted, FAIL, Unsupported, codeLines, coreCall, coreMap, coreModule, hostOpsOf, loadCoreJs, lowerCore, plainValue, printedMain, runCoreMain, runPrintedMain } = compiles ? await import("../../compiler/src/core-js.ts") : ({} as typeof import("../../compiler/src/core-js.ts"));
 const { withInverses } = compiles ? await import("../../compiler/src/inverses.ts") : ({} as typeof import("../../compiler/src/inverses.ts"));
 const { withOperationLambdas } = compiles ? await import("../../compiler/src/operation-values.ts") : ({} as typeof import("../../compiler/src/operation-values.ts"));
+const { withEvidence } = compiles ? await import("../../compiler/src/evidence.ts") : ({} as typeof import("../../compiler/src/evidence.ts"));
 const { withCharacterMaps } = compiles ? await import("../../compiler/src/character-maps.ts") : ({} as typeof import("../../compiler/src/character-maps.ts"));
 const { recordings, webCorePage, folderFiles } = compiles ? await import("./web.ts") : ({} as typeof import("./web.ts"));
 const { androidHostsC, nativeAppFolder } = compiles ? await import("./native-app.ts") : ({} as typeof import("./native-app.ts"));
@@ -358,10 +359,21 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
   const q01 = withOperationLambdas(q00.code, q00.info, q00.names);
   // A map over a text's characters, a fold over them (C239).
   const q0 = withCharacterMaps(q01.code, q01.info, q01.names);
-  const { q, root } = !page && valueMain(q0.info, main) ? printingMain(q0, main) : { q: q0, root: main };
-  const handled = new Set(nodesOfKindIn(q.code.nodes, "arm").flatMap((n) => (n.kind === "arm" ? [n.variant] : [])));
-  const hosted = new Set(ownOperations(q.code).flatMap((op) => (handled.has(op) ? [] : effectOfOperation(q.code, op) ?? [])));
-  const lowered = lowerScalar(q.code, q.info, q.names, [root], { data: true, dataKeys: true, releases: true, handlers: true, passing: wasm, hosted, threads: !wasm, cells: true, closureArgs: true });
+  const { q: q1, root } = !page && valueMain(q0.info, main) ? printingMain(q0, main) : { q: q0, root: main };
+  const lowerQ = (q: typeof q1) => {
+    const handled = new Set(nodesOfKindIn(q.code.nodes, "arm").flatMap((n) => (n.kind === "arm" ? [n.variant] : [])));
+    const hosted = new Set(ownOperations(q.code).flatMap((op) => (handled.has(op) ? [] : effectOfOperation(q.code, op) ?? [])));
+    return lowerScalar(q.code, q.info, q.names, [root], { data: true, dataKeys: true, releases: true, handlers: true, passing: wasm, hosted, threads: !wasm, cells: true, closureArgs: true });
+  };
+  // Handlers whose cases answer in place, passed as values (evidence.ts);
+  // where the target then refuses main (simulated's world on WebAssembly,
+  // whose finish uses its effect again), the program as written.
+  let q = process.env.TERS_NO_EVIDENCE ? q1 : withEvidence(q1.code, q1.info, q1.names, [root]);
+  let lowered = lowerQ(q);
+  if (q.code !== q1.code && !lowered.funcs.some((g) => g.def === root && !g.inner)) {
+    q = q1;
+    lowered = lowerQ(q1);
+  }
   // A map writes into the array it was given (C60 c2): in place where
   // nothing else counts it.
   // An array a function walks by its rests, read by position, with no

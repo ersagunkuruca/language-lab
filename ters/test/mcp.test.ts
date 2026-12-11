@@ -2186,3 +2186,19 @@ test("an open Choice from a divide names the divide (I930)", async () => {
   const why = call("replace", { at: "say", find: "□", text: "print(show(k([1.0, 2.0])))" }).text;
   assert.match(why, /The Choice: a divide by length\(xs\) may have no answer, called through k$/);
 });
+
+// I931: first(maximum(xs), else 0.0) said only "first needs Extended a here,
+// and a number isn't one"; it says what an Extended holds and to match it.
+test("a number where an Extended goes is told to match the Extended (I931)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "say", kind: "function", params: [] });
+  const why = call("replace", { at: "say", find: "□", text: "print(show(first(maximum([3.0, 9.0]), else 0.0)))" }).text;
+  assert.match(why, /first needs Extended a here, and a number isn't one: an Extended is finite\(x\), minus infinity or plus infinity, as maximum and minimum give: match it to take x out/);
+  const plus = call("replace", { at: "say", find: "□", text: "print(show(maximum([1.0, 2.0]) + 1.0))" }).text;
+  assert.match(plus, /match it to take x out/);
+});

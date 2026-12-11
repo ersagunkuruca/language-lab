@@ -6554,3 +6554,146 @@ handler. (I754)
 field was refused in the report's long body ("as float64 needs Float32 or
 Algebraic or Fixed here, got Int") but taken in a definition of its own;
 the count was made a Float64. Not narrowed; no row until it is.
+
+## Game round 7: the glider against C and JavaScript by hand (2026-12-11, G29g)
+
+`compiler/gaps/glider` is the glider game (`ters/examples/glider-page`,
+G29a to G29e) run as a program. First it makes the land: 129 by 129
+corners, each lit by the low sun, with a walk of 48 steps toward the sun
+to find shadows. It prints the sum of their light. Then it flies the
+first course with the right key held: the glider circles, comes down
+slowly, crashes, waits a second and a half, and starts over. That covers
+flight, the 240 motes, thermals, rings, the ground lookup, crashes and
+restarts. It logs every 600 ticks.
+
+The drawing is not compared. The plan said "by hand in JS and WebGPU",
+but headless Chromium here has no working WebGPU (SwiftShader loses the
+device once a canvas presents, round 6), and the page's draws are the
+same calls by hand or not. The CPU side of a tick is what differs.
+
+It was chosen because it is the first game round on a whole game, not a
+piece of a demo. A tick is small and typical of games: one record of
+state (the flight) made again each tick, a list of 240 Float32 records
+mapped each tick, and a few lookups.
+
+Files:
+- `compiler/gaps/glider/`: the program, made from the page by replacing
+  `main` and adding `lit sum`, `risen sum`, `line` and `flew` (the
+  script is in the project's files, `game-glider/g29g.ts`).
+- `compiler/gaps/glider.ideal.js` and `glider.ideal.c`: the same game by
+  hand, as a game programmer writes it. The land is two Float32 arrays,
+  the motes six arrays changed in place, and the glider a few local
+  numbers. The arithmetic is the same and in the same order.
+- `compiler/test/glider-round.test.ts`: compiled JavaScript prints what
+  the hand-written JavaScript prints, through a crash and a restart.
+- `compiler/gaps/bench-glider.ts`: the table below.
+
+**Correctness.** `ters compile`, `ters native`, `ters wasi`, the
+JavaScript and the C print the same lines at 360,000 ticks, 601 lines
+each. One difference had to be fixed in the C: `%.6f` rounds a tie to
+even, and `show decimals` rounds it away from zero (29126.8515625).
+
+### Results
+
+```
+0 ticks (the land only)
+C                             0.04 s    1.0x
+JS by hand                    0.09 s    2.1x
+ters native, one thread       0.06 s    1.4x
+ters native                   0.06 s    1.4x
+ters wasi                     0.14 s    3.2x
+ters compile, one thread      0.16 s    3.7x
+ters compile                  0.14 s    3.4x
+
+360000 ticks (100 minutes of flying)
+C                             0.12 s    1.0x
+JS by hand                    0.50 s    4.2x
+ters native, one thread       1.22 s   10.3x
+ters native                   1.21 s   10.2x
+ters wasi                     2.18 s   18.4x
+ters compile, one thread      6.20 s   52.3x
+ters compile                  5.08 s   42.8x
+```
+
+`RUNS=3 node compiler/gaps/bench-glider.ts 0 360000` on main of
+2026-12-11 (8813510), as processes with start-up included.
+
+Taking the land away, one tick costs:
+
+| way | per tick | against JS by hand |
+|---|---|---|
+| C | 0.22 µs | |
+| JS by hand | 1.1 µs | 1x |
+| ters native | 3.2 µs | 2.9x |
+| ters wasi | 5.7 µs | 5x |
+| ters compile | 13.7 µs | 12x |
+
+A page has 16.7 ms a frame, so even compiled JavaScript's 14 µs is far
+from a problem today. The gaps matter as the motes and the flight grow,
+and they are the same gaps every game will meet.
+
+The land is close: compiled JavaScript makes it in about 0.10 s and the
+hand-written JavaScript in about 0.05 s. The page bakes it anyway
+(G29d1), so it costs a page nothing at start.
+
+### Where the time goes (compiled JavaScript, `node --cpu-prof`)
+
+- 57%: the motes' map (`map(f.motes, risen)`): 36% in `risen`, 21% in
+  the map's fold.
+- 30%: the tick itself (`flew` with `ticked` inlined into it).
+- 6%: the collector.
+
+Native (gprof): 82% in the motes' map and 13% in `risen`.
+
+### The gaps, ranked
+
+**GL1. The motes are mapped into new columns each tick, not in place.**
+`f.motes` is held as columns (G29c), and the old flight is dead once
+`ticked` makes the next one. Yet each tick makes four new Float32Arrays
+and two Arrays of 240 (`f117`). Native makes a new array and pushes into
+it (`lab_array_map_risen_value`). The hand-written versions write each
+mote in place. owned-arrays.ts maps in place when nothing else holds
+the array. Here the array is a field of the flight record, and the
+record is taken apart and made again in the same tick; that is the case
+to teach it. (G30a)
+
+*G30a, done.* Neither of those was it: holders.ts lost the flight in
+two places. `on pad`, inlined, makes `minus(p, pad.middle)` keeping p's
+y as it is, which counted as possibly written into p, so as giving the
+flight away; that make is only read, so now it doesn't. And the log's
+`risen sum` reads `m.rise` through a record of the mote's, which
+item-takes.ts took as moving the motes out of their array. With both
+fixed, `ticked` maps `f.motes` in place: 360,000 ticks compiled to
+JavaScript take 3.9 s, from 6.0 s. Native already wrote in place: C
+copies an array only when its count is above one, and it copied once
+in the whole run.
+
+**GL2. Each mote is made into a record from the columns and given whole
+to `risen`.** The fold reads six columns into `new K5(...)`, calls
+`risen`, and `risen` reads the fields back with `l0.f2 ?? l0.fields[2]`.
+`risen` is small and not recursive: inlined into the fold, its fields
+would be read straight from the columns, as columns.ts does for a small
+function given an item. Why it isn't inlined is not yet found;
+it calls `fresh mote`, which may put it over the inliner's size. (G30b)
+
+**GL3. `rings of(level)` is made again at each use, three times a tick.**
+It is a function of a small Int whose branches are constant lists. Each
+call builds an array of four rings. A list that doesn't depend on its
+input past the branch is a constant per branch, and could be made once.
+(G30c)
+
+**GL4. Whole-number checks on the tick counters.** `f.clock + 1`,
+`f.down + 1` and `tick + 1` each check that they fit in a small integer
+(`> -268435456 && < 268435456`, else `rt12`). The counters are bounded
+by the dusk test (14,400) and `n`. This is the same gap as G27d (Int
+checks by range). No new row.
+
+**GL5. The ground is looked up through `first(item at(land, k), else
+…)` four times a tick.** Each read goes through the Choice of `item at`
+and a fallback record, where the index is in range by `kept in`. With
+ranges (G27d) the read is a plain array read. No new row.
+
+Not gaps: the hand-written versions hold the right key as a constant,
+where the program asks a Set four times a tick (`held`). That is 1% in
+the profile. The program also checks `crashed` before flying and keeps
+the keys, which the hand-written versions do the same way.

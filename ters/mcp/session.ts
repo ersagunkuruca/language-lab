@@ -26,7 +26,7 @@ import { base, baseNames, optionsWith, programModules } from "../src/lang/load.t
 import type { Module } from "../src/lang/modules.ts";
 import { pinsOf, type Pins } from "../src/lang/signatures.ts";
 import { blocksOf, pieceText, type Blk, type Piece } from "../src/lang/render.ts";
-import { showIn, showType } from "../src/lang/types.ts";
+import { STRING, showIn, showType } from "../src/lang/types.ts";
 import { fromFile, own, toFile, type ProgramFile } from "../src/files.ts";
 import { Cells } from "../src/lang/cells.ts";
 import { evaluatorCall, htmlText } from "../src/lang/html.ts";
@@ -1157,6 +1157,16 @@ export class Session {
       const info = editorInfo(this.code, this.names);
       // A hole is filled as it is (I304: making it a hole again checked
       // the program once more).
+      // A number written over a number is that literal changed, as the
+      // editor changes one (setLit), not a hole filled (I1131: glider's
+      // cells = 64, a Number any type, made a hole left remainder(k, cells)
+      // dividing by any number, "flat map performs Choice", and 64 -> 128
+      // was refused though the program with 128 checks).
+      const lit = this.code.nodes[target];
+      if (lit?.kind === "lit" && (typeof lit.value === "number" || (lit.of !== undefined && lit.of !== STRING)) && /^[-−]?\d+(?:\.\d+)?(?:e[-+]?\d+)?$/i.test(t)) {
+        const e = T.setLit(this.code, this.names, info, target, t.replace("−", "-"));
+        if (e.ok) return e;
+      }
       const holed = this.code.nodes[target]?.kind === "hole" ? { ok: true as const, code: this.code, names: this.names } : T.toHole(this.code, this.names, info, target);
       if (!holed.ok || t === "□" || t === "?" || t === "") return holed;
       const r = this.fill(holed.code, holed.names, target, t, def, as);
