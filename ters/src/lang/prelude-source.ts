@@ -2115,33 +2115,41 @@ export function buildPrelude(): Module {
   // parameter-passing handlers of Plotkin and Pretnar), and a timer it
   // starts is a ticket `at` its deadline. Prior art: FoundationDB's
   // deterministic simulation (Will Wilson, 2014), tokio's paused clock.
+  // Each await of the first ready of several tickets looks at every
+  // ticket once (I752): the earliest time and the positions tied at it in
+  // one pass, building no list of times.
   const readyAt = k.def("ready at");
-  const earliest = k.def("earliest");
-  k.define(earliest, k.fn(["times"], (ts) => k.match(ts, [
-    { variant: NIL, names: [], body: () => k.call(ABORT_OP, k.lit("any of no tickets is never ready")) },
-    { variant: CONS, names: ["time", "others"], body: ([t, others]) => k.match(others, [
-      { variant: NIL, names: [], body: () => t },
-      { variant: CONS, names: ["next", "rest"], body: () => k.let("soonest", k.call(earliest, others), (e) => k.if(k.call(S.less, e, t), e, t)) },
-    ]) },
+  const soonestFrom = k.def("soonest from");
+  k.define(soonestFrom, k.fn(["tickets", "now", "best"], (ts, now, best) => k.match(ts, [
+    { variant: NIL, names: [], body: () => best },
+    { variant: CONS, names: ["ticket", "others"], body: ([t, others]) => k.let("at", k.call(readyAt, t, now), (at) =>
+      k.call(soonestFrom, others, now, k.if(k.call(S.less, at, best), at, best))) },
   ])));
-  const readyTimes = k.def("ready times");
-  k.define(readyTimes, k.fn(["tickets", "now"], (ts, now) => k.match(ts, [
-    { variant: NIL, names: [], body: () => NIL },
-    { variant: CONS, names: ["ticket", "others"], body: ([t, others]) => k.call(CONS, k.call(readyAt, t, now), k.call(readyTimes, others, now)) },
+  const earliest = k.def("earliest");
+  k.define(earliest, k.fn(["tickets", "now"], (ts, now) => k.match(ts, [
+    { variant: NIL, names: [], body: () => k.call(ABORT_OP, k.lit("any of no tickets is never ready")) },
+    { variant: CONS, names: ["ticket", "others"], body: ([t, others]) => k.call(soonestFrom, others, now, k.call(readyAt, t, now)) },
   ])));
   const foreign = () => k.call(ABORT_OP, k.lit("a ticket from another world, awaited in a simulated one"));
   k.define(readyAt, k.fn(["ticket", "now"], (t, now) => k.match(t, [
     { variant: TICKET_V.ticket, names: ["number"], body: foreign },
     { variant: TICKET_V.timer, names: ["milliseconds", "value"], body: ([ms]) => k.call(B.add, now, ms) },
-    { variant: TICKET_V.firstReady, names: ["tickets", "which"], body: ([ts]) => k.call(earliest, k.call(readyTimes, ts, now)) },
+    { variant: TICKET_V.firstReady, names: ["tickets", "which"], body: ([ts]) => k.call(earliest, ts, now) },
     { variant: TICKET_V.at, names: ["time", "value"], body: ([at]) => at },
   ])));
-  // The positions whose time is `at`.
-  const tiedAt = k.def("tied at");
-  k.define(tiedAt, k.fn(["times", "at", "position"], (ts, at, i) => k.match(ts, [
-    { variant: NIL, names: [], body: () => NIL },
-    { variant: CONS, names: ["time", "others"], body: ([t, others]) => k.let("later ones", k.call(tiedAt, others, at, k.call(INT_OPS.add, i, k.int(1))), (r) => k.if(k.equal(t, at), k.call(CONS, i, r), r)) },
+  // The earliest time and the positions tied at it, last first.
+  const tiedAt = k.def("tied soonest");
+  k.define(tiedAt, k.fn(["tickets", "now", "position", "best", "tied"], (ts, now, i, best, tied) => k.match(ts, [
+    { variant: NIL, names: [], body: () => k.call(PAIR_V, best, tied) },
+    { variant: CONS, names: ["ticket", "others"], body: ([t, others]) => k.let("at", k.call(readyAt, t, now), (at) => k.let("next", k.call(INT_OPS.add, i, k.int(1)), (nx) =>
+      k.if(k.call(S.less, at, best), k.call(tiedAt, others, now, nx, at, k.call(CONS, i, NIL)),
+        k.if(k.equal(at, best), k.call(tiedAt, others, now, nx, best, k.call(CONS, i, tied)),
+          k.call(tiedAt, others, now, nx, best, tied))))) },
   ])));
+  const tiedFirst = (ts: Id, now: Id) => k.match(ts, [
+    { variant: NIL, names: [], body: () => k.call(ABORT_OP, k.lit("any of no tickets is never ready")) },
+    { variant: CONS, names: ["ticket", "others"], body: ([t, others]) => k.call(tiedAt, others, now, k.int(1), k.call(readyAt, t, now), k.call(CONS, k.int(0), NIL)) },
+  ]);
   // The one at x · count, x in [0, 1): each as likely.
   const pickAt = k.def("pick at");
   k.define(pickAt, k.fn(["positions", "x"], (ps, x) => k.match(ps, [
@@ -2175,10 +2183,11 @@ export function buildPrelude(): Module {
     { variant: AWAIT_OP, names: ["ticket", "rest"], body: ([t, rest]) => k.fn(["now", "schedule"], (now, sch) => k.match(t, [
       { variant: TICKET_V.timer, names: ["milliseconds", "value"], body: ([ms, v]) => k.call(k.call(rest, v), k.call(B.add, now, ms), sch) },
       { variant: TICKET_V.at, names: ["time", "value"], body: ([at, v]) => k.call(k.call(rest, v), later(now, at), sch) },
-      { variant: TICKET_V.firstReady, names: ["tickets", "which"], body: ([ts, which]) => k.let("times", k.call(readyTimes, ts, now), (times) =>
-        k.let("soonest", k.call(earliest, times), (at) => k.let("tied", k.call(tiedAt, times, at, k.int(0)), (tied) =>
+      { variant: TICKET_V.firstReady, names: ["tickets", "which"], body: ([ts, which]) => k.match(tiedFirst(ts, now), [
+        { variant: PAIR_V, names: ["soonest", "tied last first"], body: ([at, last]) => k.let("tied", k.call(reverse, last), (tied) =>
           k.let("picked", k.call(pickAt, tied, k.call(B.mul, k.call(B.mul, sch, k.lit(1 / M31)), k.call(INT_OPS.toNumber, k.call(length, tied)))), (i) =>
-            k.call(k.call(rest, k.call(which, i)), later(now, at), k.call(nextDraw, sch)))))) },
+            k.call(k.call(rest, k.call(which, i)), later(now, at), k.call(nextDraw, sch)))) },
+      ]) },
       { variant: TICKET_V.ticket, names: ["number"], body: foreign },
     ])) },
   ], ["value", (v) => k.fn(["now", "schedule"], () => v)])));
@@ -2197,7 +2206,7 @@ export function buildPrelude(): Module {
   )));
   const simulated = k.def("simulated");
   k.define(simulated, k.fn(["seed", "action"], (seed, a) => k.call(S.seeded, seed, k.thunk(() => k.call(k.call(simulatedWorld, k.thunk(() => k.call(simulatedClock, a))), k.lit(0), k.call(firstDraw, seed))))));
-  const simulatedHelpers = [readyAt, earliest, readyTimes, tiedAt, pickAt, nextDraw, firstDraw, simulatedWorld, simulatedClock];
+  const simulatedHelpers = [readyAt, soonestFrom, earliest, tiedAt, pickAt, nextDraw, firstDraw, simulatedWorld, simulatedClock];
   const awaitHelpers = [startBranch, waiting, goOn, finished, settle, firstDone, raceSettle, ...simulatedHelpers];
 
   // Bytes (L189): a list of Ints 0 to 255, checked when made. UTF-8 is

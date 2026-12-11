@@ -996,7 +996,18 @@ export class Session {
     });
     const of = types.length === 1 ? types[0] : types.find((d) => !LIBRARY.code.nodes[d]);
     const split = T.splitOn(code, names, editorInfo(code, names), hole, binder, of);
-    if (!split.ok) return !types.length ? { ok: false, reason: `no data type has the cases ${written.join(", ")}` } : split;
+    if (!split.ok && !types.length) {
+      // I913: one case no type has beside others one type has: say the
+      // type and that case (`other → other` is otherwise → …, a misspelled
+      // case is named), not "no data type has the cases …".
+      const has = (d: Id, k: RegExpExecArray) => { const td = code.nodes[(code.nodes[d] as NodeOf<"def">).body ?? ""]; return td?.kind === "typedef" && td.variants.some((v) => norm(all[v] ?? "") === norm(k[1])); };
+      const near = code.defs.filter((d) => { const td = code.nodes[(code.nodes[d] as NodeOf<"def"> | undefined)?.body ?? ""]; return td?.kind === "typedef" && read.filter((k) => !has(d, k!)).length === 1; });
+      const at = near.length === 1 || near.filter((d) => !LIBRARY.code.nodes[d]).length === 1 ? (near.length === 1 ? near[0] : near.find((d) => !LIBRARY.code.nodes[d])!) : undefined;
+      const odd = at ? read.find((k) => !has(at, k!))! : undefined;
+      if (at && odd && read.length > 1) return { ok: false, reason: `${all[at] ?? this.name(at)} has no case ${odd[1].trim()}${odd[2] === undefined ? `: the cases not written are otherwise → …, which can use ${on.trim()}` : ""}` };
+      return { ok: false, reason: `no data type has the cases ${written.join(", ")}` };
+    }
+    if (!split.ok) return split;
     let cur: { ok: true; code: Code; names: Names } | { ok: false; reason: string } = { ok: true, code: split.code, names: { ...split.names } };
     const m = split.code.nodes[hole] as NodeOf<"match">;
     const arms = m.arms.map((a) => split.code.nodes[a] as NodeOf<"arm">);
