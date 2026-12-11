@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I745 | `sum(xs) / xs.length` was told length(sum(xs) / xs): a field read off a value now names the operand just before the dot, as in length(xs). Found by Editor lane QA. | #PR |
 | I744 | `set(xs)`, Python's set of a list, was told what set's field path is ("set needs a field here, a path of fields such as …"): set given a list, or nothing, now names as set(xs) and empty set. Found by Editor lane QA. | #4214 |
 | I743 | `first(value at(m, k), else (y) => y + 0)`, a search whose answers are functions, was refused "first needs () -> a here, got (a) -> a": a lambda that takes inputs is now given by name like any other value. Found by Language lane QA. | #4213 |
 | I742 | `1 < x < 2` was told with other numbers ("1 < x and x < 3"), `x ?: 1` as a choice of two and `x =/= 1` as not read as a whole: the chain is told with its own sides, ?: as a default with first, =/= as ≠. Found by Editor lane QA. | #4211 |

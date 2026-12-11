@@ -795,6 +795,15 @@ test("set of a list names as set", () => {
   assert.equal(fill("c", ["xs"], "show(set())"), "refused: set changes a field of a record: an empty set is empty set");
 });
 
+// I745: sum(xs) / xs.length was told length(sum(xs) / xs).
+test("a field's value is the operand just before the dot", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(sum(xs) / xs.length)"), "refused: there's no field named length; length is a function: length(xs)");
+  assert.equal(fill("b", ["xs"], "show(1 + map(xs, (y) => y).length)"), "refused: there's no field named length; length is a function: length(map(xs, (y) => y))");
+  assert.equal(fill("c", ["xs", "x"], "show(x > 1 and xs.length > 0)"), "refused: there's no field named length; length is a function: length(xs)");
+  assert.equal(fill("d", ["xs"], 'show(1 + "a-b".length)'), 'refused: there\'s no field named length; length is a function: length("a-b")');
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

@@ -2019,20 +2019,23 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       // The name before an operator, not the rest of the text with it (I711:
       // xs.length > 0 said there's no field named length > 0).
       const word = /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*(?:\+\+|[-+*/^<>=≤≥≠·−]|\band\b|\bor\b)/u.exec(field)?.[1] ?? field;
+      // I745: sum(xs) / xs.length was told length(sum(xs) / xs): the value
+      // the field is read off is the operand just before the dot.
+      const recv = operandBefore(t.slice(0, dot));
       // A function by that name is called on the value, not read off it
       // (I517: xs.length said only that there's no field named length).
       const fn = offered(Object.keys(names).filter((id) => names[id] === word && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
       // I730: xs.last said only that there's no field named last.
-      if (/^last$/.test(word)) return { error: `there's no field named last: the last item is item at(reverse(${t.slice(0, dot).trim()}), 0, otherwise)` };
+      if (/^last$/.test(word)) return { error: `there's no field named last: the last item is item at(reverse(${recv}), 0, otherwise)` };
       // I723: xs.isEmpty said only that there's no field named isEmpty.
-      if (/^(is ?empty|isEmpty|empty)$/.test(word)) return { error: `there's no field named ${word}: a list is empty when ${t.slice(0, dot).trim()} = []` };
+      if (/^(is ?empty|isEmpty|empty)$/.test(word)) return { error: `there's no field named ${word}: a list is empty when ${recv} = []` };
       // Or by the name Ters gives it (I714: "a".len said only that there's
       // no field named len, Math.PI that there's none named PI).
       if (!fn && /^(Math\.)?(PI|pi)$/.test(t.trim())) return { error: `there's no field named ${word}: π isn't named in the library; write 3.141592653589793` };
       const fns = Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin") && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
       const other = !fn && tersName(word, fns);
-      if (other && other !== word && fns.includes(other)) return { error: `there's no field named ${word}: Ters's is ${other}(${unchained(t.slice(0, dot).trim(), fns) ?? t.slice(0, dot).trim()})` };
-      if (fn) return { error: `there's no field named ${word}; ${word} is a function: ${word}(${unchained(t.slice(0, dot).trim(), Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return k === "def" || k === "builtin"; }).map((id) => names[id])) ?? t.slice(0, dot).trim()})` };
+      if (other && other !== word && fns.includes(other)) return { error: `there's no field named ${word}: Ters's is ${other}(${unchained(recv, fns) ?? recv})` };
+      if (fn) return { error: `there's no field named ${word}; ${word} is a function: ${word}(${unchained(recv, Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return k === "def" || k === "builtin"; }).map((id) => names[id])) ?? recv})` };
       return { error: `there's no field named ${word}${closest(word, Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]), scope)}` };
     }
     return typedOut(t.slice(0, dot), code, names, scope);
@@ -2420,6 +2423,19 @@ export function callInputs(text: string, name: string): string[] | null {
   return null;
 }
 
+// The last operand of text, as typed: xs in sum(xs) / xs, f(a, b) in
+// 1 + f(a, b), the whole text when it has no operator outside brackets.
+function operandBefore(text: string): string {
+  let depth = 0, i = text.length - 1;
+  for (; i >= 0; i--) {
+    const c = text[i];
+    if (c === '"') { i = text.lastIndexOf('"', i - 1); if (i < 0) break; continue; }
+    if (")]}".includes(c)) depth++;
+    else if ("([{".includes(c)) { if (--depth < 0) break; }
+    else if (!depth && "+-*/^<>=≤≥≠·−,".includes(c)) break;
+  }
+  return text.slice(i + 1).trim().replace(/^(?:.*\s)?(?:and|or|not|then|else|if)\s+/u, "");
+}
 // What's inside the parentheses of the first call of `name` in text, as
 // typed; undefined when there's none or it isn't closed.
 function inside(text: string, name: string): string | undefined {
