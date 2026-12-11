@@ -787,6 +787,14 @@ test("a function as first's default is given by name", () => {
   assert.equal(fill("b", ["x"], "show(first(value at(as map([(1, (y) => y + 1)]), x), else () => (y) => y + 0)(2))"), `b(x) =\n${view}`);
 });
 
+// I744: set(xs), Python's set of a list, was told set's field paths.
+test("set of a list names as set", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(set(xs))"), "refused: set changes a field of a record: a list's items as a set are as set(xs), and an empty set is empty set");
+  assert.equal(fill("b", ["xs"], "show(length(set(map(xs, (y) => y + 1))))"), "refused: set changes a field of a record: a list's items as a set are as set(map(xs, (y) => y + 1)), and an empty set is empty set");
+  assert.equal(fill("c", ["xs"], "show(set())"), "refused: set changes a field of a record: an empty set is empty set");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
