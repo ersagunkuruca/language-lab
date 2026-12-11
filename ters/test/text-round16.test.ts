@@ -845,6 +845,14 @@ test("a type said once per reading, and while told as a loop", () => {
   assert.equal(fill("c", ["x"], "show(while x > 0: x)"), "refused: Ters has no loops: a function calls itself, or map, keep or for each goes over a list");
 });
 
+// I1100: xs.sum() + 1 said "there's no field named sum() + 1".
+test("a method call before an operator is told as the call", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.sum() + 1)"), "refused: there's no field named sum: a function is called on the value, as in sum(xs)");
+  assert.equal(fill("b", ["xs"], "show(xs.indexOf(1) >= 0)"), "refused: there's no field named indexOf: a function is called on the value, as in position of(xs, 1)");
+  assert.equal(fill("c", ["x"], 'show(x.startsWith("a") or false)'), 'refused: there\'s no field named startsWith: a function is called on the value, as in starts with(x, "a")');
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

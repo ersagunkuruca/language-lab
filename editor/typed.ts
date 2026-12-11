@@ -1998,7 +1998,12 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     return args.find((a) => "error" in a) as { error: string };
   }
   if (dot > 0) {
-    const field = t.slice(dot + 1).trim();
+    // I1100: xs.sum() + 1 said "there's no field named sum() + 1": a
+    // method call before an operator is told as the call alone.
+    const whole = t.slice(dot + 1).trim(), opened = /^[\p{L}_][\p{L}\p{N}_' ]*\s*\(/u.exec(whole);
+    const shut = opened ? inside(whole, opened[0].slice(0, -1).trim()) : undefined;
+    const after = shut !== undefined ? whole.slice(opened![0].length + shut.length + 1) : "";
+    const field = shut !== undefined && /^\s*(?:\+\+|[-+*/^<>=≤≥≠·−]|and\b|or\b)/u.test(after) ? whole.slice(0, whole.length - after.length) : whole;
     // A field read followed by what isn't read (a.id <> b): say what's
     // left over, not that the whole rest is no field's name (E191).
     const fields = new Set(Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]));
@@ -2008,7 +2013,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // (I547: "abc".upper() said "there's no field named upper(); did you
     // mean uppers?"; on a name, xs.map(f) was told map(xs, f) by I538).
     const method = /^([\p{L}_][\p{L}\p{N}_' ]*)\s*\(([\s\S]*)\)$/u.exec(field);
-    const obj = t.slice(0, dot).trim();
+    const obj = operandBefore(t.slice(0, dot));
     // Or on a call's value (I706: sort(xs).reverse() said "there's no
     // field named reverse()").
     const called = /^[\p{L}_][\p{L}\p{N}_' ]*(\([\s\S]*\))$/u.exec(obj);
