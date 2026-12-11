@@ -1172,7 +1172,9 @@ function narrow(code: Code, info: Info, top: Typed): Typed {
     // that gives it: twice(hello) runs hello twice (I478; the text prints
     // `() => hello` for the other).
     const action = (a: Typed) => { if (!("ref" in a)) return false; const ty = info.schemes.get(a.ref)?.type ?? info.typeOf.get(a.ref); const r = ty && info.subst.resolve(ty); return r?.t === "fn" && r.params.length === 0; };
-    const passed = args.map((a, i): Typed => (!("params" in a.t) && !action(a.t) && byName(i) ? { params: [], body: a.t } : a.t));
+    // I743: a function that takes inputs is a value given by name too:
+    // first(value at(m, k), else (y) => y + 0) is else () => (y) => y + 0.
+    const passed = args.map((a, i): Typed => (!("params" in a.t && !a.t.params.length) && !action(a.t) && byName(i) ? { params: [], body: a.t } : a.t));
     return { t: { op: use[0], args: passed, ...(use.length > 1 ? { alts: use } : {}), ...(t.glyph ? { glyph: true as const } : {}) }, heads };
   };
   return go(top).t;
