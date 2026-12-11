@@ -27,7 +27,7 @@ import { solveMode } from "../ters/src/lang/modes.ts";
 import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SHOW_ANY, SIGS, SMART, TRUE, TUPLE_MAX, WHOLE_POWER } from "../ters/src/lang/std.ts";
 import { tuplePart, tupleVariant } from "../ters/src/lang/std-values.ts";
 import { LIST } from "../ters/src/lang/std-ids.ts";
-import { INT, NUMBER, STRING, Subst, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
+import { INT, NUMBER, STRING, Subst, freeVars, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
 import { parseUnit, type Unit } from "../ters/src/units.ts";
 import { keptDigits, litValue, ratioParts, read as readInt } from "../ters/src/lang/int.ts";
 import { DEF_VALUE, type Value } from "../ters/src/lang/run.ts";
@@ -738,6 +738,11 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
       // Only where an input alone doesn't fit its place (with state(0, f)
       // refused for what f does with the state isn't swapped: each fits).
       const alone = (x: string, y: string) => fillValue(code, names, info, hole, `${text.slice(0, at)}${name}(${x}, ${y})${text.slice(end)}`, defId, true).ok;
+      // I1110: d(1.5, 2.0) was told d(2.0, 1.5), which fits only as 2.0
+      // is read as a whole number: a number written with a point or an
+      // exponent isn't moved where an Int goes.
+      const pointed = (x: string) => /^[-−]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?$/.test(x.trim()) && /[.eE]/.test(x) && Number.isInteger(Number(x.trim().replace("−", "-")));
+      if (pointed(a) || pointed(b)) continue;
       if ((!alone(a.trim(), "□") || !alone("□", b.trim())) && fillValue(code, names, info, hole, other, defId, true).ok) return { ...refused, reason: `${name.trim()}'s inputs go the other way round: ${name.trim()}(${b.trim()}, ${a.trim()})` };
     }
   }
@@ -2657,12 +2662,22 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
       // A whole number past 2⁵³ where nothing says what it is yet is an
       // Int: as a Float64 it isn't the number typed (a point says Float64,
       // E192).
-      const past = "n" in w && w.digits !== undefined && !Number.isSafeInteger(Number(w.digits)) && e?.t !== "con";
+      // I1110: but not where its type is a definition's input's (d(a, b) =
+      // a * 1e300 / b took only Ints): there it keeps its digits, exact at
+      // an exact type, and follows its use.
+      const own = (() => {
+        const r = e && seen.subst.resolve(e);
+        if (r?.t !== "var") return false;
+        const vars = new Set<number>();
+        for (const x of seen.holes.get(id)?.scope ?? []) freeVars(x.type, seen.subst, vars);
+        return vars.has(r.v);
+      })();
+      const past = "n" in w && w.digits !== undefined && !Number.isSafeInteger(Number(w.digits)) && e?.t !== "con" && !own;
       const of = e?.t === "con" && (e.id === INT || spelled) ? e.id : past ? INT : undefined;
       const lit = (v: number | string, at = of) => { const x = freshId(); nodes[x] = { id: x, kind: "lit", value: v, ...(at ? { of: at } : {}) }; return x; };
       if ("n" in w) {
         const n = of && w.digits !== undefined ? readInt(w.digits)[0] ?? w.n : w.n;
-        const kept = !of && w.digits !== undefined ? keptDigits(w.digits) : undefined;
+        const kept = !of && w.digits !== undefined ? keptDigits(w.digits) ?? (own ? w.digits : undefined) : undefined;
         nodes[id] = { id, kind: "lit", value: litValue(n), ...(of ? { of } : {}), ...(kept !== undefined ? { digits: kept } : {}) };
       } else if (spelled) nodes[id] = { id, kind: "lit", value: `${w.p}/${w.q}`, of };
       else call(w.op, [lit(w.p, undefined), lit(w.q, undefined)], id);
