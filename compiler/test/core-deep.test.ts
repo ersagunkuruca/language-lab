@@ -92,3 +92,20 @@ test("a definition of 300 lets lowers", () => {
   const { at, expect } = wideProgram(300);
   for (const n of [0, 3]) assert.equal(Number(at()(n, 1)), expect(n, 1), `wide ${n}`);
 });
+
+// I752b: a heap run started past the thousand gives plain calls inside it
+// room again, so a program that stays deep (a chain of tail calls through
+// a handler's cases, run flat) doesn't start a heap run for each shallow
+// call after; at most eight such runs at once, so the stack stays bounded.
+// down(n) is called past the thousand from inside a heap run of total's.
+test("past the thousand, a heap run gives shallow calls inside it room again (I752b)", () => {
+  const p = program();
+  const core = lowerCore(p.code, p.info, p.names, Object.values(p.defs));
+  const js = emitCoreJs(core).js;
+  assert.match(js, /if \(lifts >= 8\) return R\.drive\(/);
+  assert.match(js, /depth = 968;\n\s*lifts\+\+;/);
+  const fs = loadCoreJs(core);
+  const at = (d: string) => fs[core.funcs.findIndex((f) => f.def === d && !f.inner)];
+  for (const n of [0, 31, 33, 2500, 100_000]) assert.equal(at(p.defs.down)(n), n * (n + 1) / 2, `down ${n}`);
+  for (let i = 0; i < 3; i++) assert.equal(at(p.defs.guarded)(100_000), "bottom6");
+});
