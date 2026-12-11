@@ -573,9 +573,12 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // An operator with nothing after it (I540: show(1 +) said "“+” isn't
   // read").
   // A name stepped by one (I714: x++ said "++ needs a value after it").
-  const stepped = /([\p{L}_][\p{L}\p{N}_']*)\s*(\+\+|--)\s*(?=[),\];]|$)/u.exec(bare);
+  // I1102: x.upper() ++ "a" said "++ needs a value after it": a text is
+  // a value, so these two read the text with each string as "".
+  const valued = text.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  const stepped = /([\p{L}_][\p{L}\p{N}_']*)\s*(\+\+|--)\s*(?=[),\];]|$)/u.exec(valued);
   if (stepped) return `${stepped[1]}${stepped[2]} isn't Ters: a name is given once: the next value is a new step, as in y = ${stepped[1]} ${stepped[2][0]} 1`;
-  const dangling = /(\+\+|=>|->|↦|>=|<=|!=|[+\-*/^<>=≤≥≠·−]|\band|\bor)\s*(?=[),\]]|$)/.exec(bare);
+  const dangling = /(\+\+|=>|->|↦|>=|<=|!=|[+\-*/^<>=≤≥≠·−]|\band|\bor)\s*(?=[),\]]|$)/.exec(valued);
   if (dangling) return `${dangling[1]} needs a value after it`;
   // The reader's position is in the whole text only when the whole text
   // gave that error.

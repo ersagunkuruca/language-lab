@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I1102 | `x.upper() ++ "a"` said "++ needs a value after it": the dangling-operator check saw the text after the operator as blank. It now reads each text as a value, and the hint names uppercase(x). Found by Editor lane QA. | #4224 |
 | I1101 | `not xs.isEmpty()` was told "a list is empty when not xs = []" and `-xs.sum()` "no function named -xs.sum": a not or minus before a method call is now left out of the value the hint names. Found by Editor lane QA. | #4223 |
 | I1100 | `xs.sum() + 1`, `xs.indexOf(1) >= 0` and the like said "there's no field named sum() + 1": a method call before an operator is now told as the call, sum(xs), position of(xs, 1). Found by Editor lane QA. | #4222 |
 | I749 | Two calls of `length(w)` with w unsettled were told "reads as a List, a List or as a Text, a Text … Give `as` ("List, a List" or "Text, a Text")": each reading now names its type once, and `as "List"` picks it. `while k > 0 do k` said "nothing is named while k here" and now gets the no-loops hint. Found by Language lane QA. | #4221 |
