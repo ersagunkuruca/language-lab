@@ -9106,6 +9106,8 @@ function rawForm(f: RtFn, name: string): RtFn {
   };
 }
 export const RUNTIME = Object.keys(R);
+// Whether WASI's runtime answers this operation of the world (wasm.ts).
+export const hasRuntime = (name: string): boolean => name in WASI;
 
 // ---- the world over WASI (docs/design/targets/WASM.md, W3b-2)
 //

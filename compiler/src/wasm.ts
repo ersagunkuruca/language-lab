@@ -37,7 +37,7 @@ import { bordered } from "../../ters/src/lang/border.ts";
 import { Aborted, type Runtime, type World } from "../../ters/src/lang/run.ts";
 import { MATH_DATA, MATH_DATA_AT } from "./wasm-math.ts";
 import { arrayCall, viewsByValue, type ViewFunc } from "./wasm-views.ts";
-import { assemble, byteSlots, inlined, POW5, runtime, textBytes, WASI_IMPORTS, wasiStop, type RtFn, type VT } from "./wasm-rt.ts";
+import { assemble, byteSlots, hasRuntime, inlined, POW5, runtime, textBytes, WASI_IMPORTS, wasiStop, type RtFn, type VT } from "./wasm-rt.ts";
 
 // Where the math functions' page starts in WASI's memory: after its fixed
 // area (iovecs, sizes), before its buffer.
@@ -856,6 +856,11 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
   const main = wasi ? funcs.find((f) => (opts.main ? f.def === opts.main : f.name === "main") && !f.inner && !f.budgeted) : undefined;
   if (wasi && (!main || main.params.length > 1)) throw new Error("a WASI command needs a main that takes the arguments, or nothing");
   if (wasi) {
+    // An operation of the world WASI can't answer (a time zone's offset:
+    // it has no zone data) refuses the command by name, not as a runtime
+    // function missing (found by the examples' sweep, folders).
+    const gone = worldOps.find((x) => !hasRuntime(`wasi.${x.op}`));
+    if (gone) throw new Error(`main isn't in WebAssembly as a WASI command: it asks the world for ${gone.op.replace(/[A-Z]/g, (c) => ` ${c.toLowerCase()}`)}, which WASI has no way to answer`);
     worldOps.forEach((x) => need(`wasi.${x.op}`));
     if (worldOps.some((x) => x.aborts)) need("wasi.reason");
     if (main!.params.length) need("wasi.args");
