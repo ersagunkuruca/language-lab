@@ -67,6 +67,7 @@ Each note says why, then gives the plan as steps; each step is a backlog row.
 
 | doc | what it is | status |
 |---|---|---|
+| [GAME-3D-2026-12-11.md](design/GAME-3D-2026-12-11.md) | Glider, the 3D game Ersagun chose on 2026-12-11 to give the held Game rows (GPU maps, bakes, hot reload) a real use; steps G29a to G29g | building |
 | [CONFUSING.md](design/CONFUSING.md) | What's confusing in the language and the editor, and what could be simpler; moved out of the tutorial | current; open items are backlog rows |
 | [CHECK-BY-GROUP-2026-11-03.md](design/tools/CHECK-BY-GROUP-2026-11-03.md) | Checking per definition group, cached by its hash and its dependencies' schemes, so an edit rechecks only what it changed | built (L183, L215) |
 | [INCREMENTAL-CHECK-2026-11-10.md](design/tools/INCREMENTAL-CHECK-2026-11-10.md) | What a hole's offers still spend, measured on physics `fall`, and what to build next | built (E103 closed 2026-11-11) |

@@ -2128,3 +2128,27 @@ test("square root given a Float64 points to sqrt (I926)", async () => {
   assert.match(call("replace", { at: "r", find: "□", text: "first(square root(as float64(16)), else as float64(0))" }).text, /square root needs Algebraic here, got Float64: an Algebraic is exact, as square root gives; a Float64's square root is sqrt\(x\)/);
   assert.match(text("replace", { at: "r", find: "□", text: "first(sqrt(as float64(16)), else as float64(0))" }), /r#\w+ : \(\) -> Float64/);
 });
+
+// I928: a divide by the difference of two named numbers, (z − near) / (far
+// − near) with near = 0.1 and far = 1000.0, was refused for an open Choice:
+// a sum or difference of two numbers known where they're written now has
+// its sign.
+test("a divide by a difference of two named numbers needs no first (I928)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "near", kind: "value" });
+  text("replace", { at: "near", find: "□", text: "0.1" });
+  text("define", { name: "far", kind: "value" });
+  text("replace", { at: "far", find: "□", text: "1000.0" });
+  text("define", { name: "depth", kind: "function", params: ["z"] });
+  text("replace", { at: "depth", find: "□", text: "(z - near) / (far - near)" });
+  text("define", { name: "say", kind: "function", params: [] });
+  assert.match(text("replace", { at: "say", find: "□", text: "print(show(depth(10.0)))" }), /say#\w+ : \(\) -\[Console\]-> Unit/);
+  // Two that meet keep the Choice.
+  text("define", { name: "same", kind: "function", params: ["z"] });
+  assert.match(text("replace", { at: "same", find: "□", text: "z / (near - 0.1)" }), /same#\w+ : \(\w+\) -\[\w+'s Division\]-> \w+/);
+});

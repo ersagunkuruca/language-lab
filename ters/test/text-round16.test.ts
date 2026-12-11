@@ -1035,6 +1035,51 @@ test("a map or a set printed as a table reads back", () => {
   assert.equal(fill("c", ["x"], "if x > 0\n  then 1\n  else 2"), "c(x) =\nif x > 0 then 1 else 2");
 });
 
+// I1125: a step whose value goes over lines with a function's steps under
+// its `=>`, as the view prints one, read the value's lines joined into one,
+// `(y) => z = y + 3 z · 2`: "nothing is named z here".
+test("a step's value with a function's steps on deeper lines reads back", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "p = map(\n  [-1],\n  (y) =>\n    z = y + 3\n    z · 2\n)\np"), "a() =\np = map(\n[-1],\n(y) =>\nz = y + 3\nz · 2\n)\np");
+});
+
+// I1126: a field read on a written tuple, then an operator and a value
+// with a name nothing has, said "after .second, “+ nosuch(1)” isn't read:
+// no operator starts it"; the value's own reason is told.
+test("a field read then an operator tells the unread value's own reason", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show((1, 2).second + nosuch(1))"), "refused: there's no function named nosuch");
+  assert.equal(fill("b", ["x"], "show((2, x).second + first(nosuch(1), else 3))"), "refused: there's no function named nosuch");
+});
+
+// I1127 (Language lane fuzz): two shows each read alone were refused
+// together inside a print, "Int has no divide": the meanings were chosen a
+// name at a time with the rest left holes, and the holes' unknown types
+// made a Choice look open around the print, so the right meaning was
+// dropped. A Choice that is open in what's written is still refused.
+test("a print of shared names' meanings isn't refused for its holes' effects", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "print(show(power(first(7 / 8, else 0), 1)) ++ show(whole part(floor(0.1) * power(0, 3))))"), "a() =\nprint(show(first(7 / 8, else 0) ^ 1) ++ show(‹whole part›(floor(0.1) · 0 ^ 3)))");
+  assert.match(fill("b", [], "print(show(first(1 / 0, else 2)) ++ show(1 / 0))"), /^refused: b does Console while a Choice is open/);
+});
+
+// I1128: a step before `;` on the line of a match in brackets, or of a
+// match after it, was read around the match: "“((nested” isn't read".
+test("a step before ; on a match's line is a step of its own", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "r = (match [3, 4]; nil → 0; cons(h, t) → h · 2); show(r + 1)"), "a() =\nit = [3, 4]\nr = match it\nnil → 0\ncons(h, t) → h · 2\nshow(r + 1)");
+  assert.equal(fill("b", [], "x = 2; show(fold [1, x]; nil → 0; cons(h, t) with s → h + s)"), "b() =\nx = 2\nshow(\nfold [1, x]\nnil → 0\ncons(h, t) with s → h + s\n)");
+  assert.equal(fill("c", [], "x = 2; match [x]; nil → 0; cons(h, t) → h"), "c() =\nx = 2\nit = [x]\nmatch it\nnil → 0\ncons(h, t) → h");
+});
+
+// I1129: an if inside brackets whose then or else is steps on deeper
+// lines, as the view prints one, didn't read back: "nothing is named y".
+test("an if's branch of steps inside brackets reads back", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(\n  if x > 1\n    then\n      y = 2\n      y + 1\n    else 0\n)"), "a(x) =\nshow(\nif x > 1\nthen\ny = 2\ny + 1\nelse 0\n)");
+  assert.equal(fill("b", ["x"], "show(\n  if x > 1\n    then\n      it = [x]\n      match it\n        nil → 1\n        cons(h, t) → h\n    else 0\n)"), "b(x) =\nshow(\nif x > 1\nthen\nit = [x]\nmatch it\nnil → 1\ncons(h, t) → h\nelse 0\n)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

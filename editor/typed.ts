@@ -713,7 +713,20 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   // names not chosen yet left as holes, so a choice that can't fit is
   // dropped with everything after it.
   if (readingCount(meant) > all_.length) {
-    const found = firstFitting(meant, (t) => written(code, names, info, hole, text, t, wholes(t), defId).ok || (wholes(t) && written(code, names, info, hole, text, t, false, defId).ok));
+    // A choice checked with names still holes may be told its effects
+    // clash only for the holes, whose types aren't known yet (I1127:
+    // print(show(power(first(7 / 8, else 0), 1)) ++ show(whole part(floor(0.1)
+    // · power(0, 3)))) said a Choice is open around the print, the right
+    // meaning was dropped, and "Int has no divide" told): such a clash
+    // drops nothing until every name is chosen.
+    const clash = (e: TEdit) => !e.ok && / while a Choice is open\b/.test(e.reason);
+    const found = firstFitting(meant, (t, whole) => {
+      const w = written(code, names, info, hole, text, t, wholes(t), defId);
+      if (w.ok || (!whole && clash(w))) return true;
+      if (!wholes(t)) return false;
+      const v = written(code, names, info, hole, text, t, false, defId);
+      return v.ok || (!whole && clash(v));
+    });
     if (found) return fitOf(found);
   }
   // Its inputs read as one list and that list refused (sort([1], 2)): the
@@ -1406,7 +1419,7 @@ function readingCount(t: Typed): number {
 // is kept only if what's typed fits with it and the names not chosen yet
 // left as holes (a hole fits anywhere, so a choice refused then is refused
 // whatever comes after it). At most 120 checks: null past them.
-function firstFitting(top: Typed, fits: (t: Typed) => boolean): Typed | null {
+function firstFitting(top: Typed, fits: (t: Typed, whole: boolean) => boolean): Typed | null {
   const order: Typed[] = [];
   const collect = (x: Typed): void => {
     if ("op" in x && x.alts && x.alts.length > 1) order.push(x);
@@ -1431,13 +1444,13 @@ function firstFitting(top: Typed, fits: (t: Typed) => boolean): Typed | null {
   };
   let budget = 120;
   const go = (i: number): Typed | null => {
-    if (i === order.length) return fits(build(top)) ? build(top) : null;
+    if (i === order.length) return fits(build(top), true) ? build(top) : null;
     const x = order[i] as { op: Id; alts: Id[] };
     for (const op of x.alts) {
       if (--budget < 0) return null;
       chosen.set(order[i], op);
       // The last choice is checked whole, below.
-      if (i + 1 < order.length && !fits(build(top))) continue;
+      if (i + 1 < order.length && !fits(build(top), false)) continue;
       const found = go(i + 1);
       if (found) return found;
     }
@@ -2059,6 +2072,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (!fields.has(field) && known && /^\s*(?:\+\+|[-+*/^<>=≤≥≠·−]|and\b|or\b)/u.test(field.slice(known.length))) {
       const read = listHinted(typedOut(t.slice(0, dot), code, names, scope), known, operandBefore(t.slice(0, dot)));
       if ("error" in read) return read;
+      // I1126: (1, 2).second + nosuch(1) said the same: the value after
+      // the operator is what isn't read, and its own reason is told.
+      const op = /^\s*(?:\+\+|[-+*/^<>=≤≥≠·−]=?|and\b|or\b)\s*/u.exec(field.slice(known.length))!;
+      const right = typedOut(field.slice(known.length + op[0].length), code, names, scope);
+      if ("error" in right) return right;
     }
     if (!fields.has(field) && known) return { error: `after .${known}, “${field.slice(known.length).trim()}” isn't read: no operator starts it` };
     // A method call on a written value: the function is called on it
