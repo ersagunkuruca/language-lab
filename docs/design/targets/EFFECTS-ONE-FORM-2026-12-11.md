@@ -90,7 +90,7 @@ and calls in tail position that don't grow the stack.
 
 ## Costs and risks
 
-- **Tail calls.** Continuation passing needs calls in tail position not to
+- **Tail calls** (measured below). Continuation passing needs calls in tail position not to
   grow the stack. WebAssembly has `return_call`, and wasm.ts already uses
   it. C has no guarantee: clang's `musttail` works, and GCC added it in 15.
   Elsewhere it needs a trampoline at each continuation call. JavaScript has
@@ -112,6 +112,53 @@ and calls in tail position that don't grow the stack.
   the probe sets and the random fuzz, as the targets are now. Running the
   evaluator itself on the rewritten form is possible later, but is not part
   of this plan.
+
+## Measured (12-11, JavaScript's tail calls)
+
+Measured only. Nothing in how effects lower changed.
+
+**The ways of passing the rest, side by side** (compiler/gaps/bench-tail-calls.mjs,
+Node 22, 10 million performs, two runs):
+
+| | State (get, then put) | Emit (a case that takes the rest and calls it once) |
+|---|---|---|
+| direct: a case called in place (evidence passing) | 8–9 ns a perform | 6 ns |
+| continuation passing with a trampoline | 48–52 ns | 30–48 ns |
+| a generator resumed by a driver (today's heap copies) | 41–44 ns | 16–25 ns |
+| continuation passing with plain calls | out of stack after about 2,800 rests | the same |
+
+So where a case answers in place (State, Random, Settings, most handlers),
+evidence passing costs what a call costs. Where a case takes the rest, a
+trampoline costs about 5–8 times a direct call per perform, close to the
+generators JavaScript already uses for deep code. Plain calls can't be
+used at all: JavaScript's stack holds a few thousand rests.
+
+**What the targets do today**, as Ters programs (one handler around a
+recursive loop):
+
+| | evaluator | JavaScript | C | WebAssembly (WASI) |
+|---|---|---|---|---|
+| `with state`, a million get-and-puts | 7.4 s | 1.7 s | 0.17 s | 0.34 s |
+| a handler that takes the rest (`tell(x) with rest → rest(unit)`), a million tells | 4.6 s | stack overflow | 0.09 s | stack overflow |
+| the same, a thousand tells | | stack overflow | | fine |
+| the same, ten thousand tells | | | | stack overflow |
+
+(Times include starting the program, about 0.03 s for Node.)
+
+Two findings from this:
+
+- **Today's JavaScript already pays more than the proposal would.** Its
+  State loop costs about 1.7 µs a perform, against 0.05 µs for a
+  trampoline in the bench. The proposal is unlikely to make effect-heavy
+  JavaScript slower. The measurement points the other way.
+- **Today's JavaScript and WASI run out of stack on a plain generator
+  shape.** A handler whose case calls the rest overflows within a
+  thousand performs in JavaScript, and within ten thousand in WASI. The
+  evaluator and C (fibers) run a million. This is a basic shape, not a
+  stress combination: one effect, one handler, a loop. Step 3 (cases that
+  take the rest, with a trampoline) is what fixes it on both targets.
+  Fixing it inside today's continuation passing would add one more
+  target-specific path, so it is left for that step and recorded as I833.
 
 ## Steps, if Ersagun agrees
 
