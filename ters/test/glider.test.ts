@@ -1,4 +1,4 @@
-// Glider (examples/glider-page, G29a to G29c, GAME-3D-2026-12-11): a paper
+// Glider (examples/glider-page, G29a to G29d1, GAME-3D-2026-12-11): a paper
 // glider over hills, flown a tick at a time. Interpreted here: it glides
 // down slowly with no key held, trades speed for height nose up and
 // stalls, turns when it leans, crashes on the ground and starts over;
@@ -75,11 +75,28 @@ test("glider: diving into the ground crashes it, and it starts over", () => {
   assert.deepEqual(plane(again).y, plane(start).y);
 });
 
-test("glider: the hills' mesh is a 65 by 65 grid of corners, two triangles a square", () => {
+test("glider: the hills' mesh is a 129 by 129 grid of corners, two triangles a square", () => {
   const m = r.value(named("hills")) as Rec;
   const count = (l: Value) => { let k = 0; for (let c = l as Rec; c.fields.length; c = c.fields[1] as Rec) k++; return k; };
-  assert.equal(count(m.fields[0]), 65 * 65);
-  assert.equal(count(m.fields[1]), 64 * 64 * 6);
+  assert.equal(count(m.fields[0]), 129 * 129);
+  assert.equal(count(m.fields[1]), 128 * 128 * 6);
+});
+
+test("glider: the ground it touches is the ground drawn, and the hills shade the low sun (G29d1)", () => {
+  const at = (x: number, z: number) => call("ground at", x, z) as number;
+  // On a corner of the grid, the height there (as a Float32); between
+  // corners, near it (the grid is 15.625 m).
+  for (const [x, z] of [[0, 0], [-1000, -1000], [1000, 1000], [-375, 125], [250, 343.75]]) assert.ok(Math.abs(at(x, z) - ground(x, z)) < 1e-3, `${x}, ${z}`);
+  for (const [x, z] of [[7, 3], [270, 330], [-390, 110], [431, -296]]) assert.ok(Math.abs(at(x, z) - ground(x, z)) < 1.5, `${x}, ${z}`);
+  // Along a square's edge, a straight line between its corners.
+  const a = at(0, 0), b = at(15.625, 0);
+  assert.ok(Math.abs(at(7.8125, 0) - (a + b) / 2) < 1e-9);
+  // The sun is low, toward −x and −z, behind the glider as it sets
+  // off: a hill's far side from it is in shadow, its own side and the
+  // top are not.
+  assert.equal(call("in sun", 260, ground(260, 340), 340), 1, "the top of the big hill");
+  assert.equal(call("in sun", 400, ground(400, 560), 560), 0, "behind the big hill");
+  assert.equal(call("in sun", 260, ground(260, 150), 150), 1, "its sunny side");
 });
 
 test("glider: flying through the next ring counts it; going round it doesn't", () => {

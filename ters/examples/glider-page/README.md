@@ -15,7 +15,8 @@ Left and right lean it, and leaning turns it.
 This is the 3D game Ersagun chose on 2026-12-11 for the held Game rows
 ([GAME-3D-2026-12-11](../../../docs/design/GAME-3D-2026-12-11.md)).
 Built so far: the flight (G29a), the course, the landing and dusk
-(G29b), and thermals (G29c). The hills baked (G29d) come next. The
+(G29b), thermals (G29c), and the hills on a finer grid, shadowed and
+baked (G29d1). The glider's shadow (G29d2) comes next. The
 flight starts at 160 m, too low to reach the far rings on one glide:
 circle in a thermal to climb.
 
@@ -24,8 +25,18 @@ circle in a thermal to climb.
   heading turns by g·tan(bank)/speed, as a level turn does. The pitch
   settles back to a glide with no key held.
 - **Hills:** `height(x, z)`, a sum of six round hills and a gentle roll,
-  sampled on a 65 by 65 grid into a mesh. Each corner carries how
-  squarely its slope faces the low sun.
+  sampled on a 129 by 129 grid (`land`, an Array of corners). Each
+  corner carries its height and how brightly the low sun lights it: how
+  squarely its slope faces the sun, and nothing of the sun where a walk
+  of 720 m toward it meets a hill (`in sun`). The mesh is made from the
+  grid, and the glider touches the ground on the grid's triangles
+  (`ground at`), so it touches what is drawn.
+- **Baked:** `land` is the same every flight and costly to make (about
+  140 ms compiled, mostly the walks toward the sun). The compiler
+  weighs it and carries it made in the page instead: 133 KB, read back
+  in about 5 ms (G16e1, [BAKING.md](../../../docs/design/targets/BAKING.md)).
+  Nothing in the program asks for this; `ters decisions` shows the
+  choice, and a person can hold it either way.
 - **Rings:** a ring counts when a tick's step crosses the ring's plane
   inside its rim (a segment against a disc). Each ring is a torus mesh
   made in Ters and drawn at its own place and turn.
