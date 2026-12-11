@@ -1704,7 +1704,9 @@ function stepsInBrackets(text: string): string {
   const step = /^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*=(?![=>])/u;
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const starts = i > 0 && /[(,]\s*$/.test(out.at(-1) ?? "") && bracketDepth(out.join("\n")) > 0;
+    // Or under an if's bare `then` or `else` line (I1129).
+    const branch = i > 0 && /^\s*(?:then|else)\s*$/.test(out.at(-1) ?? "") && indent(lines[i]) > indent(out.at(-1)!);
+    const starts = i > 0 && (/[(,]\s*$/.test(out.at(-1) ?? "") || branch) && bracketDepth(out.join("\n")) > 0;
     // A step is a let, or an action the next step follows at its indent
     // (I553: `with state(empty map, () => { tally(xs); length(xs) })`
     // prints its action's steps so, and they didn't read back).
@@ -1743,7 +1745,9 @@ function stepBlocksIn(t: string): { from: number; to: number; text: string }[] {
   const step = /^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*=(?![=>])/u;
   const out: { from: number; to: number; text: string }[] = [];
   for (let i = 1; i < lines.length; i++) {
-    if (!step.test(lines[i]) || !/[(,]\s*$/.test(lines[i - 1]) || bracketDepth(lines.slice(0, i).join("\n")) <= 0) continue;
+    // I1129: or under an if's bare `then` or `else` line, as the view
+    // prints a branch that is steps (`then` then `y = 2`, `y + 1` deeper).
+    if (!step.test(lines[i]) || !(/[(,]\s*$/.test(lines[i - 1]) || (/^\s*(?:then|else)\s*$/.test(lines[i - 1]) && indent(lines[i]) > indent(lines[i - 1]))) || bracketDepth(lines.slice(0, i).join("\n")) <= 0) continue;
     const at = indent(lines[i]);
     // Its items: a line at its indent and the deeper lines under it, up to
     // the one that ends with a comma outside brackets or the lines after it
