@@ -5,6 +5,7 @@
 import { resolveRefs, subtree, type Code, type Id, type Node } from "../model.ts";
 import type { Presentation } from "../presentation.ts";
 import type { Namer } from "./namer.ts";
+import { formatUnit, type Unit } from "../units.ts";
 
 // `glyph`: the infix operator a part is written with, if any.
 export interface R { text: string; prec: number; glyph?: string }
@@ -82,5 +83,7 @@ export const unread = (code: Code, binder: Id, body: Id) => !subtree(code, body)
 // number written), the rest as written. "type.number" is types.ts NUMBER.
 // A plain number keeps the digits it was written with where a Float64
 // doesn't hold them (L299f, L299g).
-export const litText = (n: { value: unknown; of?: string; unit?: object; digits?: string }): string =>
-  typeof n.value === "string" ? JSON.stringify(n.value) : n.of === "type.number" && typeof n.value === "number" && !(n.unit && Object.keys(n.unit).length) ? `as float64(${String(n.value)})` : n.digits ?? String(n.value);
+// I1121: a number with a unit says it, 3 m, as the blocks do (the Steps
+// and Nested views wrote 3 m + 1 m as 3 + 1).
+export const litText = (n: { value: unknown; of?: string; unit?: Unit; digits?: string }): string =>
+  typeof n.value === "string" ? JSON.stringify(n.value) : n.unit && Object.keys(n.unit).length ? `${n.digits ?? String(n.value)} ${formatUnit(n.unit)}` : n.of === "type.number" && typeof n.value === "number" ? `as float64(${String(n.value)})` : n.digits ?? String(n.value);

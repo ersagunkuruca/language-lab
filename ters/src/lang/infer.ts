@@ -2077,7 +2077,18 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             const fnAt = given < 0 && numberIn.some(Boolean) ? args.findIndex((a) => !!fnTakes(a)) : -1;
             if (given >= 0 && ft.t === "fn") err(n.args[given], `${callee(n)} needs ${given0(ft.params[given]).t === "fn" ? "a function " : ""}${show(given0(ft.params[given]))} here, and a number isn't one`);
             else if (fnAt >= 0) err(n.args[fnAt], `${callee(n)} gives this numbers, and it takes ${show(fnTakes(args[fnAt])!)}`);
-            else err(id, `${callee(n)} works only on ${ARITH_WHAT[e.kind]}`);
+            else {
+              // An input that is no number but has one written inside where
+              // the callee's type has something else (I924: r(m) = value
+              // at(m, "a") given put(empty map, 1, 2) said "r works only on
+              // a Number"; the failed unify already wrote Text over the key,
+              // so the input's type can't say where).
+              // A number written whose type the clash made something else.
+              const misplaced = (x: Id) => { const l = code.nodes[x], t = info.typeOf.get(x); if (l?.kind !== "lit" || typeof l.value !== "number" || !t) return false; const r = s.resolve(t); return r.t === "con" && !isNumberType(r); };
+              const inner = ft.t === "fn" ? ft.params.findIndex((p, i) => { const w = s.resolve(p); const a = code.nodes[n.args[i]]; return w.t === "con" && !isNumberType(w) && a?.kind !== "lit" && subtree(code, n.args[i]).some(misplaced); }) : -1;
+              if (inner >= 0 && ft.t === "fn") err(n.args[inner], `${callee(n)} needs ${show(ft.params[inner])} here, and this has a number where that type has something else`);
+              else err(id, `${callee(n)} works only on ${ARITH_WHAT[e.kind]}`);
+            }
           }
           else if (e instanceof FractionError) err(id, `${callee(n)} needs an Int here, and a number with a fraction part can't be one`);
           else if (e instanceof PlainError) err(id, `${callee(n)} works only on plain data (no functions inside), and this has functions in it`);

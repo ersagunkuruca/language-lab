@@ -1804,7 +1804,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
         // negative one too (2 ^ −1 is 0.5, where an Int's has no answer).
         // An Int's power has no answer there, so a negative one written
         // never reads as it, inside show(...) or beside a new name too.
-        const whole = "value" in b && typeof b.value === "number" && Number.isInteger(b.value) && b.value >= 0 && !b.unit && !b.float;
+        // I1120: and a sum or product of them, 2 ^ (3 + 2), is one too: it
+        // was refused, "reads as an Int or as a Float64".
+        const wholeOf = (x: Typed): boolean => "value" in x ? typeof x.value === "number" && Number.isInteger(x.value) && x.value >= 0 && !x.unit && !x.float
+          : "op" in x && x.args.length === 2 && (x.op === WHOLE_POWER || ["+", "·"].includes((blocksStyle.notation as Record<Id, Notation>)[x.op]?.glyph ?? "")) && x.args.every(wholeOf);
+        const whole = wholeOf(b);
         const negated = "op" in b && NEGATE.includes(b.op) && b.args.length === 1 ? b.args[0] : null;
         const negative = "value" in b ? typeof b.value === "number" && b.value < 0 : !!negated && "value" in negated && typeof negated.value === "number" && negated.value > 0;
         const ranked = whole && alts.includes(WHOLE_POWER) ? [WHOLE_POWER, ...alts.filter((id) => id !== WHOLE_POWER)] : alts.filter((id) => id !== WHOLE_POWER && !(negative && id === "builtin.int.power"));
