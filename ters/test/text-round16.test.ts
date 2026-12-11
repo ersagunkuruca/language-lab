@@ -995,6 +995,14 @@ test("a negative number raised to a power keeps its parentheses", () => {
   assert.equal(fill("d", [], "show(2 ^ -1)"), "d() = show(2 ^ -1)");
 });
 
+// I1119: -y with no y was "expected a value: “-y” isn't read", and
+// -nosuch(1) "no function named -nosuch".
+test("a minus before a name nothing has says the name", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(-y + 1)"), "refused: nothing is named y here");
+  assert.equal(fill("b", [], "show(-nosuch(1))"), "refused: there's no function named nosuch");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

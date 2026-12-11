@@ -1781,6 +1781,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const a = typedOut(neg[1], code, names, scope);
     const alts = NEGATE.filter((id) => code.nodes[id]);
     if (!("error" in a) && alts.length) return { op: alts[0], args: [a], alts };
+    // I1119: -y with no y said "expected a value: “-y” isn't read".
+    if ("error" in a && !/ at \d+$/.test(a.error)) inner ??= a;
   }
   {
     let depth = 0, quoted = false;
