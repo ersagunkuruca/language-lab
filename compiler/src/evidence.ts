@@ -316,7 +316,7 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
     if (n.kind === "ref") {
       const t = nodes[n.target];
       if (ops.includes(n.target)) throw new Left("an operation given as a value");
-      if (t?.kind !== "def" && t?.kind !== "builtin" && t?.kind !== "variant") return;
+      if (t?.kind !== "def" && t?.kind !== "builtin" && t?.kind !== "variant" && t?.kind !== "field") return;
       const at = typeAt(id, orig);
       const { target, takes } = callee(n.target, at, σ);
       // A function given as a value where it is called with the cases,
@@ -342,7 +342,7 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
       const t = typeAt(n.fn, orig);
       let passes = false;
       if (f.kind === "lambda") { letLambda.add(n.fn); rewrite(f.body, σ, ev, orig); }
-      else if (f.kind === "ref" && ["def", "builtin", "variant"].includes(nodes[f.target]?.kind ?? "")) {
+      else if (f.kind === "ref" && ["def", "builtin", "variant", "field"].includes(nodes[f.target]?.kind ?? "")) {
         const c = callee(f.target, t, σ);
         passes = c.takes;
         if (c.target !== f.target) nodes[n.fn] = { ...f, target: c.target };

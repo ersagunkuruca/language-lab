@@ -104,9 +104,15 @@ export function itemTakes(ir: CoreIR, plain: (t: LType | undefined) => boolean):
   // such parameters (to a fixpoint, from every one).
   const peeks = funcs.map((g) => g.params.map(() => true));
   // Whether every use of local y in e is a look.
+  // A field of y's, or of a field of y's (a record in a record): looked at
+  // where it is plain, or where it is let to a local only looked at
+  // (risen sum's `m.rise` read through the mote's record of a Float32,
+  // G30a).
+  const partOf = (e: SExpr, y: number): boolean => isLocal(e, y) || (e.k === "get" && partOf(e.rec, y));
   const looked = (e: SExpr, y: number): boolean => {
     if (e.k === "local") return e.i !== y;
-    if (e.k === "get" && isLocal(e.rec, y)) return plain(e.t.fields[e.i]?.t);
+    if (e.k === "get" && partOf(e.rec, y)) return plain(e.t.fields[e.i]?.t);
+    if (e.k === "let" && e.value.k === "get" && partOf(e.value.rec, y)) return looked(e.body, y) && (plain(e.value.t.fields[e.value.i]?.t) || looked(e.body, e.i));
     if (e.k === "call" && !e.cps) return e.args.every((a, j) => (isLocal(a, y) ? peeks[e.fn]?.[j] === true : looked(a, y)));
     return kids(e).every((k) => looked(k, y));
   };
