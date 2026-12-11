@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I1114 | `m.set("a", 1)` was told set(m, "a", 1), which changes a record's field, and `"a" in m` named only lists and texts: a set method with two inputs is now told put(m, "a", 1), and the in hint adds has key(m, "a"). Found by Editor lane QA. | #PR |
 | I1113 | `parseInt(x)` was told read number, which reads a Float64 too: parseInt, atoi and Ruby's to_i are now told read whole number, and atof and to_f read number. Found by Editor lane QA. | #4244 |
 | I1112 | `", ".join(xs)` was told join all(", ", xs), the separator first: Python's join on a written separator is now told join all(xs, ", "). Found by Editor lane QA. | #4243 |
 | I1111 | `trim(x)` was asked "did you mean trig?" and `x.trim()` told trim(x), which nothing is named: trim, strip and their kin now say the library has none that cuts the spaces off a text. Found by Editor lane QA. | #4239 |
