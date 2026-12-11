@@ -16,8 +16,8 @@ This is the 3D game Ersagun chose on 2026-12-11 for the held Game rows
 ([GAME-3D-2026-12-11](../../../docs/design/GAME-3D-2026-12-11.md)).
 Built so far: the flight (G29a), the course, the landing and dusk
 (G29b), thermals (G29c), the hills on a finer grid, shadowed and baked
-(G29d1), and the glider's shadow (G29d2). Three courses (G29e) come
-next. The
+(G29d1), the glider's shadow (G29d2), and three courses (G29e). The
+desktop app (G29f) comes next. The
 flight starts at 160 m, too low to reach the far rings on one glide:
 circle in a thermal to climb.
 
@@ -53,6 +53,12 @@ circle in a thermal to climb.
   corner carried down along the sun's light to the ground and laid
   1.5 m above it, see-through and dark. It shows from just off the
   ground to about 150 m up, fading as the glider climbs.
+- **Courses:** three, chosen under the picture, each harder than the
+  last. The first starts at 160 m. The second starts at 145 m in
+  thermals 85% as strong. The third starts at 140 m, first dips into
+  the valley between the two southern hills, and must climb out of it;
+  its last rings are low. A scripted pilot in the evaluator wins each
+  one, with 0:56, 0:15 and 0:06 of light to spare.
 - **Picture:** one pass with depth. The hills and the glider are drawn
   through a chase camera, in perspective with w set to the distance so
   that the GPU clips what's behind the camera. Everything fades into the
