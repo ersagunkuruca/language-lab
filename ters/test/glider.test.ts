@@ -1,4 +1,4 @@
-// Glider (examples/glider-page, G29a to G29d1, GAME-3D-2026-12-11): a paper
+// Glider (examples/glider-page, G29a to G29e, GAME-3D-2026-12-11): a paper
 // glider over hills, flown a tick at a time. Interpreted here: it glides
 // down slowly with no key held, trades speed for height nose up and
 // stalls, turns when it leans, crashes on the ground and starts over;
@@ -34,7 +34,7 @@ const ended = (f: Value) => (f as Rec).fields[6] as number;
 // (plane, keys, spare, down, passed, clock, ended).
 const g0 = (start.fields[0] as Rec), v0 = g0.fields[0] as Rec;
 const at = (x: number, y: number, z: number, heading: number, speed: number, rings: number, clock = 0): Value =>
-  ({ ...start, fields: [{ ...g0, fields: [{ ...v0, fields: [x, y, z] }, speed, heading, g0.fields[3], 0] }, start.fields[1], 0, 0, rings, clock, 0, start.fields[7]] });
+  ({ ...start, fields: [{ ...g0, fields: [{ ...v0, fields: [x, y, z] }, speed, heading, g0.fields[3], 0] }, start.fields[1], 0, 0, rings, clock, 0, start.fields[7], start.fields[8]] });
 const ground = (x: number, z: number) => call("height", x, z) as number;
 
 test("glider: checked, and with no key held it glides down slowly and steadily", () => {
@@ -147,4 +147,43 @@ test("glider: the motes rise in their thermals and start again at the foot", () 
   before.forEach((m, i) => { const a = num(m.fields[2]), b = num(after[i].fields[2]); if (b > a) up++; else if (b < 20) again++; });
   assert.ok(up > 200, `${up}`);
   assert.equal(up + again, 240);
+});
+
+test("glider: its shadow lies on the ground along the low sun, and fades high up (G29d2)", () => {
+  const nose = { ...v0, fields: [0, 0, 1.3] };
+  const vec = (v: Value) => (v as Rec).fields as number[];
+  const [sx, sy, sz] = vec(r.value(named("sun")));
+  for (const over of [1, 10, 30, 80, 200]) {
+    const glider = (at(0, ground(0, -700) + over, -700, 0.3, 14, 0) as Rec).fields[0];
+    const c = call("camera of", glider);
+    const placed = call("shadow corner", c, glider, nose) as Rec, shade = (placed.fields[1] as Rec).fields as number[];
+    // The nose, carried down along the sun to the ground, 1.5 m above it.
+    const [qx, qy, qz] = vec(call("plus", (glider as Rec).fields[0], call("scaled", call("forward", glider), 1.3)));
+    const t = (qy - ground(qx, qz)) / sy, x = qx - sx * t, z = qz - sz * t;
+    const want = (call("clip of", c, { ...v0, fields: [x, ground(x, z) + 1.5, z] }) as Rec).fields as number[];
+    ((placed.fields[0] as Rec).fields as number[]).forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-6 * Math.max(1, Math.abs(want[i])), `${over} m: ${v} ${want[i]}`));
+    // Seen near the ground and fading out higher; none right at the ground
+    // (the glider hides it) or high up.
+    if (over === 1 || over === 200) assert.equal(shade[0], 0, `${over} m`);
+    else assert.ok(shade[0] > 0 && shade[0] < 1, `${over} m: ${shade[0]}`);
+  }
+});
+
+test("glider: three courses, each harder: lower starts, weaker air, a ring low in a valley (G29e)", () => {
+  const course = (level: number) => call("course start", level) as Rec;
+  const height0 = (level: number) => plane(course(level)).y;
+  assert.deepEqual([0, 1, 2].map(height0), [160, 145, 140]);
+  assert.deepEqual([0, 1, 2].map((l) => course(l).fields[8]), [0, 1, 2]);
+  // The second course's thermals lift 85% as much; the third's as the first's.
+  const climb = (level: number) => { const f = { ...course(level), fields: [...course(level).fields] }; const g = f.fields[0] as Rec; f.fields[0] = { ...g, fields: [{ ...v0, fields: [90, 120, -250] }, ...g.fields.slice(1)] }; return plane(ticks(f, 60)).y; };
+  const still = (level: number) => { const f = { ...course(level), fields: [...course(level).fields] }; const g = f.fields[0] as Rec; f.fields[0] = { ...g, fields: [{ ...v0, fields: [-900, 120, -250] }, ...g.fields.slice(1)] }; return plane(ticks(f, 60)).y; };
+  const lift = [0, 1, 2].map((l) => climb(l) - still(l));
+  assert.ok(Math.abs(lift[1] / lift[0] - 0.85) < 0.05 && Math.abs(lift[2] - lift[0]) < 1e-9, String(lift));
+  // The third course's first ring sits in the valley between the two
+  // southern hills, lower than both of them.
+  const rings = (level: number) => { const o: Rec[] = []; for (let c = call("rings of", level) as Rec; c.fields.length; c = c.fields[1] as Rec) o.push(c.fields[0] as Rec); return o; };
+  const [vx, vy, vz] = (rings(2)[0].fields[0] as Rec).fields as number[];
+  assert.ok(vy < ground(-120, -420) && vy < ground(420, -300) && vy > ground(vx, vz) + 30, `${vy}`);
+  assert.equal(rings(0).length, 4);
+  assert.match(call("status", course(2)) as string, /^Course 3 · ring 1 of 4/);
 });
