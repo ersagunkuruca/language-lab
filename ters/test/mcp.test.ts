@@ -1842,3 +1842,37 @@ test("[] beside a cons case reads as nil (I908)", async () => {
   assert.match(out, /nil → 0/);
   assert.match(out, /cons\(w#\w+, rest#\w+\) → 1 \+ counted/);
 });
+
+// I912: `cons(k, rest) → …` beside `[k] → …` was refused "with list
+// patterns, the other cases are otherwise"; it is the list pattern
+// `[k, ..rest]`.
+test("a cons case beside list patterns reads as [k, ..rest] (I912)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "digits", kind: "function", params: ["ks"] });
+  const out = text("replace", { at: "digits", find: "□", text: "match ks\n  [] → 0\n  [k] → k\n  cons(k, rest) → k * 10 + digits(rest)" });
+  assert.match(out, /digits#\w+ : \(List \w+\) -> \w+/);
+  assert.match(text("eval", { text: "digits([1, 2, 3])" }), /^= 33 /);
+});
+
+// I911: `clean(t) = lowercase(t)` makes t lowercase's two inputs as one
+// tuple; definitions are read one at a time, so main's refusal at map,
+// "got ((Text, Locale)) -> Text", didn't say why: I555's reason was said
+// only inside clean itself.
+test("a definition's input given alone for several inputs is said where its tuple is refused elsewhere (I911)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "clean", kind: "function", params: ["t"] });
+  text("replace", { at: "clean", find: "□", text: "lowercase(t)" });
+  text("define", { name: "shout", kind: "function", params: ["k"] });
+  const refused = (body: string) => { try { text("replace", { at: "shout", find: "□", text: body }); return ""; } catch (e) { return String((e as Error).message); } };
+  assert.match(refused('print(join all(map(["Ab"], (w) => clean(w)), " "))'), /got \(\(Text, Locale\)\) -> Text; clean's t is \(Text, Locale\) because lowercase\(t\) gives it for both of lowercase's inputs/);
+});

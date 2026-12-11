@@ -696,6 +696,20 @@ test("add on a set, a map or a list names their own function", () => {
   assert.equal(fill("e", ["x"], "show(add(1, 2))"), "e(x) = show(1 + 2)");
 });
 
+// I735: typing slips said something else: [1, 2) "a ) with no ( before
+// it", "a) "no case named show", (, 1) "expected a value at 1", 1 2
+// "unexpected text", keep(xs, x > 1) "needs (a) -[Choice]-> Bool, got
+// Bool" with no hint.
+test("a bracket closed by another, an open quote, a stray comma, two numbers side by side", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show([1, 2)"), "refused: a [ is closed by ], not )");
+  assert.equal(fill("b", ["x"], 'show("a)'), 'refused: a " isn\'t closed: a text ends with ", as in "a"');
+  assert.equal(fill("c", ["x"], "show(, 1)"), "refused: a comma with nothing before it: inputs and items are written a, b");
+  assert.equal(fill("d", ["x"], "show(1 2)"), "refused: 1 2 is two values side by side: inputs and items are written with commas, as in [1, 2]");
+  assert.equal(fill("e", ["xs", "x"], "show(keep(xs, x > 1))"), "refused: keep needs (a) -[Choice]-> Bool here, got Bool; a function goes here, as in (x) => …");
+  assert.equal(fill("f", ["x"], 'show("say \\"hi\\"")'), 'f(x) = show("say \\"hi\\"")');
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

@@ -447,6 +447,12 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // I729: () said "expected a value", or in an if "a choice of two is if c
   // then a else b".
   if ([...bare.matchAll(/([\p{L}\p{N}_')\]]*)\s*\(\s*\)(?!\s*(?:=>|->|↦))/gu)].some((m) => /^(|then|else|and|or|not|return)$/.test(m[1]))) return "() isn't Ters's unit: write unit, as in if x = 0 then unit else print(\"a\")";
+  // I735: show("a) said "no case named show", show(, 1) "expected a value
+  // at 1", show(1 2) "unexpected text: “2” isn't read".
+  if (bare.includes('"')) return `a " isn't closed: a text ends with ", as in "a"`;
+  if (/[(\[,]\s*,/.test(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) return "a comma with nothing before it: inputs and items are written a, b";
+  const sideways = /(?<![\p{L}\p{N}_'.])(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)(?![\p{L}\p{N}_'.])/u.exec(bare);
+  if (sideways) return `${sideways[1]} ${sideways[2]} is two values side by side: inputs and items are written with commas, as in [${sideways[1]}, ${sideways[2]}]`;
   // I730: 1 to 5 was told range from(1, 4) whatever its numbers, and
   // 1 until 5 "“until” isn't read".
   const ranged = /(?<![\p{L}\p{N}_'.])(\d+)\s*(\bto\b|\buntil\b|\.\.<|\.\.=?)\s*(\d+)(?![\d.])/u.exec(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'));
@@ -543,7 +549,8 @@ export function readError(text: string, error: string, code: Code, names: Names,
   const open: string[] = [], pair: Record<string, string> = { ")": "(", "]": "[", "}": "{", "›": "‹" };
   for (const c of bare) {
     if ("([{‹".includes(c)) open.push(c);
-    else if (c in pair) { if (open.pop() !== pair[c]) return `a ${c} with no ${pair[c]} before it`; }
+    // I735: [1, 2) said "a ) with no ( before it".
+    else if (c in pair) { const top = open.pop(); if (top !== pair[c]) return top ? `a ${top} is closed by ${({ "(": ")", "[": "]", "{": "}", "‹": "›" } as Record<string, string>)[top]}, not ${c}` : `a ${c} with no ${pair[c]} before it`; }
   }
   if (open.length) return `a ${open.at(-1)} isn't closed`;
   // Two calls side by side (I543: show(1) show(2) said "no case named
@@ -771,7 +778,8 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   if (e.ok) return e;
   // I724: map(xs, show(x)) said only "map needs (a) -> b here, got Text",
   // map(xs, () => 1) "got () -> a".
-  const wanting = /^(\p{L}[\p{L} ]*?) needs \((\w+)\) -> \w+ here, got (.+)$/u.exec(e.reason);
+  // I735: or with an effect, keep(xs, x > 1) "needs (a) -[Choice]-> Bool".
+  const wanting = /^(\p{L}[\p{L} ]*?) needs \((\w+)\) -(?:\[[^\]]*\]-)?> \w+ here, got (.+)$/u.exec(e.reason);
   if (wanting && /^\(\) ->/.test(wanting[3])) return { ...e, reason: `${e.reason}; the function ${wanting[1]} is given takes one input, as in (x) => …` };
   if (wanting && !/^\(/.test(wanting[3])) return { ...e, reason: `${e.reason}; a function goes here, as in (x) => …` };
   // I726: abs -1 is abs minus 1, and said only "nothing fits whichever
