@@ -391,6 +391,11 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I709: these were said as "“(x)” isn't read" and "nothing is named fn x".
   [/(?<=\)\s*)->|\|[\p{L}_][\p{L}\p{N}_', ]*\||(?<![\p{L}\p{N}_'])(?:fn|fun|function)\s+[\p{L}_][\p{L}\p{N}_']*\s*(?:=>|->)/u, "a function is (x) => x + 1"],
   [/=</, "at most is <=, as in x <= 1"],
+  [/\[[^\[\]]*\sfor\s+[\p{L}_][\p{L}\p{N}_']*\s+in\s/u, "a list made from another is map(xs, (x) => …), and keep(xs, (x) => …) keeps some of it", true],
+  // I749: while k > 0 do k said "nothing is named while k here".
+  // I1107: while (true) {} and loop {} were told the set and map braces,
+  // so the loops come before them.
+  [/(?<![\p{L}\p{N}_'])(?:while|for)\s*\(|(?<![\p{L}\p{N}_'])(?:while\s+true|for\s+[\p{L}_][\p{L}\p{N}_']*\s+in)\b|(?<![\p{L}\p{N}_'])while\s+[^:{]+?(?:\s+do\b|:|\{)|(?<![\p{L}\p{N}_'])loop\s*\{/u, "Ters has no loops: a function calls itself, or map, keep or for each goes over a list", true],
   // I538: braces and single quotes were said as "unexpected text at 2".
   // I559: only braces around items, not steps (`{ c = 3; max(2, c) }`
   // led with this, hiding "no function named max").
@@ -404,9 +409,6 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/(?<![\p{L}\p{N}_'.])(\d+)\s*(?:\bto\b|\.\.)\s*\d/u, "a range of Ints is range from(1, 4), the end left out", true],
   // I561: more of them, said as "nothing is named x here", "“"a” isn't
   // read", "no function named def f" and "nothing is named while true".
-  [/\[[^\[\]]*\sfor\s+[\p{L}_][\p{L}\p{N}_']*\s+in\s/u, "a list made from another is map(xs, (x) => …), and keep(xs, (x) => …) keeps some of it", true],
-  // I749: while k > 0 do k said "nothing is named while k here".
-  [/(?<![\p{L}\p{N}_'])(?:while|for)\s*\(|(?<![\p{L}\p{N}_'])(?:while\s+true|for\s+[\p{L}_][\p{L}\p{N}_']*\s+in)\b|(?<![\p{L}\p{N}_'])while\s+[^:{]+?(?:\s+do\b|:|\{)/u, "Ters has no loops: a function calls itself, or map, keep or for each goes over a list", true],
   [/(?<![\p{L}\p{N}_'])switch\b/u, "a choice among values is a match: match k, then a line for each, 0 → …", true],
   // I542: a step is written as the text prints one (I538 sent it to a menu).
   [/^let\b(?=\s)/, "a step is y = 1; y + 1"],
@@ -871,6 +873,7 @@ function listsJoined(e: TEdit, text = ""): TEdit {
     if (sibling) return { ...e, reason: `${e.reason}; ${LIBRARY.names[sibling]} takes ${n}` };
     // I905: round(x, 2) said only that round takes 1 input.
     if (counted[1] === "round" && n === 2) return { ...e, reason: `${e.reason}; show decimals(x, 2) writes x with 2 decimals` };
+    if (counted[1] === "count" && n === 2) return { ...e, reason: `${e.reason}: it counts a search's answers; how many items pass is length(keep(xs, (x) => …))` };
     if (counted[1] === "print") return { ...e, reason: `${e.reason}; ++ joins texts, as in print("a" ++ "b")` };
   }
   // A tuple's first on a list (I706: sort(xs).first listed eight tuple sizes).
@@ -1957,6 +1960,13 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (prefixed) call[1] = prefixed[1];
     const method = !alts.length ? /^([\p{L}_][\p{L}\p{N}_' ]*)\.([\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(call[1]) : null;
     const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
+    // I1106: xs.count(1) was told count(xs, 1), and count counts a
+    // search's answers.
+    if (method && method[2] === "count") {
+      const [xs, arg] = [method[1].trim(), call[2].trim()];
+      const how = !arg ? `the number of items is length(${xs})` : /^"/.test(arg) ? `how many times a text holds a part is length(find(${xs}, ${arg}))` : /=>|↦/.test(arg) ? `how many items pass is length(keep(${xs}, ${arg}))` : `how many items are ${arg} is length(keep(${xs}, (y) => y = ${arg}))`;
+      return { error: `there's no function named ${call[1]}: ${how}` };
+    }
     // I902: k.first() was told first(k), the Choice's default.
     if (method && /^(first|head)$/.test(method[2]) && !call[2].trim()) return { error: `there's no function named ${call[1]}: the first item is item at(${method[1]}, 0, otherwise)` };
     // I906: k.charAt(1) and k.charCodeAt(0) were told charAt(k, 1), which
@@ -2060,7 +2070,16 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       if (fn) return { error: `there's no field named ${word}; ${word} is a function: ${word}(${unchained(recv, Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return k === "def" || k === "builtin"; }).map((id) => names[id])) ?? recv})` };
       return { error: `there's no field named ${word}${closest(word, Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]), scope)}` };
     }
-    return typedOut(t.slice(0, dot), code, names, scope);
+    // I1108: xs.head with no xs said only "nothing is named xs here",
+    // where xs.length is told the Ters form.
+    const read = typedOut(t.slice(0, dot), code, names, scope);
+    const recv = operandBefore(t.slice(0, dot));
+    if ("error" in read && /^nothing is named /.test(read.error) && /^(head|tail)$/.test(field)) {
+      const hint = field === "head" ? `a list's first item is item at(${recv}, 0, otherwise)` : `a list's rest is drop(${recv}, 1)`;
+      const [said, mean] = read.error.split(/(?=; did you mean )/);
+      return { error: `${said}: ${hint}${mean ?? ""}` };
+    }
+    return read;
   }
   // A match isn't read from text yet (E178): say where one is (I142).
   const kw = /^(match|fold)\s+(\S.*)$/.exec(t);
@@ -2260,6 +2279,9 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
   const words = t.trim().split(/\s+/);
   if (words.length < 2) return undefined;
   const fns = new Set(Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]));
+  // I1104: absolute value(-3) was told abs(value(-3)): a whole name with a
+  // Ters name of its own isn't taken apart.
+  if (ELSEWHERE[words.join(" ")]?.some((n) => fns.has(n))) return undefined;
   for (let i = words.length - 1; i >= 1; i--) {
     const head = words.slice(0, i).join(" "), rest = words.slice(i).join(" ");
     // Only a function that takes one input (I568: take text(w, 1) was told
@@ -2286,6 +2308,8 @@ const ELSEWHERE: Record<string, string[]> = Object.setPrototypeOf({
   insert: ["inserted at"], extend: ["append"], flat: ["flatten"], to_s: ["show"], uniq: ["as set"], divmod: ["quotient", "remainder"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
+  // I1104: absolute(-3) said only that there's no function named absolute.
+  absolute: ["abs"], "absolute value": ["abs"], fabs: ["abs"],
 }, null);
 // The digits of a whole number written with an exponent or a point, exactly:
 // 1.0e21 is 1000000000000000000000; undefined where it isn't whole.

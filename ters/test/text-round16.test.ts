@@ -878,6 +878,38 @@ test("isNaN and isFinite are told a Float64 is always finite", () => {
   assert.equal(fill("c", ["x"], "show(x.isNaN())"), "refused: there's no function named x.isNaN: a Float64 is always finite: there's no not-a-number or infinity to check; a bound with no end is an Extended");
 });
 
+// I1104: absolute(-3) said only that there's no function named absolute,
+// absolute value(-3) was told abs(value(-3)).
+test("absolute and absolute value are told abs", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(absolute(-3))"), "refused: there's no function named absolute; did you mean abs?");
+  assert.equal(fill("b", [], "show(absolute value(-3))"), "refused: there's no function named absolute value; did you mean abs?");
+});
+
+// I1106: xs.count(1) was told count(xs, 1), and count counts a search's
+// answers.
+test("a count method is told length of keep", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.count(1))"), "refused: there's no function named xs.count: how many items are 1 is length(keep(xs, (y) => y = 1))");
+  assert.equal(fill("b", ["xs"], "show(xs.count((y) => y > 1))"), "refused: there's no function named xs.count: how many items pass is length(keep(xs, (y) => y > 1))");
+  assert.equal(fill("c", ["x"], 'show(x.count("a"))'), 'refused: there\'s no function named x.count: how many times a text holds a part is length(find(x, "a"))');
+  assert.equal(fill("d", ["xs"], "show(count(xs, 1))"), "refused: count takes 1 input, given 2: it counts a search's answers; how many items pass is length(keep(xs, (x) => …))");
+});
+
+// I1107: while (true) {} was told the set and map braces.
+test("while (true) {} and loop {} are told there are no loops", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(while (true) {})"), "refused: Ters has no loops: a function calls itself, or map, keep or for each goes over a list");
+  assert.equal(fill("b", [], "show(loop {})"), "refused: Ters has no loops: a function calls itself, or map, keep or for each goes over a list");
+});
+
+// I1108: xs.head with no xs said only "nothing is named xs here".
+test("head and tail on a name nothing has are told the Ters form", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(xs.head)"), "refused: nothing is named xs here: a list's first item is item at(xs, 0, otherwise); did you mean x?");
+  assert.equal(fill("b", ["x"], "show(xs.tail)"), "refused: nothing is named xs here: a list's rest is drop(xs, 1); did you mean x?");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
