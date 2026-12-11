@@ -878,6 +878,14 @@ test("isNaN and isFinite are told a Float64 is always finite", () => {
   assert.equal(fill("c", ["x"], "show(x.isNaN())"), "refused: there's no function named x.isNaN: a Float64 is always finite: there's no not-a-number or infinity to check; a bound with no end is an Extended");
 });
 
+// I1104: absolute(-3) said only that there's no function named absolute,
+// absolute value(-3) was told abs(value(-3)).
+test("absolute and absolute value are told abs", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(absolute(-3))"), "refused: there's no function named absolute; did you mean abs?");
+  assert.equal(fill("b", [], "show(absolute value(-3))"), "refused: there's no function named absolute value; did you mean abs?");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

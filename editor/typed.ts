@@ -2260,6 +2260,9 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
   const words = t.trim().split(/\s+/);
   if (words.length < 2) return undefined;
   const fns = new Set(Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]));
+  // I1104: absolute value(-3) was told abs(value(-3)): a whole name with a
+  // Ters name of its own isn't taken apart.
+  if (ELSEWHERE[words.join(" ")]?.some((n) => fns.has(n))) return undefined;
   for (let i = words.length - 1; i >= 1; i--) {
     const head = words.slice(0, i).join(" "), rest = words.slice(i).join(" ");
     // Only a function that takes one input (I568: take text(w, 1) was told
@@ -2286,6 +2289,8 @@ const ELSEWHERE: Record<string, string[]> = Object.setPrototypeOf({
   insert: ["inserted at"], extend: ["append"], flat: ["flatten"], to_s: ["show"], uniq: ["as set"], divmod: ["quotient", "remainder"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
+  // I1104: absolute(-3) said only that there's no function named absolute.
+  absolute: ["abs"], "absolute value": ["abs"], fabs: ["abs"],
 }, null);
 // The digits of a whole number written with an exponent or a point, exactly:
 // 1.0e21 is 1000000000000000000000; undefined where it isn't whole.
