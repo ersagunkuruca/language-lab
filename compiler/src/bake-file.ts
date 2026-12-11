@@ -22,8 +22,8 @@ import type { Info } from "../../ters/src/lang/infer.ts";
 import { infer } from "../../ters/src/lang/infer.ts";
 import { Lang } from "../../ters/src/lang/dsl.ts";
 import { LIBRARY, FLOAT32_TYPE } from "../../ters/src/lang/library.ts";
-import { BOOL, CONS, INT_OPS, IO, LIST, NONE, SOME } from "../../ters/src/lang/std-ids.ts";
-import { INT, NUMBER, type Type } from "../../ters/src/lang/types.ts";
+import { ARRAY_OPS, BOOL, CONS, INT_OPS, IO, LIST, NONE, SOME } from "../../ters/src/lang/std-ids.ts";
+import { ARRAY, INT, NUMBER, type Type } from "../../ters/src/lang/types.ts";
 import { compiledDefs, compiledMain } from "./core-js.ts";
 
 import { BAKE_VERSION, bakeFile } from "./bake-header.ts";
@@ -33,7 +33,9 @@ import { BAKE_VERSION, bakeFile } from "./bake-header.ts";
 export type Layout =
   | { k: "f32" } | { k: "f64" } | { k: "i32" } | { k: "bool" }
   | { k: "record"; variant: Id; fields: Layout[] }
-  | { k: "list"; item: Layout };
+  | { k: "list"; item: Layout }
+  // An Array (G16e): written as a list is, read back into an array.
+  | { k: "array"; item: Layout };
 
 const libDef = (name: string): Id => {
   const id = LIBRARY.modules.flatMap((m) => m.exports).find((d) => LIBRARY.names[d] === name) ?? LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name);
@@ -64,9 +66,9 @@ export function layoutOf(code: Code, info: Info, t: Type, seen = new Set<Id>()):
   if (t.id === INT) return { k: "i32" };
   if (t.id === BOOL) return { k: "bool" };
   if (t.id === FLOAT32_TYPE) return { k: "f32" };
-  if (t.id === LIST) {
+  if (t.id === LIST || t.id === ARRAY) {
     const item = t.args[0] && layoutOf(code, info, info.subst.zonk(t.args[0]), seen);
-    return item && sizeOf(item) !== null ? { k: "list", item } : null;
+    return item && sizeOf(item) !== null ? { k: t.id === LIST ? "list" : "array", item } : null;
   }
   if (seen.has(t.id) || t.args.length) return null;
   const def = code.nodes[t.id];
@@ -92,7 +94,7 @@ export function sizeOf(l: Layout): number | null {
   switch (l.k) {
     case "f32": case "i32": case "bool": return 4;
     case "f64": return 8;
-    case "list": return null;
+    case "list": case "array": return null;
     case "record": { let n = 0; for (const f of l.fields) { const s = sizeOf(f); if (s === null) return null; n += s; } return n; }
   }
 }
@@ -107,6 +109,7 @@ function encoder(k: Lang, info: Info, v: Id, l: Layout): Id {
     case "i32": return call("baked int32 bytes", v);
     case "f32": return call("baked float32 bytes", k.call(float32Way(info, FLOAT32_TYPE, NUMBER), v));
     case "bool": return k.if(v, k.list(k.int(1), k.int(0), k.int(0), k.int(0)), k.list(k.int(0), k.int(0), k.int(0), k.int(0)));
+    case "array": return encoder(k, info, k.call(ARRAY_OPS.items, v), { k: "list", item: l.item });
     case "list": return call("append", call("baked int32 bytes", call("length", v)), call("flat map", v, k.fn(["item"], (x) => encoder(k, info, x, l.item))));
     case "record": return k.match(v, [{ variant: l.variant, names: l.fields.map((_, i) => `field ${i}`), body: (fs) =>
       fs.map((f, i) => encoder(k, info, f, l.fields[i])).reduceRight((rest, bytes) => call("append", bytes, rest), k.list()) }]);
@@ -129,6 +132,7 @@ function decoder(k: Lang, info: Info, b: Id, at: Id, l: Layout, next: (value: Id
         : decoder(k, info, b, from, l.fields[i], (v, end) => k.let(`field ${i}`, v, (fv) => field(i + 1, end, [...values, fv])));
       return field(0, at, []);
     }
+    case "array": return decoder(k, info, b, at, { k: "list", item: l.item }, (items, end) => next(k.call(ARRAY_OPS.of, items), end));
     case "list": {
       const size = sizeOf(l.item)!;
       return k.let("count", call("baked int32 at", b, at), (n) => k.let("items from", plus(at, k.int(4)), (from) =>
@@ -199,6 +203,12 @@ export function bake(code: Code, info: Info, names: Record<Id, string>, def: Id,
 // made: a list an array, a list's items, or its cells.
 export function bytesOf(v: unknown, l: Layout): number {
   if (l.k === "f64") return 8;
+  if (l.k === "array") {
+    // Rows ({buf, start, n}) or columns ({n, c0, …}): its length, each
+    // item the same size (layoutOf).
+    const a = v as { n?: number; length?: number } | null, size = sizeOf(l.item);
+    return 4 + (a?.n ?? a?.length ?? 0) * (size ?? 0);
+  }
   if (l.k !== "record" && l.k !== "list") return 4;
   const o = v as { f0?: unknown; fields?: unknown[]; tag?: unknown; items?: () => unknown[] } | null;
   if (l.k === "record") return l.fields.reduce((n, f, i) => n + bytesOf((o as Record<string, unknown> | null)?.[`f${i}`] ?? o?.fields?.[i], f), 0);
@@ -240,7 +250,7 @@ export const BIG_BAKE = 1 << 20;
 export type BakeWay = "at start" | "baked to a file";
 export interface Weighed { def: Id; name: string; computeMs: number; decodeMs: number; carryMs: number; bytes: number; baked: boolean; held?: BakeWay }
 export function bakedPage(code: Code, info: Info, names: Record<Id, string>, main: Id, options?: Parameters<typeof infer>[3], held: ReadonlyMap<Id, BakeWay> = new Map(), store?: BakeStore): { code: Code; info: Info; files: Record<string, Uint8Array>; weighed: Weighed[] } {
-  const holdsList = (l: Layout): boolean => l.k === "list" || (l.k === "record" && l.fields.some(holdsList));
+  const holdsList = (l: Layout): boolean => l.k === "list" || l.k === "array" || (l.k === "record" && l.fields.some(holdsList));
   const candidates = [...dependenciesOfAll(code, [main])].filter((d) => {
     const n = code.nodes[d];
     if (n?.kind !== "def" || !n.body || !code.defs.includes(d) || !names[d]) return false;

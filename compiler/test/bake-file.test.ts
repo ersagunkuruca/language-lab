@@ -12,7 +12,7 @@ import { infer } from "../../ters/src/lang/infer.ts";
 import { makeRunner } from "../../ters/src/lang/run.ts";
 import { base, baseNames, checkOptions } from "../../ters/src/lang/load.ts";
 import { LIBRARY, FLOAT32_TYPE } from "../../ters/src/lang/library.ts";
-import { SHOW_ANY, INT_OPS } from "../../ters/src/lang/std.ts";
+import { SHOW_ANY, INT_OPS, ARRAY_OPS } from "../../ters/src/lang/std.ts";
 import { B } from "../../ters/src/prelude.ts";
 import { BOOL } from "../../ters/src/lang/std-ids.ts";
 import { INT, NUMBER } from "../../ters/src/lang/types.ts";
@@ -75,6 +75,40 @@ test("a bake's file and decoder give the answer as computed, compiled; without t
   assert.equal(run(), asWritten);
   delete files[`baked/${baked.key}.bin`];
   assert.equal(run(), asWritten);
+});
+
+test("a record of arrays bakes, and reads back as arrays (G16e1)", () => {
+  const k = new Lang(LIBRARY.code);
+  const asFloat32 = LIBRARY.code.defs.find((d) => LIBRARY.names[d] === "as float32")!;
+  const Spot = k.type("Spot", [], [["spot", [["x", () => k.tref(NUMBER)], ["n", () => k.tref(INT)]]]]);
+  const Land = k.type("Land", [], [["land", [["heights", () => k.tref("type.array", k.tref(FLOAT32_TYPE))], ["spots", () => k.tref("type.array", k.tref(Spot.def))]]]]);
+  const land = k.def("land");
+  const each = (n: number, f: (i: Id) => Id) => k.call(ARRAY_OPS.of, k.call(lib("map"), k.call(INT_OPS.range, k.int(n)), k.fn(["i"], f)));
+  k.define(land, k.call(Land.v.land,
+    each(129, (i) => k.call(asFloat32, k.call(B.div, k.call(INT_OPS.toNumber, i), k.lit(3)))),
+    each(40, (i) => k.call(Spot.v.spot, k.call(B.mul, k.call(INT_OPS.toNumber, i), k.lit(-0.5)), k.call(INT_OPS.mul, i, i)))));
+  const shown = k.def("shown");
+  // An array is read by position, so the decoder must give arrays.
+  k.define(shown, k.call(SHOW_ANY, k.list(
+    k.call(SHOW_ANY, k.x(land)),
+    k.match(k.x(land), [{ variant: Land.v.land, names: ["h", "s"], body: ([h, s]) => k.call(SHOW_ANY, k.list(k.call(INT_OPS.toNumber, k.call(ARRAY_OPS.length, h)), k.call(INT_OPS.toNumber, k.call(ARRAY_OPS.length, s)))) }]))));
+  const code = base(k.code), names = baseNames(k.names);
+  const info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  assert.deepEqual(layoutOf(code, info, info.subst.zonk(info.schemes.get(land)!.type))?.k, "record");
+  const asWritten = makeRunner(code, info, { print: () => {}, names }).value(shown);
+  const baked = bake(code, info, names, land);
+  assert.ok(typeof baked !== "string", String(baked));
+  // The header, then 129 Float32s and 40 spots of 12 bytes, each after its length.
+  assert.equal(baked.file.length, 20 + baked.key.length + 4 + 129 * 4 + 4 + 40 * 12);
+  const rewritten = withDecoder(code, info, baked);
+  const info2 = infer(rewritten, names, undefined, checkOptions);
+  assert.deepEqual(info2.errors.map((e) => e.message), []);
+  const files: Record<string, Uint8Array> = { [`baked/${baked.key}.bin`]: baked.file };
+  const asked: string[] = [];
+  const world = { readBytes: (p: string) => { asked.push(p); const b = files[p]; if (!b) throw new Error("no file"); return b; } };
+  assert.equal((compiledDefs(rewritten, info2, names, ["shown"], { print: () => {}, world } as never) as unknown as Record<string, () => unknown>).shown(), asWritten);
+  assert.deepEqual(asked, [`baked/${baked.key}.bin`]);
 });
 
 test("a bake refuses a function, a text, and an Int past 32 bits (G16b3c2)", () => {
