@@ -6657,6 +6657,17 @@ the array. Here the array is a field of the flight record, and the
 record is taken apart and made again in the same tick; that is the case
 to teach it. (G30a)
 
+*G30a, done.* Neither of those was it: holders.ts lost the flight in
+two places. `on pad`, inlined, makes `minus(p, pad.middle)` keeping p's
+y as it is, which counted as possibly written into p, so as giving the
+flight away; that make is only read, so now it doesn't. And the log's
+`risen sum` reads `m.rise` through a record of the mote's, which
+item-takes.ts took as moving the motes out of their array. With both
+fixed, `ticked` maps `f.motes` in place: 360,000 ticks compiled to
+JavaScript take 3.9 s, from 6.0 s. Native already wrote in place: C
+copies an array only when its count is above one, and it copied once
+in the whole run.
+
 **GL2. Each mote is made into a record from the columns and given whole
 to `risen`.** The fold reads six columns into `new K5(...)`, calls
 `risen`, and `risen` reads the fields back with `l0.f2 ?? l0.fields[2]`.
