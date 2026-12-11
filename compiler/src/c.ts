@@ -1189,10 +1189,13 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   // A count of a search split by its first choice (C203), by its closure's
   // type, and each list type a choice splits.
   const countPars = new Map<string, { n: number; tf: FType; how: SearchHow }>();
+  // One per function type and kind of search: a first and a count of the
+  // same type are different loops (I826).
   const countSite = (tf: FType, how: SearchHow): number => {
-    if (!countPars.has(tf.key)) countPars.set(tf.key, { n: countPars.size, tf, how });
+    const key = `${tf.key} ${how}`;
+    if (!countPars.has(key)) countPars.set(key, { n: countPars.size, tf, how });
     if (how === "count") rts.add("int.add");
-    return countPars.get(tf.key)!.n;
+    return countPars.get(key)!.n;
   };
   const splitLists = new Map<string, { n: number; t: DType }>();
   let splits = false;

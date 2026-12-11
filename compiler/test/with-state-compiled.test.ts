@@ -95,25 +95,34 @@ process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readF
 });
 
 // The same kind of case around a search of several answers: its get state
-// can't go on by a rest resumed once per answer. JavaScript printed ([],
-// 0) for the evaluator's ([11, 12, 13], 0); refused there and on
-// WebAssembly, as C refuses it (I577).
-test("a case answering at once that uses State, around several answers, is refused, not answered wrongly (I577)", () => {
-  const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
-  mkdirSync(dir);
-  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
-  writeFileSync(join(dir, "names.default.json"), "{}\n");
-  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
-  ask("open", { path: dir });
-  ask("define", { name: "Ask", kind: "effect", first: "ask() returns Int" });
-  ask("define", { name: "main", kind: "function", params: [] });
-  ask("replace", { at: "main", find: "□", text: "print(show(with state(0, () => all(() => handle { x = one of([1, 2, 3]); x + ask() }; ask() → get state() + 10))))" });
-  assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, "([11, 12, 13], 0)\n");
-  for (const [how, out] of [["compile", "p.mjs"], ["wasi", "p.wasm"]]) {
-    const r = spawnSync(process.execPath, [lab, how, dir, "-o", join(dir, "..", out)], { encoding: "utf8", env });
-    assert.notEqual(r.status, 0, how);
-    // Its case's get state is inside the search too, which I583 refuses first.
-    assert.match(r.stderr, /handles Ask with a case that uses an effect answered later, around several answers|performs State inside all, its handler outside/, how);
+// couldn't go on by a rest resumed once per answer. JavaScript printed ([],
+// 0) for the evaluator's ([11, 12, 13], 0), so it was refused there and on
+// WebAssembly (I577). With the state in a cell (I583b) get state answers
+// at once; written as a function of several answers where its type is
+// also a search's (`() -> Int`), it hands the rest its one answer (I583c).
+test("a case answering at once that uses State, around several answers, runs as the evaluator (I577, I583c)", () => {
+  const cases: [string, string, string][] = [
+    ["Ask", "ask() returns Int", "print(show(with state(0, () => all(() => handle { x = one of([1, 2, 3]); x + ask() }; ask() → get state() + 10))))"],
+    ["Emit", "emit(x: Int) returns Unit", "print(show(with state(0, () => first(() => handle { x = one of([1, 2, 3]); emit(x); if x = 2 then x else fail() }; emit(x) → put state(get state() + x), else 0))))"],
+  ];
+  for (const [name, first, text] of cases) {
+    const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+    writeFileSync(join(dir, "names.default.json"), "{}\n");
+    const ask = (n: string, args: Record<string, unknown>) => { const r = call(n, args); assert.ok(!r.error, r.text); };
+    ask("open", { path: dir });
+    ask("define", { name, kind: "effect", first });
+    ask("define", { name: "main", kind: "function", params: [] });
+    ask("replace", { at: "main", find: "□", text });
+    const want = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout;
+    assert.equal(want, name === "Ask" ? "([11, 12, 13], 0)\n" : "(2, 3)\n");
+    for (const r of compiledRuns(dir)) { assert.equal(r.status, 0, `${r.how}: ${r.err}`); assert.equal(r.out, want, `${r.how}: ${text}`); }
+    const nat = join(dir, "..", "nat"), made = spawnSync(process.execPath, [lab, "native", dir, "-o", nat], { encoding: "utf8", env });
+    // C runs searches on fibers, which don't take a handler around one yet.
+    if (made.status !== 0 && /no C compiler|cc: not found|around a wait or several answers \(not lowered yet\)/.test(made.stderr)) continue;
+    assert.equal(made.status, 0, made.stderr);
+    assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want, "native");
   }
 });
 

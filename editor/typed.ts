@@ -27,7 +27,7 @@ import { solveMode } from "../ters/src/lang/modes.ts";
 import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SHOW_ANY, SIGS, SMART, TRUE, TUPLE_MAX, WHOLE_POWER } from "../ters/src/lang/std.ts";
 import { tuplePart, tupleVariant } from "../ters/src/lang/std-values.ts";
 import { LIST } from "../ters/src/lang/std-ids.ts";
-import { INT, NUMBER, STRING, Subst, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
+import { INT, NUMBER, STRING, Subst, freeVars, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
 import { parseUnit, type Unit } from "../ters/src/units.ts";
 import { keptDigits, litValue, ratioParts, read as readInt } from "../ters/src/lang/int.ts";
 import { DEF_VALUE, type Value } from "../ters/src/lang/run.ts";
@@ -738,6 +738,11 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
       // Only where an input alone doesn't fit its place (with state(0, f)
       // refused for what f does with the state isn't swapped: each fits).
       const alone = (x: string, y: string) => fillValue(code, names, info, hole, `${text.slice(0, at)}${name}(${x}, ${y})${text.slice(end)}`, defId, true).ok;
+      // I1110: d(1.5, 2.0) was told d(2.0, 1.5), which fits only as 2.0
+      // is read as a whole number: a number written with a point or an
+      // exponent isn't moved where an Int goes.
+      const pointed = (x: string) => /^[-−]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?$/.test(x.trim()) && /[.eE]/.test(x) && Number.isInteger(Number(x.trim().replace("−", "-")));
+      if (pointed(a) || pointed(b)) continue;
       if ((!alone(a.trim(), "□") || !alone("□", b.trim())) && fillValue(code, names, info, hole, other, defId, true).ok) return { ...refused, reason: `${name.trim()}'s inputs go the other way round: ${name.trim()}(${b.trim()}, ${a.trim()})` };
     }
   }
@@ -2028,6 +2033,12 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // left over, not that the whole rest is no field's name (E191).
     const fields = new Set(Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]));
     const known = [...fields].filter((f) => field.startsWith(f) && /^\s+\S/.test(field.slice(f.length))).sort((a, b) => b.length - a.length)[0];
+    // I1109: xs.head + 1 with no xs said "after .head, “+ 1” isn't read: no
+    // operator starts it": an operator does, and the value is what isn't read.
+    if (!fields.has(field) && known && /^\s*(?:\+\+|[-+*/^<>=≤≥≠·−]|and\b|or\b)/u.test(field.slice(known.length))) {
+      const read = listHinted(typedOut(t.slice(0, dot), code, names, scope), known, operandBefore(t.slice(0, dot)));
+      if ("error" in read) return read;
+    }
     if (!fields.has(field) && known) return { error: `after .${known}, “${field.slice(known.length).trim()}” isn't read: no operator starts it` };
     // A method call on a written value: the function is called on it
     // (I547: "abc".upper() said "there's no field named upper(); did you
@@ -2072,14 +2083,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     }
     // I1108: xs.head with no xs said only "nothing is named xs here",
     // where xs.length is told the Ters form.
-    const read = typedOut(t.slice(0, dot), code, names, scope);
-    const recv = operandBefore(t.slice(0, dot));
-    if ("error" in read && /^nothing is named /.test(read.error) && /^(head|tail)$/.test(field)) {
-      const hint = field === "head" ? `a list's first item is item at(${recv}, 0, otherwise)` : `a list's rest is drop(${recv}, 1)`;
-      const [said, mean] = read.error.split(/(?=; did you mean )/);
-      return { error: `${said}: ${hint}${mean ?? ""}` };
-    }
-    return read;
+    return listHinted(typedOut(t.slice(0, dot), code, names, scope), field, operandBefore(t.slice(0, dot)));
   }
   // A match isn't read from text yet (E178): say where one is (I142).
   const kw = /^(match|fold)\s+(\S.*)$/.exec(t);
@@ -2274,6 +2278,14 @@ function inputCount(code: Code, a: Id): number {
   if (d?.kind === "builtin") { const t = SIGS[a]?.(new Subst()); return t?.t === "fn" ? t.params.length : -1; }
   const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null;
   return b?.kind === "lambda" ? b.params.length : -1;
+}
+// I1108: xs.head with no xs said only "nothing is named xs here", where
+// xs.length is told the Ters form.
+function listHinted<T extends object>(read: T | { error: string }, field: string, recv: string): T | { error: string } {
+  if (!("error" in read) || !/^nothing is named /.test(read.error) || !/^(head|tail)$/.test(field)) return read;
+  const hint = field === "head" ? `a list's first item is item at(${recv}, 0, otherwise)` : `a list's rest is drop(${recv}, 1)`;
+  const [said, mean] = read.error.split(/(?=; did you mean )/);
+  return { error: `${said}: ${hint}${mean ?? ""}` };
 }
 function juxtaposed(t: string, code: Code, names: Names, after = ""): string | undefined {
   const words = t.trim().split(/\s+/);
@@ -2650,12 +2662,22 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
       // A whole number past 2⁵³ where nothing says what it is yet is an
       // Int: as a Float64 it isn't the number typed (a point says Float64,
       // E192).
-      const past = "n" in w && w.digits !== undefined && !Number.isSafeInteger(Number(w.digits)) && e?.t !== "con";
+      // I1110: but not where its type is a definition's input's (d(a, b) =
+      // a * 1e300 / b took only Ints): there it keeps its digits, exact at
+      // an exact type, and follows its use.
+      const own = (() => {
+        const r = e && seen.subst.resolve(e);
+        if (r?.t !== "var") return false;
+        const vars = new Set<number>();
+        for (const x of seen.holes.get(id)?.scope ?? []) freeVars(x.type, seen.subst, vars);
+        return vars.has(r.v);
+      })();
+      const past = "n" in w && w.digits !== undefined && !Number.isSafeInteger(Number(w.digits)) && e?.t !== "con" && !own;
       const of = e?.t === "con" && (e.id === INT || spelled) ? e.id : past ? INT : undefined;
       const lit = (v: number | string, at = of) => { const x = freshId(); nodes[x] = { id: x, kind: "lit", value: v, ...(at ? { of: at } : {}) }; return x; };
       if ("n" in w) {
         const n = of && w.digits !== undefined ? readInt(w.digits)[0] ?? w.n : w.n;
-        const kept = !of && w.digits !== undefined ? keptDigits(w.digits) : undefined;
+        const kept = !of && w.digits !== undefined ? keptDigits(w.digits) ?? (own ? w.digits : undefined) : undefined;
         nodes[id] = { id, kind: "lit", value: litValue(n), ...(of ? { of } : {}), ...(kept !== undefined ? { digits: kept } : {}) };
       } else if (spelled) nodes[id] = { id, kind: "lit", value: `${w.p}/${w.q}`, of };
       else call(w.op, [lit(w.p, undefined), lit(w.q, undefined)], id);

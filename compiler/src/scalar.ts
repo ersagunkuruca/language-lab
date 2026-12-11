@@ -4848,9 +4848,6 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // A computation that doesn't wait after all (together's actions that
     // never await) is called directly (`d`), its value the end.
     const how = cps(body) ? "k" : "d";
-    // A case putting the state held in a cell (I583b), around code with
-    // several answers: refused as it was with State answered later (I577).
-    if (opts.stateCells && !later && cps(body) && arms.some((a) => ownEffects(code, info, a.body)?.has(STATE))) throw new Refused(`handles ${nm(e)} around several answers (not lowered yet, I583)`);
     // A case that leaves the rest out answers at once (L63, L229e): the
     // runtime resumes the rest with its value.
     const now = later ? ops.flatMap((v, i) => (arms.find((x) => x.variant === v)!.binds.length === (code.nodes[v] as NodeOf<"variant">).fields.length ? [i] : [])) : [];
@@ -6574,8 +6571,16 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     if (!records.has(key)) records.set(key, { key, name: "StateCell", def: key as Id, variant: key as Id, fields: [{ name: "state", t: st }], mutable: true });
     const cell = records.get(key)!, c = f.locals.push(cell) - 1;
     const getT = fnOf([], st), putT = fnOf([st], unit);
-    const get = madeClosure(getT, [{ k: "local", i: c }], [cell], "with state.get", f.def, [], st, true, (cap) => ({ k: "get", rec: cap(0), t: cell, i: 0 }));
-    const put = madeClosure(putT, [{ k: "local", i: c }], [cell], "with state.put", f.def, [st], unit, true, (cap) => ({ k: "set", rec: cap(0), t: cell, i: 0, value: { k: "local", i: 1 }, then: { k: "zero", t: unit } }));
+    // A function of the same type elsewhere may give several answers (the
+    // search's own `() -> Int`), and then get and put are written as one:
+    // given the rest, they hand it their one answer (I583c).
+    const answer = (t: FType, v: SExpr, g: SFunc): SExpr => {
+      if (!t.several) return v;
+      const kt = t.params[t.params.length - 1] as FType;
+      return { k: "apply", fn: { k: "local", i: t.params.length }, t: kt, args: [v], tail: true, tmp: g.locals.push(kt) - 1 };
+    };
+    const get = madeClosure(getT, [{ k: "local", i: c }], [cell], "with state.get", f.def, getT.params, getT.result, true, (cap, g) => answer(getT, { k: "get", rec: cap(0), t: cell, i: 0 }, g));
+    const put = madeClosure(putT, [{ k: "local", i: c }], [cell], "with state.put", f.def, putT.params, putT.result, true, (cap, g) => ({ k: "set", rec: cap(0), t: cell, i: 0, value: { k: "local", i: 1 }, then: answer(putT, { k: "zero", t: unit }, g) }));
     const vt = ft.several ? ft.answer! : ft.result, v = f.locals.push(vt) - 1;
     const action = expr(n.args[1], env, f, false);
     // As handleOps lowers a handler of cases answering at once: its frame
