@@ -1587,6 +1587,7 @@ test("a builtin with several meanings named alone is chosen as a call's is (I562
 // a number isn't one" (one reading in four: < as Text's), where most
 // readings said item at takes 3 inputs; and item at([1, 2], 0) was "item
 // at needs Array a here, got List a" with no word of the List's own.
+// I740: the List's item at given 2 inputs leads alone, whichever reading.
 test("a count most readings stop at is said; a List's item at is named (I563)", async () => {
   const { cpSync, mkdtempSync } = await import("node:fs");
   const { join } = await import("node:path");
@@ -1596,7 +1597,7 @@ test("a count most readings stop at is said; a List's item at is named (I563)", 
   text("open", { path: dir });
   text("define", { name: "cell", kind: "function", params: ["g", "r", "c"] });
   const said = (body: string) => { try { return text("replace", { at: "cell", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
-  assert.match(said('if r < 0 or r >= length(g) then "#" else first(item at(g, r), else "")'), /: item at takes 3 inputs, given 2 \(a List's item at takes what it gives past the end too, as in item at\(xs, i, otherwise\)\); or comes before/);
+  assert.match(said('if r < 0 or r >= length(g) then "#" else first(item at(g, r), else "")'), /: item at takes 3 inputs, given 2 \(a List's item at takes what it gives past the end too, as in item at\(xs, i, otherwise\)\)\n/);
   assert.match(said("print(show(item at([1, 2], 0)))"), /item at with two inputs is an Array's: a List's item at takes what it gives past the end too/);
   assert.match(said('if r < 0 or r >= length(g) then "#" else item at(g, r, "")'), /\+\s+cell#\w+ : \(List Text, Int, a\) -> Text/);
 });
