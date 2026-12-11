@@ -1446,8 +1446,12 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       if (subs.length) sc.subs = subs;
       const at: SchemeEffectsAt[] = [];
       for (const e of carried) {
-        const v = (s.resolve(e.t) as { v: number }).v, tail = s.resolveRow(e.row).tail;
+        const v = (s.resolve(e.t) as { v: number }).v, row = s.resolveRow(e.row), tail = row.tail;
         if (!fv.vars.has(v)) continue;
+        // Its row has already all it may do, a search's thunk's Choice
+        // (I925: ga(x) = first(-2 / x, else x) gave its callers the
+        // divide's Choice at Float64, as if the first weren't there).
+        if (mayDo(e.iface, e.field).every((x) => row.effs.includes(x))) continue;
         // A row of another definition's in the group: what it may do, now.
         if (tail !== null && !fv.rows.has(tail) && generalized.has(tail)) { addTo(e, mayDo(e.iface, e.field), s.resolve(e.t)); continue; }
         if (!at.some(([v2, i, f, r]) => v2 === v && i === e.iface && f === e.field && r === tail)) at.push([v, e.iface, e.field, tail]);

@@ -2086,3 +2086,31 @@ test("a number written where a definition's input has something else is said so 
   text("define", { name: "js", kind: "function", params: [] });
   assert.match(call("replace", { at: "js", find: "□", text: "jn([1, 2])" }).text, /jn needs List Text here, and this has a number where that type has something else/);
 });
+
+// I925: a generic definition whose divide is inside its own first,
+// ga(x) = first(-2 / x, else x), gave its callers the divide's Choice at
+// Float64 (the op's effect was kept for the row its search's thunk ends
+// in, the caller's), so `ters check` refused print(show(ga(as float64(0)))).
+test("a generic definition's own first keeps its divide's Choice at Float64 (I925)", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const checked = (ga: string) => {
+    const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "p");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+    writeFileSync(join(dir, "names.default.json"), "{}\n");
+    text("open", { path: dir });
+    text("define", { name: "ga", kind: "function", params: ["x"] });
+    text("replace", { at: "ga", find: "□", text: ga });
+    text("define", { name: "main", kind: "function", params: [] });
+    const said = call("replace", { at: "main", find: "□", text: 'print(join all([show(ga(-1)), show(ga(3/3)), show(ga(as float64(0)))], " "))' }).text;
+    return { said, r: spawnSync(process.execPath, [join(import.meta.dirname, "../cli/ters.ts"), "check", dir], { encoding: "utf8" }) };
+  };
+  const { r } = checked("first(-2 / x, else x)");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /ga : \(a\) -> a\nmain : \(\) -\[Console\]-> Unit/);
+  // Outside the first it is still the caller's to handle.
+  assert.match(checked("first(-2 / x, else x) + 1 / x").said, /while a Choice is open/);
+});
