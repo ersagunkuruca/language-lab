@@ -271,6 +271,18 @@ test("a count, an all or a first of a search runs its first choice's items on th
   }
 });
 
+// A first and a count of searches of the same type, one after the other:
+// each its own loop. The count took the first's, which stops at the
+// first choice's first answer, and counted 1 (I826, Language lane fuzz).
+test("a first and then a count of a search of the same type each run their own loop natively (I826)", { skip }, () => {
+  const p = built(/lab_par_search_1\(/, false, (k) => k.call(S.print, k.call(SHOW_ANY, k.list(
+    searchBy(k, S.first, k.thunk(() => k.call(S.oneOf, k.call(INT_OPS.range, k.int(0))))),
+    searchBy(k, S.count, k.thunk(() => k.call(S.oneOf, k.call(INT_OPS.range, k.int(3)))))))));
+  assert.equal(p.evaluator, "[-1, 3]\n");
+  assert.equal(p.run("3").out, "[-1, 3]\n");
+  assert.equal(p.run("0").out, "[-1, 3]\n");
+});
+
 // A search whose first choice has one item (C43 deeper splits): the
 // second choice's items run on threads, the answers in order, and an abort
 // the first in order's.
