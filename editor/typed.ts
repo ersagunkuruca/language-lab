@@ -2039,6 +2039,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   if (/^Nil$/.test(t) && !scope.has(t)) return { error: "there's no Nil in Ters: an empty list is []" };
   if (/^(null|nil|None|undefined|Nothing)$/.test(t) && !scope.has(t)) return { error: `there's no ${t} in Ters: a value that may be missing is an Option, none or some(x)` };
   if (/^(True|False)$/.test(t) && !scope.has(t)) return { error: `nothing is named ${t} here; did you mean ${t.toLowerCase()}?` };
+  // I738: head xs said only that nothing is named head xs; Haskell's
+  // list words with their input by a space.
+  const hs = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !scope.has(t) ? /^(head|tail|last|init|null)\s+([\p{L}_][\p{L}\p{N}_']*)$/u.exec(t) : null;
+  const hsTold = hs && !scope.has(hs[1]) && ({ head: `a list's first item is item at(${hs[2]}, 0, otherwise)`, tail: `a list without its first item is drop(${hs[2]}, 1)`, last: `a list's last item is item at(reverse(${hs[2]}), 0, otherwise)`, init: `a list without its last item is take(${hs[2]}, length(${hs[2]}) - 1)`, null: `whether a list is empty is ${hs[2]} = []` } as Record<string, string>)[hs[1]];
+  if (hsTold) return { error: `${t} isn't read: ${hsTold}` };
   const side = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !scope.has(t) ? juxtaposed(t, code, names) : undefined;
   if (side) return { error: `nothing is named ${t} here: a function's inputs go in parentheses, as in ${side}` };
   // I569: uppercase(w, english) said only that nothing is named english.
