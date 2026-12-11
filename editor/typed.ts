@@ -871,6 +871,7 @@ function listsJoined(e: TEdit, text = ""): TEdit {
     if (sibling) return { ...e, reason: `${e.reason}; ${LIBRARY.names[sibling]} takes ${n}` };
     // I905: round(x, 2) said only that round takes 1 input.
     if (counted[1] === "round" && n === 2) return { ...e, reason: `${e.reason}; show decimals(x, 2) writes x with 2 decimals` };
+    if (counted[1] === "count" && n === 2) return { ...e, reason: `${e.reason}: it counts a search's answers; how many items pass is length(keep(xs, (x) => …))` };
     if (counted[1] === "print") return { ...e, reason: `${e.reason}; ++ joins texts, as in print("a" ++ "b")` };
   }
   // A tuple's first on a list (I706: sort(xs).first listed eight tuple sizes).
@@ -1957,6 +1958,13 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (prefixed) call[1] = prefixed[1];
     const method = !alts.length ? /^([\p{L}_][\p{L}\p{N}_' ]*)\.([\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(call[1]) : null;
     const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
+    // I1106: xs.count(1) was told count(xs, 1), and count counts a
+    // search's answers.
+    if (method && method[2] === "count") {
+      const [xs, arg] = [method[1].trim(), call[2].trim()];
+      const how = !arg ? `the number of items is length(${xs})` : /^"/.test(arg) ? `how many times a text holds a part is length(find(${xs}, ${arg}))` : /=>|↦/.test(arg) ? `how many items pass is length(keep(${xs}, ${arg}))` : `how many items are ${arg} is length(keep(${xs}, (y) => y = ${arg}))`;
+      return { error: `there's no function named ${call[1]}: ${how}` };
+    }
     // I902: k.first() was told first(k), the Choice's default.
     if (method && /^(first|head)$/.test(method[2]) && !call[2].trim()) return { error: `there's no function named ${call[1]}: the first item is item at(${method[1]}, 0, otherwise)` };
     // I906: k.charAt(1) and k.charCodeAt(0) were told charAt(k, 1), which

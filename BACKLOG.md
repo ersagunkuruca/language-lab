@@ -39,8 +39,8 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
-| I1104 | `while (true) {}` in the Fill box gets the set and map hint ("{ isn't Ters") instead of the no-loops one that `while (x < 3) { … }` and `while true do 1` get | QA-2026-12-11 L1 | 2026-12-11 |
-| I1105 | `xs.head` with no xs in scope says only "nothing is named xs here; did you mean x₊?", where `xs.length` and `xs.map(f)` in the same hole are told the Ters form (I723) | QA-2026-12-11 L2 | 2026-12-11 |
+| I1107 | `while (true) {}` in the Fill box gets the set and map hint ("{ isn't Ters") instead of the no-loops one that `while (x < 3) { … }` and `while true do 1` get | QA-2026-12-11 L1 | 2026-12-11 |
+| I1108 | `xs.head` with no xs in scope says only "nothing is named xs here; did you mean x₊?", where `xs.length` and `xs.map(f)` in the same hole are told the Ters form (I723) | QA-2026-12-11 L2 | 2026-12-11 |
 | I752 | Scheduling under simulated and together is quadratic: each await recomputes every parked ticket's time (ready times, ready at, earliest: 3.5 s of 5.5 s at quorum 20x50), settle rebuilds an any of every step, and a resumed branch re-awaits up through every together around it. Keep parked tickets in a runtime heap by ready time, ties drawn as now (core 19x to 268x the ideal as clients grow). After I752a (one pass of the parked tickets an await, quorum 20x50 JS 2.19 s to 1.45 s) and I752b (no heap run per shallow call of a function that reaches no handler, 0.82 s; 40x50 2.6 s) each await still looks at every parked ticket, so time still grows with clients squared (10, 20, 40 clients: 0.87, 2.5, 7.5 s before it). Profile after I751 (quorum 20x50 JS, 3.16 s): R.drive 27%, GC 16%, the rest mostly ready times, ready at, earliest, tied at and go on with | GAPS round 27 Q3 | 2026-12-10 |
 
 ## E: Editor
