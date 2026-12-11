@@ -2029,3 +2029,19 @@ test("a definition named without its inputs where a value goes is told to take t
   text("define", { name: "qs", kind: "function", params: ["ns"] });
   assert.match(text("replace", { at: "qs", find: "□", text: "map(ns, q)" }), /qs#\w+ : \(List \w+\) -\[Diverge\]-> List Text/);
 });
+
+// I922: a function given itself, f(f), was refused "f is a, not a function";
+// a def handed as a value inside itself, f(ap), said to give ap its inputs.
+test("a function given itself is told its type would hold itself (I922)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "loop", kind: "function", params: ["f"] });
+  assert.match(call("replace", { at: "loop", find: "□", text: "f(f)" }).text, /f is given itself here, so its input would have its own type, a type that holds itself/);
+  text("define", { name: "ap", kind: "function", params: ["f"] });
+  assert.match(call("replace", { at: "ap", find: "□", text: "f(ap)" }).text, /ap is given as a value inside its own definition here, so its type would hold itself/);
+  assert.match(text("replace", { at: "ap", find: "□", text: "f(1)" }), /ap#\w+ : /);
+});

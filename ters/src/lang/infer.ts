@@ -1288,10 +1288,13 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       // Named without its inputs where a value goes (I921: `"x" ++ q` for
       // "x" ++ q(n - 1) said "expected Text, got (a) -> Text").
       const mt = s.resolve(mono.get(d)!);
-      const clash = () => { try { s.trial().unify(mono.get(d)!, t); return false; } catch { return true; } };
-      if (tt.t === "fn" && mt.t !== "fn" && clash()) {
+      // "clash", or "itself" when the def's type would hold itself (I922).
+      const clash = (): string | false => { try { s.trial().unify(mono.get(d)!, t); return false; } catch (e) { return e instanceof TypeError && /infinite type/.test(e.message) ? "itself" : "clash"; } };
+      const how = tt.t === "fn" && mt.t !== "fn" ? clash() : false;
+      if (how) {
         const bare = subtree(code, body).find((x) => { const r = code.nodes[x]; if (r?.kind !== "ref" || r.target !== d) return false; const p = (parentOf ??= parentLookup(code))(x), c = p === undefined ? undefined : code.nodes[p]; return !(c && isCall(c) && c.fn === x); });
-        if (bare) { err(bare, `${nm(d)} is a function of ${tt.params.length} input${tt.params.length === 1 ? "" : "s"}, used here as ${mt.t === "var" ? "a value" : show(mt)}: give it its inputs, ${nm(d)}(…)`); continue; }
+        if (bare && how === "itself") { err(bare, `${nm(d)} is given as a value inside its own definition here, so its type would hold itself`); continue; }
+        if (bare && tt.t === "fn") { err(bare, `${nm(d)} is a function of ${tt.params.length} input${tt.params.length === 1 ? "" : "s"}, used here as ${mt.t === "var" ? "a value" : show(mt)}: give it its inputs, ${nm(d)}(…)`); continue; }
       }
       unifyAt(d, mono.get(d)!, t);
     }
@@ -2081,7 +2084,11 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           else if (e instanceof TypeError) {
             // Find the argument that's wrong, for a useful message.
             const ft = s.resolve(f);
-            if (ft.t !== "fn") err(id, `${callee(n)} is ${show(f)}, not a function`);
+            // A function given itself, f(f): its input would be its own
+            // type, which holds itself (I922: said "f is a, not a function").
+            const fr = code.nodes[n.fn], self = fr?.kind === "ref" && n.args.some((a) => { const r = code.nodes[a]; return r?.kind === "ref" && r.target === fr.target; });
+            if (ft.t !== "fn" && /infinite type/.test(e.message)) err(id, self ? `${callee(n)} is given itself here, so its input would have its own type, a type that holds itself` : `${callee(n)} would need a type that holds itself here`);
+            else if (ft.t !== "fn") err(id, `${callee(n)} is ${show(f)}, not a function`);
             else {
               let found = false;
               ft.params.forEach((p, i) => { try { s.trial().unify(p, args[i]); } catch { found = true; const [w, g] = showApart(p, args[i]); err(n.args[i], `${callee(n)} needs ${w} here, got ${g}`); } });
