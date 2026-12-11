@@ -521,6 +521,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   let modes: ReturnType<typeof analyzer> | undefined;
   let signs: ReturnType<typeof signAnalysis> | undefined;
   const builtinSearches = new Map<Id, boolean>();
+  let parentOf: ((id: Id) => Id | undefined) | undefined;
   // Solves waiting on their givens' types (L38), and whether one turned out
   // to be in whole numbers, so the program is checked again with it so.
   const waiting: { solve: Id; givens: [Id, Type][] }[] = [];
@@ -1284,6 +1285,14 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       // (I558: f0(1) in f0(xs, t) was "expected (a) -> b, got (a, b) -> c").
       const tt = s.resolve(t), miscounted = tt.t === "fn" ? recursiveCalls.filter((c) => (code.nodes[c.call.fn] as NodeOf<"ref">).target === d && c.params.length !== tt.params.length) : [];
       if (tt.t === "fn" && miscounted.length) { for (const c of miscounted) err(c.at, `${callee(c.call)} takes ${tt.params.length} input${tt.params.length === 1 ? "" : "s"}, given ${c.params.length}`); continue; }
+      // Named without its inputs where a value goes (I921: `"x" ++ q` for
+      // "x" ++ q(n - 1) said "expected Text, got (a) -> Text").
+      const mt = s.resolve(mono.get(d)!);
+      const clash = () => { try { s.trial().unify(mono.get(d)!, t); return false; } catch { return true; } };
+      if (tt.t === "fn" && mt.t !== "fn" && clash()) {
+        const bare = subtree(code, body).find((x) => { const r = code.nodes[x]; if (r?.kind !== "ref" || r.target !== d) return false; const p = (parentOf ??= parentLookup(code))(x), c = p === undefined ? undefined : code.nodes[p]; return !(c && isCall(c) && c.fn === x); });
+        if (bare) { err(bare, `${nm(d)} is a function of ${tt.params.length} input${tt.params.length === 1 ? "" : "s"}, used here as ${mt.t === "var" ? "a value" : show(mt)}: give it its inputs, ${nm(d)}(…)`); continue; }
+      }
       unifyAt(d, mono.get(d)!, t);
     }
     // The group's recursive calls' inputs, now that its bodies are checked.
