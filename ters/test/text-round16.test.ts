@@ -354,7 +354,7 @@ test("1 :: xs, [1, ...xs], 1 in xs, xs + [1] and append(xs, 1) are told Ters's",
   const { fill } = session();
   assert.equal(fill("a", ["xs"], "show(1 :: xs)"), "refused: :: isn't Ters: a list with an item in front is cons(1, xs)");
   assert.equal(fill("b", ["xs"], "show([1, ...xs])"), "refused: ... isn't Ters: two lists join with append(a, b), as in append([1], xs)");
-  assert.equal(fill("c", ["xs"], "show(1 in xs)"), "refused: x in xs isn't read: whether a list holds an item is contains(xs, 1), and a text a part contains text(t, \"a\")");
+  assert.equal(fill("c", ["xs"], "show(1 in xs)"), "refused: x in xs isn't read: whether a list holds an item is contains(xs, 1), a text a part contains text(t, \"a\"), and a map a key has key(m, \"a\")");
   assert.equal(fill("d", ["xs"], "show(xs + [1])"), "refused: + adds numbers, and this is a List a: two lists join with append(a, b)");
   assert.equal(fill("e", ["xs"], "show(append(xs, 1))"), "refused: append needs List a here, and a number isn't one; append joins two lists, as in append(xs, [1])");
 });
@@ -518,7 +518,7 @@ test("a Text where a number or a List goes is told so", () => {
 // "“in” isn't read"; "a".padStart(3, " ") as padStart, which nothing has.
 test("a text in a text, and padStart, are told Ters's", () => {
   const { fill } = session();
-  assert.equal(fill("a", ["x"], "show(\"a\" in \"abc\")"), "refused: x in xs isn't read: whether a list holds an item is contains(xs, 1), and a text a part contains text(t, \"a\")");
+  assert.equal(fill("a", ["x"], "show(\"a\" in \"abc\")"), "refused: x in xs isn't read: whether a list holds an item is contains(xs, 1), a text a part contains text(t, \"a\"), and a map a key has key(m, \"a\")");
   assert.equal(fill("b", ["x"], "show(\"a\".padStart(3, \" \"))"), "refused: there's no field named padStart: a function is called on the value, as in padded start(\"a\", 3, \" \")");
 });
 
@@ -944,6 +944,46 @@ test("a separator's join is told join all with the separator last", () => {
   const { fill } = session();
   assert.equal(fill("a", ["x"], 'show(", ".join(x))'), 'refused: there\'s no field named join: texts are joined with join all(x, ", ")');
   assert.equal(fill("b", ["x"], 'show("".join(map(x, show)))'), 'refused: there\'s no field named join: texts are joined with join all(map(x, show), "")');
+});
+
+// I1113: parseInt(x) was told read number, which reads a Float64 too.
+test("parseInt and atoi are told read whole number", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(parseInt(x))"), "refused: there's no function named parseInt; did you mean read whole number?");
+  assert.equal(fill("b", ["x"], "show(atoi(x))"), "refused: there's no function named atoi; did you mean read whole number?");
+  assert.equal(fill("c", ["x"], "show(x.to_i)"), "refused: there's no field named to_i: Ters's is read whole number(x)");
+});
+
+// I1114: m.set("a", 1) was told set(m, "a", 1), which changes a record's
+// field, and "a" in m named only lists and texts.
+test("a map's set and in are told put and has key", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["m"], 'show(m.set("a", 1))'), 'refused: there\'s no function named m.set: a map with a key\'s value given is put(m, "a", 1)');
+  assert.equal(fill("b", ["m"], 'show("a" in m)'), 'refused: x in xs isn\'t read: whether a list holds an item is contains(xs, 1), a text a part contains text(t, "a"), and a map a key has key(m, "a")');
+});
+
+// I1115: even(x) was asked "did you mean event?".
+test("even and odd are told the remainder by 2", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(even(x))"), "refused: there's no function named even: a number is even when remainder(x, 2) = 0");
+  assert.equal(fill("b", ["x"], "show(x.isOdd())"), "refused: there's no function named x.isOdd: a number is odd when remainder(x, 2) ≠ 0");
+});
+
+// I1116: as float64(1) / 3.0 was viewed as 1 / 3, which reads back as the
+// fraction 1/3.
+test("a Float64 divided by a number written keeps its cast in the view", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(as float64(1) / 3.0)"), "a() = show(as float64(1) / 3)");
+  assert.equal(fill("b", [], "show(1 / as float64(3))"), "b() = show(1 / as float64(3))");
+  assert.equal(fill("c", [], "show(1.0 / 3.0)"), "c() = show(1 / 3)");
+});
+
+// I1117: a wrong name in a step block in brackets was "expected a value:
+// “(s” isn't read" (Language lane).
+test("a wrong name inside brackets says which name", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "(s = 4; print(show(nosuch(s))))"), "refused: there's no function named nosuch");
+  assert.equal(fill("b", [], "print((s = 4; show(nosuch(s))))"), "refused: there's no function named nosuch");
 });
 
 // I514: a reason that holds whichever meaning is taken leads, alone: a

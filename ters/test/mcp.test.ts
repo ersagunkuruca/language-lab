@@ -1996,3 +1996,52 @@ test("steps in parentheses ending in a match with cases on lines read, the brack
   assert.match(out, /pick#\w+ : \(List \w+\) -> \w+/);
   assert.match(text("eval", { text: "[pick([1, -1]), pick([2, 3]), pick([]), pick([4, 5, 6])]" }), /^= \[100, 5, -1, 3\] /);
 });
+
+// I920: `[h, go(t)]` written for cons(h, go(t)) was refused "expected
+// (List a) -> a, got (List a) -> List a", an occurs check said as a
+// mismatch; it now names the list holding itself and cons.
+test("a recursive call written as a list's item is said to make a list holding itself (I920)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "go", kind: "function", params: ["xs"] });
+  const why = call("replace", { at: "go", find: "□", text: "match xs\n  [] → []\n  [h, ..t] → [h, go(t)]" }).text;
+  assert.match(why, /go's answer would be a list holding itself: \[x, go\(…\)\] holds go's whole list as one item, where cons\(x, go\(…\)\) puts x in front of it/);
+  assert.match(text("replace", { at: "go", find: "□", text: "match xs\n  [] → []\n  [h, ..t] → cons(h, go(t))" }), /go#\w+ : \(List \w+\) -> List \w+/);
+});
+
+// I921: a definition named without its inputs where a value goes, `"x" ++
+// q` for "x" ++ q(n - 1), was refused "expected Text, got (a) -> Text".
+test("a definition named without its inputs where a value goes is told to take them (I921)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "q", kind: "function", params: ["n"] });
+  assert.match(call("replace", { at: "q", find: "□", text: 'if n = 0 then "" else "x" ++ q' }).text, /q is a function of 1 input, used here as Text: give it its inputs, q\(…\)/);
+  assert.match(text("replace", { at: "q", find: "□", text: 'if n = 0 then "" else "x" ++ q(n - 1)' }), /q#\w+ : \(\w+\) -\[Diverge\]-> Text/);
+  // Handed over as a value where a function goes, it is fine.
+  text("define", { name: "qs", kind: "function", params: ["ns"] });
+  assert.match(text("replace", { at: "qs", find: "□", text: "map(ns, q)" }), /qs#\w+ : \(List \w+\) -\[Diverge\]-> List Text/);
+});
+
+// I922: a function given itself, f(f), was refused "f is a, not a function";
+// a def handed as a value inside itself, f(ap), said to give ap its inputs.
+test("a function given itself is told its type would hold itself (I922)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "loop", kind: "function", params: ["f"] });
+  assert.match(call("replace", { at: "loop", find: "□", text: "f(f)" }).text, /f is given itself here, so its input would have its own type, a type that holds itself/);
+  text("define", { name: "ap", kind: "function", params: ["f"] });
+  assert.match(call("replace", { at: "ap", find: "□", text: "f(ap)" }).text, /ap is given as a value inside its own definition here, so its type would hold itself/);
+  assert.match(text("replace", { at: "ap", find: "□", text: "f(1)" }), /ap#\w+ : /);
+});

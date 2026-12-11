@@ -544,7 +544,7 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // said as "“in” isn't read", the text blanked before it).
   // I730: let y = 1 in y was told "x in xs isn't read".
   if (/(?<![\p{L}\p{N}_'])let\s+[\p{L}_][\p{L}\p{N}_' ]*=/u.test(bare) && ![...(scope?.keys() ?? []), ...Object.values(names)].some((n) => n.startsWith("let "))) return "let isn't Ters: a step is written y = 1; y + 1";
-  if (/(?<=[\p{L}\p{N}_')\]"]\s+)in\s+(?=[\p{L}_\[("])/u.test(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) return "x in xs isn't read: whether a list holds an item is contains(xs, 1), and a text a part contains text(t, \"a\")";
+  if (/(?<=[\p{L}\p{N}_')\]"]\s+)in\s+(?=[\p{L}_\[("])/u.test(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) return "x in xs isn't read: whether a list holds an item is contains(xs, 1), a text a part contains text(t, \"a\"), and a map a key has key(m, \"a\")";
   // I709: a function written as its body alone, keep(xs, x > 1), said only
   // that nothing is named x.
   const unnamed = /^nothing is named ([\p{L}_][\p{L}\p{N}_']*) here/u.exec(error);
@@ -1833,7 +1833,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       return fn.params.reduceRight<Typed>((rest, p, i) => ({ let: p, be: args[i] as Typed, rest }), fn.body);
     }
   }
-  if (t.startsWith("(") && t.endsWith(")")) { const inner = typedOut(t.slice(1, -1), code, names, scope); if (!("error" in inner)) return inner; }
+  // I1117: a wrong name inside one pair of brackets, (s = 4; nosuch(s)),
+  // says so: it was "expected a value: “(s” isn't read".
+  if (t.startsWith("(") && t.endsWith(")")) { const inner = typedOut(t.slice(1, -1), code, names, scope); if (!("error" in inner) || (closing(t, 0) === t.length - 1 && topLevel(t.slice(1, -1))?.length === 1)) return inner; }
   // A tuple as the view prints one, (a, b), is tuple(a, b) (I280, GAPS
   // round 17 D4): its parts written out between one pair of brackets.
   const together = t.startsWith("(") && closing(t, 0) === t.length - 1 ? topLevel(t.slice(1, -1)) : undefined;
@@ -1955,6 +1957,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (!alts.length && /^(as list|to list|list|as array|to array|toList|to_list|tolist|to_a)$/.test(call[1]) && topLevel(call[2])?.length === 1) return { error: `there's no function named ${call[1]}: a set's items as a list are items of(${call[2].trim()}), a map's entries of(${call[2].trim()})` };
     // I1111: trim(x) was asked "did you mean trig?", x.trim() told trim(x).
     if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?(trim|strip|lstrip|rstrip|trimStart|trimEnd|trim_start|trim_end|chomp|trimmed|stripped)$/u.test(call[1])) return { error: `there's no function named ${call[1]}: the library has none that cuts the spaces off a text` };
+    // I1115: even(x) was asked "did you mean event?": the library has no
+    // even or odd, and a number is even when its remainder by 2 is 0.
+    const parity = !alts.length ? /^(?:([\p{L}_][\p{L}\p{N}_' ]*)\.)?(?:is[ _]?)?(even|odd|Even|Odd)p?$/u.exec(call[1]) : null;
+    const parityOf = parity && (parity[1]?.trim() || (topLevel(call[2])?.length === 1 ? call[2].trim() : ""));
+    if (parity && parityOf && !(parity[1] && call[2].trim())) return { error: `there's no function named ${call[1]}: a number is ${parity[2].toLowerCase()} when remainder(${parityOf}, 2) ${/even/i.test(parity[2]) ? "=" : "≠"} 0` };
     // I1103: isNaN(x) said only that there's no function named isNaN.
     if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?(isNaN|isnan|is_nan|isFinite|isfinite|is_finite|isInfinite|isinf|is_infinite)$/u.test(call[1])) return { error: `there's no function named ${call[1]}: a Float64 is always finite: there's no not-a-number or infinity to check; a bound with no end is an Extended` };
     if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?(fold|foldl|foldr|reduce|inject)$/u.test(call[1])) return { error: `there's no function named ${call[1]}: a fold is written over a type's cases, in the case analysis rows (fold xs · a type); sum(xs) adds a list up` };
@@ -1974,6 +1981,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       const how = !arg ? `the number of items is length(${xs})` : /^"/.test(arg) ? `how many times a text holds a part is length(find(${xs}, ${arg}))` : /=>|↦/.test(arg) ? `how many items pass is length(keep(${xs}, ${arg}))` : `how many items are ${arg} is length(keep(${xs}, (y) => y = ${arg}))`;
       return { error: `there's no function named ${call[1]}: ${how}` };
     }
+    // I1114: m.set("a", 1) was told set(m, "a", 1), and set changes a
+    // record's field: a map's key is given a value with put.
+    if (method && method[2] === "set" && topLevel(call[2])?.length === 2) return { error: `there's no function named ${call[1]}: a map with a key's value given is put(${method[1].trim()}, ${call[2].trim()})` };
     // I902: k.first() was told first(k), the Choice's default.
     if (method && /^(first|head)$/.test(method[2]) && !call[2].trim()) return { error: `there's no function named ${call[1]}: the first item is item at(${method[1]}, 0, otherwise)` };
     // I906: k.charAt(1) and k.charCodeAt(0) were told charAt(k, 1), which
@@ -2317,7 +2327,7 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
 const ELSEWHERE: Record<string, string[]> = Object.setPrototypeOf({
   head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], at: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], string: ["show"], toString: ["show"],
-  max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
+  max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read whole number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], zip: ["zipped"], panic: ["abort"], error: ["abort"], die: ["abort"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
   // I725: a map's methods (k.delete(1), k.containsKey(1), k.items(), dict()).
   remove: ["remove key", "remove item"], delete: ["remove key", "remove item"], containsKey: ["has key"], has: ["has key", "has item"], items: ["entries of", "items of"], dict: ["as map"], toDouble: ["as float64"],
@@ -2327,6 +2337,8 @@ const ELSEWHERE: Record<string, string[]> = Object.setPrototypeOf({
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
   // I1104: absolute(-3) said only that there's no function named absolute.
   absolute: ["abs"], "absolute value": ["abs"], fabs: ["abs"],
+  // I1113: parseInt(x) was told read number, which reads a Float64 too.
+  atoi: ["read whole number"], to_i: ["read whole number"], atof: ["read number"], to_f: ["read number"],
 }, null);
 // The digits of a whole number written with an exponent or a point, exactly:
 // 1.0e21 is 1000000000000000000000; undefined where it isn't whole.
@@ -2573,7 +2585,9 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
     return { digits: v < 0 ? `-${d}` : d };
   };
   const open = new Map<Id, { n: number; digits?: string } | { p: number; q: number; op: Id }>();
-  const isWhole = (t: Typed) => ("value" in t && typeof t.value === "number" && Number.isInteger(t.value) ? t.value : null);
+  // I1116: as float64(1) / 3.0 is a Float64's division, not the fraction
+  // 1/3 (it lost its cast and read back as one).
+  const isWhole = (t: Typed) => ("value" in t && typeof t.value === "number" && Number.isInteger(t.value) && !t.float && !t.unit ? t.value : null);
   const build = (v: Value, place?: Id): Id => {
     const id = place ?? freshId();
     if (fit && typeof v === "number" && Number.isInteger(v)) { open.set(id, { n: v, digits: digitsOf(v) }); nodes[id] = { id, kind: "hole" }; }
