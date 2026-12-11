@@ -2114,3 +2114,17 @@ test("a generic definition's own first keeps its divide's Choice at Float64 (I92
   // Outside the first it is still the caller's to handle.
   assert.match(checked("first(-2 / x, else x) + 1 / x").said, /while a Choice is open/);
 });
+
+// I926: square root(as float64(16)) was refused "square root needs
+// Algebraic here, got Float64", with nothing to say a Float64's is sqrt.
+test("square root given a Float64 points to sqrt (I926)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "r", kind: "function", params: [] });
+  assert.match(call("replace", { at: "r", find: "□", text: "first(square root(as float64(16)), else as float64(0))" }).text, /square root needs Algebraic here, got Float64: an Algebraic is exact, as square root gives; a Float64's square root is sqrt\(x\)/);
+  assert.match(text("replace", { at: "r", find: "□", text: "first(sqrt(as float64(16)), else as float64(0))" }), /r#\w+ : \(\) -> Float64/);
+});

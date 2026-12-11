@@ -2108,7 +2108,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             else if (ft.t !== "fn") err(id, `${callee(n)} is ${show(f)}, not a function`);
             else {
               let found = false;
-              ft.params.forEach((p, i) => { try { s.trial().unify(p, args[i]); } catch { found = true; const [w, g] = showApart(p, args[i]); err(n.args[i], `${callee(n)} needs ${w} here, got ${g}`); } });
+              ft.params.forEach((p, i) => { try { s.trial().unify(p, args[i]); } catch { found = true; const [w, g] = showApart(p, args[i]); err(n.args[i], `${callee(n)} needs ${w} here, got ${g}${w === "Algebraic" && /^Float(64|32)$/.test(g) ? `: an Algebraic is exact, as square root gives; a ${g}'s square root is sqrt(x)` : ""}`); } });
               // Every input fits, so it's the effects: an effect's type
               // argument here differs from the one it has around this call
               // (Yield Int there, Yield Text here).
