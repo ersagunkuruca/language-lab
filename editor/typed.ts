@@ -1781,6 +1781,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const a = typedOut(neg[1], code, names, scope);
     const alts = NEGATE.filter((id) => code.nodes[id]);
     if (!("error" in a) && alts.length) return { op: alts[0], args: [a], alts };
+    // I1119: -y with no y said "expected a value: “-y” isn't read".
+    if ("error" in a && !/ at \d+$/.test(a.error)) inner ??= a;
   }
   {
     let depth = 0, quoted = false;
@@ -1833,7 +1835,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       return fn.params.reduceRight<Typed>((rest, p, i) => ({ let: p, be: args[i] as Typed, rest }), fn.body);
     }
   }
-  if (t.startsWith("(") && t.endsWith(")")) { const inner = typedOut(t.slice(1, -1), code, names, scope); if (!("error" in inner)) return inner; }
+  // I1117: a wrong name inside one pair of brackets, (s = 4; nosuch(s)),
+  // says so: it was "expected a value: “(s” isn't read".
+  if (t.startsWith("(") && t.endsWith(")")) { const inner = typedOut(t.slice(1, -1), code, names, scope); if (!("error" in inner) || (closing(t, 0) === t.length - 1 && topLevel(t.slice(1, -1))?.length === 1)) return inner; }
   // A tuple as the view prints one, (a, b), is tuple(a, b) (I280, GAPS
   // round 17 D4): its parts written out between one pair of brackets.
   const together = t.startsWith("(") && closing(t, 0) === t.length - 1 ? topLevel(t.slice(1, -1)) : undefined;

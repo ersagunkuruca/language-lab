@@ -323,6 +323,23 @@ test("a count split by its first choice leaves a search before that choice whole
   for (const workers of ["3", "0"]) assert.deepEqual((await run([file], { TERS_WORKERS: workers })).slice(0, 1), ["8\n"], `${workers} workers`);
 });
 
+// A first inside an all's path, its search one of 0 to 3 dividing -1
+// (only 1 answers): the first's later pieces left the all's split as their
+// own, so the all ran as four pieces and printed four answers (I829,
+// Language lane fuzz).
+test("a first inside an all's path leaves the all's split as it was (I829)", async () => {
+  for (const by of [S.all, S.count]) {
+    const file = module(mkdtempSync(join(tmpdir(), "branches-")), (k) => {
+      const main = k.def("main");
+      k.define(main, k.thunk(() => k.call(S.print, k.call(SHOW_ANY, k.call(by, k.thunk(() =>
+        k.call(S.first, k.thunk(() => k.call(INT_OPS.quotient, k.int(-1), k.call(S.oneOf, k.list(k.int(0), k.int(1), k.int(2), k.int(3))))), k.thunk(() => k.int(9)))))))));
+      return main;
+    }, false);
+    const want = by === S.all ? "[-1]\n" : "1\n";
+    for (const workers of ["3", "0"]) assert.deepEqual((await run([file], { TERS_WORKERS: workers })).slice(0, 1), [want], `${workers} workers`);
+  }
+});
+
 // first of a search split by its first choice: the answer under the
 // first item that has one, in order, wherever each ran (C43).
 test("a first split by its first choice gives the answer under the first item with one, wherever each ran (C43)", async () => {
