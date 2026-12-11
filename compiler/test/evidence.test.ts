@@ -57,6 +57,14 @@ const programs: Program[] = [
     defs: [["pick", [], "{ b = one of([1, 2, 3]); ask(\"base\") + b }"]],
     main: "print(show(all(handle pick(); ask(q) → 3)))",
   },
+  {
+    // The handler outside the search: all and count call the thunk, which
+    // holds the cases where they are called (I836).
+    want: "[4, 5, 6]\n2\n",
+    effects: [["Ask", "ask(q: Text) returns Int"]],
+    defs: [["pick", [], "{ b = one of([1, 2, 3]); ask(\"base\") + b }"]],
+    main: "{ print(show(handle all(() => pick()); ask(q) → 3)); print(show(handle count(() => { b = one of([1, 2, 3]); if b > ask(\"at\") then b else fail() }); ask(q) → 1)) }",
+  },
 ];
 
 const runWasi = (dir: string, wasm: string) => {
