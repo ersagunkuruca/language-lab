@@ -1955,7 +1955,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (method && /^(is ?empty|isEmpty|empty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list is empty when ${method[1]} = []` };
     // I728: xs.pop(), xs.clear() and xs.copy() were told pop(xs), which
     // nothing is named; a list is never changed in place.
-    const inPlace = method && !call[2].trim() ? ({ pop: `its last item is item at(reverse(${method[1]}), 0, otherwise), the rest take(${method[1]}, length(${method[1]}) − 1)`, clear: "an empty one is []", copy: `so ${method[1]} needs no copy`, clone: `so ${method[1]} needs no copy` } as Record<string, string>)[method[2]] : undefined;
+    // I747: x.toString() read Object's own toString here and crashed,
+    // "inPlace.startsWith is not a function"; own keys only.
+    const inPlace = method && !call[2].trim() ? ownKey({ pop: `its last item is item at(reverse(${method[1]}), 0, otherwise), the rest take(${method[1]}, length(${method[1]}) − 1)`, clear: "an empty one is []", copy: `so ${method[1]} needs no copy`, clone: `so ${method[1]} needs no copy` }, method[2]) : undefined;
     if (inPlace) return { error: `there's no function named ${call[1]}: a list is never changed in place${inPlace.startsWith("so") ? ", " : ": "}${inPlace}` };
     // I731: xs.sort((a, b) => a - b) was told sort(xs, …), which takes one
     // input; xs.slice(1) slice(xs, 1), which takes three; Array.from(xs)
@@ -2067,7 +2069,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // I726: x as Int said only that nothing is named x as Int; a cast is a
   // function, as int(x).
   const cast = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !scope.has(t) ? /^(.+?)\s+as\s+([\p{L}][\p{L}\p{N}]*)$/u.exec(t) : null;
-  const castTo = cast && ({ int: "as int", integer: "as int", i64: "as int", i32: "as int", float: "as float64", double: "as float64", float64: "as float64", f64: "as float64", number: "as float64", float32: "as float32", f32: "as float32", map: "as map", dict: "as map", set: "as set", fraction: "as fraction", rational: "as fraction", real: "as real" } as Record<string, string>)[cast[2].toLowerCase()];
+  const castTo = cast && ownKey({ int: "as int", integer: "as int", i64: "as int", i32: "as int", float: "as float64", double: "as float64", float64: "as float64", f64: "as float64", number: "as float64", float32: "as float32", f32: "as float32", map: "as map", dict: "as map", set: "as set", fraction: "as fraction", rational: "as fraction", real: "as real" }, cast[2].toLowerCase());
   if (castTo) return { error: `${t} isn't read: a cast is a function, as in ${castTo}(${cast![1]})` };
   // Other languages' words for a missing value and for truth (I537).
   if (/^Nil$/.test(t) && !scope.has(t)) return { error: "there's no Nil in Ters: an empty list is []" };
@@ -2252,7 +2254,9 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
 }
 // Ters's names for what other languages call so (I536: head, len and
 // includes were said to be near read, nothing and nothing).
-const ELSEWHERE: Record<string, string[]> = {
+// Without Object's own keys: constructor(x) or x.valueOf() is no other
+// language's name for a Ters function (I747).
+const ELSEWHERE: Record<string, string[]> = Object.setPrototypeOf({
   head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], at: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], string: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
@@ -2263,7 +2267,7 @@ const ELSEWHERE: Record<string, string[]> = {
   insert: ["inserted at"], extend: ["append"], flat: ["flatten"], to_s: ["show"], uniq: ["as set"], divmod: ["quotient", "remainder"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
-};
+}, null);
 // The digits of a whole number written with an exponent or a point, exactly:
 // 1.0e21 is 1000000000000000000000; undefined where it isn't whole.
 function wholeDigits(t: string): string | undefined {
@@ -2424,6 +2428,11 @@ export function callInputs(text: string, name: string): string[] | null {
   return null;
 }
 
+// The value under key in a table written in the code, never one Object
+// itself has (toString, constructor).
+function ownKey(table: Record<string, string>, key: string): string | undefined {
+  return Object.hasOwn(table, key) ? table[key] : undefined;
+}
 // The last operand of text, as typed: xs in sum(xs) / xs, f(a, b) in
 // 1 + f(a, b), the whole text when it has no operator outside brackets.
 function operandBefore(text: string): string {

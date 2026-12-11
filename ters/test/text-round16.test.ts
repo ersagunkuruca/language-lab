@@ -813,6 +813,15 @@ test("other languages' function words", () => {
   assert.equal(fill("d", ["x"], "show(fn(x))"), "d(x) = show(fn(x))");
 });
 
+// I747: x.toString() crashed the Fill box, "inPlace.startsWith is not a
+// function": a hint table read Object's own toString.
+test("Object's own names are no hint's keys", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(x.toString())"), "refused: there's no function named x.toString: a function is called on the value, as in show(x)");
+  assert.equal(fill("b", ["x"], "show(constructor(x))"), "refused: there's no function named constructor");
+  assert.equal(fill("c", ["x"], "show(x as constructor)"), "refused: nothing is named x as constructor here");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
