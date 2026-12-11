@@ -41,6 +41,12 @@ const CASES: [string, (k: Lang, a: Id, b: Id) => Id][] = [
   ["exp", (k, a, b) => k.call(B.exp, k.call(B.neg, k.call(B.mul, a, b)))],
   ["over", (k, a, b) => k.call(B.div, k.lit(1), k.call(B.mul, a, b))],
   ["atan2", (k, a, b) => k.call(B.atan2, k.call(B.mul, a, b), k.lit(-1))],
+  // An overflowed input to an operation with no answer there: the overflow
+  // came first (I825), so it stops rather than giving none.
+  ["overDivide", (k, a, b) => k.call(B.div, k.call(B.mul, a, a), b)],
+  ["overMod", (k, a, b) => k.call(S.mod, k.call(B.mul, a, a), b)],
+  ["overRoot", (k, a) => k.call(B.sqrt, k.call(B.neg, k.call(B.mul, a, a)))],
+  ["overLog", (k, a) => k.call(B.log, k.call(B.neg, k.call(B.mul, a, a)))],
 ];
 // Overflow decides a comparison: the show is of a Bool, so only less sees it.
 const LESS = (k: Lang, a: Id, b: Id) => k.call(S.less, k.call(B.mul, a, b), k.lit(0));
@@ -66,7 +72,7 @@ function program() {
 }
 // What a run says: its answer, or the reason it stopped.
 const said = (f: () => unknown) => { try { const v = f(); return typeof v === "object" ? JSON.stringify(v) : String(v); } catch (e) { if (e instanceof Aborted) return `stops: ${e.reason}`; throw e; } };
-const INPUTS = [[1, 0], [0, 0], [-4, 2], [0, -1], [-8, 0.5], [6, 4], [1e300, 1e300], [-1e300, 1e300], [2, 3], [-0, 1]];
+const INPUTS = [[1, 0], [0, 0], [-4, 2], [0, -1], [-8, 0.5], [6, 4], [1e300, 1e300], [-1e300, 1e300], [2, 3], [-0, 1], [1e300, 0]];
 
 test("compiled JavaScript stops where the evaluator does, with the same reason", async () => {
   const { code, names, info, defs } = program();
@@ -90,7 +96,7 @@ test("compiled JavaScript stops where the evaluator does, with the same reason",
   assert.equal(said(() => js.caught(1, 0)), "undefined");
   // The evaluator stops only on overflow now.
   assert.deepEqual([...stops].sort(), ["stops: the answer is too big for a Float64 (overflow)"]);
-  assert.deepEqual([...none].sort(), ["caught", "divide", "log", "mod", "over", "power", "root"]);
+  assert.deepEqual([...none].sort(), ["caught", "divide", "log", "mod", "over", "overDivide", "overLog", "overMod", "overRoot", "power", "root"]);
 });
 
 // WebAssembly (L125c2): the same checks, lowered (scalar.ts), and the
