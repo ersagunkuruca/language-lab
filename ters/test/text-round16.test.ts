@@ -870,6 +870,14 @@ test("an operator before a text has a value after it", () => {
   assert.equal(fill("b", ["x"], 'show(x.upper() + "a")'), "refused: there's no field named upper: a function is called on the value, as in uppercase(x)");
 });
 
+// I1103: isNaN(x) said only that there's no function named isNaN.
+test("isNaN and isFinite are told a Float64 is always finite", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(isNaN(x))"), "refused: there's no function named isNaN: a Float64 is always finite: there's no not-a-number or infinity to check; a bound with no end is an Extended");
+  assert.equal(fill("b", ["x"], "show(math.isnan(x))"), "refused: there's no function named math.isnan: a Float64 is always finite: there's no not-a-number or infinity to check; a bound with no end is an Extended");
+  assert.equal(fill("c", ["x"], "show(x.isNaN())"), "refused: there's no function named x.isNaN: a Float64 is always finite: there's no not-a-number or infinity to check; a bound with no end is an Extended");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
