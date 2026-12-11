@@ -2028,6 +2028,12 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // left over, not that the whole rest is no field's name (E191).
     const fields = new Set(Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]));
     const known = [...fields].filter((f) => field.startsWith(f) && /^\s+\S/.test(field.slice(f.length))).sort((a, b) => b.length - a.length)[0];
+    // I1109: xs.head + 1 with no xs said "after .head, “+ 1” isn't read: no
+    // operator starts it": an operator does, and the value is what isn't read.
+    if (!fields.has(field) && known && /^\s*(?:\+\+|[-+*/^<>=≤≥≠·−]|and\b|or\b)/u.test(field.slice(known.length))) {
+      const read = listHinted(typedOut(t.slice(0, dot), code, names, scope), known, operandBefore(t.slice(0, dot)));
+      if ("error" in read) return read;
+    }
     if (!fields.has(field) && known) return { error: `after .${known}, “${field.slice(known.length).trim()}” isn't read: no operator starts it` };
     // A method call on a written value: the function is called on it
     // (I547: "abc".upper() said "there's no field named upper(); did you
@@ -2072,14 +2078,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     }
     // I1108: xs.head with no xs said only "nothing is named xs here",
     // where xs.length is told the Ters form.
-    const read = typedOut(t.slice(0, dot), code, names, scope);
-    const recv = operandBefore(t.slice(0, dot));
-    if ("error" in read && /^nothing is named /.test(read.error) && /^(head|tail)$/.test(field)) {
-      const hint = field === "head" ? `a list's first item is item at(${recv}, 0, otherwise)` : `a list's rest is drop(${recv}, 1)`;
-      const [said, mean] = read.error.split(/(?=; did you mean )/);
-      return { error: `${said}: ${hint}${mean ?? ""}` };
-    }
-    return read;
+    return listHinted(typedOut(t.slice(0, dot), code, names, scope), field, operandBefore(t.slice(0, dot)));
   }
   // A match isn't read from text yet (E178): say where one is (I142).
   const kw = /^(match|fold)\s+(\S.*)$/.exec(t);
@@ -2274,6 +2273,14 @@ function inputCount(code: Code, a: Id): number {
   if (d?.kind === "builtin") { const t = SIGS[a]?.(new Subst()); return t?.t === "fn" ? t.params.length : -1; }
   const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null;
   return b?.kind === "lambda" ? b.params.length : -1;
+}
+// I1108: xs.head with no xs said only "nothing is named xs here", where
+// xs.length is told the Ters form.
+function listHinted<T extends object>(read: T | { error: string }, field: string, recv: string): T | { error: string } {
+  if (!("error" in read) || !/^nothing is named /.test(read.error) || !/^(head|tail)$/.test(field)) return read;
+  const hint = field === "head" ? `a list's first item is item at(${recv}, 0, otherwise)` : `a list's rest is drop(${recv}, 1)`;
+  const [said, mean] = read.error.split(/(?=; did you mean )/);
+  return { error: `${said}: ${hint}${mean ?? ""}` };
 }
 function juxtaposed(t: string, code: Code, names: Names, after = ""): string | undefined {
   const words = t.trim().split(/\s+/);
