@@ -369,7 +369,8 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/(?<![\p{L}\p{N}_'])elif\b/u, "elif isn't Ters: write else if", true],
   [/(?<![\p{L}\p{N}_'])(?:try\b[\s\S]*\bcatch|throw|raise)\b/u, "Ters has no exceptions: abort(reason) stops with a reason, and attempt(() => …) keeps it as data, or a match with an abort(reason) case catches it", true],
   [/(?<=[\p{L}\p{N}_')\]]\s+)\$\s+(?=[\p{L}\p{N}_(\[])/u, "$ isn't Ters: call the function on it, as in show(x)", true],
-  [/(?<![\p{L}\p{N}_'])function\s*\(/u, "a function is (x) => x + 1", true],
+  // I746: func(y) { y } said "no case named func".
+  [/(?<![\p{L}\p{N}_'.])(?:function\s*\(|(?:func|fun|fn)\s*\([^()]*\)\s*(?:\{|->|=>))/u, "a function is (x) => x + 1", true],
   [/(?<![\p{L}\p{N}_'])(?:case\s+\S[^]*\s+of|switch\s*\()/u, "a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3", true],
   [/<\|/, "call the function on it, as in sum(xs)"],
   [/(?<![\p{L}\p{N}_'])(?:typeof|instanceof|isinstance)(?![\p{L}\p{N}_'])/u, "a type is known before the program runs, not asked of a value: a match tells a type's cases apart"],
