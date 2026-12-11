@@ -289,7 +289,9 @@ Ersagun 2026-11-17: a medium-sized original game to test Ters against current en
 | G16e | Bakes of lists whose items hold lists, and Bytes (Arrays and records of them: G16e1) ([BAKING.md](docs/design/targets/BAKING.md)) | C | [BAKING](docs/design/targets/BAKING.md) | P3 | M | ⏸ the glider's land (G29d1) is an Array of records, met by G16e1; the rest waits for a game that needs it |
 | G24 | Hot reload, PARKED 11-29 by Ersagun until a game needs it; left of [HOT-RELOAD](docs/design/editor/HOT-RELOAD.md): G24f a cell whose first value changed shape keeps what still fits (fields by name) | E | [GAME-READINESS-2026-11-17](docs/reports/GAME-READINESS-2026-11-17.md) | P2 | M | |
 | G29f | Glider as a desktop app (macOS, Windows), reading its bake (meets G16c) | G | [GAME-3D](docs/design/GAME-3D-2026-12-11.md) | P2 | M | |
-| G29g | Glider round: bigger-program round against the same game by hand in JS and WebGPU, gaps into GAPS.md | G | [GAME-3D](docs/design/GAME-3D-2026-12-11.md) | P2 | L | |
+| G30a | Glider round GL1: a list held as columns in a record's field, mapped each tick while the record is made again, maps in place (owned-arrays.ts); JS and native | C | [GAPS game round 7](docs/reports/GAPS.md) | P2 | M | |
+| G30b | Glider round GL2: a small non-recursive function given each item of columns (`risen`) inlined into the fold, so fields are read from the columns, not a record made per item | C | [GAPS game round 7](docs/reports/GAPS.md) | P2 | M | |
+| G30c | Glider round GL3: a function of a small Int whose branches are constant lists (`rings of`) makes each list once | C | [GAPS game round 7](docs/reports/GAPS.md) | P3 | S | |
 
 ## T: Testing and fast feedback
 
