@@ -885,6 +885,12 @@ function answers(search: unknown, p: Piece, how: How): unknown {
 const piece = (p: number, m: number): Piece => { const i = Math.floor(p / m), j = p % m; return [i, i + 1, j, j === m - 1 ? Infinity : j + 1]; };
 // count's number, all's answers or first's (one or none), as an array.
 export function searchPure(search: unknown, site: number, how: How, always?: boolean): unknown {
+  // A search inside a piece of another (a first in an all's body) leaves
+  // that one's counts as they were, its own pieces' too (I829).
+  const outer = [seen, seen2];
+  try { return searchPieces(search, site, how, always); } finally { [seen, seen2] = outer; }
+}
+function searchPieces(search: unknown, site: number, how: How, always?: boolean): unknown {
   const out = (v: unknown) => (how === "count" ? v : itemsOf(v));
   if (!canShare()) return out(answers(search, null, how));
   const outer = [seen, seen2];
