@@ -550,11 +550,15 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       if (!n) return null;
       const f = isCall(n) ? code.nodes[n.fn] : undefined;
       if (f?.kind === "ref" && SEARCHES.has(f.target)) return null;
-      const here = () => f?.kind === "ref" && isCall(n) && opens(f.target, loose ? n.fn : undefined) ? [nm(f.target), ...(f.target.startsWith("std.") || library?.has(f.target) ? [] : choiceFrom(f.target, seen))] : null;
+      // (Not one the sign rules answered: sqrt of a sum of squares has its
+      // answer, and the divide by it after is what opens the Choice, I929.)
+      const here = () => f?.kind === "ref" && isCall(n) && !info.answered?.has(id) && opens(f.target, loose ? n.fn : undefined) ? [nm(f.target), ...(f.target.startsWith("std.") || library?.has(f.target) ? [] : choiceFrom(f.target, seen))] : null;
       if (!loose) { const h = here(); if (h) return h; }
       // One handed over as a value (map(xs, shift)) is called in there.
       if (!loose && n.kind === "ref" && opens(n.target)) return [nm(n.target), ...(n.target.startsWith("std.") || library?.has(n.target) ? [] : choiceFrom(n.target, seen))];
       for (const c of children(n)) {
+        // (A call's own name is the call, judged above.)
+        if (f?.kind === "ref" && isCall(n) && c === n.fn) continue;
         const r = find(c, loose);
         if (r) return r;
       }

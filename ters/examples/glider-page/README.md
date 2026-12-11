@@ -5,7 +5,7 @@ before dusk. The next ring is gold, flown rings are green, and the rest
 are white. A landing counts only on the pad, after every ring, under
 16 m/s and with the wings level. Touching the ground anywhere else is a
 crash, and the flight starts over a second and a half later. The light
-lasts three minutes and dims over the second half. When it's gone the
+lasts four minutes and dims over the last two. When it's gone the
 flight ends.
 
 The glider only comes down: nose down to gain speed, nose up to trade
@@ -14,10 +14,10 @@ Left and right lean it, and leaning turns it.
 
 This is the 3D game Ersagun chose on 2026-12-11 for the held Game rows
 ([GAME-3D-2026-12-11](../../../docs/design/GAME-3D-2026-12-11.md)).
-Built so far: the flight (G29a), and the course, the landing and dusk
-(G29b). Thermals (G29c) and the hills baked (G29d) come next. Until
-thermals come, the course is flown on one long glide from 210 m, so
-every ring sits lower than the last.
+Built so far: the flight (G29a), the course, the landing and dusk
+(G29b), and thermals (G29c). The hills baked (G29d) come next. The
+flight starts at 160 m, too low to reach the far rings on one glide:
+circle in a thermal to climb.
 
 - **Flight:** a fixed step of a sixtieth of a second. The speed changes
   by gravity along the nose and drag against the square of the speed. The
@@ -29,6 +29,14 @@ every ring sits lower than the last.
 - **Rings:** a ring counts when a tick's step crosses the ring's plane
   inside its rim (a segment against a disc). Each ring is a torus mesh
   made in Ters and drawn at its own place and turn.
+- **Thermals:** three rising columns, each strongest at its middle and
+  fading to nothing 70 m out and above 280 m. `air(p)` is the sum of
+  their lift where the glider is, added to its climb each tick.
+- **Motes:** 240 specks of dust drifting up each column, spun around
+  it, so a thermal can be seen from far off. Each tick maps the list of
+  motes to the next one, and each is drawn as an instance of a small
+  quad facing the camera. The map runs on the CPU for now: it is not yet
+  offered to the GPU, so G12e and G12f stay open.
 - **Picture:** one pass with depth. The hills and the glider are drawn
   through a chase camera, in perspective with w set to the distance so
   that the GPU clips what's behind the camera. Everything fades into the

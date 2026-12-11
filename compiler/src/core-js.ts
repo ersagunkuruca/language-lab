@@ -47,7 +47,6 @@ import { FLOAT32_V } from "../../ters/src/lang/library.ts";
 import { STD_IMPL, STD_MANY } from "../../ters/src/lang/std-impl.ts";
 import { toList, type Runtime } from "../../ters/src/lang/run.ts";
 import { fusedProgram } from "./handlers.ts";
-import { withEvidence } from "./evidence.ts";
 import { checksKept, infer, type Info } from "../../ters/src/lang/infer.ts";
 import { useDirections } from "../../ters/src/lang/directions.ts";
 import { withInverses } from "./inverses.ts";
@@ -794,9 +793,11 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
               // Its rows, for a host given it whole (C348: the frame's draw
               // given the flock's birds): each item a record made of its
               // leaves, a record in a field one of its own.
+              // A Float32 field is its number (C373), a column of its own,
+              // not a record of one (G29c1: the glider's motes drawn).
               if (m[1] === "rows") {
                 let l = 0;
-                const row = (t: RType): string => made(t.variant, t.fields.map((x) => (isRecord(x.t) && !x.t.mutable && x.t.fields.length ? row(x.t) : `c.c${l++}[k]`)));
+                const row = (t: RType): string => made(t.variant, t.fields.map((x) => (isRecord(x.t) && !isFloat32(x.t) && !x.t.mutable && x.t.fields.length ? row(x.t) : `c.c${l++}[k]`)));
                 const made1 = row(ir.arrays[Number(m[4])].item as RType);
                 return `R.rowsOf(${xs[0]}, ${l}, (c, k) => ${made1})`;
               }
@@ -1119,7 +1120,7 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
   // The ownership passes below read the program as these leave it, before
   // its handlers are put in.
   ({ code, info, names } = overLiterals(`lowering's front ${roots.join(" ")}`, { code, info, names }, () => front(code, info, names, roots)));
-  const f = overLiterals(`handlers put in ${roots.join(" ")}`, { code, info, names }, () => { const fu = fusedProgram(code, info, names); return envSet("TERS_NO_EVIDENCE") ? fu : withEvidence(fu.code, fu.info, fu.names, roots); });
+  const f = overLiterals(`handlers put in ${roots.join(" ")}`, { code, info, names }, () => fusedProgram(code, info, names));
   let ir = lowerScalar(f.code, endsAsBefore(given, f.info), f.names, roots, { data: true, host: true, baked: true, printed: (c, id) => planOf(c, `solve:${id}`) !== null });
   // The passes up to the Ints' ranges read numbers' values only where
   // they say so (ir-again.ts readValue): an edit of a number takes their
