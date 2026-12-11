@@ -1035,6 +1035,14 @@ test("a map or a set printed as a table reads back", () => {
   assert.equal(fill("c", ["x"], "if x > 0\n  then 1\n  else 2"), "c(x) =\nif x > 0 then 1 else 2");
 });
 
+// I1125: a step whose value goes over lines with a function's steps under
+// its `=>`, as the view prints one, read the value's lines joined into one,
+// `(y) => z = y + 3 z · 2`: "nothing is named z here".
+test("a step's value with a function's steps on deeper lines reads back", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "p = map(\n  [-1],\n  (y) =>\n    z = y + 3\n    z · 2\n)\np"), "a() =\np = map(\n[-1],\n(y) =>\nz = y + 3\nz · 2\n)\np");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
