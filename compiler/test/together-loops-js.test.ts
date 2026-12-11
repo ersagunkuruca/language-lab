@@ -72,3 +72,13 @@ test("an abort after a race isn't the attempt its loser waits in (I816)", () => 
   const r = spawnSync(process.execPath, [compiled(defs, "print(show(attempt(() => f())))")], { encoding: "utf8" });
   assert.equal(r.stdout, "refused(\"b\")\n", r.stderr.slice(0, 500));
 });
+
+// The same loop under simulated (I752b): plain calls given room again in a
+// heap run (core-js.ts SLACK) kept the handlers of every round on the stack,
+// so each await went past all of them, and 20,000 rounds took 5 minutes
+// instead of 2 s. Only functions that reach no handling or perform get it.
+test("a loop of together and attempt under simulated stays linear on JavaScript (I752b)", () => {
+  const [, defs] = programs[1];
+  const r = spawnSync(process.execPath, [compiled(defs, "print(show(simulated(1.0, () => loop(20000, 0))))")], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(r.stdout, "40000\n", r.stderr.slice(0, 500));
+});
