@@ -58,12 +58,12 @@ const programs: Program[] = [
     main: "print(show(all(handle pick(); ask(q) → 3)))",
   },
   {
-    // The handler outside the search: all and count call the thunk, which
-    // holds the cases where they are called (I836).
-    want: "[4, 5, 6]\n2\n",
+    // Functions kept in a list (list of's items) take the cases as any
+    // value does (I836).
+    want: "[5, 6]\n",
     effects: [["Ask", "ask(q: Text) returns Int"]],
-    defs: [["pick", [], "{ b = one of([1, 2, 3]); ask(\"base\") + b }"]],
-    main: "{ print(show(handle all(() => pick()); ask(q) → 3)); print(show(handle count(() => { b = one of([1, 2, 3]); if b > ask(\"at\") then b else fail() }); ask(q) → 1)) }",
+    defs: [],
+    main: "print(show(handle { fs = [() => ask(\"a\"), () => ask(\"b\") + 1]; map(fs, (f) => f()) }; ask(q) → 5))",
   },
 ];
 
