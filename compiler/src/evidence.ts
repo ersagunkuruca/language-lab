@@ -30,11 +30,12 @@ import { freshId, isCall, children, copyNodes, mapIds, dependenciesOfAll, subtre
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { laterOps } from "../../ters/src/lang/later-ops.ts";
 import { RELEASE_V, SIGS } from "../../ters/src/lang/std.ts";
-import { BUILTIN_EFFECTS, Subst, showType, type Type } from "../../ters/src/lang/types.ts";
+import { BUILTIN_EFFECTS, Subst, type Type } from "../../ters/src/lang/types.ts";
+import { envSet } from "./zero-parts.ts";
 
 type Names = Record<Id, string>;
 class Left extends Error {}
-const debug = () => !!process.env.TERS_EVIDENCE_DEBUG;
+const debug = () => envSet("TERS_EVIDENCE_DEBUG");
 
 // Each effect it can take, a round at a time, checked again after each.
 export function withEvidence(code: Code, info: Info, names: Names, roots: Id[]): { code: Code; info: Info; names: Names } {
@@ -56,10 +57,6 @@ export function withEvidence(code: Code, info: Info, names: Names, roots: Id[]):
       continue;
     }
     if (debug()) console.error(`evidence: ${names[e] ?? e} passed, defs ${code.defs.length} -> ${next.code.defs.length}`);
-    if (debug()) for (const d of code.defs.filter((x) => next.code.defs.slice(code.defs.length).some((y) => next.names[y]?.startsWith(`${names[x]} given`)))) console.error(`  was ${names[d]}: ${showType(info.subst.zonk(info.schemes.get(d)!.type), names)}`);
-    if (debug()) for (const d of next.code.defs.slice(code.defs.length)) console.error(`  ${next.names[d]}: ${showType(checked.subst.zonk(checked.schemes.get(d)!.type), next.names)}`);
-    if (process.env.TERS_EVIDENCE_DEBUG === "3") for (const d of roots) for (const x of subtree(next.code, (next.code.nodes[d] as NodeOf<"def">).body!)) { const nn = next.code.nodes[x]; if (nn.kind === "lambda" || nn.kind === "lit" || nn.kind === "ref") console.error(`  ${nn.kind} ${shown(next.code, next.names, x, "").slice(0, 60)}: ${showType(checked.subst.zonk(checked.typeOf.get(x)!), next.names)}`); }
-    if (debug() && process.env.TERS_EVIDENCE_DEBUG === "2") for (const d of roots) console.error(`  ${next.names[d]} = ${shown(next.code, next.names, (next.code.nodes[d] as NodeOf<"def">).body!, "")}`);
     ({ code, names } = next);
     info = checked;
   }
@@ -417,7 +414,6 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
   // handler makes cases that perform it to the world.
   for (const r of roots) {
     const d = code.nodes[r];
-    if (debug()) console.error(`evidence root ${names[r] ?? r} ${d?.kind} reached ${reached.has(r)} touched ${d?.kind === "def" && d.body ? touched(r, new Set()) : "-"}`);
     if (d?.kind !== "def" || !d.body || !reached.has(r)) continue;
     const lam = code.nodes[d.body];
     if (lam.kind === "lambda" && carries(info.schemes.get(r)?.type, new Set())) todo.push(() => worldCases(r, lam, new Set(), new Map()));
