@@ -946,6 +946,14 @@ test("a separator's join is told join all with the separator last", () => {
   assert.equal(fill("b", ["x"], 'show("".join(map(x, show)))'), 'refused: there\'s no field named join: texts are joined with join all(map(x, show), "")');
 });
 
+// I1113: parseInt(x) was told read number, which reads a Float64 too.
+test("parseInt and atoi are told read whole number", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(parseInt(x))"), "refused: there's no function named parseInt; did you mean read whole number?");
+  assert.equal(fill("b", ["x"], "show(atoi(x))"), "refused: there's no function named atoi; did you mean read whole number?");
+  assert.equal(fill("c", ["x"], "show(x.to_i)"), "refused: there's no field named to_i: Ters's is read whole number(x)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

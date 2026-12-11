@@ -2317,7 +2317,7 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
 const ELSEWHERE: Record<string, string[]> = Object.setPrototypeOf({
   head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], at: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], string: ["show"], toString: ["show"],
-  max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
+  max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read whole number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
   String: ["show"], stringify: ["show"], Number: ["read number"], pow: ["power"], toFixed: ["show decimals"], zip: ["zipped"], panic: ["abort"], error: ["abort"], die: ["abort"], padStart: ["padded start"], padEnd: ["padded end"], rjust: ["padded start"], ljust: ["padded end"], zfill: ["padded start"], double: ["as float64"], ceil: ["ceiling"],
   // I725: a map's methods (k.delete(1), k.containsKey(1), k.items(), dict()).
   remove: ["remove key", "remove item"], delete: ["remove key", "remove item"], containsKey: ["has key"], has: ["has key", "has item"], items: ["entries of", "items of"], dict: ["as map"], toDouble: ["as float64"],
@@ -2327,6 +2327,8 @@ const ELSEWHERE: Record<string, string[]> = Object.setPrototypeOf({
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
   // I1104: absolute(-3) said only that there's no function named absolute.
   absolute: ["abs"], "absolute value": ["abs"], fabs: ["abs"],
+  // I1113: parseInt(x) was told read number, which reads a Float64 too.
+  atoi: ["read whole number"], to_i: ["read whole number"], atof: ["read number"], to_f: ["read number"],
 }, null);
 // The digits of a whole number written with an exponent or a point, exactly:
 // 1.0e21 is 1000000000000000000000; undefined where it isn't whole.

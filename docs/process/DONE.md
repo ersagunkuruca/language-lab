@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I1113 | `parseInt(x)` was told read number, which reads a Float64 too: parseInt, atoi and Ruby's to_i are now told read whole number, and atof and to_f read number. Found by Editor lane QA. | #4244 |
 | I1112 | `", ".join(xs)` was told join all(", ", xs), the separator first: Python's join on a written separator is now told join all(xs, ", "). Found by Editor lane QA. | #4243 |
 | I1111 | `trim(x)` was asked "did you mean trig?" and `x.trim()` told trim(x), which nothing is named: trim, strip and their kin now say the library has none that cuts the spaces off a text. Found by Editor lane QA. | #4239 |
 | I1110 | `d(a, b) = a * 1e300 / b` made 1e300 an Int (E192 reads a whole number past 2⁵³ in an open type as an Int), so `d(1.5, 2.0)` was refused and told d(2.0, 1.5), and `f(a) = a * 1e20` took only Ints. Where the open type is a definition's input's, such a number now keeps its digits (exact at an exact type) and follows its use; elsewhere E192 stands. The swap hint no longer moves a whole number written with a point or an exponent where an Int goes. Found by Compiler lane. | #4238 |
