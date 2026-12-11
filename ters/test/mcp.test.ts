@@ -2152,3 +2152,21 @@ test("a divide by a difference of two named numbers needs no first (I928)", asyn
   text("define", { name: "same", kind: "function", params: ["z"] });
   assert.match(text("replace", { at: "same", find: "□", text: "z / (near - 0.1)" }), /same#\w+ : \(\w+\) -\[\w+'s Division\]-> \w+/);
 });
+
+// I929: an open Choice in m(x, y) = (l = sqrt(x * x + y * y); x / l) was
+// said to come from sqrt, whose input there is a sum of squares and so has
+// its answer: a call the sign rules answered isn't where it comes from.
+test("an open Choice isn't blamed on a call the sign rules answered (I929)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "m", kind: "function", params: ["x", "y"] });
+  text("replace", { at: "m", find: "□", text: "(l = sqrt(x * x + y * y); x / l)" });
+  text("define", { name: "say", kind: "function", params: [] });
+  const why = call("replace", { at: "say", find: "□", text: "print(show(m(0.0, 0.0)))" }).text;
+  assert.match(why, /while a Choice is open/);
+  assert.doesNotMatch(why, /sqrt may have no answer/);
+});
