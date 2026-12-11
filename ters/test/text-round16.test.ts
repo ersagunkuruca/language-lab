@@ -1052,6 +1052,17 @@ test("a field read then an operator tells the unread value's own reason", () => 
   assert.equal(fill("b", ["x"], "show((2, x).second + first(nosuch(1), else 3))"), "refused: there's no function named nosuch");
 });
 
+// I1127 (Language lane fuzz): two shows each read alone were refused
+// together inside a print, "Int has no divide": the meanings were chosen a
+// name at a time with the rest left holes, and the holes' unknown types
+// made a Choice look open around the print, so the right meaning was
+// dropped. A Choice that is open in what's written is still refused.
+test("a print of shared names' meanings isn't refused for its holes' effects", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "print(show(power(first(7 / 8, else 0), 1)) ++ show(whole part(floor(0.1) * power(0, 3))))"), "a() =\nprint(show(first(7 / 8, else 0) ^ 1) ++ show(‹whole part›(floor(0.1) · 0 ^ 3)))");
+  assert.match(fill("b", [], "print(show(first(1 / 0, else 2)) ++ show(1 / 0))"), /^refused: b does Console while a Choice is open/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
