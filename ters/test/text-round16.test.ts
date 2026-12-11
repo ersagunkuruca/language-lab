@@ -969,6 +969,15 @@ test("even and odd are told the remainder by 2", () => {
   assert.equal(fill("b", ["x"], "show(x.isOdd())"), "refused: there's no function named x.isOdd: a number is odd when remainder(x, 2) ≠ 0");
 });
 
+// I1116: as float64(1) / 3.0 was viewed as 1 / 3, which reads back as the
+// fraction 1/3.
+test("a Float64 divided by a number written keeps its cast in the view", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(as float64(1) / 3.0)"), "a() = show(as float64(1) / 3)");
+  assert.equal(fill("b", [], "show(1 / as float64(3))"), "b() = show(1 / as float64(3))");
+  assert.equal(fill("c", [], "show(1.0 / 3.0)"), "c() = show(1 / 3)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

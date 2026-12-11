@@ -2583,7 +2583,9 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
     return { digits: v < 0 ? `-${d}` : d };
   };
   const open = new Map<Id, { n: number; digits?: string } | { p: number; q: number; op: Id }>();
-  const isWhole = (t: Typed) => ("value" in t && typeof t.value === "number" && Number.isInteger(t.value) ? t.value : null);
+  // I1116: as float64(1) / 3.0 is a Float64's division, not the fraction
+  // 1/3 (it lost its cast and read back as one).
+  const isWhole = (t: Typed) => ("value" in t && typeof t.value === "number" && Number.isInteger(t.value) && !t.float && !t.unit ? t.value : null);
   const build = (v: Value, place?: Id): Id => {
     const id = place ?? freshId();
     if (fit && typeof v === "number" && Number.isInteger(v)) { open.set(id, { n: v, digits: digitsOf(v) }); nodes[id] = { id, kind: "hole" }; }
