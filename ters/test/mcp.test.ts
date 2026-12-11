@@ -694,7 +694,7 @@ test("a function handed over that may have no answer keeps its Choice at the cal
   text("define", { name: "thirds", kind: "function", params: ["n"] });
   text("replace", { at: "thirds", find: "□", text: "map(range(3), (i) => 10 / n)" });
   text("define", { name: "say thirds", kind: "function", params: [] });
-  assert.match(call("replace", { at: "say thirds", find: "□", text: "print(show(thirds(0)))" }).text, /The Choice: thirds may have no answer/);
+  assert.match(call("replace", { at: "say thirds", find: "□", text: "print(show(thirds(0)))" }).text, /The Choice: a divide by n may have no answer, called through thirds/);
 });
 
 // I499: `fold tags(xs, m)` with no cases, written before the function
@@ -2151,4 +2151,38 @@ test("a divide by a difference of two named numbers needs no first (I928)", asyn
   // Two that meet keep the Choice.
   text("define", { name: "same", kind: "function", params: ["z"] });
   assert.match(text("replace", { at: "same", find: "□", text: "z / (near - 0.1)" }), /same#\w+ : \(\w+\) -\[\w+'s Division\]-> \w+/);
+});
+
+// I929: an open Choice in m(x, y) = (l = sqrt(x * x + y * y); x / l) was
+// said to come from sqrt, whose input there is a sum of squares and so has
+// its answer: a call the sign rules answered isn't where it comes from.
+test("an open Choice isn't blamed on a call the sign rules answered (I929)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "m", kind: "function", params: ["x", "y"] });
+  text("replace", { at: "m", find: "□", text: "(l = sqrt(x * x + y * y); x / l)" });
+  text("define", { name: "say", kind: "function", params: [] });
+  const why = call("replace", { at: "say", find: "□", text: "print(show(m(0.0, 0.0)))" }).text;
+  assert.match(why, /while a Choice is open/);
+  assert.doesNotMatch(why, /sqrt may have no answer/);
+});
+
+// I930: an open Choice from a divide that waits for its number type was said
+// only as the definition's: "k may have no answer". It names the divide.
+test("an open Choice from a divide names the divide (I930)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "k", kind: "function", params: ["xs"] });
+  text("replace", { at: "k", find: "□", text: "sum(xs) / length(xs)" });
+  text("define", { name: "say", kind: "function", params: [] });
+  const why = call("replace", { at: "say", find: "□", text: "print(show(k([1.0, 2.0])))" }).text;
+  assert.match(why, /The Choice: a divide by length\(xs\) may have no answer, called through k$/);
 });
