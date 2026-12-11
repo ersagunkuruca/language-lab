@@ -1072,6 +1072,14 @@ test("a step before ; on a match's line is a step of its own", () => {
   assert.equal(fill("c", [], "x = 2; match [x]; nil → 0; cons(h, t) → h"), "c() =\nx = 2\nit = [x]\nmatch it\nnil → 0\ncons(h, t) → h");
 });
 
+// I1129: an if inside brackets whose then or else is steps on deeper
+// lines, as the view prints one, didn't read back: "nothing is named y".
+test("an if's branch of steps inside brackets reads back", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(\n  if x > 1\n    then\n      y = 2\n      y + 1\n    else 0\n)"), "a(x) =\nshow(\nif x > 1\nthen\ny = 2\ny + 1\nelse 0\n)");
+  assert.equal(fill("b", ["x"], "show(\n  if x > 1\n    then\n      it = [x]\n      match it\n        nil → 1\n        cons(h, t) → h\n    else 0\n)"), "b(x) =\nshow(\nif x > 1\nthen\nit = [x]\nmatch it\nnil → 1\ncons(h, t) → h\nelse 0\n)");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
