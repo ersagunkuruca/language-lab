@@ -6676,6 +6676,13 @@ would be read straight from the columns, as columns.ts does for a small
 function given an item. Why it isn't inlined is not yet found;
 it calls `fresh mote`, which may put it over the inliner's size. (G30b)
 
+*G30b, done.* `risen` is too big to inline (47 nodes, over
+inline-small.ts's 40, and it branches), but call-parts.ts can give it
+the mote as six parts. It didn't, because the fold names the row it
+made from the columns again (`let x = row`), and freshness only counted
+a make named once. Now the parts are read straight from the columns:
+360,000 ticks compiled to JavaScript take 2.9 s, from 3.5 s.
+
 **GL3. `rings of(level)` is made again at each use, three times a tick.**
 It is a function of a small Int whose branches are constant lists. Each
 call builds an array of four rings. A list that doesn't depend on its
