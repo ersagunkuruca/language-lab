@@ -896,6 +896,13 @@ test("a count method is told length of keep", () => {
   assert.equal(fill("d", ["xs"], "show(count(xs, 1))"), "refused: count takes 1 input, given 2: it counts a search's answers; how many items pass is length(keep(xs, (x) => …))");
 });
 
+// I1107: while (true) {} was told the set and map braces.
+test("while (true) {} and loop {} are told there are no loops", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(while (true) {})"), "refused: Ters has no loops: a function calls itself, or map, keep or for each goes over a list");
+  assert.equal(fill("b", [], "show(loop {})"), "refused: Ters has no loops: a function calls itself, or map, keep or for each goes over a list");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
