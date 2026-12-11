@@ -405,7 +405,8 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I561: more of them, said as "nothing is named x here", "“"a” isn't
   // read", "no function named def f" and "nothing is named while true".
   [/\[[^\[\]]*\sfor\s+[\p{L}_][\p{L}\p{N}_']*\s+in\s/u, "a list made from another is map(xs, (x) => …), and keep(xs, (x) => …) keeps some of it", true],
-  [/(?<![\p{L}\p{N}_'])(?:while|for)\s*\(|(?<![\p{L}\p{N}_'])(?:while\s+true|for\s+[\p{L}_][\p{L}\p{N}_']*\s+in)\b/u, "Ters has no loops: a function calls itself, or map, keep or for each goes over a list", true],
+  // I749: while k > 0 do k said "nothing is named while k here".
+  [/(?<![\p{L}\p{N}_'])(?:while|for)\s*\(|(?<![\p{L}\p{N}_'])(?:while\s+true|for\s+[\p{L}_][\p{L}\p{N}_']*\s+in)\b|(?<![\p{L}\p{N}_'])while\s+[^:{]+?(?:\s+do\b|:|\{)/u, "Ters has no loops: a function calls itself, or map, keep or for each goes over a list", true],
   [/(?<![\p{L}\p{N}_'])switch\b/u, "a choice among values is a match: match k, then a line for each, 0 → …", true],
   // I542: a step is written as the text prints one (I538 sent it to a menu).
   [/^let\b(?=\s)/, "a step is y = 1; y + 1"],
