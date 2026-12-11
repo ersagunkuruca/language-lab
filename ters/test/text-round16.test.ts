@@ -804,6 +804,15 @@ test("a field's value is the operand just before the dot", () => {
   assert.equal(fill("d", ["xs"], 'show(1 + "a-b".length)'), 'refused: there\'s no field named length; length is a function: length("a-b")');
 });
 
+// I746: func(y) { y } and fun(y) -> y said "no case named func".
+test("other languages' function words", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(map(xs, func(y) { y + 1 }))"), "refused: a function is (x) => x + 1");
+  assert.equal(fill("b", ["xs"], "show(fun(y) -> y)"), "refused: a function is (x) => x + 1");
+  fill("fn", ["t"], "t + 1");
+  assert.equal(fill("d", ["x"], "show(fn(x))"), "d(x) = show(fn(x))");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
