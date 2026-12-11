@@ -2056,6 +2056,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const chain = method ? unchained(obj, fnNames!) : undefined;
     if (method && /^(fold|foldl|foldr|reduce|inject)$/.test(method[1])) return { error: `there's no field named ${method[1]}: a fold is written over a type's cases, in the case analysis rows (fold xs · a type); sum(xs) adds a list up` };
     if (method && (chain || ungrouped(obj) !== obj || (called && ungrouped(called[1]) !== called[1]) || /^("(?:[^"\\]|\\.)*"|\[[\s\S]*\]|[\p{L}\p{N}_'. ]+)$/u.test(obj))) {
+      // I1112: ", ".join(xs) was told join all(", ", xs): Python's separator
+      // is the value the method is called on, and join all takes it last.
+      if (method[1] === "join" && /^"(?:[^"\\]|\\.)*"$/.test(obj.trim()) && method[2].trim()) return { error: `there's no field named join: texts are joined with join all(${method[2].trim()}, ${obj.trim()})` };
       const fn = tersName(method[1], fnNames!, method[2]), near = fnNames!.includes(fn) ? "" : closest(method[1], fnNames!, scope);
       // As I900 for a name: one nothing has ("ab".trim()) is said so.
       return { error: `there's no field named ${method[1]}: a function is called on the value, as in ${fn}(${[chain ?? ungrouped(obj), hintArgs(fn, method[2])].filter(Boolean).join(", ")})${near || (fnNames!.includes(fn) ? "" : `, though nothing is named ${fn}`)}` };
