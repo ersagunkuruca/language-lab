@@ -791,6 +791,17 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // I724: map(xs, show(x)) said only "map needs (a) -> b here, got Text",
   // map(xs, () => 1) "got () -> a".
   // I735: or with an effect, keep(xs, x > 1) "needs (a) -[Choice]-> Bool".
+  // I741: map(xs, x * 2) led with "nothing fits whichever show or
+  // multiply is meant: map needs a function (a) -> b here, and a number
+  // isn't one; or …", and map(xs, show(x)) ended "as in (x) => …": the
+  // value given is written as the function, (x) => x * 2.
+  const given = /(?:^|: |; or )(\p{L}[\p{L} ]*?) needs (?:a function )?\(\w+\) -(?:\[[^\]]*\]-)?> \w+ here, (?:and a number isn't one|got (?!\()[^;]+)/u.exec(e.reason);
+  const at = given ? new RegExp(`(?<![\\p{L}\\p{N}_'])${given[1].replace(/ /g, "\\s+")}\\s*\\(`, "u").exec(text) : null;
+  let close = -1;
+  for (let i = at ? at.index + at[0].length : text.length, depth = 1; i < text.length; i++) { if ("([{".includes(text[i])) depth++; else if (")]}".includes(text[i]) && --depth === 0) { close = i; break; } }
+  const valueArg = at && close > 0 ? topLevel(text.slice(at.index + at[0].length, close))?.[1]?.trim() : undefined;
+  const named = valueArg && !/=>|↦|->/.test(valueArg) ? /(?<![\p{L}\p{N}_'])([\p{L}_][\p{L}\p{N}_']*)(?!\s*[(\p{L}])/u.exec(valueArg)?.[1] : undefined;
+  if (given && valueArg && named) return { ...e, reason: `${given[1]} takes a function here, and ${valueArg} is a value: write it as one, as in (${named}) => ${valueArg}` };
   const wanting = /^(\p{L}[\p{L} ]*?) needs \((\w+)\) -(?:\[[^\]]*\]-)?> \w+ here, got (.+)$/u.exec(e.reason);
   if (wanting && /^\(\) ->/.test(wanting[3])) return { ...e, reason: `${e.reason}; the function ${wanting[1]} is given takes one input, as in (x) => …` };
   if (wanting && !/^\(/.test(wanting[3])) return { ...e, reason: `${e.reason}; a function goes here, as in (x) => …` };
@@ -959,6 +970,11 @@ function refusal(first: TEdit & { ok: false }, why: string[], shared: string[]):
   // print of a function with Choice with second's other tuple sizes).
   const plain = why.find((w) => /, not a function$| is not a function$| while a Choice is open, /.test(w));
   if (plain) return { ...first, reason: plain };
+  // I740: item at(sort by(words(t), …), 0), with the program's own words,
+  // led with the html module's words reading ("sort by needs List a here,
+  // got Html"); a List's item at with two inputs fails whichever is meant.
+  const twoAt = why.find((w) => /^item at takes 3 inputs, given 2$/.test(w));
+  if (twoAt && !why.some((w) => /^item at needs Array\b/.test(w))) return { ...first, reason: twoAt };
   // "length needs List a here, got Float64" and "length needs Text here,
   // got Float64" are one place: "length needs List a or Text here, got
   // Float64". The place most readings stop at first.
@@ -1907,6 +1923,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // The last item (I701: last(xs) said only that there's no function
     // named last).
     if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?last$/u.test(call[1])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${/\./.test(call[1]) ? call[1].slice(0, call[1].lastIndexOf(".")) : call[2].trim() || "xs"}), 0, otherwise)` };
+    // I739: as list(s) on a Set was asked whether as int was meant.
+    if (!alts.length && /^(as list|to list|list|as array|to array|toList|to_list|tolist|to_a)$/.test(call[1]) && topLevel(call[2])?.length === 1) return { error: `there's no function named ${call[1]}: a set's items as a list are items of(${call[2].trim()}), a map's entries of(${call[2].trim()})` };
     if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?(fold|foldl|foldr|reduce|inject)$/u.test(call[1])) return { error: `there's no function named ${call[1]}: a fold is written over a type's cases, in the case analysis rows (fold xs · a type); sum(xs) adds a list up` };
     // A method call: the function is called on the value (I538:
     // t.upper() said only that there's no function named t.upper).
