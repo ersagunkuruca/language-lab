@@ -175,7 +175,6 @@ export function closureArgs(ir: CoreIR): void {
   if (!envSet("NO_LIFT")) liftClosures(ir);
 }
 
-const hasCap = (e: SExpr): boolean => e.k === "cap" || kids(e).some(hasCap);
 // The inputs function g never reads.
 function unused(g: SFunc, i: number): boolean { return !reads(g.body, i); }
 
@@ -348,12 +347,7 @@ function liftClosures(ir: CoreIR): void {
     // onto an array someone else holds (mnist-page's `table of`), and its
     // closure is made once a fill, not an item.
     if (!f.inner || handed.has(fi) || f.multi || f.answer !== undefined || f.params.some((t) => isArray(t) || isTable(t))) return;
-    // A closure's code reads its own closure, input 0, by its captures:
-    // that input is the closure, never one given it to call (a copy of a
-    // case's λ that calls what it captured, handed its own closure by
-    // a copy of the helper evidence.ts gives cases through).
-    const own = hasCap(f.body);
-    f.params.forEach((_, j) => { if (!binds(f.body, j) && !(j === 0 && own)) C.set(key(fi, j), { f: fi, j, g: -1 }); });
+    f.params.forEach((_, j) => { if (!binds(f.body, j)) C.set(key(fi, j), { f: fi, j, g: -1 }); });
   });
   for (let changed = true; changed; ) {
     changed = false;
