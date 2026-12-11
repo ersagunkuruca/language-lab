@@ -14,6 +14,7 @@ import { jsonProblem } from "./json-by-type.ts";
 import { diamonds, type Edge } from "./diamonds.ts";
 import { sharing } from "./shared-fields.ts";
 import { PARTIAL, signAnalysis } from "./signs.ts";
+import { B } from "../prelude.ts";
 import type { Bound, Code, Id, Kind, Node, NodeOf, Use } from "../model.ts";
 import { nodesOfKindIn, directionOf, isUse, useTarget, isCall, fieldPorts, portNames, type Call, bindsOf, bodyOf, copyNodes, nodeIds, nodeValues, changedOver, holdsAll } from "../model.ts";
 import { isPublished, conditionResults, dependencies, derived, layerOf, nodesWhere, nodesOfKind, forgetKinds, parentLookup, offLayer, ownerOfTypeParts, portsOf, scanOnce, scanningOnLayer, subtree, children } from "../model.ts";
@@ -567,7 +568,39 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     // A function's definition: its body, under its parameters.
     const top = code.nodes[def.body];
     const body = top?.kind === "lambda" ? top.body : def.body;
-    return find(body) ?? find(body, true) ?? [];
+    return find(body) ?? find(body, true) ?? divides(body) ?? [];
+  };
+  // A division the sign rules didn't answer, when no call names the Choice
+  // (I930): a divide at a number type the call settles waits for it, so
+  // ground(x, z) = sum(map(hills, (h) => … / (h.width * h.width))) said
+  // only "ground may have no answer"; now "a divide by h.width * h.width".
+  const OPS: Record<Id, string> = { [B.add]: "+", [B.sub]: "-", [B.mul]: "*", [B.div]: "/", [DIVIDE]: "/", [ARITH.add]: "+", [ARITH.sub]: "-", [ARITH.mul]: "*" };
+  const written = (id: Id, depth = 0): string | null => {
+    const n = code.nodes[id];
+    if (!n || depth > 3) return null;
+    if (n.kind === "lit") return typeof n.value === "number" ? (n.digits ?? String(n.value)) : null;
+    if (n.kind === "ref") return names[n.target] ? nm(n.target) : null;
+    if (!isCall(n) || !n.args) return null;
+    const f = code.nodes[n.fn], t = f?.kind === "ref" ? f.target : undefined;
+    if (!t) return null;
+    const parts = n.args.map((a) => written(a, depth + 1));
+    if (parts.some((x) => x === null)) return null;
+    if (code.nodes[t]?.kind === "field" && parts.length === 1) return `${parts[0]}.${nm(t)}`;
+    const inner = (a: Id, x: string) => { const c = code.nodes[a], g = c && isCall(c) && code.nodes[c.fn]; return g && g.kind === "ref" && OPS[g.target] ? `(${x})` : x; };
+    if (OPS[t] && parts.length === 2) return `${inner(n.args[0], parts[0]!)} ${OPS[t]} ${inner(n.args[1], parts[1]!)}`;
+    return names[t] ? `${nm(t)}(${parts.join(", ")})` : null;
+  };
+  const divides = (id: Id): string[] | null => {
+    const n = code.nodes[id];
+    if (!n) return null;
+    const f = isCall(n) ? code.nodes[n.fn] : undefined;
+    if (f?.kind === "ref" && SEARCHES.has(f.target)) return null;
+    if (f?.kind === "ref" && (f.target === B.div || f.target === DIVIDE) && n.kind === "call" && n.args?.length === 2 && !info.answered?.has(id)) {
+      const by = written(n.args[1]);
+      return [by ? `a divide by ${by}` : "a divide"];
+    }
+    for (const c of children(n)) { const r = divides(c); if (r) return r; }
+    return null;
   };
   const effName = (e: EffectError) => e.effects.map(nm).join(", ");
   const worldMessage = (what: string, e: EffectError) => `${what} does ${effName(e)} while a Choice is open, so it would act on paths that are later abandoned: handle the Choice first (first, all, count or optional) and act on its result`;
