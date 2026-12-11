@@ -8010,6 +8010,8 @@ const held = (f: SFunc, x: SExpr, body: (l: SExpr) => SExpr): SExpr => {
   return { k: "let", i, value: x, body: body({ k: "local", i }), check: true };
 };
 const isFinite = (l: SExpr) => op("equal", op("sub", l, l), num(0));
+// none, unless l (a local or a literal) isn't finite: then the overflow.
+const overflowFirst = (l: SExpr, none: SExpr): SExpr => (lit(l) !== null ? none : guard(op("not", isFinite(l)), stopWith(OVERFLOW), none));
 // x, which must be finite here.
 export const fin = (f: SFunc, x: SExpr): SExpr => (lit(x) !== null ? x : held(f, x, (l) => guard(op("not", isFinite(l)), stop(OVERFLOW), l)));
 const LATE: Partial<Record<Op, true>> = { less: true, equal: true, exp: true };
@@ -8024,13 +8026,16 @@ function checked(f: SFunc, r: Extract<SExpr, { k: "op" }>, none: boolean | "flag
   const [a, b] = r.args;
   const stop = (i: number): SExpr => (none === "flag" && i !== OVERFLOW ? { k: "zero", t: "f64", none: true } : none && i !== OVERFLOW ? { k: "fail" } : stopWith(i));
   switch (r.op) {
+    // Where an operation gives no answer (or stops) on an input that
+    // overflowed, the overflow came first, as on the evaluator: an ∞ or NaN
+    // input is checked before it vanishes into the no answer (I825).
     case "div": case "mod": {
       const v = lit(b);
       if (v !== null && v !== 0) return r;
-      return held(f, b, (lb) => guard(op("equal", lb, num(0)), stop(r.op === "div" ? DIV0 : MOD0), op(r.op, a, fin(f, lb))));
+      return held(f, a, (la) => held(f, b, (lb) => guard(op("equal", lb, num(0)), overflowFirst(la, stop(r.op === "div" ? DIV0 : MOD0)), op(r.op, la, fin(f, lb)))));
     }
-    case "sqrt": { const v = lit(a); return v !== null && v >= 0 ? r : held(f, a, (l) => guard(op("less", l, num(0)), stop(SQRT), op("sqrt", l))); }
-    case "log": return held(f, a, (l) => guard(op("or", op("less", l, num(0)), op("equal", l, num(0))), stop(LOG), op("log", l)));
+    case "sqrt": { const v = lit(a); return v !== null && v >= 0 ? r : held(f, a, (l) => guard(op("less", l, num(0)), overflowFirst(l, stop(SQRT)), op("sqrt", l))); }
+    case "log": return held(f, a, (l) => guard(op("or", op("less", l, num(0)), op("equal", l, num(0))), overflowFirst(l, stop(LOG)), op("log", l)));
     case "pow": return held(f, a, (la) => held(f, b, (lb) => held(f, op("pow", la, lb), (p) =>
       guard(op("not", op("and", isFinite(p), op("and", isFinite(la), isFinite(lb)))),
         iff(op("and", op("equal", la, num(0)), op("less", lb, num(0))), stop(POW0),
