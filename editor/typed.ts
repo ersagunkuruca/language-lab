@@ -357,6 +357,9 @@ const FOREIGN: [RegExp, string, true?][] = [
   // it isn't Ters's".
   // I903: these were said as the ? of a choice of two, or not at all.
   [/\?\?/, "a default where there may be no answer is first(x, else 0)", true],
+  // I742: x ?: 1 was told a choice of two, x =/= 1 "isn't read as a whole".
+  [/\?:/, "?: isn't Ters: a default where there may be no answer is first(x, else 0)", true],
+  [/=\/=/, "=/= isn't Ters: not equal is ≠, as in x ≠ 1", true],
   [/\?\./, "?. isn't Ters: a value that may be missing is an Option, and first(value of(o), else d) gives a default", true],
   [/\?/, "a choice of two is if x < 1 then a else b"],
   // I700: a slice was told item at.
@@ -713,7 +716,12 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   // said only that drop needs List a here): told alone when swapping them
   // fits.
   // I712: 1 < 2 < 3 said less than needs Bool, or comes before needs Text.
-  if (!refused.ok && /\b(less than|more than|at most|at least) needs Bool here, and a number isn't one/.test(refused.reason) && (text.replace(/=>|->|<-/g, "").match(/[<>≤≥]/g) ?? []).length >= 2) return { ...refused, reason: "a comparison has two sides: 1 < x and x < 3, not 1 < x < 3" };
+  if (!refused.ok && /\b(less than|more than|at most|at least) needs Bool here, and a number isn't one/.test(refused.reason) && (text.replace(/=>|->|<-/g, "").match(/[<>≤≥]/g) ?? []).length >= 2) {
+    // I742: 1 < x < 2 was told with other numbers, "1 < x and x < 3".
+    const chain = /([^\s()<>≤≥,=]+)\s*([<>]=?|[≤≥])\s*([^\s()<>≤≥,=]+)\s*([<>]=?|[≤≥])\s*([^\s()<>≤≥,=]+)/u.exec(text);
+    const [a, op1, b, op2, c] = chain ? chain.slice(1) : ["1", "<", "x", "<", "3"];
+    return { ...refused, reason: `a comparison has two sides: ${a} ${op1} ${b} and ${b} ${op2} ${c}, not ${a} ${op1} ${b} ${op2} ${c}` };
+  }
   // A hint of its own already said (at on a List is item at) stands, and
   // only a type that doesn't fit is told so (remainder(3, n) refused for
   // its Choice isn't swapped to one that has none).
