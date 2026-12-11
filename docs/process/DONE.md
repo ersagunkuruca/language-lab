@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I1120 | A whole exponent written as a sum or product, 2 ^ (3 + 2) or 0.1 ^ (1 · 2), was refused "reads as an Int or as a Float64" where 2 ^ 5 reads: a sum or product of whole numbers written is the one whole power too (L299o), 32 and 0.01 exactly. Found by the Editor lane reading views back. | #PR |
 | I1119 | A minus before a name nothing has, show(-y + 1), was refused "expected a value: “-y” isn't read", and -nosuch(1) "no function named -nosuch": the negated part's own reason now leads ("nothing is named y here"). Found by the Editor lane reading views back. | #4255 |
 | I1118 | A negative number raised to a power, (-2) ^ 2 or (−x) ^ 2, was viewed as -2 ^ 2, which reads back as −(2 ^ 2) = −4: a power whose base starts with a minus keeps its parentheses (render.ts and render/expr.ts). Found by the Editor lane reading views back. | #4253 |
 | I1117 | A wrong name inside one pair of brackets, (s = 4; print(show(nosuch(s)))), was refused "expected a value: “(s” isn't read": the group now gives its inside's reason, "there's no function named nosuch". Found by the Language lane's bigger-program probes. | #4251 |

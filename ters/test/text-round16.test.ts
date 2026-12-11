@@ -1003,6 +1003,14 @@ test("a minus before a name nothing has says the name", () => {
   assert.equal(fill("b", [], "show(-nosuch(1))"), "refused: there's no function named nosuch");
 });
 
+// I1120: 2 ^ (3 + 2) was refused "reads as an Int or as a Float64",
+// where 2 ^ 5 reads.
+test("a sum or product of whole numbers as an exponent is a whole power", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(2 ^ (3 + 2))"), "a() = show(2 ^ (3 + 2))");
+  assert.equal(fill("b", [], "show(0.1 ^ (1 · 2))"), "b() = show(0.1 ^ (1 · 2))");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
