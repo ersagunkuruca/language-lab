@@ -290,6 +290,8 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   const fieldOnce = funcs.map(() => new Map<string, boolean>());
   // What each closure code gives away of what it captured.
   const capGiven = funcs.map(() => new Set<number>());
+  // The makes from fields of one local that give it away (gives below).
+  const madeGiven = new Set<SExpr>();
   const params: AV[][] = funcs.map((g, i) => g.params.map((_, j) => (outside.has(i) || (codeOf.has(i) && j === 0) ? "S" : "T")));
   const results: AV[] = funcs.map(() => "T");
 
@@ -421,7 +423,11 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
           const t = e.k === "get" ? e.t.fields[e.i]?.t : e.t.cases[e.c]?.fields[e.i]?.t;
           return gives(e.rec, plain(t) ? 0 : m);
         }
-        case "make": { const y = rebuilds(e); if (y !== null) given.add(y); for (const a of e.args) gives(a, m); return; }
+        // A record made from fields of y may be written into y (owned-
+        // records.ts), which gives y away; not where what is made is only
+        // read (‹on pad›'s `minus(p, pad.middle)`, inlined, its y kept
+        // from p), which is then left a new record (G30a).
+        case "make": { const y = rebuilds(e); if (y !== null && m) { given.add(y); madeGiven.add(e); } for (const a of e.args) gives(a, m); return; }
         case "new": for (const a of e.args) gives(a, m); return;
         case "let": gives(e.body, m); return gives(e.value, by(e.i));
         case "case": e.arms.forEach((a) => a && gives(a, m)); return gives(e.scrut, by(e.s));
@@ -632,7 +638,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
     vals.set(e, v);
     if (e.k !== "make") return;
     const y = rebuilds(e);
-    if (y === null) return;
+    if (y === null || !madeGiven.has(e)) return;
     const ys = e.args.flatMap((a) => (a.k === "get" && fieldOf(a, e.t.key, y) ? [{ f: a.i }] : []));
     if (once[i][y] && fieldsOf(env[y]) !== null && ys.every((x) => fieldOnce[i].get(`${y}.${x.f}`) !== false)) into.add(e);
   }));
