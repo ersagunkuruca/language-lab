@@ -544,7 +544,7 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // said as "“in” isn't read", the text blanked before it).
   // I730: let y = 1 in y was told "x in xs isn't read".
   if (/(?<![\p{L}\p{N}_'])let\s+[\p{L}_][\p{L}\p{N}_' ]*=/u.test(bare) && ![...(scope?.keys() ?? []), ...Object.values(names)].some((n) => n.startsWith("let "))) return "let isn't Ters: a step is written y = 1; y + 1";
-  if (/(?<=[\p{L}\p{N}_')\]"]\s+)in\s+(?=[\p{L}_\[("])/u.test(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) return "x in xs isn't read: whether a list holds an item is contains(xs, 1), and a text a part contains text(t, \"a\")";
+  if (/(?<=[\p{L}\p{N}_')\]"]\s+)in\s+(?=[\p{L}_\[("])/u.test(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) return "x in xs isn't read: whether a list holds an item is contains(xs, 1), a text a part contains text(t, \"a\"), and a map a key has key(m, \"a\")";
   // I709: a function written as its body alone, keep(xs, x > 1), said only
   // that nothing is named x.
   const unnamed = /^nothing is named ([\p{L}_][\p{L}\p{N}_']*) here/u.exec(error);
@@ -1974,6 +1974,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       const how = !arg ? `the number of items is length(${xs})` : /^"/.test(arg) ? `how many times a text holds a part is length(find(${xs}, ${arg}))` : /=>|↦/.test(arg) ? `how many items pass is length(keep(${xs}, ${arg}))` : `how many items are ${arg} is length(keep(${xs}, (y) => y = ${arg}))`;
       return { error: `there's no function named ${call[1]}: ${how}` };
     }
+    // I1114: m.set("a", 1) was told set(m, "a", 1), and set changes a
+    // record's field: a map's key is given a value with put.
+    if (method && method[2] === "set" && topLevel(call[2])?.length === 2) return { error: `there's no function named ${call[1]}: a map with a key's value given is put(${method[1].trim()}, ${call[2].trim()})` };
     // I902: k.first() was told first(k), the Choice's default.
     if (method && /^(first|head)$/.test(method[2]) && !call[2].trim()) return { error: `there's no function named ${call[1]}: the first item is item at(${method[1]}, 0, otherwise)` };
     // I906: k.charAt(1) and k.charCodeAt(0) were told charAt(k, 1), which
