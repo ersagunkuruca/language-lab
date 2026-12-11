@@ -327,6 +327,14 @@ export function signAnalysis(code: Code) {
     const got: Signs[] = [];
     const a = (i: number) => (got[i] ??= n.args[i] ? of(n.args[i], env, depth + 1) : ANY);
     const same = n.args.length === 2 && alike(n.args[0], n.args[1]);
+    // Two numbers written, or named (far − near with far = 1000.0 and near
+    // = 0.1): the sign of their sum or difference as Float64s, which keeps
+    // the order of distinct numbers and is 0 only where they meet, so a
+    // divide by far − near needs no first (I928).
+    if (ADD.has(f) || f === INT_OPS.add || SUB.has(f) || f === INT_OPS.sub) {
+      const x = numLit(n.args[0], env), y = numLit(n.args[1], env);
+      if (x !== null && y !== null) { const v = ADD.has(f) || f === INT_OPS.add ? x + y : x - y; return v > 0 ? POS : v < 0 ? NEG : ZERO; }
+    }
     if (ADD.has(f) || f === INT_OPS.add) return plus(a(0), a(1));
     if (SUB.has(f) || f === INT_OPS.sub) return same ? ZERO : plus(a(0), flip(a(1)));
     if (NEGATE.has(f)) return flip(a(0));
