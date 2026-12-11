@@ -1,0 +1,154 @@
+# Effects lowered once, for every target (design note, 2026-12-11)
+
+Asked by Ersagun on 12-11 ("design note + stop stress probing"). This is a
+report. Nothing here is built yet, and nothing should be until he has read it.
+
+## Why
+
+Of the 74 backend rows from 12-08 to 12-11, 53 were about effects or
+concurrency, and 40 of those were on WebAssembly. The rows are rarely about
+what an effect means. Nearly always, one target's own way of running effects
+met a combination the other targets already handled: a handler around a
+search, state inside a first, a first inside an all, a wait inside a race.
+Each fix teaches one mechanism one more case.
+
+The earlier designs (PROGRAM-EFFECTS-2026-11-03.md and
+SEVERAL-ANSWER-FUNCTIONS-2026-11-03.md) aimed at "one mechanism on all three
+targets". The core IR got there for pure code and for several answers, but
+not for effects. Today there are four.
+
+## What runs effects today
+
+| | Evaluator (run.ts) | JavaScript (core-js, core-rt) | C (c.ts, c-rt) | WebAssembly (wasm.ts, wasm-rt) |
+|---|---|---|---|---|
+| A handler whose cases answer in place | an interpreter frame | fused into the code (handlers.ts) where it can be; else a handler stack in the runtime (`handleOps:`, `perform:`) | fused; else the runtime's stack | fused; else a frame stack in the runtime, about 20 operations (`hpush`, `hpop`, `htake`, `hgive`, `hcut`, `hlift`, `hland`, `hcatch`, …) |
+| A case that takes the rest | rests made from the interpreter's continuation, each run once (`restOf`) | continuation passing (`several_`) and `handleK:` | each handled body on a fiber of its own (ucontext, or a stand-in on Android and iOS) | continuation passing (`passing`) and the frame stack, plus `catching` for an abort inside a rest |
+| Deep recursion in those | the interpreter's own stack | a second "heap copy" of each function as a generator, driven by a trampoline (`R.drive`) | the fiber's stack | the engine's stack |
+| together, race, wait, await | the evaluator's scheduler | core-rt's scheduler, and workers (branches-rt.ts) for pure branches | fibers (`fbranches`, `fready`, `fibers.park`), and threads (`par:`) for pure branches | frames on the handler stack (`branching`, C412) |
+| simulated | a world value | a world value | `sim.fibers` | a frame on the handler stack (`simulating`, C413) |
+| State | the prelude's handler | fused or the runtime stack; a cell inside searches (I583b) | fibers; refused inside searches | the frame stack; a cell inside searches (I583b, I828) |
+| Searches (first, all, count) | the interpreter's choice points | continuation passing; workers split the first choice | continuation passing; threads split it (`lab_par_search_N`) | continuation passing |
+
+scalar.ts chooses among these with flags (`host` for JavaScript; `handlers`,
+`passing` and `threads` for C and WebAssembly; `fibers` is derived from
+them). It has about 120 branches on those flags. Of its 14 "not lowered
+yet" refusals, 11 are about effects meeting searches or waits, and each
+holds on some targets but not others.
+
+Each target's way is reasonable on its own. The trouble is that every pair
+of features has to be worked out four times, and every pair of mechanisms
+can disagree. I829 (a first inside an all splitting it four ways) and the
+I509 card (one state through all paths, or one per path) are both examples.
+
+## The proposal: one rewrite before the targets
+
+Lower effects once, in a new pass between the checker and scalar.ts, into
+code that has no effects left. Every target then prints only what it already
+prints well: closures, calls, mutable cells, records and loops. The pass
+would replace `handleOps`, `stateCell`, the fiber and frame-stack paths and
+most of `cps`. Its pieces are all known techniques:
+
+1. **Handlers as values (evidence passing).** A handler becomes a record of
+   its cases as closures. A function whose row has an effect takes that
+   record as one more input, and a perform is a call of the right case.
+   Handlers whose every case answers in place (pig's `written into`, State,
+   Random, Settings) need nothing more, and stay direct calls with no
+   continuation. Fusion stays as the fast path in front of this. This is
+   Xie and Leijen's generalized evidence passing (ICFP 2021), as Koka
+   compiles it.
+2. **Continuations only where a case takes the rest.** The performers of
+   such an effect, and what calls them, are put in continuation passing
+   style, and the case is handed the rest as a closure (selective CPS, as
+   Effekt does). Searches already work this way (`several`). The difference
+   is that the search becomes one more handler of Choice in the same pass,
+   with a success and a failure continuation, instead of a separate path.
+   A first inside an all is then just two nested handlers, with nothing
+   global between them.
+3. **State and other per-path effects follow from the order of handlers.**
+   With handlers as values, "with state inside a search" and "a search
+   inside with state" are two orders of the same two handlers. Each order
+   has one meaning, the one the prelude's handlers give, and every target
+   gets it from the same rewrite. That settles I583c and the I509 card
+   rather than adding one more case per target. The semantics still need
+   Ersagun's answer on the I509 card. The rewrite only makes every target
+   agree with whichever answer he picks.
+4. **One scheduler, written once.** together, race, wait, await and
+   simulated become one scheduler over continuations: a queue of ready
+   rests and a list of timers, in core IR code. The world supplies only
+   `now`, a sleep until a time, and polling the host's answers. simulated is
+   the same scheduler with a clock of its own. Fibers, the wasm frame stack
+   and core-rt's scheduler go. Threads and workers stay, but only as a
+   speed-up for pure pieces (a map, a search's first choice, a pure
+   together), which is where they are used now.
+5. **Abort stays native.** Every target already has a cheap escape
+   (exceptions in JavaScript, setjmp in C, the `handle` node in
+   WebAssembly), and an abort never resumes. It is the one effect that
+   doesn't need the rewrite.
+
+What the targets then need is small and shared: closures, records, cells,
+and calls in tail position that don't grow the stack.
+
+## Costs and risks
+
+- **Tail calls.** Continuation passing needs calls in tail position not to
+  grow the stack. WebAssembly has `return_call`, and wasm.ts already uses
+  it. C has no guarantee: clang's `musttail` works, and GCC added it in 15.
+  Elsewhere it needs a trampoline at each continuation call. JavaScript has
+  no tail calls at all. The heap copies and `R.drive` already trampoline
+  there, and would become the one way instead of the second one. Measure
+  this first: a trampoline on every rest could cost JavaScript real speed
+  in tumble-like code.
+- **Speed where effects are hot.** Fibers in C are fast for deep handlers.
+  Evidence passing is as fast as fusion for tail-resumptive cases (Koka's
+  numbers agree). CPS costs a closure for each rest. The plan keeps fusion
+  and evidence as the fast paths, and CPS only where a case takes the rest,
+  but this needs measuring on the examples that use effects (tumble, pig,
+  the ones with together and race) before any target's own path is retired.
+- **Size of the change.** It is large, comparable to the core IR redesign
+  of 11-17. It can't land as one PR. Each step must leave every target
+  working, so the old paths stay until the new one covers what they cover.
+- **The evaluator.** It stays the reference, and is the one place the
+  meaning is written. The rewrite is checked against it on the examples,
+  the probe sets and the random fuzz, as the targets are now. Running the
+  evaluator itself on the rewritten form is possible later, but is not part
+  of this plan.
+
+## Steps, if Ersagun agrees
+
+1. **The pass, for handlers that answer in place.** It is evidence passing
+   only, on all three targets. It retires `handleOps:` and the runtime
+   handler stacks for that shape. Test it on the examples and the effect
+   tests. It is the smallest step, and it shows the shape on every target
+   at once.
+2. **Searches as handlers of Choice in the pass.** The current `several`
+   machinery moves into it. Measure each step on the search-heavy examples
+   (queens-count, divisors, collatz).
+3. **Cases that take the rest.** Selective CPS in the pass, with the
+   trampoline question settled by measurement first. This retires the C
+   fibers for handlers and wasm's frame stack. State inside searches then
+   follows from the I509 answer.
+4. **The scheduler.** together, race, wait, await and simulated in one
+   place. This retires `fbranches`, `branching`, `simulating` and core-rt's
+   scheduler.
+5. **Delete.** Remove each target's own path once nothing reaches it, with
+   the flags in scalar.ts that chose it.
+
+Until step 1 lands, no stress combinations of effects get probed. A target
+bug in effects is fixed only when an example, a bigger-program round or the
+random fuzz hits it. Otherwise the program gets one clear refusal.
+
+## What Ersagun decides
+
+- Whether to start step 1.
+- The I509 card: one state per search path, or one through all of them.
+  The rewrite carries out either answer, but needs one.
+- How much speed loss in effect-heavy JavaScript to accept for one
+  mechanism, if the trampoline measurement shows any. The recommendation
+  is to measure first and decide on the numbers.
+
+Prior art: Xie and Leijen, "Generalized evidence passing for effect
+handlers" (ICFP 2021), and Koka's compiler; Brachthäuser, Schuster and
+Ostermann's Effekt and its selective CPS; Hillerström and Lindley's CPS
+translation of handlers; the two-continuation search of Prolog compilers
+(BinProlog, Mercury); the existing designs PROGRAM-EFFECTS-2026-11-03.md,
+SEVERAL-ANSWER-FUNCTIONS-2026-11-03.md and ANSWERED-LATER.md.
