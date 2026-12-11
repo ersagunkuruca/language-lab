@@ -1740,7 +1740,8 @@ test("a method's name told as Ters spells it, or said to be nothing's (I900)", a
   const said = (body: string) => { try { return text("replace", { at: "tidy", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
   assert.match(said('k.startsWith("a")'), /as in starts with\(k, "a"\)\s/);
   assert.match(said('k.join(",")'), /as in join all\(k, ","\)\s/);
-  assert.match(said("k.trim()"), /as in trim\(k\), though nothing is named trim\s/);
+  // (I1111: trim is now told the library has none.)
+  assert.match(said("k.trim()"), /no function named k\.trim: the library has none that cuts the spaces off a text\s/);
   assert.match(said("float(k)"), /no function named float; did you mean as float64/);
 });
 
