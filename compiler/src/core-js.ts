@@ -303,7 +303,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   // Each gets a second copy, a generator whose calls in its cycle yield
   // what to call instead; past DEPTH plain calls deep, a call runs that
   // copy, and R.drive keeps the calls waiting in an array.
-  const { deep, coded } = deepFuncs(ir.funcs);
+  const { deep, coded, quiet: calm } = deepFuncs(ir.funcs);
   // Arrays and tables of a type written in place (owned-arrays.ts,
   // owned-tables.ts): a definition giving one gives a new one each time it
   // is named, as holders.ts reads it (G3f).
@@ -413,7 +413,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // A big frame counts for more (C339): housefit's pass back, 88 locals
     // 1008 calls deep, ran out of Node's stack under DEPTH plain calls.
     const w = 1 + (f.locals.length >> 5), up = w === 1 ? "depth++" : `depth += ${w}`, down = w === 1 ? "depth--" : `depth -= ${w}`;
-    return [`function ${names[i]}(${ps}) {\n  if (depth > ${DEPTH}) return R.drive(${gens[i]}(${ps}));\n  ${up};\n  const r = ${names[i]}$b(${ps});\n  ${down};\n  return r;\n}`, plain, ...plainCopy(), func(f, i, deep.get(i)!)];
+    return [`function ${names[i]}(${ps}) {\n  ${calm.has(i) ? `if (depth > ${DEPTH}) {\n    if (lifts >= ${LIFTS}) return R.drive(${gens[i]}(${ps}));\n    const d = depth;\n    depth = ${DEPTH - SLACK};\n    lifts++;\n    try { return ${names[i]}$b(${ps}); } finally { depth = d; lifts--; }\n  }` : `if (depth > ${DEPTH}) return R.drive(${gens[i]}(${ps}));`}\n  ${up};\n  const r = ${names[i]}$b(${ps});\n  ${down};\n  return r;\n}`, plain, ...plainCopy(), func(f, i, deep.get(i)!)];
   });
   const text = parts.flat();
   const printed = (i: number) => !only || only.has(i);
@@ -440,8 +440,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   });
   const head = [
     ...(fuel ? ["let fuel = Infinity;"] : []),
-    // Plain calls of functions with a heap copy on JavaScript's stack now.
-    "let depth = 0;",
+    // Plain calls of functions with a heap copy on JavaScript's stack now,
+    // and the heap runs (R.drive) that gave them room again (LIFTS).
+    "let depth = 0, lifts = 0;",
     ...(ir.partSlots ? [`let ${ir.partSlots.map((_, j) => `p$${j + 1}`).join(", ")};`] : []),
     ...[...classes].map(([key, c]) => {
       const variant = key.slice(0, key.lastIndexOf("/")), n = Number(key.slice(key.lastIndexOf("/") + 1));
@@ -1330,11 +1331,22 @@ function zero(t: LType, made: (variant: Id, xs: string[]) => string): string {
 }
 
 const DEPTH = 1000;
+// A function that reaches no handling, perform or world operation
+// (deepFuncs' `quiet`), called past DEPTH, runs plainly with SLACK more
+// calls of room (I752b), as long as no more than LIFTS such runs are
+// going, so the stack holds at most LIFTS · SLACK more. Without it, a
+// program that went DEPTH deep once and goes on in a heap run (a chain of
+// tail calls through a handler's cases, as simulated's await, whose frames
+// below never return) ran every later call of such a function, however
+// shallow, as a heap run of its own: quorum spent half its time making
+// generators. A function that may go on into a handler's rest isn't
+// given it: its plain calls kept every round's handlers on the stack.
+const SLACK = 32, LIFTS = 8;
 
 // The functions with a heap copy, each with the functions of its cycle
 // (the ones it calls that call it back): those in a cycle of two or more,
 // or calling themselves other than as the loop's next round.
-function deepFuncs(funcs: SFunc[]): { deep: Map<number, Set<number>>; coded: Map<string, Set<number>> } {
+function deepFuncs(funcs: SFunc[]): { deep: Map<number, Set<number>>; coded: Map<string, Set<number>>; quiet: Set<number> } {
   // An apply may call the code of any closure of its type (L72e1d): a
   // search's rest, in continuation passing, is such a cycle.
   const coded = new Map<string, Set<number>>();
@@ -1394,7 +1406,14 @@ function deepFuncs(funcs: SFunc[]): { deep: Map<number, Set<number>>; coded: Map
     const cycle = new Set([...reach[i]].filter((j) => reach[j].has(i)));
     if (cycle.size > 1 || calls[i].other) deep.set(i, cycle);
   });
-  return { deep, coded };
+  // The deep functions that reach no handling, perform or world operation
+  // (I752b): a heap run of one of them may give the plain calls inside it
+  // room again, since none of them can go on into a handler's rest (whose
+  // plain calls, given room, kept the handlers of every round on the
+  // stack: a loop of together and attempt under simulated went quadratic).
+  const touches = funcs.map((f) => { const walk = (e: SExpr): boolean => e.k === "world" || (e.k === "rt" && /^(perform|handleK):/.test(e.fn)) || kidsOf(e).some(walk); return walk(f.body); });
+  const quiet = new Set([...deep.keys()].filter((i) => !touches[i] && ![...reach[i]].some((j) => touches[j])));
+  return { deep, coded, quiet };
 }
 
 // The functions the printed `roots` reach: called, made a closure of, or

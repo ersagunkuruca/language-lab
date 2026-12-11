@@ -94,9 +94,11 @@ import { bakeCalls } from "./bake.ts";
 import { elaborate, verdict, verify } from "../../ters/src/lang/verify.ts";
 import { firstArms } from "../../ters/src/lang/first-arms.ts";
 import { countsInto } from "./fold-chunks.ts";
-import { HeldMap, HeldSet, originalOf, PRELUDE_DEFS, RULED_KEYED_DEFS, RULED_LIST_DEFS, SPLIT_COPIED_FROM, STANDS_IN, writtenAt } from "../../ters/src/lang/prelude-ids.ts";
+import { HeldMap, HeldSet, originalOf, typedOriginalOf, PRELUDE_DEFS, RULED_KEYED_DEFS, RULED_LIST_DEFS, SPLIT_COPIED_FROM, STANDS_IN, writtenAt } from "../../ters/src/lang/prelude-ids.ts";
 
 const ZIPPED = PRELUDE_DEFS["zipped"];
+const WITH_STATE = PRELUDE_DEFS["with state"];
+const STATE = "std.state" as Id;
 const BAKED_BYTES = PRELUDE_DEFS["baked bytes"];
 // A bake's words, read directly by compiled JavaScript (G16b3b): its
 // world op by the prelude's reader.
@@ -109,7 +111,7 @@ import { discharge } from "../../ters/src/lang/ledger.ts";
 import { scalarOp, TARGETS } from "./builtins.ts";
 import { FRAME_OPS, TARGET, WORLD_OPS as OP_OF_BUILTIN, writtenItems } from "../../ters/src/lang/std.ts";
 import { PARTIAL as GUARDED } from "../../ters/src/lang/signs.ts";
-import { AUDIO_BLOCK, AWAIT, AWAIT_OP, START_TIMER_OP, TICKET_V, TIME, WAIT, WAIT_OP, HANDLER_ROW, LIST, PAGE_HANDLER, PAGE_VIEW, SIGS, SOUND_ROW, VIEW_ROW } from "../../ters/src/lang/std.ts";
+import { STATE_OPS, UNIT, AUDIO_BLOCK, AWAIT, AWAIT_OP, START_TIMER_OP, TICKET_V, TIME, WAIT, WAIT_OP, HANDLER_ROW, LIST, PAGE_HANDLER, PAGE_VIEW, SIGS, SOUND_ROW, VIEW_ROW } from "../../ters/src/lang/std.ts";
 import { STD_IMPL, STD_MANY } from "../../ters/src/lang/std-impl.ts";
 // Cells' operations JavaScript from the core IR takes from the evaluator
 // (run.ts cellOps), `path` aside: it looks inside its function.
@@ -713,7 +715,7 @@ const awayOn = (at: Id): SExpr[] => { const on = onWorkers.page.get(at), n = run
 const worthHeld = (at: Id, away: boolean): SExpr[] => ((away ? onWorkers.page.has(at) : onWorkers.js.has(at)) ? [{ k: "bool", v: true }] : []);
 const always = (at: Id): SExpr[] => { const n = runsOf(at); return onWorkers.js.has(at) || n.length ? [{ k: "bool", v: onWorkers.js.has(at) }, ...n] : []; };
 
-export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true } = {}): CoreIR {
+export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true } = {}): CoreIR {
   // The function types whose closures give several answers: found as
   // lowering meets one, and lowered again with them (C137c22). Only those
   // types' closures pay for taking the rest.
@@ -725,16 +727,28 @@ export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], o
   // The passes before made again as they were are the same nodes as last
   // compile's (model.ts steadied), so what is kept by node is found.
   code = steadied(code);
-  for (;;) {
-    try { return lowerOnce(code, info, names, roots, opts, several, carry); } catch (e) {
-      if (e instanceof Uncarried && carry.derive) { carry.derive = false; continue; }
-      if (!(e instanceof NeedsSeveral) || several.has(e.key)) throw e;
-      several.add(e.key);
+  const lowered = (o: typeof opts): CoreIR => {
+    for (;;) {
+      try { return lowerOnce(code, info, names, roots, o, several, carry); } catch (e) {
+        if (e instanceof Uncarried && carry.derive) { carry.derive = false; continue; }
+        if (!(e instanceof NeedsSeveral) || several.has(e.key)) throw e;
+        several.add(e.key);
+      }
     }
-  }
+  };
+  const ir = lowered(opts);
+  // State inside a search, with state outside it, refused as answered
+  // later (I583): lowered again with the state in a cell (I583b), kept
+  // where that refuses fewer of the roots.
+  const stateRefused = (r: CoreIR) => roots.filter((d) => /I583/.test(r.refused.get(d) ?? "")).length;
+  if (opts.stateCells || opts.shader || !stateRefused(ir)) return ir;
+  let cells: CoreIR;
+  try { cells = lowered({ ...opts, stateCells: true }); } catch { return ir; }
+  const refusedIn = (r: CoreIR) => roots.filter((d) => r.refused.has(d)).length;
+  return refusedIn(cells) < refusedIn(ir) ? cells : ir;
 }
 
-function lowerOnce(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true }, severalTypes: Set<string>, carry: { derive: boolean }): CoreIR {
+function lowerOnce(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true }, severalTypes: Set<string>, carry: { derive: boolean }): CoreIR {
   const outer = stopSite;
   try { return lowerOnceIn(code, info, names, roots, opts, severalTypes, carry); } finally { stopSite = outer; }
 }
@@ -836,7 +850,7 @@ function preparedIn(code: Code, info: Info, names: Names, roots: Id[], host: boo
 }
 
 const fronts = new WeakMap<Set<string>, { code: Code; info: Info; names: Names; rounded: Id[] }>();
-function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true }, severalTypes: Set<string>, carry: { derive: boolean }): CoreIR {
+function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true }, severalTypes: Set<string>, carry: { derive: boolean }): CoreIR {
   // Where each stop is lowered from (C143): the node being lowered, and
   // the sites met so far, one a node.
   let here: { node: Id; def: Id } | null = null;
@@ -1128,6 +1142,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   const notOwn = (n: NodeOf<"def">, td: NodeOf<"typedef">) => (n.id.startsWith("std.") && !libraryOwn(n)) || (BUILTIN_EFFECTS.includes(n.id) && !td.variants.some((v) => arms.has(v)));
   const builtinOf = new Map(Object.entries(OP_OF_BUILTIN).map(([b, v]) => [v, b]));
   const tailOps = new Map<Id, Id>(), answeredLater = new Set(laterOpsOf(code));
+  // State held in a cell (I583b, opts.stateCells): with state's operations
+  // answered at once from a record on the handler stack, so a search that
+  // gets and puts the state needs no rest kept. Only where with state
+  // would otherwise be refused (lowerWith): the cell keeps no state per
+  // choice, which is the evaluator's State when the handler is outside
+  // every search (one value threaded through the choices in order).
+  if (opts.stateCells) Object.values(STATE_OPS).forEach((v) => answeredLater.delete(v));
   // An effect whose cases answer at once but use one answered later
   // (yield's case putting state, with state outside): its performs need
   // the rest of the code after them, so its operations are answered
@@ -2279,6 +2300,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         // A bake's bytes (G16, BAKING.md): compiled JavaScript asks its
         // world for the file the build wrote; elsewhere the prelude's body,
         // none, so a bake's decoder gives its definition's body.
+        if (opts.stateCells && WITH_STATE && typedOriginalOf(target) === WITH_STATE && n.args.length === 2) return stateCell(n, id, env, f);
         if (opts.baked && BAKED_BYTES && originalOf(target) === BAKED_BYTES) {
           const t = stype(zonk(id));
           if (!t) throw new Refused(`uses ${nm(target)} on ${whyNot(zonk(id))}`);
@@ -4826,6 +4848,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // A computation that doesn't wait after all (together's actions that
     // never await) is called directly (`d`), its value the end.
     const how = cps(body) ? "k" : "d";
+    // A case putting the state held in a cell (I583b), around code with
+    // several answers: refused as it was with State answered later (I577).
+    if (opts.stateCells && !later && cps(body) && arms.some((a) => ownEffects(code, info, a.body)?.has(STATE))) throw new Refused(`handles ${nm(e)} around several answers (not lowered yet, I583)`);
     // A case that leaves the rest out answers at once (L63, L229e): the
     // runtime resumes the rest with its value.
     const now = later ? ops.flatMap((v, i) => (arms.find((x) => x.variant === v)!.binds.length === (code.nodes[v] as NodeOf<"variant">).fields.length ? [i] : [])) : [];
@@ -6534,6 +6559,35 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   }
 
   // A value of `variant` at type t, from its fields' values.
+  // with state(initial, action) with its state in a cell (I583b): a
+  // record of the state, a frame of State's two cases reading and writing
+  // it pushed while the action runs, then (value, state). An action with
+  // choices of its own going out past it keeps a state per choice on the
+  // evaluator (its rests are given the state they were made with), which
+  // a cell doesn't: refused as before.
+  function stateCell(n: Call, id: Id, env: Map<Id, number>, f: SFunc): SExpr {
+    const at = zonk(n.args[1]);
+    if (at.t !== "fn" || info.subst.resolveRow(at.eff).effs.includes(CHOICE)) throw new Refused(`handles ${nm(STATE)} around several answers (not lowered yet, I583)`);
+    const st = stype(zonk(n.args[0])), unit = stype({ t: "con", id: UNIT, args: [] }), ft = stype(at);
+    if (!st || !unit || !ft || !isFn(ft)) throw new Refused(`holds ${nm(STATE)} of ${whyNot(zonk(n.args[0]))} in a cell`);
+    const key = `state cell.${keyOf(st)}`;
+    if (!records.has(key)) records.set(key, { key, name: "StateCell", def: key as Id, variant: key as Id, fields: [{ name: "state", t: st }], mutable: true });
+    const cell = records.get(key)!, c = f.locals.push(cell) - 1;
+    const getT = fnOf([], st), putT = fnOf([st], unit);
+    const get = madeClosure(getT, [{ k: "local", i: c }], [cell], "with state.get", f.def, [], st, true, (cap) => ({ k: "get", rec: cap(0), t: cell, i: 0 }));
+    const put = madeClosure(putT, [{ k: "local", i: c }], [cell], "with state.put", f.def, [st], unit, true, (cap) => ({ k: "set", rec: cap(0), t: cell, i: 0, value: { k: "local", i: 1 }, then: { k: "zero", t: unit } }));
+    const vt = ft.several ? ft.answer! : ft.result, v = f.locals.push(vt) - 1;
+    const action = expr(n.args[1], env, f, false);
+    // As handleOps lowers a handler of cases answering at once: its frame
+    // pushed, the action run and the frame popped however it ends (C's,
+    // WebAssembly's), or the runtime's handleOps (JavaScript's).
+    const held: SExpr = tailOwn.has(STATE) ? { k: "let", i: f.locals.push("i32") - 1, value: { k: "rt", fn: `hpush:${STATE}`, args: [get, put], host: { t: "i32", partial: false } },
+      body: { k: "released", body: { k: "apply", fn: action, t: ft, args: [], tail: false, tmp: f.locals.push(ft) - 1 }, release: stackOp("hpop", STATE), t: vt, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", STATE), stackOp("hgive", STATE)], ...(!opts.host && !fibers ? { lifts: STATE } : {}) } }
+      : { k: "rt", fn: `handleOps:${STATE}${vt === "i32" ? ":bool" : ""}`, args: [action, get, put], host: { t: vt, partial: true } };
+    const t = zonk(id);
+    return { k: "let", i: c, value: { k: "make", t: cell, args: [expr(n.args[0], env, f, false)] },
+      body: { k: "let", i: v, value: held, body: build(PAIR_V, t, [{ k: "local", i: v }, { k: "get", rec: { k: "local", i: c }, t: cell, i: 0 }]) } };
+  }
   function build(variant: Id, t: Type, args: SExpr[]): SExpr {
     const r = stype(t);
     if (r && isData(r)) {

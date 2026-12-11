@@ -37,6 +37,14 @@ test("a cell's number from remainders is plain arithmetic; an input from outside
   assert.equal(ir.funcs[2].body.k, "attempt");
 });
 
+test("a remainder by a literal past 2^28 stays checked: the literal is a BigInt in the JavaScript (I823)", () => {
+  // wrap(c) = first(remainder(7, 2147483647), else 0)
+  const ir = { funcs: [fn("main", 0, { k: "attempt", body: rt("int.remainder", int(7), int(2147483647)), res: 0, ok: loc(0), otherwise: int(0), t: "int" })] } as unknown as CoreIR;
+  ir.funcs[0].locals.push("int");
+  intRanges(ir, new Set([0]));
+  assert.equal(ir.funcs[0].body.k, "attempt");
+});
+
 test("a count still growing round after round is no range", () => {
   // count(i) = if i < 10 then count(i + 1) * 2 else i
   const body: SExpr = { k: "if", cond: rt("int.less", loc(0), int(10)), then: rt("int.mul", { k: "call", fn: 1, args: [rt("int.add", loc(0), int(1))], tail: false }, int(2)), else: loc(0), t: "int" };

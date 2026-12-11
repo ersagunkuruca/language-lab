@@ -787,6 +787,122 @@ test("a function as first's default is given by name", () => {
   assert.equal(fill("b", ["x"], "show(first(value at(as map([(1, (y) => y + 1)]), x), else () => (y) => y + 0)(2))"), `b(x) =\n${view}`);
 });
 
+// I744: set(xs), Python's set of a list, was told set's field paths.
+test("set of a list names as set", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(set(xs))"), "refused: set changes a field of a record: a list's items as a set are as set(xs), and an empty set is empty set");
+  assert.equal(fill("b", ["xs"], "show(length(set(map(xs, (y) => y + 1))))"), "refused: set changes a field of a record: a list's items as a set are as set(map(xs, (y) => y + 1)), and an empty set is empty set");
+  assert.equal(fill("c", ["xs"], "show(set())"), "refused: set changes a field of a record: an empty set is empty set");
+});
+
+// I745: sum(xs) / xs.length was told length(sum(xs) / xs).
+test("a field's value is the operand just before the dot", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(sum(xs) / xs.length)"), "refused: there's no field named length; length is a function: length(xs)");
+  assert.equal(fill("b", ["xs"], "show(1 + map(xs, (y) => y).length)"), "refused: there's no field named length; length is a function: length(map(xs, (y) => y))");
+  assert.equal(fill("c", ["xs", "x"], "show(x > 1 and xs.length > 0)"), "refused: there's no field named length; length is a function: length(xs)");
+  assert.equal(fill("d", ["xs"], 'show(1 + "a-b".length)'), 'refused: there\'s no field named length; length is a function: length("a-b")');
+});
+
+// I746: func(y) { y } and fun(y) -> y said "no case named func".
+test("other languages' function words", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(map(xs, func(y) { y + 1 }))"), "refused: a function is (x) => x + 1");
+  assert.equal(fill("b", ["xs"], "show(fun(y) -> y)"), "refused: a function is (x) => x + 1");
+  fill("fn", ["t"], "t + 1");
+  assert.equal(fill("d", ["x"], "show(fn(x))"), "d(x) = show(fn(x))");
+});
+
+// I747: x.toString() crashed the Fill box, "inPlace.startsWith is not a
+// function": a hint table read Object's own toString.
+test("Object's own names are no hint's keys", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(x.toString())"), "refused: there's no function named x.toString: a function is called on the value, as in show(x)");
+  assert.equal(fill("b", ["x"], "show(constructor(x))"), "refused: there's no function named constructor");
+  assert.equal(fill("c", ["x"], "show(x as constructor)"), "refused: nothing is named x as constructor here");
+});
+
+// I748: area(biggest(xs)), biggest the program's own giving a Shape, was
+// kept only as Area's case, "area needs (a) -> Float64 here, got Shape":
+// the operation was taken to be called on the Area record.
+test("an operation named as its case is called on a value its call gives", () => {
+  const { s, fill } = session();
+  s.define("Shape", "type", [], "circle(r: Float64)");
+  s.define("Area", "interface", ["a"], "area: (a) -> Float64");
+  s.define("shape area", "value", []);
+  s.replace(/□#(\w+)/.exec(s.view("shape area"))![1], "area((s) => s.r * s.r)");
+  fill("biggest", ["xs"], "item at(xs, 0, circle(1.0))");
+  assert.equal(fill("a", ["xs"], "show(area(biggest(xs)))"), "a(xs) = show(area(biggest(xs)))");
+  assert.equal(fill("b", [], "show(area(circle(2.0)))"), "b() = show(area(circle(2)))");
+});
+
+// I749: two calls of length(w) were told "reads as a List, a List or as a
+// Text, a Text"; while k > 0 do k "nothing is named while k here".
+test("a type said once per reading, and while told as a loop", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "length(xs) + length(xs)"), "refused: length(xs) + length(xs) reads as a List or as a Text: a field or a function more than one type has, on a value whose type nothing settles yet. Give `as` (\"List\" or \"Text\"), or settle the type first");
+  assert.equal(fill("b", ["x"], "show(while x > 0 do x)"), "refused: Ters has no loops: a function calls itself, or map, keep or for each goes over a list");
+  assert.equal(fill("c", ["x"], "show(while x > 0: x)"), "refused: Ters has no loops: a function calls itself, or map, keep or for each goes over a list");
+});
+
+// I1100: xs.sum() + 1 said "there's no field named sum() + 1".
+test("a method call before an operator is told as the call", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.sum() + 1)"), "refused: there's no field named sum: a function is called on the value, as in sum(xs)");
+  assert.equal(fill("b", ["xs"], "show(xs.indexOf(1) >= 0)"), "refused: there's no field named indexOf: a function is called on the value, as in position of(xs, 1)");
+  assert.equal(fill("c", ["x"], 'show(x.startsWith("a") or false)'), 'refused: there\'s no field named startsWith: a function is called on the value, as in starts with(x, "a")');
+});
+
+// I1101: not xs.isEmpty() was told "a list is empty when not xs = []",
+// -xs.sum() "no function named -xs.sum".
+test("a not or minus before a method call is left out of the value", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(not xs.isEmpty())"), "refused: there's no function named xs.isEmpty: a list is empty when xs = []");
+  assert.equal(fill("b", ["xs"], "show(-xs.sum())"), "refused: there's no function named xs.sum: a function is called on the value, as in sum(xs)");
+  assert.equal(fill("c", ["x"], 'show(not x.startsWith("a"))'), 'refused: there\'s no function named x.startsWith: a function is called on the value, as in starts with(x, "a")');
+});
+
+// I1102: x.upper() ++ "a" said "++ needs a value after it": the text
+// after the operator was blanked out.
+test("an operator before a text has a value after it", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], 'show(x.upper() ++ "a")'), "refused: there's no field named upper: a function is called on the value, as in uppercase(x)");
+  assert.equal(fill("b", ["x"], 'show(x.upper() + "a")'), "refused: there's no field named upper: a function is called on the value, as in uppercase(x)");
+});
+
+// I1103: isNaN(x) said only that there's no function named isNaN.
+test("isNaN and isFinite are told a Float64 is always finite", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["x"], "show(isNaN(x))"), "refused: there's no function named isNaN: a Float64 is always finite: there's no not-a-number or infinity to check; a bound with no end is an Extended");
+  assert.equal(fill("b", ["x"], "show(math.isnan(x))"), "refused: there's no function named math.isnan: a Float64 is always finite: there's no not-a-number or infinity to check; a bound with no end is an Extended");
+  assert.equal(fill("c", ["x"], "show(x.isNaN())"), "refused: there's no function named x.isNaN: a Float64 is always finite: there's no not-a-number or infinity to check; a bound with no end is an Extended");
+});
+
+// I1104: absolute(-3) said only that there's no function named absolute,
+// absolute value(-3) was told abs(value(-3)).
+test("absolute and absolute value are told abs", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(absolute(-3))"), "refused: there's no function named absolute; did you mean abs?");
+  assert.equal(fill("b", [], "show(absolute value(-3))"), "refused: there's no function named absolute value; did you mean abs?");
+});
+
+// I1106: xs.count(1) was told count(xs, 1), and count counts a search's
+// answers.
+test("a count method is told length of keep", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(xs.count(1))"), "refused: there's no function named xs.count: how many items are 1 is length(keep(xs, (y) => y = 1))");
+  assert.equal(fill("b", ["xs"], "show(xs.count((y) => y > 1))"), "refused: there's no function named xs.count: how many items pass is length(keep(xs, (y) => y > 1))");
+  assert.equal(fill("c", ["x"], 'show(x.count("a"))'), 'refused: there\'s no function named x.count: how many times a text holds a part is length(find(x, "a"))');
+  assert.equal(fill("d", ["xs"], "show(count(xs, 1))"), "refused: count takes 1 input, given 2: it counts a search's answers; how many items pass is length(keep(xs, (x) => …))");
+});
+
+// I1107: while (true) {} was told the set and map braces.
+test("while (true) {} and loop {} are told there are no loops", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show(while (true) {})"), "refused: Ters has no loops: a function calls itself, or map, keep or for each goes over a list");
+  assert.equal(fill("b", [], "show(loop {})"), "refused: Ters has no loops: a function calls itself, or map, keep or for each goes over a list");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
