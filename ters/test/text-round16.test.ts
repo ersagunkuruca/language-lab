@@ -1089,6 +1089,19 @@ test("not 1 > 0 is told its reading like not x > 0", () => {
   assert.equal(fill("b", [], "show(not 1)"), "refused: not needs Bool here, and a number isn't one");
 });
 
+// I1131 (Game lane, glider's cells): a number replaced by a number was
+// made a hole first; with cells = 64 a Number of any type, the hole left
+// remainder(k, cells) dividing by any number, and 64 -> 128 was refused
+// "main does Console while a Choice is open" though 128 checks.
+test("a number replaced by a number is that literal changed, not a hole filled", () => {
+  const { s } = session();
+  s.define("cells", "value", []);
+  s.replace(/□#(\w+)/.exec(s.view("cells"))![1], "64");
+  s.define("main", "function", []);
+  s.replace(/□#(\w+)/.exec(s.view("main"))![1], "print(show(length(flat map([1, 2, 3], (k) => [remainder(k, cells)]))))");
+  assert.match(s.replace("cells", "128", "64"), /\+\s+cells#\w+ = 128/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
