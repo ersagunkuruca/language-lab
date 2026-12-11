@@ -391,6 +391,11 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I709: these were said as "“(x)” isn't read" and "nothing is named fn x".
   [/(?<=\)\s*)->|\|[\p{L}_][\p{L}\p{N}_', ]*\||(?<![\p{L}\p{N}_'])(?:fn|fun|function)\s+[\p{L}_][\p{L}\p{N}_']*\s*(?:=>|->)/u, "a function is (x) => x + 1"],
   [/=</, "at most is <=, as in x <= 1"],
+  [/\[[^\[\]]*\sfor\s+[\p{L}_][\p{L}\p{N}_']*\s+in\s/u, "a list made from another is map(xs, (x) => …), and keep(xs, (x) => …) keeps some of it", true],
+  // I749: while k > 0 do k said "nothing is named while k here".
+  // I1107: while (true) {} and loop {} were told the set and map braces,
+  // so the loops come before them.
+  [/(?<![\p{L}\p{N}_'])(?:while|for)\s*\(|(?<![\p{L}\p{N}_'])(?:while\s+true|for\s+[\p{L}_][\p{L}\p{N}_']*\s+in)\b|(?<![\p{L}\p{N}_'])while\s+[^:{]+?(?:\s+do\b|:|\{)|(?<![\p{L}\p{N}_'])loop\s*\{/u, "Ters has no loops: a function calls itself, or map, keep or for each goes over a list", true],
   // I538: braces and single quotes were said as "unexpected text at 2".
   // I559: only braces around items, not steps (`{ c = 3; max(2, c) }`
   // led with this, hiding "no function named max").
@@ -404,9 +409,6 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/(?<![\p{L}\p{N}_'.])(\d+)\s*(?:\bto\b|\.\.)\s*\d/u, "a range of Ints is range from(1, 4), the end left out", true],
   // I561: more of them, said as "nothing is named x here", "“"a” isn't
   // read", "no function named def f" and "nothing is named while true".
-  [/\[[^\[\]]*\sfor\s+[\p{L}_][\p{L}\p{N}_']*\s+in\s/u, "a list made from another is map(xs, (x) => …), and keep(xs, (x) => …) keeps some of it", true],
-  // I749: while k > 0 do k said "nothing is named while k here".
-  [/(?<![\p{L}\p{N}_'])(?:while|for)\s*\(|(?<![\p{L}\p{N}_'])(?:while\s+true|for\s+[\p{L}_][\p{L}\p{N}_']*\s+in)\b|(?<![\p{L}\p{N}_'])while\s+[^:{]+?(?:\s+do\b|:|\{)/u, "Ters has no loops: a function calls itself, or map, keep or for each goes over a list", true],
   [/(?<![\p{L}\p{N}_'])switch\b/u, "a choice among values is a match: match k, then a line for each, 0 → …", true],
   // I542: a step is written as the text prints one (I538 sent it to a menu).
   [/^let\b(?=\s)/, "a step is y = 1; y + 1"],
