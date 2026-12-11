@@ -742,6 +742,23 @@ test("Haskell's list words with their input by a space", () => {
   assert.equal(fill("d", ["xs"], "show(init xs)"), "refused: init xs isn't read: a list without its last item is take(xs, length(xs) - 1)");
 });
 
+// I739: as list(s) on a Set was asked "did you mean as int?".
+test("as list names items of and entries of", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["xs"], "show(as list(as set(xs)))"), "refused: there's no function named as list: a set's items as a list are items of(as set(xs)), a map's entries of(as set(xs))");
+  assert.equal(fill("b", ["xs"], "show(items of(as set(xs)))"), "b(xs) = show(‹items of›(‹as set›(xs)))");
+});
+
+// I740: item at with two inputs over the program's own words led with the
+// html module's words ("sort by needs List a here, got Html").
+test("a List's item at with two inputs leads whichever words is meant", () => {
+  const { fill } = session();
+  fill("words", ["t"], 'split(t, " ")');
+  const msg = "refused: item at takes 3 inputs, given 2 (a List's item at takes what it gives past the end too, as in item at(xs, i, otherwise))";
+  assert.equal(fill("a", ["x"], 'show(first(value of(item at(sort by(words(x), (w) => length(w)), 0)), else ""))'), msg);
+  assert.equal(fill("b", ["x"], "show(item at(sort by(words(x), (w) => length(w)), 0, \"\"))"), 'b(x) = show(‹item at›(‹sort by›(words(x), (w) => length(w)), 0, ""))');
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
