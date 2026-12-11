@@ -822,6 +822,20 @@ test("Object's own names are no hint's keys", () => {
   assert.equal(fill("c", ["x"], "show(x as constructor)"), "refused: nothing is named x as constructor here");
 });
 
+// I748: area(biggest(xs)), biggest the program's own giving a Shape, was
+// kept only as Area's case, "area needs (a) -> Float64 here, got Shape":
+// the operation was taken to be called on the Area record.
+test("an operation named as its case is called on a value its call gives", () => {
+  const { s, fill } = session();
+  s.define("Shape", "type", [], "circle(r: Float64)");
+  s.define("Area", "interface", ["a"], "area: (a) -> Float64");
+  s.define("shape area", "value", []);
+  s.replace(/□#(\w+)/.exec(s.view("shape area"))![1], "area((s) => s.r * s.r)");
+  fill("biggest", ["xs"], "item at(xs, 0, circle(1.0))");
+  assert.equal(fill("a", ["xs"], "show(area(biggest(xs)))"), "a(xs) = show(area(biggest(xs)))");
+  assert.equal(fill("b", [], "show(area(circle(2.0)))"), "b() = show(area(circle(2)))");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
