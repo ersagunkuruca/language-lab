@@ -369,7 +369,8 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/(?<![\p{L}\p{N}_'])elif\b/u, "elif isn't Ters: write else if", true],
   [/(?<![\p{L}\p{N}_'])(?:try\b[\s\S]*\bcatch|throw|raise)\b/u, "Ters has no exceptions: abort(reason) stops with a reason, and attempt(() => …) keeps it as data, or a match with an abort(reason) case catches it", true],
   [/(?<=[\p{L}\p{N}_')\]]\s+)\$\s+(?=[\p{L}\p{N}_(\[])/u, "$ isn't Ters: call the function on it, as in show(x)", true],
-  [/(?<![\p{L}\p{N}_'])function\s*\(/u, "a function is (x) => x + 1", true],
+  // I746: func(y) { y } said "no case named func".
+  [/(?<![\p{L}\p{N}_'.])(?:function\s*\(|(?:func|fun|fn)\s*\([^()]*\)\s*(?:\{|->|=>))/u, "a function is (x) => x + 1", true],
   [/(?<![\p{L}\p{N}_'])(?:case\s+\S[^]*\s+of|switch\s*\()/u, "a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3", true],
   [/<\|/, "call the function on it, as in sum(xs)"],
   [/(?<![\p{L}\p{N}_'])(?:typeof|instanceof|isinstance)(?![\p{L}\p{N}_'])/u, "a type is known before the program runs, not asked of a value: a match tells a type's cases apart"],
@@ -404,7 +405,8 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I561: more of them, said as "nothing is named x here", "“"a” isn't
   // read", "no function named def f" and "nothing is named while true".
   [/\[[^\[\]]*\sfor\s+[\p{L}_][\p{L}\p{N}_']*\s+in\s/u, "a list made from another is map(xs, (x) => …), and keep(xs, (x) => …) keeps some of it", true],
-  [/(?<![\p{L}\p{N}_'])(?:while|for)\s*\(|(?<![\p{L}\p{N}_'])(?:while\s+true|for\s+[\p{L}_][\p{L}\p{N}_']*\s+in)\b/u, "Ters has no loops: a function calls itself, or map, keep or for each goes over a list", true],
+  // I749: while k > 0 do k said "nothing is named while k here".
+  [/(?<![\p{L}\p{N}_'])(?:while|for)\s*\(|(?<![\p{L}\p{N}_'])(?:while\s+true|for\s+[\p{L}_][\p{L}\p{N}_']*\s+in)\b|(?<![\p{L}\p{N}_'])while\s+[^:{]+?(?:\s+do\b|:|\{)/u, "Ters has no loops: a function calls itself, or map, keep or for each goes over a list", true],
   [/(?<![\p{L}\p{N}_'])switch\b/u, "a choice among values is a match: match k, then a line for each, 0 → …", true],
   // I542: a step is written as the text prints one (I538 sent it to a menu).
   [/^let\b(?=\s)/, "a step is y = 1; y + 1"],
@@ -1125,7 +1127,10 @@ function narrow(code: Code, info: Info, top: Typed): Typed {
     cases ??= new Map(nodesOfKindIn(code.nodes, "variant").flatMap((v) => v.kind === "variant" ? v.fields.map((f) => [f, v.id] as [Id, Id]) : []));
     return cases.get(op);
   };
-  const takes = (op: Id, i: number, n: number) => { const v = caseOf(op); if (v) return n === 1 ? info.owner.get(v) ?? null : null; const f = typeOfOp(op); return f && f.params.length === n ? head(f.params[i]) : null; };
+  // I748: an interface's operation is a field of its record, but it's
+  // called on a value of any type that implements it, not on the record:
+  // area(biggest(xs)), a Shape, was kept only as Area's case.
+  const takes = (op: Id, i: number, n: number) => { if (isOperation(code, op)) return null; const v = caseOf(op); if (v) return n === 1 ? info.owner.get(v) ?? null : null; const f = typeOfOp(op); return f && f.params.length === n ? head(f.params[i]) : null; };
   const gives = (op: Id) => caseOf(op) ? head(info.typeOf.get(op)) : head(typeOfOp(op)?.ret);
   const given = new Map<Id, Set<Id>>();
   const look = (t: Typed): void => {
@@ -1940,6 +1945,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?(fold|foldl|foldr|reduce|inject)$/u.test(call[1])) return { error: `there's no function named ${call[1]}: a fold is written over a type's cases, in the case analysis rows (fold xs · a type); sum(xs) adds a list up` };
     // A method call: the function is called on the value (I538:
     // t.upper() said only that there's no function named t.upper).
+    // I1101: not xs.isEmpty() was told "a list is empty when not xs = []",
+    // -xs.sum() "no function named -xs.sum": the not or minus is the
+    // method call's, not its value's.
+    const prefixed = !alts.length ? /^(?:not\s+|[-−]\s*)([\p{L}_][\p{L}\p{N}_' ]*\.[\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(call[1]) : null;
+    if (prefixed) call[1] = prefixed[1];
     const method = !alts.length ? /^([\p{L}_][\p{L}\p{N}_' ]*)\.([\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(call[1]) : null;
     const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
     // I902: k.first() was told first(k), the Choice's default.
@@ -1954,7 +1964,9 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (method && /^(is ?empty|isEmpty|empty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list is empty when ${method[1]} = []` };
     // I728: xs.pop(), xs.clear() and xs.copy() were told pop(xs), which
     // nothing is named; a list is never changed in place.
-    const inPlace = method && !call[2].trim() ? ({ pop: `its last item is item at(reverse(${method[1]}), 0, otherwise), the rest take(${method[1]}, length(${method[1]}) − 1)`, clear: "an empty one is []", copy: `so ${method[1]} needs no copy`, clone: `so ${method[1]} needs no copy` } as Record<string, string>)[method[2]] : undefined;
+    // I747: x.toString() read Object's own toString here and crashed,
+    // "inPlace.startsWith is not a function"; own keys only.
+    const inPlace = method && !call[2].trim() ? ownKey({ pop: `its last item is item at(reverse(${method[1]}), 0, otherwise), the rest take(${method[1]}, length(${method[1]}) − 1)`, clear: "an empty one is []", copy: `so ${method[1]} needs no copy`, clone: `so ${method[1]} needs no copy` }, method[2]) : undefined;
     if (inPlace) return { error: `there's no function named ${call[1]}: a list is never changed in place${inPlace.startsWith("so") ? ", " : ": "}${inPlace}` };
     // I731: xs.sort((a, b) => a - b) was told sort(xs, …), which takes one
     // input; xs.slice(1) slice(xs, 1), which takes three; Array.from(xs)
@@ -1991,7 +2003,12 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     return args.find((a) => "error" in a) as { error: string };
   }
   if (dot > 0) {
-    const field = t.slice(dot + 1).trim();
+    // I1100: xs.sum() + 1 said "there's no field named sum() + 1": a
+    // method call before an operator is told as the call alone.
+    const whole = t.slice(dot + 1).trim(), opened = /^[\p{L}_][\p{L}\p{N}_' ]*\s*\(/u.exec(whole);
+    const shut = opened ? inside(whole, opened[0].slice(0, -1).trim()) : undefined;
+    const after = shut !== undefined ? whole.slice(opened![0].length + shut.length + 1) : "";
+    const field = shut !== undefined && /^\s*(?:\+\+|[-+*/^<>=≤≥≠·−]|and\b|or\b)/u.test(after) ? whole.slice(0, whole.length - after.length) : whole;
     // A field read followed by what isn't read (a.id <> b): say what's
     // left over, not that the whole rest is no field's name (E191).
     const fields = new Set(Object.keys(names).filter((id) => code.nodes[id]?.kind === "field").map((id) => names[id]));
@@ -2001,7 +2018,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // (I547: "abc".upper() said "there's no field named upper(); did you
     // mean uppers?"; on a name, xs.map(f) was told map(xs, f) by I538).
     const method = /^([\p{L}_][\p{L}\p{N}_' ]*)\s*\(([\s\S]*)\)$/u.exec(field);
-    const obj = t.slice(0, dot).trim();
+    const obj = operandBefore(t.slice(0, dot));
     // Or on a call's value (I706: sort(xs).reverse() said "there's no
     // field named reverse()").
     const called = /^[\p{L}_][\p{L}\p{N}_' ]*(\([\s\S]*\))$/u.exec(obj);
@@ -2066,7 +2083,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // I726: x as Int said only that nothing is named x as Int; a cast is a
   // function, as int(x).
   const cast = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !scope.has(t) ? /^(.+?)\s+as\s+([\p{L}][\p{L}\p{N}]*)$/u.exec(t) : null;
-  const castTo = cast && ({ int: "as int", integer: "as int", i64: "as int", i32: "as int", float: "as float64", double: "as float64", float64: "as float64", f64: "as float64", number: "as float64", float32: "as float32", f32: "as float32", map: "as map", dict: "as map", set: "as set", fraction: "as fraction", rational: "as fraction", real: "as real" } as Record<string, string>)[cast[2].toLowerCase()];
+  const castTo = cast && ownKey({ int: "as int", integer: "as int", i64: "as int", i32: "as int", float: "as float64", double: "as float64", float64: "as float64", f64: "as float64", number: "as float64", float32: "as float32", f32: "as float32", map: "as map", dict: "as map", set: "as set", fraction: "as fraction", rational: "as fraction", real: "as real" }, cast[2].toLowerCase());
   if (castTo) return { error: `${t} isn't read: a cast is a function, as in ${castTo}(${cast![1]})` };
   // Other languages' words for a missing value and for truth (I537).
   if (/^Nil$/.test(t) && !scope.has(t)) return { error: "there's no Nil in Ters: an empty list is []" };
@@ -2251,7 +2268,9 @@ function juxtaposed(t: string, code: Code, names: Names, after = ""): string | u
 }
 // Ters's names for what other languages call so (I536: head, len and
 // includes were said to be near read, nothing and nothing).
-const ELSEWHERE: Record<string, string[]> = {
+// Without Object's own keys: constructor(x) or x.valueOf() is no other
+// language's name for a Ters function (I747).
+const ELSEWHERE: Record<string, string[]> = Object.setPrototypeOf({
   head: ["item at"], tail: ["drop"], nth: ["item at"], get: ["item at", "value at"], at: ["item at", "value at"], lookup: ["value at"], len: ["length"], size: ["length", "map size"], includes: ["contains"],
   any: ["any pass"], some: ["any pass"], every: ["all pass"], concat: ["append"], str: ["show"], string: ["show"], toString: ["show"],
   max: ["maximum", "larger"], min: ["minimum", "smaller"], parseInt: ["read number"], keys: ["keys of"], values: ["values of"], entries: ["entries of"], parseFloat: ["read number"], substring: ["slice"], substr: ["slice"], "take text": ["slice"], "drop text": ["slice"], left: ["slice"], right: ["slice"],
@@ -2262,7 +2281,7 @@ const ELSEWHERE: Record<string, string[]> = {
   insert: ["inserted at"], extend: ["append"], flat: ["flatten"], to_s: ["show"], uniq: ["as set"], divmod: ["quotient", "remainder"],
   Some: ["some"], Just: ["some"], Ok: ["done"], Right: ["done"], Err: ["refused"], Error: ["refused"], Left: ["refused"],
   toUpperCase: ["uppercase"], unique: ["as set"], distinct: ["as set"], puts: ["print"], echo: ["print"], join: ["join all"], float: ["as float64"], toLowerCase: ["lowercase"], upper: ["uppercase"], lower: ["lowercase"], enumerate: ["numbered"], indexOf: ["position of"], index: ["position of"], findIndex: ["position where"], repeat: ["repeated", "copies"], sorted: ["sort"], reversed: ["reverse"], ord: ["character code"], chr: ["character"], fromCharCode: ["character"], fromCodePoint: ["character"], chars: ["characters"],
-};
+}, null);
 // The digits of a whole number written with an exponent or a point, exactly:
 // 1.0e21 is 1000000000000000000000; undefined where it isn't whole.
 function wholeDigits(t: string): string | undefined {
@@ -2423,6 +2442,11 @@ export function callInputs(text: string, name: string): string[] | null {
   return null;
 }
 
+// The value under key in a table written in the code, never one Object
+// itself has (toString, constructor).
+function ownKey(table: Record<string, string>, key: string): string | undefined {
+  return Object.hasOwn(table, key) ? table[key] : undefined;
+}
 // The last operand of text, as typed: xs in sum(xs) / xs, f(a, b) in
 // 1 + f(a, b), the whole text when it has no operator outside brackets.
 function operandBefore(text: string): string {
