@@ -2528,6 +2528,11 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           return { k: "let", i: a, value: expr(n.args[1], env, f, false), body: { k: "rt", fn: "frame.sampled", args: [expr(n.args[0], env, f, false), { k: "get", rec: across, t: at, i: 0 }, { k: "get", rec: across, t: at, i: 1 }], host: { t, partial: false } } };
         }
         const why = TARGETS[target]?.scalar;
+        // With data, the reasons below (written for shaders) don't hold: a
+        // page's draw or cells on C or WebAssembly said "it works on text,
+        // lists or other data" or "it cells are a runtime handler" (found
+        // by compiling every example).
+        if (opts.data && !opts.shader) throw new Refused(opts.host ? `uses ${nm(target)}, which compiled JavaScript doesn't run yet` : `uses ${nm(target)}, which C and WebAssembly don't run yet: compiled JavaScript does (ters compile)`);
         throw new Refused(`uses ${nm(target)}, which isn't in the scalar profile${why && typeof why === "object" && "no" in why ? `: it ${why.no}` : ""}`);
       }
       case "match": {
