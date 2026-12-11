@@ -1996,3 +1996,19 @@ test("steps in parentheses ending in a match with cases on lines read, the brack
   assert.match(out, /pick#\w+ : \(List \w+\) -> \w+/);
   assert.match(text("eval", { text: "[pick([1, -1]), pick([2, 3]), pick([]), pick([4, 5, 6])]" }), /^= \[100, 5, -1, 3\] /);
 });
+
+// I920: `[h, go(t)]` written for cons(h, go(t)) was refused "expected
+// (List a) -> a, got (List a) -> List a", an occurs check said as a
+// mismatch; it now names the list holding itself and cons.
+test("a recursive call written as a list's item is said to make a list holding itself (I920)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "go", kind: "function", params: ["xs"] });
+  const why = call("replace", { at: "go", find: "□", text: "match xs\n  [] → []\n  [h, ..t] → [h, go(t)]" }).text;
+  assert.match(why, /go's answer would be a list holding itself: \[x, go\(…\)\] holds go's whole list as one item, where cons\(x, go\(…\)\) puts x in front of it/);
+  assert.match(text("replace", { at: "go", find: "□", text: "match xs\n  [] → []\n  [h, ..t] → cons(h, go(t))" }), /go#\w+ : \(List \w+\) -> List \w+/);
+});
