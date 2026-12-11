@@ -1979,3 +1979,20 @@ test("a product of two numbers written that underflows to 0 leaves the divide by
   assert.match(call("replace", { at: "tiny", find: "□", text: "print(show(1.0 / (5e-324 * 0.2)))" }).text, /tiny does Console while a Choice is open/);
   assert.match(text("replace", { at: "tiny", find: "□", text: "print(show(1.0 / (2.0 * 0.5)))" }), /tiny#\w+ : \(a\) -\[Console\]-> Unit/);
 });
+
+// I919: steps in parentheses ending in a match with its cases on the
+// lines after, `add(a, b) → (sa = second(a); match sa` with `)` closing it,
+// weren't read: the steps split only a `{ … }` block, and the `)` back at
+// the cases' indent was read as a case of its own.
+test("steps in parentheses ending in a match with cases on lines read, the bracket closing on its own line (I919)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "pick", kind: "function", params: ["xs"] });
+  const out = text("replace", { at: "pick", find: "□", text: "match xs\n  [a, b] → (s = a + b; match s\n    0 → 100\n    otherwise → s\n  )\n  otherwise → { n = length(xs); match n\n    0 → -1\n    otherwise → n }" });
+  assert.match(out, /pick#\w+ : \(List \w+\) -> \w+/);
+  assert.match(text("eval", { text: "[pick([1, -1]), pick([2, 3]), pick([]), pick([4, 5, 6])]" }), /^= \[100, 5, -1, 3\] /);
+});
