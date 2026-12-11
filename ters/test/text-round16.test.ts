@@ -778,6 +778,15 @@ test("a chained comparison with its own sides, ?: and =/=", () => {
   assert.equal(fill("c", ["x"], "show(x =/= 1)"), "refused: =/= isn't Ters: not equal is ≠, as in x ≠ 1");
 });
 
+// I743: a search's default that is a function was refused, "first needs
+// () -> a here, got (a) -> a": a lambda with inputs is given by name too.
+test("a function as first's default is given by name", () => {
+  const { fill } = session();
+  const view = "show(first(‹value at›(‹as map›([(1, (y) => y + 1)]), x), else (y) => y + 0)(2))";
+  assert.equal(fill("a", ["x"], "show(first(value at(as map([(1, (y) => y + 1)]), x), else (y) => y + 0)(2))"), `a(x) =\n${view}`);
+  assert.equal(fill("b", ["x"], "show(first(value at(as map([(1, (y) => y + 1)]), x), else () => (y) => y + 0)(2))"), `b(x) =\n${view}`);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
