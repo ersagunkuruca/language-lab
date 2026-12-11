@@ -5,6 +5,7 @@ import type { Code, Id } from "../model.ts";
 import { get, useTarget, isUse, isBound, bindsOf } from "../model.ts";
 import type { Presentation } from "../presentation.ts";
 import { Namer } from "./namer.ts";
+import { litText } from "./expr.ts";
 
 export function renderSexpr(code: Code, pres: Presentation, defId: Id): string {
   const namer = new Namer(code, pres, defId);
@@ -13,7 +14,9 @@ export function renderSexpr(code: Code, pres: Presentation, defId: Id): string {
     const n = code.nodes[id];
     switch (n.kind) {
       case "hole": return "□";
-      case "lit": return typeof n.value === "string" ? JSON.stringify(n.value) : String(n.value);
+      // I1121: a Float64 and a number with a unit say so, as the other
+      // views do: (as float64 1), (3 m), one item of the call it's in.
+      case "lit": return typeof n.value === "string" ? JSON.stringify(n.value) : n.unit && Object.keys(n.unit).length ? `(${litText(n)})` : n.of === "type.number" && typeof n.value === "number" ? `(as float64 ${n.value})` : n.digits ?? String(n.value);
       case "ref": return pres.style.notation[n.target]?.glyph ?? namer.name(n.target);
       case "lambda": return `(λ (${n.params.map((p) => namer.name(p)).join(" ")}) ${expr(n.body)})`;
       case "call":

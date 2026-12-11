@@ -30,3 +30,22 @@ test("a solve's ports read as the callee's parameter names", () => {
     assert.doesNotMatch(text, /[a-z0-9]{26} =/);
   }
 });
+
+// I1121: a number with a unit kept it in Steps and Nested (3 m + 1 m was
+// written 3 + 1), and Lisp wrote a Float64 as a plain number.
+test("Steps, Nested and Lisp write a number's unit and a Float64's cast", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { Session } = await import("../mcp/session.ts");
+  const { renderSexpr } = await import("../src/render/sexpr.ts");
+  const dir = mkdtempSync(join(tmpdir(), "views-"));
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ defs: [], nodes: {} }));
+  writeFileSync(join(dir, "names.default.json"), "{}");
+  const s = new Session(dir);
+  s.define("f", "function", []);
+  s.replace(/□#(\w+)/.exec(s.view("f"))![1], "show(3 m + 1 m) ++ show(as float64(2) · 1.5)");
+  const id = s.resolve("f");
+  assert.match(renderLet(s.code, s.pres(), id), /3 m \+ 1 m/);
+  assert.match(renderNested(s.code, s.pres(), id), /3 m \+ 1 m.*as float64\(2\) · 1\.5/);
+  assert.match(renderSexpr(s.code, s.pres(), id), /\(\+ \(3 m\) \(1 m\)\).*\(· \(as float64 2\) 1\.5\)/);
+});
