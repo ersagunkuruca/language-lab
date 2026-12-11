@@ -1063,6 +1063,15 @@ test("a print of shared names' meanings isn't refused for its holes' effects", (
   assert.match(fill("b", [], "print(show(first(1 / 0, else 2)) ++ show(1 / 0))"), /^refused: b does Console while a Choice is open/);
 });
 
+// I1128: a step before `;` on the line of a match in brackets, or of a
+// match after it, was read around the match: "“((nested” isn't read".
+test("a step before ; on a match's line is a step of its own", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "r = (match [3, 4]; nil → 0; cons(h, t) → h · 2); show(r + 1)"), "a() =\nit = [3, 4]\nr = match it\nnil → 0\ncons(h, t) → h · 2\nshow(r + 1)");
+  assert.equal(fill("b", [], "x = 2; show(fold [1, x]; nil → 0; cons(h, t) with s → h + s)"), "b() =\nx = 2\nshow(\nfold [1, x]\nnil → 0\ncons(h, t) with s → h + s\n)");
+  assert.equal(fill("c", [], "x = 2; match [x]; nil → 0; cons(h, t) → h"), "c() =\nx = 2\nit = [x]\nmatch it\nnil → 0\ncons(h, t) → h");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
