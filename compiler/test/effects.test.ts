@@ -106,10 +106,12 @@ test("answers, deep handlers, and Log to the runtime", async () => {
       { variant: ask.op.ask, names: ["q"], body: ([q]) => k.seq(k.call(LOG_OP, q), k.if(k.equal(q, k.lit("width")), k.lit(30), k.lit(12))) },
     ]), [{ variant: LOG_OP, names: ["line"], body: ([line]) => k.call(LOG_OP, k.text(k.lit("sum: "), line)) }])))));
     return main;
-  }, {}, "", { gap: /matches on data \(needs a heap\)/ });
+  });
   assert.deepEqual(r.lines, ["42"]);
   assert.deepEqual(r.out, ["log: sum: asking", "log: sum: width", "log: sum: height"]);
-  // Both cases perform, so each runs with its handler hidden.
+  // Both cases perform, so each runs with its handler hidden. Compiled
+  // since effects step 1 (evidence.ts): each case a function given down,
+  // its own performs going to the handler outside it.
 });
 
 // A case that performs nothing (C64) runs with no handler hidden: the
