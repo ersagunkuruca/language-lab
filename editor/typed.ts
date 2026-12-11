@@ -1945,6 +1945,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?(fold|foldl|foldr|reduce|inject)$/u.test(call[1])) return { error: `there's no function named ${call[1]}: a fold is written over a type's cases, in the case analysis rows (fold xs · a type); sum(xs) adds a list up` };
     // A method call: the function is called on the value (I538:
     // t.upper() said only that there's no function named t.upper).
+    // I1101: not xs.isEmpty() was told "a list is empty when not xs = []",
+    // -xs.sum() "no function named -xs.sum": the not or minus is the
+    // method call's, not its value's.
+    const prefixed = !alts.length ? /^(?:not\s+|[-−]\s*)([\p{L}_][\p{L}\p{N}_' ]*\.[\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(call[1]) : null;
+    if (prefixed) call[1] = prefixed[1];
     const method = !alts.length ? /^([\p{L}_][\p{L}\p{N}_' ]*)\.([\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(call[1]) : null;
     const fnNames = method && Object.keys(names).filter((id) => { const k = code.nodes[id]?.kind; return (k === "def" || k === "builtin" || isOperation(code, id)) && !LIBRARY.hidden.has(id); }).map((id) => names[id]);
     // I902: k.first() was told first(k), the Choice's default.
