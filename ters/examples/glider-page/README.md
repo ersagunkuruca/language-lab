@@ -15,8 +15,9 @@ Left and right lean it, and leaning turns it.
 This is the 3D game Ersagun chose on 2026-12-11 for the held Game rows
 ([GAME-3D-2026-12-11](../../../docs/design/GAME-3D-2026-12-11.md)).
 Built so far: the flight (G29a), the course, the landing and dusk
-(G29b), thermals (G29c), and the hills on a finer grid, shadowed and
-baked (G29d1). The glider's shadow (G29d2) comes next. The
+(G29b), thermals (G29c), the hills on a finer grid, shadowed and baked
+(G29d1), and the glider's shadow (G29d2). Three courses (G29e) come
+next. The
 flight starts at 160 m, too low to reach the far rings on one glide:
 circle in a thermal to climb.
 
@@ -48,6 +49,10 @@ circle in a thermal to climb.
   motes to the next one, and each is drawn as an instance of a small
   quad facing the camera. The map runs on the CPU for now: it is not yet
   offered to the GPU, so G12e and G12f stay open.
+- **The glider's shadow:** the glider's mesh drawn a second time, each
+  corner carried down along the sun's light to the ground and laid
+  1.5 m above it, see-through and dark. It shows from just off the
+  ground to about 150 m up, fading as the glider climbs.
 - **Picture:** one pass with depth. The hills and the glider are drawn
   through a chase camera, in perspective with w set to the distance so
   that the GPU clips what's behind the camera. Everything fades into the

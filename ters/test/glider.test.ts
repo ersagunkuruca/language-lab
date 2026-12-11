@@ -1,4 +1,4 @@
-// Glider (examples/glider-page, G29a to G29d1, GAME-3D-2026-12-11): a paper
+// Glider (examples/glider-page, G29a to G29d2, GAME-3D-2026-12-11): a paper
 // glider over hills, flown a tick at a time. Interpreted here: it glides
 // down slowly with no key held, trades speed for height nose up and
 // stalls, turns when it leans, crashes on the ground and starts over;
@@ -147,4 +147,24 @@ test("glider: the motes rise in their thermals and start again at the foot", () 
   before.forEach((m, i) => { const a = num(m.fields[2]), b = num(after[i].fields[2]); if (b > a) up++; else if (b < 20) again++; });
   assert.ok(up > 200, `${up}`);
   assert.equal(up + again, 240);
+});
+
+test("glider: its shadow lies on the ground along the low sun, and fades high up (G29d2)", () => {
+  const nose = { ...v0, fields: [0, 0, 1.3] };
+  const vec = (v: Value) => (v as Rec).fields as number[];
+  const [sx, sy, sz] = vec(r.value(named("sun")));
+  for (const over of [1, 10, 30, 80, 200]) {
+    const glider = (at(0, ground(0, -700) + over, -700, 0.3, 14, 0) as Rec).fields[0];
+    const c = call("camera of", glider);
+    const placed = call("shadow corner", c, glider, nose) as Rec, shade = (placed.fields[1] as Rec).fields as number[];
+    // The nose, carried down along the sun to the ground, 1.5 m above it.
+    const [qx, qy, qz] = vec(call("plus", (glider as Rec).fields[0], call("scaled", call("forward", glider), 1.3)));
+    const t = (qy - ground(qx, qz)) / sy, x = qx - sx * t, z = qz - sz * t;
+    const want = (call("clip of", c, { ...v0, fields: [x, ground(x, z) + 1.5, z] }) as Rec).fields as number[];
+    ((placed.fields[0] as Rec).fields as number[]).forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-6 * Math.max(1, Math.abs(want[i])), `${over} m: ${v} ${want[i]}`));
+    // Seen near the ground and fading out higher; none right at the ground
+    // (the glider hides it) or high up.
+    if (over === 1 || over === 200) assert.equal(shade[0], 0, `${over} m`);
+    else assert.ok(shade[0] > 0 && shade[0] < 1, `${over} m: ${shade[0]}`);
+  }
 });
