@@ -9,6 +9,7 @@ import { closeSync, mkdtempSync, openSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WASI } from "node:wasi";
+import { spawnSync } from "node:child_process";
 import { infer } from "../../ters/src/lang/infer.ts";
 import { base, baseNames, checkOptions } from "../../ters/src/lang/load.ts";
 import { Lang } from "../../ters/src/lang/dsl.ts";
@@ -48,4 +49,14 @@ test("my time zone, my locale and ask permission in a WASI command, from its env
   ] as [Record<string, string>, string, string][]) {
     assert.deepEqual(await run(env), [`${zone}\nlocale("${locale}")\ntrue\n`, 0], JSON.stringify(env));
   }
+});
+
+// A time zone's offset needs zone data, which WASI hasn't: the command is
+// refused by what it asks the world for, not "no runtime function
+// wasi.zoneOffset" (found by compiling every example, folders).
+test("a WASI command asking for a zone's offset is refused by name", () => {
+  const ters = join(import.meta.dirname, "../../ters/cli/ters.ts"), out = join(mkdtempSync(join(tmpdir(), "zone-wasi-")), "f.wasm");
+  const r = spawnSync(process.execPath, [ters, "wasi", join(import.meta.dirname, "../../ters/examples/folders"), "-o", out], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /it asks the world for zone offset, which WASI has no way to answer/);
 });
