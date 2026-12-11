@@ -619,6 +619,7 @@ export function readError(text: string, error: string, code: Code, names: Names,
 // there, the hole's inputs and lets first: x * 2 in double(x). A call
 // reads as it prints, sqrt(x + 1), so it takes one fill, not two.
 export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: string, defId?: Id, swapped = false): TEdit {
+  text = tablesIn(text);
   const all = { ...display, ...names };
   const scope = new Map<string, Id>();
   for (const d of code.defs) if (all[d]) scope.set(all[d], d);
@@ -712,7 +713,20 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   // names not chosen yet left as holes, so a choice that can't fit is
   // dropped with everything after it.
   if (readingCount(meant) > all_.length) {
-    const found = firstFitting(meant, (t) => written(code, names, info, hole, text, t, wholes(t), defId).ok || (wholes(t) && written(code, names, info, hole, text, t, false, defId).ok));
+    // A choice checked with names still holes may be told its effects
+    // clash only for the holes, whose types aren't known yet (I1127:
+    // print(show(power(first(7 / 8, else 0), 1)) ++ show(whole part(floor(0.1)
+    // · power(0, 3)))) said a Choice is open around the print, the right
+    // meaning was dropped, and "Int has no divide" told): such a clash
+    // drops nothing until every name is chosen.
+    const clash = (e: TEdit) => !e.ok && / while a Choice is open\b/.test(e.reason);
+    const found = firstFitting(meant, (t, whole) => {
+      const w = written(code, names, info, hole, text, t, wholes(t), defId);
+      if (w.ok || (!whole && clash(w))) return true;
+      if (!wholes(t)) return false;
+      const v = written(code, names, info, hole, text, t, false, defId);
+      return v.ok || (!whole && clash(v));
+    });
     if (found) return fitOf(found);
   }
   // Its inputs read as one list and that list refused (sort([1], 2)): the
@@ -1405,7 +1419,7 @@ function readingCount(t: Typed): number {
 // is kept only if what's typed fits with it and the names not chosen yet
 // left as holes (a hole fits anywhere, so a choice refused then is refused
 // whatever comes after it). At most 120 checks: null past them.
-function firstFitting(top: Typed, fits: (t: Typed) => boolean): Typed | null {
+function firstFitting(top: Typed, fits: (t: Typed, whole: boolean) => boolean): Typed | null {
   const order: Typed[] = [];
   const collect = (x: Typed): void => {
     if ("op" in x && x.alts && x.alts.length > 1) order.push(x);
@@ -1430,13 +1444,13 @@ function firstFitting(top: Typed, fits: (t: Typed) => boolean): Typed | null {
   };
   let budget = 120;
   const go = (i: number): Typed | null => {
-    if (i === order.length) return fits(build(top)) ? build(top) : null;
+    if (i === order.length) return fits(build(top), true) ? build(top) : null;
     const x = order[i] as { op: Id; alts: Id[] };
     for (const op of x.alts) {
       if (--budget < 0) return null;
       chosen.set(order[i], op);
       // The last choice is checked whole, below.
-      if (i + 1 < order.length && !fits(build(top))) continue;
+      if (i + 1 < order.length && !fits(build(top), false)) continue;
       const found = go(i + 1);
       if (found) return found;
     }
@@ -2058,6 +2072,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (!fields.has(field) && known && /^\s*(?:\+\+|[-+*/^<>=≤≥≠·−]|and\b|or\b)/u.test(field.slice(known.length))) {
       const read = listHinted(typedOut(t.slice(0, dot), code, names, scope), known, operandBefore(t.slice(0, dot)));
       if ("error" in read) return read;
+      // I1126: (1, 2).second + nosuch(1) said the same: the value after
+      // the operator is what isn't read, and its own reason is told.
+      const op = /^\s*(?:\+\+|[-+*/^<>=≤≥≠·−]=?|and\b|or\b)\s*/u.exec(field.slice(known.length))!;
+      const right = typedOut(field.slice(known.length + op[0].length), code, names, scope);
+      if ("error" in right) return right;
     }
     if (!fields.has(field) && known) return { error: `after .${known}, “${field.slice(known.length).trim()}” isn't read: no operator starts it` };
     // A method call on a written value: the function is called on it
@@ -2486,6 +2505,69 @@ function lastDot(text: string): number {
     else if (c === "." && depth === 0 && /[^\s\d.]/u.test(text[i + 1] ?? "")) at = i;
   }
   return at;
+}
+
+// A map or a set written as the views print one (I1124), a table under the
+// name that builds it, a row an entry, key left:
+//   ‹as map›
+//     "a" → 2
+//     "b" → -1,
+// is that name given the list the rows spell, `‹as map›([("a", 2), ("b", -1)]),`.
+// It read nowhere ("“‹as” isn't read"). A set's rows are a value each, one
+// word or bracketed, so the head of an if or a match isn't taken for one.
+export function tablesIn(text: string): string {
+  if (!text.includes("\n")) return text;
+  const lines = text.split("\n");
+  const indent = (l: string) => l.length - l.trimStart().length;
+  const KEYWORD = /(?:^|\s)(?:if|then|else|match|fold|handle|with|to|apply|and|or|not|otherwise|in|case|returns|later)(?:\s|$)/;
+  // Where a row's → is, outside brackets and text.
+  const arrow = (t: string): number => {
+    let depth = 0, quoted = false;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; continue; }
+      if (c === '"') quoted = true;
+      else if ("([{‹".includes(c)) depth++;
+      else if (")]}›".includes(c)) depth--;
+      else if (!depth && (c === "→" || (c === "-" && t[i + 1] === ">"))) return i;
+    }
+    return -1;
+  };
+  // One word, a literal, or one bracketed group: no space outside brackets.
+  const atom = (t: string): boolean => {
+    let depth = 0, quoted = false;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; continue; }
+      if (c === '"') quoted = true;
+      else if ("([{‹".includes(c)) depth++;
+      else if (")]}›".includes(c)) depth--;
+      else if (!depth && /\s/.test(c)) return false;
+    }
+    return depth === 0 && t.length > 0 && !/^[+*/^=<>≤≥≠·−-]{1,2}$/.test(t);
+  };
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const head = /^(\s*|.*[=(,\[→]\s*)(‹[^‹›]+›|[\p{L}_][\p{L}\p{N}_' ]*?)\s*$/u.exec(lines[i]);
+    const at = indent(lines[i]);
+    let j = i + 1;
+    while (j < lines.length && indent(lines[j]) > at && indent(lines[j]) === indent(lines[i + 1])) j++;
+    const rows = lines.slice(i + 1, j).map((l) => l.trim());
+    const last = rows.at(-1)?.replace(/,$/, "");
+    if (!head || KEYWORD.test(head[2].replace(/[‹›]/g, "")) || !rows.length || (j < lines.length && indent(lines[j]) > at) || rows.slice(0, -1).some((r) => r.endsWith(","))) { out.push(lines[i]); continue; }
+    const cells = [...rows.slice(0, -1), last!];
+    // A case's pattern (cons(h, t) with so far) is no key.
+    const map = cells.every((r) => arrow(r) > 0 && !KEYWORD.test(r.slice(0, arrow(r)).trim()));
+    if (!map && !cells.every(atom)) { out.push(lines[i]); continue; }
+    const items = cells.map((r) => {
+      if (!map) return r;
+      const k = arrow(r), w = r[k] === "→" ? 1 : 2;
+      return `(${r.slice(0, k).trim()}, ${r.slice(k + w).trim()})`;
+    });
+    out.push(`${head[1]}${head[2]}([${items.join(", ")}])${rows.at(-1)!.endsWith(",") ? "," : ""}`);
+    i = j - 1;
+  }
+  return out.join("\n");
 }
 
 // The arguments of a call, split at its own commas: none inside brackets

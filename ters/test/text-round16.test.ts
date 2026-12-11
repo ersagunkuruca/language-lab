@@ -1026,6 +1026,43 @@ test("not x > 0 is told its reading inside a bigger expression too", () => {
   assert.equal(fill("a", ["x"], "show(length([1, 2]) · if not x > 0 then 1 else -2)"), "refused: not x > 0 reads as (not x) > 0: write not (x > 0)");
 });
 
+// I1124: a map or a set the views print as a table, a row an entry under
+// the name that builds it, didn't read back: "“‹as” isn't read".
+test("a map or a set printed as a table reads back", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], 'put(\n  ‹as map›\n    "a" → 2\n    "b" → -1,\n  "z",\n  1\n)'), 'a() = put(‹as map›([("a", 2), ("b", -1)]), "z", 1)');
+  assert.equal(fill("b", [], 'length(items of(\n  ‹as set›\n    "x y"\n    "b"\n))'), 'b() = length(‹items of›(‹as set›(["x y", "b"])))');
+  assert.equal(fill("c", ["x"], "if x > 0\n  then 1\n  else 2"), "c(x) =\nif x > 0 then 1 else 2");
+});
+
+// I1125: a step whose value goes over lines with a function's steps under
+// its `=>`, as the view prints one, read the value's lines joined into one,
+// `(y) => z = y + 3 z · 2`: "nothing is named z here".
+test("a step's value with a function's steps on deeper lines reads back", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "p = map(\n  [-1],\n  (y) =>\n    z = y + 3\n    z · 2\n)\np"), "a() =\np = map(\n[-1],\n(y) =>\nz = y + 3\nz · 2\n)\np");
+});
+
+// I1126: a field read on a written tuple, then an operator and a value
+// with a name nothing has, said "after .second, “+ nosuch(1)” isn't read:
+// no operator starts it"; the value's own reason is told.
+test("a field read then an operator tells the unread value's own reason", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "show((1, 2).second + nosuch(1))"), "refused: there's no function named nosuch");
+  assert.equal(fill("b", ["x"], "show((2, x).second + first(nosuch(1), else 3))"), "refused: there's no function named nosuch");
+});
+
+// I1127 (Language lane fuzz): two shows each read alone were refused
+// together inside a print, "Int has no divide": the meanings were chosen a
+// name at a time with the rest left holes, and the holes' unknown types
+// made a Choice look open around the print, so the right meaning was
+// dropped. A Choice that is open in what's written is still refused.
+test("a print of shared names' meanings isn't refused for its holes' effects", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "print(show(power(first(7 / 8, else 0), 1)) ++ show(whole part(floor(0.1) * power(0, 3))))"), "a() =\nprint(show(first(7 / 8, else 0) ^ 1) ++ show(‹whole part›(floor(0.1) · 0 ^ 3)))");
+  assert.match(fill("b", [], "print(show(first(1 / 0, else 2)) ++ show(1 / 0))"), /^refused: b does Console while a Choice is open/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

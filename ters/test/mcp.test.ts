@@ -1463,7 +1463,7 @@ test("a name given alone for several inputs is said where its tuple is refused; 
   text("open", { path: dir });
   text("define", { name: "shout", kind: "function", params: ["k"] });
   const refused = (body: string) => { try { text("replace", { at: "shout", find: "□", text: body }); return ""; } catch (e) { return String((e as Error).message); } };
-  assert.match(refused('print(show(map(["ab"], (w) => uppercase(w))))'), /got \(\(Text, Locale\)\) -> Text; w is \(Text, Locale\) because uppercase\(w\) gives it for both of uppercase's inputs/);
+  assert.match(refused('print(show(map(["ab"], (w) => uppercase(w))))'), /got \(\(Text, Locale\)\) -> Text; w is \(Text, Locale\) because uppercase\(w\) gives it for both of uppercase's inputs\. If w is one value, uppercase takes 2 inputs: uppercase\(w, …\)/);
   const local = refused('{ f = (w) => uppercase(w); print(f("ab")) }');
   assert.match(local, /because uppercase\(w\) gives it/);
   assert.doesNotMatch(local, /whichever [a-z0-9]{20,} is meant/);
@@ -1920,7 +1920,7 @@ test("a definition's input given alone for several inputs is said where its tupl
   text("replace", { at: "clean", find: "□", text: "lowercase(t)" });
   text("define", { name: "shout", kind: "function", params: ["k"] });
   const refused = (body: string) => { try { text("replace", { at: "shout", find: "□", text: body }); return ""; } catch (e) { return String((e as Error).message); } };
-  assert.match(refused('print(join all(map(["Ab"], (w) => clean(w)), " "))'), /got \(\(Text, Locale\)\) -> Text; clean's t is \(Text, Locale\) because lowercase\(t\) gives it for both of lowercase's inputs/);
+  assert.match(refused('print(join all(map(["Ab"], (w) => clean(w)), " "))'), /got \(\(Text, Locale\)\) -> Text; clean's t is \(Text, Locale\) because lowercase\(t\) gives it for both of lowercase's inputs\. If t is one value, lowercase takes 2 inputs: lowercase\(t, …\)/);
 });
 
 // I916: a divide's Choice at an open number type is added where a

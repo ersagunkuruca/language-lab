@@ -2879,7 +2879,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     if (s.resolveRow(r.handled).effs.includes(CHOICE)) err(r.n, "a handler with a release can't let a Choice through, since a search could leave it and come back after the release: handle the Choice inside it (first, all, count or optional)");
   }
   for (const p of spreadNames) {
-    const whole = show(s.zonk(p.whole)), why = `; ${p.name} is ${whole} because ${p.callee}(${p.name}) gives it for ${p.count === 2 ? "both" : `all ${p.count}`} of ${p.callee}'s inputs`;
+    const whole = show(s.zonk(p.whole)), why = `; ${p.name} is ${whole} because ${p.callee}(${p.name}) gives it for ${p.count === 2 ? "both" : `all ${p.count}`} of ${p.callee}'s inputs. If ${p.name} is one value, ${p.callee} takes ${p.count} inputs: ${p.callee}(${p.name}, …)`;
     for (const e of info.errors) if (e.message.includes(whole) && !e.message.includes(why) && !/ takes \d+ inputs: given one/.test(e.message)) e.message += why;
   }
   // I911: a definition's own input made such a tuple carries it into its
@@ -2892,7 +2892,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     if (!d || !t) continue;
     const z = s.zonk(t), count = z.t === "con" ? z.args.length : 0, whole = show(z), said = `${nm(a0.target)} is ${whole} because`;
     if (count < 2) continue;
-    const why = `; ${nm(d)}'s ${said} ${c}(${nm(a0.target)}) gives it for ${count === 2 ? "both" : `all ${count}`} of ${c}'s inputs`;
+    const why = `; ${nm(d)}'s ${said} ${c}(${nm(a0.target)}) gives it for ${count === 2 ? "both" : `all ${count}`} of ${c}'s inputs. If ${nm(a0.target)} is one value, ${c} takes ${count} inputs: ${c}(${nm(a0.target)}, …)`;
     for (const e of info.errors) if (e.message.includes(whole) && !e.message.includes(said) && !/ takes \d+ inputs: given one/.test(e.message)) e.message += why;
   }
   if (again) return infer(code, names, reuse, opts);
