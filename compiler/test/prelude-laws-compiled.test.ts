@@ -11,6 +11,7 @@ import { LIBRARY } from "../../ters/src/lang/library.ts";
 import type { Value } from "../../ters/src/lang/run.ts";
 import { checkedTests, checksAgain, compiledValue, testsIn } from "../../ters/src/lang/tests.ts";
 import { FAIL, loadCoreJs, lowerCore } from "../src/core-js.ts";
+import { withEvidence } from "../src/evidence.ts";
 
 test("the prelude's laws hold on the compiled program too", () => {
   const code = base(LIBRARY.code), names = { ...baseNames(), ...LIBRARY.names }, info = infer(code, names);
@@ -18,6 +19,10 @@ test("the prelude's laws hold on the compiled program too", () => {
   const c = checkedTests(code, names, laws);
   const cinfo = infer(c.code, c.names);
   assert.deepEqual(cinfo.errors.map((e) => e.message), []);
+  // Each law's Check is passed as a value (I835): a field read of a
+  // relation's ports takes no cases.
+  const passed = withEvidence(c.code, cinfo, c.names, [...c.wrappers.values()]);
+  assert.ok(Object.values(passed.names).some((n) => n.endsWith(" given Check")), "Check passed as a value");
   const ir = lowerCore(c.code, cinfo, c.names, [...c.wrappers.values()]);
   const fns = loadCoreJs(ir, { print: () => {} });
   const results = checksAgain(code, info, names, laws, {}, (d) => {
