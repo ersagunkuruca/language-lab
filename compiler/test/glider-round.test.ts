@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,4 +21,8 @@ test("the glider compiled to JavaScript prints what the hand-written one does", 
   assert.equal(ters.status, 0, ters.stderr);
   assert.equal(ters.stdout, ideal.stdout);
   assert.match(ters.stdout, /^land 9296\.478472\n/);
+  // G30a: the motes, a field of the flight, are mapped in place each tick,
+  // where the flight is made again: no columns of the motes' length made
+  // for the map's answer.
+  assert.doesNotMatch(readFileSync(out, "utf8"), /\{ n: (t\d+), c0: new Array\(\1\), c1: new Float32Array\(\1\)/);
 });
