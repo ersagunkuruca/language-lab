@@ -40,10 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-<<<<<<< HEAD
 | I1131 | The MCP's replace of a number by a number, glider's cells 64 -> 128 (Game lane), was refused "flat map performs Choice, which nothing here handles" though the program with 128 checks: replace makes the part a hole first, and with cells a Number of any type the hole left remainder(k, cells) dividing by any number. A number written over a number is now that literal changed, as the editor's own number edit does (setLit), and the hole path is kept for anything else. The editor's number edit never took the hole path (Editor lane) | #4291 |
-=======
->>>>>>> origin/main
 | I1130 | not with a number written before a comparison, print(show(not 1 > 0)), said only "not needs Bool here, and a number isn't one" in the Fill box and the MCP, where not x > 0 is told "not x > 0 reads as (not x) > 0: write not (x > 0)" (I722). The number's refusal now gets the same reading; not 1 alone keeps its reason (Editor lane, page QA) | #4283 |
 | I1129 | An if inside brackets whose then or else is steps on deeper lines, as the view prints show(if x > 1 then (y = 2; y + 1) else 0) with then alone on its line, did not read back in the MCP: "nothing is named y here" (with a match in the branch, "nothing is named it"). Steps under a bare then or else line are now read as a block, as steps under an open bracket were (Editor lane, from the random round trip) | #4279 |
 | I1128 | A step before ; on the line of a match in brackets, r = (match [3, 4]; nil → 0; cons(h, t) → h · 2); show(r + 1) or x = 2; show(x + (match xs; …)), was read around the match and refused "expected a value: “((nested” isn't read"; x = 2; match [x]; nil → 0; … was refused as a match not read from text. Such a step is now a line of its own, as one before lines already was (Editor lane, from the random round trip) | #4278 |
