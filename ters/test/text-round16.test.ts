@@ -1026,6 +1026,15 @@ test("not x > 0 is told its reading inside a bigger expression too", () => {
   assert.equal(fill("a", ["x"], "show(length([1, 2]) · if not x > 0 then 1 else -2)"), "refused: not x > 0 reads as (not x) > 0: write not (x > 0)");
 });
 
+// I1124: a map or a set the views print as a table, a row an entry under
+// the name that builds it, didn't read back: "“‹as” isn't read".
+test("a map or a set printed as a table reads back", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], 'put(\n  ‹as map›\n    "a" → 2\n    "b" → -1,\n  "z",\n  1\n)'), 'a() = put(‹as map›([("a", 2), ("b", -1)]), "z", 1)');
+  assert.equal(fill("b", [], 'length(items of(\n  ‹as set›\n    "x y"\n    "b"\n))'), 'b() = length(‹items of›(‹as set›(["x y", "b"])))');
+  assert.equal(fill("c", ["x"], "if x > 0\n  then 1\n  else 2"), "c(x) =\nif x > 0 then 1 else 2");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

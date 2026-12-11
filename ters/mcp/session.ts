@@ -414,7 +414,7 @@ export class Session {
   private reading: string | null = null;
 
   private fillIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
-    text = stepsInBrackets(applyIn(text));
+    text = stepsInBrackets(applyIn(T.tablesIn(text)));
     // A record taken apart by a step written before `;`, `reading(called,
     // place) = nearest step(…); □`, is the step on a line of its own
     // (I343: it was read as a value, "nothing is named place here"); so is

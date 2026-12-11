@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I1124 | A map or a set the views print as a table, a row an entry under the name that builds it (‹as map› then "a" → 2 lines), did not read back in a Fill box or the MCP: "“‹as” isn't read". It now reads as that name given the list the rows spell, ‹as map›([("a", 2), ("b", -1)]); a set's rows are one value each, so an if's or a match's lines are not taken for one (Editor lane, from the random round trip) | #4267 |
 | I1123 | not x > 0 inside a call of several meanings, show(length(xs) · if not x > 0 then 1 else -2), lost its reading: "nothing fits whichever show, multiply or length is meant: more than needs Bool here, …"; it now says "not x > 0 reads as (not x) > 0: write not (x > 0)" there too. Found by the Editor lane's random view round trip. | #4263 |
 | I1122 | A number with a unit times an Int, show(2 m · length(xs)), was refused "multiply needs an Int here, and a number with a fraction part can't be one", though 2 m has none: it now says a number with a unit is a Float64, and as float64(n) turns an Int into one (infer.ts). Found by the Editor lane's random view round trip. | #4261 |
 | I1121 | The Steps and Nested views wrote a number with a unit without it (3 m + 1 m as 3 + 1), and Lisp wrote a Float64 as a plain number and a unit not at all: litText (render/expr.ts) writes the unit, and Lisp writes (as float64 2) and (3 m). Found by the Editor lane comparing the four text views. | #4260 |
