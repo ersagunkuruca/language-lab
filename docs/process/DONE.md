@@ -40,7 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I746 | `func(y) { y }` and `fun(y) -> y` said "no case named func": func, fun and fn with a body after their inputs are now told a function is (x) => x + 1; a program's own fn(x) still reads. Found by Editor lane QA. | #PR |
+| I746 | `func(y) { y }` and `fun(y) -> y` said "no case named func": func, fun and fn with a body after their inputs are now told a function is (x) => x + 1; a program's own fn(x) still reads. Found by Editor lane QA. | #4218 |
 | I745 | `sum(xs) / xs.length` was told length(sum(xs) / xs): a field read off a value now names the operand just before the dot, as in length(xs). Found by Editor lane QA. | #4217 |
 | I744 | `set(xs)`, Python's set of a list, was told what set's field path is ("set needs a field here, a path of fields such as …"): set given a list, or nothing, now names as set(xs) and empty set. Found by Editor lane QA. | #4214 |
 | I743 | `first(value at(m, k), else (y) => y + 0)`, a search whose answers are functions, was refused "first needs () -> a here, got (a) -> a": a lambda that takes inputs is now given by name like any other value. Found by Language lane QA. | #4213 |
