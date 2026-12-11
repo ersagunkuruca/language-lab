@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I748 | `area(biggest(xs))`, with an interface whose operation is named as its case (Area's area, as the library's Power has power) and biggest the program's own giving a Shape, was refused "area needs (a) -> Float64 here, got Shape": the operation was taken to be called on the Area record and dropped. An operation now takes a value of any type. Found by Language lane QA. | #4220 |
 | I747 | `x.toString()` crashed the Fill box with "inPlace.startsWith is not a function": hint tables read Object's own toString or constructor. They now read only their own keys, so toString() names show(x). Found by Editor lane QA. | #4219 |
 | I746 | `func(y) { y }` and `fun(y) -> y` said "no case named func": func, fun and fn with a body after their inputs are now told a function is (x) => x + 1; a program's own fn(x) still reads. Found by Editor lane QA. | #4218 |
 | I745 | `sum(xs) / xs.length` was told length(sum(xs) / xs): a field read off a value now names the operand just before the dot, as in length(xs). Found by Editor lane QA. | #4217 |

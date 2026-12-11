@@ -1126,7 +1126,10 @@ function narrow(code: Code, info: Info, top: Typed): Typed {
     cases ??= new Map(nodesOfKindIn(code.nodes, "variant").flatMap((v) => v.kind === "variant" ? v.fields.map((f) => [f, v.id] as [Id, Id]) : []));
     return cases.get(op);
   };
-  const takes = (op: Id, i: number, n: number) => { const v = caseOf(op); if (v) return n === 1 ? info.owner.get(v) ?? null : null; const f = typeOfOp(op); return f && f.params.length === n ? head(f.params[i]) : null; };
+  // I748: an interface's operation is a field of its record, but it's
+  // called on a value of any type that implements it, not on the record:
+  // area(biggest(xs)), a Shape, was kept only as Area's case.
+  const takes = (op: Id, i: number, n: number) => { if (isOperation(code, op)) return null; const v = caseOf(op); if (v) return n === 1 ? info.owner.get(v) ?? null : null; const f = typeOfOp(op); return f && f.params.length === n ? head(f.params[i]) : null; };
   const gives = (op: Id) => caseOf(op) ? head(info.typeOf.get(op)) : head(typeOfOp(op)?.ret);
   const given = new Map<Id, Set<Id>>();
   const look = (t: Typed): void => {
