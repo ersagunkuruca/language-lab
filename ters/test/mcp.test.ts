@@ -278,7 +278,7 @@ test("a match is written as the view prints it, its cases on lines or after `;`s
   assert.match(text("replace", { at: "pairs", find: "□", text: "match xs\n  nil → 0\n  cons(a, rest) →\n    match rest\n      nil → 0\n      cons(b, more) → 1 + pairs(more)" }), /\(List a\) -> b where b is a Number/);
   // Cases no type has together are refused.
   text("define", { name: "nothing", kind: "function", params: ["xs"] });
-  assert.match(call("replace", { at: "nothing", find: "□", text: "match xs; nil -> 0; cons(h, t) -> 1; other -> 2" }).text, /no data type has the cases nil, cons, other/);
+  assert.match(call("replace", { at: "nothing", find: "□", text: "match xs; nil -> 0; cons(h, t) -> 1; other -> 2" }).text, /List has no case other: the cases not written are otherwise → …, which can use xs/);
 });
 
 // Names that read as something else in round 14's rota (I218 M8, M9).
@@ -1857,6 +1857,23 @@ test("a cons case beside list patterns reads as [k, ..rest] (I912)", async () =>
   const out = text("replace", { at: "digits", find: "□", text: "match ks\n  [] → 0\n  [k] → k\n  cons(k, rest) → k * 10 + digits(rest)" });
   assert.match(out, /digits#\w+ : \(List \w+\) -> \w+/);
   assert.match(text("eval", { text: "digits([1, 2, 3])" }), /^= 33 /);
+});
+
+// I913: `other → other` after a type's cases, and a misspelled case, were
+// refused "no data type has the cases add, mul, other".
+test("a case no type has beside another type's cases names the type and the case (I913)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "Expr", kind: "type", first: "lit(n: Int)" });
+  text("add_case", { at: "Expr", case: "plus(a: Expr, b: Expr)" });
+  text("define", { name: "simp", kind: "function", params: ["e"] });
+  const refused = (body: string) => { try { text("replace", { at: "simp", find: "□", text: body }); return ""; } catch (e) { return String((e as Error).message); } };
+  assert.match(refused("match e\n  plus(a, b) → lit(0)\n  other → other"), /Expr has no case other: the cases not written are otherwise → …, which can use e/);
+  assert.match(refused("match e\n  lit(n) → 1\n  plas(a, b) → 2"), /Expr has no case plas(?!:)/);
 });
 
 // I911: `clean(t) = lowercase(t)` makes t lowercase's two inputs as one
