@@ -1945,6 +1945,8 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?last$/u.test(call[1])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${/\./.test(call[1]) ? call[1].slice(0, call[1].lastIndexOf(".")) : call[2].trim() || "xs"}), 0, otherwise)` };
     // I739: as list(s) on a Set was asked whether as int was meant.
     if (!alts.length && /^(as list|to list|list|as array|to array|toList|to_list|tolist|to_a)$/.test(call[1]) && topLevel(call[2])?.length === 1) return { error: `there's no function named ${call[1]}: a set's items as a list are items of(${call[2].trim()}), a map's entries of(${call[2].trim()})` };
+    // I1103: isNaN(x) said only that there's no function named isNaN.
+    if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?(isNaN|isnan|is_nan|isFinite|isfinite|is_finite|isInfinite|isinf|is_infinite)$/u.test(call[1])) return { error: `there's no function named ${call[1]}: a Float64 is always finite: there's no not-a-number or infinity to check; a bound with no end is an Extended` };
     if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?(fold|foldl|foldr|reduce|inject)$/u.test(call[1])) return { error: `there's no function named ${call[1]}: a fold is written over a type's cases, in the case analysis rows (fold xs · a type); sum(xs) adds a list up` };
     // A method call: the function is called on the value (I538:
     // t.upper() said only that there's no function named t.upper).
