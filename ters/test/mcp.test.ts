@@ -2012,3 +2012,20 @@ test("a recursive call written as a list's item is said to make a list holding i
   assert.match(why, /go's answer would be a list holding itself: \[x, go\(…\)\] holds go's whole list as one item, where cons\(x, go\(…\)\) puts x in front of it/);
   assert.match(text("replace", { at: "go", find: "□", text: "match xs\n  [] → []\n  [h, ..t] → cons(h, go(t))" }), /go#\w+ : \(List \w+\) -> List \w+/);
 });
+
+// I921: a definition named without its inputs where a value goes, `"x" ++
+// q` for "x" ++ q(n - 1), was refused "expected Text, got (a) -> Text".
+test("a definition named without its inputs where a value goes is told to take them (I921)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "q", kind: "function", params: ["n"] });
+  assert.match(call("replace", { at: "q", find: "□", text: 'if n = 0 then "" else "x" ++ q' }).text, /q is a function of 1 input, used here as Text: give it its inputs, q\(…\)/);
+  assert.match(text("replace", { at: "q", find: "□", text: 'if n = 0 then "" else "x" ++ q(n - 1)' }), /q#\w+ : \(\w+\) -\[Diverge\]-> Text/);
+  // Handed over as a value where a function goes, it is fine.
+  text("define", { name: "qs", kind: "function", params: ["ns"] });
+  assert.match(text("replace", { at: "qs", find: "□", text: "map(ns, q)" }), /qs#\w+ : \(List \w+\) -\[Diverge\]-> List Text/);
+});

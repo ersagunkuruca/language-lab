@@ -1955,6 +1955,11 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (!alts.length && /^(as list|to list|list|as array|to array|toList|to_list|tolist|to_a)$/.test(call[1]) && topLevel(call[2])?.length === 1) return { error: `there's no function named ${call[1]}: a set's items as a list are items of(${call[2].trim()}), a map's entries of(${call[2].trim()})` };
     // I1111: trim(x) was asked "did you mean trig?", x.trim() told trim(x).
     if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?(trim|strip|lstrip|rstrip|trimStart|trimEnd|trim_start|trim_end|chomp|trimmed|stripped)$/u.test(call[1])) return { error: `there's no function named ${call[1]}: the library has none that cuts the spaces off a text` };
+    // I1115: even(x) was asked "did you mean event?": the library has no
+    // even or odd, and a number is even when its remainder by 2 is 0.
+    const parity = !alts.length ? /^(?:([\p{L}_][\p{L}\p{N}_' ]*)\.)?(?:is[ _]?)?(even|odd|Even|Odd)p?$/u.exec(call[1]) : null;
+    const parityOf = parity && (parity[1]?.trim() || (topLevel(call[2])?.length === 1 ? call[2].trim() : ""));
+    if (parity && parityOf && !(parity[1] && call[2].trim())) return { error: `there's no function named ${call[1]}: a number is ${parity[2].toLowerCase()} when remainder(${parityOf}, 2) ${/even/i.test(parity[2]) ? "=" : "≠"} 0` };
     // I1103: isNaN(x) said only that there's no function named isNaN.
     if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?(isNaN|isnan|is_nan|isFinite|isfinite|is_finite|isInfinite|isinf|is_infinite)$/u.test(call[1])) return { error: `there's no function named ${call[1]}: a Float64 is always finite: there's no not-a-number or infinity to check; a bound with no end is an Extended` };
     if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?(fold|foldl|foldr|reduce|inject)$/u.test(call[1])) return { error: `there's no function named ${call[1]}: a fold is written over a type's cases, in the case analysis rows (fold xs · a type); sum(xs) adds a list up` };
