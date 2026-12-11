@@ -424,7 +424,12 @@ export class Session {
     const head = semi > 0 ? text.slice(0, semi) : "";
     const apart = /^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*\([^()]*\)\s*=(?![=>])/u.test(head);
     const step = /^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*=(?![=>])/u.test(head);
-    if (semi > 0 && !head.includes("\n") && (apart || (step && text.slice(semi + 1).includes("\n")))) return this.fillIn(code, names, hole, `${head.trim()}\n${text.slice(semi + 1).replace(/^[ \t]+/, "")}`, def, as);
+    // So is one on the same line as a match, in brackets or after it,
+    // `x = 2; show(x + (match xs; nil → 0; …))` or `x = 2; match [x]; nil →
+    // 0; …` (I1128: read around the match as `((nested…`, "“((nested” isn't
+    // read", or as a match's case).
+    const matched = nestedMatches(text).length > 0 || /^\s*(?:match|fold|handle)\s/.test(text.slice(semi + 1));
+    if (semi > 0 && !head.includes("\n") && (apart || (step && (text.slice(semi + 1).includes("\n") || matched)))) return this.fillIn(code, names, hole, `${head.trim()}\n${text.slice(semi + 1).replace(/^[ \t]+/, "")}`, def, as);
     const branches = this.ifLinesIn(code, names, hole, text, def, as);
     if (branches) return branches;
     const steps = this.stepsIn(code, names, hole, text, def, as);

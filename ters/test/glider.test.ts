@@ -1,8 +1,9 @@
-// Glider (examples/glider-page, G29a, GAME-3D-2026-12-11): a paper glider
-// over hills, flown a tick at a time. Interpreted here: it glides down
-// slowly with no key held, trades speed for height nose up and stalls,
-// turns when it leans, crashes on the ground and starts over, and the
-// frame draws the hills and the glider.
+// Glider (examples/glider-page, G29a and G29b, GAME-3D-2026-12-11): a paper
+// glider over hills, flown a tick at a time. Interpreted here: it glides
+// down slowly with no key held, trades speed for height nose up and
+// stalls, turns when it leans, crashes on the ground and starts over;
+// flying through a ring counts it, landing on the pad after every ring
+// wins, landing anywhere else crashes, and dusk ends the flight.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -26,6 +27,14 @@ const ticks = (f: Value, n: number) => { for (let k = 0; k < n; k++) f = call("t
 const plane = (f: Value) => { const g = (f as Rec).fields[0] as Rec, at = g.fields[0] as Rec; return { x: at.fields[0] as number, y: at.fields[1] as number, z: at.fields[2] as number, speed: g.fields[1] as number, heading: g.fields[2] as number, pitch: g.fields[3] as number }; };
 const over = (f: Value) => { const g = plane(f); return g.y - (call("height", g.x, g.z) as number); };
 const down = (f: Value) => (f as Rec).fields[3] as number;
+const passed = (f: Value) => (f as Rec).fields[4] as number;
+const ended = (f: Value) => (f as Rec).fields[6] as number;
+// A flight with the glider put somewhere, as the page keeps one:
+// (plane, keys, spare, down, passed, clock, ended).
+const g0 = (start.fields[0] as Rec), v0 = g0.fields[0] as Rec;
+const at = (x: number, y: number, z: number, heading: number, speed: number, rings: number, clock = 0): Value =>
+  ({ ...start, fields: [{ ...g0, fields: [{ ...v0, fields: [x, y, z] }, speed, heading, g0.fields[3], 0] }, start.fields[1], 0, 0, rings, clock, 0] });
+const ground = (x: number, z: number) => call("height", x, z) as number;
 
 test("glider: checked, and with no key held it glides down slowly and steadily", () => {
   assert.deepEqual(info.errors.map((e) => e.message), []);
@@ -70,4 +79,32 @@ test("glider: the hills' mesh is a 65 by 65 grid of corners, two triangles a squ
   const count = (l: Value) => { let k = 0; for (let c = l as Rec; c.fields.length; c = c.fields[1] as Rec) k++; return k; };
   assert.equal(count(m.fields[0]), 65 * 65);
   assert.equal(count(m.fields[1]), 64 * 64 * 6);
+});
+
+test("glider: flying through the next ring counts it; going round it doesn't", () => {
+  // The first ring's middle is (0, 175, -400), facing north (+z).
+  assert.equal(passed(ticks(at(0, 175, -402, 0, 14, 0), 20)), 1);
+  assert.equal(passed(ticks(at(0, 175 + 20, -402, 0, 14, 0), 20)), 0, "over its rim");
+  assert.equal(passed(ticks(at(0, 140, -402, 0, 14, 1), 20)), 1, "not the next ring");
+});
+
+test("glider: every ring flown and down on the pad, slow and level, wins", () => {
+  // The pad is at (700, 780), running at heading 0.14.
+  const f = ticks(at(700, ground(700, 770) + 0.8, 770, 0.14, 13, 4), 60);
+  assert.equal(ended(f), 1);
+  assert.equal(down(f), 0);
+  const later = ticks(f, 60);
+  assert.deepEqual(later, f, "a landed flight stays as it ended");
+});
+
+test("glider: down anywhere else, or before every ring, crashes", () => {
+  assert.ok(down(ticks(at(300, ground(300, -200) + 0.3, -200, 0, 13, 4), 60)) > 0, "off the pad");
+  assert.ok(down(ticks(at(700, ground(700, 770) + 0.8, 770, 0.14, 13, 3), 60)) > 0, "a ring missed");
+  assert.ok(down(ticks(at(700, ground(700, 770) + 0.8, 770, 0.14, 22, 4), 60)) > 0, "too fast");
+});
+
+test("glider: dusk ends a flight still in the air", () => {
+  const f = ticks(at(0, 175, -700, 0, 14, 0, 10800 - 5), 10);
+  assert.equal(ended(f), 2);
+  assert.match(call("status", f) as string, /Dusk fell/);
 });
