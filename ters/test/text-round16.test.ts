@@ -1080,6 +1080,15 @@ test("an if's branch of steps inside brackets reads back", () => {
   assert.equal(fill("b", ["x"], "show(\n  if x > 1\n    then\n      it = [x]\n      match it\n        nil → 1\n        cons(h, t) → h\n    else 0\n)"), "b(x) =\nshow(\nif x > 1\nthen\nit = [x]\nmatch it\nnil → 1\ncons(h, t) → h\nelse 0\n)");
 });
 
+// I1130: not with a number written before a comparison, not 1 > 0, said
+// only "not needs Bool here, and a number isn't one" (the page's Fill box
+// too), where not x > 0 is told how it reads.
+test("not 1 > 0 is told its reading like not x > 0", () => {
+  const { fill } = session();
+  assert.equal(fill("a", [], "print(show(not 1 > 0))"), "refused: not 1 > 0 reads as (not 1) > 0: write not (1 > 0)");
+  assert.equal(fill("b", [], "show(not 1)"), "refused: not needs Bool here, and a number isn't one");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
