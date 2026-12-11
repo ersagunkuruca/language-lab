@@ -413,7 +413,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // A big frame counts for more (C339): housefit's pass back, 88 locals
     // 1008 calls deep, ran out of Node's stack under DEPTH plain calls.
     const w = 1 + (f.locals.length >> 5), up = w === 1 ? "depth++" : `depth += ${w}`, down = w === 1 ? "depth--" : `depth -= ${w}`;
-    return [`function ${names[i]}(${ps}) {\n  if (depth > ${DEPTH}) {\n    if (lifts >= ${LIFTS}) return R.drive(${gens[i]}(${ps}));\n    const d = depth;\n    depth = ${DEPTH - SLACK};\n    lifts++;\n    try { return R.drive(${gens[i]}(${ps})); } finally { depth = d; lifts--; }\n  }\n  ${up};\n  const r = ${names[i]}$b(${ps});\n  ${down};\n  return r;\n}`, plain, ...plainCopy(), func(f, i, deep.get(i)!)];
+    return [`function ${names[i]}(${ps}) {\n  if (depth > ${DEPTH}) return R.drive(${gens[i]}(${ps}));\n  ${up};\n  const r = ${names[i]}$b(${ps});\n  ${down};\n  return r;\n}`, plain, ...plainCopy(), func(f, i, deep.get(i)!)];
   });
   const text = parts.flat();
   const printed = (i: number) => !only || only.has(i);
@@ -440,9 +440,8 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   });
   const head = [
     ...(fuel ? ["let fuel = Infinity;"] : []),
-    // Plain calls of functions with a heap copy on JavaScript's stack now,
-    // and the heap runs (R.drive) that gave them room again (LIFTS).
-    "let depth = 0, lifts = 0;",
+    // Plain calls of functions with a heap copy on JavaScript's stack now.
+    "let depth = 0;",
     ...(ir.partSlots ? [`let ${ir.partSlots.map((_, j) => `p$${j + 1}`).join(", ")};`] : []),
     ...[...classes].map(([key, c]) => {
       const variant = key.slice(0, key.lastIndexOf("/")), n = Number(key.slice(key.lastIndexOf("/") + 1));
@@ -1331,14 +1330,6 @@ function zero(t: LType, made: (variant: Id, xs: string[]) => string): string {
 }
 
 const DEPTH = 1000;
-// A heap run started past DEPTH gives plain calls inside it SLACK more
-// (I752b), as long as no more than LIFTS of them are running. Without
-// it, a program that went DEPTH deep once and goes on in a heap run (a
-// chain of tail calls through a handler's cases, as simulated's await,
-// whose frames below never return) ran every later call of a heap copy's
-// function, however shallow, as a heap run of its own: quorum spent half
-// its time making generators. The stack holds at most LIFTS · SLACK more.
-const SLACK = 32, LIFTS = 8;
 
 // The functions with a heap copy, each with the functions of its cycle
 // (the ones it calls that call it back): those in a cycle of two or more,
