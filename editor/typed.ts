@@ -449,6 +449,17 @@ export function missingName(reason: string): string | undefined {
 }
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
+  // I1144: item at(xs, 0, otherwise book(…)) said "there's no function
+  // named otherwise book": the hints write the stand-in's place as
+  // `otherwise`, and the value goes there alone.
+  const otherwise = /^(?:there's no function named|nothing is named) otherwise\s/.test(error) ? /\botherwise\s+(?=\S)/.exec(bare) : null;
+  if (otherwise) {
+    let k = otherwise.index + otherwise[0].length, depth = 0;
+    for (; k < text.length; k++) { const c = text[k]; if ("([{".includes(c)) depth++; else if (")]}".includes(c)) { if (--depth < 0) break; } else if (c === "," && !depth) break; }
+    const v = text.slice(otherwise.index + otherwise[0].length, k).trim();
+    const call = [...text.slice(0, otherwise.index).matchAll(/(item at|value at)\s*\(/g)].at(-1)?.[1] ?? "item at";
+    return `otherwise isn't written: the value given when there's none goes alone, as in ${call}(${call === "value at" ? "m, k" : "xs, i"}, ${v})`;
+  }
   // I1142: set(out, b, true), out a field of the program's Book, said
   // "nothing is named out here; did you mean put?": a field is named by a
   // path, set((b) => b.out, b, true), or read off a value, b.out.
@@ -764,7 +775,7 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   const whys = kept.length ? kept : why;
   const firstKept = (whys === why ? first! : { ...first!, reason: whys[0] }) as TEdit & { ok: false };
   const plainly0 = short && (short.sure || whys.some((w) => w.startsWith(`${short.name} takes ${short.k} input`))) ? { ...firstKept, reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}${short.name === "sort" && short.given === 2 ? ": sort with(list, order) takes an order of two items, sort by(list, key) a key" : ""}` } : refusal(firstKept, whys, overloaded(r, all));
-  const plainly = { ...plainly0, reason: ownLacks(code, all, info, scope, text, caseLacks(code, all, text, (plainly0 as { reason: string }).reason)) }, refused = listsJoined(plainly, text);
+  const plainly = { ...plainly0, reason: firstElse(ownLacks(code, all, info, scope, text, caseLacks(code, all, text, (plainly0 as { reason: string }).reason))) }, refused = listsJoined(plainly, text);
   // A call of two inputs given them the other way round (I707: drop(2, xs)
   // said only that drop needs List a here): told alone when swapping them
   // fits.
@@ -2725,6 +2736,14 @@ function caseLacks(code: Code, names: Names, text: string, reason: string): stri
   const fs = (code.nodes[v] as NodeOf<"variant">).fields.map((f) => names[f]).filter(Boolean);
   if (fs.includes(m![1])) return reason;
   return `${names[v]} has no field named ${m![1]}${fs.length ? `: ${fs.length === 1 ? `its one field is ${fs[0]}` : `its fields are ${fs.slice(0, -1).join(", ")} and ${fs[fs.length - 1]}`}` : ""}`;
+}
+// I1145: first(sort by(bs, key), else none) said "first needs () -> List
+// Book or () -> List Date here, got () -> Optional a": the search and its
+// else are said as what they give, and a list's first item is item at.
+function firstElse(reason: string): string {
+  const m = /^first needs \(\) -> (.+?)(?: or \(\) -> .+?)? here, got \(\) -> (.+)$/.exec(reason);
+  if (!m) return reason;
+  return `first's search gives ${m[1]} and its else gives ${m[2]}, but both must be one type${/^List\b/.test(m[1]) ? "; a list's first item is item at(xs, 0, stand-in), and first(one of(xs), else …) is a search's first answer" : ""}`;
 }
 function operandBefore(text: string): string {
   let depth = 0, i = text.length - 1;
