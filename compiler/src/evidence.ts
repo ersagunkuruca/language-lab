@@ -69,9 +69,11 @@ export function withEvidence(code: Code, info: Info, names: Names, roots: Id[]):
   return { code, info, names };
 }
 
-// A case that ends calling the rest, and does nothing else that could be
-// told apart (performs nothing, keeps no rest), answers in place: `tell(x)
-// with rest → rest(unit)` is `tell(x) → unit`. Every case of an operation
+// A case that ends calling the rest, once, and keeps no other hold of it
+// answers in place: `tell(x) with rest → rest(unit)` is `tell(x) → unit`.
+// What it does before (lets, calls, its own performs) runs where it ran:
+// a case is made where its handler is, so its performs go to the handlers
+// outside, as a case taking the rest's did. Every case of an operation
 // answered later that is so becomes a case that answers, and the operation
 // one answered at once, so evidence passing takes it (I833: compiled
 // JavaScript and WASI ran out of stack calling a thousand rests). As
@@ -84,23 +86,6 @@ function tailAnswered(code: Code, info: Info, names: Names): Code | null {
     const n = code.nodes[id];
     if (n.kind === "arm" && later.has(n.variant)) { const xs = arms.get(n.variant) ?? []; xs.push(n); arms.set(n.variant, xs); }
   }
-  // What a case may do besides calling the rest: lets, and calls of cases
-  // of data and of functions that perform nothing and take no function.
-  const pureCall = (c: Node & { kind: "call" }): boolean => {
-    const f = code.nodes[c.fn];
-    if (f?.kind === "lambda") return true;
-    if (f?.kind !== "ref") return false;
-    const t = code.nodes[f.target];
-    if (t?.kind === "variant") return !info.owner.get(f.target) || !(code.nodes[(code.nodes[info.owner.get(f.target)!] as NodeOf<"def">)?.body ?? ""] as NodeOf<"typedef"> | undefined)?.effect;
-    const s = t?.kind === "builtin" ? SIGS[f.target]?.(new Subst()) : t?.kind === "def" ? info.schemes.get(f.target)?.type : undefined;
-    if (s?.t !== "fn") return false;
-    const z = info.subst.resolve(s);
-    if (z.t !== "fn") return false;
-    const effs = (t?.kind === "builtin" ? z.eff : info.subst.resolveRow(z.eff));
-    // An open row with no function given performs nothing of its own; a
-    // Diverge's stop ends the program wherever the case runs.
-    return effs.effs.every((x) => x === DIVERGE) && !z.params.some((p) => info.subst.resolve(p).t === "fn");
-  };
   // The call of the rest the case ends with, under its lets, if any.
   const tailOf = (body: Id, rest: Id): Id | null => {
     const n = code.nodes[body];
@@ -125,8 +110,7 @@ function tailAnswered(code: Code, info: Info, names: Names): Code | null {
       for (const x of subtree(code, a.body)) {
         const n = code.nodes[x];
         if (n.kind === "ref" && n.target === rest && x !== (code.nodes[at] as NodeOf<"call">).fn) return false;
-        if (n.kind === "match" || n.kind === "fold") return false;
-        if (isCall(n) && x !== at && (n.given || !pureCall(n as Node & { kind: "call" }))) return false;
+        if (n.kind === "fold") return false;
       }
       these.push([a, at]);
       return true;

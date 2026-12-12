@@ -34,6 +34,9 @@ const programs: [string, string][] = [
   // and the program trapped (I580).
   ["(0, 5)\n", "print(show(with state(0, () => handle { give(1); put state(5); 0 }; give(x) with rest → rest(unit))))"],
   ["(0, 10)\n", "print(show(with state(0, () => handle given(4); give(x) with rest → { put state(get state() + x); rest(unit) })))"],
+  // Such a case, its put before the rest, answers in place (effects step
+  // 3a): a hundred thousand gives no longer keep a rest each.
+  ["(0, 100000)\n", "print(show(with state(0, () => handle given(100000); give(x) with rest → { put state(get state() + 1); rest(unit) })))"],
   ["(0, 10)\n", "print(show(with state(0, () => handle counted(4); give(x) with rest → rest(unit))))"],
   // An abort after an operation answered later, inside attempt, with the
   // handler outside it: State's case runs the rest once attempt has
