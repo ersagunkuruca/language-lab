@@ -202,6 +202,15 @@ export function signAnalysis(code: Code) {
       return holds ? at : c === 0 ? NONZERO : ANY;
     }
     if (f && (LESS.has(f) || f === INT_OPS.less)) {
+      // x < y says y − x is above 0 and x − y below it, and x ≥ y the
+      // other way, 0 included: Float64's too, as it keeps the numbers under
+      // its least normal one (I934).
+      const sn = code.nodes[subject], sf = isCall(sn) && sn.args.length === 2 ? target(sn.fn) : undefined;
+      if (sf && (SUB.has(sf) || sf === INT_OPS.sub) && x !== undefined && y !== undefined && isCall(sn)) {
+        const [l, r] = sn.args;
+        if (alike(l, y, 0, as) && alike(r, x, 0, as)) return holds ? POS : NEG | ZERO;
+        if (alike(l, x, 0, as) && alike(r, y, 0, as)) return holds ? NEG : POS | ZERO;
+      }
       // x < c: the subject is left; c < x: it is right.
       if (is(x) && numLit(y, env) !== null) { const c = numLit(y, env)!; return holds ? (c <= 0 ? NEG : ANY) : (c > 0 ? POS : c === 0 ? NONNEG : ANY); }
       if (is(y) && numLit(x, env) !== null) { const c = numLit(x, env)!; return holds ? (c >= 0 ? POS : ANY) : (c < 0 ? NEG : c === 0 ? NEG | ZERO : ANY); }
