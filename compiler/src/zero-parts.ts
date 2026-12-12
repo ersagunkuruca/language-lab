@@ -795,13 +795,23 @@ function zeroPartsIn(ir0: CoreIR, roots: number[], algebras: Map<Id, Algebra>): 
     // Only a 0 put here is dropped from a sum: a 0 the program adds itself
     // may be there to make −0 into 0 (atan2 reads them apart).
     const isZero = (e: SExpr) => e === zero;
+    // A local a finiteness check reads (an overflow's stop) keeps the
+    // value it is set to: 0 · x is 0 only for a finite x, and an ∞ there
+    // stops the program on every target (I827).
+    const checked = new Set<number>();
+    (function walk(e: SExpr) {
+      if (e.k === "if" && e.check) (function reads(c: SExpr) { if (c.k === "local") checked.add(c.i); kids(c).forEach(reads); })(e.cond);
+      kids(e).forEach(walk);
+    })(f.body);
+    const kept = new Set<SExpr>();
     const rw = (e: SExpr): SExpr => {
+      if (e.k === "let" && checked.has(e.i)) kept.add(e.value);
       // A Float64 read that is always 0.
-      if ((e.k === "get" || e.k === "field" || e.k === "local" || e.k === "cap" || e.k === "op") && values.get(e) === false && pure(e)) { dropped++; return zero; }
+      if (!kept.has(e) && (e.k === "get" || e.k === "field" || e.k === "local" || e.k === "cap" || e.k === "op") && values.get(e) === false && pure(e)) { dropped++; return zero; }
       // A finiteness check (x − x is 0 only for a finite x) is kept as written.
       const r0 = e.k === "if" && e.check ? { ...e, then: rw(e.then), else: rw(e.else) } : mapKids(e, rw);
       const r: SExpr = r0.k === "call" && calls.has(e) ? { ...r0, fn: calls.get(e)! } : r0;
-      if (r.k === "op") {
+      if (r.k === "op" && !kept.has(e)) {
         const [a, b] = r.args;
         switch (r.op) {
           case "mul": if ((isZero(a) && pure(b)) || (isZero(b) && pure(a))) { dropped++; return zero; } break;
