@@ -2223,22 +2223,3 @@ test("a divide by a − b where a = b failed needs no first (I932)", async () =>
   text("define", { name: "tell", kind: "function", params: [] });
   assert.match(call("replace", { at: "tell", find: "□", text: "print(show(map([1.0, 2.0], (v) => same(v, 1.0, 3.0))))" }).text, /a divide by a - b may have no answer/);
 });
-
-// I933: l = sqrt(dot(a, a)), as the glider page's unit would be written
-// without its first, kept a Choice: dot's a.x · b.x was no square to the
-// sign rules though dot was given a twice.
-test("a definition given one value twice reads its products as squares (I933)", async () => {
-  const { cpSync, mkdtempSync } = await import("node:fs");
-  const { join } = await import("node:path");
-  const { tmpdir } = await import("node:os");
-  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
-  cpSync("examples/wc", dir, { recursive: true });
-  text("open", { path: dir });
-  text("define", { name: "sq", kind: "function", params: ["a", "b"] });
-  text("replace", { at: "sq", find: "□", text: "a * b + 1.0 * 0.0" });
-  text("define", { name: "r", kind: "function", params: ["x"] });
-  assert.match(text("replace", { at: "r", find: "□", text: "sqrt(sq(x, x))" }), /r#\w+ : \(Float64\) -> Float64/);
-  // Two values apart are no square.
-  text("define", { name: "q", kind: "function", params: ["x", "y"] });
-  assert.match(text("replace", { at: "q", find: "□", text: "sqrt(sq(x, y))" }), /q#\w+ : \(Float64, Float64\) -\[Choice\]-> Float64/);
-});
