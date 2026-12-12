@@ -2025,8 +2025,16 @@ static void u_gone(void *c, void *x) { (void)c; uv *v = x; if (u_focused == v) u
 // A canvas's frame (G29f1): what each pass draws, a line each, its words
 // summed (FNV-1a), printed under the canvas.
 static uint32_t u_fnv(uint32_t h, const uint32_t *w, size_t n) { for (size_t i = 0; i < n; i++) { h ^= w[i]; h *= 16777619u; } return h; }
+// Built with -DTERS_GPU_SHOT, each frame is drawn offscreen too (G29f2,
+// c-gpu.ts GPU_SHOT_C).
+#ifdef TERS_GPU_SHOT
+static void tg_shot(double w, double h, const ters_pass *p, size_t n);
+#endif
 static void u_gpu(void *c, void *x, double w, double h, const ters_pass *p, size_t n) {
   (void)c; uv *v = x;
+#ifdef TERS_GPU_SHOT
+  tg_shot(w, h, p, n);
+#endif
   size_t cap = 256 + n * 128, at = 0;
   for (size_t i = 0; i < n; i++) cap += p[i].n * 160 + p[i].tn + p[i].cn;
   free(v->gpu); v->gpu = malloc(cap);

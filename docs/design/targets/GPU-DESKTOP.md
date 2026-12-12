@@ -78,6 +78,12 @@ MSL or HLSL printers could replace it per platform later.
    then every instance is drawn. Test on Linux with lavapipe: draw the
    glider's frames offscreen and compare them with the page's
    screenshots, within a small difference per pixel.
+   Built (12-12): `compiler/src/c-gpu.ts` GPU_C (`ters_gpu_new`,
+   `ters_gpu_frame`) and GPU_SHOT_C (offscreen, for tests). The page's
+   CPU drawing (raster.ts) stands in for the screenshot: the glider's
+   first frame from C matches it but for 0.0003% of its pixels (an edge
+   pixel on the other side). CI fetches lavapipe and wgpu-native
+   (ters/test/wgpu-cpu.sh) only in the shares that run c-gpu.test.ts.
 3. **G29f3 macOS.** Screen.m gives the canvas a CAMetalLayer view.
    wgpu-native makes its surface from that layer, and CVDisplayLink
    drives the frames. Keys come from the desktop input that exists.
