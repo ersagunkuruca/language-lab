@@ -40,6 +40,14 @@ const programs: Program[] = [
     passed: true,
   },
   {
+    // A match with otherwise on the path, its cases performing (I842).
+    want: "[11, 200, 0]\n",
+    effects: [["Ask", "ask(q: Text) returns Int"]],
+    defs: [["pick", [], "{ xs = one of([[1], [2, 3], []]); match xs\n  [a] → a + ask(\"one\")\n  otherwise → length(xs) * ask(\"many\") }"]],
+    main: "print(show(handle all(pick()); ask(q) → if q = \"one\" then 10 else 100))",
+    passed: true,
+  },
+  {
     // A search given a function from its caller (counted's f, whose
     // effects the caller fills) is left to the targets' own search, the
     // handler around it on the stack; the other search in main is still
