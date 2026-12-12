@@ -40,6 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I1149 | A case with fields written bare in an equality, keep(ms, (m) => m = deposit), said "equal works only on plain data (no functions inside)"; now "deposit is a case with a field, written here without it: a match tells cases apart, as in match m, then deposit(amount) → true and otherwise → false" | (this PR) |
+| I1150 | A case written without its fields whose value read them off the matched name, match m / deposit → m.amount, said only that amount belongs to one case of Move; now "the case deposit → names its field amount: write amount, not m.amount" | (this PR) |
 | I1147 | Two texts added where one field name is also a library function (s.name + s.group) said "nothing fits whichever add or name is meant" with no ++; now "add works only on a Number, and a Text isn't one; ++ joins texts" | #4325 |
 | I1148 | text(n) said only "text needs () -[View]-> Text here, got Int"; now adds that text draws a view's text on a page and show gives a value's text | #4325 |
 | I1146 | The hints wrote item at's last input as `otherwise` (item at(xs, 0, otherwise)), which reads as something to type (I1144); they write stand-in now. I1144's value at text said value at(m, k, …) takes a stand-in, but value at takes 2: a map's default is first(value at(m, k), else d), and value at(m, k, 0) as a newcomer writes it now says so after "value at takes 2 inputs, given 3". | #4323 |
