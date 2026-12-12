@@ -144,7 +144,7 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
       if (f?.kind === "lambda") return f.body !== undefined && (chooses(f.body, orig) || n.args.some((a) => chooses(a, orig)));
       return callChooses(n.fn, orig) || chooses(n.fn, orig) || n.args.some((a) => chooses(a, orig));
     }
-    if (n.kind === "match") return chooses(n.scrutinee, orig) || n.arms.some((a) => chooses((nodes[a] as NodeOf<"arm">).body, orig));
+    if (n.kind === "match") return chooses(n.scrutinee, orig) || n.arms.some((a) => chooses((nodes[a] as NodeOf<"arm">).body, orig)) || (n.otherwise !== null && chooses(n.otherwise, orig));
     if (n.kind === "fold") return chooses(n.scrutinee, orig) || n.arms.some((a) => chooses((nodes[a] as NodeOf<"arm">).body, orig));
     return false;
   };
@@ -164,7 +164,7 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
     const n = nodes[id];
     if (n.kind === "fold") throw new Left(`a fold on a search's path (in ${curDef})`);
     if (n.kind === "match") {
-      if (n.otherwise || n.name || n.arms.some((a) => opArm(a))) throw new Left("a handler on a search's path");
+      if (n.arms.some((a) => opArm(a))) throw new Left("a handler on a search's path");
       return cps(n.scrutinee, sv, (v, s1) => {
         // The rest once, as a function each case's end calls.
         const x = binder("answer"), s2 = binder("so far");
@@ -175,8 +175,11 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
             return { ...m, body: cps(m.body, s1, (v2, s3) => call(ref(j), [v2, ref(s3)]), orig) } as Node;
           });
           for (const m of arms) nodes[m.id] = m;
+          // The rest of the cases, and the name the value is given (`as`),
+          // as any case.
+          const otherwise = n.otherwise === null ? null : cps(n.otherwise, s1, (v2, s3) => call(ref(j), [v2, ref(s3)]), orig);
           const out = freshId();
-          nodes[out] = { ...n, id: out, scrutinee: v } as Node;
+          nodes[out] = { ...n, id: out, scrutinee: v, otherwise } as Node;
           return out;
         });
       }, orig);
@@ -336,7 +339,7 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
       for (const y of subtree({ nodes, defs }, root)) {
         if (kind === "leave") return;
         const m = nodes[y];
-        if (m?.kind === "match" && (m.otherwise || m.name)) { kind = "leave"; return; }
+        if (m?.kind === "match" && m.arms.some((a) => opArm(a))) { kind = "leave"; return; }
         if (m?.kind === "call" && !isCall(m)) { kind = "leave"; return; }
         if (!isCall(m)) continue;
         const f = nodes[m.fn];
@@ -396,7 +399,8 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
     if (n.kind === "match" || n.kind === "fold") {
       const sc = plain(n.scrutinee, orig, onPath);
       for (const a of n.arms) { const m = nodes[a] as NodeOf<"arm">; nodes[a] = { ...m, body: plain(m.body, orig, onPath) } as Node; }
-      nodes[id] = { ...n, scrutinee: sc } as Node;
+      const otherwise = n.kind === "match" && n.otherwise !== null ? plain(n.otherwise, orig, onPath) : null;
+      nodes[id] = (n.kind === "match" ? { ...n, scrutinee: sc, otherwise } : { ...n, scrutinee: sc }) as Node;
       return id;
     }
     if (n.kind === "call") throw new Left("a relation used where a search is");
