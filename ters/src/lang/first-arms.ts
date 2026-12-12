@@ -168,7 +168,10 @@ export function firstArms(code: Code, info: Info, names: Names): { code: Code; i
   }
   let taken = 0;
   for (const [s, th] of thunks) {
-    if (take.has(s)) { nodes[s] = { ...nodes[(nodes[th] as { body: Id }).body], id: s } as Node; taken++; }
+    // (The thunk and its body's copy go: left in, the body's parts would
+    // have two parents, and a test around the first, `if l > 0 then … 1 /
+    // l`, would be read off the orphan, I933.)
+    if (take.has(s)) { const b = (nodes[th] as { body: Id }).body; nodes[s] = { ...nodes[b], id: s } as Node; delete nodes[b]; delete nodes[th]; taken++; }
     else nodes[s] = code.nodes[s];
   }
   if (!taken) { if (!whole) noneTaken.set(key, true); return { code, info, names, taken: 0 }; }
