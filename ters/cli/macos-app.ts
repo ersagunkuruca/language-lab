@@ -32,7 +32,7 @@ function macSound(): string {
 const MIC = "  <key>NSMicrophoneUsageDescription</key><string>This page listens to it.</string>\n";
 const ASKABLE = ["NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSLocationWhenInUseUsageDescription", "NSLocationUsageDescription"].map((k) => `  <key>${k}</key><string>This page asks for it.</string>\n`).join("");
 
-export function macosAppFolder(title: string, c: string, sound?: AppSound): Record<string, string | Uint8Array> {
+export function macosAppFolder(title: string, c: string, sound?: AppSound, baked: Record<string, Uint8Array> = {}): Record<string, string | Uint8Array> {
   const id = nativeAppId(title);
   const app = `${title.replace(/["$`\\/]/g, "")}.app`;
   // A canvas's frames on the GPU (G29f3, GPU-DESKTOP.md): gpu.c (c-gpu.ts)
@@ -44,6 +44,9 @@ export function macosAppFolder(title: string, c: string, sound?: AppSound): Reco
     ...(gpu ? { "gpu.c": gpuSource(c) } : {}),
     // The recordings the page plays (C217), copied into the app by build.sh.
     ...Object.fromEntries(Object.entries(sound?.files ?? {}).map(([a, b]) => [`recordings/${a}`, b])),
+    // The answers it reads back baked (G29f5, BAKING.md), baked/<key>.bin,
+    // copied into the app's Resources by build.sh, where the C looks.
+    ...baked,
     "Info.plist": `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -89,6 +92,7 @@ mkdir -p "$APP/Contents/Frameworks" && cp build/wgpu/${WGPU_WHEELS.arm64.lib} "$
 xcrun clang -target "$TARGET" build/page.o build/screen.o${gpu ? " build/gpu.o -Lbuild/wgpu -lwgpu_native-release -Wl,-rpath,@executable_path/../Frameworks -framework Metal" : ""} -o "$APP/Contents/MacOS/page" -fobjc-arc -fobjc-link-runtime -framework Foundation -framework AppKit -framework QuartzCore -framework CoreGraphics -framework CoreVideo -framework AVFoundation -framework CoreLocation -framework UserNotifications -lm
 cp Info.plist "$APP/Contents/"
 if [ -d recordings ]; then mkdir -p "$APP/Contents/Resources" && cp -R recordings/. "$APP/Contents/Resources/"; fi
+if [ -d baked ]; then mkdir -p "$APP/Contents/Resources/baked" && cp -R baked/. "$APP/Contents/Resources/baked/"; fi
 ${gpu ? `codesign --force --sign - "$APP/Contents/Frameworks/${WGPU_WHEELS.arm64.lib}"
 ` : ""}codesign --force --sign - "$APP"
 echo "$APP"

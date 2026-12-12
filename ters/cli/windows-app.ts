@@ -13,7 +13,7 @@ import { nativeAppId, type AppSound } from "./native-app.ts";
 import { tersUiDecl } from "./ios-app.ts";
 import { drawsFrames, gpuSource, WGPU_WHEELS } from "../../compiler/src/c-gpu.ts";
 
-export function windowsAppFolder(title: string, c: string, sound?: AppSound): Record<string, string | Uint8Array> {
+export function windowsAppFolder(title: string, c: string, sound?: AppSound, baked: Record<string, Uint8Array> = {}): Record<string, string | Uint8Array> {
   const id = nativeAppId(title);
   const exe = `${title.replace(/["$`\\/:*?<>|%]/g, "").trim() || "page"}.exe`;
   // Built as the command line's native programs are (main.ts "native"),
@@ -31,6 +31,9 @@ export function windowsAppFolder(title: string, c: string, sound?: AppSound): Re
     ...(gpu ? { "gpu.c": gpuSource(c) } : {}),
     // The recordings the page plays (C217), read from beside the .exe.
     ...Object.fromEntries(Object.entries(sound?.files ?? {}).map(([a, b]) => [`recordings/${a}`, b])),
+    // The answers it reads back baked (G29f5, BAKING.md), in baked\ beside
+    // the .exe, where the C looks.
+    ...baked,
     "build.bat": `@echo off\r
 rem ${exe} here, with MinGW-w64's gcc on the PATH (or CC set to another).\r
 cd /d "%~dp0"\r
@@ -72,7 +75,7 @@ program is C (page.c), which also styles and lays out its page, and the
 page is one window drawn with Direct2D and DirectWrite (screen.c), with no
 webview. \`build.bat\` with MinGW-w64's gcc on the PATH (or \`sh build.sh\`,
 also from Linux or a Mac with MinGW-w64) builds ${exe}, which needs nothing
-beside it${[gpu ? `${dll}` : "", Object.keys(sound?.files ?? {}).length ? "the recordings folder, the sounds it plays" : ""].filter(Boolean).map((x, i) => (i ? " and " : " but ") + x).join("")}. It isn't signed, so Windows warns before the first start.${gpu ? `
+beside it${[gpu ? `${dll}` : "", Object.keys(sound?.files ?? {}).length ? "the recordings folder, the sounds it plays" : "", Object.keys(baked).length ? "the baked folder, answers it reads instead of computing them at start" : ""].filter(Boolean).map((x, i) => (i ? " and " : " but ") + x).join("")}. It isn't signed, so Windows warns before the first start.${gpu ? `
 
 Its canvas's frames are drawn on the GPU with Direct3D 12 through
 wgpu-native (gfx-rs, MIT or Apache-2.0,

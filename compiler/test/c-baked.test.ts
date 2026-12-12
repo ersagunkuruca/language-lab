@@ -95,3 +95,40 @@ test("C reads a bake from its file, the answer as computed; without the file, as
     assert.match(run({}, join(dir, "app", "prog")), /^land\(\[dot\(0, 0\.5, /);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("the glider's hills read baked in C draw the frame computed ones do (G29f5)", { skip }, async () => {
+  const { loadProgram } = await import("../../ters/src/lang/load.ts");
+  const { pageMain } = await import("../../ters/src/lang/page.ts");
+  const { bakedPage } = await import("../src/bake-file.ts");
+  const p0 = loadProgram(join(import.meta.dirname, "../../ters/examples/glider-page"));
+  const info = infer(p0.code, p0.pres.names, undefined, p0.options);
+  const main = pageMain(p0.own.defs, info, p0.pres.names)!;
+  // As build-native-app bakes it for a desktop: the land is kept.
+  const b = bakedPage(p0.code, info, p0.pres.names, main, p0.options);
+  assert.deepEqual(b.weighed.filter((w) => w.baked).map((w) => w.name), ["land"]);
+  const l = lowerScalar(b.code, b.info, p0.pres.names, [main], { data: true, releases: true, handlers: true, threads: true, cells: true, draws: true, baked: true });
+  const dir = mkdtempSync(join(tmpdir(), "c-baked-glider-"));
+  try {
+    writeFileSync(join(dir, "page.c"), emitC(l, { main, page: "ui-headless" }).c);
+    const cc = spawnSync(process.env.CC ?? "cc", ["-std=gnu11", "-O1", "-ffp-contract=off", "-o", join(dir, "page"), join(dir, "page.c"), "-lm", "-lpthread"]);
+    assert.equal(cc.status, 0, cc.stderr.toString());
+    mkdirSync(join(dir, "app", "baked"), { recursive: true });
+    for (const [f, x] of Object.entries(b.files)) writeFileSync(join(dir, "app", f), x);
+    const run = (bakedAt: string) => {
+      const r = spawnSync(join(dir, "page"), ["width:960"], { env: { ...process.env, TERS_BAKED: bakedAt }, cwd: dir, maxBuffer: 1 << 28 });
+      assert.equal(r.status, 0, r.stderr.toString());
+      return r.stdout.toString();
+    };
+    const computed = run(""), read = run(join(dir, "app"));
+    // The page and its first frame, the land's mesh among its draws.
+    assert.match(computed, /draw 0 instances 1 corners 16641 triangles 32768 /);
+    assert.equal(read, computed);
+    // And read, not computed: a file of the same key with its last word
+    // changed draws another frame.
+    const [f, x] = Object.entries(b.files)[0], key = f.replace(/^baked\/|\.bin$/g, "");
+    const answer = x.slice(20 + key.length);
+    new DataView(answer.buffer).setFloat32(answer.length - 4, 1000, true);
+    writeFileSync(join(dir, "app", f), bakeFile(key, answer));
+    assert.notEqual(run(join(dir, "app")), computed);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
