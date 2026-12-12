@@ -26,7 +26,9 @@ const runs: [step: string, world: string, field: string][] = [
 
 test("Bounce: a step to the first impact meets a ball a plain frame jumps over; speculative contacts stop it, and bump one going past", () => {
   const s = new Session(join(root, "examples", "bounce"));
-  const out = s.eval(`[${runs.map(([f, w, field]) => `map(${f}(flat, ${w}), (b) => b.${field})`).join(", ")}]`);
+  // step has Choice (its divides by a speed or a closing rate): each is
+  // taken first (I935).
+  const out = s.eval(`[${runs.map(([f, w, field]) => `first(map(${f}(flat, ${w}), (b) => b.${field}), else [])`).join(", ")}]`);
   const xs = [...out.matchAll(/\[flat\(0, (-?[\d.e-]+),/g)].map((m) => Number(m[1]));
   assert.equal(xs.length, runs.length, out);
   const [plain, stepped, speculative, plainPast, steppedPast, speculativePast] = xs;
