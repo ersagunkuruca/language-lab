@@ -1175,6 +1175,17 @@ test("a field off a case call says the case's count or its own fields", () => {
   assert.match(fill("u", ["z"], "show(circle(1.0).r)"), /^refused: r belongs to one case of Shape; use a match/);
 });
 
+// I1141-I1143 (Language lane, library-books probe): a field the program's
+// Book hasn't, a field named bare as set's first input, and sort given a
+// comparator, each said something pointing elsewhere.
+test("library-books: a missing field, a bare field in set and sort's count", () => {
+  const { s, fill } = session();
+  s.define("Book", "type", [], "book(title: Text, year: Int, out: Bool)");
+  assert.equal(fill("p", ["z"], 'show(book("Dune", 1965, false).name)'), "refused: Book has no field named name: its fields are title, year and out");
+  assert.equal(fill("q", ["b"], "set(out, b, true)"), "refused: out is a field of Book: set takes it as a path, set((b) => b.out, b, …)");
+  assert.equal(fill("u", ["z"], "show(sort([3, 1, 2], (a, b) => a < b))"), "refused: sort takes 1 input, given 2: sort with(list, order) takes an order of two items, sort by(list, key) a key");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
