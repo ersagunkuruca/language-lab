@@ -1242,6 +1242,13 @@ test("a reason with two fractions where Ints go is told once", () => {
   assert.match(fill("mid", ["t"], "slice(t, length(t) / 2, length(t) / 2 + 1)"), /^refused: .*slice needs Int here, got Rational \(a \/ b of Ints is an exact fraction/);
 });
 
+// I1154 (newcomer probe on texts): uppercase(t) said only that uppercase
+// takes 2 inputs; the second is the text's language.
+test("uppercase given a text alone is told its language", () => {
+  const { fill } = session();
+  assert.equal(fill("cap", ["t"], "uppercase(slice(t, 0, 1)) ++ slice(t, 1, length(t))"), 'refused: uppercase takes 2 inputs, given 1: the second is the text\'s language, as in uppercase(t, locale("en")); ascii uppercase(t) changes a to z only');
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

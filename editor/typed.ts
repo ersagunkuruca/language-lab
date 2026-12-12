@@ -950,6 +950,8 @@ function listsJoined(e: TEdit, text = ""): TEdit {
     const sibling = Object.keys(LIBRARY.names).find((id) => { const d = lib.nodes[id]; const b = d?.kind === "def" && d.body ? lib.nodes[d.body] : null; return LIBRARY.names[id].startsWith(`${counted[1]} `) && !LIBRARY.hidden.has(id) && b?.kind === "lambda" && b.params.length === n; });
     if (sibling) return { ...e, reason: `${e.reason}; ${LIBRARY.names[sibling]} takes ${n}` };
     // I905: round(x, 2) said only that round takes 1 input.
+    // I1154: uppercase(t) said only that uppercase takes 2 inputs.
+    if (/^(upper|lower)case$/.test(counted[1]) && n === 1) return { ...e, reason: `${e.reason}: the second is the text's language, as in ${counted[1]}(t, locale("en")); ascii ${counted[1]}(t) changes ${counted[1] === "uppercase" ? "a to z" : "A to Z"} only` };
     if (counted[1] === "round" && n === 2) return { ...e, reason: `${e.reason}; show decimals(x, 2) writes x with 2 decimals` };
     if (counted[1] === "count" && n === 2) return { ...e, reason: `${e.reason}: it counts a search's answers; how many items pass is length(keep(xs, (x) => …))` };
     if (counted[1] === "print") return { ...e, reason: `${e.reason}; ++ joins texts, as in print("a" ++ "b")` };
