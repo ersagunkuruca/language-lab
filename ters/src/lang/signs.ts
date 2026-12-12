@@ -16,7 +16,9 @@
 //     side where the first holds, `or`'s where it doesn't (L259);
 //   - a type's rule: a Rational's bottom is positive;
 //   - a list's length is never negative, and one of a list written out
-//     (`[the, a, …]`, a cons) is as long as it reads (L262).
+//     (`[the, a, …]`, a cons) is as long as it reads (L262); a test can
+//     name the length (`if length(xs) > 0`) or the list (`xs = []`, a
+//     match's [] and cons arms) (I936).
 //
 // A product of two nonzero floats can still underflow to 0; a divisor
 // proved nonzero that underflows has no answer at run time all the same.
@@ -129,7 +131,7 @@ export function signAnalysis(code: Code) {
     if (!isCall(a) || !isCall(b) || a.args.length !== b.args.length) return false;
     const f = target(a.fn);
     if (!f || f !== target(b.fn)) return false;
-    const pure = code.nodes[f]?.kind === "field" || ADD.has(f) || SUB.has(f) || MUL.has(f) || NEGATE.has(f);
+    const pure = code.nodes[f]?.kind === "field" || ADD.has(f) || SUB.has(f) || MUL.has(f) || NEGATE.has(f) || LENGTHS.has(originalOf(f));
     return pure && a.args.every((arg, i) => alike(arg, b.args[i], depth + 1, as));
   };
   // A number known where it's written: a literal, a let or a definition
@@ -196,6 +198,9 @@ export function signAnalysis(code: Code) {
         const [l, r] = sn.args;
         if ((alike(l, x, 0, as) && alike(r, y, 0, as)) || (alike(l, y, 0, as) && alike(r, x, 0, as))) return holds ? ZERO : NONZERO;
       }
+      // xs = [] says length(xs) is 0, and xs ≠ [] that it is above 0 (I936).
+      const of_ = listOfLength(subject);
+      if (of_ !== undefined && x !== undefined && y !== undefined && ((alike(x, of_, 0, as) && empty(y)) || (alike(y, of_, 0, as) && empty(x)))) return holds ? ZERO : POS;
       const c = is(x) ? numLit(y, env) : is(y) ? numLit(x, env) : null;
       if (c === null) return ANY;
       const at = c > 0 ? POS : c < 0 ? NEG : ZERO;
@@ -275,8 +280,17 @@ export function signAnalysis(code: Code) {
         if (f === S.and || f === S.or) out &= said(n.args[0], f === S.and, subject, env, 0);
         continue;
       }
+      // In a match on the list a length reads, its [] arm has length 0 and
+      // its cons arm one above 0; its otherwise the other one's (I936).
+      const listed = listOfLength(subject);
+      if (listed !== undefined && n?.kind === "match" && n.otherwise === child && alike(n.scrutinee, listed)) {
+        const vs = n.arms.map((a) => (code.nodes[a] as NodeOf<"arm">).variant);
+        out &= vs.includes(NIL) && !vs.includes(CONS) ? POS : vs.includes(CONS) && !vs.includes(NIL) ? ZERO : ANY;
+        continue;
+      }
       if (n?.kind !== "arm" || n.body !== child) continue;
       const m = parentOf(p), match = m ? code.nodes[m] : undefined;
+      if (listed !== undefined && match?.kind === "match" && alike(match.scrutinee, listed) && (n.variant === NIL || n.variant === CONS)) { out &= n.variant === NIL ? ZERO : POS; continue; }
       if (match?.kind !== "match" || (n.variant !== TRUE && n.variant !== FALSE)) continue;
       out &= said(match.scrutinee, n.variant === TRUE, subject, env, 0);
     }
@@ -287,7 +301,18 @@ export function signAnalysis(code: Code) {
     const n = code.nodes[id];
     if (!isCall(n)) return false;
     const f = target(n.fn);
-    return !!f && (code.nodes[f]?.kind === "field" || ADD.has(f) || SUB.has(f) || MUL.has(f) || NEGATE.has(f));
+    return !!f && (code.nodes[f]?.kind === "field" || ADD.has(f) || SUB.has(f) || MUL.has(f) || NEGATE.has(f) || (LENGTHS.has(originalOf(f)) && n.args.length === 1));
+  };
+  // The list a length reads, where the subject is one: length(xs)'s xs.
+  const listOfLength = (subject: Id): Id | undefined => {
+    const n = code.nodes[subject];
+    return isCall(n) && n.args.length === 1 && LENGTHS.has(originalOf(target(n.fn) ?? "")) ? n.args[0] : undefined;
+  };
+  // An empty list written: [] (nil, or a list of nothing).
+  const empty = (id: Id): boolean => {
+    const n = code.nodes[id];
+    if (n?.kind === "ref") return n.target === NIL;
+    return isCall(n) && !n.args.length && (target(n.fn) === NIL || target(n.fn) === S.listOf);
   };
 
   const entered = new Set<Id>();

@@ -776,7 +776,7 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   const whys = kept.length ? kept : why;
   const firstKept = (whys === why ? first! : { ...first!, reason: whys[0] }) as TEdit & { ok: false };
   const plainly0 = short && (short.sure || whys.some((w) => w.startsWith(`${short.name} takes ${short.k} input`))) ? { ...firstKept, reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}${short.name === "sort" && short.given === 2 ? ": sort with(list, order) takes an order of two items, sort by(list, key) a key" : short.name === "value at" && short.given === 3 ? ": a key the map hasn't got gives no answer, and first(value at(m, k), else d) gives d then" : ""}` } : refusal(firstKept, whys, overloaded(r, all));
-  const plainly = { ...plainly0, reason: firstElse(ownLacks(code, all, info, scope, text, caseLacks(code, all, text, (plainly0 as { reason: string }).reason))) }, refused = listsJoined(plainly, text);
+  const plainly = { ...plainly0, reason: bareCase(code, all, text, firstElse(ownLacks(code, all, info, scope, text, caseLacks(code, all, text, (plainly0 as { reason: string }).reason)))) }, refused = listsJoined(plainly, text);
   // A call of two inputs given them the other way round (I707: drop(2, xs)
   // said only that drop needs List a here): told alone when swapping them
   // fits.
@@ -2745,6 +2745,21 @@ function caseLacks(code: Code, names: Names, text: string, reason: string): stri
   const fs = (code.nodes[v] as NodeOf<"variant">).fields.map((f) => names[f]).filter(Boolean);
   if (fs.includes(m![1])) return reason;
   return `${names[v]} has no field named ${m![1]}${fs.length ? `: ${fs.length === 1 ? `its one field is ${fs[0]}` : `its fields are ${fs.slice(0, -1).join(", ")} and ${fs[fs.length - 1]}`}` : ""}`;
+}
+// I1149: keep(ms, (m) => m = deposit), deposit a case with fields, said
+// "equal works only on plain data (no functions inside), and this has
+// functions in it": a case written bare is its constructor.
+function bareCase(code: Code, names: Names, text: string, reason: string): string {
+  if (!/^(?:equal|not equal) works only on plain data\b/.test(reason)) return reason;
+  for (const id of Object.keys(names)) {
+    const v = code.nodes[id];
+    if (v?.kind !== "variant" || fromLibrary(id) || !v.fields.length) continue;
+    const n = names[id], esc = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!new RegExp(`(?:[=≠]\\s*${esc}(?![\\p{L}\\p{N}_'(]|\\s*\\()|(?<![\\p{L}\\p{N}_'])${esc}\\s*[=≠](?!>))`, "u").test(text)) continue;
+    const fs = v.fields.map((f) => names[f] ?? "x");
+    return `${n} is a case with ${fs.length === 1 ? "a field" : "fields"}, written here without ${fs.length === 1 ? "it" : "them"}: a match tells cases apart, as in match m, then ${n}(${fs.join(", ")}) → true and otherwise → false`;
+  }
+  return reason;
 }
 // I1145: first(sort by(bs, key), else none) said "first needs () -> List
 // Book or () -> List Date here, got () -> Optional a": the search and its
