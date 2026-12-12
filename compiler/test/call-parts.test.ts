@@ -50,7 +50,7 @@ test("strings' FFT: a λ that always answers gives its complex number back as pa
   // The loop pushing each item's two parts onto its columns has them from
   // the call and its register, no Complex made between.
   const loops = readFileSync(js, "utf8").split(/\n(?= {2}function )/).filter((f) => /\.c0\[t\d+\.n\] = /.test(f));
-  assert.ok(loops.some((f) => /(l\d+) = f\d+\(l\d+, l\d+\);\n\s*(l\d+) = p\$(?:\d+|f\[\d+\]);/.test(f)), loops.map((f) => f.slice(0, 400)).join("\n----\n"));
+  assert.ok(loops.some((f) => /(l\d+) = f\d+\(l\d+, l\d+\);\n\s*(l\d+) = p\$(?:\d+|[fg]\[\d+\]);/.test(f)), loops.map((f) => f.slice(0, 400)).join("\n----\n"));
 });
 
 test("scan's automaton looks a (state, class) pair up in a tree that may not hold it, given the pair as its parts (C400)", () => {

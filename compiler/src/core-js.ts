@@ -448,7 +448,10 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // number kept in a `let` the functions share is a heap number made
     // at each write (G30d: the glider's motes, 240 a tick, each giving
     // four numbers back).
-    ...(ir.partSlots ? [`let ${ir.partSlots.map((_, j) => `p$${j + 1}`).join(", ")}, p$f = new Float64Array(${ir.partSlots.length + 1});`] : []),
+    // (A Float32's in a Float32Array, p$g, as a Float32 is kept: C309.)
+    ...(ir.partSlots ? [`let ${ir.partSlots.map((_, j) => `p$${j + 1}`).join(", ")};`] : []),
+    ...(ir.partSlots?.some((t) => t === "f64") ? [`const p$f = new Float64Array(${ir.partSlots.length + 1});`] : []),
+    ...(ir.partSlots?.some((t) => isFloat32(t)) ? [`const p$g = new Float32Array(${ir.partSlots.length + 1});`] : []),
     ...[...classes].map(([key, c]) => {
       const variant = key.slice(0, key.lastIndexOf("/")), n = Number(key.slice(key.lastIndexOf("/") + 1));
       const fs = Array.from({ length: n }, (_, j) => `x${j}`);
@@ -1493,11 +1496,11 @@ export function loadCoreJs(ir: CoreIR, rt: Runtime = { print: () => {} }, hostOp
 // a Float64 back to the host. `checked`: a derivative needs the check's
 // types too, which aren't data, so such a program is lowered each time.
 export interface Printed { js: string; names: string[]; worlds: string[]; tables: TableSpec[]; f64: boolean[]; code?: Code; checked?: true }
-// Part register k (call-parts.ts): a number's is a slot of p$f, the
-// rest p$k.
+// Part register k (call-parts.ts): a Float64's is a slot of p$f, a
+// Float32's of p$g, the rest p$k.
 const partSlot = (ir: CoreIR, k: number): string => {
   const t = ir.partSlots?.[k - 1];
-  return t !== undefined && (t === "f64" || isFloat32(t)) ? `p$f[${k}]` : `p$${k}`;
+  return t === "f64" ? `p$f[${k}]` : t !== undefined && isFloat32(t) ? `p$g[${k}]` : `p$${k}`;
 };
 
 export function printed(ir: CoreIR): Printed {
