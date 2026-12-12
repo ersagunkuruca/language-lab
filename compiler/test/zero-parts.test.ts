@@ -107,3 +107,31 @@ test("a Complex with no imaginary part is a Float64 in compiled JavaScript", asy
   assert.deepEqual(makes, []);
   assert.equal(loadCoreJs(ir, { print: () => {} })[at](3), 81);
 });
+
+// 0 · x is 0 only for a finite x: an overflow that a 0 multiplies still
+// stops the program in compiled JavaScript, as on the evaluator, C and
+// WebAssembly (I827). The local the finiteness check reads keeps its value.
+test("an overflow multiplied by 0 still stops in compiled JavaScript (I827)", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { call } = await import("../../ters/mcp/server.ts");
+  const lab = join(import.meta.dirname, "../../ters/cli/ters.ts"), env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
+  const dir = join(mkdtempSync(join(tmpdir(), "zero-parts-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+  ask("open", { path: dir });
+  ask("define", { name: "main", kind: "function", params: [] });
+  ask("replace", { at: "main", find: "□", text: "print(show(first(√(2.0), else 0.0) * 1e300 * 1e300 * 0.0))" });
+  const ev = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env });
+  assert.notEqual(ev.status, 0);
+  assert.match(ev.stderr + ev.stdout, /overflow/);
+  const js = join(dir, "..", "p.mjs");
+  assert.equal(spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env }).status, 0);
+  const r = spawnSync(process.execPath, [js], { encoding: "utf8" });
+  assert.notEqual(r.status, 0, r.stdout);
+  assert.match(r.stderr + r.stdout, /overflow/);
+});

@@ -795,7 +795,16 @@ function zeroPartsIn(ir0: CoreIR, roots: number[], algebras: Map<Id, Algebra>): 
     // Only a 0 put here is dropped from a sum: a 0 the program adds itself
     // may be there to make −0 into 0 (atan2 reads them apart).
     const isZero = (e: SExpr) => e === zero;
+    // A local a finiteness check reads (an overflow's stop) keeps the
+    // value it is set to: 0 · x is 0 only for a finite x, and an ∞ there
+    // stops the program on every target (I827).
+    const checked = new Set<number>();
+    (function walk(e: SExpr) {
+      if (e.k === "if" && e.check) (function reads(c: SExpr) { if (c.k === "local") checked.add(c.i); kids(c).forEach(reads); })(e.cond);
+      kids(e).forEach(walk);
+    })(f.body);
     const rw = (e: SExpr): SExpr => {
+      if (e.k === "let" && checked.has(e.i)) return { ...e, value: mapKids(e.value, rw), body: rw(e.body) };
       // A Float64 read that is always 0.
       if ((e.k === "get" || e.k === "field" || e.k === "local" || e.k === "cap" || e.k === "op") && values.get(e) === false && pure(e)) { dropped++; return zero; }
       // A finiteness check (x − x is 0 only for a finite x) is kept as written.
