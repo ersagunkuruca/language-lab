@@ -38,7 +38,9 @@ test("a function of value ifs in a row, run forward, ends with one answer", () =
   const names = { [steady("pow")]: "pow forward" };
   for (const [f, known] of [["two to", ["0"]], ["pow", ["0", "1"]], ["scaled", ["0", "1"]]] as const) {
     const v = analyzer(LIBRARY.code, names).ofMode(steady(f), [...known]);
-    assert.deepEqual([f, v.ends, v.answers, v.loops], [f, true, { fail: false, many: false }, []]);
+    // pow has no answer where x ^ y has none (a negative x to a y not
+    // whole): its builtin pow may fail (I935).
+    assert.deepEqual([f, v.ends, v.answers, v.loops], [f, true, { fail: f === "pow", many: false }, []]);
   }
 });
 

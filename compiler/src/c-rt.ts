@@ -25,7 +25,7 @@
 // One with no answer (Choice) sets lab_st to 1 and gives a stand-in.
 
 import { nfcC } from "./c-nfc.ts";
-export interface ListNames { cons: string; nil: string; type: number; tag: number; head: number; record?: string; info?: InfoNames; raw?: boolean }
+export interface ListNames { cons: string; nil: string; type: number; tag: number; head: number; record?: string; info?: InfoNames; raw?: boolean; opt?: { some: string; none: string; type: number; tag: number; head: number } }
 // File info's C names (C310): its struct, its Instant's, File kind's four
 // cases' cells (plain file, folder, link, special), and its size's type.
 export interface InfoNames { record: string; instant: string; kinds: string[]; size: "int" | "i64" }
@@ -1883,6 +1883,163 @@ static ${i.record} lab_world_fileInfo(lab_cell *path) {
   return (${o.record}){ acc };
 }`,
   },
+  // A bake's bytes (G16c, docs/design/targets/BAKING.md), as compiled
+  // JavaScript reads them (core-rt.ts bakedBytes): baked/<key>.bin behind
+  // its header (bake-header.ts), or none, so the decoder computes the
+  // answer as written. The file is looked for where TERS_BAKED says, then
+  // beside the program, then in a Mac app's Resources, then where the
+  // program runs. o.opt: Optional Bytes's cells.
+  "world.bakedBytes": {
+    uses: ["world.fail", "world.rawBytes"],
+    c: (o) => `#ifdef _WIN32
+__declspec(dllimport) unsigned long __stdcall GetModuleFileNameW(void *, wchar_t *, unsigned long);
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#elif defined(__linux__)
+ssize_t readlink(const char *, char *, size_t);
+#endif
+// The program's own folder, with its separator at the end, or "".
+static char *lab__exe_dir(void) {
+  char *s = 0;
+#ifdef _WIN32
+  wchar_t *w = malloc(32768 * sizeof *w);
+  if (!w) lab_oom();
+  unsigned long n = GetModuleFileNameW(0, w, 32768);
+  if (n > 0 && n < 32768) { w[n] = 0; s = lab__narrow(w); }
+  free(w);
+#elif defined(__APPLE__)
+  uint32_t n = 0;
+  _NSGetExecutablePath(0, &n);
+  s = malloc(n + 1);
+  if (!s) lab_oom();
+  if (_NSGetExecutablePath(s, &n)) { free(s); s = 0; }
+#elif defined(__linux__)
+  s = malloc(4097);
+  if (!s) lab_oom();
+  ssize_t n = readlink("/proc/self/exe", s, 4096);
+  if (n <= 0) { free(s); s = 0; } else s[n] = 0;
+#endif
+  if (!s) { s = malloc(1); if (!s) lab_oom(); s[0] = 0; return s; }
+  char *cut = strrchr(s, '/');
+#ifdef _WIN32
+  char *back = strrchr(s, '\\\\');
+  if (back && (!cut || back > cut)) cut = back;
+#endif
+  if (cut) cut[1] = 0; else s[0] = 0;
+  return s;
+}
+// The answer in a bake's file of this key, from its header, or 0.
+static uint8_t *lab__baked_read(const char *dir, const char *key, size_t *len) {
+  size_t kn = strlen(key), dn = strlen(dir);
+  char *p = malloc(dn + kn + 16);
+  if (!p) lab_oom();
+  memcpy(p, dir, dn); memcpy(p + dn, "baked/", 6); memcpy(p + dn + 6, key, kn); memcpy(p + dn + 6 + kn, ".bin", 5);
+  FILE *f = lab__fopen(p, "rb");
+  free(p);
+  if (!f) return 0;
+  size_t n = 0, cap = 4096;
+  uint8_t *s = malloc(cap);
+  if (!s) lab_oom();
+  for (size_t got; (got = fread(s + n, 1, cap - n, f)) > 0;) { n += got; if (n == cap) { s = realloc(s, cap *= 2); if (!s) lab_oom(); } }
+  fclose(f);
+  #define LAB_U32(i) ((uint32_t)s[i] | (uint32_t)s[(i) + 1] << 8 | (uint32_t)s[(i) + 2] << 16 | (uint32_t)s[(i) + 3] << 24)
+  int ok = n >= 20 + kn && !memcmp(s, "TERSBAKE", 8) && LAB_U32(8) == 1 && LAB_U32(12) == kn && !memcmp(s + 16, key, kn) && n - (20 + kn) == LAB_U32(16 + kn);
+  #undef LAB_U32
+  if (!ok) { free(s); return 0; }
+  *len = n - (20 + kn);
+  memmove(s, s + 20 + kn, *len);
+  return s;
+}
+static lab_cell *lab_world_bakedBytes(lab_cell *key) {
+  char *k = lab__cstr(key);
+  lab_drop(key);
+  size_t n = 0;
+  uint8_t *s = 0;
+  const char *env = lab__getenv("TERS_BAKED");
+  if (env && *env) {
+    size_t e = strlen(env);
+    char *d = malloc(e + 2);
+    if (!d) lab_oom();
+    memcpy(d, env, e); d[e] = '/'; d[e + 1] = 0;
+    s = lab__baked_read(d, k, &n);
+    free(d);
+  }
+  if (!s) {
+    char *x = lab__exe_dir();
+    s = lab__baked_read(x, k, &n);
+    if (!s && *x) {
+      size_t xn = strlen(x);
+      char *r = malloc(xn + 16);
+      if (!r) lab_oom();
+      memcpy(r, x, xn); memcpy(r + xn, "../Resources/", 14);
+      s = lab__baked_read(r, k, &n);
+      free(r);
+    }
+    free(x);
+  }
+  if (!s) s = lab__baked_read("", k, &n);
+  free(k);
+  if (!s) return &${o.opt!.none};
+  ${o.raw ? "lab_cell *acc = lab__bytes_raw(s, n);" : `lab_cell *acc = &${o.nil};
+  for (size_t i = n; i-- > 0;) { ${o.cons} *c = lab_new(sizeof(${o.cons}), ${o.type}, ${o.tag}); c->f${o.head} = LAB_SMALL(s[i]); c->f${1 - o.head} = acc; acc = (lab_cell *)c; }`}
+  free(s);
+  ${o.opt!.some} *r = lab_new(sizeof(${o.opt!.some}), ${o.opt!.type}, ${o.opt!.tag});
+  r->f${o.opt!.head} = (${o.record}){ acc };
+  return (lab_cell *)r;
+}`,
+  },
+  // Its words (G16b3b), little-endian, read where the bytes are; a byte
+  // outside them reads as 0, as \`byte at\` gives it; a Float32's or a
+  // Float64's infinities and NaN read as 0, as the prelude's readers do.
+  "world.bakedWord": {
+    uses: ["world.rawBytes"],
+    c: (o) => `static void lab__baked_at(lab_cell *l, lab_int p, int n, uint8_t *out) {
+  memset(out, 0, (size_t)n);
+  if (!LAB_IS_SMALL(p)) return;
+  int64_t q = LAB_VAL(p);
+  ${o.raw ? `if (l->type == LAB_BYTES_T) {
+    lab_bytes *y = (lab_bytes *)l;
+    for (int j = 0; j < n; j++) if (q + j >= 0 && q + j < (int64_t)y->n) out[j] = y->b[q + j];
+    return;
+  }` : ""}
+  int64_t i = 0;
+  for (lab_cell *c = l; c->tag == ${o.tag} && i < q + n; c = ((${o.cons} *)c)->f${1 - o.head}, i++) if (i >= q) out[i - q] = (uint8_t)LAB_VAL(((${o.cons} *)c)->f${o.head});
+}`,
+  },
+  "world.bakedInt32": {
+    uses: ["world.bakedWord"],
+    c: (o) => `static lab_int lab_world_bakedInt32(${o.record} b, lab_int p) {
+  uint8_t w[4];
+  lab__baked_at(b.f0, p, 4, w);
+  lab_drop(b.f0);
+  return LAB_SMALL((int32_t)((uint32_t)w[0] | (uint32_t)w[1] << 8 | (uint32_t)w[2] << 16 | (uint32_t)w[3] << 24));
+}`,
+  },
+  "world.bakedFloat32": {
+    uses: ["world.bakedWord"],
+    c: (o) => `static double lab_world_bakedFloat32(${o.record} b, lab_int p) {
+  uint8_t w[4];
+  lab__baked_at(b.f0, p, 4, w);
+  lab_drop(b.f0);
+  uint32_t u = (uint32_t)w[0] | (uint32_t)w[1] << 8 | (uint32_t)w[2] << 16 | (uint32_t)w[3] << 24;
+  float x;
+  memcpy(&x, &u, 4);
+  return isfinite(x) ? (double)x : 0;
+}`,
+  },
+  "world.bakedFloat64": {
+    uses: ["world.bakedWord"],
+    c: (o) => `static double lab_world_bakedFloat64(${o.record} b, lab_int p) {
+  uint8_t w[8];
+  lab__baked_at(b.f0, p, 8, w);
+  lab_drop(b.f0);
+  uint64_t u = 0;
+  for (int j = 7; j >= 0; j--) u = u << 8 | w[j];
+  double x;
+  memcpy(&x, &u, 8);
+  return isfinite(x) ? x : 0;
+}`,
+  },
   // Bytes written as a file, logged as op with the path given: write
   // bytes's, and offer file's under the name alone (L271c).
   "world.putBytes": {
@@ -2337,7 +2494,7 @@ export const cName = (rt: string) => `lab_${rt.replace(/\./g, "_")}`;
 // program's own names must not take.
 // Every `lab_` name the runtime's text defines or uses counts too (I214: a
 // definition named `cell` took `lab_cell`, the runtime's cell type).
-const LIST_SAMPLE: ListNames = { cons: "List_cons", nil: "List_nil", type: 0, tag: 0, head: 0, info: { record: "File_info", instant: "Instant", kinds: ["File_kind_plain_file", "File_kind_folder", "File_kind_link", "File_kind_special"], size: "int" } };
+const LIST_SAMPLE: ListNames = { cons: "List_cons", nil: "List_nil", type: 0, tag: 0, head: 0, opt: { some: "Optional_some", none: "Optional_none", type: 0, tag: 0, head: 0 }, info: { record: "File_info", instant: "Instant", kinds: ["File_kind_plain_file", "File_kind_folder", "File_kind_link", "File_kind_special"], size: "int" } };
 const words = (text: string) => [...text.matchAll(/\blab_([A-Za-z0-9_]+)/g)].map((m) => m[1]);
 // Found on first use: the NFC table's text (c-nfc.ts) takes 0.2 s to
 // build, and a run on JavaScript loads this file without printing C (I264).
