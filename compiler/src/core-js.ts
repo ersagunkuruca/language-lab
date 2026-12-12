@@ -444,11 +444,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // Plain calls of functions with a heap copy on JavaScript's stack now,
     // and the heap runs (R.drive) that gave them room again (LIFTS).
     "let depth = 0, lifts = 0;",
-    // A part register holding a number is a slot of a Float64Array: a
-    // number kept in a `let` the functions share is a heap number made
-    // at each write (G30d: the glider's motes, 240 a tick, each giving
-    // four numbers back).
-    ...(ir.partSlots ? [`let ${ir.partSlots.map((_, j) => `p$${j + 1}`).join(", ")}, p$f = new Float64Array(${ir.partSlots.length + 1});`] : []),
+    ...(ir.partSlots ? [`let ${ir.partSlots.map((_, j) => `p$${j + 1}`).join(", ")};`] : []),
     ...[...classes].map(([key, c]) => {
       const variant = key.slice(0, key.lastIndexOf("/")), n = Number(key.slice(key.lastIndexOf("/") + 1));
       const fs = Array.from({ length: n }, (_, j) => `x${j}`);
@@ -768,8 +764,8 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           if (e.fn === "step.taken") return f.piece ? "0" : fuel ? "(fuel === Infinity && R.step(), 0)" : "(R.step(), 0)";
           // A record given back as parts (call-parts.ts): the first the
           // answer, the rest in the module's registers, read straight after.
-          if (e.fn.startsWith("parts.out")) { const at = e.fn.split(".").slice(2); return xs.length === 1 ? xs[0] : `(${xs.slice(1).map((x, j) => `${partSlot(ir, Number(at[j]))} = ${x}`).join(", ")}, ${xs[0]})`; }
-          if (e.fn.startsWith("parts.in.")) return partSlot(ir, Number(e.fn.slice("parts.in.".length)));
+          if (e.fn.startsWith("parts.out")) { const at = e.fn.split(".").slice(2); return xs.length === 1 ? xs[0] : `(${xs.slice(1).map((x, j) => `p$${at[j]} = ${x}`).join(", ")}, ${xs[0]})`; }
+          if (e.fn.startsWith("parts.in.")) return `p$${e.fn.slice("parts.in.".length)}`;
           // One of an answer's values (core-rt.ts pick), read where it is used.
           { const m = /^pick:(\d+)$/.exec(e.fn); if (m && xs.length === 1) return `(${xs[0]})[${m[1]}]`; }
           // derivative(f) of a function chosen at run time (I245): f's maker
@@ -1493,13 +1489,6 @@ export function loadCoreJs(ir: CoreIR, rt: Runtime = { print: () => {} }, hostOp
 // a Float64 back to the host. `checked`: a derivative needs the check's
 // types too, which aren't data, so such a program is lowered each time.
 export interface Printed { js: string; names: string[]; worlds: string[]; tables: TableSpec[]; f64: boolean[]; code?: Code; checked?: true }
-// Part register k (call-parts.ts): a number's is a slot of p$f, the
-// rest p$k.
-const partSlot = (ir: CoreIR, k: number): string => {
-  const t = ir.partSlots?.[k - 1];
-  return t !== undefined && (t === "f64" || isFloat32(t)) ? `p$f[${k}]` : `p$${k}`;
-};
-
 export function printed(ir: CoreIR): Printed {
   const { js, names, worlds } = emitCoreJs(ir);
   return { js, names, worlds, tables: tableSpecs(ir), f64: ir.funcs.map((f) => f.result === "f64" && !ir.shader), ...(solving(js) ? { code: solverCode(ir, js) } : {}), ...(/R\.rt\("derive:/.test(js) ? { checked: true as const } : {}) };

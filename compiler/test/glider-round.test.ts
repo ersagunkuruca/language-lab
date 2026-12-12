@@ -29,7 +29,4 @@ test("the glider compiled to JavaScript prints what the hand-written one does", 
   // G30b: and each mote is given to `risen` as its parts, read from the
   // columns, with no record made for it.
   assert.doesNotMatch(js, /new K\d+\(\w+\.c0\[/);
-  // G30d: the numbers `risen` gives back go through a Float64Array, not a
-  // shared `let`, where each would be a heap number made.
-  assert.match(js, /return p\$f\[\d+\] = /);
 });
