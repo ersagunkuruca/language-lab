@@ -317,11 +317,16 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
         if (!isCall(m)) continue;
         const f = nodes[m.fn];
         if (f?.kind === "lambda") continue;
-        if (f?.kind !== "ref" || nodes[f.target]?.kind === "binder") { kind = "take"; continue; }
         const ft = typeOf(orig.get(m.fn) ?? m.fn), z = ft && s.resolve(ft);
-        const effs = z?.t === "fn" ? s.resolveRow(z.eff).effs.filter((e) => e !== CHOICE && e !== DIVERGE && e !== ABORT) : [];
+        const row = z?.t === "fn" ? s.resolveRow(z.eff) : undefined;
+        const effs = row ? row.effs.filter((e) => e !== CHOICE && e !== DIVERGE && e !== ABORT) : [];
         if (effs.some((e) => !inPlace(e))) { kind = "leave"; return; }
         if (effs.length) kind = "take";
+        // A function value is taken only by the effects in its own row: a
+        // row left open by the caller (a library definition's function
+        // input, the Json readers') leaves the search to the targets,
+        // which run it as written (a row the pass can't see filled).
+        if (f?.kind !== "ref" || nodes[f.target]?.kind === "binder") continue;
         const t = nodes[f.target];
         if (t?.kind === "def" && !seen.has(f.target)) { seen.add(f.target); const b = (t as NodeOf<"def">).body; if (b) walk(b); }
       }
