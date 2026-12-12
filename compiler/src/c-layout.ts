@@ -75,6 +75,11 @@ typedef struct ters_ui {
   // An input's hint, shown while it's empty (its placeholder; empty for
   // none: C320c). May be null.
   void (*hint)(void *ctx, void *v, const char *s, size_t n);
+  // A canvas's frame (G29f1, GPU-DESKTOP.md): drawn on the GPU into box
+  // v, a canvas of w by h units (its width and height), fitted to the box
+  // as its marks are. The passes and their words are the page's only
+  // during the call (ters_host's frame). May be null: nothing is drawn.
+  void (*gpu)(void *ctx, void *v, double w, double h, const ters_pass *p, size_t n);
 } ters_ui;
 
 // A table's parts (C319): the table, a group of rows (thead, tbody,
@@ -1575,6 +1580,13 @@ static void tl_marks(void *c, void *x, const double *m, size_t n, const char *t,
   e->mk = malloc(sizeof *m * (n * 11 + 1)); memcpy(e->mk, m, sizeof *m * n * 11); e->nmk = n;
   e->mkt = malloc(tn + 1); memcpy(e->mkt, t, tn); e->mkt[tn] = 0;
 }
+// A canvas's frame (G29f1), to the screen's GPU at once.
+static void tl_frame(void *c, void *x, const ters_pass *p, size_t n) {
+  (void)c; tl_n *e = x; double vb[4];
+  if (!tl_ui->gpu) return;
+  if (!tl_viewbox(e, vb)) { vb[2] = 300; vb[3] = 150; }
+  tl_ui->gpu(tl_ui->ctx, e->view, vb[2], vb[3], p, n);
+}
 // A picture's shapes to the screen, when they changed.
 static void tl_picture(tl_n *e) {
   const tl_css *c = &e->c;
@@ -1953,7 +1965,7 @@ static void ters__ui_hover(void *view) {
 // browser's new element's would) when it next has one.
 static void tl_renew(void *c, void *x) { (void)c; ((tl_n *)x)->an[0] = 0; tl_dirty(x, TL_RENEW); }
 static double tl_sound(void *c, int n, int on, int mic, const char *a, size_t an) { (void)c; return tl_ui->sound ? tl_ui->sound(tl_ui->ctx, n, on, mic, a, an) : 0; }
-static ters_host tl_host = { 0, tl_element, tl_text, tl_set_text, tl_set_attribute, tl_remove_attribute, tl_append, tl_clear, tl_listen, tl_gone, tl_renew, tl_sound, tl_marks };
+static ters_host tl_host = { 0, tl_element, tl_text, tl_set_text, tl_set_attribute, tl_remove_attribute, tl_append, tl_clear, tl_listen, tl_gone, tl_renew, tl_sound, tl_marks, tl_frame };
 // main's page on screen ui, width wide and height high (in the units its
 // texts measure in), dark or not: the root's view.
 static int tl_ask(const char *what, size_t n) { return tl_ui->ask(tl_ui->ctx, what, n); }
@@ -1994,7 +2006,7 @@ void ters_ui_resize(double width, double height, int dark) { ters_page_lock(); t
 // The first arguments may be width:N (360 by default), height:N (none by
 // default, so 100vh is 640) and dark.
 export const UI_HEADLESS_C = String.raw`
-typedef struct uv { char *tag, *s, *hint, **ev; int *eh, ne, nk, shown, bold, clip, nout; double inside, scrolled, side[4], out[24]; uint32_t sidec; struct uv **kids; double x, y, w, h, size, radius, border, *ops; size_t nops; uint32_t bg, color; } uv;
+typedef struct uv { char *tag, *s, *hint, *gpu, **ev; int *eh, ne, nk, shown, bold, clip, nout; double inside, scrolled, side[4], out[24]; uint32_t sidec; struct uv **kids; double x, y, w, h, size, radius, border, *ops; size_t nops; uint32_t bg, color; } uv;
 static uv *u_new(const char *tag, size_t tn, const char *s, size_t n) { uv *v = calloc(1, sizeof *v); if (tag) v->tag = tl_dup(tag, tn); if (s) v->s = tl_dup(s, n); return v; }
 static void *u_box(void *c, const char *t, size_t n) { (void)c; return u_new(t, n, 0, 0); }
 static void *u_text(void *c, const char *s, size_t n) { (void)c; return u_new(0, 0, s, n); }
@@ -2010,6 +2022,25 @@ static void u_listen(void *c, void *x, const char *ev, size_t n, int h) {
 // The box with the focus (autofocus).
 static uv *u_focused;
 static void u_gone(void *c, void *x) { (void)c; uv *v = x; if (u_focused == v) u_focused = 0; for (int j = 0; j < v->ne; j++) free(v->ev[j]); free(v->ev); free(v->eh); free(v->kids); free(v->tag); free(v->s); free(v->hint); free(v->ops); free(v); }
+// A canvas's frame (G29f1): what each pass draws, a line each, its words
+// summed (FNV-1a), printed under the canvas.
+static uint32_t u_fnv(uint32_t h, const uint32_t *w, size_t n) { for (size_t i = 0; i < n; i++) { h ^= w[i]; h *= 16777619u; } return h; }
+static void u_gpu(void *c, void *x, double w, double h, const ters_pass *p, size_t n) {
+  (void)c; uv *v = x;
+  size_t cap = 256 + n * 128, at = 0;
+  for (size_t i = 0; i < n; i++) cap += p[i].n * 160 + p[i].tn + p[i].cn;
+  free(v->gpu); v->gpu = malloc(cap);
+  at += (size_t)snprintf(v->gpu + at, cap - at, "frame %g %g", w, h);
+  for (size_t i = 0; i < n; i++) {
+    if (p[i].copy) { at += (size_t)snprintf(v->gpu + at, cap - at, "\n  pass copy"); continue; }
+    at += (size_t)snprintf(v->gpu + at, cap - at, "\n  pass %.*s %d %d clear %.*s%s", p[i].target ? (int)p[i].tn : 6, p[i].target ? p[i].target : "screen", p[i].width, p[i].height, (int)p[i].cn, p[i].clear, p[i].depth ? " depth" : "");
+    for (size_t j = 0; j < p[i].n; j++) {
+      const ters_drawn *d = &p[i].draws[j]; const ters_draw_site *s = d->s;
+      uint32_t hu = u_fnv(2166136261u, d->caps, (size_t)s->caps), hi = u_fnv(2166136261u, d->instances, (size_t)d->n * (size_t)s->instance), hm = u_fnv(u_fnv(2166136261u, d->corners, (size_t)d->ncorners * (size_t)s->corner), d->triangles, d->ntriangles);
+      at += (size_t)snprintf(v->gpu + at, cap - at, "\n    draw %d instances %u corners %u triangles %u caps %08X items %08X mesh %08X", d->site, d->n, d->ncorners, d->ntriangles / 3, hu, hi, hm);
+    }
+  }
+}
 static void u_draw(void *c, void *x, const double *ops, size_t n) { (void)c; uv *v = x; free(v->ops); v->ops = malloc(sizeof *ops * (n + 1)); memcpy(v->ops, ops, sizeof *ops * n); v->nops = n; }
 static void u_clip(void *c, void *x, int on) { (void)c; ((uv *)x)->clip = on; }
 static void u_scroll(void *c, void *x, double inside) { (void)c; ((uv *)x)->inside = inside; }
@@ -2069,6 +2100,7 @@ static void u_print(uv *v, double dx, double dy, int depth) {
   if (v->hint) printf(" hint \"%s\"", v->hint);
   if (v == u_focused) printf(" focus");
   putchar('\n');
+  if (v->gpu) printf("%*s%s\n", 2 * depth + 2, "", v->gpu);
   // A picture's shapes, one a line: the box round its points on the page
   // (a curve's control points too), and its paint.
   double lo[2] = { 1e300, 1e300 }, hi[2] = { -1e300, -1e300 };
@@ -2157,7 +2189,7 @@ int main(int argc, char **argv) {
 #else
     0,
 #endif
-    u_focus, u_reveal, u_hint
+    u_focus, u_reveal, u_hint, u_gpu
   };
   double width = 360, height = 0; int dark = 0, a = 1;
   for (; a < argc; a++) {

@@ -66,6 +66,11 @@ MSL or HLSL printers could replace it per platform later.
    draw a site, end the frame). The headless ui in c-layout.ts records
    what it is given. Test: the glider's first frame on C gives the same
    draws, counts and packed words as the JS page.
+   Built (12-12): `frame.draw:N` in scalar.ts (option `draws`, C only),
+   `lab__draw_N` in c.ts packing a `lab_draw` cell, `ters_render` walking
+   the frame, `ters_host.frame` and `ters_ui.gpu`. The test compares the
+   meshes and instances with the evaluator's frame word for word; the
+   captures (the camera) are checked only to move between frames.
 2. **G29f2 A GPU host on webgpu.h.** One C file (`gpu.c`) does what
    gpu-frame.ts does: a pipeline per site, the uniform and instance
    buffers, the depth pass, and see-through blending. The cull pass, kept
