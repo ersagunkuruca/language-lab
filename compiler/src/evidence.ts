@@ -69,9 +69,11 @@ export function withEvidence(code: Code, info: Info, names: Names, roots: Id[]):
   return { code, info, names };
 }
 
-// A case that ends calling the rest, and does nothing else that could be
-// told apart (performs nothing, keeps no rest), answers in place: `tell(x)
-// with rest → rest(unit)` is `tell(x) → unit`. Every case of an operation
+// A case that ends calling the rest, once, and keeps no other hold of it
+// answers in place: `tell(x) with rest → rest(unit)` is `tell(x) → unit`.
+// What it does before (lets, calls, its own performs) runs where it ran:
+// a case is made where its handler is, so its performs go to the handlers
+// outside, as a case taking the rest's did. Every case of an operation
 // answered later that is so becomes a case that answers, and the operation
 // one answered at once, so evidence passing takes it (I833: compiled
 // JavaScript and WASI ran out of stack calling a thousand rests). As
@@ -84,8 +86,10 @@ function tailAnswered(code: Code, info: Info, names: Names): Code | null {
     const n = code.nodes[id];
     if (n.kind === "arm" && later.has(n.variant)) { const xs = arms.get(n.variant) ?? []; xs.push(n); arms.set(n.variant, xs); }
   }
-  // What a case may do besides calling the rest: lets, and calls of cases
-  // of data and of functions that perform nothing and take no function.
+  // A case of the library's own effects (together's start branch, whose
+  // start timer case answers with the world's timer) may only let and call
+  // what performs nothing: those cases are kept with their rests, which
+  // heap copies make flat on JavaScript (I815).
   const pureCall = (c: Node & { kind: "call" }): boolean => {
     const f = code.nodes[c.fn];
     if (f?.kind === "lambda") return true;
@@ -125,8 +129,8 @@ function tailAnswered(code: Code, info: Info, names: Names): Code | null {
       for (const x of subtree(code, a.body)) {
         const n = code.nodes[x];
         if (n.kind === "ref" && n.target === rest && x !== (code.nodes[at] as NodeOf<"call">).fn) return false;
-        if (n.kind === "match" || n.kind === "fold") return false;
-        if (isCall(n) && x !== at && (n.given || !pureCall(n as Node & { kind: "call" }))) return false;
+        if (n.kind === "fold") return false;
+        if (v.startsWith("std.") && (n.kind === "match" || (isCall(n) && x !== at && (n.given || !pureCall(n as Node & { kind: "call" }))))) return false;
       }
       these.push([a, at]);
       return true;
