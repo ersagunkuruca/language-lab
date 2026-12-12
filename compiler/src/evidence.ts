@@ -30,7 +30,7 @@ import { freshId, isCall, children, copyNodes, mapIds, dependenciesOfAll, subtre
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { laterOps } from "../../ters/src/lang/later-ops.ts";
 import { RELEASE_V, SIGS } from "../../ters/src/lang/std.ts";
-import { BUILTIN_EFFECTS, CHOICE, Subst, type Type } from "../../ters/src/lang/types.ts";
+import { BUILTIN_EFFECTS, CHOICE, DIVERGE, Subst, type Type } from "../../ters/src/lang/types.ts";
 import { envSet } from "./zero-parts.ts";
 
 type Names = Record<Id, string>;
@@ -39,6 +39,12 @@ const debug = () => envSet("TERS_EVIDENCE_DEBUG");
 
 // Each effect it can take, a round at a time, checked again after each.
 export function withEvidence(code: Code, info: Info, names: Names, roots: Id[]): { code: Code; info: Info; names: Names } {
+  const tail = tailAnswered(code, info, names);
+  if (tail) {
+    const checked = infer(tail, names, undefined, info.options);
+    if (checked.errors.length) { if (debug()) console.error("evidence: cases calling the rest last don't check"); }
+    else { code = tail; info = checked; }
+  }
   const tried = new Set<Id>();
   for (let round = 0; round < 8; round++) {
     const e = effectsTaken(code, info, roots).find((x) => !tried.has(x));
@@ -61,6 +67,84 @@ export function withEvidence(code: Code, info: Info, names: Names, roots: Id[]):
     info = checked;
   }
   return { code, info, names };
+}
+
+// A case that ends calling the rest, and does nothing else that could be
+// told apart (performs nothing, keeps no rest), answers in place: `tell(x)
+// with rest → rest(unit)` is `tell(x) → unit`. Every case of an operation
+// answered later that is so becomes a case that answers, and the operation
+// one answered at once, so evidence passing takes it (I833: compiled
+// JavaScript and WASI ran out of stack calling a thousand rests). As
+// Koka's tail-resumptive `ctl` is compiled as a `fun`.
+function tailAnswered(code: Code, info: Info, names: Names): Code | null {
+  const later = laterOps(code);
+  if (!later.size) return null;
+  const arms = new Map<Id, NodeOf<"arm">[]>();
+  for (const id in code.nodes) {
+    const n = code.nodes[id];
+    if (n.kind === "arm" && later.has(n.variant)) { const xs = arms.get(n.variant) ?? []; xs.push(n); arms.set(n.variant, xs); }
+  }
+  // What a case may do besides calling the rest: lets, and calls of cases
+  // of data and of functions that perform nothing and take no function.
+  const pureCall = (c: Node & { kind: "call" }): boolean => {
+    const f = code.nodes[c.fn];
+    if (f?.kind === "lambda") return true;
+    if (f?.kind !== "ref") return false;
+    const t = code.nodes[f.target];
+    if (t?.kind === "variant") return !info.owner.get(f.target) || !(code.nodes[(code.nodes[info.owner.get(f.target)!] as NodeOf<"def">)?.body ?? ""] as NodeOf<"typedef"> | undefined)?.effect;
+    const s = t?.kind === "builtin" ? SIGS[f.target]?.(new Subst()) : t?.kind === "def" ? info.schemes.get(f.target)?.type : undefined;
+    if (s?.t !== "fn") return false;
+    const z = info.subst.resolve(s);
+    if (z.t !== "fn") return false;
+    const effs = (t?.kind === "builtin" ? z.eff : info.subst.resolveRow(z.eff));
+    // An open row with no function given performs nothing of its own; a
+    // Diverge's stop ends the program wherever the case runs.
+    return effs.effs.every((x) => x === DIVERGE) && !z.params.some((p) => info.subst.resolve(p).t === "fn");
+  };
+  // The call of the rest the case ends with, under its lets, if any.
+  const tailOf = (body: Id, rest: Id): Id | null => {
+    const n = code.nodes[body];
+    if (!isCall(n) || !n.args || n.given) return null;
+    const f = code.nodes[n.fn];
+    if (f?.kind === "ref" && f.target === rest) return n.args.length === 1 ? body : null;
+    if (f?.kind === "lambda" && f.params.length === n.args.length) return tailOf(f.body, rest);
+    return null;
+  };
+  const taken: [NodeOf<"arm">, Id][] = [];
+  const ops: Id[] = [];
+  for (const [v, xs] of arms) {
+    const op = code.nodes[v] as NodeOf<"variant">;
+    const e = info.owner.get(v);
+    if (!e || BUILTIN_EFFECTS.includes(e) || !op.returns || op.params?.length) continue;
+    const these: [NodeOf<"arm">, Id][] = [];
+    const ok = xs.every((a) => {
+      if (a.binds.length !== op.fields.length + 1) return false;
+      const rest = a.binds[a.binds.length - 1];
+      const at = tailOf(a.body, rest);
+      if (!at) return false;
+      for (const x of subtree(code, a.body)) {
+        const n = code.nodes[x];
+        if (n.kind === "ref" && n.target === rest && x !== (code.nodes[at] as NodeOf<"call">).fn) return false;
+        if (n.kind === "match" || n.kind === "fold") return false;
+        if (isCall(n) && x !== at && (n.given || !pureCall(n as Node & { kind: "call" }))) return false;
+      }
+      these.push([a, at]);
+      return true;
+    });
+    if (!ok || !these.length) continue;
+    taken.push(...these);
+    ops.push(v);
+  }
+  if (!ops.length) return null;
+  const nodes: Record<Id, Node> = copyNodes(code.nodes);
+  for (const v of ops) { const { later: _, ...op } = nodes[v] as NodeOf<"variant">; nodes[v] = op; }
+  for (const [a, at] of taken) {
+    nodes[a.id] = { ...a, binds: a.binds.slice(0, -1) };
+    const value = (code.nodes[at] as NodeOf<"call">).args![0];
+    nodes[at] = { ...code.nodes[value], id: at } as Node;
+  }
+  if (debug()) console.error(`evidence: cases calling the rest last answer in place: ${ops.map((v) => names[v] ?? v).join(", ")}`);
+  return { ...code, nodes };
 }
 
 // The effects some handler the roots reach handles, each of whose

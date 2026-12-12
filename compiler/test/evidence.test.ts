@@ -81,6 +81,15 @@ const programs: Program[] = [
     defs: [["prog", ["n"], "ask(\"a\")"], ["run", ["k"], "handle prog(k); ask(p) → k; tell(x) → 0 - x; done(v) → v * 2"]],
     main: "print(join all(map([0, 1, 4, -2], (k) => show(run(k))), \" | \"))",
   },
+  {
+    // A case that ends calling the rest answers in place (I833): compiled
+    // JavaScript ran out of stack within a thousand tells, WASI within ten
+    // thousand. With a let before the rest, and a case for the finish.
+    want: "0\n1\n",
+    effects: [["Tell", "tell(x: Int) returns Unit, later"]],
+    defs: [["loop", ["n"], "if n = 0 then 0 else { tell(n); loop(n - 1) }"]],
+    main: "{ print(show(handle loop(100000); tell(x) with rest → rest(unit))); print(show(handle loop(100000); tell(x) with rest → { y = x * 2; rest(unit) }; done(v) → v + 1)) }",
+  },
 ];
 
 const runWasi = (dir: string, wasm: string) => {
