@@ -752,7 +752,8 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   });
   const whys = kept.length ? kept : why;
   const firstKept = (whys === why ? first! : { ...first!, reason: whys[0] }) as TEdit & { ok: false };
-  const plainly = short && whys.some((w) => w.startsWith(`${short.name} takes ${short.k} input`)) ? { ...firstKept, reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}` } : refusal(firstKept, whys, overloaded(r, all)), refused = listsJoined(plainly, text);
+  const plainly0 = short && (short.sure || whys.some((w) => w.startsWith(`${short.name} takes ${short.k} input`))) ? { ...firstKept, reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}` } : refusal(firstKept, whys, overloaded(r, all));
+  const plainly = { ...plainly0, reason: caseLacks(code, all, text, (plainly0 as { reason: string }).reason) }, refused = listsJoined(plainly, text);
   // A call of two inputs given them the other way round (I707: drop(2, xs)
   // said only that drop needs List a here): told alone when swapping them
   // fits.
@@ -2663,16 +2664,34 @@ function fieldsTold(code: Code, names: Names, info: Info, scope: Map<string, Id>
 }
 // The first call in what's typed whose every meaning takes one count of
 // inputs, other than the count given (I1134).
-function miscounted(code: Code, t: Typed, names: Names): { name: string; k: number; given: number } | null {
+function miscounted(code: Code, t: Typed, names: Names): { name: string; k: number; given: number; sure: boolean } | null {
   if ("op" in t) {
     // A case takes its fields (I1134: g(1.0).x of a case of two).
     const ks = new Set((t.alts ?? [t.op]).map((a) => code.nodes[a]?.kind === "variant" ? (code.nodes[a] as NodeOf<"variant">).fields.length : inputCount(code, a)));
     const k = [...ks][0];
-    if (!t.glyph && !t.listed && ks.size === 1 && k > 0 && k !== t.args.length && names[t.op]) return { name: names[t.op], k, given: t.args.length };
+    // A case's count is sure whatever else is read (I1139: rect(1.0).w said
+    // only that w belongs to one case of Shape), unless one tuple is given.
+    const tuple = t.args.length === 1 && "op" in t.args[0] && /^std\.tuple\d\.tuple$/.test(t.args[0].op);
+    const sure = (t.alts ?? [t.op]).every((a) => code.nodes[a]?.kind === "variant") && !tuple;
+    if (!t.glyph && !t.listed && ks.size === 1 && k > 0 && k !== t.args.length && names[t.op]) return { name: names[t.op], k, given: t.args.length, sure };
   }
   const parts: Typed[] = "op" in t || "use" in t ? t.args : "apply" in t ? [t.apply, ...t.args] : "params" in t ? [t.body] : "cond" in t ? [t.cond, t.then, t.else] : "let" in t ? [t.be, t.rest] : [];
   for (const x of parts) { const m = miscounted(code, x, names); if (m) return m; }
   return null;
+}
+// I1140: rect(1.0, 2.0).r, read off a case that hasn't the field, said "r
+// belongs to one case of Shape; use a match…": the case named is known,
+// and it has no r.
+function caseLacks(code: Code, names: Names, text: string, reason: string): string {
+  const m = /^(.+?) belongs to one case of (.+?); use a match/.exec(reason);
+  const at = m ? text.lastIndexOf(`.${m[1]}`) : -1;
+  if (at <= 0) return reason;
+  const call = /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*\(/u.exec(operandBefore(text.slice(0, at)));
+  const v = call && Object.keys(names).find((id) => names[id] === call[1].trim() && code.nodes[id]?.kind === "variant" && !fromLibrary(id));
+  if (!v) return reason;
+  const fs = (code.nodes[v] as NodeOf<"variant">).fields.map((f) => names[f]).filter(Boolean);
+  if (fs.includes(m![1])) return reason;
+  return `${names[v]} has no field named ${m![1]}${fs.length ? `: ${fs.length === 1 ? `its one field is ${fs[0]}` : `its fields are ${fs.slice(0, -1).join(", ")} and ${fs[fs.length - 1]}`}` : ""}`;
 }
 function operandBefore(text: string): string {
   let depth = 0, i = text.length - 1;

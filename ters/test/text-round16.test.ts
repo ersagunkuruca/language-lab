@@ -1164,6 +1164,17 @@ test("another type's field of the same name isn't said beside the program's own"
   assert.equal(fill("q", ["z"], "show(v(1.0, 2.0).x.y)"), "refused: y needs V or G or Event here, got Float64");
 });
 
+// I1139, I1140: on Shape = circle(r) | rect(w, h), rect(1.0).w and
+// rect(1.0, 2.0).r said only "… belongs to one case of Shape".
+test("a field off a case call says the case's count or its own fields", () => {
+  const { s, fill } = session();
+  s.define("Shape", "type", [], "circle(r: Float64)");
+  s.addCase("Shape", "rect(w: Float64, h: Float64)");
+  assert.equal(fill("p", ["z"], "show(rect(1.0).w)"), "refused: rect takes 2 inputs, given 1");
+  assert.equal(fill("q", ["z"], "show(rect(1.0, 2.0).r)"), "refused: rect has no field named r: its fields are w and h");
+  assert.match(fill("u", ["z"], "show(circle(1.0).r)"), /^refused: r belongs to one case of Shape; use a match/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
