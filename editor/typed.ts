@@ -1014,6 +1014,12 @@ function refusal(first: TEdit & { ok: false }, why: string[], shared: string[]):
   // I740: item at(sort by(words(t), …), 0), with the program's own words,
   // led with the html module's words reading ("sort by needs List a here,
   // got Html"); a List's item at with two inputs fails whichever is meant.
+  // I1132: one input given to a call of two, whichever meaning is taken
+  // (larger(abs(-2)): "larger takes 2 inputs: given one, it needs (a, a)
+  // here, got a; or … got Float64; or 1 more"), is said once, as a call
+  // with one meaning is: "larger takes 2 inputs, given 1".
+  const arity = why.map((w) => /^(.+?) takes (\d+) inputs?(?:: given one, it needs .+ here, got .+|, given (\d+))$/.exec(w));
+  if (arity.every(Boolean) && new Set(arity.map((m) => `${m![1]}\u0000${m![2]}\u0000${m![3] ?? 1}`)).size === 1) return { ...first, reason: `${arity[0]![1]} takes ${arity[0]![2]} inputs, given ${arity[0]![3] ?? 1}` };
   const twoAt = why.find((w) => /^item at takes 3 inputs, given 2$/.test(w));
   if (twoAt && !why.some((w) => /^item at needs Array\b/.test(w))) return { ...first, reason: twoAt };
   // "length needs List a here, got Float64" and "length needs Text here,

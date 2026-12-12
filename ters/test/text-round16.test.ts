@@ -1102,6 +1102,14 @@ test("a number replaced by a number is that literal changed, not a hole filled",
   assert.match(s.replace("cells", "128", "64"), /\+\s+cells#\w+ = 128/);
 });
 
+// I1132: one input given to a call of two was said once per meaning
+// tried ("larger takes 2 inputs: given one, it needs (a, a) here, got a;
+// or … got Float64; or 1 more"); it is said once, as for one meaning.
+test("one input to a call of two is said once, whichever meaning", () => {
+  const { fill } = session();
+  assert.equal(fill("p", ["x"], "show(larger(abs(-2)))"), "refused: larger takes 2 inputs, given 1");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
