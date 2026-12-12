@@ -74,7 +74,7 @@ import { ofAlg, toAlg } from "./std-values.ts";
 import * as Alg from "./algebraic.ts";
 import { realRoots, type Algebraic } from "./algebraic.ts";
 import { lowest, type Q as Frac } from "./poly.ts";
-import { CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, IO, NIL, NONE, RANDOM_OP, S, SET, SHOW_ANY, CASE_NAME, SIGS, SOME, stdNames, TEXT_OPS, TRUE } from "./std.ts";
+import { CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, IO, LIST, NIL, NONE, RANDOM_OP, S, SET, SHOW_ANY, CASE_NAME, SIGS, SOME, stdNames, TEXT_OPS, TRUE } from "./std.ts";
 import { STD_IMPL, STD_MANY } from "./std-impl.ts";
 import { add as intAdd, divides, intLit, show as intShow, lowestTerms, mul as intMul, neg as intNeg, norm, ratioParts, squareRoots, sub as intSub, type Int } from "./int.ts";
 import { fieldIndex, fieldPath, setPath } from "./records.ts";
@@ -2045,12 +2045,20 @@ export function interpreter(given: Code, opts: Options = {}) {
         return (s) => {
           const text = walk(out, s);
           if (known(args[0], s) || typeof text !== "string") return applyG(s);
-          // The digits as a fraction, kept only where show writes it so.
-          const m = /^(-?)(\d+)(?:\.(\d+)|\/([1-9]\d*))?$/.exec(text);
-          if (!m) return null;
-          const [top, bottom] = m[4] ? [BigInt(m[1] + m[2]), BigInt(m[4])] : [BigInt(m[1] + m[2] + (m[3] ?? "")), 10n ** BigInt((m[3] ?? "").length)];
-          const [a, b] = lowestTerms(norm(top), norm(bottom)), read = dataT(ratioTag!, [a, b]);
-          return BigInt(b) > 0n && showFraction(BigInt(a), BigInt(b)) === text ? eq(args[0], read)(s) : null;
+          const read = fractionRead(text);
+          return read ? eq(args[0], read)(s) : null;
+        };
+      }
+      // Inside a generic definition the input's type is open, so the text
+      // is read as a written number would be (I438, Ersagun 12-12): whole
+      // digits an Int, a decimal or fraction exact. The answer is checked
+      // against the caller's type where it comes out (relate's `fit`).
+      if (t.t === "var") {
+        return (s) => {
+          const text = walk(out, s);
+          if (known(args[0], s) || typeof text !== "string") return applyG(s);
+          const read = literalRead(text);
+          return read !== null ? eq(args[0], read)(s) : applyG(s);
         };
       }
     }
@@ -4902,6 +4910,26 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
     }
     return portTypes.get(port);
   };
+  // The ports' types where the function given (a lambda the caller wrote,
+  // typed where it is written) says what the scheme's variables are:
+  // inverse((x) => g(x), "7") at an Int x has x an Int (I438).
+  const callerTypes = (values: Record<string, Term>): Record<string, Type> | undefined => {
+    if (!ports.some((p) => typeAt(p))) return undefined;
+    const info = ready!.info ?? infer(ready!.code), env = new Map<number, Type>();
+    const bind = (pat: Type, t: Type) => {
+      pat = info.subst.resolve(pat); t = info.subst.resolve(t);
+      if (pat.t === "var") { if (!env.has(pat.v) && t.t !== "var") env.set(pat.v, t); return; }
+      if (pat.t === "con" && t.t === "con") pat.args.forEach((a, i) => t.args[i] && bind(a, t.args[i]));
+      if (pat.t === "fn" && t.t === "fn") { pat.params.forEach((x, i) => t.params[i] && bind(x, t.params[i])); bind(pat.ret, t.ret); }
+    };
+    for (const p of ports) {
+      const v = values[p], t = typeAt(p), lt = typeof v === "object" && v !== null && "k" in v && v.k === "closure" ? info.typeOf.get((v as Closure).lambda) : undefined;
+      if (t && lt) bind(t, lt);
+    }
+    if (!env.size) return undefined;
+    const put = (t: Type): Type => { const r = info.subst.resolve(t); return r.t === "var" ? env.get(r.v) ?? r : r.t === "con" ? { ...r, args: r.args.map(put) } : r; };
+    return Object.fromEntries(ports.flatMap((p) => { const t = typeAt(p); return t ? [[p, put(t)]] : []; }));
+  };
   const exact = (port: string, v: unknown): unknown => {
     if (!fraction || (typeof v !== "number" && typeof v !== "bigint") || (typeof v === "number" && !Number.isFinite(v))) return v;
     const t = typeAt(port);
@@ -4918,6 +4946,9 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
   ports.forEach((p, i) => { if (!(p in at)) at[p] = vs[i]; });
   for (const st of (function* () { for (const t of pull(it.relationGoal(fn, at)(s))) for (const u of boundsTried(t, (u, v) => ports.some((p) => hasVars(deep(at[p], u), v)))) for (const w of countsTried(u, (u) => ports.some((p) => hasVars(deep(at[p], u))))) if (opts.shortest) yield* tailsTried(w, () => ports.map((p) => at[p])); else yield w; })()) {
     const values = Object.fromEntries(ports.map((p) => [p, deep(at[p], st)]));
+    // A number a generic show read back meets the caller's type here (I438).
+    const types = callerTypes(values);
+    if (types && ports.some((p) => { const v = fit(values[p], types[p], fraction?.type); if (v === undefined) return true; values[p] = v; return false; })) continue;
     const name = (n: number) => `_${n}`;
     const shown = (e: Expr): string => eshow(rn(e));
     const rn = (e: Expr): Expr => e.k === "var" && e.name!.startsWith("?") ? evar(name(+e.name!.slice(1))) as Expr : e.k === "call" ? { ...e, args: e.args!.map(rn) } : e;
@@ -4989,6 +5020,50 @@ export const powers = (t: string) => t.replace(/\^(\d+)(?![.\d])/g, (_, d: strin
 // its hash, the same in every program): showTerm writes one as the
 // language's own `show` does.
 let ratioTag: Id | undefined;
+// Digits as a fraction, kept only where show writes them so ("2.5",
+// "1/3"); null for any other text.
+function fractionRead(text: string): DataT | null {
+  const m = /^(-?)(\d+)(?:\.(\d+)|\/([1-9]\d*))?$/.exec(text);
+  if (!m || ratioTag === undefined) return null;
+  const [top, bottom] = m[4] ? [BigInt(m[1] + m[2]), BigInt(m[4])] : [BigInt(m[1] + m[2] + (m[3] ?? "")), 10n ** BigInt((m[3] ?? "").length)];
+  const [a, b] = lowestTerms(norm(top), norm(bottom));
+  return BigInt(b) > 0n && showFraction(BigInt(a), BigInt(b)) === text ? dataT(ratioTag, [a, b]) : null;
+}
+
+// Text read as a written number is (I438): whole digits as show writes an
+// Int are that Int, else an exact fraction; null for any other text.
+function literalRead(text: string): Term | null {
+  if (/^-?\d+$/.test(text)) { const n = norm(BigInt(text)); return intShow(n) === text ? n : null; }
+  // A program with no fraction type (compiled code keeps only the types it
+  // uses) can't have a fraction caller: the number show writes so.
+  if (ratioTag === undefined) { const x = Number(text); return text.trim() === text && text !== "" && Number.isFinite(x) && showNumber(x) === text ? x : null; }
+  const f = fractionRead(text);
+  return f && BigInt(f.fields[1] as bigint | number) !== 1n ? f : null;
+}
+
+// A value a literal reading gave, at the type the caller has for it
+// (I438): an Int as a fraction or a Float64 where the caller's type is
+// one, a fraction as a Float64 that is exactly it; undefined where the
+// value isn't one of that type.
+function fit(v: Term, t: Type | undefined, fraction: Id | undefined): Term | undefined {
+  if (!t || t.t !== "con") return v;
+  const whole = typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint";
+  const ratio = isRatio(v);
+  if (t.id === INT) return ratio || (typeof v === "number" && !Number.isInteger(v)) ? undefined : v;
+  if (t.id === NUMBER) {
+    if (typeof v === "bigint") { const x = Number(v); return BigInt(x) === v ? x : undefined; }
+    if (!ratio) return v;
+    const [a, b] = (v as DataT).fields as Int[], x = Number(a) / Number(b), parts = Number.isFinite(x) ? ratioParts(decimal(x)) : null;
+    return parts && BigInt(norm(parts[0])) === BigInt(a) && BigInt(norm(parts[1])) === BigInt(b) ? x : undefined;
+  }
+  if (fraction !== undefined && t.id === fraction) return whole ? dataT(ratioTag!, [v as Int, 1]) : v;
+  if (t.id === LIST && t.args[0] && isData(v) && v.tag === CONS) {
+    const head = fit(v.fields[0], t.args[0], fraction), tail = head === undefined ? undefined : fit(v.fields[1], t, fraction);
+    return tail === undefined ? undefined : head === v.fields[0] && tail === v.fields[1] ? v : dataT(CONS, [head!, tail]);
+  }
+  return v;
+}
+
 // A fraction in lowest terms as `show` writes it (numbers-source.ts show
 // fraction): its digits when they end (3/2 is 1.5), else top/bottom.
 function showFraction(top: bigint, bottom: bigint): string {

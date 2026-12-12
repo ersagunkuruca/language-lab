@@ -16,7 +16,11 @@ import { call } from "../../ters/mcp/server.ts";
 
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 
-const CASES = [
+// A generic definition each case may bring: [name, input, body].
+type Def = [string, string, string];
+const F: Def = ["f", "xs", "map(xs, (x) => show(x))"], G: Def = ["g", "x", "show(x)"];
+
+const CASES: [string, string, Def?][] = [
   // An Int.
   ["print(show(all(inverse((x) => show(x + quotient(1, 1)), \"12\"))))", "[11]"],
   // A fraction.
@@ -29,9 +33,20 @@ const CASES = [
   // Typed only by main's else (I434): the lambda alone is generic.
   ["print(show(first(inverse((x) => show(x), \"45\"), else 0)))", "45"],
   ["print(show(first(inverse((x) => map(x, (v) => show(v)), [\"4\", \"5\"]), else [0])))", "[4, 5]"],
+  // Inside a generic definition show's input is open, so the text is read
+  // as a written number (I438): whole an Int, else exact; then checked
+  // against the type the caller's lambda has.
+  ["print(show(first(inverse((x) => f(x), [\"4\", \"5\"]), else [0])))", "[4, 5]", F],
+  ["print(show(first(inverse((x) => g(x), \"7\"), else as int(0)) + as int(1)))", "8", G],
+  ["print(show(first(inverse((x) => g(x), \"2.5\"), else as int(0))))", "0", G],
+  ["print(show(first(inverse((x) => g(x), \"7\"), else 0.5) + 0.5))", "7.5", G],
+  ["print(show(first(inverse((x) => g(x), \"1/3\"), else 0.5)))", "1/3", G],
+  ["print(show(first(inverse((x) => g(x), \"2.5\"), else as float64(0)) * as float64(2)))", "5", G],
+  ["print(show(first(inverse((x) => g(x), \"1/3\"), else as float64(0))))", "0", G],
+  ["print(show(first(inverse((x) => g(x), \"hello\"), else 0)))", "0", G],
 ];
 
-for (const [text, want] of CASES) {
+for (const [text, want, def] of CASES) {
   test(`compiled JS as the evaluator: ${text}`, () => {
     const dir = join(mkdtempSync(join(tmpdir(), "show-solve-")), "p");
     mkdirSync(dir);
@@ -39,6 +54,10 @@ for (const [text, want] of CASES) {
     writeFileSync(join(dir, "names.default.json"), "{}\n");
     const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
     ask("open", { path: dir });
+    if (def) {
+      ask("define", { name: def[0], kind: "function", params: [def[1]] });
+      ask("replace", { at: def[0], find: "□", text: def[2] });
+    }
     ask("define", { name: "main", kind: "function", params: [] });
     ask("replace", { at: "main", find: "□", text });
     const ev = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8" });
