@@ -133,12 +133,15 @@ test("clifford sandwich, reflect, project and exp: rotors, mirrors and PGA motor
   };
   const names: string[] = [];
   const show = (name: string, x: () => Id) => { names.push(name); def(name, () => k.call(SHOW_ANY, x())); };
+  // reflect and project divide by the blade's square, which is 0 for a null
+  // one: they may have no answer, given known values or not (I935).
+  const sure = (x: () => Id, otherwise: () => Id) => k.call(S.first, k.thunk(x), k.thunk(otherwise));
   // Cl(3, 0): e1 = 1, e2 = 2, e12 = 3, e3 = 4.
   const g = space("Cl3", 8, [1, 1, 1]);
   show("turn by exp", () => g.call("clifford sandwich", g.call("clifford exp", g.at({ 3: -Math.PI / 4 })), g.at({ 1: 1, 4: 2 })));
-  show("mirror", () => g.call("clifford reflect", g.at({ 1: 1 }), g.at({ 1: 3, 2: 4, 4: 5 })));
-  show("onto e12", () => g.call("clifford project", g.at({ 3: 1 }), g.at({ 1: 3, 2: 4, 4: 5 })));
-  show("onto a line", () => g.call("clifford project", g.at({ 1: 1, 2: 1 }), g.at({ 1: 3, 2: 1, 4: 5 })));
+  show("mirror", () => sure(() => g.call("clifford reflect", g.at({ 1: 1 }), g.at({ 1: 3, 2: 4, 4: 5 })), () => g.at({})));
+  show("onto e12", () => sure(() => g.call("clifford project", g.at({ 3: 1 }), g.at({ 1: 3, 2: 4, 4: 5 })), () => g.at({})));
+  show("onto a line", () => sure(() => g.call("clifford project", g.at({ 1: 1, 2: 1 }), g.at({ 1: 3, 2: 1, 4: 5 })), () => g.at({})));
   // PGA: e123 = 7, e10 = 9, e120 = 11, e130 = 13, e230 = 14.
   const p = space("Pga", 16, [1, 1, 1, 0]);
   const point = (x: number, y: number, z: number) => p.at({ 7: 1, 14: -x, 13: y, 11: -z });
@@ -146,7 +149,7 @@ test("clifford sandwich, reflect, project and exp: rotors, mirrors and PGA motor
   const motor = () => p.mul(p.call("clifford exp", p.at({ 9: 2.5 })), p.call("clifford exp", p.at({ 3: -Math.PI / 4 })));
   show("translate", () => p.call("clifford sandwich", p.call("clifford exp", p.at({ 9: 2.5 })), point(1, 2, 3)));
   show("turn then move", () => p.call("clifford sandwich", motor(), point(1, 2, 3)));
-  show("mirror a point", () => p.call("clifford reflect", p.at({ 1: 1 }), point(1, 2, 3)));
+  show("mirror a point", () => sure(() => p.call("clifford reflect", p.at({ 1: 1 }), point(1, 2, 3)), () => p.at({})));
   const code = base(k.code), info = infer(code, baseNames(k.names), undefined, checkOptions);
   const nm = baseNames(k.names);
   assert.deepEqual(info.errors.map((e) => e.message), []);

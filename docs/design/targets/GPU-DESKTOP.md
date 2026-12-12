@@ -109,6 +109,12 @@ MSL or HLSL printers could replace it per platform later.
 5. **G29f5 The bake (G16c).** The app reads the glider's baked hills
    from the C, as the page reads them in JS, so they are not computed at
    start.
+   Built (12-12): build-native-app bakes as build-web does (main.ts
+   `bakedHere`) for --macos and --windows, and ships each baked/<key>.bin:
+   in the Mac app's Resources, beside the Windows .exe. C reads it
+   (G16c1, BAKING.md). The glider's land is the bake that pays: headless,
+   its C starts in 18 ms instead of 94 ms and draws the same first frame
+   (compiler/test/c-baked.test.ts).
 
 Each step is checked against the page's frames before the next one
 starts. The row is done when the glider flies as a Mac app and as a
