@@ -1129,7 +1129,7 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
   // The ownership passes below read the program as these leave it, before
   // its handlers are put in.
   ({ code, info, names } = overLiterals(`lowering's front ${roots.join(" ")}`, { code, info, names }, () => front(code, info, names, roots)));
-  const f = overLiterals(`handlers put in ${roots.join(" ")}`, { code, info, names }, () => { const fu = fusedProgram(code, info, names); const ev = envSet("TERS_NO_EVIDENCE") ? fu : withEvidence(fu.code, fu.info, fu.names, roots); return withSearches(ev.code, ev.info, ev.names, roots); });
+  const f = overLiterals(`handlers put in ${roots.join(" ")}`, { code, info, names }, () => { const fu = fusedProgram(code, info, names); const se = withSearches(fu.code, fu.info, fu.names, roots); return envSet("TERS_NO_EVIDENCE") ? se : withEvidence(se.code, se.info, se.names, roots); });
   let ir = lowerScalar(f.code, endsAsBefore(given, f.info), f.names, roots, { data: true, host: true, baked: true, printed: (c, id) => planOf(c, `solve:${id}`) !== null });
   // The passes up to the Ints' ranges read numbers' values only where
   // they say so (ir-again.ts readValue): an edit of a number takes their
