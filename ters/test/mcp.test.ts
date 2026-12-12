@@ -2278,3 +2278,28 @@ test("a case with no fields given to a definition keeps its divide's Choice (I93
   text("define", { name: "say2", kind: "function", params: [] });
   assert.match(call("replace", { at: "say2", find: "□", text: "print(show(pick(none)))" }).text, /while a Choice is open/);
 });
+
+// I936: `if length(xs) > 0 then sum(xs) / length(xs) else 0`, and the same
+// average after `xs = []` or a match's [] arm, kept the divide's Choice:
+// the sign rules read no test of a list or of its length.
+test("an average guarded by its list's length or emptiness needs no first (I936)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  const guarded = ["if length(xs) > 0 then sum(xs) / length(xs) else 0.0", "if length(xs) = 0 then 0.0 else sum(xs) / length(xs)", "if xs = [] then 0.0 else sum(xs) / length(xs)", "match xs\n  [] → 0.0\n  otherwise → sum(xs) / length(xs)"];
+  guarded.forEach((body, i) => {
+    text("define", { name: `avg${i}`, kind: "function", params: ["xs"] });
+    const said = text("replace", { at: `avg${i}`, find: "□", text: body });
+    assert.match(said, new RegExp(`avg${i}#\\w+ : `));
+    assert.doesNotMatch(said, /Division|Choice/);
+  });
+  // The other branch, or a test that leaves the length possibly 0, still has no answer at [].
+  const open = ["if xs = [] then sum(xs) / length(xs) else 0.0", "if length(xs) >= 0 then sum(xs) / length(xs) else 0.0"];
+  open.forEach((body, i) => {
+    text("define", { name: `bad${i}`, kind: "function", params: ["xs"] });
+    assert.match(text("replace", { at: `bad${i}`, find: "□", text: body }), new RegExp(`bad${i}#\\w+ : [^\\n]*(Division|Choice)`));
+  });
+});
