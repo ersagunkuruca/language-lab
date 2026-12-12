@@ -20,7 +20,7 @@ import { wasiImportsSource } from "../src/wasi-imports.ts";
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", TERS_SEARCHES_DEBUG: "1" };
 
-type Program = { want: string; effects: [string, string][]; defs: [string, string[], string][]; main: string; passed: boolean };
+type Program = { want: string; effects: [string, string][]; defs: [string, string[], string][]; main: string; passed: boolean; left?: boolean };
 const programs: Program[] = [
   {
     // A handler around all and around count.
@@ -38,6 +38,18 @@ const programs: Program[] = [
     defs: [["f", [], "first({ x = one of([1, 2, 3]); emit(x); if x = 2 then x else fail() }, else 0)"]],
     main: "print(show(with state([], () => handle f(); emit(x) → put state(append(get state(), [x])))))",
     passed: true,
+  },
+  {
+    // A search given a function from its caller (counted's f, whose
+    // effects the caller fills) is left to the targets' own search, the
+    // handler around it on the stack; the other search in main is still
+    // taken.
+    want: "[4, 5, 6]\n1\n",
+    effects: [["Ask", "ask(q: Text) returns Int"]],
+    defs: [["pick", [], "{ b = one of([1, 2, 3]); ask(\"base\") + b }"], ["counted", ["f"], "count(f)"]],
+    main: "{ print(show(handle all(pick()); ask(q) → 3)); print(show(handle counted(() => pick()); ask(q) → 1)) }",
+    passed: true,
+    left: true,
   },
   {
     want: "2\n",
@@ -76,7 +88,7 @@ test("searches performing the program's own effects run as plain code, handlers 
     assert.equal(cj.status, 0, cj.stderr);
     assert.equal(/searches: passed/.test(cj.stderr), p.passed, `${p.main}\n${cj.stderr}`);
     assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, p.want, p.main);
-    if (p.passed) assert.doesNotMatch(readFileSync(js, "utf8"), /R\d*\.rt\("handleOps:/, p.main);
+    if (p.passed && !p.left) assert.doesNotMatch(readFileSync(js, "utf8"), /R\d*\.rt\("handleOps:/, p.main);
     const wasm = join(dir, "..", "p.wasm");
     const made = spawnSync(process.execPath, [lab, "wasi", dir, "-o", wasm], { encoding: "utf8", env });
     assert.equal(made.status, 0, made.stderr);
@@ -87,6 +99,6 @@ test("searches performing the program's own effects run as plain code, handlers 
     if (cn.status !== 0 && /no C compiler|cc: not found/.test(cn.stderr)) continue;
     assert.equal(cn.status, 0, cn.stderr);
     assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, p.want, p.main);
-    if (p.passed) assert.doesNotMatch(readFileSync(`${nat}.c`, "utf8"), /lab_handlers_push\((?!int e)/, p.main);
+    if (p.passed && !p.left) assert.doesNotMatch(readFileSync(`${nat}.c`, "utf8"), /lab_handlers_push\((?!int e)/, p.main);
   }
 });
