@@ -2202,3 +2202,24 @@ test("a number where an Extended goes is told to match the Extended (I931)", asy
   const plus = call("replace", { at: "say", find: "□", text: "print(show(maximum([1.0, 2.0]) + 1.0))" }).text;
   assert.match(plus, /match it to take x out/);
 });
+
+// I932: `if a = b then 0.0 else a / (a - b)`, as the glider's ring crossing
+// would be written without a first, kept its Choice: a test a = b didn't
+// say a − b isn't 0 where it fails.
+test("a divide by a − b where a = b failed needs no first (I932)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "cut", kind: "function", params: ["a", "b"] });
+  text("replace", { at: "cut", find: "□", text: "if a * b > 0.0 or a = b then 0.0 else a / (b - a)" });
+  text("define", { name: "say", kind: "function", params: [] });
+  assert.match(text("replace", { at: "say", find: "□", text: "print(show(map([1.0, 2.0], (v) => cut(v, -1.0))))" }), /say#\w+ : \(\) -\[Console\]-> Unit/);
+  // Where a = b holds, a − b is 0, and a test of something else says nothing.
+  text("define", { name: "same", kind: "function", params: ["a", "b", "c"] });
+  text("replace", { at: "same", find: "□", text: "if a = c then 0.0 else a / (a - b)" });
+  text("define", { name: "tell", kind: "function", params: [] });
+  assert.match(call("replace", { at: "tell", find: "□", text: "print(show(map([1.0, 2.0], (v) => same(v, 1.0, 3.0))))" }).text, /a divide by a - b may have no answer/);
+});

@@ -186,6 +186,14 @@ export function signAnalysis(code: Code) {
     if (f === S.and) return holds ? go(n.args[0], true) & go(n.args[1], true) : go(n.args[0], false) | go(n.args[1], false);
     if (f === S.or) return holds ? go(n.args[0], true) | go(n.args[1], true) : go(n.args[0], false) & go(n.args[1], false);
     if (f === S.equal) {
+      // a = b says a − b (and b − a) is 0, and a ≠ b that it isn't: two
+      // numbers apart have a difference apart from 0, Float64's too, as it
+      // keeps the numbers under its least normal one (I932).
+      const sn = code.nodes[subject], sf = isCall(sn) && sn.args.length === 2 ? target(sn.fn) : undefined;
+      if (sf && (SUB.has(sf) || sf === INT_OPS.sub) && x !== undefined && y !== undefined && isCall(sn)) {
+        const [l, r] = sn.args;
+        if ((alike(l, x, 0, as) && alike(r, y, 0, as)) || (alike(l, y, 0, as) && alike(r, x, 0, as))) return holds ? ZERO : NONZERO;
+      }
       const c = is(x) ? numLit(y, env) : is(y) ? numLit(x, env) : null;
       if (c === null) return ANY;
       const at = c > 0 ? POS : c < 0 ? NEG : ZERO;

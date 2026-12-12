@@ -314,6 +314,9 @@ function freshness(fs: SFunc[], PS: Set<Key>, S: Set<number>): { ps: Set<Key>; s
           if (r) alias.set(e.i, r);
           else if (e.value.k === "call" && S.has(e.value.fn)) alias.set(e.i, { k: "call", g: e.value.fn });
           else if (e.value.k === "make" && e.value.into === undefined) made.add(e.i);
+          // Or named again (the glider's motes: a row of the columns made,
+          // then named as the map's item, G30b).
+          else if (e.value.k === "local" && made.has(e.value.i)) made.add(e.i);
         }
         if (e.k === "call" && !e.cps) e.args.forEach((a, q) => { if (fresh(a)) addP(pkey(e.fn, q)); });
         kids(e).forEach(walk);

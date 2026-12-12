@@ -24,5 +24,9 @@ test("the glider compiled to JavaScript prints what the hand-written one does", 
   // G30a: the motes, a field of the flight, are mapped in place each tick,
   // where the flight is made again: no columns of the motes' length made
   // for the map's answer.
-  assert.doesNotMatch(readFileSync(out, "utf8"), /\{ n: (t\d+), c0: new Array\(\1\), c1: new Float32Array\(\1\)/);
+  const js = readFileSync(out, "utf8");
+  assert.doesNotMatch(js, /\{ n: (t\d+), c0: new Array\(\1\), c1: new Float32Array\(\1\)/);
+  // G30b: and each mote is given to `risen` as its parts, read from the
+  // columns, with no record made for it.
+  assert.doesNotMatch(js, /new K\d+\(\w+\.c0\[/);
 });
