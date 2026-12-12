@@ -144,7 +144,7 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
       if (f?.kind === "lambda") return f.body !== undefined && (chooses(f.body, orig) || n.args.some((a) => chooses(a, orig)));
       return callChooses(n.fn, orig) || chooses(n.fn, orig) || n.args.some((a) => chooses(a, orig));
     }
-    if (n.kind === "match") return chooses(n.scrutinee, orig) || n.arms.some((a) => chooses((nodes[a] as NodeOf<"arm">).body, orig));
+    if (n.kind === "match") return chooses(n.scrutinee, orig) || n.arms.some((a) => chooses((nodes[a] as NodeOf<"arm">).body, orig)) || (n.otherwise !== null && chooses(n.otherwise, orig));
     if (n.kind === "fold") return chooses(n.scrutinee, orig) || n.arms.some((a) => chooses((nodes[a] as NodeOf<"arm">).body, orig));
     return false;
   };
@@ -164,7 +164,7 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
     const n = nodes[id];
     if (n.kind === "fold") throw new Left(`a fold on a search's path (in ${curDef})`);
     if (n.kind === "match") {
-      if (n.otherwise || n.name || n.arms.some((a) => opArm(a))) throw new Left("a handler on a search's path");
+      if (n.arms.some((a) => opArm(a))) throw new Left("a handler on a search's path");
       return cps(n.scrutinee, sv, (v, s1) => {
         // The rest once, as a function each case's end calls.
         const x = binder("answer"), s2 = binder("so far");
@@ -175,8 +175,11 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
             return { ...m, body: cps(m.body, s1, (v2, s3) => call(ref(j), [v2, ref(s3)]), orig) } as Node;
           });
           for (const m of arms) nodes[m.id] = m;
+          // The rest of the cases, and the name the value is given (`as`),
+          // as any case.
+          const otherwise = n.otherwise === null ? null : cps(n.otherwise, s1, (v2, s3) => call(ref(j), [v2, ref(s3)]), orig);
           const out = freshId();
-          nodes[out] = { ...n, id: out, scrutinee: v } as Node;
+          nodes[out] = { ...n, id: out, scrutinee: v, otherwise } as Node;
           return out;
         });
       }, orig);
@@ -286,13 +289,37 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
       return call(lambda([stop], call(lambda([sv], body), [s0])), [stopVal]);
     };
     if (t.kind === "lambda" && pathKind(t.body, orig) !== "take") return id0(x, orig);
-    found++;
-    if (fn === S.all) return call(ref(reversed()), [path((v, s1) => call(ref(CONS), [v, ref(s1)]), never(), ref(NIL)), ref(NIL)]);
-    if (fn === S.count) return path((v, s1) => call(lambda([binder("answer")], call(ref(INT_OPS.add), [ref(s1), int1()])), [v]), never(), int0());
-    const got = path((v) => call(ref(SOME), [v]), isSome(), ref(NONE));
-    if (fn === S.optional) return got;
-    const a = binder("answer");
-    return match(got, [arm(SOME, [a], ref(a)), arm(NONE, [], call(plain(n.args![1], orig), []))]);
+    const made = (): Id => {
+      if (fn === S.all) return call(ref(reversed()), [path((v, s1) => call(ref(CONS), [v, ref(s1)]), never(), ref(NIL)), ref(NIL)]);
+      if (fn === S.count) return path((v, s1) => call(lambda([binder("answer")], call(ref(INT_OPS.add), [ref(s1), int1()])), [v]), never(), int0());
+      const got = path((v) => call(ref(SOME), [v]), isSome(), ref(NONE));
+      if (fn === S.optional) return got;
+      const a = binder("answer");
+      return match(got, [arm(SOME, [a], ref(a)), arm(NONE, [], call(plain(n.args![1], orig), []))]);
+    };
+    // One search the pass can't take is left as written, to the targets'
+    // own search, and the rest of the program still taken: what it made
+    // for this one (nodes, copies of definitions, helpers) undone.
+    const nodes0 = { ...nodes }, defs0 = defs.length, versions0 = new Set(versions.keys()), todo0 = todo.length;
+    const each0 = eachDef, rev0 = revDef, stop0 = currentStop, def0 = curDef;
+    try {
+      const out = made();
+      // The copies of definitions this search made, made now: one that
+      // can't be taken leaves this search, not the program.
+      while (todo.length > todo0) todo.splice(todo0, 1)[0]();
+      found++;
+      return out;
+    } catch (e) {
+      if (!(e instanceof Left)) throw e;
+      if (debug()) console.error(`searches: one left in ${def0}: ${e.message}`);
+      for (const k of Object.keys(nodes)) if (!(k in nodes0)) delete nodes[k];
+      Object.assign(nodes, nodes0);
+      defs.length = defs0;
+      for (const k of [...versions.keys()]) if (!versions0.has(k)) versions.delete(k);
+      todo.length = todo0;
+      eachDef = each0; revDef = rev0; currentStop = stop0; curDef = def0;
+      return x;
+    }
   }
   // What a search's path does besides choosing. One that only computes,
   // runs on or aborts is left to each target's own search (on threads
@@ -312,7 +339,7 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
       for (const y of subtree({ nodes, defs }, root)) {
         if (kind === "leave") return;
         const m = nodes[y];
-        if (m?.kind === "match" && (m.otherwise || m.name)) { kind = "leave"; return; }
+        if (m?.kind === "match" && m.arms.some((a) => opArm(a))) { kind = "leave"; return; }
         if (m?.kind === "call" && !isCall(m)) { kind = "leave"; return; }
         if (!isCall(m)) continue;
         const f = nodes[m.fn];
@@ -372,7 +399,8 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
     if (n.kind === "match" || n.kind === "fold") {
       const sc = plain(n.scrutinee, orig, onPath);
       for (const a of n.arms) { const m = nodes[a] as NodeOf<"arm">; nodes[a] = { ...m, body: plain(m.body, orig, onPath) } as Node; }
-      nodes[id] = { ...n, scrutinee: sc } as Node;
+      const otherwise = n.kind === "match" && n.otherwise !== null ? plain(n.otherwise, orig, onPath) : null;
+      nodes[id] = (n.kind === "match" ? { ...n, scrutinee: sc, otherwise } : { ...n, scrutinee: sc }) as Node;
       return id;
     }
     if (n.kind === "call") throw new Left("a relation used where a search is");
