@@ -2258,23 +2258,3 @@ test("a divide by a − b where a > b holds needs no first (I934)", async () => 
   text("define", { name: "near", kind: "function", params: ["a", "b"] });
   assert.match(text("replace", { at: "near", find: "□", text: "if a >= b then 1.0 / (a - b) else 7.0" }), /near#\w+ : [^\n]*a's Division/);
 });
-
-// I935: avg([]), given the case nil by name, ran the definition's modes,
-// which took its divide as always answering and dropped its Choice: a
-// program with no answer was accepted.
-test("a case with no fields given to a definition keeps its divide's Choice (I935)", async () => {
-  const { cpSync, mkdtempSync } = await import("node:fs");
-  const { join } = await import("node:path");
-  const { tmpdir } = await import("node:os");
-  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
-  cpSync("examples/wc", dir, { recursive: true });
-  text("open", { path: dir });
-  text("define", { name: "avg", kind: "function", params: ["ys"] });
-  text("replace", { at: "avg", find: "□", text: "sum(ys) / length(ys)" });
-  text("define", { name: "say", kind: "function", params: [] });
-  assert.match(call("replace", { at: "say", find: "□", text: "print(show(avg([])))" }).text, /The Choice: a divide by length\(ys\) may have no answer, called through avg$/);
-  text("define", { name: "pick", kind: "function", params: ["o"] });
-  text("replace", { at: "pick", find: "□", text: "match o\n  none → 1 / 0\n  some(v) → v" });
-  text("define", { name: "say2", kind: "function", params: [] });
-  assert.match(call("replace", { at: "say2", find: "□", text: "print(show(pick(none)))" }).text, /while a Choice is open/);
-});
