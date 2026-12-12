@@ -2258,3 +2258,48 @@ test("a divide by a − b where a > b holds needs no first (I934)", async () => 
   text("define", { name: "near", kind: "function", params: ["a", "b"] });
   assert.match(text("replace", { at: "near", find: "□", text: "if a >= b then 1.0 / (a - b) else 7.0" }), /near#\w+ : [^\n]*a's Division/);
 });
+
+// I935: avg([]), given the case nil by name, ran the definition's modes,
+// which took its divide as always answering and dropped its Choice: a
+// program with no answer was accepted.
+test("a case with no fields given to a definition keeps its divide's Choice (I935)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "avg", kind: "function", params: ["ys"] });
+  text("replace", { at: "avg", find: "□", text: "sum(ys) / length(ys)" });
+  text("define", { name: "say", kind: "function", params: [] });
+  assert.match(call("replace", { at: "say", find: "□", text: "print(show(avg([])))" }).text, /The Choice: a divide by length\(ys\) may have no answer, called through avg$/);
+  text("define", { name: "pick", kind: "function", params: ["o"] });
+  text("replace", { at: "pick", find: "□", text: "match o\n  none → 1 / 0\n  some(v) → v" });
+  text("define", { name: "say2", kind: "function", params: [] });
+  assert.match(call("replace", { at: "say2", find: "□", text: "print(show(pick(none)))" }).text, /while a Choice is open/);
+});
+
+// I936: `if length(xs) > 0 then sum(xs) / length(xs) else 0`, and the same
+// average after `xs = []` or a match's [] arm, kept the divide's Choice:
+// the sign rules read no test of a list or of its length.
+test("an average guarded by its list's length or emptiness needs no first (I936)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  const guarded = ["if length(xs) > 0 then sum(xs) / length(xs) else 0.0", "if length(xs) = 0 then 0.0 else sum(xs) / length(xs)", "if xs = [] then 0.0 else sum(xs) / length(xs)", "match xs\n  [] → 0.0\n  otherwise → sum(xs) / length(xs)"];
+  guarded.forEach((body, i) => {
+    text("define", { name: `avg${i}`, kind: "function", params: ["xs"] });
+    const said = text("replace", { at: `avg${i}`, find: "□", text: body });
+    assert.match(said, new RegExp(`avg${i}#\\w+ : `));
+    assert.doesNotMatch(said, /Division|Choice/);
+  });
+  // The other branch, or a test that leaves the length possibly 0, still has no answer at [].
+  const open = ["if xs = [] then sum(xs) / length(xs) else 0.0", "if length(xs) >= 0 then sum(xs) / length(xs) else 0.0"];
+  open.forEach((body, i) => {
+    text("define", { name: `bad${i}`, kind: "function", params: ["xs"] });
+    assert.match(text("replace", { at: `bad${i}`, find: "□", text: body }), new RegExp(`bad${i}#\\w+ : [^\\n]*(Division|Choice)`));
+  });
+});

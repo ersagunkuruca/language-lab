@@ -1205,6 +1205,26 @@ test("hints write a stand-in, and value at's default is first's else", () => {
   assert.equal(fill("q", ["m", "k"], "value at(m, k, 0)"), "refused: value at takes 2 inputs, given 3: a key the map hasn't got gives no answer, and first(value at(m, k), else d) gives d then");
 });
 
+// I1147, I1148 (newcomer probe on a Student type): two texts added, with
+// name also a library function, lost ++; text(n) named only a view's type.
+test("texts added and text of a number are told", () => {
+  const { s, fill } = session();
+  s.define("Student", "type", [], "student(name: Text, score: Int, group: Text)");
+  assert.equal(fill("p", ["s"], "s.name + s.group"), 'refused: add works only on a Number, and a Text isn\'t one; ++ joins texts, as in "a" ++ show(1)');
+  assert.equal(fill("q", ["s"], 's.name ++ ": " ++ text(s.score)'), "refused: text needs () -[View]-> Text here, got Int: text draws a view's text on a page; show gives a value's text, as in show(n)");
+});
+
+// I1149, I1150 (newcomer probe on a Move type of two cases): a case with
+// fields written bare in an equality, and a case written without fields
+// whose value reads them off the matched name.
+test("a bare case compared and a field read off the matched name are told", () => {
+  const { s, fill } = session();
+  s.define("Move", "type", [], "deposit(amount: Int)"); s.addCase("Move", "withdraw(amount: Int)");
+  assert.equal(fill("p", ["ms"], "keep(ms, (m) => m = deposit)"), "refused: deposit is a case with a field, written here without it: a match tells cases apart, as in match m, then deposit(amount) → true and otherwise → false");
+  assert.equal(fill("q", ["m"], "match m\n  deposit → m.amount\n  withdraw → -m.amount"), "refused: the case deposit → names its field amount: write amount, not m.amount");
+  assert.doesNotMatch(fill("r", ["m"], "match m\n  deposit → amount\n  withdraw → -amount"), /^refused/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

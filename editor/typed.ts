@@ -776,7 +776,7 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   const whys = kept.length ? kept : why;
   const firstKept = (whys === why ? first! : { ...first!, reason: whys[0] }) as TEdit & { ok: false };
   const plainly0 = short && (short.sure || whys.some((w) => w.startsWith(`${short.name} takes ${short.k} input`))) ? { ...firstKept, reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}${short.name === "sort" && short.given === 2 ? ": sort with(list, order) takes an order of two items, sort by(list, key) a key" : short.name === "value at" && short.given === 3 ? ": a key the map hasn't got gives no answer, and first(value at(m, k), else d) gives d then" : ""}` } : refusal(firstKept, whys, overloaded(r, all));
-  const plainly = { ...plainly0, reason: firstElse(ownLacks(code, all, info, scope, text, caseLacks(code, all, text, (plainly0 as { reason: string }).reason))) }, refused = listsJoined(plainly, text);
+  const plainly = { ...plainly0, reason: bareCase(code, all, text, firstElse(ownLacks(code, all, info, scope, text, caseLacks(code, all, text, (plainly0 as { reason: string }).reason)))) }, refused = listsJoined(plainly, text);
   // A call of two inputs given them the other way round (I707: drop(2, xs)
   // said only that drop needs List a here): told alone when swapping them
   // fits.
@@ -928,6 +928,14 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // goes (reverse("abc") said only that reverse needs List a; at the end).
   const numbered = /^(add|subtract|multiply|divide|power|remainder|negate) needs (?:Int|Float64|Float32|Rational|Fixed|Nat|Algebraic|Complex)(?: or \w+)* here, got Text$/.exec(e.reason);
   if (numbered) return { ...e, reason: `${numbered[1]} works only on a Number, and a Text isn't one${numbered[1] === "add" ? "; ++ joins texts, as in show(1) ++ \"a\"" : ""}` };
+  // I1147: s.name + s.group, where name is also a library function, said
+  // "nothing fits whichever add or name is meant: add needs Float64 or Int
+  // here, got Text; or add works only on a Number (…)", with no ++.
+  if (/^nothing fits whichever [^:]*?\badd\b[^:]* is meant: (?:[^;]*; or )?add needs [^;]* here, got Text\b/.test(e.reason)) return { ...e, reason: "add works only on a Number, and a Text isn't one; ++ joins texts, as in \"a\" ++ show(1)" };
+  // I1148: text(n) said "text needs () -[View]-> Text here, got Int": text
+  // is a page's text drawn from a view.
+  const viewText = /^text needs \(\) -\[View\]-> Text here, got (\S+)/.exec(e.reason);
+  if (viewText) return { ...e, reason: `${e.reason}: text draws a view's text on a page; ${viewText[1] === "Text" ? "a Text is used as it is" : "show gives a value's text, as in show(n)"}` };
   if (texted && /^(add|subtract|multiply|divide|power|remainder|negate)$/.test(texted[1])) return { ...e, reason: `${texted[1]} works only on a Number, and a Text isn't one${texted[1] === "add" ? "; ++ joins texts, as in \"a\" ++ show(1)" : texted[1] === "multiply" ? "; repeated(\"ab\", 3) is a text written over" : ""}` };
   if (texted && !/; show /.test(e.reason) && !/^(less than|more than|at most|at least|comes before|comes after|larger|smaller|equal|length|read number)$/.test(texted[1])) { const callee = texted[1]; return { ...e, reason: `${e.reason}; show gives a value's text, as in ${callee === "join text" ? "\"n = \" ++ show(n)" : `${callee}(show(x))`}` }; }
   // A library function whose name goes on from this one's and that takes
@@ -2737,6 +2745,21 @@ function caseLacks(code: Code, names: Names, text: string, reason: string): stri
   const fs = (code.nodes[v] as NodeOf<"variant">).fields.map((f) => names[f]).filter(Boolean);
   if (fs.includes(m![1])) return reason;
   return `${names[v]} has no field named ${m![1]}${fs.length ? `: ${fs.length === 1 ? `its one field is ${fs[0]}` : `its fields are ${fs.slice(0, -1).join(", ")} and ${fs[fs.length - 1]}`}` : ""}`;
+}
+// I1149: keep(ms, (m) => m = deposit), deposit a case with fields, said
+// "equal works only on plain data (no functions inside), and this has
+// functions in it": a case written bare is its constructor.
+function bareCase(code: Code, names: Names, text: string, reason: string): string {
+  if (!/^(?:equal|not equal) works only on plain data\b/.test(reason)) return reason;
+  for (const id of Object.keys(names)) {
+    const v = code.nodes[id];
+    if (v?.kind !== "variant" || fromLibrary(id) || !v.fields.length) continue;
+    const n = names[id], esc = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!new RegExp(`(?:[=≠]\\s*${esc}(?![\\p{L}\\p{N}_'(]|\\s*\\()|(?<![\\p{L}\\p{N}_'])${esc}\\s*[=≠](?!>))`, "u").test(text)) continue;
+    const fs = v.fields.map((f) => names[f] ?? "x");
+    return `${n} is a case with ${fs.length === 1 ? "a field" : "fields"}, written here without ${fs.length === 1 ? "it" : "them"}: a match tells cases apart, as in match m, then ${n}(${fs.join(", ")}) → true and otherwise → false`;
+  }
+  return reason;
 }
 // I1145: first(sort by(bs, key), else none) said "first needs () -> List
 // Book or () -> List Date here, got () -> Optional a": the search and its

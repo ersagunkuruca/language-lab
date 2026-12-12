@@ -1076,7 +1076,15 @@ export class Session {
       if (fields.length) fields.forEach((f, i) => { (cur as { names: Names }).names[arm.binds[i]] = f; });
       else unhide(arm);
       const body = dedent(k[3]);
-      if (body && body !== "□" && body !== "?") fillCase(arm.body, body.replace(/[‹›]/g, ""));
+      if (body && body !== "□" && body !== "?") {
+        const bound = cur.names;
+        fillCase(arm.body, body.replace(/[‹›]/g, ""));
+        // I1150: `deposit → m.amount` said only that amount belongs to one
+        // case of Move: a case written without its fields names them.
+        const after = cur as { ok: boolean; reason?: string };
+        const lone = !after.ok && !fields.length ? /^(.+?) belongs to one case of /.exec(after.reason ?? "") : null;
+        if (lone && arm.binds.some((b) => bound[b] === lone[1]) && body.includes(`.${lone[1]}`)) return { ok: false, reason: `the case ${norm(k[1])} → names its field ${lone[1]}: write ${lone[1]}, not ${on}.${lone[1]}` };
+      }
     }
     const rest = otherwise[0] && dedent(otherwise[0][3]);
     if (rest && rest !== "□" && rest !== "?") for (const arm of arms) if (!seen.has(arm.id)) {
