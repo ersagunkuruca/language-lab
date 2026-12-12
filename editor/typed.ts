@@ -2436,6 +2436,9 @@ const ELSEWHERE: Record<string, string[]> = Object.setPrototypeOf({
   absolute: ["abs"], "absolute value": ["abs"], fabs: ["abs"],
   // I1113: parseInt(x) was told read number, which reads a Float64 too.
   atoi: ["read whole number"], to_i: ["read whole number"], atof: ["read number"], to_f: ["read number"],
+  // I1152: largest(xs) was asked "did you mean Target, larger?", index
+  // of(xs, x) told nothing.
+  largest: ["largest of", "maximum"], smallest: ["smallest of", "minimum"], biggest: ["largest of", "maximum"], "index of": ["position of"], "find index": ["position where"],
 }, null);
 // The digits of a whole number written with an exponent or a point, exactly:
 // 1.0e21 is 1000000000000000000000; undefined where it isn't whole.

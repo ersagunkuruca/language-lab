@@ -1225,6 +1225,16 @@ test("a bare case compared and a field read off the matched name are told", () =
   assert.doesNotMatch(fill("r", ["m"], "match m\n  deposit → amount\n  withdraw → -amount"), /^refused/);
 });
 
+// I1151, I1152 (newcomer probe on recursion over lists): `[h, ..t] →` was
+// read back as cons(h, rest 1) → t = rest 1, and largest and index of
+// weren't led to largest of and position of.
+test("a list pattern's rest keeps its name, and largest and index of are led on", () => {
+  const { fill } = session();
+  assert.equal(fill("r", ["xs"], "match xs\n  [] → []\n  [h, ..t] → append(r(t), [h])"), "r(xs) =\nmatch xs\nnil → nil\ncons(h, t) → append(r(t), [h])");
+  assert.equal(fill("m", ["xs"], "largest(xs)"), "refused: there's no function named largest; did you mean largest of, maximum, Target?");
+  assert.equal(fill("i", ["xs", "x"], "index of(xs, x)"), "refused: there's no function named index of; did you mean position of?");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
