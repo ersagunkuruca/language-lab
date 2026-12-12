@@ -141,7 +141,11 @@ function analysed(ir: CoreIR, deep: ReadonlySet<number>): { memo: Set<number>; l
         // In the lenient reading an apply is a call of each code its type has.
         case "apply": { const codes = coded.get(e.t.key); if (!lib || e.cps || !codes) { ok = false; return; } codes.forEach((g) => calls[i].add(g)); break; }
         case "world": case "abort": case "handle": case "released": case "choose": case "search": case "budget": ok = false; return;
-        case "rt": if (e.host || e.own || !(SAFE_RT(e.fn) || READS.test(e.fn) || BUILDS.test(e.fn) || (own && SPLITS.test(e.fn)))) { ok = false; return; } break;
+        // An owned push (holders.ts) grows its array in place. The
+        // prelude's own code pushes so onto what it made (map in order,
+        // C408), and the list memos keep their inputs and answers as views
+        // of their own (keptList), so the lenient reading takes it (C354g).
+        case "rt": if (e.host || (e.own && !own) || !(SAFE_RT(e.fn) || READS.test(e.fn) || BUILDS.test(e.fn) || (own && SPLITS.test(e.fn)))) { ok = false; return; } break;
         case "call": if (e.cps) { ok = false; return; } calls[i].add(e.fn); break;
         case "attempt": if (e.spent || e.resumes) { ok = false; return; } break;
         case "make": case "new": if (e.into !== undefined && !(lib && turning(i))) { ok = false; return; } break;
