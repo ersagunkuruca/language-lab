@@ -36,11 +36,10 @@ import type { Code, Id, Node, NodeOf, Use } from "../model.ts";
 import steadyModes from "../../library/steady-modes.json" with { type: "json" };
 import { children, dependencies, dependenciesOfAll, derived, derivedFrom, ownerOfTypeParts, subtree, useTarget, isCall, isPublished, type Call, isUse, bindsOf, bodyOf, nodeValues, fieldPorts } from "../model.ts";
 import { NUMERIC } from "./equations.ts";
-import { PARTIAL } from "./signs.ts";
 import { planSolve, type SolvePlan } from "./solve.ts";
 import { computedForward } from "./directions.ts";
 import { countedCalls } from "./counting.ts";
-import { CHOICE, INT, type Type } from "./types.ts";
+import { INT, type Type } from "./types.ts";
 import { ARRAY_OPS, INT_OPS, S, SET, TEXT_OPS } from "./std.ts";
 import { BYTES_V, DATE_V, TIME_OF_DAY_V } from "./std-ids.ts";
 import { FLOAT32_VARIANT } from "./prelude-ids.ts";
@@ -884,10 +883,7 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
     // which implementation runs is only known when it runs (a packed value,
     // L256, carries its own), so it runs forward and what it gives back isn't smaller.
     const operation = fn?.k === "field" && !!(nodes[(nodes[owner.get(fn.id)!] as NodeOf<"def">).body!] as NodeOf<"typedef">).interface;
-    // One with no answer at some inputs (Division's divide by 0, Reading's
-    // read number) may fail (I935).
-    const fails = operation && (!!PARTIAL[fn!.id] || ((t) => t?.kind === "tfun" && !!t.effects?.includes(CHOICE))(nodes[(nodes[fn!.id] as NodeOf<"field">).type]));
-    if (operation) return sided(text, sides, call, [{ needs: all, gives: [o], answers: fails ? CHECK : ONE }]);
+    if (operation) return sided(text, sides, call, [{ needs: all, gives: [o], answers: ONE }]);
     if (!fn) {
       // A function only known when the program runs.
       return sided(text, [n.fn, ...sides], call, [
@@ -974,10 +970,7 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
     const o = n.args.length;
     const ins = n.args.map((_, i) => i);
     const call: Exec = { k: "call", node: n.id };
-    // A builtin with no answer at some inputs (÷ by 0, √ of a negative)
-    // may fail run forward too: zero = 0.0 given to r(a) = sqrt(a − 1.0)
-    // by name was said to answer (I935).
-    const forward: Way = { needs: ins, gives: [o], answers: STD_MANY[id] ? MANY : PARTIAL[id] ? CHECK : ONE };
+    const forward: Way = { needs: ins, gives: [o], answers: STD_MANY[id] ? MANY : ONE };
     if (NUMERIC[id]) {
       const op = NUMERIC[id];
       const exact = op === "add" || op === "sub" || op === "neg";

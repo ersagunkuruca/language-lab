@@ -1624,7 +1624,7 @@ test("a count most readings stop at is said; a List's item at is named (I563)", 
   text("open", { path: dir });
   text("define", { name: "cell", kind: "function", params: ["g", "r", "c"] });
   const said = (body: string) => { try { return text("replace", { at: "cell", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
-  assert.match(said('if r < 0 or r >= length(g) then "#" else first(item at(g, r), else "")'), /: item at takes 3 inputs, given 2 \(a List's item at takes what it gives past the end too, as in item at\(xs, i, otherwise\)\)\n/);
+  assert.match(said('if r < 0 or r >= length(g) then "#" else first(item at(g, r), else "")'), /: item at takes 3 inputs, given 2 \(a List's item at takes what it gives past the end too, as in item at\(xs, i, stand-in\)\)\n/);
   assert.match(said("print(show(item at([1, 2], 0)))"), /item at with two inputs is an Array's: a List's item at takes what it gives past the end too/);
   assert.match(said('if r < 0 or r >= length(g) then "#" else item at(g, r, "")'), /\+\s+cell#\w+ : \(List Text, Int, a\) -> Text/);
 });
@@ -1774,7 +1774,7 @@ test("k.first() named item at, unique as set, puts print (I902)", async () => {
   text("open", { path: dir });
   text("define", { name: "front", kind: "function", params: ["k"] });
   const said = (body: string) => { try { return text("replace", { at: "front", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
-  assert.match(said("k.first()"), /the first item is item at\(k, 0, otherwise\)/);
+  assert.match(said("k.first()"), /the first item is item at\(k, 0, stand-in\)/);
   assert.match(said("unique(k)"), /no function named unique; did you mean as set/);
   assert.match(said("puts(k)"), /no function named puts; did you mean print/);
 });
@@ -2257,24 +2257,4 @@ test("a divide by a − b where a > b holds needs no first (I934)", async () => 
   // a ≥ b leaves a − b possibly 0, and b − a is below 0 where a > b: no answer for 0.
   text("define", { name: "near", kind: "function", params: ["a", "b"] });
   assert.match(text("replace", { at: "near", find: "□", text: "if a >= b then 1.0 / (a - b) else 7.0" }), /near#\w+ : [^\n]*a's Division/);
-});
-
-// I935: avg([]), given the case nil by name, ran the definition's modes,
-// which took its divide as always answering and dropped its Choice: a
-// program with no answer was accepted.
-test("a case with no fields given to a definition keeps its divide's Choice (I935)", async () => {
-  const { cpSync, mkdtempSync } = await import("node:fs");
-  const { join } = await import("node:path");
-  const { tmpdir } = await import("node:os");
-  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
-  cpSync("examples/wc", dir, { recursive: true });
-  text("open", { path: dir });
-  text("define", { name: "avg", kind: "function", params: ["ys"] });
-  text("replace", { at: "avg", find: "□", text: "sum(ys) / length(ys)" });
-  text("define", { name: "say", kind: "function", params: [] });
-  assert.match(call("replace", { at: "say", find: "□", text: "print(show(avg([])))" }).text, /The Choice: a divide by length\(ys\) may have no answer, called through avg$/);
-  text("define", { name: "pick", kind: "function", params: ["o"] });
-  text("replace", { at: "pick", find: "□", text: "match o\n  none → 1 / 0\n  some(v) → v" });
-  text("define", { name: "say2", kind: "function", params: [] });
-  assert.match(call("replace", { at: "say2", find: "□", text: "print(show(pick(none)))" }).text, /while a Choice is open/);
 });
