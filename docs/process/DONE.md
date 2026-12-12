@@ -40,6 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I1147 | Two texts added where one field name is also a library function (s.name + s.group) said "nothing fits whichever add or name is meant" with no ++; now "add works only on a Number, and a Text isn't one; ++ joins texts" | (this PR) |
+| I1148 | text(n) said only "text needs () -[View]-> Text here, got Int"; now adds that text draws a view's text on a page and show gives a value's text | (this PR) |
 | I1146 | The hints wrote item at's last input as `otherwise` (item at(xs, 0, otherwise)), which reads as something to type (I1144); they write stand-in now. I1144's value at text said value at(m, k, …) takes a stand-in, but value at takes 2: a map's default is first(value at(m, k), else d), and value at(m, k, 0) as a newcomer writes it now says so after "value at takes 2 inputs, given 3". | #4323 |
 | I1145 | first given a list with else none, first(sort by(bs, (b) => -b.year), else none), said "first needs () -> List Book or () -> List Date here, got () -> Optional a"; it now says "first's search gives List Book and its else gives Optional a, but both must be one type", and for a list that a list's first item is item at(xs, 0, stand-in) and first(one of(xs), else …) a search's first answer. | #4322 |
 | I1144 | The hints write item at's stand-in place as `otherwise`, and item at(xs, 0, otherwise book(…)) as a newcomer copies it said "there's no function named otherwise book" (value at(m, k, otherwise 1): "nothing is named otherwise 1 here"); it now says "otherwise isn't written: the value given when there's none goes alone, as in item at(xs, i, book(…))". | #4322 |
