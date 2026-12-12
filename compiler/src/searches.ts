@@ -286,13 +286,37 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
       return call(lambda([stop], call(lambda([sv], body), [s0])), [stopVal]);
     };
     if (t.kind === "lambda" && pathKind(t.body, orig) !== "take") return id0(x, orig);
-    found++;
-    if (fn === S.all) return call(ref(reversed()), [path((v, s1) => call(ref(CONS), [v, ref(s1)]), never(), ref(NIL)), ref(NIL)]);
-    if (fn === S.count) return path((v, s1) => call(lambda([binder("answer")], call(ref(INT_OPS.add), [ref(s1), int1()])), [v]), never(), int0());
-    const got = path((v) => call(ref(SOME), [v]), isSome(), ref(NONE));
-    if (fn === S.optional) return got;
-    const a = binder("answer");
-    return match(got, [arm(SOME, [a], ref(a)), arm(NONE, [], call(plain(n.args![1], orig), []))]);
+    const made = (): Id => {
+      if (fn === S.all) return call(ref(reversed()), [path((v, s1) => call(ref(CONS), [v, ref(s1)]), never(), ref(NIL)), ref(NIL)]);
+      if (fn === S.count) return path((v, s1) => call(lambda([binder("answer")], call(ref(INT_OPS.add), [ref(s1), int1()])), [v]), never(), int0());
+      const got = path((v) => call(ref(SOME), [v]), isSome(), ref(NONE));
+      if (fn === S.optional) return got;
+      const a = binder("answer");
+      return match(got, [arm(SOME, [a], ref(a)), arm(NONE, [], call(plain(n.args![1], orig), []))]);
+    };
+    // One search the pass can't take is left as written, to the targets'
+    // own search, and the rest of the program still taken: what it made
+    // for this one (nodes, copies of definitions, helpers) undone.
+    const nodes0 = { ...nodes }, defs0 = defs.length, versions0 = new Set(versions.keys()), todo0 = todo.length;
+    const each0 = eachDef, rev0 = revDef, stop0 = currentStop, def0 = curDef;
+    try {
+      const out = made();
+      // The copies of definitions this search made, made now: one that
+      // can't be taken leaves this search, not the program.
+      while (todo.length > todo0) todo.splice(todo0, 1)[0]();
+      found++;
+      return out;
+    } catch (e) {
+      if (!(e instanceof Left)) throw e;
+      if (debug()) console.error(`searches: one left in ${def0}: ${e.message}`);
+      for (const k of Object.keys(nodes)) if (!(k in nodes0)) delete nodes[k];
+      Object.assign(nodes, nodes0);
+      defs.length = defs0;
+      for (const k of [...versions.keys()]) if (!versions0.has(k)) versions.delete(k);
+      todo.length = todo0;
+      eachDef = each0; revDef = rev0; currentStop = stop0; curDef = def0;
+      return x;
+    }
   }
   // What a search's path does besides choosing. One that only computes,
   // runs on or aborts is left to each target's own search (on threads

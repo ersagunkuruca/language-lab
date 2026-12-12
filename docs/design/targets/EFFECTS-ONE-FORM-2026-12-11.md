@@ -240,6 +240,16 @@ written when one search is: paths that wait or perform later effects,
 folds, relations and handlers on a path, and builtins given choosing
 functions.
 
+Census (12-12, whole compiler suite, I841): of about 5,350 searches
+lowered, 4,846 are pure (left to the targets on purpose), 25 are taken,
+and 460 are left because of their paths. The reasons are a relation on
+the path (247), a match with `otherwise` (143), and effects answered
+later: Cells 43, State 22, Await 5. A search the pass can't take now
+leaves only itself, not the whole program. So 2d's removal of the
+targets' search path waits: it still runs every left search. The next
+steps widen what is taken, starting with `otherwise` matches and then
+relations.
+
 ## What Ersagun decides
 
 - Whether to start step 1.
