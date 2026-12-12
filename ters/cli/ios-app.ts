@@ -13,7 +13,9 @@ import { nativeAppId, type AppSound } from "./native-app.ts";
 export function tersUiDecl(c: string): string {
   const m = /typedef struct ters_ui \{[\s\S]*?\} ters_ui;/.exec(c);
   if (!m) throw new Error("the page's C has no ters_ui (was it made with page: \"ui\"?)");
-  return m[0];
+  // And the types its gpu takes (G29f1): a canvas's frame's passes.
+  const gpu = [/typedef struct \{ const char \*wgsl;[^}]*\} ters_draw_site;/, /typedef struct ters_drawn \{[^}]*\} ters_drawn;/, /typedef struct ters_pass \{[^}]*\} ters_pass;/].map((r) => r.exec(c)?.[0] ?? "");
+  return [...gpu.filter(Boolean), m[0]].join("\n");
 }
 
 // A view hosts/ios.m draws (L235): its function's name and its inputs'
