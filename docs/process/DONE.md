@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| C354g | Board's card add had grown slower since C354e: 0.84 ms then, about 1.1-1.2 ms on main at 2000 cards. Since C408 (#4004) a map runs on its items in order, pushing each answer onto the back of an array it made, and the list memos' check (memo-calls.ts) refused an owned push for its flag, so the tags' flat map lost its memo and every add flattened every card's tags and added them to the set again (56,000 set adds for 200 adds, 2,169 before). The lenient reading now takes an owned push in the prelude's own code, where the memo keeps inputs and answers as views of their own; the plain memo is unchanged. Board at 2000 cards, 8 alternating runs: an add about 1.07 to 0.80 ms median. Test: board.test (C354g). | (this PR) |
 | I1153 | mid(t) = slice(t, length(t) / 2, length(t) / 2 + 1) crashed the checker ("Maximum call stack size exceeded"): a reason saying "needs Int here, got Rational" twice looped in listsJoined, whose replace changed the first again while its test found the second (item at's "takes 3 inputs, given 2" too); the note is now said once (Language lane's probe) | #4330 |
 | I1151 | A list pattern's rest, match xs / [h, ..t] → …, was read back as cons(h, rest 1) → t = rest 1; the rest now takes the name written when every case ending there writes it, cons(h, t) → … | #4330 |
 | I1152 | largest(xs) was asked "did you mean Target, larger?" and index of(xs, x) told nothing; now led to largest of and maximum, smallest of and minimum, position of, position where | #4330 |

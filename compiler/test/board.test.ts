@@ -113,3 +113,22 @@ test("board on the core IR: a card added marks or moves none of the rows already
   const now = all(root, "card");
   assert.ok(cards.every((c) => now.includes(c)) && now.length === cards.length + 5, "every row drawn before is the same element");
 });
+
+// The page's tags, as set(flat map(cards, (c) => c.tags)): after an add the
+// flat map works out the new card's tags alone and the set adds only them
+// (C354b, C354d). C408's map in order pushes onto the back of an array of
+// its own, a push the memo's check refused, so every add flattened and
+// added every card's tags again (C354g).
+test("board on the core IR: the tags' flat map is kept, so an add adds one card's tags (C354g)", async () => {
+  const { program } = await import("../gaps/board.ts");
+  const { represented } = await import("../../ters/cli/represented.ts");
+  const { representationsIn } = await import("../../ters/src/lang/represent.ts");
+  const { emitCoreJs, lowerCore } = await import("../src/core-js.ts");
+  const { code, info, names, main, own, options } = program();
+  const r = represented({ title: "board", code, own, names, info, reps: representationsIn(code, info, names, own), options }, main, true);
+  const ir = lowerCore(r.code, r.info, r.names, [main]);
+  const { js, names: fns } = emitCoreJs(ir);
+  const at = ir.funcs.map((f, i) => [f.name, i] as const).filter(([n]) => n.startsWith("flat map·all tags"));
+  assert.ok(at.length > 0, "the tags' flat map");
+  for (const [n, i] of at) assert.match(js, new RegExp(`function ${fns[i].replace("$", "\\$")}\\$m\\(`), `${n} works out only new items`);
+});
