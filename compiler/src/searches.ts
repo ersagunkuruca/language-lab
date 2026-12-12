@@ -25,9 +25,9 @@ import { freshId, isCall, copyNodes, dependenciesOfAll, subtree, type Code, type
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { S, SIGS } from "../../ters/src/lang/std.ts";
 import { Subst } from "../../ters/src/lang/types.ts";
-import { CONS, FALSE, NIL, NONE, SOME, TRUE } from "../../ters/src/lang/std-ids.ts";
+import { ABORT, CONS, FALSE, NIL, NONE, SOME, TRUE } from "../../ters/src/lang/std-ids.ts";
 import { INT_OPS } from "../../ters/src/lang/std.ts";
-import { CHOICE, type Type } from "../../ters/src/lang/types.ts";
+import { CHOICE, DIVERGE, type Type } from "../../ters/src/lang/types.ts";
 import { envSet } from "./zero-parts.ts";
 
 type Names = Record<Id, string>;
@@ -286,7 +286,8 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
     const a = binder("answer");
     return match(got, [arm(SOME, [a], ref(a)), arm(NONE, [], call(plain(n.args![1], orig), []))]);
   }
-  // A search whose path only computes and chooses: each target's own
+  // A search whose path only computes, chooses, runs on or aborts: each
+  // target's own
   // search runs it (on threads where it can), so it is left as it is.
   function pureSearch(body: Id): boolean {
     const seen = new Set<Id>();
@@ -301,7 +302,7 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
       const t = code.nodes[f.target];
       if (t?.kind === "binder") return false;
       const ft = typeOf(m.fn), z = ft && s.resolve(ft);
-      if (z?.t === "fn" && s.resolveRow(z.eff).effs.some((e) => e !== CHOICE)) return false;
+      if (z?.t === "fn" && s.resolveRow(z.eff).effs.some((e) => e !== CHOICE && e !== DIVERGE && e !== ABORT)) return false;
       if (t?.kind === "def" && !seen.has(f.target)) { seen.add(f.target); const b = (t as NodeOf<"def">).body; if (b && !pure(b)) return false; }
       return true;
     });
