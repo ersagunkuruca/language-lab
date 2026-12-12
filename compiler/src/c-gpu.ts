@@ -165,6 +165,54 @@ void ters_gpu_frame(ters_gpu *g, WGPUTextureView view, int w, int h, const ters_
   wgpuCommandBufferRelease(cb);
   wgpuCommandEncoderRelease(enc);
 }
+
+// A window's surface (G29f3, G29f4): the device made at the first frame,
+// on an adapter that can draw to it, and each frame drawn into the
+// surface's texture at the canvas's size and shown. A screen makes the
+// surface from its own (a CAMetalLayer, an HWND) with ters_gpu_surface.
+static WGPUInstance tg_instance; static WGPUAdapter tg_adapter; static WGPUDevice tg_device; static ters_gpu *tg_main; static int tg_failed;
+static void tg_got_adapter(WGPURequestAdapterStatus s, WGPUAdapter a, WGPUStringView m, void *u1, void *u2) { (void)u1; (void)u2; if (s != WGPURequestAdapterStatus_Success) fprintf(stderr, "no GPU adapter: %.*s\n", (int)m.length, m.data); tg_adapter = a; }
+static void tg_got_device(WGPURequestDeviceStatus s, WGPUDevice d, WGPUStringView m, void *u1, void *u2) { (void)u1; (void)u2; if (s != WGPURequestDeviceStatus_Success) fprintf(stderr, "no GPU device: %.*s\n", (int)m.length, m.data); tg_device = d; }
+static void tg_said(WGPUDevice const *d, WGPUErrorType t, WGPUStringView m, void *u1, void *u2) { (void)d; (void)u1; (void)u2; fprintf(stderr, "GPU error %d: %.*s\n", (int)t, (int)m.length, m.data); }
+WGPUSurface ters_gpu_surface(const WGPUChainedStruct *source) {
+  if (!tg_instance) tg_instance = wgpuCreateInstance(0);
+  return wgpuInstanceCreateSurface(tg_instance, &(WGPUSurfaceDescriptor){ .nextInChain = (WGPUChainedStruct *)source });
+}
+// 0 when nothing could be drawn (no adapter: said once on stderr). *cw and
+// *ch: the size the surface was last given, kept by the screen.
+int ters_gpu_present(WGPUSurface surface, int *cw, int *ch, int w, int h, const ters_pass *p, size_t n) {
+  if (tg_failed || !surface || w < 1 || h < 1) return 0;
+  if (!tg_main) {
+    wgpuInstanceRequestAdapter(tg_instance, &(WGPURequestAdapterOptions){ .compatibleSurface = surface, .powerPreference = WGPUPowerPreference_HighPerformance }, (WGPURequestAdapterCallbackInfo){ .mode = WGPUCallbackMode_AllowSpontaneous, .callback = tg_got_adapter });
+    // None on the GPU (a machine with no GPU, such as a CI runner's): the
+    // platform's own drawing on the CPU, where it has one (WARP).
+    if (!tg_adapter) wgpuInstanceRequestAdapter(tg_instance, &(WGPURequestAdapterOptions){ .compatibleSurface = surface, .forceFallbackAdapter = 1 }, (WGPURequestAdapterCallbackInfo){ .mode = WGPUCallbackMode_AllowSpontaneous, .callback = tg_got_adapter });
+    if (tg_adapter) wgpuAdapterRequestDevice(tg_adapter, &(WGPUDeviceDescriptor){ .uncapturedErrorCallbackInfo = { .callback = tg_said } }, (WGPURequestDeviceCallbackInfo){ .mode = WGPUCallbackMode_AllowSpontaneous, .callback = tg_got_device });
+    if (!tg_device) { tg_failed = 1; return 0; }
+    WGPUAdapterInfo info = { 0 };
+    wgpuAdapterGetInfo(tg_adapter, &info);
+    printf("gpu %.*s (backend %d)\n", (int)info.device.length, info.device.data, (int)info.backendType);
+    WGPUSurfaceCapabilities caps = { 0 };
+    wgpuSurfaceGetCapabilities(surface, tg_adapter, &caps);
+    // A browser's canvas: BGRA, its numbers as they are (not sRGB).
+    WGPUTextureFormat f = caps.formatCount ? caps.formats[0] : WGPUTextureFormat_BGRA8Unorm;
+    for (size_t i = 0; i < caps.formatCount; i++) if (caps.formats[i] == WGPUTextureFormat_BGRA8Unorm || caps.formats[i] == WGPUTextureFormat_RGBA8Unorm) { f = caps.formats[i]; break; }
+    tg_main = ters_gpu_new(tg_device, f);
+  }
+  if (*cw != w || *ch != h) {
+    wgpuSurfaceConfigure(surface, &(WGPUSurfaceConfiguration){ .device = tg_device, .format = tg_main->format, .usage = WGPUTextureUsage_RenderAttachment, .width = (uint32_t)w, .height = (uint32_t)h, .alphaMode = WGPUCompositeAlphaMode_Auto, .presentMode = WGPUPresentMode_Fifo });
+    *cw = w; *ch = h;
+  }
+  WGPUSurfaceTexture st = { 0 };
+  wgpuSurfaceGetCurrentTexture(surface, &st);
+  if (st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal && st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal) { if (st.texture) wgpuTextureRelease(st.texture); *cw = 0; return 0; }
+  WGPUTextureView view = wgpuTextureCreateView(st.texture, 0);
+  ters_gpu_frame(tg_main, view, w, h, p, n);
+  wgpuSurfacePresent(surface);
+  wgpuTextureViewRelease(view);
+  wgpuTextureRelease(st.texture);
+  return 1;
+}
 `;
 
 // Offscreen (tests): with TERS_GPU_SHOT set, a device on the first
@@ -210,3 +258,25 @@ static void tg_shot(double cw, double chh, const ters_pass *p, size_t n) {
   wgpuBufferUnmap(out); wgpuBufferRelease(out); wgpuTextureViewRelease(view); wgpuTextureRelease(tex);
 }
 `;
+
+// GPU_C as a file of its own beside a page's C (the desktop screens): the
+// types its frames come in, cut from the page's C so the two can't differ.
+export function gpuSource(pageC: string): string {
+  const types = [/typedef struct \{ const char \*wgsl;[^}]*\} ters_draw_site;/, /typedef struct ters_drawn \{[^}]*\} ters_drawn;/, /typedef struct ters_pass \{[^}]*\} ters_pass;/].map((r) => {
+    const m = r.exec(pageC);
+    if (!m) throw new Error("the page's C has no frames to draw");
+    return m[0];
+  });
+  return ["#include <stdint.h>", "#include <stddef.h>", ...types, GPU_C].join("\n");
+}
+// Whether a page's C draws frames on the GPU (a canvas's render, G29f1).
+export const drawsFrames = (pageC: string): boolean => pageC.includes("static const ters_draw_site ters_draw_sites[]");
+
+// wgpu-native for the desktop screens' build scripts: the wgpu wheel on
+// PyPI (wgpu-py 0.33.0, wgpu-native 29.0.1.1), which carries the library
+// and its headers, fetched and checked against these SHA-256s.
+export const WGPU_WHEELS = {
+  arm64: { url: "https://files.pythonhosted.org/packages/94/36/b5652fa7e44e33ac476b2a74a2236bbe69fd6d712056dc717db4ff28120a/wgpu-0.33.0-py3-none-macosx_11_0_arm64.whl", sha256: "ab0e1da941ca6b7a06f3ff28863045d4ca2122d0b176eb81b0ed4503f2b7a4c1", lib: "libwgpu_native-release.dylib" },
+  x86_64: { url: "https://files.pythonhosted.org/packages/97/49/87ca16b45e79491803e19490566be4a56dd8667c389ee675ffe5a8de1273/wgpu-0.33.0-py3-none-macosx_10_9_x86_64.whl", sha256: "486896116cc2256b95614808b18052c81ab997f98dff5558446068a37f2404ea", lib: "libwgpu_native-release.dylib" },
+  win64: { url: "https://files.pythonhosted.org/packages/c8/b0/92c91610b14158f53b2b4cb213ace4fd017fd87822c96c2ec46936709617/wgpu-0.33.0-py3-none-win_amd64.whl", sha256: "8f17bd24115d74657234eacd5410d7cc1e6b6366ef9ff515e99d7463e17e8895", lib: "wgpu_native-release.dll" },
+} as const;
