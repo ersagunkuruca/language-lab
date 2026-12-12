@@ -98,6 +98,14 @@ MSL or HLSL printers could replace it per platform later.
 4. **G29f4 Windows.** The same on the window's HWND (D3D12 underneath),
    in windows-app.ts, with build.bat fetching the dll. The "Windows app"
    workflow does the same check.
+   Built (12-12): windows-app.ts writes gpu.c when the page renders
+   frames; Screen.c's `u_gpu` gives each canvas a child window (class
+   TersGpu, clicks pass through to the canvas) and a surface on its
+   HWND. build.bat and build.sh fetch the win_amd64 wheel, check it by
+   SHA-256 and ship the DLL by the name it gives itself, wgpu_native.dll.
+   The "Windows app" workflow (by hand, run 48973228890, program
+   glider-page) drew on Microsoft Basic Render Driver, Direct3D 12's
+   software device, took a shot while flying and took its keys.
 5. **G29f5 The bake (G16c).** The app reads the glider's baked hills
    from the C, as the page reads them in JS, so they are not computed at
    start.
