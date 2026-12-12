@@ -11,6 +11,7 @@
 
 import { nativeAppId, type AppSound } from "./native-app.ts";
 import { tersUiDecl } from "./ios-app.ts";
+import { drawsFrames, gpuSource, WGPU_WHEELS } from "../../compiler/src/c-gpu.ts";
 
 export function windowsAppFolder(title: string, c: string, sound?: AppSound): Record<string, string | Uint8Array> {
   const id = nativeAppId(title);
@@ -18,17 +19,33 @@ export function windowsAppFolder(title: string, c: string, sound?: AppSound): Re
   // Built as the command line's native programs are (main.ts "native"),
   // with Windows' own drawing and text; -mwindows, a window and no console.
   const flags = `-std=c99 -O2 -ffp-contract=off -fwrapv -w -pthread -static -Wl,--stack,0x40000000 -mwindows`;
-  const libs = "-ld2d1 -ldwrite -ldwmapi -lgdi32 -lole32 -luuid -lm";
+  // A canvas's frames on the GPU (G29f4, GPU-DESKTOP.md): gpu.c (c-gpu.ts)
+  // on wgpu-native's DLL, which the build fetches, over Direct3D 12.
+  // The DLL names itself wgpu_native.dll, so it is kept by that name.
+  const gpu = drawsFrames(c), whl = WGPU_WHEELS.win64.lib, dll = "wgpu_native.dll";
+  const libs = `-ld2d1 -ldwrite -ldwmapi -lgdi32 -lole32 -luuid -lm${gpu ? ` wgpu/${dll}` : ""}`;
+  const files = `page.c screen.c${gpu ? " gpu.c" : ""}`, inc = gpu ? " -DTERS_GPU -Iwgpu" : "";
   return {
     "page.c": c,
-    "screen.c": SCREEN_C(tersUiDecl(c), id, title, !!sound),
+    "screen.c": SCREEN_C(tersUiDecl(c), id, title, !!sound, gpu),
+    ...(gpu ? { "gpu.c": gpuSource(c) } : {}),
     // The recordings the page plays (C217), read from beside the .exe.
     ...Object.fromEntries(Object.entries(sound?.files ?? {}).map(([a, b]) => [`recordings/${a}`, b])),
     "build.bat": `@echo off\r
 rem ${exe} here, with MinGW-w64's gcc on the PATH (or CC set to another).\r
 cd /d "%~dp0"\r
 if "%CC%"=="" set CC=gcc\r
-%CC% ${flags} -o "${exe}" page.c screen.c ${libs} || exit /b 1\r
+${gpu ? `rem wgpu-native (gfx-rs, MIT or Apache-2.0), from the wgpu wheel on PyPI,\r
+rem checked: the page's frames are drawn with it, on Direct3D 12.\r
+if not exist wgpu mkdir wgpu\r
+curl -fsSL ${WGPU_WHEELS.win64.url} -o wgpu\\wgpu.whl || exit /b 1\r
+certutil -hashfile wgpu\\wgpu.whl SHA256 | findstr /i ${WGPU_WHEELS.win64.sha256} >nul || (echo the wgpu wheel isn't the one expected & exit /b 1)\r
+tar -xf wgpu\\wgpu.whl -C wgpu wgpu/resources/webgpu.h wgpu/resources/wgpu.h wgpu/resources/${whl} || exit /b 1\r
+copy /y wgpu\\wgpu\\resources\\webgpu.h wgpu\\ >nul\r
+copy /y wgpu\\wgpu\\resources\\wgpu.h wgpu\\ >nul\r
+copy /y wgpu\\wgpu\\resources\\${whl} wgpu\\${dll} >nul\r
+copy /y wgpu\\${dll} . >nul\r
+` : ""}%CC% ${flags}${inc} -o "${exe}" ${files} ${libs} || exit /b 1\r
 echo ${exe}\r
 `,
     "build.sh": `#!/bin/sh
@@ -37,7 +54,15 @@ echo ${exe}\r
 set -e
 cd "$(dirname "$0")"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) CC=\${CC:-gcc} ;; *) CC=\${CC:-x86_64-w64-mingw32-gcc} ;; esac
-$CC ${flags} $CFLAGS -o "${exe}" page.c screen.c ${libs}
+${gpu ? `# wgpu-native (gfx-rs, MIT or Apache-2.0), from the wgpu wheel on PyPI,
+# checked: the page's frames are drawn with it, on Direct3D 12.
+mkdir -p wgpu
+curl -fsSL ${WGPU_WHEELS.win64.url} -o wgpu/wgpu.whl
+echo "${WGPU_WHEELS.win64.sha256}  wgpu/wgpu.whl" | sha256sum -c - >/dev/null
+unzip -qjo wgpu/wgpu.whl 'wgpu/resources/webgpu.h' 'wgpu/resources/wgpu.h' 'wgpu/resources/${whl}' -d wgpu 2>/dev/null || $(command -v python3 || echo python) -I -c "import zipfile; z = zipfile.ZipFile('wgpu/wgpu.whl'); [open('wgpu/' + n.split('/')[-1], 'wb').write(z.read(n)) for n in ['wgpu/resources/webgpu.h', 'wgpu/resources/wgpu.h', 'wgpu/resources/${whl}']]"
+mv -f wgpu/${whl} wgpu/${dll}
+cp wgpu/${dll} .
+` : ""}$CC ${flags}${inc} $CFLAGS -o "${exe}" ${files} ${libs}
 echo "${exe}"
 `,
     "README.md": `# ${title}, as a native Windows app
@@ -47,7 +72,13 @@ program is C (page.c), which also styles and lays out its page, and the
 page is one window drawn with Direct2D and DirectWrite (screen.c), with no
 webview. \`build.bat\` with MinGW-w64's gcc on the PATH (or \`sh build.sh\`,
 also from Linux or a Mac with MinGW-w64) builds ${exe}, which needs nothing
-beside it${Object.keys(sound?.files ?? {}).length ? " but the recordings folder, the sounds it plays" : ""}. It isn't signed, so Windows warns before the first start.
+beside it${[gpu ? `${dll}` : "", Object.keys(sound?.files ?? {}).length ? "the recordings folder, the sounds it plays" : ""].filter(Boolean).map((x, i) => (i ? " and " : " but ") + x).join("")}. It isn't signed, so Windows warns before the first start.${gpu ? `
+
+Its canvas's frames are drawn on the GPU with Direct3D 12 through
+wgpu-native (gfx-rs, MIT or Apache-2.0,
+https://github.com/gfx-rs/wgpu-native), which the build fetches from the
+wgpu wheel on PyPI and checks; its headers are
+webgpu-native/webgpu-headers (BSD-3-Clause).` : ""}
 What the page keeps goes in %APPDATA%\\${id}.
 `,
   };
@@ -62,7 +93,7 @@ const cString = (s: string) => `"${s.replace(/[\\"]/g, (m) => `\\${m}`).replace(
 // views are a tree kept here, drawn whole on each paint; places and sizes
 // are in device-independent pixels (a 96 dpi pixel), which are the page's
 // px, and the window follows the display's scale.
-const SCREEN_C = (decl: string, id: string, title: string, sound: boolean) => String.raw`// The page: made and laid out in C (page.c) and drawn here, on one window,
+const SCREEN_C = (decl: string, id: string, title: string, sound: boolean, gpu = false) => String.raw`// The page: made and laid out in C (page.c) and drawn here, on one window,
 // which C asks for through ters_ui.
 #define COBJMACROS
 #define UNICODE
@@ -159,6 +190,11 @@ struct Node {
   size_t nout;
   // An input's EDIT control, its font and the brush behind its text.
   HWND edit;
+  // A canvas drawn on the GPU (G29f4): its own child window, which the
+  // GPU's surface draws into, and the surface's size.
+  HWND gpu;
+  void *surface;
+  int gw, gh;
   // Its hint (placeholder), drawn while it's empty.
   WCHAR *hint;
   int hn;
@@ -236,6 +272,7 @@ static void freeNode(Node *n) {
   for (int i = 0; i < n->nk; i++) { n->kids[i]->up = NULL; if (n->kids[i]->gone) freeNode(n->kids[i]); }
   if (n->laid) IDWriteTextLayout_Release(n->laid);
   if (n->edit) DestroyWindow(n->edit);
+  if (n->gpu) DestroyWindow(n->gpu);
   if (n->font) DeleteObject(n->font);
   if (n->brush) DeleteObject(n->brush);
   free(n->said); free(n->wsaid); free(n->hint); free(n->ops); free(n->outline); free(n->kids);
@@ -532,7 +569,7 @@ static int u_ask(void *c, const char *s, size_t n) {
   return 0;
 }
 ${sound ? SOUND_C : ""}
-static ters_ui U = { 0, u_box, u_text, u_set_text, u_set_value, u_append, u_clear, u_listen, u_gone, u_place, u_paint, u_font, u_measure, u_page, u_draw, u_clip, u_scroll, u_sides, u_outline, u_ask, ${sound ? "u_sound" : "0"}, u_focus, u_reveal, u_hint };
+${gpu ? GPU_W : ""}static ters_ui U = { 0, u_box, u_text, u_set_text, u_set_value, u_append, u_clear, u_listen, u_gone, u_place, u_paint, u_font, u_measure, u_page, u_draw, u_clip, u_scroll, u_sides, u_outline, u_ask, ${sound ? "u_sound" : "0"}, u_focus, u_reveal, u_hint${gpu ? ", u_gpu" : ""} };
 
 // The keys held now, told to the page before what comes with them (C312).
 static void held(void) {
@@ -762,6 +799,14 @@ static void placeEdits(Node *n, double ox, double oy, RECT cut, int shown) {
       } else ShowWindow(n->edit, SW_HIDE);
     } else ShowWindow(n->edit, SW_HIDE);
   }
+  if (n->gpu) {
+    RECT r = { (LONG)lround(x * SCALE), (LONG)lround((y - SCROLLY) * SCALE), (LONG)lround((x + n->w) * SCALE), (LONG)lround((y + n->h - SCROLLY) * SCALE) }, s;
+    if (shown && IntersectRect(&s, &r, &cut)) {
+      SetWindowPos(n->gpu, NULL, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+      if (EqualRect(&s, &r)) SetWindowRgn(n->gpu, NULL, TRUE);
+      else SetWindowRgn(n->gpu, CreateRectRgn(s.left - r.left, s.top - r.top, s.right - r.left, s.bottom - r.top), TRUE);
+    } else ShowWindow(n->gpu, SW_HIDE);
+  }
   if (n->clip || n->inside > 0) {
     RECT mine = { (LONG)lround(x * SCALE), (LONG)lround((y - SCROLLY) * SCALE), (LONG)lround((x + n->w) * SCALE), (LONG)lround((y + n->h - SCROLLY) * SCALE) };
     IntersectRect(&cut, &cut, &mine);
@@ -774,6 +819,7 @@ static void place(void) {
   SCROLLINFO si = { sizeof si, SIF_ALL | SIF_DISABLENOSCROLL, 0, (int)ceil(fmax(PH, CH) * SCALE) - 1, (UINT)lround(CH * SCALE), (int)lround(SCROLLY * SCALE), 0 };
   SetScrollInfo(W, SB_VERT, &si, TRUE);
   for (int i = 1; i < NV; i++) if (V[i] && V[i]->edit && !inPage(V[i])) ShowWindow(V[i]->edit, SW_HIDE);
+  for (int i = 1; i < NV; i++) if (V[i] && V[i]->gpu && !inPage(V[i])) ShowWindow(V[i]->gpu, SW_HIDE);
   RECT all = { -100000, -100000, 100000, 100000 };
   if (ROOT) placeEdits(ROOT, 0, 0, all, 1);
 }
@@ -1799,5 +1845,34 @@ static double u_sound(void *c, int n, int on, int mic, const char *a, size_t an)
   s_on[n] = 1;
   s_latency();
   return S_RATE;
+}
+`;
+
+// A canvas's frames on the GPU (G29f4, GPU-DESKTOP.md): a child window
+// over the canvas's box, placed with the inputs (placeEdits), its clicks
+// the page's (HTTRANSPARENT), and wgpu-native drawing each frame's passes
+// into its surface (gpu.c, ters_gpu_present) on Direct3D 12, the
+// canvas's size in pixels stretched to the box.
+const GPU_W = String.raw`#include "webgpu.h"
+WGPUSurface ters_gpu_surface(const WGPUChainedStruct *source);
+int ters_gpu_present(WGPUSurface surface, int *cw, int *ch, int w, int h, const ters_pass *p, size_t n);
+static LRESULT CALLBACK gpuWindowed(HWND h, UINT m, WPARAM w, LPARAM l) {
+  if (m == WM_NCHITTEST) return HTTRANSPARENT;
+  if (m == WM_ERASEBKGND) return 1;
+  return DefWindowProcW(h, m, w, l);
+}
+static void u_gpu(void *c, void *v, double w, double h, const ters_pass *p, size_t n) {
+  Node *a = V_(v);
+  if (!a) return;
+  if (!a->gpu) {
+    static int registered = 0;
+    if (!registered) { WNDCLASSEXW wc = { sizeof wc, 0, gpuWindowed, 0, 0, HI, NULL, NULL, NULL, NULL, L"TersGpu", NULL }; RegisterClassExW(&wc); registered = 1; }
+    a->gpu = CreateWindowExW(0, L"TersGpu", L"", WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 1, 1, W, NULL, HI, NULL);
+    WGPUSurfaceSourceWindowsHWND src = { .chain = { .sType = WGPUSType_SurfaceSourceWindowsHWND }, .hinstance = HI, .hwnd = a->gpu };
+    a->surface = ters_gpu_surface(&src.chain);
+    place();
+  }
+  static int said = 0;
+  if (ters_gpu_present((WGPUSurface)a->surface, &a->gw, &a->gh, (int)w, (int)h, p, n) && !said) { said = 1; say("gpu frame %d by %d, %d passes\n", (int)w, (int)h, (int)n); }
 }
 `;

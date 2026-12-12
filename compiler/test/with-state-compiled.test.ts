@@ -153,7 +153,8 @@ test("State inside a search, with state outside it, runs on JavaScript and WebAs
   const cases: [string, string, RegExp | null][] = [
     ["(2, 3)\n", "print(show(with state(0, () => first(() => { x = one of([1, 2, 3]); put state(get state() + x); if x = 2 then x else fail() }, else 0))))", null],
     ["([1, 2, 3], 6)\n", "print(show(with state(0, () => all(() => { x = one of([1, 2, 3]); put state(get state() + x); x }))))", null],
-    ["[(1, 1), (3, 3), (6, 6)]\n", "print(show(all(() => with state(0, () => { x = one of([1, 2, 3]); put state(get state() + x); get state() }))))", /handles State around several answers/],
+    // Each path its own state (Ersagun 12-12): the evaluator since I583c1.
+    ["[(1, 1), (2, 2), (3, 3)]\n", "print(show(all(() => with state(0, () => { x = one of([1, 2, 3]); put state(get state() + x); get state() }))))", /handles State around several answers/],
     ["(7, 1)\n", "print(show(with state(0, () => first(() => with fuel(10, () => { put state(get state() + 1); 7 }), else 0))))", null],
     ["(4, 10)\n", "print(show(with state(0, () => count(() => { x = one of(range(10)); put state(get state() + 1); if remainder(x, 3) = 0 then x else fail() }))))", null],
     // A with state wholly inside one path of the search: its action's row is

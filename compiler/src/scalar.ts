@@ -715,7 +715,7 @@ const awayOn = (at: Id): SExpr[] => { const on = onWorkers.page.get(at), n = run
 const worthHeld = (at: Id, away: boolean): SExpr[] => ((away ? onWorkers.page.has(at) : onWorkers.js.has(at)) ? [{ k: "bool", v: true }] : []);
 const always = (at: Id): SExpr[] => { const n = runsOf(at); return onWorkers.js.has(at) || n.length ? [{ k: "bool", v: onWorkers.js.has(at) }, ...n] : []; };
 
-export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true } = {}): CoreIR {
+export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true; draws?: true } = {}): CoreIR {
   // The function types whose closures give several answers: found as
   // lowering meets one, and lowered again with them (C137c22). Only those
   // types' closures pay for taking the rest.
@@ -748,7 +748,7 @@ export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], o
   return refusedIn(cells) < refusedIn(ir) ? cells : ir;
 }
 
-function lowerOnce(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true }, severalTypes: Set<string>, carry: { derive: boolean }): CoreIR {
+function lowerOnce(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true; draws?: true }, severalTypes: Set<string>, carry: { derive: boolean }): CoreIR {
   const outer = stopSite;
   try { return lowerOnceIn(code, info, names, roots, opts, severalTypes, carry); } finally { stopSite = outer; }
 }
@@ -850,7 +850,7 @@ function preparedIn(code: Code, info: Info, names: Names, roots: Id[], host: boo
 }
 
 const fronts = new WeakMap<Set<string>, { code: Code; info: Info; names: Names; rounded: Id[] }>();
-function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true }, severalTypes: Set<string>, carry: { derive: boolean }): CoreIR {
+function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true; draws?: true }, severalTypes: Set<string>, carry: { derive: boolean }): CoreIR {
   // Where each stop is lowered from (C143): the node being lowered, and
   // the sites met so far, one a node.
   let here: { node: Id; def: Id } | null = null;
@@ -2526,6 +2526,14 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           if (!t || !isRecord(t) || !at || !isRecord(at) || at.fields.length !== 2 || at.fields.some((x) => x.t !== "f64")) throw new Refused("samples a texture across something other than two Float64s");
           const a = f.locals.push(at) - 1, across: SExpr = { k: "local", i: a };
           return { k: "let", i: a, value: expr(n.args[1], env, f, false), body: { k: "rt", fn: "frame.sampled", args: [expr(n.args[0], env, f, false), { k: "get", rec: across, t: at, i: 0 }, { k: "get", rec: across, t: at, i: 1 }], host: { t, partial: false } } };
+        }
+        // A draw on C (G29f1, GPU-DESKTOP.md): its site as on JavaScript,
+        // given its mesh, its instances and what its two functions read;
+        // c.ts packs them into the site's words, a cell the host draws.
+        if (opts.draws && target === FRAME_OPS.draw && n.args.length === 4) {
+          const caps = [...new Set([...refsIn(n.args[2]), ...refsIn(n.args[3])])].filter((b) => env.has(b));
+          const site = drawSites.push({ site: drawSites.length, at: n.id, vertex: n.args[2], fragment: n.args[3], caps }) - 1;
+          return { k: "rt", fn: `frame.draw:${site}`, args: [expr(n.args[0], env, f, false), expr(n.args[1], env, f, false), ...caps.map((b): SExpr => ({ k: "local", i: env.get(b)! }))], host: { t: "host", partial: false } };
         }
         const why = TARGETS[target]?.scalar;
         // With data, the reasons below (written for shaders) don't hold: a

@@ -66,6 +66,11 @@ MSL or HLSL printers could replace it per platform later.
    draw a site, end the frame). The headless ui in c-layout.ts records
    what it is given. Test: the glider's first frame on C gives the same
    draws, counts and packed words as the JS page.
+   Built (12-12): `frame.draw:N` in scalar.ts (option `draws`, C only),
+   `lab__draw_N` in c.ts packing a `lab_draw` cell, `ters_render` walking
+   the frame, `ters_host.frame` and `ters_ui.gpu`. The test compares the
+   meshes and instances with the evaluator's frame word for word; the
+   captures (the camera) are checked only to move between frames.
 2. **G29f2 A GPU host on webgpu.h.** One C file (`gpu.c`) does what
    gpu-frame.ts does: a pipeline per site, the uniform and instance
    buffers, the depth pass, and see-through blending. The cull pass, kept
@@ -73,14 +78,34 @@ MSL or HLSL printers could replace it per platform later.
    then every instance is drawn. Test on Linux with lavapipe: draw the
    glider's frames offscreen and compare them with the page's
    screenshots, within a small difference per pixel.
+   Built (12-12): `compiler/src/c-gpu.ts` GPU_C (`ters_gpu_new`,
+   `ters_gpu_frame`) and GPU_SHOT_C (offscreen, for tests). The page's
+   CPU drawing (raster.ts) stands in for the screenshot: the glider's
+   first frame from C matches it but for 0.0003% of its pixels (an edge
+   pixel on the other side). CI fetches lavapipe and wgpu-native
+   (ters/test/wgpu-cpu.sh) only in the shares that run c-gpu.test.ts.
 3. **G29f3 macOS.** Screen.m gives the canvas a CAMetalLayer view.
    wgpu-native makes its surface from that layer, and CVDisplayLink
    drives the frames. Keys come from the desktop input that exists.
    build.sh fetches wgpu-native. The hand-run "macOS app" workflow builds
    the glider, flies it for a few seconds, and saves a screenshot.
+   Built (12-12): macos-app.ts writes gpu.c (c-gpu.ts `gpuSource`) when
+   the page renders frames, and Screen.m's `u_gpu` keeps a CAMetalLayer
+   per canvas. The "macOS app" workflow (by hand, program glider-page)
+   drew on the runner's Apple Paravirtual device, Metal, with no errors.
+   A runner with no GPU would use the platform's fallback adapter, and
+   one with none at all says so once and leaves the canvas blank.
 4. **G29f4 Windows.** The same on the window's HWND (D3D12 underneath),
    in windows-app.ts, with build.bat fetching the dll. The "Windows app"
    workflow does the same check.
+   Built (12-12): windows-app.ts writes gpu.c when the page renders
+   frames; Screen.c's `u_gpu` gives each canvas a child window (class
+   TersGpu, clicks pass through to the canvas) and a surface on its
+   HWND. build.bat and build.sh fetch the win_amd64 wheel, check it by
+   SHA-256 and ship the DLL by the name it gives itself, wgpu_native.dll.
+   The "Windows app" workflow (by hand, run 48973228890, program
+   glider-page) drew on Microsoft Basic Render Driver, Direct3D 12's
+   software device, took a shot while flying and took its keys.
 5. **G29f5 The bake (G16c).** The app reads the glider's baked hills
    from the C, as the page reads them in JS, so they are not computed at
    start.

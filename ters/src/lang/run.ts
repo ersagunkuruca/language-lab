@@ -255,7 +255,9 @@ type Frame = { next: Frame | null } & (
   | HandlerFrame
   | HandleFrame
 );
-type Choice = { barrier: HandlerFrame } | { it: Iterator<unknown>; k: Frame | null; fuel: Fuel | null; use: (x: unknown) => void };
+// `saved`: handlers' frames as they were when the choice was made, where
+// resuming a rest has changed them since (resumeRest).
+type Choice = { barrier: HandlerFrame } | { it: Iterator<unknown>; k: Frame | null; fuel: Fuel | null; use: (x: unknown) => void; saved?: Map<HandleFrame, { next: Frame | null; fuel: Fuel | null }> };
 
 export interface Runtime {
   print: (line: string) => void;
@@ -1476,6 +1478,18 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
         if (f.t === "handle" || f.t === "handler") f.base += shift;
         if (f === r.h) break;
       }
+      // A choice the handler's body made (not one inside a search in it)
+      // keeps the frame as it was when made, the first time it is changed,
+      // so taken again it resumes as it was then (I583c, Ersagun 12-12:
+      // under a search each path has its own state). A with state's case
+      // resumes the rest with the state next to it; a choice made earlier
+      // in its body, taken again, ran on the last path's state: all of
+      // 1, 2, 3 added gave 1, 3, 6, not 1, 2, 3. A search inside the body
+      // shares the one state, path after path, as before.
+      for (const c of r.cps) {
+        if ("barrier" in c) break;
+        if (!(c.saved ??= new Map()).has(r.h)) c.saved.set(r.h, { next: r.h.next, fuel: r.h.fuel });
+      }
       r.h.next = this.k;
       r.h.fuel = this.fuel;
       this.cps.push(...r.cps);
@@ -1668,7 +1682,8 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
           this.fuel = cp.fuel;
           const r = cp.it.next();
           if (r.done) { this.cps.pop(); continue; }
-          this.releaseUntil(cp.k);
+          if (cp.saved) for (const [h, was] of cp.saved) { h.next = was.next; h.fuel = was.fuel; }
+              this.releaseUntil(cp.k);
           this.k = cp.k;
           this.fuel = cp.fuel;
           cp.use(r.value);

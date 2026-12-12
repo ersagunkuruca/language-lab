@@ -9,6 +9,7 @@
 
 import { nativeAppId, type AppSound } from "./native-app.ts";
 import { SOUND_M, tersUiDecl } from "./ios-app.ts";
+import { drawsFrames, gpuSource, WGPU_WHEELS } from "../../compiler/src/c-gpu.ts";
 
 // iOS's sound (ios-app.ts SOUND_M) on a Mac, which has no audio session:
 // the engine at its output's rate, latency from its nodes, the microphone
@@ -34,9 +35,13 @@ const ASKABLE = ["NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NS
 export function macosAppFolder(title: string, c: string, sound?: AppSound): Record<string, string | Uint8Array> {
   const id = nativeAppId(title);
   const app = `${title.replace(/["$`\\/]/g, "")}.app`;
+  // A canvas's frames on the GPU (G29f3, GPU-DESKTOP.md): gpu.c (c-gpu.ts)
+  // on wgpu-native, which build.sh fetches, over Metal.
+  const gpu = drawsFrames(c);
   return {
     "page.c": c,
-    "Screen.m": PAGE_M(tersUiDecl(c), id, !!sound),
+    "Screen.m": PAGE_M(tersUiDecl(c), id, !!sound, gpu),
+    ...(gpu ? { "gpu.c": gpuSource(c) } : {}),
     // The recordings the page plays (C217), copied into the app by build.sh.
     ...Object.fromEntries(Object.entries(sound?.files ?? {}).map(([a, b]) => [`recordings/${a}`, b])),
     "Info.plist": `<?xml version="1.0" encoding="UTF-8"?>
@@ -70,11 +75,22 @@ TARGET=$ARCH-apple-macos11.0
 APP="${app}"
 rm -rf "$APP" build && mkdir -p "$APP/Contents/MacOS" build
 xcrun clang -target "$TARGET" -c page.c -o build/page.o -O2 -ffp-contract=off -fwrapv -w
-xcrun clang -target "$TARGET" -c Screen.m -o build/screen.o -O2 -fobjc-arc
-xcrun clang -target "$TARGET" build/page.o build/screen.o -o "$APP/Contents/MacOS/page" -fobjc-arc -fobjc-link-runtime -framework Foundation -framework AppKit -framework QuartzCore -framework CoreGraphics -framework CoreVideo -framework AVFoundation -framework CoreLocation -framework UserNotifications -lm
+${gpu ? `# wgpu-native (gfx-rs, MIT or Apache-2.0), from the wgpu wheel on PyPI,
+# checked: the page's frames are drawn with it, on Metal.
+if [ "$ARCH" = arm64 ]; then WHEEL=${WGPU_WHEELS.arm64.url}; SUM=${WGPU_WHEELS.arm64.sha256}; else WHEEL=${WGPU_WHEELS.x86_64.url}; SUM=${WGPU_WHEELS.x86_64.sha256}; fi
+mkdir -p build/wgpu
+curl -fsSL "$WHEEL" -o build/wgpu.whl
+echo "$SUM  build/wgpu.whl" | shasum -a 256 -c - >/dev/null
+unzip -qjo build/wgpu.whl 'wgpu/resources/webgpu.h' 'wgpu/resources/wgpu.h' 'wgpu/resources/${WGPU_WHEELS.arm64.lib}' -d build/wgpu
+install_name_tool -id @rpath/${WGPU_WHEELS.arm64.lib} build/wgpu/${WGPU_WHEELS.arm64.lib}
+xcrun clang -target "$TARGET" -c gpu.c -o build/gpu.o -O2 -Ibuild/wgpu -w
+mkdir -p "$APP/Contents/Frameworks" && cp build/wgpu/${WGPU_WHEELS.arm64.lib} "$APP/Contents/Frameworks/"
+` : ""}xcrun clang -target "$TARGET" -c Screen.m -o build/screen.o -O2 -fobjc-arc${gpu ? " -DTERS_GPU -Ibuild/wgpu" : ""}
+xcrun clang -target "$TARGET" build/page.o build/screen.o${gpu ? " build/gpu.o -Lbuild/wgpu -lwgpu_native-release -Wl,-rpath,@executable_path/../Frameworks -framework Metal" : ""} -o "$APP/Contents/MacOS/page" -fobjc-arc -fobjc-link-runtime -framework Foundation -framework AppKit -framework QuartzCore -framework CoreGraphics -framework CoreVideo -framework AVFoundation -framework CoreLocation -framework UserNotifications -lm
 cp Info.plist "$APP/Contents/"
 if [ -d recordings ]; then mkdir -p "$APP/Contents/Resources" && cp -R recordings/. "$APP/Contents/Resources/"; fi
-codesign --force --sign - "$APP"
+${gpu ? `codesign --force --sign - "$APP/Contents/Frameworks/${WGPU_WHEELS.arm64.lib}"
+` : ""}codesign --force --sign - "$APP"
 echo "$APP"
 `,
     "README.md": `# ${title}, as a native Mac app
@@ -85,7 +101,13 @@ page is AppKit's own views (Screen.m), with no webview. \`sh build.sh\` on
 a Mac with Xcode's command line tools (\`xcode-select --install\`) builds
 ${app}; open it with \`open "${app}"\`. It is signed for this Mac only; to
 give it to others, sign it with your own Developer ID.
-`,
+${gpu ? `
+Its canvas's frames are drawn on the GPU with Metal through wgpu-native
+(gfx-rs, MIT or Apache-2.0, https://github.com/gfx-rs/wgpu-native), which
+build.sh fetches from the wgpu wheel on PyPI and checks; its headers are
+webgpu-native/webgpu-headers (BSD-3-Clause). The app carries the library
+in Contents/Frameworks.
+` : ""}`,
   };
 }
 
@@ -96,7 +118,7 @@ const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 // PAGE_M, which this follows). Views are flipped, so y grows down as in
 // the layout, and layer-backed, for paint, corners, borders and shapes.
 // Places and sizes are in points, which are the page's px.
-const PAGE_M = (decl: string, id: string, sound: boolean) => String.raw`// The page: made and laid out in C (page.c) and drawn with AppKit's views,
+const PAGE_M = (decl: string, id: string, sound: boolean, gpu = false) => String.raw`// The page: made and laid out in C (page.c) and drawn with AppKit's views,
 // which C asks for through ters_ui.
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
@@ -548,8 +570,8 @@ static int u_ask(void *c, const char *s, size_t n) {
   }
   return 0;
 }
-${sound ? macSound() : ""}
-static ters_ui U = { 0, u_box, u_text, u_set_text, u_set_value, u_append, u_clear, u_listen, u_gone, u_place, u_paint, u_font, u_measure, u_page, u_draw, u_clip, u_scroll, u_sides, u_outline, u_ask, ${sound ? "u_sound" : "0"}, u_focus, u_reveal, u_hint };
+${sound ? macSound() : ""}${gpu ? GPU_M : ""}
+static ters_ui U = { 0, u_box, u_text, u_set_text, u_set_value, u_append, u_clear, u_listen, u_gone, u_place, u_paint, u_font, u_measure, u_page, u_draw, u_clip, u_scroll, u_sides, u_outline, u_ask, ${sound ? "u_sound" : "0"}, u_focus, u_reveal, u_hint${gpu ? ", u_gpu" : ""} };
 
 // The display's frames (CVDisplayLink, on its own thread), each handed to
 // the main thread once the one before is done.
@@ -967,5 +989,41 @@ int main(int argc, char *argv[]) {
     [app run];
   }
   return 0;
+}
+`;
+
+// A canvas's frames on the GPU (G29f3, GPU-DESKTOP.md): a CAMetalLayer
+// over the picture, its drawable the canvas's size in pixels (its width
+// and height) and stretched to the picture's box as a browser stretches a
+// canvas; wgpu-native draws each frame's passes into it (gpu.c,
+// ters_gpu_present) on Metal.
+const GPU_M = String.raw`
+#include "webgpu.h"
+WGPUSurface ters_gpu_surface(const WGPUChainedStruct *source);
+int ters_gpu_present(WGPUSurface surface, int *cw, int *ch, int w, int h, const ters_pass *p, size_t n);
+static NSMapTable<NSView *, NSValue *> *GPU_VIEWS;
+typedef struct { CAMetalLayer *layer; WGPUSurface surface; int w, h; } gpu_view;
+static void u_gpu(void *c, void *v, double w, double h, const ters_pass *p, size_t n) {
+  NSView *a = V(v);
+  if (!a) return;
+  if (!GPU_VIEWS) GPU_VIEWS = [NSMapTable weakToStrongObjectsMapTable];
+  gpu_view *g = [GPU_VIEWS objectForKey:a].pointerValue;
+  if (!g) {
+    g = calloc(1, sizeof *g);
+    g->layer = [CAMetalLayer layer];
+    g->layer.contentsGravity = kCAGravityResize;
+    g->layer.opaque = YES;
+    a.wantsLayer = YES;
+    [a.layer addSublayer:g->layer];
+    WGPUSurfaceSourceMetalLayer src = { .chain = { .sType = WGPUSType_SurfaceSourceMetalLayer }, .layer = (__bridge void *)g->layer };
+    g->surface = ters_gpu_surface(&src.chain);
+    [GPU_VIEWS setObject:[NSValue valueWithPointer:g] forKey:a];
+  }
+  [CATransaction begin]; [CATransaction setDisableActions:YES];
+  g->layer.frame = a.bounds;
+  g->layer.drawableSize = CGSizeMake(w, h);
+  [CATransaction commit];
+  static int said = 0;
+  if (ters_gpu_present(g->surface, &g->w, &g->h, (int)w, (int)h, p, n) && !said) { said = 1; printf("gpu frame %d by %d, %zu passes\n", (int)w, (int)h, n); }
 }
 `;

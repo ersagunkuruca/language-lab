@@ -61,6 +61,9 @@ jobs:
       # whose review is due (1, 2, 4, then 7 days of clean runs;
       # ters/test/schedule.ts), each sweep in full. Each file alone with
       # coverage on, so what it ran and read goes into the test map.
+      # WebGPU on the CPU (G29f2), for c-gpu.test.ts when this share runs it.
+      - name: WebGPU on the CPU
+        run: if node ters/test/affected.ts --due --shard ${{ matrix.shard }}/4 --list --why | grep -q c-gpu.test; then sh ters/test/wgpu-cpu.sh >> "$GITHUB_ENV"; fi
       - name: Share ${{ matrix.shard }} of the test files
         run: node ters/test/affected.ts --due --shard ${{ matrix.shard }}/4 --record map-part.json --bisect
       - if: always()

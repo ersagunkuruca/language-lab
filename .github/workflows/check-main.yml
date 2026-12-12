@@ -86,6 +86,9 @@ jobs:
       # then; one the map hasn't got goes by imports from the base. Each
       # file alone with coverage on, so what it ran and read goes back into
       # the map (ters/test/test-map.ts, T16).
+      # WebGPU on the CPU (G29f2), for c-gpu.test.ts when this share runs it.
+      - name: WebGPU on the CPU
+        run: if node ters/test/affected.ts ${{ needs.base.outputs.base }} HEAD --since-map --shard ${{ matrix.shard }}/6 --list --why | grep -q c-gpu.test; then sh ters/test/wgpu-cpu.sh >> "$GITHUB_ENV"; fi
       - name: Share ${{ matrix.shard }} of the tests the change reaches
         env:
           SWEEP_AT: ${{ github.run_number }}

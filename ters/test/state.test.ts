@@ -98,3 +98,21 @@ test("piped: each receive takes the producer's next item, none once it has finis
   // A core IR gap (C137).
   assert.match(compiled as string, /takes or gives a function with effects \(Console, Send\)/);
 });
+
+// Under a search each path has its own state (I583c, Ersagun's card
+// 12-12): the with state inside all starts every path from 0, so adding
+// 1, 2 or 3 gives 1, 2, 3, not 1, 3, 6. A search inside the with state
+// shares the one state, path after path, as before.
+test("with state inside all gives each path its own state (I583c)", async () => {
+  const [ran] = await both((k) => {
+    const get = () => k.call(STATE_OPS.get), put = (v: Id) => k.call(STATE_OPS.put, v);
+    // The choice is made before the state is read: x = one of([1, 2, 3]),
+    // then put state(get state() + x).
+    const add = () => k.call(k.fn(["x"], (x) => k.seq(put(k.call(B.add, get(), x)), get())), k.call(S.oneOf, k.list(k.lit(1), k.lit(2), k.lit(3))));
+    return [
+      k.call(S.all, k.thunk(() => k.call(L("with state"), k.lit(0), k.thunk(add)))),
+      k.call(L("with state"), k.lit(0), k.thunk(() => k.call(S.all, k.thunk(add)))),
+    ];
+  }, true);
+  assert.deepEqual(ran, ["[(1, 1), (2, 2), (3, 3)]", "([1, 3, 6], 6)"]);
+});
