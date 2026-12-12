@@ -625,7 +625,7 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   for (const d of code.defs) if (all[d]) scope.set(all[d], d);
   for (const b of defId ? scopeAt(code, defId, hole) : []) if (all[b]) scope.set(all[b], b);
   const r0 = typedOut(text, code, all, scope);
-  if ("error" in r0) return { ok: false, reason: readError(text, r0.error, code, all, scope) };
+  if ("error" in r0) return { ok: false, reason: readError(text, fieldsTold(code, all, info, scope, text, r0.error), code, all, scope) };
   const r = unlisted(info, r0);
   // A name alone is already in the palette's list.
   if ("ref" in r) return { ok: false, reason: "a name alone is listed already" };
@@ -732,7 +732,12 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   // Its inputs read as one list and that list refused (sort([1], 2)): the
   // count is what's wrong (I452).
   if ("listed" in r && r.listed) return { ok: false, reason: `${all[r.op] ?? "it"} takes 1 input, given ${(r.args[0] as { args: Typed[] }).args.length}` };
-  const plainly = refusal(first! as TEdit & { ok: false }, why, overloaded(r, all)), refused = listsJoined(plainly, text);
+  // I1134: scale(v(1.0, 2.0)).x, scale taking 2, led with "nothing fits
+  // whichever show, x or scale is meant" and a Mark reading of x: a call
+  // whose every meaning takes another count than given fails whatever
+  // else is meant, and is said alone.
+  const short = miscounted(code, r, all);
+  const plainly = short && why.some((w) => w.startsWith(`${short.name} takes ${short.k} input`)) ? { ...(first! as TEdit & { ok: false }), reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}` } : refusal(first! as TEdit & { ok: false }, why, overloaded(r, all)), refused = listsJoined(plainly, text);
   // A call of two inputs given them the other way round (I707: drop(2, xs)
   // said only that drop needs List a here): told alone when swapping them
   // fits.
@@ -2605,6 +2610,44 @@ function ownKey(table: Record<string, string>, key: string): string | undefined 
 }
 // The last operand of text, as typed: xs in sum(xs) / xs, f(a, b) in
 // 1 + f(a, b), the whole text when it has no operator outside brackets.
+// I1133: v(1.0, 2.0).q said only "there's no field named q"; the
+// value's own type, when it is known from a case, a variable or a
+// function of the program, names its fields: "V's fields are x and y".
+function fieldsTold(code: Code, names: Names, info: Info, scope: Map<string, Id>, text: string, error: string): string {
+  const nf = /^there's no field named ([\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(error);
+  const at = nf ? text.lastIndexOf(`.${nf[1]}`) : -1;
+  if (at <= 0) return error;
+  const recv = operandBefore(text.slice(0, at));
+  const call = /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*\(/u.exec(recv);
+  const head = call ? call[1].trim() : /^[\p{L}_][\p{L}\p{N}_']*$/u.test(recv) ? recv : null;
+  if (!head) return error;
+  let type: Id | undefined;
+  const variant = call ? Object.keys(names).find((id) => names[id] === head && code.nodes[id]?.kind === "variant" && !fromLibrary(id)) : undefined;
+  if (variant) type = info.owner.get(variant);
+  else if (scope.has(head)) {
+    const t0 = info.typeOf.get(scope.get(head)!);
+    const t = t0 && info.subst.resolve(t0);
+    const r = t && (call ? (t.t === "fn" ? info.subst.resolve(t.ret) : undefined) : t);
+    if (r?.t === "con") type = r.id;
+  }
+  const td = type ? code.nodes[(code.nodes[type] as NodeOf<"def"> | undefined)?.body ?? ""] as Node | undefined : undefined;
+  if (td?.kind !== "typedef" || td.variants.length !== 1) return error;
+  const fs = ((code.nodes[td.variants[0]] as NodeOf<"variant">).fields ?? []).map((f) => names[f]).filter(Boolean);
+  if (!fs.length) return error;
+  return `${error}: ${names[type!]}'s ${fs.length === 1 ? `one field is ${fs[0]}` : `fields are ${fs.slice(0, -1).join(", ")} and ${fs[fs.length - 1]}`}`;
+}
+// The first call in what's typed whose every meaning takes one count of
+// inputs, other than the count given (I1134).
+function miscounted(code: Code, t: Typed, names: Names): { name: string; k: number; given: number } | null {
+  if ("op" in t) {
+    const ks = new Set((t.alts ?? [t.op]).map((a) => inputCount(code, a)));
+    const k = [...ks][0];
+    if (!t.glyph && !t.listed && ks.size === 1 && k > 0 && k !== t.args.length && names[t.op]) return { name: names[t.op], k, given: t.args.length };
+  }
+  const parts: Typed[] = "op" in t || "use" in t ? t.args : "apply" in t ? [t.apply, ...t.args] : "params" in t ? [t.body] : "cond" in t ? [t.cond, t.then, t.else] : "let" in t ? [t.be, t.rest] : [];
+  for (const x of parts) { const m = miscounted(code, x, names); if (m) return m; }
+  return null;
+}
 function operandBefore(text: string): string {
   let depth = 0, i = text.length - 1;
   for (; i >= 0; i--) {
