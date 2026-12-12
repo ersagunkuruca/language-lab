@@ -485,7 +485,7 @@ export class Session {
       const listed = labels.some((l) => /\bTuple2$/.test(l)) ? /([\p{L}_][\p{L}\p{N}_']*)\.first\b/u.exec(t)?.[1] : undefined;
       // I732: xs.size the same way, told only Queue and File info.
       const sized = /([\p{L}_][\p{L}\p{N}_']*)\.(?:size|length|count)\b(?!\s*\()/u.exec(t)?.[1];
-      const item = listed ? `; if ${listed} is a list, its first item is item at(${listed}, 0, otherwise)` : sized ? `; if ${sized} is a list, its length is length(${sized})` : "";
+      const item = listed ? `; if ${listed} is a list, its first item is item at(${listed}, 0, stand-in)` : sized ? `; if ${sized} is a list, its length is length(${sized})` : "";
       // I749: two calls of length(w) gave "a List, a List or as a Text, a
       // Text": each type is said once.
       const once = (l: string) => { const seen = new Set<string>(); return l.split(/\s*,\s*/).filter((x) => { const k = x.replace(/^(an?|the)\s+/i, "").toLowerCase(); return !seen.has(k) && !!seen.add(k); }).join(", "); };
