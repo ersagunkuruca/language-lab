@@ -1153,6 +1153,49 @@ test("a case given fewer fields with a field read off it says the count", () => 
   assert.equal(fill("p", ["z"], "show(g(1.0).x)"), "refused: g takes 2 inputs, given 1");
 });
 
+// I1138: with the program's own V(x, y), v(1.0, "a").x also said "x
+// belongs to one case of Mark" (the library's), and v(…).x.y "x needs G
+// here, got V": readings of another type's x aren't said beside V's own.
+test("another type's field of the same name isn't said beside the program's own", () => {
+  const { s, fill } = session();
+  s.define("V", "type", [], "v(x: Float64, y: Float64)");
+  s.define("G", "type", [], "g(x: Float64, y: Float64)");
+  assert.equal(fill("p", ["z"], 'show(v(1.0, "a").x)'), "refused: v needs Float64 here, got Text");
+  assert.equal(fill("q", ["z"], "show(v(1.0, 2.0).x.y)"), "refused: y needs V or G or Event here, got Float64");
+});
+
+// I1139, I1140: on Shape = circle(r) | rect(w, h), rect(1.0).w and
+// rect(1.0, 2.0).r said only "… belongs to one case of Shape".
+test("a field off a case call says the case's count or its own fields", () => {
+  const { s, fill } = session();
+  s.define("Shape", "type", [], "circle(r: Float64)");
+  s.addCase("Shape", "rect(w: Float64, h: Float64)");
+  assert.equal(fill("p", ["z"], "show(rect(1.0).w)"), "refused: rect takes 2 inputs, given 1");
+  assert.equal(fill("q", ["z"], "show(rect(1.0, 2.0).r)"), "refused: rect has no field named r: its fields are w and h");
+  assert.match(fill("u", ["z"], "show(circle(1.0).r)"), /^refused: r belongs to one case of Shape; use a match/);
+});
+
+// I1141-I1143 (Language lane, library-books probe): a field the program's
+// Book hasn't, a field named bare as set's first input, and sort given a
+// comparator, each said something pointing elsewhere.
+test("library-books: a missing field, a bare field in set and sort's count", () => {
+  const { s, fill } = session();
+  s.define("Book", "type", [], "book(title: Text, year: Int, out: Bool)");
+  assert.equal(fill("p", ["z"], 'show(book("Dune", 1965, false).name)'), "refused: Book has no field named name: its fields are title, year and out");
+  assert.equal(fill("q", ["b"], "set(out, b, true)"), "refused: out is a field of Book: set takes it as a path, set((b) => b.out, b, …)");
+  assert.equal(fill("u", ["z"], "show(sort([3, 1, 2], (a, b) => a < b))"), "refused: sort takes 1 input, given 2: sort with(list, order) takes an order of two items, sort by(list, key) a key");
+});
+
+// I1144, I1145 (newcomer probe on a Book type): the hints' `otherwise`
+// copied as written, and first given a list with else none.
+test("otherwise written out and first of a list are told", () => {
+  const { s, fill } = session();
+  s.define("Book", "type", [], "book(title: Text, year: Int, out: Bool)");
+  assert.equal(fill("p", ["xs"], "item at(xs, 0, otherwise 1)"), "refused: otherwise isn't written: the value given when there's none goes alone, as in item at(xs, i, 1)");
+  assert.equal(fill("q", ["m"], 'value at(m, "a", otherwise size(m))'), "refused: otherwise isn't written: the value given when there's none goes alone, as in value at(m, k, size(m))");
+  assert.match(fill("u", ["bs"], "first(sort by(bs, (b) => -b.year), else none)"), /^refused: first's search gives List Book and its else gives Optional a, but both must be one type; a list's first item is item at\(xs, 0, stand-in\)/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
