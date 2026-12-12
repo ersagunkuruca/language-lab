@@ -16,6 +16,9 @@ which also has how they compound per benchmark.
 
 | item | program, target | kind | gain measured | where |
 |---|---|---|---|---|
+| G25 | greenhouse flight, 600 ticks of 2,000 moths, native threads | parallel | C381 (more of the flight on threads) and the view read straight from its version both under the bar, measured 12-05; row closed 12-12 | DONE G25 |
+| C351 | mnist (before C351c), native and core JS | loop shape | 4 weights of a dot-written gradient at once: about 11% of Newton natively, but mnist's gradient is `contracted` since 11-26, so no program needs it; row closed 12-12 | DONE C351 |
+| C330 | strings, typeset, scan, bazaar, flock, fit, mnist (11-26) | loop shape | `numbered`/`zipped` pairs fused into one loop by position: under 2% wherever measured; row closed 12-12 | DONE C330 |
 | C304 | mnist Newton, 1000 digits × 3, core JS | zero parts | a Dual column known 0 (the digits lifted to Duals) dropped from its dot: about 6% (one third of a 1.8 s loop of 10 s); row stopped 12-12 | DONE C304 |
 | C303 | mnist Adam, 10,000 digits, core JS | loop shape | `table of(rows, cols, f)` over range(rows · cols) as two nested loops, no closure call, quotient or remainder per item: 0.50 -> 0.40 s of about 1.7 s (6%), measured by editing the printed JavaScript 12-12; row stopped | DONE C303 |
 | L271c | wav of at 32 bits, 10 s of stereo written, core JS | big Ints | each Float32 word made as its high and low 16 bits (a pair), never past 2^28, so no BigInt: 1.25 -> 1.19 s (about 5%; the BigInts gone, a pair made a sample instead); native has no BigInts to save. Not built 11-25 | BACKLOG L271c |
