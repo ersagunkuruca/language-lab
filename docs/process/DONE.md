@@ -40,8 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I1151 | A list pattern's rest, match xs / [h, ..t] → …, was read back as cons(h, rest 1) → t = rest 1; the rest now takes the name written when every case ending there writes it, cons(h, t) → … | (this PR) |
-| I1152 | largest(xs) was asked "did you mean Target, larger?" and index of(xs, x) told nothing; now led to largest of and maximum, smallest of and minimum, position of, position where | (this PR) |
+| I1151 | A list pattern's rest, match xs / [h, ..t] → …, was read back as cons(h, rest 1) → t = rest 1; the rest now takes the name written when every case ending there writes it, cons(h, t) → … | #4330 |
+| I1152 | largest(xs) was asked "did you mean Target, larger?" and index of(xs, x) told nothing; now led to largest of and maximum, smallest of and minimum, position of, position where | #4330 |
 | I1149 | A case with fields written bare in an equality, keep(ms, (m) => m = deposit), said "equal works only on plain data (no functions inside)"; now "deposit is a case with a field, written here without it: a match tells cases apart, as in match m, then deposit(amount) → true and otherwise → false" | #4328 |
 | I1150 | A case written without its fields whose value read them off the matched name, match m / deposit → m.amount, said only that amount belongs to one case of Move; now "the case deposit → names its field amount: write amount, not m.amount" | #4328 |
 | I1147 | Two texts added where one field name is also a library function (s.name + s.group) said "nothing fits whichever add or name is meant" with no ++; now "add works only on a Number, and a Text isn't one; ++ joins texts" | #4325 |
