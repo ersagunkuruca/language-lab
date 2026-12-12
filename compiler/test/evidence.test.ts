@@ -23,7 +23,7 @@ import { wasiImportsSource } from "../src/wasi-imports.ts";
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
 
-type Program = { want: string; effects: [string, string][]; defs: [string, string[], string][]; main: string };
+type Program = { want: string; effects: [string, string, ...string[]][]; defs: [string, string[], string][]; main: string };
 const programs: Program[] = [
   {
     want: "3.5\n",
@@ -73,6 +73,14 @@ const programs: Program[] = [
     defs: [],
     main: "print(show(handle { fs = [() => ask(\"a\"), () => ask(\"b\") + 1]; map(fs, (f) => f()) }; ask(q) → 5))",
   },
+  {
+    // A handler with a case for the normal finish, under map: closure
+    // lifting met the finish's code giving its input on (I838, fuzz).
+    want: "0 | 2 | 8 | -4\n",
+    effects: [["Io", "ask(p: Text) returns Int", "tell(x: Int) returns Int"]],
+    defs: [["prog", ["n"], "ask(\"a\")"], ["run", ["k"], "handle prog(k); ask(p) → k; tell(x) → 0 - x; done(v) → v * 2"]],
+    main: "print(join all(map([0, 1, 4, -2], (k) => show(run(k))), \" | \"))",
+  },
 ];
 
 const runWasi = (dir: string, wasm: string) => {
@@ -91,7 +99,7 @@ test("handlers whose cases answer in place, passed as values, run on JavaScript,
     writeFileSync(join(dir, "names.default.json"), "{}\n");
     const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
     ask("open", { path: dir });
-    for (const [n, first] of p.effects) ask("define", { name: n, kind: "effect", first });
+    for (const [n, first, ...more] of p.effects) { ask("define", { name: n, kind: "effect", first }); for (const c of more) ask("add_case", { at: n, case: c }); }
     for (const [n, ps] of p.defs) ask("define", { name: n, kind: "function", params: ps });
     for (const [n, , text] of p.defs) ask("replace", { at: n, find: "□", text });
     ask("define", { name: "main", kind: "function", params: [] });
