@@ -928,6 +928,14 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   // goes (reverse("abc") said only that reverse needs List a; at the end).
   const numbered = /^(add|subtract|multiply|divide|power|remainder|negate) needs (?:Int|Float64|Float32|Rational|Fixed|Nat|Algebraic|Complex)(?: or \w+)* here, got Text$/.exec(e.reason);
   if (numbered) return { ...e, reason: `${numbered[1]} works only on a Number, and a Text isn't one${numbered[1] === "add" ? "; ++ joins texts, as in show(1) ++ \"a\"" : ""}` };
+  // I1147: s.name + s.group, where name is also a library function, said
+  // "nothing fits whichever add or name is meant: add needs Float64 or Int
+  // here, got Text; or add works only on a Number (…)", with no ++.
+  if (/^nothing fits whichever [^:]*?\badd\b[^:]* is meant: (?:[^;]*; or )?add needs [^;]* here, got Text\b/.test(e.reason)) return { ...e, reason: "add works only on a Number, and a Text isn't one; ++ joins texts, as in \"a\" ++ show(1)" };
+  // I1148: text(n) said "text needs () -[View]-> Text here, got Int": text
+  // is a page's text drawn from a view.
+  const viewText = /^text needs \(\) -\[View\]-> Text here, got (\S+)/.exec(e.reason);
+  if (viewText) return { ...e, reason: `${e.reason}: text draws a view's text on a page; ${viewText[1] === "Text" ? "a Text is used as it is" : "show gives a value's text, as in show(n)"}` };
   if (texted && /^(add|subtract|multiply|divide|power|remainder|negate)$/.test(texted[1])) return { ...e, reason: `${texted[1]} works only on a Number, and a Text isn't one${texted[1] === "add" ? "; ++ joins texts, as in \"a\" ++ show(1)" : texted[1] === "multiply" ? "; repeated(\"ab\", 3) is a text written over" : ""}` };
   if (texted && !/; show /.test(e.reason) && !/^(less than|more than|at most|at least|comes before|comes after|larger|smaller|equal|length|read number)$/.test(texted[1])) { const callee = texted[1]; return { ...e, reason: `${e.reason}; show gives a value's text, as in ${callee === "join text" ? "\"n = \" ++ show(n)" : `${callee}(show(x))`}` }; }
   // A library function whose name goes on from this one's and that takes
