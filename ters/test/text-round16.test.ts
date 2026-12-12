@@ -1235,6 +1235,13 @@ test("a list pattern's rest keeps its name, and largest and index of are led on"
   assert.equal(fill("i", ["xs", "x"], "index of(xs, x)"), "refused: there's no function named index of; did you mean position of?");
 });
 
+// I1153 (Language lane's newcomer probe): a reason saying "needs Int here,
+// got Rational" twice looped in listsJoined until the stack ran out.
+test("a reason with two fractions where Ints go is told once", () => {
+  const { fill } = session();
+  assert.match(fill("mid", ["t"], "slice(t, length(t) / 2, length(t) / 2 + 1)"), /^refused: .*slice needs Int here, got Rational \(a \/ b of Ints is an exact fraction/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

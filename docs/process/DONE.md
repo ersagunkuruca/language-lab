@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I1153 | mid(t) = slice(t, length(t) / 2, length(t) / 2 + 1) crashed the checker ("Maximum call stack size exceeded"): a reason saying "needs Int here, got Rational" twice looped in listsJoined, whose replace changed the first again while its test found the second (item at's "takes 3 inputs, given 2" too); the note is now said once (Language lane's probe) | #4330 |
 | I1151 | A list pattern's rest, match xs / [h, ..t] → …, was read back as cons(h, rest 1) → t = rest 1; the rest now takes the name written when every case ending there writes it, cons(h, t) → … | #4330 |
 | I1152 | largest(xs) was asked "did you mean Target, larger?" and index of(xs, x) told nothing; now led to largest of and maximum, smallest of and minimum, position of, position where | #4330 |
 | I1149 | A case with fields written bare in an equality, keep(ms, (m) => m = deposit), said "equal works only on plain data (no functions inside)"; now "deposit is a case with a field, written here without it: a match tells cases apart, as in match m, then deposit(amount) → true and otherwise → false" | #4328 |
