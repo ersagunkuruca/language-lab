@@ -1624,7 +1624,7 @@ test("a count most readings stop at is said; a List's item at is named (I563)", 
   text("open", { path: dir });
   text("define", { name: "cell", kind: "function", params: ["g", "r", "c"] });
   const said = (body: string) => { try { return text("replace", { at: "cell", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
-  assert.match(said('if r < 0 or r >= length(g) then "#" else first(item at(g, r), else "")'), /: item at takes 3 inputs, given 2 \(a List's item at takes what it gives past the end too, as in item at\(xs, i, otherwise\)\)\n/);
+  assert.match(said('if r < 0 or r >= length(g) then "#" else first(item at(g, r), else "")'), /: item at takes 3 inputs, given 2 \(a List's item at takes what it gives past the end too, as in item at\(xs, i, stand-in\)\)\n/);
   assert.match(said("print(show(item at([1, 2], 0)))"), /item at with two inputs is an Array's: a List's item at takes what it gives past the end too/);
   assert.match(said('if r < 0 or r >= length(g) then "#" else item at(g, r, "")'), /\+\s+cell#\w+ : \(List Text, Int, a\) -> Text/);
 });
@@ -1774,7 +1774,7 @@ test("k.first() named item at, unique as set, puts print (I902)", async () => {
   text("open", { path: dir });
   text("define", { name: "front", kind: "function", params: ["k"] });
   const said = (body: string) => { try { return text("replace", { at: "front", find: "□", text: body }); } catch (e) { return String((e as Error).message); } };
-  assert.match(said("k.first()"), /the first item is item at\(k, 0, otherwise\)/);
+  assert.match(said("k.first()"), /the first item is item at\(k, 0, stand-in\)/);
   assert.match(said("unique(k)"), /no function named unique; did you mean as set/);
   assert.match(said("puts(k)"), /no function named puts; did you mean print/);
 });

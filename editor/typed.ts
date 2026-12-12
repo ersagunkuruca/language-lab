@@ -334,7 +334,7 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/\|\|/, "write or"],
   // I714: these were said as "! isn't Ters: write not" and "isn't read as
   // a whole".
-  [/!!/, "the item at a position is item at(xs, 0, otherwise)"],
+  [/!!/, "the item at a position is item at(xs, 0, stand-in)"],
   [/(?<![\p{L}\p{N}_'])if\s*\([^]*\)\s*\{/u, "an if with braces isn't read: a choice of two is if c then a else b, as in if x > 1 then 1 else 2", true],
   // I722: Python's if c: a, an if with braces and no parentheses, Ruby's
   // end, and an if with nothing after then said "nothing is named if x".
@@ -381,8 +381,8 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/(?<=[\p{L}\p{N}_')\]]\s+)is\s+(?=[\p{L}\p{N}_(\[−-])/u, "is isn't Ters: equality is =, as in x = 1", true],
   [/(?<![\p{L}\p{N}_'])new\s+[\p{L}_][\p{L}\p{N}_']*\s*\(/u, "new isn't Ters: call the function alone, as in f(1); an empty map is empty map, an empty set empty set", true],
   // I701: xs[-1] was told the item at 0.
-  [/(?<=[\p{L}\p{N}_')\]])\[\s*[-−]\s*1\s*\]/u, "the last item is item at(reverse(xs), 0, otherwise)"],
-  [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, otherwise)"],
+  [/(?<=[\p{L}\p{N}_')\]])\[\s*[-−]\s*1\s*\]/u, "the last item is item at(reverse(xs), 0, stand-in)"],
+  [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, stand-in)"],
   // I704: an infix mod was said as "“mod” isn't read".
   [/(?<=[\p{N})\]]\s+)(?:mod|div|rem)(?=\s+[\p{L}\p{N}_(−-])/u, "an infix mod, div or rem isn't read: the remainder is remainder(a, b), whole division quotient(a, b)", true],
   // I700: Python's a if c else b was said as "“if” isn't read".
@@ -458,7 +458,8 @@ export function readError(text: string, error: string, code: Code, names: Names,
     for (; k < text.length; k++) { const c = text[k]; if ("([{".includes(c)) depth++; else if (")]}".includes(c)) { if (--depth < 0) break; } else if (c === "," && !depth) break; }
     const v = text.slice(otherwise.index + otherwise[0].length, k).trim();
     const call = [...text.slice(0, otherwise.index).matchAll(/(item at|value at)\s*\(/g)].at(-1)?.[1] ?? "item at";
-    return `otherwise isn't written: the value given when there's none goes alone, as in ${call}(${call === "value at" ? "m, k" : "xs, i"}, ${v})`;
+    // value at has no stand-in of its own: a map's default is first's else.
+    return `otherwise isn't written: ${call === "value at" ? `a key the map hasn't got gives no answer, and first(value at(m, k), else ${v}) gives ${v} then` : `the value given when there's none goes alone, as in item at(xs, i, ${v})`}`;
   }
   // I1142: set(out, b, true), out a field of the program's Book, said
   // "nothing is named out here; did you mean put?": a field is named by a
@@ -553,7 +554,7 @@ export function readError(text: string, error: string, code: Code, names: Names,
   if (hex) return `0x${hex[1]} isn't Ters: a number is written in decimal, as in ${parseInt(hex[1], 16)}`;
   // I708: a text's character by position was said as "“[0]” isn't read".
   const indexed = /"(?:[^"\\]|\\.)*"\s*(\[[^\[\]]*\])/.exec(text);
-  if (indexed) return `${indexed[1]} isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, otherwise)`;
+  if (indexed) return `${indexed[1]} isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, stand-in)`;
   // I711: a text and a value side by side was said as "“"b”" isn't read".
   // A text from its own opening quote, not from one's closing quote to the
   // next's opening (I713: "a b".split(" ") read `".split("` as a text).
@@ -774,7 +775,7 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   });
   const whys = kept.length ? kept : why;
   const firstKept = (whys === why ? first! : { ...first!, reason: whys[0] }) as TEdit & { ok: false };
-  const plainly0 = short && (short.sure || whys.some((w) => w.startsWith(`${short.name} takes ${short.k} input`))) ? { ...firstKept, reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}${short.name === "sort" && short.given === 2 ? ": sort with(list, order) takes an order of two items, sort by(list, key) a key" : ""}` } : refusal(firstKept, whys, overloaded(r, all));
+  const plainly0 = short && (short.sure || whys.some((w) => w.startsWith(`${short.name} takes ${short.k} input`))) ? { ...firstKept, reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}${short.name === "sort" && short.given === 2 ? ": sort with(list, order) takes an order of two items, sort by(list, key) a key" : short.name === "value at" && short.given === 3 ? ": a key the map hasn't got gives no answer, and first(value at(m, k), else d) gives d then" : ""}` } : refusal(firstKept, whys, overloaded(r, all));
   const plainly = { ...plainly0, reason: firstElse(ownLacks(code, all, info, scope, text, caseLacks(code, all, text, (plainly0 as { reason: string }).reason))) }, refused = listsJoined(plainly, text);
   // A call of two inputs given them the other way round (I707: drop(2, xs)
   // said only that drop needs List a here): told alone when swapping them
@@ -889,7 +890,7 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   const minus = /(?:^|[(,=\s])([\p{L}_][\p{L}\p{N}_']*)\s+[-−]\s*(\d[\d.]*|[\p{L}_][\p{L}\p{N}_']*)/u.exec(text);
   if (minus && /\bsubtract needs [^;]* here, got \(/.test(e.reason)) return { ...e, reason: `${minus[1]} -${minus[2]} reads as ${minus[1]} minus ${minus[2]}: a function's inputs go in parentheses, as in ${minus[1]}(-${minus[2]})` };
   // I723: xs.head said only that head belongs to one case of List.
-  if (/^(head|tail) belongs to one case of List;/.test(e.reason)) return { ...e, reason: `${e.reason}; the first item is item at(xs, 0, otherwise), the rest drop(xs, 1)` };
+  if (/^(head|tail) belongs to one case of List;/.test(e.reason)) return { ...e, reason: `${e.reason}; the first item is item at(xs, 0, stand-in), the rest drop(xs, 1)` };
   // I722: not x > 1 is (not x) > 1, said only "more than needs Bool here".
   const negated = /(?<![\p{L}\p{N}_'])not\s+([\p{L}\p{N}_'.]+(?:\([^()]*\))?)\s*(>=|<=|!=|[<>=≤≥≠])\s*([^\s()]+)/u.exec(text);
   // I1123: and inside a call with several meanings, "nothing fits
@@ -902,7 +903,7 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   if (/(?:^|[^\p{L}\p{N}_ ])\s*words\s*\(/u.test(text) && /\bhere, got Html\b(?! \()/.test(e.reason)) return { ...e, reason: e.reason.replace(/\bhere, got Html\b/, "here, got Html (words is the html module's text for a page: a text's words are split(t, \" \"))") };
   // A List's item at takes what it gives past the end (I563: the Array's
   // two-input one was meant, the List's said only "takes 3 inputs").
-  const past = "a List's item at takes what it gives past the end too, as in item at(xs, i, otherwise)";
+  const past = "a List's item at takes what it gives past the end too, as in item at(xs, i, stand-in)";
   if (/^item at needs Array a here, got List\b/.test(e.reason)) return listsJoined({ ...e, reason: `item at with two inputs is an Array's: ${past}` });
   if (/\bitem at takes 3 inputs, given 2(?! \()/.test(e.reason)) return listsJoined({ ...e, reason: e.reason.replace(/\bitem at takes 3 inputs, given 2\b/, `item at takes 3 inputs, given 2 (${past})`) });
   // I565: take(xs, length(xs) / 2) said "take needs Int here, got
@@ -943,7 +944,7 @@ function listsJoined(e: TEdit, text = ""): TEdit {
     if (counted[1] === "print") return { ...e, reason: `${e.reason}; ++ joins texts, as in print("a" ++ "b")` };
   }
   // A tuple's first on a list (I706: sort(xs).first listed eight tuple sizes).
-  if (!e.ok && /^(first|second) needs \(a, b\) or [^;]* here, got List\b/.test(e.reason)) return { ...e, reason: `${e.reason.slice(0, e.reason.indexOf(" "))} is a pair's part, and this is a List: a list's first item is item at(xs, 0, otherwise)` };
+  if (!e.ok && /^(first|second) needs \(a, b\) or [^;]* here, got List\b/.test(e.reason)) return { ...e, reason: `${e.reason.slice(0, e.reason.indexOf(" "))} is a pair's part, and this is a List: a list's first item is item at(xs, 0, stand-in)` };
   // I537: "a" + "b" said only that add works only on a Number.
   if (/^add works only on a Number\b/.test(e.reason)) return { ...e, reason: `${e.reason}; ++ joins texts` };
   // And a List's item at, a Map's value at (I535: at([1, 2], 5) was read
@@ -2035,7 +2036,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // said to be near folder).
     // The last item (I701: last(xs) said only that there's no function
     // named last).
-    if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?last$/u.test(call[1])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${/\./.test(call[1]) ? call[1].slice(0, call[1].lastIndexOf(".")) : call[2].trim() || "xs"}), 0, otherwise)` };
+    if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?last$/u.test(call[1])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${/\./.test(call[1]) ? call[1].slice(0, call[1].lastIndexOf(".")) : call[2].trim() || "xs"}), 0, stand-in)` };
     // I739: as list(s) on a Set was asked whether as int was meant.
     if (!alts.length && /^(as list|to list|list|as array|to array|toList|to_list|tolist|to_a)$/.test(call[1]) && topLevel(call[2])?.length === 1) return { error: `there's no function named ${call[1]}: a set's items as a list are items of(${call[2].trim()}), a map's entries of(${call[2].trim()})` };
     // I1111: trim(x) was asked "did you mean trig?", x.trim() told trim(x).
@@ -2068,7 +2069,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // record's field: a map's key is given a value with put.
     if (method && method[2] === "set" && topLevel(call[2])?.length === 2) return { error: `there's no function named ${call[1]}: a map with a key's value given is put(${method[1].trim()}, ${call[2].trim()})` };
     // I902: k.first() was told first(k), the Choice's default.
-    if (method && /^(first|head)$/.test(method[2]) && !call[2].trim()) return { error: `there's no function named ${call[1]}: the first item is item at(${method[1]}, 0, otherwise)` };
+    if (method && /^(first|head)$/.test(method[2]) && !call[2].trim()) return { error: `there's no function named ${call[1]}: the first item is item at(${method[1]}, 0, stand-in)` };
     // I906: k.charAt(1) and k.charCodeAt(0) were told charAt(k, 1), which
     // nothing is named; a text's character is a slice of one.
     const charPart = method && /^(charAt|charCodeAt|codePointAt)$/.test(method[2]) && topLevel(call[2])?.length === 1 ? `slice(${method[1]}, ${call[2].trim()}, ${/^\d+$/.test(call[2].trim()) ? +call[2].trim() + 1 : `${call[2].trim()} + 1`})` : undefined;
@@ -2081,7 +2082,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // nothing is named; a list is never changed in place.
     // I747: x.toString() read Object's own toString here and crashed,
     // "inPlace.startsWith is not a function"; own keys only.
-    const inPlace = method && !call[2].trim() ? ownKey({ pop: `its last item is item at(reverse(${method[1]}), 0, otherwise), the rest take(${method[1]}, length(${method[1]}) − 1)`, clear: "an empty one is []", copy: `so ${method[1]} needs no copy`, clone: `so ${method[1]} needs no copy` }, method[2]) : undefined;
+    const inPlace = method && !call[2].trim() ? ownKey({ pop: `its last item is item at(reverse(${method[1]}), 0, stand-in), the rest take(${method[1]}, length(${method[1]}) − 1)`, clear: "an empty one is []", copy: `so ${method[1]} needs no copy`, clone: `so ${method[1]} needs no copy` }, method[2]) : undefined;
     if (inPlace) return { error: `there's no function named ${call[1]}: a list is never changed in place${inPlace.startsWith("so") ? ", " : ": "}${inPlace}` };
     // I731: xs.sort((a, b) => a - b) was told sort(xs, …), which takes one
     // input; xs.slice(1) slice(xs, 1), which takes three; Array.from(xs)
@@ -2090,7 +2091,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (method && /^(slice|substring|substr)$/.test(method[2]) && topLevel(call[2])?.length === 1) return { error: `there's no function named ${call[1]}: ${method[2] === "slice" ? `a list's items from ${call[2].trim()} on are drop(${method[1]}, ${call[2].trim()}), ` : ""}a text's characters from ${call[2].trim()} on are slice(${method[1]}, ${call[2].trim()}, length(${method[1]}))` };
     if (method && /^(Array|List)$/.test(method[1]) && /^(from|of)$/.test(method[2])) return { error: `there's no function named ${call[1]}: ${method[2] === "of" ? `a list is written [${call[2].trim()}]` : `a list needs no making: ${call[2].trim()} is used as it is`}` };
     // I730: xs.at(-1) was told item at(xs, -1).
-    if (method && /^(at|get|nth)$/.test(method[2]) && /^\s*[-−]\s*1\s*$/.test(call[2])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${method[1]}), 0, otherwise)` };
+    if (method && /^(at|get|nth)$/.test(method[2]) && /^\s*[-−]\s*1\s*$/.test(call[2])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${method[1]}), 0, stand-in)` };
     // I725: k.isNotEmpty() and k.getOrDefault(1, 0) were told isNotEmpty(k),
     // which nothing is named.
     if (method && /^(isNotEmpty|is_not_empty|nonEmpty|notEmpty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list has items when ${method[1]} ≠ []` };
@@ -2172,7 +2173,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       // (I517: xs.length said only that there's no field named length).
       const fn = offered(Object.keys(names).filter((id) => names[id] === word && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
       // I730: xs.last said only that there's no field named last.
-      if (/^last$/.test(word)) return { error: `there's no field named last: the last item is item at(reverse(${recv}), 0, otherwise)` };
+      if (/^last$/.test(word)) return { error: `there's no field named last: the last item is item at(reverse(${recv}), 0, stand-in)` };
       // I723: xs.isEmpty said only that there's no field named isEmpty.
       if (/^(is ?empty|isEmpty|empty)$/.test(word)) return { error: `there's no field named ${word}: a list is empty when ${recv} = []` };
       // Or by the name Ters gives it (I714: "a".len said only that there's
@@ -2223,7 +2224,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // I738: head xs said only that nothing is named head xs; Haskell's
   // list words with their input by a space.
   const hs = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !scope.has(t) ? /^(head|tail|last|init|null)\s+([\p{L}_][\p{L}\p{N}_']*)$/u.exec(t) : null;
-  const hsTold = hs && !scope.has(hs[1]) && ({ head: `a list's first item is item at(${hs[2]}, 0, otherwise)`, tail: `a list without its first item is drop(${hs[2]}, 1)`, last: `a list's last item is item at(reverse(${hs[2]}), 0, otherwise)`, init: `a list without its last item is take(${hs[2]}, length(${hs[2]}) - 1)`, null: `whether a list is empty is ${hs[2]} = []` } as Record<string, string>)[hs[1]];
+  const hsTold = hs && !scope.has(hs[1]) && ({ head: `a list's first item is item at(${hs[2]}, 0, stand-in)`, tail: `a list without its first item is drop(${hs[2]}, 1)`, last: `a list's last item is item at(reverse(${hs[2]}), 0, stand-in)`, init: `a list without its last item is take(${hs[2]}, length(${hs[2]}) - 1)`, null: `whether a list is empty is ${hs[2]} = []` } as Record<string, string>)[hs[1]];
   if (hsTold) return { error: `${t} isn't read: ${hsTold}` };
   const side = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !scope.has(t) ? juxtaposed(t, code, names) : undefined;
   if (side) return { error: `nothing is named ${t} here: a function's inputs go in parentheses, as in ${side}` };
@@ -2386,7 +2387,7 @@ function inputCount(code: Code, a: Id): number {
 // xs.length is told the Ters form.
 function listHinted<T extends object>(read: T | { error: string }, field: string, recv: string): T | { error: string } {
   if (!("error" in read) || !/^nothing is named /.test(read.error) || !/^(head|tail)$/.test(field)) return read;
-  const hint = field === "head" ? `a list's first item is item at(${recv}, 0, otherwise)` : `a list's rest is drop(${recv}, 1)`;
+  const hint = field === "head" ? `a list's first item is item at(${recv}, 0, stand-in)` : `a list's rest is drop(${recv}, 1)`;
   const [said, mean] = read.error.split(/(?=; did you mean )/);
   return { error: `${said}: ${hint}${mean ?? ""}` };
 }
