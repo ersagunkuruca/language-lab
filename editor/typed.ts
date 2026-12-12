@@ -449,6 +449,17 @@ export function missingName(reason: string): string | undefined {
 }
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
+  // I1142: set(out, b, true), out a field of the program's Book, said
+  // "nothing is named out here; did you mean put?": a field is named by a
+  // path, set((b) => b.out, b, true), or read off a value, b.out.
+  const bareField = /^nothing is named ([\p{L}_][\p{L}\p{N}_' ]*?) here\b/u.exec(error);
+  const owner = bareField && code.defs.find((d) => { const td = code.nodes[(code.nodes[d] as NodeOf<"def">)?.body ?? ""] as Node | undefined; return td?.kind === "typedef" && !td.interface && !fromLibrary(d) && td.variants.some((v) => (code.nodes[v] as NodeOf<"variant">).fields.some((f) => names[f] === bareField[1])); });
+  if (bareField && owner) {
+    const f = bareField[1], args = topLevel(inside(text, "set") ?? "") ?? [];
+    const set = args.length === 3 && args[0].trim() === f;
+    const v = set ? args[1].trim() : "x", x = /^[\p{L}_][\p{L}\p{N}_']*$/u.test(v) ? v : "x";
+    return set ? `${f} is a field of ${names[owner]}: set takes it as a path, set((${x}) => ${x}.${f}, ${v}, …)` : `${f} is a field of ${names[owner]}: it is read off a value, as in ${x}.${f}`;
+  }
   // I700: an f-string read as a case f given a text.
   if (/(?<![\p{L}\p{N}_'])[fF]"/u.test(text)) return `f"…" isn't Ters: a text with a value in it is "n = " ++ show(n)`;
   // I729: () said "expected a value", or in an if "a choice of two is if c
@@ -752,8 +763,8 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   });
   const whys = kept.length ? kept : why;
   const firstKept = (whys === why ? first! : { ...first!, reason: whys[0] }) as TEdit & { ok: false };
-  const plainly0 = short && (short.sure || whys.some((w) => w.startsWith(`${short.name} takes ${short.k} input`))) ? { ...firstKept, reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}` } : refusal(firstKept, whys, overloaded(r, all));
-  const plainly = { ...plainly0, reason: caseLacks(code, all, text, (plainly0 as { reason: string }).reason) }, refused = listsJoined(plainly, text);
+  const plainly0 = short && (short.sure || whys.some((w) => w.startsWith(`${short.name} takes ${short.k} input`))) ? { ...firstKept, reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}${short.name === "sort" && short.given === 2 ? ": sort with(list, order) takes an order of two items, sort by(list, key) a key" : ""}` } : refusal(firstKept, whys, overloaded(r, all));
+  const plainly = { ...plainly0, reason: ownLacks(code, all, info, scope, text, caseLacks(code, all, text, (plainly0 as { reason: string }).reason)) }, refused = listsJoined(plainly, text);
   // A call of two inputs given them the other way round (I707: drop(2, xs)
   // said only that drop needs List a here): told alone when swapping them
   // fits.
@@ -2642,11 +2653,18 @@ function ownKey(table: Record<string, string>, key: string): string | undefined 
 function fieldsTold(code: Code, names: Names, info: Info, scope: Map<string, Id>, text: string, error: string): string {
   const nf = /^there's no field named ([\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(error);
   const at = nf ? text.lastIndexOf(`.${nf[1]}`) : -1;
-  if (at <= 0) return error;
-  const recv = operandBefore(text.slice(0, at));
+  const own = at > 0 ? receiverFields(code, names, info, scope, text.slice(0, at)) : null;
+  return own ? `${error}: ${own.type}'s ${fieldList(own.fields)}` : error;
+}
+const fieldList = (fs: string[]) => fs.length === 1 ? `one field is ${fs[0]}` : `fields are ${fs.slice(0, -1).join(", ")} and ${fs[fs.length - 1]}`;
+// The fields of the value a field is read off (the text before its dot),
+// when its type is the program's own, of one case, and known from a case,
+// a variable or a function of the program.
+function receiverFields(code: Code, names: Names, info: Info, scope: Map<string, Id>, before: string): { type: string; fields: string[] } | null {
+  const recv = operandBefore(before);
   const call = /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*\(/u.exec(recv);
   const head = call ? call[1].trim() : /^[\p{L}_][\p{L}\p{N}_']*$/u.test(recv) ? recv : null;
-  if (!head) return error;
+  if (!head) return null;
   let type: Id | undefined;
   const variant = call ? Object.keys(names).find((id) => names[id] === head && code.nodes[id]?.kind === "variant" && !fromLibrary(id)) : undefined;
   if (variant) type = info.owner.get(variant);
@@ -2657,10 +2675,22 @@ function fieldsTold(code: Code, names: Names, info: Info, scope: Map<string, Id>
     if (r?.t === "con") type = r.id;
   }
   const td = type ? code.nodes[(code.nodes[type] as NodeOf<"def"> | undefined)?.body ?? ""] as Node | undefined : undefined;
-  if (td?.kind !== "typedef" || td.variants.length !== 1) return error;
-  const fs = ((code.nodes[td.variants[0]] as NodeOf<"variant">).fields ?? []).map((f) => names[f]).filter(Boolean);
-  if (!fs.length) return error;
-  return `${error}: ${names[type!]}'s ${fs.length === 1 ? `one field is ${fs[0]}` : `fields are ${fs.slice(0, -1).join(", ")} and ${fs[fs.length - 1]}`}`;
+  if (td?.kind !== "typedef" || td.variants.length !== 1) return null;
+  const fields = ((code.nodes[td.variants[0]] as NodeOf<"variant">).fields ?? []).map((f) => names[f]).filter(Boolean);
+  return fields.length ? { type: names[type!], fields } : null;
+}
+// I1141: book("Dune", 1965, false).name, on a Book without a name, said
+// "nothing fits whichever name is meant: name needs Environment or Tuning
+// …": a field read off a value of the program's own type that hasn't it
+// is said as that.
+function ownLacks(code: Code, names: Names, info: Info, scope: Map<string, Id>, text: string, reason: string): string {
+  for (const m of text.matchAll(/\.\s*([\p{L}_][\p{L}\p{N}_']*)/gu)) {
+    const f = m[1];
+    if (!new RegExp(`(?:^|[\\s:])${f} (?:needs|belongs) `).test(reason)) continue;
+    const own = receiverFields(code, names, info, scope, text.slice(0, m.index));
+    if (own && !own.fields.includes(f)) return `${own.type} has no field named ${f}: its ${fieldList(own.fields)}`;
+  }
+  return reason;
 }
 // The first call in what's typed whose every meaning takes one count of
 // inputs, other than the count given (I1134).
@@ -2673,6 +2703,9 @@ function miscounted(code: Code, t: Typed, names: Names): { name: string; k: numb
     // only that w belongs to one case of Shape), unless one tuple is given.
     const tuple = t.args.length === 1 && "op" in t.args[0] && /^std\.tuple\d\.tuple$/.test(t.args[0].op);
     const sure = (t.alts ?? [t.op]).every((a) => code.nodes[a]?.kind === "variant") && !tuple;
+    // I1143: sort([3, 1, 2], (a, b) => a < b), its inputs read as one list
+    // and that refused, said "list of needs List a here, got (a, a) -> Bool".
+    if (t.listed && ks.size === 1 && k === 1 && names[t.op] && "args" in t.args[0]) return { name: names[t.op], k, given: t.args[0].args.length, sure: true };
     if (!t.glyph && !t.listed && ks.size === 1 && k > 0 && k !== t.args.length && names[t.op]) return { name: names[t.op], k, given: t.args.length, sure };
   }
   const parts: Typed[] = "op" in t || "use" in t ? t.args : "apply" in t ? [t.apply, ...t.args] : "params" in t ? [t.body] : "cond" in t ? [t.cond, t.then, t.else] : "let" in t ? [t.be, t.rest] : [];
