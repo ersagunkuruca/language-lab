@@ -18,8 +18,9 @@
 // those are plain calls); a path that waits, a function performing Choice
 // passed as a value, a fold or a relation used on the path leave the
 // program as it was, lowered by each target's own search (scalar.ts's
-// several functions). Off unless TERS_SEARCHES is set, until it is measured
-// against compiler/gaps/bench-searches.ts.
+// several functions). On by default since 12-12 (step 2c: the whole suite
+// passed with it on, and compiler/gaps/bench-searches.ts is unchanged);
+// TERS_NO_SEARCHES turns it off.
 
 import { freshId, isCall, copyNodes, dependenciesOfAll, subtree, type Code, type Id, type Node, type NodeOf } from "../../ters/src/model.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
@@ -36,7 +37,7 @@ class Left extends Error {}
 const debug = () => envSet("TERS_SEARCHES_DEBUG");
 
 export function withSearches(code: Code, info: Info, names: Names, roots: Id[]): { code: Code; info: Info; names: Names } {
-  if (!envSet("TERS_SEARCHES")) return { code, info, names };
+  if (envSet("TERS_NO_SEARCHES")) return { code, info, names };
   let next: { code: Code; names: Names } | null;
   try { next = searched(code, info, names, roots); } catch (x) {
     if (!(x instanceof Left)) throw x;
@@ -316,11 +317,16 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
         if (!isCall(m)) continue;
         const f = nodes[m.fn];
         if (f?.kind === "lambda") continue;
-        if (f?.kind !== "ref" || nodes[f.target]?.kind === "binder") { kind = "take"; continue; }
         const ft = typeOf(orig.get(m.fn) ?? m.fn), z = ft && s.resolve(ft);
-        const effs = z?.t === "fn" ? s.resolveRow(z.eff).effs.filter((e) => e !== CHOICE && e !== DIVERGE && e !== ABORT) : [];
+        const row = z?.t === "fn" ? s.resolveRow(z.eff) : undefined;
+        const effs = row ? row.effs.filter((e) => e !== CHOICE && e !== DIVERGE && e !== ABORT) : [];
         if (effs.some((e) => !inPlace(e))) { kind = "leave"; return; }
         if (effs.length) kind = "take";
+        // A function value is taken only by the effects in its own row: a
+        // row left open by the caller (a library definition's function
+        // input, the Json readers') leaves the search to the targets,
+        // which run it as written (a row the pass can't see filled).
+        if (f?.kind !== "ref" || nodes[f.target]?.kind === "binder") continue;
         const t = nodes[f.target];
         if (t?.kind === "def" && !seen.has(f.target)) { seen.add(f.target); const b = (t as NodeOf<"def">).body; if (b) walk(b); }
       }
