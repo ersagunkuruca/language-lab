@@ -26,8 +26,8 @@ Defaults first (Ersagun 2026-11-10 15:34): "I want the default compiled code to 
 |---|---|---|
 | E Editor | "Editor lane" | QA passes in the page, one fix a PR; typed `/` of two whole numbers exact (Ersagun 2026-12-01) when its row is filed |
 | C Compiler and targets | "Compiler lane" | G10 with the Editor lane (its texture contract first) |
-| L Language and library | "Language lane" | L271c (the fill's push); L266 parked 11-26 (Ersagun) |
-| L Language and library | "Language lane B" | L251, L253 (P3, from the 2026-11-13 docs refresh) |
+| L Language and library | "Language lane" | no open Language row (L266, L266af, L280b parked by Ersagun; L271c done); takes a Compiler perf row with the Compiler lane |
+| L Language and library | "Language lane B" | no open row (L251 and L253 done; the lane is not running) |
 | L Language and library | "Speed up the interpreter on real programs" | no open row (round 2 stopped 2026-11-23, Ersagun: fix the failed compile instead, E320) |
 | G Game | "Work through the Game rows" | the glider (Ersagun 2026-12-11, [GAME-3D](docs/design/GAME-3D-2026-12-11.md)); G12e, G12f, G16c, G16e when its steps meet them |
 | L Language and library | "Build a tuner, metronome and looper app" | L271c |
