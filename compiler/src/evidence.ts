@@ -30,7 +30,7 @@ import { freshId, isCall, children, copyNodes, mapIds, dependenciesOfAll, subtre
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { laterOps } from "../../ters/src/lang/later-ops.ts";
 import { RELEASE_V, SIGS } from "../../ters/src/lang/std.ts";
-import { BUILTIN_EFFECTS, Subst, type Type } from "../../ters/src/lang/types.ts";
+import { BUILTIN_EFFECTS, CHOICE, Subst, type Type } from "../../ters/src/lang/types.ts";
 import { envSet } from "./zero-parts.ts";
 
 type Names = Record<Id, string>;
@@ -176,14 +176,18 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
   const typeAt = (id: Id, orig: Map<Id, Id>) => typeOf(orig.get(id) ?? id);
   const isOp = (id: Id) => { const n = nodes[id]; return n?.kind === "ref" && ops.includes(n.target) ? ops.indexOf(n.target) : -1; };
 
-  // Does the definition's body need anything done, under σ?
+  // Does the definition's body need anything done, under σ? Also where
+  // only a definition it uses handles the effect: the call goes to that
+  // one's rewritten copy.
+  const handling = new Set([...reached].filter((d) => subtree(code, (code.nodes[d] as NodeOf<"def">).body!).some((x) => {
+    const n = code.nodes[x];
+    return (n.kind === "match" && handles(n)) || (n.kind === "ref" && ops.includes(n.target));
+  })));
   function touched(d: Id, σ: Set<number>): boolean {
     const t = info.schemes.get(d)?.type;
     if (t && mentions(t, σ)) return true;
+    if (handling.has(d) || [...dependenciesOfAll(code, [d])].some((x) => handling.has(x))) return true;
     return subtree(code, (code.nodes[d] as NodeOf<"def">).body!).some((x) => {
-      const n = code.nodes[x];
-      if (n.kind === "match" && handles(n)) return true;
-      if (n.kind === "ref" && ops.includes(n.target)) return true;
       const t0 = typeOf(x);
       return !!t0 && mentions(t0, σ);
     });
@@ -361,7 +365,17 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
         const pz = p && (target?.kind === "builtin" ? p : s.resolve(p));
         const closed = pz?.t === "fn" && (target?.kind === "builtin" ? pz.eff : s.resolveRow(pz.eff)).tail === null && (target?.kind === "builtin" ? pz.eff : s.resolveRow(pz.eff)).effs.includes(e);
         if (closed) { worldArg(a, σ, orig); return; }
-        if (target?.kind === "builtin" && carries(typeAt(a, orig), σ)) throw new Left(`a builtin calling a function that performs it (${target.id})`);
+        // One the builtin calls holds the cases where the
+        // builtin is called; one it keeps as data (a list's item) takes
+        // them as any value does.
+        if (target?.kind === "builtin" && pz?.t === "fn" && carries(typeAt(a, orig), σ)) {
+          if (!ev) throw new Left(`a builtin calling a function that performs it where no cases are given (${target.id})`);
+          // A search's paths (all's thunk): the cases a path holds may act
+          // on what the search is inside (I821's put state), so not yet.
+          if (pz.eff.effs.includes(CHOICE)) throw new Left(`a search calling a function that performs it (${target.id})`);
+          closedOver(a, σ, ev, orig);
+          return;
+        }
         rewrite(a, σ, ev, orig);
       });
       if (passes) {
@@ -401,6 +415,19 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
     nodes[moved] = { ...nodes[a], id: moved } as Node;
     const xs = z.params.map(() => binder("input"));
     nodes[a] = { ...(nodes[lambda(xs, worldLet((mine) => call(moved, [...xs.map(ref), ...mine.map(ref)])))] as Node), id: a };
+  }
+  // A function a builtin calls while it runs: it can't be
+  // given the cases, so it holds those where the builtin is called, the
+  // nearest handler's there as at each of its calls.
+  function closedOver(a: Id, σ: Set<number>, ev: Id[], orig: Map<Id, Id>): void {
+    const n = nodes[a];
+    if (n.kind === "lambda") { letLambda.add(a); rewrite(n.body, σ, ev, orig); return; }
+    rewrite(a, σ, ev, orig);
+    const z = s.resolve(typeAt(a, orig)!) as Extract<Type, { t: "fn" }>;
+    const moved = freshId();
+    nodes[moved] = { ...nodes[a], id: moved } as Node;
+    const xs = z.params.map(() => binder("input"));
+    nodes[a] = { ...(nodes[lambda(xs, call(moved, [...xs.map(ref), ...ev.map(ref)]))] as Node), id: a };
   }
   // A definition, builtin or case used at type `at`: what is used, and
   // whether it takes the cases.

@@ -43,7 +43,7 @@ import { fieldPath, fieldPaths, placePath, readPaths } from "./records.ts";
 import { leftToWays, pickWays, waysIn, type Ways } from "./ways.ts";
 import { fresh, rigid, RIGID, type Pins } from "./signatures.ts";
 import { ALGEBRAIC_TYPE, ARRAY, MASK_TYPES, isRowCarrier, rowCarrier, BUILTIN_EFFECTS, NAMED_ROWS, writtenRow, CELL, PATH, CHOICE, CONSOLE, DIVERGE, EffectError, ArithError, FractionError, WORLD, WorldError, freeVars, instantiate, INT, NUMBER, NumbersError, PlainError, schemeArith, schemeNeeds, showType as showT, STRING, Subst, TypeError, type EffectsAt, type Row, type Scheme, type SchemeEffectsAt, type Type, OverMap, OverSet } from "./types.ts";
-import { TENSOR } from "./std-ids.ts";
+import { TENSOR, EXTENDED } from "./std-ids.ts";
 const FILE_OP_IDS = new Set<Id>(Object.values(FILE_OPS));
 import { DECLARED, discharge } from "./ledger.ts";
 import type { CheckCache } from "./check-cache.ts";
@@ -756,6 +756,13 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     return true;
   }
 
+  // An Extended, as maximum and minimum give, holds its number as
+  // finite(x): first(maximum(xs), else 0.0) and maximum(xs) + 1.0 are
+  // told to match it (I931).
+  const asExtended = (want: Type): string => {
+    const w = s.resolve(want);
+    return w.t === "con" && w.id === EXTENDED ? ": an Extended is finite(x), minus infinity or plus infinity, as maximum and minimum give: match it to take x out" : "";
+  };
   const unifyAt = (id: Id, want: Type, got: Type, what = "") => {
     const g = s.resolve(got), aNumber = g.t === "var" && s.arith.has(g.v);
     try {
@@ -765,7 +772,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       else if (e instanceof NumbersError) err(id, `${what ? what + ": " : ""}${show(got)} isn't a record of Float64s (Float64, or one case whose fields are all Float64s)`);
       // A number where a type that isn't one goes says so (I539: if 1 then
       // … said "the value examined: Bool isn't a Number").
-      else if (e instanceof ArithError) { const w = s.resolve(want); err(id, aNumber && w.t === "con" ? `${what ? what + " " : ""}needs ${show(w)} here, and a number isn't one` : `${what ? what + ": " : ""}${show(got)} isn't ${ARITH_WHAT[e.kind]}`); }
+      else if (e instanceof ArithError) { const w = s.resolve(want); err(id, aNumber && w.t === "con" ? `${what ? what + " " : ""}needs ${show(w)} here, and a number isn't one${asExtended(w)}` : `${what ? what + ": " : ""}${show(got)} isn't ${ARITH_WHAT[e.kind]}`); }
       else if (e instanceof FractionError) err(id, `${what ? what + ": " : ""}a number with a fraction part can't be an Int`);
       else if (e instanceof PlainError) err(id, `${what ? what + ": " : ""}${show(got)} has functions in it, and only plain data can be used here`);
       // A type that would hold itself (I920: `[h, go(t)]` for cons(h,
@@ -2116,7 +2123,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             // (n) => print(n)) said for each works only on a Number).
             const fnTakes = (t: Type): Type | undefined => { const r = s.resolve(t); return r.t === "fn" ? r.params.map((x) => s.resolve(x)).find((x) => x.t === "con" && !isNumberType(x)) : undefined; };
             const fnAt = given < 0 && numberIn.some(Boolean) ? args.findIndex((a) => !!fnTakes(a)) : -1;
-            if (given >= 0 && ft.t === "fn") err(n.args[given], `${callee(n)} needs ${given0(ft.params[given]).t === "fn" ? "a function " : ""}${show(given0(ft.params[given]))} here, and a number isn't one`);
+            if (given >= 0 && ft.t === "fn") err(n.args[given], `${callee(n)} needs ${given0(ft.params[given]).t === "fn" ? "a function " : ""}${show(given0(ft.params[given]))} here, and a number isn't one${asExtended(given0(ft.params[given]))}`);
             else if (fnAt >= 0) err(n.args[fnAt], `${callee(n)} gives this numbers, and it takes ${show(fnTakes(args[fnAt])!)}`);
             else {
               // An input that is no number but has one written inside where

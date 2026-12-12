@@ -6657,6 +6657,17 @@ the array. Here the array is a field of the flight record, and the
 record is taken apart and made again in the same tick; that is the case
 to teach it. (G30a)
 
+*G30a, done.* Neither of those was it: holders.ts lost the flight in
+two places. `on pad`, inlined, makes `minus(p, pad.middle)` keeping p's
+y as it is, which counted as possibly written into p, so as giving the
+flight away; that make is only read, so now it doesn't. And the log's
+`risen sum` reads `m.rise` through a record of the mote's, which
+item-takes.ts took as moving the motes out of their array. With both
+fixed, `ticked` maps `f.motes` in place: 360,000 ticks compiled to
+JavaScript take 3.9 s, from 6.0 s. Native already wrote in place: C
+copies an array only when its count is above one, and it copied once
+in the whole run.
+
 **GL2. Each mote is made into a record from the columns and given whole
 to `risen`.** The fold reads six columns into `new K5(...)`, calls
 `risen`, and `risen` reads the fields back with `l0.f2 ?? l0.fields[2]`.
@@ -6665,11 +6676,41 @@ would be read straight from the columns, as columns.ts does for a small
 function given an item. Why it isn't inlined is not yet found;
 it calls `fresh mote`, which may put it over the inliner's size. (G30b)
 
+*G30b, done.* `risen` is too big to inline (47 nodes, over
+inline-small.ts's 40, and it branches), but call-parts.ts can give it
+the mote as six parts. It didn't, because the fold names the row it
+made from the columns again (`let x = row`), and freshness only counted
+a make named once. Now the parts are read straight from the columns:
+360,000 ticks compiled to JavaScript take 2.9 s, from 3.5 s.
+
 **GL3. `rings of(level)` is made again at each use, three times a tick.**
 It is a function of a small Int whose branches are constant lists. Each
 call builds an array of four rings. A list that doesn't depend on its
 input past the branch is a constant per branch, and could be made once.
 (G30c)
+
+*G30c, closed as measured.* The rings in each branch are already
+module constants; only the array of four is made at each call. With
+that array kept once by hand in the compiled JavaScript, 360,000 ticks
+went from 3.07 s to 2.93 s (three runs each), about 4%. That is under
+the 10% a step must buy, so it is not built.
+
+After G30a and G30b a tick compiled to JavaScript costs about 8 µs,
+from 13.7 µs.
+
+**GL6 (found after G30b, G30d, done). Numbers given back through the
+part registers were heap numbers.** With the motes given to `risen` as
+parts, the profile still put 80% in the map and 8% in the collector.
+call-parts.ts gives a call's parts after the first back in registers,
+`let p$3, p$4, …` shared by the module's functions. V8 keeps a number
+stored in such a shared `let` as a heap number, made at each write:
+four for every mote, 240 motes a tick. A Float64 register is now a
+slot of a Float64Array (`p$f[k]`) and a Float32 one a slot of a
+Float32Array (`p$g[k]`), as a Float32 is kept everywhere (C309). The
+first landing put both in one Float64Array, which c-float32.test.ts
+refuses; it was reverted (#4305) and landed again. 360,000 ticks
+compiled to JavaScript take 1.25 s, from 3.2 s: a tick is about 3 µs,
+near native's 3.2 µs and 3x the hand-written JavaScript.
 
 **GL4. Whole-number checks on the tick counters.** `f.clock + 1`,
 `f.down + 1` and `tick + 1` each check that they fit in a small integer
