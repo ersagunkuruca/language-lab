@@ -58,21 +58,20 @@ const programs: Program[] = [
     main: "print(show(all(handle pick(); ask(q) → 3)))",
   },
   {
-<<<<<<< HEAD
     // The handler in a definition main calls, nothing of the effect in
     // main's own body or type: the call goes to the rewritten copy (I837).
     want: "11\n",
     effects: [["Ask", "ask(q: Text) returns Int"]],
     defs: [["area", [], "ask(\"width\") + 1"], ["sized", [], "handle area(); ask(q) → 10"]],
     main: "print(show(sized()))",
-=======
+  },
+  {
     // Functions kept in a list (list of's items) take the cases as any
     // value does (I836).
     want: "[5, 6]\n",
     effects: [["Ask", "ask(q: Text) returns Int"]],
     defs: [],
     main: "print(show(handle { fs = [() => ask(\"a\"), () => ask(\"b\") + 1]; map(fs, (f) => f()) }; ask(q) → 5))",
->>>>>>> origin/main
   },
 ];
 
