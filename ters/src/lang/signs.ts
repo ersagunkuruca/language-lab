@@ -104,7 +104,9 @@ const ADD = new Set<Id>([B.add, ARITH.add]), SUB = new Set<Id>([B.sub, ARITH.sub
 const LESS = new Set<Id>([S.less, ARITH.less]);
 
 // What is known of a name inside a definition's body, from a call to it.
-type Env = Map<Id, { signs: Signs; lit: number | null }>;
+// An input given the same value as an earlier one (dot(a, a)) names that
+// one's input as `same`, so a.x · b.x inside is a square (I933).
+type Env = Map<Id, { signs: Signs; lit: number | null; same?: Id }>;
 const NONE: Env = new Map();
 
 export function signAnalysis(code: Code) {
@@ -334,7 +336,7 @@ export function signAnalysis(code: Code) {
     // Each input's signs worked out once, however many rules read them.
     const got: Signs[] = [];
     const a = (i: number) => (got[i] ??= n.args[i] ? of(n.args[i], env, depth + 1) : ANY);
-    const same = n.args.length === 2 && alike(n.args[0], n.args[1]);
+    const same = n.args.length === 2 && alike(n.args[0], n.args[1], 0, aliases(env));
     // Two numbers written, or named (far − near with far = 1000.0 and near
     // = 0.1): the sign of their sum or difference as Float64s, which keeps
     // the order of distinct numbers and is 0 only where they meet, so a
@@ -384,7 +386,8 @@ export function signAnalysis(code: Code) {
     // A definition's call: its body, its inputs known from here.
     const d = code.nodes[f], body = d?.kind === "def" && d.body ? code.nodes[d.body] : undefined;
     if (body?.kind === "lambda" && body.params.length === n.args.length && !entered.has(f)) {
-      const inner: Env = new Map(body.params.map((p, i) => [p, { signs: a(i), lit: numLit(n.args[i], env) }]));
+      const as = aliases(env), first = (i: number) => n.args.findIndex((x, k) => k < i && alike(x, n.args[i], 0, as));
+      const inner: Env = new Map(body.params.map((p, i) => [p, { signs: a(i), lit: numLit(n.args[i], env), ...(first(i) >= 0 ? { same: body.params[first(i)] } : {}) }]));
       return within(f, () => of(body.body, inner, depth + 1));
     }
     return ANY;
@@ -409,6 +412,12 @@ export function signAnalysis(code: Code) {
     // the list it was stored from.
     if (STORES.has(f ?? "") && n.args.length === 1) return lengthOf(n.args[0], env, depth + 1);
     return f === S.listOf ? (n.args.length ? POS : ZERO) : f === CONS ? POS : f === NIL ? ZERO : NONNEG;
+  };
+  const aliased = new WeakMap<Env, ReadonlyMap<Id, Id>>();
+  const aliases = (env: Env): ReadonlyMap<Id, Id> => {
+    let m = aliased.get(env);
+    if (!m) { m = new Map([...env].flatMap(([p, v]) => (v.same ? [[p, v.same] as [Id, Id]] : []))); aliased.set(env, m); }
+    return m;
   };
   const within = <T>(d: Id, f: () => T): T => {
     const was = inside;
