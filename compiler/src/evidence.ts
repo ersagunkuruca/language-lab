@@ -176,14 +176,18 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
   const typeAt = (id: Id, orig: Map<Id, Id>) => typeOf(orig.get(id) ?? id);
   const isOp = (id: Id) => { const n = nodes[id]; return n?.kind === "ref" && ops.includes(n.target) ? ops.indexOf(n.target) : -1; };
 
-  // Does the definition's body need anything done, under σ?
+  // Does the definition's body need anything done, under σ? Also where
+  // only a definition it uses handles the effect: the call goes to that
+  // one's rewritten copy.
+  const handling = new Set([...reached].filter((d) => subtree(code, (code.nodes[d] as NodeOf<"def">).body!).some((x) => {
+    const n = code.nodes[x];
+    return (n.kind === "match" && handles(n)) || (n.kind === "ref" && ops.includes(n.target));
+  })));
   function touched(d: Id, σ: Set<number>): boolean {
     const t = info.schemes.get(d)?.type;
     if (t && mentions(t, σ)) return true;
+    if (handling.has(d) || [...dependenciesOfAll(code, [d])].some((x) => handling.has(x))) return true;
     return subtree(code, (code.nodes[d] as NodeOf<"def">).body!).some((x) => {
-      const n = code.nodes[x];
-      if (n.kind === "match" && handles(n)) return true;
-      if (n.kind === "ref" && ops.includes(n.target)) return true;
       const t0 = typeOf(x);
       return !!t0 && mentions(t0, σ);
     });
