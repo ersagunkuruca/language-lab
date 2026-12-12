@@ -364,7 +364,7 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
   const lowerQ = (q: typeof q1) => {
     const handled = new Set(nodesOfKindIn(q.code.nodes, "arm").flatMap((n) => (n.kind === "arm" ? [n.variant] : [])));
     const hosted = new Set(ownOperations(q.code).flatMap((op) => (handled.has(op) ? [] : effectOfOperation(q.code, op) ?? [])));
-    return lowerScalar(q.code, q.info, q.names, [root], { data: true, dataKeys: true, releases: true, handlers: true, passing: wasm, hosted, threads: !wasm, cells: true, closureArgs: true, ...(wasm ? {} : { draws: true as const }) });
+    return lowerScalar(q.code, q.info, q.names, [root], { data: true, dataKeys: true, releases: true, handlers: true, passing: wasm, hosted, threads: !wasm, cells: true, closureArgs: true, ...(wasm ? {} : { draws: true as const, baked: true as const }) });
   };
   // Handlers whose cases answer in place, passed as values (evidence.ts);
   // where the target then refuses main (simulated's world on WebAssembly,
