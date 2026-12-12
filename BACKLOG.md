@@ -226,8 +226,6 @@ Ersagun 2026-11-17: "A universal instrument tuner, metronome, looper app. This I
 
 | id | item | source | pri | size | status |
 |---|---|---|---|---|---|
-| I833 | Compiled JavaScript and WASI run out of stack on a handler whose case calls the rest: `loop(n) = if n = 0 then 0 else { tell(n); loop(n - 1) }` handled by `tell(x) with rest → rest(unit)` (Tell `later`) overflows within 1,000 tells on JavaScript and 10,000 on WASI; the evaluator and C (fibers) run a million. Measured for EFFECTS-ONE-FORM-2026-12-11.md; its step 3 (cases that take the rest, with a trampoline) fixes it on both. Not fixed in today's continuation passing (it would be one more target-specific path). | Compiler lane measurement 2026-12-11 | P2 | M | waits on the effects note (Ersagun) |
-| I509 | A timer ticket awaited in a branch of together counts its time twice on the evaluator and JavaScript, once on C and WASI: `simulated(3, () => together([() => { await(timer(10.0, 1)); now() }, () => { await(timer(5.0, 1)); now() }]))` gives [30, 10] there and [10, 5] natively. start branch parks the ticket, settle's any of advances to it, and the branch's rest awaits the same relative timer again. Starting the timer when parking (I507, #4058) was reverted (#4059): ters/test/await.test.ts's fake world answers relative timers itself and starts none, and the area example's together reference moves with the prelude. Decide whether a relative timer in a branch is measured from the together's start (C, WASI) or each await, then make all four agree. | Compiler lane probe 2026-12-10 | P2 | M | open |
 
 ### Grammars, modules and sharing
 

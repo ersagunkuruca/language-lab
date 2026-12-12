@@ -34,7 +34,7 @@ function program(actions: (k: Lang) => Id[]) {
         { variant: TICKET_V.timer, names: ["milliseconds", "value"], body: ([ms]) => k.if(k.call(S.less, ms, bestT), next(at, ms), next(best, bestT)) },
         { variant: TICKET_V.ticket, names: ["number"], body: () => next(best, bestT) },
         { variant: TICKET_V.firstReady, names: ["tickets", "which"], body: () => next(best, bestT) },
-        { variant: TICKET_V.at, names: ["time", "value"], body: () => next(best, bestT) },
+        { variant: TICKET_V.at, names: ["time", "value"], body: ([ms]) => k.if(k.call(S.less, ms, bestT), next(at, ms), next(best, bestT)) },
       ]);
     } },
   ])));
@@ -45,10 +45,12 @@ function program(actions: (k: Lang) => Id[]) {
       { variant: TICKET_V.firstReady, names: ["tickets", "which"], body: ([ts, which]) => k.call(rest, k.call(which, k.call(soonest, ts, k.int(0), k.int(0), k.lit(1e300)))) },
       // A world ticket: not this world's; nothing more runs.
       { variant: TICKET_V.ticket, names: ["number"], body: () => NIL },
-      { variant: TICKET_V.at, names: ["time", "value"], body: () => NIL },
+      { variant: TICKET_V.at, names: ["time", "value"], body: ([ms, v]) => k.seq(k.call(S.print, k.text(k.lit("at "), k.call(S.show, ms))), k.call(rest, v)) },
     ]) },
-    // This world starts no timers of its own.
-    { variant: START_TIMER_OP, names: ["milliseconds"], body: () => k.call(TICKET_V.ticket, k.int(0)) },
+    // A timer started here is ready at its milliseconds: this world's
+    // clock doesn't move. together starts a branch's timer when it parks
+    // it (I509), so it counts once.
+    { variant: START_TIMER_OP, names: ["milliseconds"], body: ([ms]) => k.call(TICKET_V.at, ms, k.unitValue) },
   ])));
   const main = k.def("main");
   k.define(main, k.thunk(() => k.call(S.print, k.call(SHOW_ANY, k.call(world, k.thunk(() => k.call(lib("together"), k.list(...actions(k).map((body) => k.thunk(() => body))))))))));
