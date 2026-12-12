@@ -1678,7 +1678,11 @@ function listMatch(on: string, k: number, alive: ListCase[], fallback: string): 
   const named = longer[0].names[k];
   const field = named !== "_" && longer.every((c) => c.names[k] === named) ? named : `item ${k + 1}`;
   const next = longer.map((c) => ({ ...c, body: c.names[k] === field || c.names[k] === "_" ? c.body : `${c.names[k]} = ${field}\n${c.body}` }));
-  return `match ${on}\n${nil}\n  cons(${field}, rest ${k + 1}) →\n${block(listMatch(`rest ${k + 1}`, k + 1, next, fallback))}`;
+  // I1151: `[h, ..t] →` read back as cons(h, rest 1) → t = rest 1: the
+  // rest takes the name written when every case ending there writes it.
+  const ending = longer.filter((c) => c.rest !== undefined && c.names.length === k + 1);
+  const tail = ending.length && ending.every((c) => c.rest === ending[0].rest) && ending[0].rest !== "_" && !longer.some((c) => c.names.includes(ending[0].rest!)) ? ending[0].rest! : `rest ${k + 1}`;
+  return `match ${on}\n${nil}\n  cons(${field}, ${tail}) →\n${block(listMatch(tail, k + 1, next, fallback))}`;
 }
 
 // A pattern as written: a name, _, a value, or a case with its fields'
