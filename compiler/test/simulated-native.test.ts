@@ -39,6 +39,9 @@ const programs: [string, string][] = [
   // (an mmap) was never given back, so 32,000 rounds or so ran out of
   // memory (I750).
   ["0\n", "print(show(simulated(1, () => drops(40000, 0))))"],
+  // A timer ticket awaited in a branch counts from when it is made,
+  // once (I509: the evaluator and JavaScript gave [30, 10]).
+  ["[10, 5]\n", "print(show(simulated(3, () => together([() => { await(timer(10.0, 1)); now() }, () => { await(timer(5.0, 1)); now() }]))))"],
 ];
 
 test("simulated on C and WebAssembly settles ties by the seed as the evaluator does (C413)", () => {
