@@ -227,7 +227,6 @@ Ersagun 2026-11-17: "A universal instrument tuner, metronome, looper app. This I
 
 | id | item | source | pri | size | status |
 |---|---|---|---|---|---|
-| I833 | Compiled JavaScript and WASI run out of stack on a handler whose case calls the rest: `loop(n) = if n = 0 then 0 else { tell(n); loop(n - 1) }` handled by `tell(x) with rest → rest(unit)` (Tell `later`) overflows within 1,000 tells on JavaScript and 10,000 on WASI; the evaluator and C (fibers) run a million. Measured for EFFECTS-ONE-FORM-2026-12-11.md; its step 3 (cases that take the rest, with a trampoline) fixes it on both. Not fixed in today's continuation passing (it would be one more target-specific path). | Compiler lane measurement 2026-12-11 | P2 | M | waits on the effects note (Ersagun) |
 
 ### Grammars, modules and sharing
 
