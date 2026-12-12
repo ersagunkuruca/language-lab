@@ -1110,6 +1110,23 @@ test("one input to a call of two is said once, whichever meaning", () => {
   assert.equal(fill("p", ["x"], "show(larger(abs(-2)))"), "refused: larger takes 2 inputs, given 1");
 });
 
+// I1133 (Language lane, glider newcomer probe): v(1.0, 2.0).q said only
+// "there's no field named q"; the value's own type names its fields.
+test("a field the value's type doesn't have names the type's fields", () => {
+  const { s, fill } = session();
+  s.define("V", "type", [], "v(x: Float64, y: Float64)");
+  assert.equal(fill("p", ["x"], "show(v(1.0, 2.0).q)"), "refused: there's no field named q: V's fields are x and y");
+});
+
+// I1134 (same probe): scale(v(1.0, 2.0)).x, scale taking 2, led with
+// "nothing fits whichever show, x or scale is meant" and a Mark case of x.
+test("a call given fewer inputs than every meaning takes is said alone", () => {
+  const { s, fill } = session();
+  s.define("V", "type", [], "v(x: Float64, y: Float64)");
+  fill("scale", ["a", "k"], "v(a.x * k, a.y * k)");
+  assert.equal(fill("p", ["x"], "show(scale(v(1.0, 2.0)).x)"), "refused: scale takes 2 inputs, given 1");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
