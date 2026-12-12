@@ -40,8 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I1140 | A field read off a call of a case that hasn't it, show(rect(1.0, 2.0).r) on Shape = circle(r) \| rect(w, h), said "r belongs to one case of Shape; use a match…"; it now says "rect has no field named r: its fields are w and h". | (this PR) |
-| I1139 | A case given fewer fields with a field read off it, show(rect(1.0).w) on a type of several cases, said only "w belongs to one case of Shape…": a case's count is sure whatever else is read (unless one tuple is given), so it says "rect takes 2 inputs, given 1". | (this PR) |
+| I1140 | A field read off a call of a case that hasn't it, show(rect(1.0, 2.0).r) on Shape = circle(r) \| rect(w, h), said "r belongs to one case of Shape; use a match…"; it now says "rect has no field named r: its fields are w and h". | #4320 |
+| I1139 | A case given fewer fields with a field read off it, show(rect(1.0).w) on a type of several cases, said only "w belongs to one case of Shape…": a case's count is sure whatever else is read (unless one tuple is given), so it says "rect takes 2 inputs, given 1". | #4320 |
 | I1138 | With the program's own V(x, y), show(v(1.0, "a").x) also said "x belongs to one case of Mark…" (the library's Mark), and show(v(1.0, 2.0).x.y) led with "x needs G or Event here, got V": a library type's field-case reason, or another type's reading of a field the value's own type has, isn't said beside the reason V's own reading gives. | #4318 |
 | I1137 | A case given fewer fields than it has, with a field read off it, show(g(1.0).x) on g(x, y) (Language lane glider probe), said only "x belongs to one case of Mark…", the library's reading: a case takes its fields, so I1134's rule says "g takes 2 inputs, given 1". | #4312 |
 | I1136 | A function with steps followed, in the same call, by another whose body is on its own lines, as a view prints map(map(xs, (y) => { z = y; z · 2 }), (y) => first(…)), was refused "(y) => doesn't read as a function whose body is on the lines after it": the later body was read first, inside, so two bodies were holes; the one at the □ written for this body is taken, in reading order (session.ts blockIn). | #4312 |
