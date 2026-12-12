@@ -2,9 +2,8 @@
 // program's own effects is lowered to plain code, Choice passed as a value
 // (each path given what to do with an answer and when to stop), before
 // step 1's evidence pass. So a handler around the search is passed as a
-// value too: no handler stack on JavaScript, C or WebAssembly. Behind
-// TERS_SEARCHES until the bench (compiler/gaps/bench-searches.ts) and the
-// whole suite agree with it on.
+// value too: no handler stack on JavaScript, C or WebAssembly. On by
+// default since step 2c (I840).
 //
 // A pure search (its path only computes and chooses) is left to the
 // targets' own search, which runs it on threads.
@@ -19,7 +18,7 @@ import { call } from "../../ters/mcp/server.ts";
 import { wasiImportsSource } from "../src/wasi-imports.ts";
 
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
-const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", TERS_SEARCHES: "1", TERS_SEARCHES_DEBUG: "1" };
+const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", TERS_SEARCHES_DEBUG: "1" };
 
 type Program = { want: string; effects: [string, string][]; defs: [string, string[], string][]; main: string; passed: boolean };
 const programs: Program[] = [

@@ -18,8 +18,9 @@
 // those are plain calls); a path that waits, a function performing Choice
 // passed as a value, a fold or a relation used on the path leave the
 // program as it was, lowered by each target's own search (scalar.ts's
-// several functions). Off unless TERS_SEARCHES is set, until it is measured
-// against compiler/gaps/bench-searches.ts.
+// several functions). On by default since 12-12 (step 2c: the whole suite
+// passed with it on, and compiler/gaps/bench-searches.ts is unchanged);
+// TERS_NO_SEARCHES turns it off.
 
 import { freshId, isCall, copyNodes, dependenciesOfAll, subtree, type Code, type Id, type Node, type NodeOf } from "../../ters/src/model.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
@@ -36,7 +37,7 @@ class Left extends Error {}
 const debug = () => envSet("TERS_SEARCHES_DEBUG");
 
 export function withSearches(code: Code, info: Info, names: Names, roots: Id[]): { code: Code; info: Info; names: Names } {
-  if (!envSet("TERS_SEARCHES")) return { code, info, names };
+  if (envSet("TERS_NO_SEARCHES")) return { code, info, names };
   let next: { code: Code; names: Names } | null;
   try { next = searched(code, info, names, roots); } catch (x) {
     if (!(x instanceof Left)) throw x;
