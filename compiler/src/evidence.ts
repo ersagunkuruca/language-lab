@@ -86,6 +86,25 @@ function tailAnswered(code: Code, info: Info, names: Names): Code | null {
     const n = code.nodes[id];
     if (n.kind === "arm" && later.has(n.variant)) { const xs = arms.get(n.variant) ?? []; xs.push(n); arms.set(n.variant, xs); }
   }
+  // A case of the library's own effects (together's start branch, whose
+  // start timer case answers with the world's timer) may only let and call
+  // what performs nothing: those cases are kept with their rests, which
+  // heap copies make flat on JavaScript (I815).
+  const pureCall = (c: Node & { kind: "call" }): boolean => {
+    const f = code.nodes[c.fn];
+    if (f?.kind === "lambda") return true;
+    if (f?.kind !== "ref") return false;
+    const t = code.nodes[f.target];
+    if (t?.kind === "variant") return !info.owner.get(f.target) || !(code.nodes[(code.nodes[info.owner.get(f.target)!] as NodeOf<"def">)?.body ?? ""] as NodeOf<"typedef"> | undefined)?.effect;
+    const s = t?.kind === "builtin" ? SIGS[f.target]?.(new Subst()) : t?.kind === "def" ? info.schemes.get(f.target)?.type : undefined;
+    if (s?.t !== "fn") return false;
+    const z = info.subst.resolve(s);
+    if (z.t !== "fn") return false;
+    const effs = (t?.kind === "builtin" ? z.eff : info.subst.resolveRow(z.eff));
+    // An open row with no function given performs nothing of its own; a
+    // Diverge's stop ends the program wherever the case runs.
+    return effs.effs.every((x) => x === DIVERGE) && !z.params.some((p) => info.subst.resolve(p).t === "fn");
+  };
   // The call of the rest the case ends with, under its lets, if any.
   const tailOf = (body: Id, rest: Id): Id | null => {
     const n = code.nodes[body];
@@ -111,6 +130,7 @@ function tailAnswered(code: Code, info: Info, names: Names): Code | null {
         const n = code.nodes[x];
         if (n.kind === "ref" && n.target === rest && x !== (code.nodes[at] as NodeOf<"call">).fn) return false;
         if (n.kind === "fold") return false;
+        if (v.startsWith("std.") && (n.kind === "match" || (isCall(n) && x !== at && (n.given || !pureCall(n as Node & { kind: "call" }))))) return false;
       }
       these.push([a, at]);
       return true;
