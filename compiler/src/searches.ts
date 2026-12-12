@@ -27,7 +27,7 @@ import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { laterOps } from "../../ters/src/lang/later-ops.ts";
 import { S, SIGS } from "../../ters/src/lang/std.ts";
 import { Subst } from "../../ters/src/lang/types.ts";
-import { ABORT, CONS, FALSE, NIL, NONE, SOME, TRUE } from "../../ters/src/lang/std-ids.ts";
+import { ABORT, CONS, FALSE, NIL, NONE, PAIR_V, SOME, STATE, STATE_OPS, TRUE, UNIT_V } from "../../ters/src/lang/std-ids.ts";
 import { INT_OPS } from "../../ters/src/lang/std.ts";
 import { CHOICE, DIVERGE, type Type } from "../../ters/src/lang/types.ts";
 import { envSet } from "./zero-parts.ts";
@@ -63,6 +63,7 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
   const s = info.subst;
   const reached = [...roots, ...dependenciesOfAll(code, roots)].filter((d) => code.nodes[d]?.kind === "def" && (code.nodes[d] as NodeOf<"def">).body);
   const typeOf = (id: Id): Type | undefined => { for (let i: Info | undefined = info; i; i = i.layer) { const t = i.typeOf.get(id); if (t) return t; } return undefined; };
+  const rowHasState = (t: Type | undefined) => { if (!t) return false; const z = s.resolve(t); return z.t === "fn" && s.resolveRow(z.eff).effs.includes(STATE); };
   const rowHasChoice = (t: Type | undefined) => { if (!t) return false; const z = s.resolve(t); return z.t === "fn" && s.resolveRow(z.eff).effs.includes(CHOICE); };
 
   const binder = (name: string): Id => { const id = freshId(); nodes[id] = { id, kind: "binder" }; newNames[id] = name; return id; };
@@ -136,6 +137,9 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
   const chooses = (id: Id, orig: Map<Id, Id>): boolean => {
     const n = nodes[id];
     if (!n) return false;
+    // Inside a with state on the path its operations go in order too.
+    if (state !== null && statefulCall(n)) return true;
+    if (state !== null && isCall(n) && nodes[n.fn]?.kind === "ref" && nodes[(nodes[n.fn] as NodeOf<"ref">).target]?.kind === "def" && rowHasState(info.schemes.get((nodes[n.fn] as NodeOf<"ref">).target)?.type)) return true;
     if (n.kind === "lambda") return false;
     if (n.kind === "call" && !isCall(n)) return rowHasChoice(typeOf(orig.get(n.fn) ?? n.fn));
     if (isCall(n)) {
@@ -156,6 +160,13 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
     return t?.kind === "typedef" && !!t.effect;
   };
   let curDef = "";
+  // with state whose action chooses on a search's path (I583c, Ersagun
+  // 12-12: each path its own state, from where it chose): the state is a
+  // value along the path. get state reads it, put state names the next
+  // one; a choice's paths each go on from the state it had there.
+  const WITH_STATE = code.defs.find((d) => names[d] === "with state" && code.nodes[d]?.kind === "def");
+  let state: Id | null = null;
+  const statefulCall = (n: Node | undefined): boolean => isCall(n) && nodes[n.fn]?.kind === "ref" && ((nodes[n.fn] as NodeOf<"ref">).target === STATE_OPS.get || (nodes[n.fn] as NodeOf<"ref">).target === STATE_OPS.put);
   type K = (v: Id, sv: Id) => Id;
   // The code of `id` with the rest of the path `k`: what the search has
   // after, `sv` what it has before.
@@ -168,16 +179,28 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
       return cps(n.scrutinee, sv, (v, s1) => {
         // The rest once, as a function each case's end calls.
         const x = binder("answer"), s2 = binder("so far");
-        const join = lambda([x, s2], k(ref(x), s2));
-        return let_("rest", join, (j) => {
+        // Inside a with state, the state each case ends with goes on too.
+        const at = state, st = at === null ? null : binder("state");
+        if (st) state = st;
+        const join = lambda(st ? [x, s2, st] : [x, s2], k(ref(x), s2));
+        state = at;
+        const end = (v2: Id, s3: Id) => call(ref(j), st ? [v2, ref(s3), ref(state!)] : [v2, ref(s3)]);
+        let j: Id = "";
+        return let_("rest", join, (jj) => {
+          j = jj;
           const arms = n.arms.map((a) => {
             const m = nodes[a] as NodeOf<"arm">;
-            return { ...m, body: cps(m.body, s1, (v2, s3) => call(ref(j), [v2, ref(s3)]), orig) } as Node;
+            const before = state;
+            const body = cps(m.body, s1, end, orig);
+            state = before;
+            return { ...m, body } as Node;
           });
           for (const m of arms) nodes[m.id] = m;
           // The rest of the cases, and the name the value is given (`as`),
           // as any case.
-          const otherwise = n.otherwise === null ? null : cps(n.otherwise, s1, (v2, s3) => call(ref(j), [v2, ref(s3)]), orig);
+          const before = state;
+          const otherwise = n.otherwise === null ? null : cps(n.otherwise, s1, end, orig);
+          state = before;
           const out = freshId();
           nodes[out] = { ...n, id: out, scrutinee: v, otherwise } as Node;
           return out;
@@ -191,6 +214,31 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
       return args(n.args, sv, (vs, s1) => call(lambda(f.params, cps(f.body, s1, k, orig)), vs), orig);
     }
     if (f?.kind !== "ref") throw new Left("a function computed on a search's path");
+    if (state !== null && f.target === STATE_OPS.get) return k(ref(state), sv);
+    if (state !== null && f.target === STATE_OPS.put) return args(n.args, sv, ([v], s1) => let_("state", v, (b) => {
+      const before = state;
+      state = b;
+      const out = k(ref(UNIT_V), s1);
+      state = before;
+      return out;
+    }), orig);
+    if (f.target === WITH_STATE && nodes[n.args[1]]?.kind === "lambda" && !(nodes[n.args[1]] as NodeOf<"lambda">).params.length && chooses((nodes[n.args[1]] as NodeOf<"lambda">).body, orig)) {
+      const body = (nodes[n.args[1]] as NodeOf<"lambda">).body;
+      return args([n.args[0]], sv, ([init], s1) => let_("state", init, (b) => {
+        const outer = state;
+        state = b;
+        const out = cps(body, s1, (v, s2) => {
+          const last = state!;
+          state = outer;
+          const r = k(call(ref(PAIR_V), [v, ref(last)]), s2);
+          state = last;
+          return r;
+        }, orig);
+        state = outer;
+        return out;
+      }), orig);
+    }
+    if (state !== null && (nodes[f.target]?.kind === "binder" || nodes[f.target]?.kind === "def") && rowHasState(nodes[f.target]?.kind === "def" ? info.schemes.get(f.target)?.type : typeOf(orig.get(n.fn) ?? n.fn))) throw new Left("a function using the state of a with state on a search's path");
     if (nodes[f.target]?.kind === "binder") {
       // A function given as a value, made to take where its answers go.
       return args(n.args, sv, (vs, s1) => { const x = binder("answer"), s2 = binder("so far"); return call(ref(f.target), [...vs, lambda([x, s2], k(ref(x), s2)), stopRef(), ref(s1)]); }, orig);
@@ -335,7 +383,17 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
       const t = nodes[(nodes[e] as NodeOf<"def">)?.body ?? ""] as NodeOf<"typedef"> | undefined;
       return !!t?.effect && t.variants.every((v) => { const op = nodes[v] as NodeOf<"variant">; return !!op.returns && !later.has(v); });
     };
+    // State inside a with state on the path whose action chooses is a
+    // value along it (I583c): taken.
+    const stated = new Set<Id>();
     const walk = (root: Id) => {
+      for (const y of subtree({ nodes, defs }, root)) {
+        const w = nodes[y];
+        if (isCall(w) && nodes[w.fn]?.kind === "ref" && (nodes[w.fn] as NodeOf<"ref">).target === WITH_STATE) {
+          const a = nodes[w.args[1]];
+          if (a?.kind === "lambda" && !a.params.length && chooses(a.body, orig)) for (const z of subtree({ nodes, defs }, a.body)) stated.add(z);
+        }
+      }
       for (const y of subtree({ nodes, defs }, root)) {
         if (kind === "leave") return;
         const m = nodes[y];
@@ -346,7 +404,8 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
         if (f?.kind === "lambda") continue;
         const ft = typeOf(orig.get(m.fn) ?? m.fn), z = ft && s.resolve(ft);
         const row = z?.t === "fn" ? s.resolveRow(z.eff) : undefined;
-        const effs = row ? row.effs.filter((e) => e !== CHOICE && e !== DIVERGE && e !== ABORT) : [];
+        const effs = row ? row.effs.filter((e) => e !== CHOICE && e !== DIVERGE && e !== ABORT && !(e === STATE && stated.has(y))) : [];
+        if (stated.has(y) && row?.effs.includes(STATE)) kind = "take";
         if (effs.some((e) => !inPlace(e))) { kind = "leave"; return; }
         if (effs.length) kind = "take";
         // A function value is taken only by the effects in its own row: a
@@ -355,6 +414,7 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
         // which run it as written (a row the pass can't see filled).
         if (f?.kind !== "ref" || nodes[f.target]?.kind === "binder") continue;
         const t = nodes[f.target];
+        if (f.target === WITH_STATE) continue;
         if (t?.kind === "def" && !seen.has(f.target)) { seen.add(f.target); const b = (t as NodeOf<"def">).body; if (b) walk(b); }
       }
     };
