@@ -3545,7 +3545,13 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
   };
   let before: Problem[] | undefined;
   const units = new UnitsBefore(code, info.options?.pins);
-  const recheck = (c: Code) => infer(c, {}, { from: info, only: affected, units }, info.options).errors;
+  // On the program's own check, as a layer: what it found (the row a
+  // library definition's Choice reaches main through, the calls it
+  // answered) is the base, and only the affected are checked again. A
+  // check of its own, from fresh variables, lost such a row and passed a
+  // filling the program's check refuses (I935: power filled into
+  // backwards' main).
+  const recheck = (c: Code) => infer(c, {}, { from: info, only: affected, units, layer: true }, info.options).errors;
   const baseline = () => (before ??= recheck(code));
   // A filling passes when it brings no error the program didn't have: not
   // only no more of them, since filling the hole can clear one (a
@@ -3630,7 +3636,7 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
   const byKind = (key: string, f: Filling): boolean => {
     let ok = checked.get(key);
     if (ok === undefined) {
-      checked.set(key, (ok = noNew(infer(filled(f), {}, { from: info, only: affected, units, noUnits: true }, info.options).errors)));
+      checked.set(key, (ok = noNew(infer(filled(f), {}, { from: info, only: affected, units, noUnits: true, layer: true }, info.options).errors)));
       return ok && unitsHold(f);
     }
     return ok && unitsHold(f);
