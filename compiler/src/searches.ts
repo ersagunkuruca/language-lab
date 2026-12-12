@@ -1,0 +1,281 @@
+// Searches passed as values (effects step 2b, EFFECTS-ONE-FORM-2026-12-11.md):
+// Choice becomes plain code, as handlers that answer in place did in step 1
+// (evidence.ts). A function on a search's path takes three more inputs:
+// where its answers go (`k`, given an answer and what the search has so
+// far, gives what it has then), whether the search is done (`stop`), and
+// what it has so far (`s`); it gives what the search has after its
+// answers. `one of(xs)` gives each item in turn to the rest of the path,
+// until stop; `fail()` gives what the search had; a builtin that may have
+// no answer (divide, item at) is asked through `optional` and goes on only
+// with its answer. `all`, `count`, `first` and `optional` start the path
+// with a list, a count or none, and a `k` that adds to it.
+//
+// The rest of the path after a choice is made into a function where the
+// choice is, so code after a choice runs once for each answer, in order:
+// depth first, the items of `one of` as written, as the evaluator runs it.
+//
+// Only paths whose other effects answer in place are taken (after step 1,
+// those are plain calls); a path that waits, a function performing Choice
+// passed as a value, a fold or a relation used on the path leave the
+// program as it was, lowered by each target's own search (scalar.ts's
+// several functions). Off unless TERS_SEARCHES is set, until it is measured
+// against compiler/gaps/bench-searches.ts.
+
+import { freshId, isCall, copyNodes, dependenciesOfAll, subtree, type Code, type Id, type Node, type NodeOf } from "../../ters/src/model.ts";
+import { infer, type Info } from "../../ters/src/lang/infer.ts";
+import { S } from "../../ters/src/lang/std.ts";
+import { CONS, FALSE, NIL, NONE, SOME, TRUE } from "../../ters/src/lang/std-ids.ts";
+import { INT_OPS } from "../../ters/src/lang/std.ts";
+import { CHOICE, type Type } from "../../ters/src/lang/types.ts";
+import { envSet } from "./zero-parts.ts";
+
+type Names = Record<Id, string>;
+class Left extends Error {}
+const debug = () => envSet("TERS_SEARCHES_DEBUG");
+
+export function withSearches(code: Code, info: Info, names: Names, roots: Id[]): { code: Code; info: Info; names: Names } {
+  if (!envSet("TERS_SEARCHES")) return { code, info, names };
+  let next: { code: Code; names: Names } | null;
+  try { next = searched(code, info, names, roots); } catch (x) {
+    if (!(x instanceof Left)) throw x;
+    if (debug()) console.error(`searches: left: ${x.message}`);
+    return { code, info, names };
+  }
+  if (!next) return { code, info, names };
+  const checked = infer(next.code, next.names, undefined, info.options);
+  if (checked.errors.length) {
+    if (debug()) console.error("searches: doesn't check:", checked.errors.slice(0, 3).map((p) => JSON.stringify(p).slice(0, 300)));
+    return { code, info, names };
+  }
+  if (debug()) console.error(`searches: passed, defs ${code.defs.length} -> ${next.code.defs.length}`);
+  return { code: next.code, info: checked, names: next.names };
+}
+
+const SEARCHES: Id[] = [S.all, S.count, S.first, S.optional];
+
+function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Code; names: Names } | null {
+  const nodes: Record<Id, Node> = copyNodes(code.nodes);
+  const defs = [...code.defs];
+  const newNames: Names = { ...names };
+  const s = info.subst;
+  const reached = [...roots, ...dependenciesOfAll(code, roots)].filter((d) => code.nodes[d]?.kind === "def" && (code.nodes[d] as NodeOf<"def">).body);
+  const typeOf = (id: Id): Type | undefined => { for (let i: Info | undefined = info; i; i = i.layer) { const t = i.typeOf.get(id); if (t) return t; } return undefined; };
+  const rowHasChoice = (t: Type | undefined) => { if (!t) return false; const z = s.resolve(t); return z.t === "fn" && s.resolveRow(z.eff).effs.includes(CHOICE); };
+
+  const binder = (name: string): Id => { const id = freshId(); nodes[id] = { id, kind: "binder" }; newNames[id] = name; return id; };
+  const ref = (target: Id): Id => { const id = freshId(); nodes[id] = { id, kind: "ref", target }; return id; };
+  const call = (fn: Id, args: Id[]): Id => { const id = freshId(); nodes[id] = { id, kind: "call", fn, args }; return id; };
+  const lambda = (params: Id[], body: Id): Id => { const id = freshId(); nodes[id] = { id, kind: "lambda", params, body }; return id; };
+  const arm = (variant: Id, binds: Id[], body: Id): Id => { const id = freshId(); nodes[id] = { id, kind: "arm", variant, binds, results: binds.map(() => null), body }; return id; };
+  const match = (scrutinee: Id, arms: Id[]): Id => { const id = freshId(); nodes[id] = { id, kind: "match", scrutinee, arms, otherwise: null }; return id; };
+  const let_ = (name: string, value: Id, body: (b: Id) => Id): Id => { const b = binder(name); return call(lambda([b], body(b)), [value]); };
+  const def = (name: string, body: Id): Id => { const d = freshId(); nodes[d] = { id: d, kind: "def", body } as Node; defs.push(d); newNames[d] = name; return d; };
+
+  // each choice(xs, k, stop, s): each item given to k in turn, until stop.
+  let eachDef: Id | null = null;
+  const each = (): Id => {
+    if (eachDef) return eachDef;
+    const d = freshId();
+    eachDef = d;
+    const xs = binder("items"), k = binder("k"), stop = binder("stop"), sv = binder("so far");
+    const x = binder("item"), rest = binder("rest");
+    const body = match(ref(xs), [
+      arm(NIL, [], ref(sv)),
+      arm(CONS, [x, rest], let_("so far", call(ref(k), [ref(x), ref(sv)]), (s2) => match(call(ref(stop), [ref(s2)]), [
+        arm(TRUE, [], ref(s2)),
+        arm(FALSE, [], call(ref(d), [ref(rest), ref(k), ref(stop), ref(s2)])),
+      ]))),
+    ]);
+    nodes[d] = { id: d, kind: "def", body: lambda([xs, k, stop, sv], body) } as Node;
+    defs.push(d);
+    newNames[d] = "each choice";
+    return d;
+  };
+  // reversed(xs, acc): all's answers were added at the front.
+  let revDef: Id | null = null;
+  const reversed = (): Id => {
+    if (revDef) return revDef;
+    const d = freshId();
+    revDef = d;
+    const xs = binder("items"), acc = binder("reversed"), x = binder("item"), rest = binder("rest");
+    nodes[d] = { id: d, kind: "def", body: lambda([xs, acc], match(ref(xs), [
+      arm(NIL, [], ref(acc)),
+      arm(CONS, [x, rest], call(ref(d), [ref(rest), call(ref(CONS), [ref(x), ref(acc)])])),
+    ])) } as Node;
+    defs.push(d);
+    newNames[d] = "answers in order";
+    return d;
+  };
+
+  // Does evaluating id choose? Lambdas are not entered unless applied
+  // where they are written (a let); one performing Choice elsewhere is a
+  // function passed as a value, not taken.
+  const chooses = (id: Id, orig: Map<Id, Id>): boolean => {
+    const n = nodes[id];
+    if (!n) return false;
+    if (n.kind === "lambda") return false;
+    if (n.kind === "call" && !isCall(n)) return rowHasChoice(typeOf(orig.get(n.fn) ?? n.fn));
+    if (isCall(n)) {
+      const f = nodes[n.fn];
+      if (f?.kind === "ref" && SEARCHES.includes(f.target)) return n.args.slice(1).some((a) => chooses(a, orig));
+      if (f?.kind === "lambda") return f.body !== undefined && (chooses(f.body, orig) || n.args.some((a) => chooses(a, orig)));
+      return rowHasChoice(typeOf(orig.get(n.fn) ?? n.fn)) || chooses(n.fn, orig) || n.args.some((a) => chooses(a, orig));
+    }
+    if (n.kind === "match") return chooses(n.scrutinee, orig) || n.arms.some((a) => chooses((nodes[a] as NodeOf<"arm">).body, orig));
+    if (n.kind === "fold") return chooses(n.scrutinee, orig) || n.arms.some((a) => chooses((nodes[a] as NodeOf<"arm">).body, orig));
+    return false;
+  };
+
+  type K = (v: Id, sv: Id) => Id;
+  // The code of `id` with the rest of the path `k`: what the search has
+  // after, `sv` what it has before.
+  function cps(id: Id, sv: Id, k: K, orig: Map<Id, Id>): Id {
+    if (!chooses(id, orig)) return k(id, sv);
+    const n = nodes[id];
+    if (n.kind === "fold") throw new Left("a fold on a search's path");
+    if (n.kind === "match") {
+      if (n.otherwise || n.name) throw new Left("a handler on a search's path");
+      return cps(n.scrutinee, sv, (v, s1) => {
+        // The rest once, as a function each case's end calls.
+        const x = binder("answer"), s2 = binder("so far");
+        const join = lambda([x, s2], k(ref(x), ref(s2)));
+        return let_("rest", join, (j) => {
+          const arms = n.arms.map((a) => {
+            const m = nodes[a] as NodeOf<"arm">;
+            return { ...m, body: cps(m.body, s1, (v2, s3) => call(ref(j), [v2, ref(s3)]), orig) } as Node;
+          });
+          for (const m of arms) nodes[m.id] = m;
+          const out = freshId();
+          nodes[out] = { ...n, id: out, scrutinee: v } as Node;
+          return out;
+        });
+      }, orig);
+    }
+    if (!isCall(n)) throw new Left("a relation used on a search's path");
+    const f = nodes[n.fn];
+    if (f?.kind === "lambda") {
+      // A let: its value, then its body.
+      return args(n.args, sv, (vs, s1) => call(lambda(f.params, cps(f.body, s1, k, orig)), vs), orig);
+    }
+    if (f?.kind !== "ref") throw new Left("a function computed on a search's path");
+    const target = nodes[f.target];
+    if (f.target === S.oneOf) return args(n.args, sv, ([xs], s1) => { const x = binder("item"), s2 = binder("so far"); return call(ref(each()), [xs, lambda([x, s2], k(ref(x), s2)), stopRef(), ref(s1)]); }, orig);
+    if (f.target === S.fail) return ref(sv);
+    if (SEARCHES.includes(f.target)) throw new Left("a search whose thunk chooses on the path of another");
+    if (!rowHasChoice(typeOf(orig.get(n.fn) ?? n.fn))) return args(n.args, sv, (vs, s1) => k(call(ref(f.target), vs), s1), orig);
+    if (target?.kind === "def") {
+      const v = version(f.target);
+      return args(n.args, sv, (vs, s1) => { const x = binder("answer"), s2 = binder("so far"); return call(ref(v), [...vs, lambda([x, s2], k(ref(x), s2)), stopRef(), ref(s1)]); }, orig);
+    }
+    if (target?.kind === "builtin") {
+      // At most one answer: asked through optional.
+      return args(n.args, sv, (vs, s1) => {
+        const a = binder("answer");
+        return match(call(ref(S.optional), [lambda([], call(ref(f.target), vs))]), [arm(SOME, [a], k(ref(a), s1)), arm(NONE, [], ref(s1))]);
+      }, orig);
+    }
+    throw new Left("a function on a search's path that isn't a definition");
+  }
+  // Inputs in order, each that chooses before the call; one that doesn't,
+  // before a later one that does, is named first so it runs once.
+  function args(xs: Id[], sv: Id, then: (vs: Id[], sv: Id) => Id, orig: Map<Id, Id>): Id {
+    const go = (i: Id[], done: Id[], s1: Id): Id => {
+      if (!i.length) return then(done, s1);
+      const [a, ...rest] = i;
+      if (chooses(a, orig)) return cps(a, s1, (v, s2) => let_("input", v, (b) => go(rest, [...done, ref(b)], s2)), orig);
+      if (rest.some((r) => chooses(r, orig))) return let_("input", a, (b) => go(rest, [...done, ref(b)], s1));
+      return go(rest, [...done, a], s1);
+    };
+    return go(xs, [], sv);
+  }
+  // The stop of the search the path is in: given down as an input.
+  let currentStop: Id | null = null;
+  const stopRef = () => { if (!currentStop) throw new Left("no stop"); return ref(currentStop); };
+
+  // A definition on a search's path, as one taking k, stop and s.
+  const versions = new Map<Id, Id>();
+  const todo: (() => void)[] = [];
+  function version(d: Id): Id {
+    if (versions.has(d)) return versions.get(d)!;
+    const lam = code.nodes[(code.nodes[d] as NodeOf<"def">).body ?? ""];
+    if (lam?.kind !== "lambda") throw new Left(`${names[d] ?? d} chooses and isn't a function`);
+    if (lam.results) throw new Left(`${names[d] ?? d} has results`);
+    const c = freshId();
+    versions.set(d, c);
+    newNames[c] = `${names[d] ?? d} searched`;
+    defs.push(c);
+    todo.push(() => {
+      const orig = new Map<Id, Id>();
+      const body = copy(lam.body, orig);
+      const params = lam.params.map((p) => { const q = binder(names[p] ?? "x"); return q; });
+      // The copy's body names the original params: rename them.
+      const rename = new Map(lam.params.map((p, i) => [p, params[i]]));
+      for (const x of subtree({ nodes, defs }, body)) { const m = nodes[x]; if (m.kind === "ref" && rename.has(m.target)) nodes[x] = { ...m, target: rename.get(m.target)! }; }
+      const k = binder("k"), stop = binder("stop"), sv = binder("so far");
+      const saved: Id | null = currentStop;
+      currentStop = stop;
+      const out = cps(body, sv, (v, s1) => call(ref(k), [v, ref(s1)]), orig);
+      currentStop = saved;
+      nodes[c] = { id: c, kind: "def", body: lambda([...params, k, stop, sv], out) } as Node;
+    });
+    return c;
+  }
+  function copy(root: Id, orig: Map<Id, Id>): Id {
+    const inside = subtree(code, root);
+    const fresh = new Map<Id, Id>();
+    for (const id of inside) { const f = freshId(); fresh.set(id, f); orig.set(f, id); if (names[id]) newNames[f] = names[id]; }
+    const mapOf = (x: Id) => fresh.get(x) ?? x;
+    for (const id of inside) {
+      const n = code.nodes[id];
+      const m = JSON.parse(JSON.stringify(n), (key, val) => (typeof val === "string" && key !== "kind" && key !== "op" && fresh.has(val) ? fresh.get(val) : val));
+      m.id = mapOf(id);
+      nodes[m.id] = m;
+    }
+    return fresh.get(root)!;
+  }
+
+  // Each search on a reached definition, its thunk's body made plain.
+  let found = 0;
+  for (const d of reached) {
+    for (const x of subtree(code, (code.nodes[d] as NodeOf<"def">).body!)) {
+      const n = code.nodes[x];
+      if (!isCall(n)) continue;
+      const f = code.nodes[n.fn];
+      if (f?.kind !== "ref" || !SEARCHES.includes(f.target)) continue;
+      const th = code.nodes[n.args[0]];
+      if (th?.kind !== "lambda" || th.params.length) throw new Left("a search given a function made elsewhere");
+      found++;
+      const orig = new Map<Id, Id>();
+      const stop = binder("stop"), sv = binder("so far"), x2 = binder("answer"), s2 = binder("so far");
+      const saved: Id | null = currentStop;
+      currentStop = stop;
+      let out: Id;
+      if (f.target === S.all) {
+        const body = cps(th.body, sv, (v, s1) => call(ref(CONS), [v, ref(s1)]), orig);
+        void x2; void s2;
+        out = call(ref(reversed()), [call(lambda([stop], call(lambda([sv], body), [ref(NIL)])), [never()]), ref(NIL)]);
+      } else if (f.target === S.count) {
+        const body = cps(th.body, sv, (v, s1) => call(lambda([binder("answer")], call(ref(INT_OPS.add), [ref(s1), int1()])), [v]), orig);
+        out = call(lambda([stop], call(lambda([sv], body), [int0()])), [never()]);
+      } else {
+        const body = cps(th.body, sv, (v) => call(ref(SOME), [v]), orig);
+        const got = call(lambda([stop], call(lambda([sv], body), [ref(NONE)])), [isSome()]);
+        if (f.target === S.optional) out = got;
+        else {
+          const a = binder("answer");
+          out = match(got, [arm(SOME, [a], ref(a)), arm(NONE, [], call(n.args[1], []))]);
+        }
+      }
+      currentStop = saved;
+      nodes[x] = { ...nodes[out], id: x } as Node;
+    }
+  }
+  while (todo.length) todo.shift()!();
+  if (!found) return null;
+  return { code: { nodes, defs }, names: newNames };
+
+  function never(): Id { const q = binder("so far"); return lambda([q], ref(FALSE)); }
+  function isSome(): Id { const q = binder("so far"), a = binder("answer"); return lambda([q], match(ref(q), [arm(SOME, [a], ref(TRUE)), arm(NONE, [], ref(FALSE))])); }
+  function int0(): Id { const id = freshId(); nodes[id] = { id, kind: "lit", value: 0 } as Node; return id; }
+  function int1(): Id { const id = freshId(); nodes[id] = { id, kind: "lit", value: 1 } as Node; return id; }
+}
