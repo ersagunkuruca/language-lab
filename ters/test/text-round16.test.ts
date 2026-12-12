@@ -1153,6 +1153,17 @@ test("a case given fewer fields with a field read off it says the count", () => 
   assert.equal(fill("p", ["z"], "show(g(1.0).x)"), "refused: g takes 2 inputs, given 1");
 });
 
+// I1138: with the program's own V(x, y), v(1.0, "a").x also said "x
+// belongs to one case of Mark" (the library's), and v(…).x.y "x needs G
+// here, got V": readings of another type's x aren't said beside V's own.
+test("another type's field of the same name isn't said beside the program's own", () => {
+  const { s, fill } = session();
+  s.define("V", "type", [], "v(x: Float64, y: Float64)");
+  s.define("G", "type", [], "g(x: Float64, y: Float64)");
+  assert.equal(fill("p", ["z"], 'show(v(1.0, "a").x)'), "refused: v needs Float64 here, got Text");
+  assert.equal(fill("q", ["z"], "show(v(1.0, 2.0).x.y)"), "refused: y needs V or G or Event here, got Float64");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

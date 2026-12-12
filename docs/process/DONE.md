@@ -40,6 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
+| I1138 | With the program's own V(x, y), show(v(1.0, "a").x) also said "x belongs to one case of Mark…" (the library's Mark), and show(v(1.0, 2.0).x.y) led with "x needs G or Event here, got V": a library type's field-case reason, or another type's reading of a field the value's own type has, isn't said beside the reason V's own reading gives. | (this PR) |
 | I1137 | A case given fewer fields than it has, with a field read off it, show(g(1.0).x) on g(x, y) (Language lane glider probe), said only "x belongs to one case of Mark…", the library's reading: a case takes its fields, so I1134's rule says "g takes 2 inputs, given 1". | #4312 |
 | I1136 | A function with steps followed, in the same call, by another whose body is on its own lines, as a view prints map(map(xs, (y) => { z = y; z · 2 }), (y) => first(…)), was refused "(y) => doesn't read as a function whose body is on the lines after it": the later body was read first, inside, so two bodies were holes; the one at the □ written for this body is taken, in reading order (session.ts blockIn). | #4312 |
 | I1135 | A field read off a tall value, which views print as a call, second(⏎  tuple(x, …)⏎), didn't read back: "there's no function named second". A call of one input naming a field of the program's own types, or a tuple's part when the input is a tuple written out (first(tuple(x, 4)), where first's functions take more inputs), is read as that field read; a library type's field (head(xs), size(t)) is still told as a function's name. | #4312 |

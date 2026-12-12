@@ -737,7 +737,22 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   // whose every meaning takes another count than given fails whatever
   // else is meant, and is said alone.
   const short = miscounted(code, r, all);
-  const plainly = short && why.some((w) => w.startsWith(`${short.name} takes ${short.k} input`)) ? { ...(first! as TEdit & { ok: false }), reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}` } : refusal(first! as TEdit & { ok: false }, why, overloaded(r, all)), refused = listsJoined(plainly, text);
+  // I1138: v(1.0, "a").x, with the program's own V having an x, also said
+  // "x belongs to one case of Mark", the library's: a library type's field
+  // the program has one of its own by that name isn't said beside others.
+  const ownFields = new Set(Object.keys(all).filter((id) => code.nodes[id]?.kind === "field" && !fromLibrary(id)).map((id) => all[id]));
+  // And "x needs G or Event here, got V" where V has an x too is only the
+  // readings that took another type's x: V's own reading says what's wrong.
+  const hasField = (f: string, ty: string) => Object.keys(all).some((id) => all[id] === f && code.nodes[id]?.kind === "field" && all[info.owner.get(id) ?? ""] === ty);
+  const kept = why.filter((w) => {
+    const m = /^(.+?) belongs to one case of (.+?); use a match/.exec(w);
+    if (m && ownFields.has(m[1]) && Object.keys(all).some((id) => all[id] === m[2] && fromLibrary(id))) return false;
+    const at = /^(.+?) needs (.+?) here, got ([\p{L}][\p{L}\p{N} ]*)$/u.exec(w);
+    return !(at && ownFields.has(at[1]) && hasField(at[1], at[3]));
+  });
+  const whys = kept.length ? kept : why;
+  const firstKept = (whys === why ? first! : { ...first!, reason: whys[0] }) as TEdit & { ok: false };
+  const plainly = short && whys.some((w) => w.startsWith(`${short.name} takes ${short.k} input`)) ? { ...firstKept, reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}` } : refusal(firstKept, whys, overloaded(r, all)), refused = listsJoined(plainly, text);
   // A call of two inputs given them the other way round (I707: drop(2, xs)
   // said only that drop needs List a here): told alone when swapping them
   // fits.
