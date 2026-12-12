@@ -1029,7 +1029,16 @@ switch (command) {
     let fromJava = "";
     try { fromJava = java ? androidHostsC(Object.values(ops).filter((h) => h.out.k !== "view" && (!cHost || !new RegExp(`\\b${hostCName(h.op)}\\s*\\(`).test(cHost))), java) : ""; } catch (e) { fail((e as Error).message); }
     const hosts = { ops, c: cHost || fromJava ? [cHost ?? "", fromJava].join("\n") : undefined };
-    const { lowered, root } = nativeLowered(main, false, true);
+    // On a desktop, the answers it reads back baked (G29f5, BAKING.md), as
+    // build-web bakes them: each file beside the app, where the C looks.
+    let baked: Record<string, Uint8Array> = {}, from: Program = p;
+    if (macos || windows) {
+      try {
+        const b = await bakedHere(p, main);
+        if (Object.keys(b.files).length) { baked = b.files; from = { ...p, code: b.code, info: b.info }; }
+      } catch (e) { fail((e as Error).message.replace(/^(ters|lab): /, "")); }
+    }
+    const { lowered, root } = nativeLowered(main, false, true, from);
     let c: string;
     try { c = emitC(lowered, { main: root, page: "ui", hosts }).c; } catch (e) { fail((e as Error).message); }
     // The views hosts/ios.m draws (L235), each a function of its inputs
@@ -1042,7 +1051,7 @@ switch (command) {
       mic: nodesOfKindIn(p.code.nodes, "ref").some((n) => n.kind === "ref" && n.target === HTML_V.microphone),
       files: Object.fromEntries(recordings(p.code).filter((f) => statSync(path).isDirectory() && existsSync(join(path, f))).map((f) => [f, new Uint8Array(readFileSync(join(path, f)))])),
     } : undefined;
-    for (const [file, x] of Object.entries(windows ? windowsAppFolder(p.title, c, sound) : macos ? macosAppFolder(p.title, c, sound) : ios ? iosAppFolder(p.title, c, objc, iosViews, sound) : nativeAppFolder(p.title, c, java, sound))) {
+    for (const [file, x] of Object.entries(windows ? windowsAppFolder(p.title, c, sound, baked) : macos ? macosAppFolder(p.title, c, sound, baked) : ios ? iosAppFolder(p.title, c, objc, iosViews, sound) : nativeAppFolder(p.title, c, java, sound))) {
       mkdirSync(dirname(join(out, file)), { recursive: true });
       writeFileSync(join(out, file), x);
     }
