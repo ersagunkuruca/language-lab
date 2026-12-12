@@ -2126,33 +2126,42 @@ export function buildPrelude(): Module {
     { variant: NIL, names: [], body: () => k.call(SOME, P(kept, ready)) },
     { variant: CONS, names: ["branch", "others"], body: ([b, others]) => k.let("next", k.call(INT_OPS.add, pos, k.int(1)), (nx) => k.match(b, [
       { variant: BRANCH_V.done, names: ["value"], body: () => k.call(readyIndex, others, nx, k.call(put, kept, pos, b), ready) },
-      { variant: BRANCH_V.parked, names: ["ticket", "resume"], body: ([t]) => k.match(t, [
-        { variant: TICKET_V.at, names: ["time", "value"], body: ([at]) => k.call(readyIndex, others, nx, k.call(put, kept, pos, b), k.call(put, ready, P(at, pos), k.unitValue)) },
+      { variant: BRANCH_V.parked, names: ["ticket", "resume"], body: ([t, resume]) => k.match(t, [
+        { variant: TICKET_V.at, names: ["time", "value"], body: ([at]) => k.call(readyIndex, others, nx, k.call(put, kept, pos, b), k.call(put, ready, P(at, pos), resume)) },
       ], k.x(NONE)) },
     ])) },
   ])));
+  // The soonest key and what it holds, or none: a search, answered here.
   const soonestReady = k.def("soonest ready");
-  k.define(soonestReady, k.fn(["ready"], (ready) => first(k.call(SOME, k.call(smallestKey, ready)), k.x(NONE))));
-  // The positions ready at this time, taken out of the map, last first.
+  k.define(soonestReady, k.fn(["ready"], (ready) => first(k.let("key", k.call(smallestKey, ready), (key) => k.call(SOME, P(key, k.call(lookup, ready, key)))), k.x(NONE))));
+  // The (position, resume) of the branches ready at this time, taken out
+  // of the map, last first.
   const takeTied = k.def("take tied");
   k.define(takeTied, k.fn(["ready", "time", "taken"], (ready, time, taken) => k.match(k.call(soonestReady, ready), [
-    { variant: SOME, names: ["key"], body: ([key]) => k.match(key, [
-      { variant: PAIR_V, names: ["at", "position"], body: ([at, pos]) => k.if(k.equal(at, time),
-        k.call(takeTied, k.call(remove, ready, key), time, k.call(CONS, pos, taken)),
-        P(ready, taken)) },
+    { variant: SOME, names: ["soonest"], body: ([e]) => k.match(e, [
+      { variant: PAIR_V, names: ["key", "resume"], body: ([key, resume]) => k.match(key, [
+        { variant: PAIR_V, names: ["at", "position"], body: ([at, pos]) => k.if(k.equal(at, time),
+          k.call(takeTied, k.call(remove, ready, key), time, k.call(CONS, P(pos, resume), taken)),
+          P(ready, taken)) },
+      ]) },
     ]) },
   ], P(ready, taken))));
+  // The tied branches but the one going on, back in the map.
   const putBack = k.def("put back");
-  k.define(putBack, k.fn(["ready", "time", "positions", "but"], (ready, time, ps, but) => k.match(ps, [
+  k.define(putBack, k.fn(["ready", "time", "tied", "but"], (ready, time, ps, but) => k.match(ps, [
     { variant: NIL, names: [], body: () => ready },
-    { variant: CONS, names: ["position", "others"], body: ([p, others]) => k.call(putBack,
-      k.if(k.equal(p, but), ready, k.call(put, ready, P(time, p), k.unitValue)), time, others, but) },
+    { variant: CONS, names: ["tied branch", "others"], body: ([pr, others]) => k.match(pr, [
+      { variant: PAIR_V, names: ["position", "resume"], body: ([p, resume]) => k.call(putBack,
+        k.if(k.equal(p, but), ready, k.call(put, ready, P(time, p), resume)), time, others, but) },
+    ]) },
   ])));
-  const positionAt = k.def("position at");
-  k.define(positionAt, k.fn(["positions", "i"], (ps, i) => k.match(ps, [
-    { variant: NIL, names: [], body: () => k.call(ABORT_OP, k.lit("the world answered a position past the tickets")) },
-    { variant: CONS, names: ["position", "others"], body: ([p, others]) => k.if(k.equal(i, k.int(0)), p, k.call(positionAt, others, k.call(INT_OPS.sub, i, k.int(1)))) },
-  ])));
+  // The i-th of a list that has one (the world answers a position among
+  // the tickets it was given).
+  const pickedOf = k.def("picked of");
+  k.define(pickedOf, k.fn(["head", "rest", "i"], (h, rest, i) => k.if(k.equal(i, k.int(0)), h, k.match(rest, [
+    { variant: NIL, names: [], body: () => h },
+    { variant: CONS, names: ["next", "others"], body: ([nx, others]) => k.call(pickedOf, nx, others, k.call(INT_OPS.sub, i, k.int(1))) },
+  ]))));
   const keptValues = k.def("kept branches");
   k.define(keptValues, k.fn(["kept"], (kept) => k.call(map, k.call(entries, kept), k.fn(["entry"], (e) => k.match(e, [
     { variant: PAIR_V, names: ["position", "branch"], body: ([, b]) => b },
@@ -2160,19 +2169,23 @@ export function buildPrelude(): Module {
   const settleReady = k.def("settle ready");
   k.define(settleReady, k.fn(["kept", "ready"], (kept, ready) => k.match(k.call(soonestReady, ready), [
     { variant: NONE, names: [], body: () => k.call(finished, k.call(keptValues, kept)) },
-    { variant: SOME, names: ["key"], body: ([key]) => k.match(key, [
-      { variant: PAIR_V, names: ["time", "position"], body: ([time]) => k.match(k.call(takeTied, ready, time, NIL), [
-        { variant: PAIR_V, names: ["rest", "tied last first"], body: ([rest, last]) => k.let("tied", k.call(reverse, last), (tied) =>
-          k.let("picked", k.call(positionAt, tied, k.call(AWAIT_OP, k.call(anyOf, k.call(map, tied, k.fn(["p"], () => k.call(TICKET_V.at, time, k.unitValue)))))), (p) =>
-            k.let("others", k.call(putBack, rest, time, tied, p), (others) =>
-              k.match(first(k.call(lookup, kept, p), k.call(ABORT_OP, k.lit("together lost a branch"))), [
-                { variant: BRANCH_V.parked, names: ["ticket", "resume"], body: ([, resume]) => k.let("went on", k.call(resume), (b) => k.let("now kept", k.call(put, kept, p, b), (nk) => k.match(b, [
-                  { variant: BRANCH_V.done, names: ["value"], body: () => k.call(settleReady, nk, others) },
-                  { variant: BRANCH_V.parked, names: ["ticket", "resume"], body: ([t]) => k.match(t, [
-                    { variant: TICKET_V.at, names: ["time", "value"], body: ([at]) => k.call(settleReady, nk, k.call(put, others, P(at, p), k.unitValue)) },
-                  ], k.call(settle, k.call(keptValues, nk))) },
+    { variant: SOME, names: ["soonest"], body: ([e]) => k.match(e, [
+      { variant: PAIR_V, names: ["key", "resume"], body: ([key]) => k.match(key, [
+        { variant: PAIR_V, names: ["time", "position"], body: ([time]) => k.match(k.call(takeTied, ready, time, NIL), [
+          { variant: PAIR_V, names: ["rest", "tied last first"], body: ([rest, last]) => k.match(k.call(reverse, last), [
+            { variant: CONS, names: ["first tied", "more tied"], body: ([f, more]) => k.let("tied", k.call(CONS, f, more), (tied) =>
+              k.let("i", k.call(AWAIT_OP, k.call(anyOf, k.call(map, tied, k.fn(["p"], () => k.call(TICKET_V.at, time, k.unitValue))))), (i) =>
+                k.match(k.call(pickedOf, f, more, i), [
+                  { variant: PAIR_V, names: ["position", "resume"], body: ([p, resume]) => k.let("others", k.call(putBack, rest, time, tied, p), (others) =>
+                    k.let("went on", k.call(resume), (b) => k.let("now kept", k.call(put, kept, p, b), (nk) => k.match(b, [
+                      { variant: BRANCH_V.done, names: ["value"], body: () => k.call(settleReady, nk, others) },
+                      { variant: BRANCH_V.parked, names: ["ticket", "resume"], body: ([t, r2]) => k.match(t, [
+                        { variant: TICKET_V.at, names: ["time", "value"], body: ([at]) => k.call(settleReady, nk, k.call(put, others, P(at, p), r2)) },
+                      ], k.call(settle, k.call(keptValues, nk))) },
+                    ])))) },
                 ]))) },
-              ], k.call(ABORT_OP, k.lit("together went on with a finished branch")))))) },
+          ], k.call(finished, k.call(keptValues, kept))) },
+        ]) },
       ]) },
     ]) },
   ])));
@@ -2309,7 +2322,7 @@ export function buildPrelude(): Module {
   const simulated = k.def("simulated");
   k.define(simulated, k.fn(["seed", "action"], (seed, a) => k.call(S.seeded, seed, k.thunk(() => k.call(k.call(simulatedWorld, k.thunk(() => k.call(simulatedClock, a))), k.lit(0), k.call(firstDraw, seed))))));
   const simulatedHelpers = [readyAt, soonestFrom, earliest, tiedAt, pickAt, nextDraw, firstDraw, simulatedWorld, simulatedClock];
-  const awaitHelpers = [knownTime, soonestKnown, parkedAs, startBranch, waiting, goOn, finished, settle, readyIndex, soonestReady, takeTied, putBack, positionAt, keptValues, settleReady, firstDone, raceSettle, ...simulatedHelpers];
+  const awaitHelpers = [knownTime, soonestKnown, parkedAs, startBranch, waiting, goOn, finished, settle, readyIndex, soonestReady, takeTied, putBack, pickedOf, keptValues, settleReady, firstDone, raceSettle, ...simulatedHelpers];
 
   // Bytes (L189): a list of Ints 0 to 255, checked when made. UTF-8 is
   // written here in the language (RFC 3629): a code point in one to four
