@@ -21,7 +21,8 @@ export function windowsAppFolder(title: string, c: string, sound?: AppSound): Re
   const flags = `-std=c99 -O2 -ffp-contract=off -fwrapv -w -pthread -static -Wl,--stack,0x40000000 -mwindows`;
   // A canvas's frames on the GPU (G29f4, GPU-DESKTOP.md): gpu.c (c-gpu.ts)
   // on wgpu-native's DLL, which the build fetches, over Direct3D 12.
-  const gpu = drawsFrames(c), dll = WGPU_WHEELS.win64.lib;
+  // The DLL names itself wgpu_native.dll, so it is kept by that name.
+  const gpu = drawsFrames(c), whl = WGPU_WHEELS.win64.lib, dll = "wgpu_native.dll";
   const libs = `-ld2d1 -ldwrite -ldwmapi -lgdi32 -lole32 -luuid -lm${gpu ? ` wgpu/${dll}` : ""}`;
   const files = `page.c screen.c${gpu ? " gpu.c" : ""}`, inc = gpu ? " -DTERS_GPU -Iwgpu" : "";
   return {
@@ -39,8 +40,10 @@ rem checked: the page's frames are drawn with it, on Direct3D 12.\r
 if not exist wgpu mkdir wgpu\r
 curl -fsSL ${WGPU_WHEELS.win64.url} -o wgpu\\wgpu.whl || exit /b 1\r
 certutil -hashfile wgpu\\wgpu.whl SHA256 | findstr /i ${WGPU_WHEELS.win64.sha256} >nul || (echo the wgpu wheel isn't the one expected & exit /b 1)\r
-tar -xf wgpu\\wgpu.whl -C wgpu wgpu/resources/webgpu.h wgpu/resources/wgpu.h wgpu/resources/${dll} || exit /b 1\r
-copy /y wgpu\\wgpu\\resources\\* wgpu\\ >nul\r
+tar -xf wgpu\\wgpu.whl -C wgpu wgpu/resources/webgpu.h wgpu/resources/wgpu.h wgpu/resources/${whl} || exit /b 1\r
+copy /y wgpu\\wgpu\\resources\\webgpu.h wgpu\\ >nul\r
+copy /y wgpu\\wgpu\\resources\\wgpu.h wgpu\\ >nul\r
+copy /y wgpu\\wgpu\\resources\\${whl} wgpu\\${dll} >nul\r
 copy /y wgpu\\${dll} . >nul\r
 ` : ""}%CC% ${flags}${inc} -o "${exe}" ${files} ${libs} || exit /b 1\r
 echo ${exe}\r
@@ -56,7 +59,8 @@ ${gpu ? `# wgpu-native (gfx-rs, MIT or Apache-2.0), from the wgpu wheel on PyPI,
 mkdir -p wgpu
 curl -fsSL ${WGPU_WHEELS.win64.url} -o wgpu/wgpu.whl
 echo "${WGPU_WHEELS.win64.sha256}  wgpu/wgpu.whl" | sha256sum -c - >/dev/null
-unzip -qjo wgpu/wgpu.whl 'wgpu/resources/webgpu.h' 'wgpu/resources/wgpu.h' 'wgpu/resources/${dll}' -d wgpu 2>/dev/null || $(command -v python3 || echo python) -I -c "import zipfile; z = zipfile.ZipFile('wgpu/wgpu.whl'); [open('wgpu/' + n.split('/')[-1], 'wb').write(z.read(n)) for n in ['wgpu/resources/webgpu.h', 'wgpu/resources/wgpu.h', 'wgpu/resources/${dll}']]"
+unzip -qjo wgpu/wgpu.whl 'wgpu/resources/webgpu.h' 'wgpu/resources/wgpu.h' 'wgpu/resources/${whl}' -d wgpu 2>/dev/null || $(command -v python3 || echo python) -I -c "import zipfile; z = zipfile.ZipFile('wgpu/wgpu.whl'); [open('wgpu/' + n.split('/')[-1], 'wb').write(z.read(n)) for n in ['wgpu/resources/webgpu.h', 'wgpu/resources/wgpu.h', 'wgpu/resources/${whl}']]"
+mv -f wgpu/${whl} wgpu/${dll}
 cp wgpu/${dll} .
 ` : ""}$CC ${flags}${inc} $CFLAGS -o "${exe}" ${files} ${libs}
 echo "${exe}"
