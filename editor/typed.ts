@@ -334,7 +334,7 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/\|\|/, "write or"],
   // I714: these were said as "! isn't Ters: write not" and "isn't read as
   // a whole".
-  [/!!/, "the item at a position is item at(xs, 0, otherwise)"],
+  [/!!/, "the item at a position is item at(xs, 0, stand-in)"],
   [/(?<![\p{L}\p{N}_'])if\s*\([^]*\)\s*\{/u, "an if with braces isn't read: a choice of two is if c then a else b, as in if x > 1 then 1 else 2", true],
   // I722: Python's if c: a, an if with braces and no parentheses, Ruby's
   // end, and an if with nothing after then said "nothing is named if x".
@@ -381,8 +381,8 @@ const FOREIGN: [RegExp, string, true?][] = [
   [/(?<=[\p{L}\p{N}_')\]]\s+)is\s+(?=[\p{L}\p{N}_(\[−-])/u, "is isn't Ters: equality is =, as in x = 1", true],
   [/(?<![\p{L}\p{N}_'])new\s+[\p{L}_][\p{L}\p{N}_']*\s*\(/u, "new isn't Ters: call the function alone, as in f(1); an empty map is empty map, an empty set empty set", true],
   // I701: xs[-1] was told the item at 0.
-  [/(?<=[\p{L}\p{N}_')\]])\[\s*[-−]\s*1\s*\]/u, "the last item is item at(reverse(xs), 0, otherwise)"],
-  [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, otherwise)"],
+  [/(?<=[\p{L}\p{N}_')\]])\[\s*[-−]\s*1\s*\]/u, "the last item is item at(reverse(xs), 0, stand-in)"],
+  [/(?<=[\p{L}\p{N}_')\]])\[[^\[\]]*\]?/u, "the item at a position is item at(xs, 0, stand-in)"],
   // I704: an infix mod was said as "“mod” isn't read".
   [/(?<=[\p{N})\]]\s+)(?:mod|div|rem)(?=\s+[\p{L}\p{N}_(−-])/u, "an infix mod, div or rem isn't read: the remainder is remainder(a, b), whole division quotient(a, b)", true],
   // I700: Python's a if c else b was said as "“if” isn't read".
@@ -449,6 +449,29 @@ export function missingName(reason: string): string | undefined {
 }
 export function readError(text: string, error: string, code: Code, names: Names, scope?: Map<string, Id>): string {
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (m) => " ".repeat(m.length));
+  // I1144: item at(xs, 0, otherwise book(…)) said "there's no function
+  // named otherwise book": the hints write the stand-in's place as
+  // `otherwise`, and the value goes there alone.
+  const otherwise = /^(?:there's no function named|nothing is named) otherwise\s/.test(error) ? /\botherwise\s+(?=\S)/.exec(bare) : null;
+  if (otherwise) {
+    let k = otherwise.index + otherwise[0].length, depth = 0;
+    for (; k < text.length; k++) { const c = text[k]; if ("([{".includes(c)) depth++; else if (")]}".includes(c)) { if (--depth < 0) break; } else if (c === "," && !depth) break; }
+    const v = text.slice(otherwise.index + otherwise[0].length, k).trim();
+    const call = [...text.slice(0, otherwise.index).matchAll(/(item at|value at)\s*\(/g)].at(-1)?.[1] ?? "item at";
+    // value at has no stand-in of its own: a map's default is first's else.
+    return `otherwise isn't written: ${call === "value at" ? `a key the map hasn't got gives no answer, and first(value at(m, k), else ${v}) gives ${v} then` : `the value given when there's none goes alone, as in item at(xs, i, ${v})`}`;
+  }
+  // I1142: set(out, b, true), out a field of the program's Book, said
+  // "nothing is named out here; did you mean put?": a field is named by a
+  // path, set((b) => b.out, b, true), or read off a value, b.out.
+  const bareField = /^nothing is named ([\p{L}_][\p{L}\p{N}_' ]*?) here\b/u.exec(error);
+  const owner = bareField && code.defs.find((d) => { const td = code.nodes[(code.nodes[d] as NodeOf<"def">)?.body ?? ""] as Node | undefined; return td?.kind === "typedef" && !td.interface && !fromLibrary(d) && td.variants.some((v) => (code.nodes[v] as NodeOf<"variant">).fields.some((f) => names[f] === bareField[1])); });
+  if (bareField && owner) {
+    const f = bareField[1], args = topLevel(inside(text, "set") ?? "") ?? [];
+    const set = args.length === 3 && args[0].trim() === f;
+    const v = set ? args[1].trim() : "x", x = /^[\p{L}_][\p{L}\p{N}_']*$/u.test(v) ? v : "x";
+    return set ? `${f} is a field of ${names[owner]}: set takes it as a path, set((${x}) => ${x}.${f}, ${v}, …)` : `${f} is a field of ${names[owner]}: it is read off a value, as in ${x}.${f}`;
+  }
   // I700: an f-string read as a case f given a text.
   if (/(?<![\p{L}\p{N}_'])[fF]"/u.test(text)) return `f"…" isn't Ters: a text with a value in it is "n = " ++ show(n)`;
   // I729: () said "expected a value", or in an if "a choice of two is if c
@@ -531,7 +554,7 @@ export function readError(text: string, error: string, code: Code, names: Names,
   if (hex) return `0x${hex[1]} isn't Ters: a number is written in decimal, as in ${parseInt(hex[1], 16)}`;
   // I708: a text's character by position was said as "“[0]” isn't read".
   const indexed = /"(?:[^"\\]|\\.)*"\s*(\[[^\[\]]*\])/.exec(text);
-  if (indexed) return `${indexed[1]} isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, otherwise)`;
+  if (indexed) return `${indexed[1]} isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, stand-in)`;
   // I711: a text and a value side by side was said as "“"b”" isn't read".
   // A text from its own opening quote, not from one's closing quote to the
   // next's opening (I713: "a b".split(" ") read `".split("` as a text).
@@ -752,7 +775,8 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   });
   const whys = kept.length ? kept : why;
   const firstKept = (whys === why ? first! : { ...first!, reason: whys[0] }) as TEdit & { ok: false };
-  const plainly = short && whys.some((w) => w.startsWith(`${short.name} takes ${short.k} input`)) ? { ...firstKept, reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}` } : refusal(firstKept, whys, overloaded(r, all)), refused = listsJoined(plainly, text);
+  const plainly0 = short && (short.sure || whys.some((w) => w.startsWith(`${short.name} takes ${short.k} input`))) ? { ...firstKept, reason: `${short.name} takes ${short.k} input${short.k === 1 ? "" : "s"}, given ${short.given}${short.name === "sort" && short.given === 2 ? ": sort with(list, order) takes an order of two items, sort by(list, key) a key" : short.name === "value at" && short.given === 3 ? ": a key the map hasn't got gives no answer, and first(value at(m, k), else d) gives d then" : ""}` } : refusal(firstKept, whys, overloaded(r, all));
+  const plainly = { ...plainly0, reason: firstElse(ownLacks(code, all, info, scope, text, caseLacks(code, all, text, (plainly0 as { reason: string }).reason))) }, refused = listsJoined(plainly, text);
   // A call of two inputs given them the other way round (I707: drop(2, xs)
   // said only that drop needs List a here): told alone when swapping them
   // fits.
@@ -866,7 +890,7 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   const minus = /(?:^|[(,=\s])([\p{L}_][\p{L}\p{N}_']*)\s+[-−]\s*(\d[\d.]*|[\p{L}_][\p{L}\p{N}_']*)/u.exec(text);
   if (minus && /\bsubtract needs [^;]* here, got \(/.test(e.reason)) return { ...e, reason: `${minus[1]} -${minus[2]} reads as ${minus[1]} minus ${minus[2]}: a function's inputs go in parentheses, as in ${minus[1]}(-${minus[2]})` };
   // I723: xs.head said only that head belongs to one case of List.
-  if (/^(head|tail) belongs to one case of List;/.test(e.reason)) return { ...e, reason: `${e.reason}; the first item is item at(xs, 0, otherwise), the rest drop(xs, 1)` };
+  if (/^(head|tail) belongs to one case of List;/.test(e.reason)) return { ...e, reason: `${e.reason}; the first item is item at(xs, 0, stand-in), the rest drop(xs, 1)` };
   // I722: not x > 1 is (not x) > 1, said only "more than needs Bool here".
   const negated = /(?<![\p{L}\p{N}_'])not\s+([\p{L}\p{N}_'.]+(?:\([^()]*\))?)\s*(>=|<=|!=|[<>=≤≥≠])\s*([^\s()]+)/u.exec(text);
   // I1123: and inside a call with several meanings, "nothing fits
@@ -879,7 +903,7 @@ function listsJoined(e: TEdit, text = ""): TEdit {
   if (/(?:^|[^\p{L}\p{N}_ ])\s*words\s*\(/u.test(text) && /\bhere, got Html\b(?! \()/.test(e.reason)) return { ...e, reason: e.reason.replace(/\bhere, got Html\b/, "here, got Html (words is the html module's text for a page: a text's words are split(t, \" \"))") };
   // A List's item at takes what it gives past the end (I563: the Array's
   // two-input one was meant, the List's said only "takes 3 inputs").
-  const past = "a List's item at takes what it gives past the end too, as in item at(xs, i, otherwise)";
+  const past = "a List's item at takes what it gives past the end too, as in item at(xs, i, stand-in)";
   if (/^item at needs Array a here, got List\b/.test(e.reason)) return listsJoined({ ...e, reason: `item at with two inputs is an Array's: ${past}` });
   if (/\bitem at takes 3 inputs, given 2(?! \()/.test(e.reason)) return listsJoined({ ...e, reason: e.reason.replace(/\bitem at takes 3 inputs, given 2\b/, `item at takes 3 inputs, given 2 (${past})`) });
   // I565: take(xs, length(xs) / 2) said "take needs Int here, got
@@ -920,7 +944,7 @@ function listsJoined(e: TEdit, text = ""): TEdit {
     if (counted[1] === "print") return { ...e, reason: `${e.reason}; ++ joins texts, as in print("a" ++ "b")` };
   }
   // A tuple's first on a list (I706: sort(xs).first listed eight tuple sizes).
-  if (!e.ok && /^(first|second) needs \(a, b\) or [^;]* here, got List\b/.test(e.reason)) return { ...e, reason: `${e.reason.slice(0, e.reason.indexOf(" "))} is a pair's part, and this is a List: a list's first item is item at(xs, 0, otherwise)` };
+  if (!e.ok && /^(first|second) needs \(a, b\) or [^;]* here, got List\b/.test(e.reason)) return { ...e, reason: `${e.reason.slice(0, e.reason.indexOf(" "))} is a pair's part, and this is a List: a list's first item is item at(xs, 0, stand-in)` };
   // I537: "a" + "b" said only that add works only on a Number.
   if (/^add works only on a Number\b/.test(e.reason)) return { ...e, reason: `${e.reason}; ++ joins texts` };
   // And a List's item at, a Map's value at (I535: at([1, 2], 5) was read
@@ -2012,7 +2036,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // said to be near folder).
     // The last item (I701: last(xs) said only that there's no function
     // named last).
-    if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?last$/u.test(call[1])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${/\./.test(call[1]) ? call[1].slice(0, call[1].lastIndexOf(".")) : call[2].trim() || "xs"}), 0, otherwise)` };
+    if (!alts.length && /^(?:[\p{L}_][\p{L}\p{N}_' ]*\.)?last$/u.test(call[1])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${/\./.test(call[1]) ? call[1].slice(0, call[1].lastIndexOf(".")) : call[2].trim() || "xs"}), 0, stand-in)` };
     // I739: as list(s) on a Set was asked whether as int was meant.
     if (!alts.length && /^(as list|to list|list|as array|to array|toList|to_list|tolist|to_a)$/.test(call[1]) && topLevel(call[2])?.length === 1) return { error: `there's no function named ${call[1]}: a set's items as a list are items of(${call[2].trim()}), a map's entries of(${call[2].trim()})` };
     // I1111: trim(x) was asked "did you mean trig?", x.trim() told trim(x).
@@ -2045,7 +2069,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // record's field: a map's key is given a value with put.
     if (method && method[2] === "set" && topLevel(call[2])?.length === 2) return { error: `there's no function named ${call[1]}: a map with a key's value given is put(${method[1].trim()}, ${call[2].trim()})` };
     // I902: k.first() was told first(k), the Choice's default.
-    if (method && /^(first|head)$/.test(method[2]) && !call[2].trim()) return { error: `there's no function named ${call[1]}: the first item is item at(${method[1]}, 0, otherwise)` };
+    if (method && /^(first|head)$/.test(method[2]) && !call[2].trim()) return { error: `there's no function named ${call[1]}: the first item is item at(${method[1]}, 0, stand-in)` };
     // I906: k.charAt(1) and k.charCodeAt(0) were told charAt(k, 1), which
     // nothing is named; a text's character is a slice of one.
     const charPart = method && /^(charAt|charCodeAt|codePointAt)$/.test(method[2]) && topLevel(call[2])?.length === 1 ? `slice(${method[1]}, ${call[2].trim()}, ${/^\d+$/.test(call[2].trim()) ? +call[2].trim() + 1 : `${call[2].trim()} + 1`})` : undefined;
@@ -2058,7 +2082,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // nothing is named; a list is never changed in place.
     // I747: x.toString() read Object's own toString here and crashed,
     // "inPlace.startsWith is not a function"; own keys only.
-    const inPlace = method && !call[2].trim() ? ownKey({ pop: `its last item is item at(reverse(${method[1]}), 0, otherwise), the rest take(${method[1]}, length(${method[1]}) − 1)`, clear: "an empty one is []", copy: `so ${method[1]} needs no copy`, clone: `so ${method[1]} needs no copy` }, method[2]) : undefined;
+    const inPlace = method && !call[2].trim() ? ownKey({ pop: `its last item is item at(reverse(${method[1]}), 0, stand-in), the rest take(${method[1]}, length(${method[1]}) − 1)`, clear: "an empty one is []", copy: `so ${method[1]} needs no copy`, clone: `so ${method[1]} needs no copy` }, method[2]) : undefined;
     if (inPlace) return { error: `there's no function named ${call[1]}: a list is never changed in place${inPlace.startsWith("so") ? ", " : ": "}${inPlace}` };
     // I731: xs.sort((a, b) => a - b) was told sort(xs, …), which takes one
     // input; xs.slice(1) slice(xs, 1), which takes three; Array.from(xs)
@@ -2067,7 +2091,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     if (method && /^(slice|substring|substr)$/.test(method[2]) && topLevel(call[2])?.length === 1) return { error: `there's no function named ${call[1]}: ${method[2] === "slice" ? `a list's items from ${call[2].trim()} on are drop(${method[1]}, ${call[2].trim()}), ` : ""}a text's characters from ${call[2].trim()} on are slice(${method[1]}, ${call[2].trim()}, length(${method[1]}))` };
     if (method && /^(Array|List)$/.test(method[1]) && /^(from|of)$/.test(method[2])) return { error: `there's no function named ${call[1]}: ${method[2] === "of" ? `a list is written [${call[2].trim()}]` : `a list needs no making: ${call[2].trim()} is used as it is`}` };
     // I730: xs.at(-1) was told item at(xs, -1).
-    if (method && /^(at|get|nth)$/.test(method[2]) && /^\s*[-−]\s*1\s*$/.test(call[2])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${method[1]}), 0, otherwise)` };
+    if (method && /^(at|get|nth)$/.test(method[2]) && /^\s*[-−]\s*1\s*$/.test(call[2])) return { error: `there's no function named ${call[1]}: the last item is item at(reverse(${method[1]}), 0, stand-in)` };
     // I725: k.isNotEmpty() and k.getOrDefault(1, 0) were told isNotEmpty(k),
     // which nothing is named.
     if (method && /^(isNotEmpty|is_not_empty|nonEmpty|notEmpty)$/.test(method[2])) return { error: `there's no function named ${call[1]}: a list has items when ${method[1]} ≠ []` };
@@ -2149,7 +2173,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
       // (I517: xs.length said only that there's no field named length).
       const fn = offered(Object.keys(names).filter((id) => names[id] === word && (code.nodes[id]?.kind === "def" || code.nodes[id]?.kind === "builtin"))).length > 0;
       // I730: xs.last said only that there's no field named last.
-      if (/^last$/.test(word)) return { error: `there's no field named last: the last item is item at(reverse(${recv}), 0, otherwise)` };
+      if (/^last$/.test(word)) return { error: `there's no field named last: the last item is item at(reverse(${recv}), 0, stand-in)` };
       // I723: xs.isEmpty said only that there's no field named isEmpty.
       if (/^(is ?empty|isEmpty|empty)$/.test(word)) return { error: `there's no field named ${word}: a list is empty when ${recv} = []` };
       // Or by the name Ters gives it (I714: "a".len said only that there's
@@ -2200,7 +2224,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   // I738: head xs said only that nothing is named head xs; Haskell's
   // list words with their input by a space.
   const hs = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !scope.has(t) ? /^(head|tail|last|init|null)\s+([\p{L}_][\p{L}\p{N}_']*)$/u.exec(t) : null;
-  const hsTold = hs && !scope.has(hs[1]) && ({ head: `a list's first item is item at(${hs[2]}, 0, otherwise)`, tail: `a list without its first item is drop(${hs[2]}, 1)`, last: `a list's last item is item at(reverse(${hs[2]}), 0, otherwise)`, init: `a list without its last item is take(${hs[2]}, length(${hs[2]}) - 1)`, null: `whether a list is empty is ${hs[2]} = []` } as Record<string, string>)[hs[1]];
+  const hsTold = hs && !scope.has(hs[1]) && ({ head: `a list's first item is item at(${hs[2]}, 0, stand-in)`, tail: `a list without its first item is drop(${hs[2]}, 1)`, last: `a list's last item is item at(reverse(${hs[2]}), 0, stand-in)`, init: `a list without its last item is take(${hs[2]}, length(${hs[2]}) - 1)`, null: `whether a list is empty is ${hs[2]} = []` } as Record<string, string>)[hs[1]];
   if (hsTold) return { error: `${t} isn't read: ${hsTold}` };
   const side = /^[\p{L}_][\p{L}\p{N}_' ]*$/u.test(t) && !scope.has(t) ? juxtaposed(t, code, names) : undefined;
   if (side) return { error: `nothing is named ${t} here: a function's inputs go in parentheses, as in ${side}` };
@@ -2363,7 +2387,7 @@ function inputCount(code: Code, a: Id): number {
 // xs.length is told the Ters form.
 function listHinted<T extends object>(read: T | { error: string }, field: string, recv: string): T | { error: string } {
   if (!("error" in read) || !/^nothing is named /.test(read.error) || !/^(head|tail)$/.test(field)) return read;
-  const hint = field === "head" ? `a list's first item is item at(${recv}, 0, otherwise)` : `a list's rest is drop(${recv}, 1)`;
+  const hint = field === "head" ? `a list's first item is item at(${recv}, 0, stand-in)` : `a list's rest is drop(${recv}, 1)`;
   const [said, mean] = read.error.split(/(?=; did you mean )/);
   return { error: `${said}: ${hint}${mean ?? ""}` };
 }
@@ -2641,11 +2665,18 @@ function ownKey(table: Record<string, string>, key: string): string | undefined 
 function fieldsTold(code: Code, names: Names, info: Info, scope: Map<string, Id>, text: string, error: string): string {
   const nf = /^there's no field named ([\p{L}_][\p{L}\p{N}_' ]*)$/u.exec(error);
   const at = nf ? text.lastIndexOf(`.${nf[1]}`) : -1;
-  if (at <= 0) return error;
-  const recv = operandBefore(text.slice(0, at));
+  const own = at > 0 ? receiverFields(code, names, info, scope, text.slice(0, at)) : null;
+  return own ? `${error}: ${own.type}'s ${fieldList(own.fields)}` : error;
+}
+const fieldList = (fs: string[]) => fs.length === 1 ? `one field is ${fs[0]}` : `fields are ${fs.slice(0, -1).join(", ")} and ${fs[fs.length - 1]}`;
+// The fields of the value a field is read off (the text before its dot),
+// when its type is the program's own, of one case, and known from a case,
+// a variable or a function of the program.
+function receiverFields(code: Code, names: Names, info: Info, scope: Map<string, Id>, before: string): { type: string; fields: string[] } | null {
+  const recv = operandBefore(before);
   const call = /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*\(/u.exec(recv);
   const head = call ? call[1].trim() : /^[\p{L}_][\p{L}\p{N}_']*$/u.test(recv) ? recv : null;
-  if (!head) return error;
+  if (!head) return null;
   let type: Id | undefined;
   const variant = call ? Object.keys(names).find((id) => names[id] === head && code.nodes[id]?.kind === "variant" && !fromLibrary(id)) : undefined;
   if (variant) type = info.owner.get(variant);
@@ -2656,23 +2687,64 @@ function fieldsTold(code: Code, names: Names, info: Info, scope: Map<string, Id>
     if (r?.t === "con") type = r.id;
   }
   const td = type ? code.nodes[(code.nodes[type] as NodeOf<"def"> | undefined)?.body ?? ""] as Node | undefined : undefined;
-  if (td?.kind !== "typedef" || td.variants.length !== 1) return error;
-  const fs = ((code.nodes[td.variants[0]] as NodeOf<"variant">).fields ?? []).map((f) => names[f]).filter(Boolean);
-  if (!fs.length) return error;
-  return `${error}: ${names[type!]}'s ${fs.length === 1 ? `one field is ${fs[0]}` : `fields are ${fs.slice(0, -1).join(", ")} and ${fs[fs.length - 1]}`}`;
+  if (td?.kind !== "typedef" || td.variants.length !== 1) return null;
+  const fields = ((code.nodes[td.variants[0]] as NodeOf<"variant">).fields ?? []).map((f) => names[f]).filter(Boolean);
+  return fields.length ? { type: names[type!], fields } : null;
+}
+// I1141: book("Dune", 1965, false).name, on a Book without a name, said
+// "nothing fits whichever name is meant: name needs Environment or Tuning
+// …": a field read off a value of the program's own type that hasn't it
+// is said as that.
+function ownLacks(code: Code, names: Names, info: Info, scope: Map<string, Id>, text: string, reason: string): string {
+  for (const m of text.matchAll(/\.\s*([\p{L}_][\p{L}\p{N}_']*)/gu)) {
+    const f = m[1];
+    if (!new RegExp(`(?:^|[\\s:])${f} (?:needs|belongs) `).test(reason)) continue;
+    const own = receiverFields(code, names, info, scope, text.slice(0, m.index));
+    if (own && !own.fields.includes(f)) return `${own.type} has no field named ${f}: its ${fieldList(own.fields)}`;
+  }
+  return reason;
 }
 // The first call in what's typed whose every meaning takes one count of
 // inputs, other than the count given (I1134).
-function miscounted(code: Code, t: Typed, names: Names): { name: string; k: number; given: number } | null {
+function miscounted(code: Code, t: Typed, names: Names): { name: string; k: number; given: number; sure: boolean } | null {
   if ("op" in t) {
     // A case takes its fields (I1134: g(1.0).x of a case of two).
     const ks = new Set((t.alts ?? [t.op]).map((a) => code.nodes[a]?.kind === "variant" ? (code.nodes[a] as NodeOf<"variant">).fields.length : inputCount(code, a)));
     const k = [...ks][0];
-    if (!t.glyph && !t.listed && ks.size === 1 && k > 0 && k !== t.args.length && names[t.op]) return { name: names[t.op], k, given: t.args.length };
+    // A case's count is sure whatever else is read (I1139: rect(1.0).w said
+    // only that w belongs to one case of Shape), unless one tuple is given.
+    const tuple = t.args.length === 1 && "op" in t.args[0] && /^std\.tuple\d\.tuple$/.test(t.args[0].op);
+    const sure = (t.alts ?? [t.op]).every((a) => code.nodes[a]?.kind === "variant") && !tuple;
+    // I1143: sort([3, 1, 2], (a, b) => a < b), its inputs read as one list
+    // and that refused, said "list of needs List a here, got (a, a) -> Bool".
+    if (t.listed && ks.size === 1 && k === 1 && names[t.op] && "args" in t.args[0]) return { name: names[t.op], k, given: t.args[0].args.length, sure: true };
+    if (!t.glyph && !t.listed && ks.size === 1 && k > 0 && k !== t.args.length && names[t.op]) return { name: names[t.op], k, given: t.args.length, sure };
   }
   const parts: Typed[] = "op" in t || "use" in t ? t.args : "apply" in t ? [t.apply, ...t.args] : "params" in t ? [t.body] : "cond" in t ? [t.cond, t.then, t.else] : "let" in t ? [t.be, t.rest] : [];
   for (const x of parts) { const m = miscounted(code, x, names); if (m) return m; }
   return null;
+}
+// I1140: rect(1.0, 2.0).r, read off a case that hasn't the field, said "r
+// belongs to one case of Shape; use a match…": the case named is known,
+// and it has no r.
+function caseLacks(code: Code, names: Names, text: string, reason: string): string {
+  const m = /^(.+?) belongs to one case of (.+?); use a match/.exec(reason);
+  const at = m ? text.lastIndexOf(`.${m[1]}`) : -1;
+  if (at <= 0) return reason;
+  const call = /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*\(/u.exec(operandBefore(text.slice(0, at)));
+  const v = call && Object.keys(names).find((id) => names[id] === call[1].trim() && code.nodes[id]?.kind === "variant" && !fromLibrary(id));
+  if (!v) return reason;
+  const fs = (code.nodes[v] as NodeOf<"variant">).fields.map((f) => names[f]).filter(Boolean);
+  if (fs.includes(m![1])) return reason;
+  return `${names[v]} has no field named ${m![1]}${fs.length ? `: ${fs.length === 1 ? `its one field is ${fs[0]}` : `its fields are ${fs.slice(0, -1).join(", ")} and ${fs[fs.length - 1]}`}` : ""}`;
+}
+// I1145: first(sort by(bs, key), else none) said "first needs () -> List
+// Book or () -> List Date here, got () -> Optional a": the search and its
+// else are said as what they give, and a list's first item is item at.
+function firstElse(reason: string): string {
+  const m = /^first needs \(\) -> (.+?)(?: or \(\) -> .+?)? here, got \(\) -> (.+)$/.exec(reason);
+  if (!m) return reason;
+  return `first's search gives ${m[1]} and its else gives ${m[2]}, but both must be one type${/^List\b/.test(m[1]) ? "; a list's first item is item at(xs, 0, stand-in), and first(one of(xs), else …) is a search's first answer" : ""}`;
 }
 function operandBefore(text: string): string {
   let depth = 0, i = text.length - 1;

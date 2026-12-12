@@ -314,8 +314,8 @@ test("xs[1:3], 1 if c else 2 and f\"…\" are told the Ters form", () => {
 // told with Ters's name for the method.
 test("xs[-1], last(xs) and xs.indexOf(1) are told the Ters form", () => {
   const { fill } = session();
-  assert.equal(fill("a", ["xs"], "show(xs[-1])"), "refused: [-1] isn't Ters: the last item is item at(reverse(xs), 0, otherwise)");
-  assert.equal(fill("b", ["xs"], "show(last(xs))"), "refused: there's no function named last: the last item is item at(reverse(xs), 0, otherwise)");
+  assert.equal(fill("a", ["xs"], "show(xs[-1])"), "refused: [-1] isn't Ters: the last item is item at(reverse(xs), 0, stand-in)");
+  assert.equal(fill("b", ["xs"], "show(last(xs))"), "refused: there's no function named last: the last item is item at(reverse(xs), 0, stand-in)");
   assert.equal(fill("c", ["xs"], "show(xs.indexOf(1))"), "refused: there's no function named xs.indexOf: a function is called on the value, as in position of(xs, 1)");
   assert.equal(fill("d", [], "show(\"ab\".repeat(3))"), "refused: there's no field named repeat: a function is called on the value, as in repeated(\"ab\", 3)");
 });
@@ -364,14 +364,14 @@ test("sort(xs).reverse() and sort(xs).first are told Ters's", () => {
   const { fill } = session();
   assert.equal(fill("a", ["xs"], "show(sort(xs).reverse())"), "refused: there's no field named reverse: a function is called on the value, as in reverse(sort(xs))");
   assert.equal(fill("b", ["xs"], "show(map(xs, (x) => x).sum())"), "refused: there's no field named sum: a function is called on the value, as in sum(map(xs, (x) => x))");
-  assert.equal(fill("c", ["xs"], "show(sort(xs).first)"), "refused: first is a pair's part, and this is a List: a list's first item is item at(xs, 0, otherwise)");
+  assert.equal(fill("c", ["xs"], "show(sort(xs).first)"), "refused: first is a pair's part, and this is a List: a list's first item is item at(xs, 0, stand-in)");
 });
 
 // I708: a text indexed, an if with no else inside a call, and other
 // languages' Option and Result cases are told Ters's.
 test("\"abc\"[0], show(if c then 1), Ok(1) and Just(1) are told Ters's", () => {
   const { fill } = session();
-  assert.equal(fill("a", [], "show(\"abc\"[0])"), "refused: [0] isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, otherwise)");
+  assert.equal(fill("a", [], "show(\"abc\"[0])"), "refused: [0] isn't Ters: a text's characters are characters(t), as in item at(characters(t), 0, stand-in)");
   assert.equal(fill("b", [], "show(if true then 1)"), "refused: an if needs an else, as in if x > 1 then a else b (an action's else can be unit)");
   assert.equal(fill("c", [], "show(Ok(1))"), "refused: there's no function named Ok; did you mean done?");
   assert.equal(fill("d", [], "show(Just(1))"), "refused: there's no function named Just; did you mean some?");
@@ -451,7 +451,7 @@ test("a chain of method calls, :=, a trailing comma and a + in front are told Te
 test("x++, xs!!0, an if with braces, \"a\".len and Math.PI are told Ters's", () => {
   const { fill } = session();
   assert.equal(fill("a", ["x"], "show(x++)"), "refused: x++ isn't Ters: a name is given once: the next value is a new step, as in y = x + 1");
-  assert.equal(fill("b", ["xs"], "show(xs!!0)"), "refused: !! isn't Ters: the item at a position is item at(xs, 0, otherwise)");
+  assert.equal(fill("b", ["xs"], "show(xs!!0)"), "refused: !! isn't Ters: the item at a position is item at(xs, 0, stand-in)");
   assert.equal(fill("c", ["x"], "if (x > 1) { 1 } else { 2 }"), "refused: an if with braces isn't read: a choice of two is if c then a else b, as in if x > 1 then 1 else 2");
   assert.equal(fill("d", ["x"], "show(\"a\".len)"), "refused: there's no field named len: Ters's is length(\"a\")");
   assert.equal(fill("e", ["x"], "Math.PI"), "refused: there's no field named PI: π isn't named in the library; write 3.141592653589793");
@@ -555,7 +555,7 @@ test("other languages' if, match, try and panic, and not x > 1", () => {
 // xs.isEmpty that no field has the name, xs[0..2] item at.
 test("xs.head, xs.isEmpty, xs.zip and xs[0..2] are told Ters's", () => {
   const { fill } = session();
-  assert.equal(fill("a", ["xs"], "show(xs.head)"), "refused: head belongs to one case of List; use a match to reach it, or say in the other cases that their field is the same one; the first item is item at(xs, 0, otherwise), the rest drop(xs, 1)");
+  assert.equal(fill("a", ["xs"], "show(xs.head)"), "refused: head belongs to one case of List; use a match to reach it, or say in the other cases that their field is the same one; the first item is item at(xs, 0, stand-in), the rest drop(xs, 1)");
   assert.equal(fill("b", ["xs"], "show(xs.isEmpty)"), "refused: there's no field named isEmpty: a list is empty when xs = []");
   assert.equal(fill("c", ["xs"], "show(xs.zip(xs))"), "refused: there's no function named xs.zip: a function is called on the value, as in zipped(xs, xs)");
   assert.equal(fill("d", ["xs"], "show(xs[0..2])"), "refused: [0..2] isn't Ters: a part of a list is take(drop(xs, 0), 2)");
@@ -614,7 +614,7 @@ test("is, new, triple quotes and raw texts as Ters writes them", () => {
 // (xs.pop() as pop(xs), xs.insert(0, 1) as insert(xs, 0, 1)).
 test("a list's methods that change it in place, insert, extend, divmod and isinstance", () => {
   const { fill } = session();
-  assert.equal(fill("a", ["xs"], "show(xs.pop())"), "refused: there's no function named xs.pop: a list is never changed in place: its last item is item at(reverse(xs), 0, otherwise), the rest take(xs, length(xs) − 1)");
+  assert.equal(fill("a", ["xs"], "show(xs.pop())"), "refused: there's no function named xs.pop: a list is never changed in place: its last item is item at(reverse(xs), 0, stand-in), the rest take(xs, length(xs) − 1)");
   assert.equal(fill("b", ["xs"], "show(xs.clear())"), "refused: there's no function named xs.clear: a list is never changed in place: an empty one is []");
   assert.equal(fill("c", ["xs"], "show(xs.copy())"), "refused: there's no function named xs.copy: a list is never changed in place, so xs needs no copy");
   assert.equal(fill("d", ["xs"], "show(xs.insert(0, 1))"), "refused: there's no function named xs.insert: a function is called on the value, as in inserted at(xs, 0, 1)");
@@ -642,9 +642,9 @@ test("let, ranges with their numbers, and a list's last and first", () => {
   assert.equal(fill("a", ["x"], "show(let y = 1 in y)"), "refused: let isn't Ters: a step is written y = 1; y + 1");
   assert.equal(fill("b", ["x"], "show(1 to 5)"), "refused: 1 to 5 isn't Ters: the Ints from 1 to 5 are range from(1, 6), the end left out");
   assert.equal(fill("c", ["x"], "show(1 until 5)"), "refused: 1 until 5 isn't Ters: the Ints from 1 up to 5 are range from(1, 5), the end left out");
-  assert.equal(fill("d", ["xs"], "show(xs.at(-1))"), "refused: there's no function named xs.at: the last item is item at(reverse(xs), 0, otherwise)");
-  assert.equal(fill("e", ["xs"], "show(xs.last)"), "refused: there's no field named last: the last item is item at(reverse(xs), 0, otherwise)");
-  assert.match(fill("f", ["xs"], "show(xs.first)"), /; if xs is a list, its first item is item at\(xs, 0, otherwise\)$/);
+  assert.equal(fill("d", ["xs"], "show(xs.at(-1))"), "refused: there's no function named xs.at: the last item is item at(reverse(xs), 0, stand-in)");
+  assert.equal(fill("e", ["xs"], "show(xs.last)"), "refused: there's no field named last: the last item is item at(reverse(xs), 0, stand-in)");
+  assert.match(fill("f", ["xs"], "show(xs.first)"), /; if xs is a list, its first item is item at\(xs, 0, stand-in\)$/);
 });
 
 // I731: xs.sort((a, b) => a - b) was told sort(xs, …), which takes one
@@ -736,7 +736,7 @@ test("all(…) where a Bool goes names all pass", () => {
 // I738: head xs said only "nothing is named head xs here".
 test("Haskell's list words with their input by a space", () => {
   const { fill } = session();
-  assert.equal(fill("a", ["xs"], "show(head xs)"), "refused: head xs isn't read: a list's first item is item at(xs, 0, otherwise)");
+  assert.equal(fill("a", ["xs"], "show(head xs)"), "refused: head xs isn't read: a list's first item is item at(xs, 0, stand-in)");
   assert.equal(fill("b", ["xs"], "show(tail xs)"), "refused: tail xs isn't read: a list without its first item is drop(xs, 1)");
   assert.equal(fill("c", ["xs"], "show(null xs)"), "refused: null xs isn't read: whether a list is empty is xs = []");
   assert.equal(fill("d", ["xs"], "show(init xs)"), "refused: init xs isn't read: a list without its last item is take(xs, length(xs) - 1)");
@@ -754,7 +754,7 @@ test("as list names items of and entries of", () => {
 test("a List's item at with two inputs leads whichever words is meant", () => {
   const { fill } = session();
   fill("words", ["t"], 'split(t, " ")');
-  const msg = "refused: item at takes 3 inputs, given 2 (a List's item at takes what it gives past the end too, as in item at(xs, i, otherwise))";
+  const msg = "refused: item at takes 3 inputs, given 2 (a List's item at takes what it gives past the end too, as in item at(xs, i, stand-in))";
   assert.equal(fill("a", ["x"], 'show(first(value of(item at(sort by(words(x), (w) => length(w)), 0)), else ""))'), msg);
   assert.equal(fill("b", ["x"], "show(item at(sort by(words(x), (w) => length(w)), 0, \"\"))"), 'b(x) = show(‹item at›(‹sort by›(words(x), (w) => length(w)), 0, ""))');
 });
@@ -906,7 +906,7 @@ test("while (true) {} and loop {} are told there are no loops", () => {
 // I1108: xs.head with no xs said only "nothing is named xs here".
 test("head and tail on a name nothing has are told the Ters form", () => {
   const { fill } = session();
-  assert.equal(fill("a", ["x"], "show(xs.head)"), "refused: nothing is named xs here: a list's first item is item at(xs, 0, otherwise); did you mean x?");
+  assert.equal(fill("a", ["x"], "show(xs.head)"), "refused: nothing is named xs here: a list's first item is item at(xs, 0, stand-in); did you mean x?");
   assert.equal(fill("b", ["x"], "show(xs.tail)"), "refused: nothing is named xs here: a list's rest is drop(xs, 1); did you mean x?");
 });
 
@@ -914,7 +914,7 @@ test("head and tail on a name nothing has are told the Ters form", () => {
 // operator starts it".
 test("a field read before an operator on a name nothing has says the name", () => {
   const { fill } = session();
-  assert.equal(fill("a", ["x"], "show(xs.head + 1)"), "refused: nothing is named xs here: a list's first item is item at(xs, 0, otherwise); did you mean x?");
+  assert.equal(fill("a", ["x"], "show(xs.head + 1)"), "refused: nothing is named xs here: a list's first item is item at(xs, 0, stand-in); did you mean x?");
   assert.equal(fill("b", ["x"], "show(xs.first > 2)"), "refused: nothing is named xs here; did you mean x?");
 });
 
@@ -1162,6 +1162,47 @@ test("another type's field of the same name isn't said beside the program's own"
   s.define("G", "type", [], "g(x: Float64, y: Float64)");
   assert.equal(fill("p", ["z"], 'show(v(1.0, "a").x)'), "refused: v needs Float64 here, got Text");
   assert.equal(fill("q", ["z"], "show(v(1.0, 2.0).x.y)"), "refused: y needs V or G or Event here, got Float64");
+});
+
+// I1139, I1140: on Shape = circle(r) | rect(w, h), rect(1.0).w and
+// rect(1.0, 2.0).r said only "… belongs to one case of Shape".
+test("a field off a case call says the case's count or its own fields", () => {
+  const { s, fill } = session();
+  s.define("Shape", "type", [], "circle(r: Float64)");
+  s.addCase("Shape", "rect(w: Float64, h: Float64)");
+  assert.equal(fill("p", ["z"], "show(rect(1.0).w)"), "refused: rect takes 2 inputs, given 1");
+  assert.equal(fill("q", ["z"], "show(rect(1.0, 2.0).r)"), "refused: rect has no field named r: its fields are w and h");
+  assert.match(fill("u", ["z"], "show(circle(1.0).r)"), /^refused: r belongs to one case of Shape; use a match/);
+});
+
+// I1141-I1143 (Language lane, library-books probe): a field the program's
+// Book hasn't, a field named bare as set's first input, and sort given a
+// comparator, each said something pointing elsewhere.
+test("library-books: a missing field, a bare field in set and sort's count", () => {
+  const { s, fill } = session();
+  s.define("Book", "type", [], "book(title: Text, year: Int, out: Bool)");
+  assert.equal(fill("p", ["z"], 'show(book("Dune", 1965, false).name)'), "refused: Book has no field named name: its fields are title, year and out");
+  assert.equal(fill("q", ["b"], "set(out, b, true)"), "refused: out is a field of Book: set takes it as a path, set((b) => b.out, b, …)");
+  assert.equal(fill("u", ["z"], "show(sort([3, 1, 2], (a, b) => a < b))"), "refused: sort takes 1 input, given 2: sort with(list, order) takes an order of two items, sort by(list, key) a key");
+});
+
+// I1144, I1145 (newcomer probe on a Book type): the hints' `otherwise`
+// copied as written, and first given a list with else none.
+test("otherwise written out and first of a list are told", () => {
+  const { s, fill } = session();
+  s.define("Book", "type", [], "book(title: Text, year: Int, out: Bool)");
+  assert.equal(fill("p", ["xs"], "item at(xs, 0, otherwise 1)"), "refused: otherwise isn't written: the value given when there's none goes alone, as in item at(xs, i, 1)");
+  assert.equal(fill("q", ["m"], 'value at(m, "a", otherwise size(m))'), "refused: otherwise isn't written: a key the map hasn't got gives no answer, and first(value at(m, k), else size(m)) gives size(m) then");
+  assert.match(fill("u", ["bs"], "first(sort by(bs, (b) => -b.year), else none)"), /^refused: first's search gives List Book and its else gives Optional a, but both must be one type; a list's first item is item at\(xs, 0, stand-in\)/);
+});
+
+// I1146: hints wrote item at's last input as `otherwise`, which reads as
+// something to type; value at(m, k, 0), as a newcomer writes a default,
+// said only that value at takes 2 inputs.
+test("hints write a stand-in, and value at's default is first's else", () => {
+  const { fill } = session();
+  assert.equal(fill("p", ["xs"], "show(xs!!0)"), "refused: !! isn't Ters: the item at a position is item at(xs, 0, stand-in)");
+  assert.equal(fill("q", ["m", "k"], "value at(m, k, 0)"), "refused: value at takes 2 inputs, given 3: a key the map hasn't got gives no answer, and first(value at(m, k), else d) gives d then");
 });
 
 // I514: a reason that holds whichever meaning is taken leads, alone: a
