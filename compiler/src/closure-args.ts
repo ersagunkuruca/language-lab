@@ -405,6 +405,23 @@ function liftClosures(ir: CoreIR): void {
     for (const [k, c] of C) if (c.g >= 0 && capShape(funcs[c.g]) === null) drop(k);
     if (!changed) for (const [k, c] of C) if (c.g < 0) drop(k);
   }
+  // A pair dropped at the end (its code never known) leaves calls that
+  // give its input on to another pair: those go too, until none does. So
+  // do those a pair's code makes, giving one of its own inputs on: its
+  // copy made below (liftedCode) numbers its inputs anew, and they aren't
+  // spread there, so nothing is lifted then (fuzz, a handler's finish
+  // under map: I838).
+  for (let again = true; again;) {
+    again = false;
+    const codes = new Set([...C.values()].map((c) => c.g));
+    funcs.forEach((h, hk) => {
+      const walk = (e: SExpr) => {
+        if (e.k === "call") e.args.forEach((a, m) => { if (a.k === "local" && C.has(key(e.fn, m)) && !C.has(key(hk, a.i))) { C.delete(key(e.fn, m)); again = true; } else if (a.k === "local" && C.has(key(e.fn, m)) && codes.has(hk)) { C.clear(); again = false; } });
+        kids(e).forEach(walk);
+      };
+      walk(h.body);
+    });
+  }
   if (!C.size) return;
   const shapeOf = (g: number) => capShape(funcs[g])!;
   // Each function's inputs: old local -> new locals.
