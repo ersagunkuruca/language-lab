@@ -184,6 +184,48 @@ Until step 1 lands, no stress combinations of effects get probed. A target
 bug in effects is fixed only when an example, a bigger-program round or the
 random fuzz hits it. Otherwise the program gets one clear refusal.
 
+## Step 1 done, step 2 begun (12-12)
+
+Step 1 landed as I834 (#4289, after a revert of #4280 for simulated on
+WebAssembly), then I835 to I837 (#4295, #4301, #4304). Every handler in the
+examples whose cases answer in place is passed as a value on all three
+targets. Across the whole compiler suite, the old handler stacks are now
+reached only by handlers around a search (all, first), by `seeded`, and by
+tests that call the backend directly. The stacks stay until searches move
+into the pass.
+
+Search-heavy examples before step 2 (compiler/gaps/bench-searches.ts,
+fastest of 3, wall time including node's start-up of about 18 ms):
+
+| example | JavaScript | WebAssembly | native |
+| --- | --- | --- | --- |
+| queens-count | 127 ms | 52 ms | 9 ms |
+| queens-first | 31 ms | 20 ms | 2 ms |
+| divisors | 103 ms | 75 ms | 24 ms |
+| collatz | 284 ms | 179 ms | 39 ms |
+
+Step 2's plan, one small PR each:
+
+- **2a.** These numbers, and the bench.
+- **2b.** Choice passed as a value too. A function on a search's path takes
+  one more input, where its answers go: a function from an answer to
+  "stop", which returns "stop" itself. `one of(xs)` calls it for each item
+  until one says stop, `fail()` gives "go on", and `all`, `count`, `first`
+  and `optional` give the path the one that collects, counts or stops at
+  the first. That is the shape scalar.ts's `several` functions already
+  have (a continuation, an i32 back), written once in the pass instead of
+  per target. Only paths whose other effects answer in place, to begin
+  with. Each target needs a cell for what the search collects, which it
+  already has.
+- **2c.** Handlers around a search are passed as values then too: the
+  path is plain code, so a case that acts (I821's put state) is called
+  where it was performed.
+- **2d.** The `several` lowering is refused for the shapes the pass covers,
+  then removed once nothing reaches it. What it still covers (searches
+  whose paths wait or take the rest) moves with step 3.
+
+Each PR is measured against the table above.
+
 ## What Ersagun decides
 
 - Whether to start step 1.
