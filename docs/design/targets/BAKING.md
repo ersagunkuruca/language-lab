@@ -192,6 +192,13 @@ Each target finds the bytes its own way:
   lightmaps.
 - **G16c**: native and WebAssembly. Run the bake as C where there is a
   C compiler, with the file beside the executable or preopened.
+  Native reads them now (G16c1, for G29f5): C's world gives `baked bytes`
+  and the word readers (c-rt.ts `world.bakedBytes`, `world.bakedInt32`,
+  `world.bakedFloat32`, `world.bakedFloat64`), the file looked for where
+  TERS_BAKED says, then in `baked/` beside the program, then in a Mac
+  app's Resources, then where it runs. The bake itself still runs as
+  compiled JavaScript at build time. WebAssembly keeps the prelude's none.
+  Test: compiler/test/c-baked.test.ts.
 - **G16d**: the decisions entry, and build-web baking what the weighing
   keeps (G16d1, done), with the bytes and the weighing kept in the store
   so a rebuild runs nothing (G16d2, done).
