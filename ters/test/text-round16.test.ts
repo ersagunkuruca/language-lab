@@ -1214,6 +1214,17 @@ test("texts added and text of a number are told", () => {
   assert.equal(fill("q", ["s"], 's.name ++ ": " ++ text(s.score)'), "refused: text needs () -[View]-> Text here, got Int: text draws a view's text on a page; show gives a value's text, as in show(n)");
 });
 
+// I1149, I1150 (newcomer probe on a Move type of two cases): a case with
+// fields written bare in an equality, and a case written without fields
+// whose value reads them off the matched name.
+test("a bare case compared and a field read off the matched name are told", () => {
+  const { s, fill } = session();
+  s.define("Move", "type", [], "deposit(amount: Int)"); s.addCase("Move", "withdraw(amount: Int)");
+  assert.equal(fill("p", ["ms"], "keep(ms, (m) => m = deposit)"), "refused: deposit is a case with a field, written here without it: a match tells cases apart, as in match m, then deposit(amount) → true and otherwise → false");
+  assert.equal(fill("q", ["m"], "match m\n  deposit → m.amount\n  withdraw → -m.amount"), "refused: the case deposit → names its field amount: write amount, not m.amount");
+  assert.doesNotMatch(fill("r", ["m"], "match m\n  deposit → amount\n  withdraw → -amount"), /^refused/);
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {
