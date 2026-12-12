@@ -6698,6 +6698,20 @@ the 10% a step must buy, so it is not built.
 After G30a and G30b a tick compiled to JavaScript costs about 8 µs,
 from 13.7 µs.
 
+**GL6 (found after G30b, G30d, done). Numbers given back through the
+part registers were heap numbers.** With the motes given to `risen` as
+parts, the profile still put 80% in the map and 8% in the collector.
+call-parts.ts gives a call's parts after the first back in registers,
+`let p$3, p$4, …` shared by the module's functions. V8 keeps a number
+stored in such a shared `let` as a heap number, made at each write:
+four for every mote, 240 motes a tick. A Float64 register is now a
+slot of a Float64Array (`p$f[k]`) and a Float32 one a slot of a
+Float32Array (`p$g[k]`), as a Float32 is kept everywhere (C309). The
+first landing put both in one Float64Array, which c-float32.test.ts
+refuses; it was reverted (#4305) and landed again. 360,000 ticks
+compiled to JavaScript take 1.25 s, from 3.2 s: a tick is about 3 µs,
+near native's 3.2 µs and 3x the hand-written JavaScript.
+
 **GL4. Whole-number checks on the tick counters.** `f.clock + 1`,
 `f.down + 1` and `tick + 1` each check that they fit in a small integer
 (`> -268435456 && < 268435456`, else `rt12`). The counters are bounded
