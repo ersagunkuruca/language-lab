@@ -640,7 +640,17 @@ export class Session {
     if (!r.ok) return r;
     // The new hole that is a function's body: where the body goes.
     const inside = subtree(r.code, hole).filter((x) => !before.has(x) || x === hole);
-    const bodies = inside.filter((x) => { const n = r.code.nodes[x]; return n?.kind === "lambda" && r.code.nodes[n.body]?.kind === "hole" && !before.has(n.body); }).map((x) => (r.code.nodes[x] as NodeOf<"lambda">).body);
+    let bodies = inside.filter((x) => { const n = r.code.nodes[x]; return n?.kind === "lambda" && r.code.nodes[n.body]?.kind === "hole" && !before.has(n.body); }).map((x) => (r.code.nodes[x] as NodeOf<"lambda">).body);
+    // I1136: a function with steps before another whose body is on lines
+    // too, map(map(xs, (y) =>⏎ steps), (y) =>⏎ first(…)): the later one is
+    // read first, inside, and the earlier one's □ is already in its text,
+    // so two bodies are holes. Ours is the one at our □, in reading order.
+    if (bodies.length > 1) {
+      const k = (around.split("\n").slice(0, at).join("\n").match(/=>\s*□/g) ?? []).length;
+      const order = T.readingOrder(r.code, hole);
+      const ours = [...bodies].sort((a, b) => order.indexOf(a) - order.indexOf(b))[k];
+      bodies = ours && order.includes(ours) ? [ours] : bodies;
+    }
     if (bodies.length !== 1) return { ok: false, reason: `${lines[at].trim()} doesn't read as a function whose body is on the lines after it` };
     return this.fill(r.code, r.names, bodies[0], dedent(body), def, as);
   }

@@ -1926,6 +1926,16 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     // interface's operation: double(x) (BACKLOG E139). An operation comes
     // before a constructor of the same name, as the palette offers it.
     const callable = (id: Id) => !["binder", "field"].includes(code.nodes[id]?.kind) || isOperation(code, id);
+    // I1135: a field read off a tall value is printed by views as a call,
+    // second(\n  tuple(…)\n), and that didn't read back ("there's no
+    // function named second"): it is the field read it was printed from.
+    // A function of the name that takes another count (first(search, else))
+    // isn't meant either when what's given is a tuple written out.
+    const tupled = /^\s*(?:tuple\s*)?\(/.test(parts[0] ?? "") && (topLevel(parts[0].trim().replace(/^tuple\s*\(/, "(").slice(1, -1))?.length ?? 0) > 1;
+    // Only a tuple's part or a field of the program's own types: head(xs)
+    // or size(t) of a library type's field is told as a function's name.
+    const ownField = Object.keys(names).some((id) => names[id] === call[1] && code.nodes[id]?.kind === "field" && (tupled || !fromLibrary(id)));
+    if (parts.length === 1 && !named && ownField && Object.keys(names).every((id) => names[id] !== call[1] || !callable(id) || (tupled && code.nodes[id]?.kind !== "variant" && inputCount(code, id) > 1))) return typedOut(`(${parts[0]}).${call[1]}`, code, names, scope);
     // A case the library keeps private is never one of a program's
     // meanings (E220: clinic's ratio(a, b) was read as Rational's ratio);
     // the program's own come first (fromLibrary, leaveOpen).
@@ -2640,7 +2650,8 @@ function fieldsTold(code: Code, names: Names, info: Info, scope: Map<string, Id>
 // inputs, other than the count given (I1134).
 function miscounted(code: Code, t: Typed, names: Names): { name: string; k: number; given: number } | null {
   if ("op" in t) {
-    const ks = new Set((t.alts ?? [t.op]).map((a) => inputCount(code, a)));
+    // A case takes its fields (I1134: g(1.0).x of a case of two).
+    const ks = new Set((t.alts ?? [t.op]).map((a) => code.nodes[a]?.kind === "variant" ? (code.nodes[a] as NodeOf<"variant">).fields.length : inputCount(code, a)));
     const k = [...ks][0];
     if (!t.glyph && !t.listed && ks.size === 1 && k > 0 && k !== t.args.length && names[t.op]) return { name: names[t.op], k, given: t.args.length };
   }

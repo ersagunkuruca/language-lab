@@ -1127,6 +1127,32 @@ test("a call given fewer inputs than every meaning takes is said alone", () => {
   assert.equal(fill("p", ["x"], "show(scale(v(1.0, 2.0)).x)"), "refused: scale takes 2 inputs, given 1");
 });
 
+// I1135: a field read off a tall value is printed as a call, second(⏎
+// tuple(…)⏎), and that didn't read back: "there's no function named second".
+test("a field read printed as a call reads back as the field read", () => {
+  const { fill } = session();
+  assert.equal(fill("p", ["x"], "show(second(\n  tuple(\n    x,\n    4\n  )\n))"), "p(x) = show((x, 4).second)");
+  assert.equal(fill("q", ["x"], "show(first(tuple(x, 4)))"), "q(x) = show((x, 4).first)");
+});
+
+// I1136: a function with steps, then another whose body is on its own
+// lines, in one call, was refused "(y) => doesn't read as a function whose
+// body is on the lines after it": both bodies were holes when the first
+// was read.
+test("two functions with bodies on lines in one call both read back", () => {
+  const { fill } = session();
+  const text = "show(\n  map(\n    map(\n      [1],\n      (y) =>\n        z = y\n        z · 2\n    ),\n    (y) =>\n      first(\n        quotient(y, 2),\n        else 1\n      )\n  )\n)";
+  assert.match(fill("p", ["x"], text), /^p\(x\) =\nshow\(/);
+});
+
+// I1137 (Language lane glider probe 3): g(1.0).x, a case of two given
+// one, said only "x belongs to one case of Mark": a case takes its fields.
+test("a case given fewer fields with a field read off it says the count", () => {
+  const { s, fill } = session();
+  s.define("G", "type", [], "g(x: Float64, y: Float64)");
+  assert.equal(fill("p", ["z"], "show(g(1.0).x)"), "refused: g takes 2 inputs, given 1");
+});
+
 // I514: a reason that holds whichever meaning is taken leads, alone: a
 // print of what has Choice was said as second's other tuple sizes.
 test("an action under an open Choice is said first, not second's other tuple sizes", () => {

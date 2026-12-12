@@ -2242,3 +2242,19 @@ test("a definition given one value twice reads its products as squares (I933)", 
   text("define", { name: "q", kind: "function", params: ["x", "y"] });
   assert.match(text("replace", { at: "q", find: "□", text: "sqrt(sq(x, y))" }), /q#\w+ : \(Float64, Float64\) -\[Choice\]-> Float64/);
 });
+
+// I934: `if a > b then 1.0 / (a - b) else 7.0` kept its Choice where its
+// inputs aren't known: the test a > b said nothing of a − b.
+test("a divide by a − b where a > b holds needs no first (I934)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  text("open", { path: dir });
+  text("define", { name: "gap", kind: "function", params: ["a", "b"] });
+  assert.match(text("replace", { at: "gap", find: "□", text: "if a > b then 1.0 / (a - b) else if b > a then 1.0 / (b - a) else 7.0" }), /gap#\w+ : \(a, a\) -\[a's Ordered\]-> a/);
+  // a ≥ b leaves a − b possibly 0, and b − a is below 0 where a > b: no answer for 0.
+  text("define", { name: "near", kind: "function", params: ["a", "b"] });
+  assert.match(text("replace", { at: "near", find: "□", text: "if a >= b then 1.0 / (a - b) else 7.0" }), /near#\w+ : [^\n]*a's Division/);
+});
