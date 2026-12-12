@@ -89,6 +89,12 @@ MSL or HLSL printers could replace it per platform later.
    drives the frames. Keys come from the desktop input that exists.
    build.sh fetches wgpu-native. The hand-run "macOS app" workflow builds
    the glider, flies it for a few seconds, and saves a screenshot.
+   Built (12-12): macos-app.ts writes gpu.c (c-gpu.ts `gpuSource`) when
+   the page renders frames, and Screen.m's `u_gpu` keeps a CAMetalLayer
+   per canvas. The "macOS app" workflow (by hand, program glider-page)
+   drew on the runner's Apple Paravirtual device, Metal, with no errors.
+   A runner with no GPU would use the platform's fallback adapter, and
+   one with none at all says so once and leaves the canvas blank.
 4. **G29f4 Windows.** The same on the window's HWND (D3D12 underneath),
    in windows-app.ts, with build.bat fetching the dll. The "Windows app"
    workflow does the same check.
