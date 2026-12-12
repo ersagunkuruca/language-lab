@@ -218,7 +218,7 @@ static int64_t lab__i64_range_split(double x) {
 }` : ""}`;
 // std's Table's runtime functions, one copy per table type (C63h).
 const TABLE_FN = /^table\.(\w+)\.t(\d+)(?:\.e(\d+))?$/;
-const LIST_TEXT = "std.list<type.string<>>", OPTION_TEXT = "std.optional<type.string<>>", OPTION_INT = "std.optional<type.int<>>", LIST_INT = "std.list<type.int<>>", BYTES_T = "std.bytes<>", FILE_INFO_T = "std.file info<>", FILE_KIND_T = "std.file kind<>", LOCALE_T = "std.locale<>";
+const LIST_TEXT = "std.list<type.string<>>", OPTION_TEXT = "std.optional<type.string<>>", OPTION_INT = "std.optional<type.int<>>", LIST_INT = "std.list<type.int<>>", BYTES_T = "std.bytes<>", FILE_INFO_T = "std.file info<>", FILE_KIND_T = "std.file kind<>", LOCALE_T = "std.locale<>", OPTION_BYTES = "std.optional<std.bytes<>>";
 
 // The runtime of counted cells. A null cell (a box's value before the
 // search sets it) is never counted.
@@ -942,7 +942,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   // A file's Bytes kept as the bytes they are (C350, c-rt.ts world.rawBytes):
   // a Bytes's list read through lab__bytes_list, and `array of` its items
   // (the library's `byte array of bytes`) a byte a slot straight from them.
-  const rawBytes = lowered.records.some((r) => r.key === BYTES_T) && funcs.some((f) => walk(f.body).some((e) => e.k === "world" && (e.op === "readBytes" || e.op === "askForFile")));
+  const rawBytes = lowered.records.some((r) => r.key === BYTES_T) && funcs.some((f) => walk(f.body).some((e) => e.k === "world" && (e.op === "readBytes" || e.op === "askForFile" || e.op === "bakedBytes")));
   // The functions that give a Bytes's items: one Bytes in, its list out.
   const byteItems = new Set(rawBytes ? funcs.flatMap((f, i) => { const g = f.body.k === "let" && f.body.body.k === "local" && f.body.body.i === f.body.i ? f.body.value : f.body; return f.params.length === 1 && g.k === "get" && g.t.key === BYTES_T && g.i === 0 && g.rec.k === "local" && g.rec.i === 0 ? [i] : []; }) : []);
   // `array of` those items (the library's `byte array of bytes`): a byte a
@@ -1161,11 +1161,15 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
     }
     // A Locale's struct (C315).
     if (fn === "world.myLocale") return { cons: "", nil: "", type: 0, tag: 0, head: 0, record: sname.get(LOCALE_T)! };
-    const bytes = fn === "world.keptBytes" || fn === "world.keptAddBytes" || fn === "world.readBytes" || fn === "world.writeBytes" || fn === "world.putBytes" || fn === "world.offerFile" || fn === "world.askForFile" || fn === "world.rawBytes";
+    const bytes = fn === "world.keptBytes" || fn === "world.keptAddBytes" || fn === "world.readBytes" || fn === "world.writeBytes" || fn === "world.putBytes" || fn === "world.offerFile" || fn === "world.askForFile" || fn === "world.rawBytes" || fn.startsWith("world.baked");
     const d = data.get(fn === "world.readLine" || fn === "world.keptLine" || fn === "world.environmentVariable" ? OPTION_TEXT : fn === "world.keptOpen" ? OPTION_INT : bytes ? LIST_INT : fn.startsWith("world.") ? LIST_TEXT : runtime(fn).list ?? LIST_TEXT)!;
     if (bytes) {
       const tag = d.cases.findIndex((c) => c.fields.length > 0);
-      return { cons: cname(d, tag), nil: cname(d, 1 - tag), type: tnum.get(d.key)!, tag, head: d.cases[tag].fields.findIndex((x) => x.t !== d), record: sname.get(BYTES_T), raw: rawBytes };
+      // A bake's (G16c): Optional Bytes's cells too.
+      const o = fn === "world.bakedBytes" ? data.get(OPTION_BYTES) : undefined, some = o ? o.cases.findIndex((c) => c.fields.length > 0) : -1;
+      if (fn === "world.bakedBytes" && !o) throw new Error("baked bytes's Optional Bytes isn't a type the program has");
+      const opt = o ? { some: cname(o, some), none: cname(o, 1 - some), type: tnum.get(o.key)!, tag: some, head: 0 } : undefined;
+      return { cons: cname(d, tag), nil: cname(d, 1 - tag), type: tnum.get(d.key)!, tag, head: d.cases[tag].fields.findIndex((x) => x.t !== d), record: sname.get(BYTES_T), raw: rawBytes, ...(opt ? { opt } : {}) };
     }
     const tag = d.cases.findIndex((c) => c.fields.length > 0);
     return { cons: cname(d, tag), nil: cname(d, 1 - tag), type: tnum.get(d.key)!, tag, head: d.cases[tag].fields.findIndex((x) => x.t !== d) };
