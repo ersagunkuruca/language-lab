@@ -57,6 +57,14 @@ const programs: Program[] = [
     defs: [["pick", [], "{ b = one of([1, 2, 3]); ask(\"base\") + b }"]],
     main: "print(show(all(handle pick(); ask(q) → 3)))",
   },
+  {
+    // Functions kept in a list (list of's items) take the cases as any
+    // value does (I836).
+    want: "[5, 6]\n",
+    effects: [["Ask", "ask(q: Text) returns Int"]],
+    defs: [],
+    main: "print(show(handle { fs = [() => ask(\"a\"), () => ask(\"b\") + 1]; map(fs, (f) => f()) }; ask(q) → 5))",
+  },
 ];
 
 const runWasi = (dir: string, wasm: string) => {
