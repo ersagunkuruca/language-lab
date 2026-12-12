@@ -226,6 +226,20 @@ Step 2's plan, one small PR each:
 
 Each PR is measured against the table above.
 
+Where it stands (12-12): 2b landed as compiler/src/searches.ts (#4317,
+I839). It runs before step 1's pass, so 2c came with it: a handler around
+all, count or first is passed as a value, and I821's put state runs
+where it was performed. With it on, the whole compiler suite passed
+(1021 tests) and the table above is unchanged, because every example
+there is left to the targets: queens has a fold on its path, and
+divisors and collatz are pure. Pure searches stay with the targets on
+purpose. Transforming them lost the native thread search (divisors 25 →
+32 ms, collatz 41 → 85 ms). So the pass is on by default (I840,
+TERS_NO_SEARCHES turns it off). What it leaves, the whole program as
+written when one search is: paths that wait or perform later effects,
+folds, relations and handlers on a path, and builtins given choosing
+functions.
+
 ## What Ersagun decides
 
 - Whether to start step 1.
