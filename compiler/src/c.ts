@@ -75,6 +75,7 @@ const U64OPS: Partial<Record<Op, string>> = { u64add: "+", u64sub: "-", u64mul: 
 import { SITES, STOPS } from "./stops.ts";
 import { fails, isDual, isFloat32, keyList, listSteps, isArray, isTable, isData, isFn, isRecord, kids, mapKids, OPS, poolHeld, type AType, type TType, type DType, type FType, type LType, type CoreIR, type Op, type RType, type SExpr, type SFunc } from "./scalar.ts";
 import { frames } from "./frames.ts";
+import { gpuDraws, type DrawSite, type Leaf } from "./gpu-draws.ts";
 
 // What a C compiler needs to keep the evaluator's numbers. -fwrapv: fdlibm
 // shifts signed ints past their top bit (pow's test for an odd exponent).
@@ -996,10 +997,20 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
     if (!new RegExp(`\\b${hostName(h.op)}\\s*\\(`).test(opts.hosts.c)) return `hosts/c.c has no answer for ${h.name} (${h.op}): no ${hostName(h.op)}`;
     return null;
   };
+  // The page's draws' sites (G29f1); one C can't pack yet is refused.
+  const drawn = lowered.drawSites?.length ? gpuDraws(lowered) : { sites: {} as Record<number, DrawSite>, refused: new Map<number, string>() };
+  const drawWhy = (fn: string): string | null => {
+    const m = /^frame\.draw:(\d+)$/.exec(fn);
+    if (!m) return null;
+    const site = drawn.sites[Number(m[1])];
+    return !site ? `its draw isn't drawn on the GPU: ${drawn.refused.get(Number(m[1])) ?? "no site"}` : site.textures?.length || site.lists?.length ? "its draw samples a texture or reads a captured Array, which C doesn't pack yet" : null;
+  };
   funcs.forEach((f, i) => {
     const t = [...f.locals, f.result].map(why).find(Boolean);
     if (t) return refused.set(i, t);
-    const k = walk(f.body).find((e) => !PRINTED.has(e.k) || (e.k === "rt" && e.fn !== "derived" && (isPerform(e.fn) ? !!hostWhy(e.fn) : !isStack(e.fn) && !isFiber(e.fn) && !isPar(e.fn) && !isSplit(e.fn) && !RT_C.has(e.fn) && !ARRAY_FN.test(e.fn) && !TABLE_FN.test(e.fn) && !I64_FN.test(e.fn))) || (e.k === "world" && !RT_C.has(`world.${e.op}`)));
+    const dk = walk(f.body).find((e) => e.k === "rt" && !!drawWhy(e.fn));
+    if (dk && dk.k === "rt") return refused.set(i, drawWhy(dk.fn)!);
+    const k = walk(f.body).find((e) => !PRINTED.has(e.k) || (e.k === "rt" && e.fn !== "derived" && (isPerform(e.fn) ? !!hostWhy(e.fn) : !isStack(e.fn) && !isFiber(e.fn) && !isPar(e.fn) && !isSplit(e.fn) && !RT_C.has(e.fn) && !/^frame\.draw:\d+$/.test(e.fn) && !ARRAY_FN.test(e.fn) && !TABLE_FN.test(e.fn) && !I64_FN.test(e.fn))) || (e.k === "world" && !RT_C.has(`world.${e.op}`)));
     if (k) refused.set(i, k.k === "rt" ? hostWhy(k.fn) ?? `${k.fn} isn't in C's runtime` : k.k === "world" ? `the world's ${k.op} isn't in C's runtime` : `${k.k} isn't printed as C`);
   });
   const callees = (e: SExpr) => walk(e).flatMap((x) => (x.k === "call" ? [x.fn] : x.k === "closure" ? [x.fn, ...(x.d !== undefined ? [x.d] : [])] : []));
@@ -1061,7 +1072,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
       // A runtime function that makes or takes a list of texts (split,
       // join all): its list type, though no function here names it.
       if (e.k === "rt" && isPar(e.fn)) collect(e.host!.t);
-      if (e.k === "rt" && e.fn !== "derived" && !a && !tb && !isPerform(e.fn) && !isStack(e.fn) && !isFiber(e.fn) && !isPar(e.fn) && !isSplit(e.fn)) {
+      if (e.k === "rt" && e.fn !== "derived" && !/^frame\.draw:\d+$/.test(e.fn) && !a && !tb && !isPerform(e.fn) && !isStack(e.fn) && !isFiber(e.fn) && !isPar(e.fn) && !isSplit(e.fn)) {
         const r = runtime(e.fn);
         if (r.result === "list" || r.params.some(([, t]) => t === "list")) { const d = lowered.data.find((x) => x.key === (r.list ?? LIST_TEXT)); if (d) collect(d); }
       }
@@ -1087,7 +1098,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   // array's view (C327c: its buffer, start and length, the buffer counted).
   const sn = (t: LType) => (isArray(t) ? aname.get(t.key)!.view : sname.get((t as RType).key)!);
   // Whether a value of t is a cell, or holds counts (an Int may be a cell).
-  const cell = (t: LType) => t === "text" || isData(t) || isFn(t) || isTable(t) || (isRecord(t) && !!t.mutable);
+  const cell = (t: LType) => t === "text" || t === "host" || isData(t) || isFn(t) || isTable(t) || (isRecord(t) && !!t.mutable);
   const counted = (t: LType): boolean => cell(t) || t === "int" || isArray(t) || (isRecord(t) && t.fields.some((x) => counted(x.t)));
   // A fold's stack (scalar.ts framesOf, C327d): the values its loop down
   // passed, which only that loop and its loop up see, each using it once.
@@ -1125,6 +1136,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
       const t = lowered.arrays[Number(col[4])];
       return col[1] === "length" ? rtType(`array.length.a${col[4]}`) : col[2] !== undefined ? (t.item as RType).fields[Number(col[2])].t : t;
     }
+    if (/^frame\.draw:\d+$/.test(fn)) return "host";
     const r = runtime(fn), a = ARRAY_FN.exec(fn), tb = TABLE_FN.exec(fn);
     if (tb) {
       const t = lowered.tables[Number(tb[2])];
@@ -1352,7 +1364,88 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   }
   for (const [i, ps] of [...lent]) if (!ps.size) lent.delete(i);
   const bnames = new Map([...lent.keys()].map((i) => [i, ident(`${names.get(i)}_b`)]));
+  // The page's draws (G29f1): each site's WGSL module and leaves, as
+  // gpu-draws.ts writes them for JavaScript, and the types each draw
+  // that was printed gives its site.
+  const drawsUsed = new Map<number, LType[]>();
   const text = kept.map((i) => func(funcs[i], i));
+  // Each draw printed (G29f1): a function packing its mesh, instances
+  // and captures as its site's words, each leaf a 4-byte word as
+  // gpu-frame.ts `put` writes it (a Float64 as an f32, an Int as an i32,
+  // a Bool as 0 or 1). The mesh is packed once while it is the same
+  // lists (held, so they aren't freed and their addresses taken again),
+  // and shared by the draws made of it; its `gen` tells the host when it
+  // changed.
+  const drawC = (): string[] => {
+    if (!drawsUsed.size) return [];
+    const leafC = (v: string, t: LType, l: Leaf, w: string): string => {
+      let x = v, at: LType = t;
+      for (const j of l.path) {
+        if (!isRecord(at)) throw new Error(`a draw's leaf isn't in a record (${JSON.stringify(l.path)})`);
+        x = at.mutable ? `((${sname.get(at.key)} *)${x})->f${j}` : `${x}.f${j}`;
+        at = at.fields[j].t;
+      }
+      if (at === "f64") return `lab__wf(&${w}, ${x});`;
+      if (isRecord(at) && isFloat32(at)) return `lab__wf(&${w}, ${x}.f0);`;
+      if (at === "int") return `${w} = (uint32_t)(int32_t)(LAB_IS_SMALL(${x}) ? LAB_VAL(${x}) : 0);`;
+      if (at === "int32") return `${w} = (uint32_t)(int32_t)(${x});`;
+      if (at === "i32") return `${w} = (${x}) ? 1u : 0u;`;
+      throw new Error(`a draw's leaf isn't a number or a Bool`);
+    };
+    const listOf = (t: LType) => {
+      if (!isData(t)) throw new Error(`a draw's instances or corners aren't a List (${(t as { name?: string }).name ?? t})`);
+      const c = t.cases.findIndex((x) => x.fields.length > 0), C = cname(t, c);
+      const head = t.cases[c].fields.findIndex((x) => x.t !== t), rest = t.cases[c].fields.findIndex((x) => x.t === t);
+      return { each: (l: string, x: string) => `for (lab_cell *${x} = ${l}; ${x}->tag == ${c}; ${x} = ((${C} *)${x})->f${rest})`, head: (x: string) => `((${C} *)${x})->f${head}`, t: t.cases[c].fields[head].t };
+    };
+    const out = [`static uint32_t lab__mesh_gen = 0;
+static LAB_INLINE void lab__wf(uint32_t *w, double x) { float g = (float)x; memcpy(w, &g, 4); }
+static void lab__mesh_release(lab_mesh *m) { if (--m->rc) return; lab_drop(m->corners); lab_drop(m->tris); free(m); }`];
+    for (const [k, ts] of [...drawsUsed].sort((a, b) => a[0] - b[0])) {
+      const site = drawn.sites[k], [MT, IT, ...CT] = ts;
+      if (!isRecord(MT) || MT.fields.length !== 2) throw new Error("a draw's mesh isn't a Mesh");
+      const mesh = (j: number) => (MT.mutable ? `((${sname.get(MT.key)} *)m)->f${j}` : `m.f${j}`);
+      const corners = listOf(MT.fields[0].t), tris = listOf(MT.fields[1].t), items = listOf(IT);
+      const nu = Math.max(4, Math.ceil(site.caps.reduce((a, l) => a + l.length, 0) / 4) * 4), ip = site.instance.length, cp = site.corner.length;
+      let at = 0;
+      const caps = site.caps.flatMap((ls, j) => ls.map((l) => leafC(`c${j}`, CT[j], l, `d->w[${at++}]`)));
+      out.push(`static lab_mesh *lab__mesh_${k} = 0;
+static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, j) => `${ty(t)} c${j}`)].join(", ")}) {
+  lab_cell *mc = ${mesh(0)}, *mt = ${mesh(1)};
+  lab_mesh *me = lab__mesh_${k};
+  if (!me || me->corners != mc || me->tris != mt) {
+    uint32_t nc = 0, nt = 0;
+    ${corners.each("mc", "x")} nc++;
+    ${tris.each("mt", "x")} nt++;
+    me = malloc(sizeof(lab_mesh) + 4 * ((size_t)nc * ${cp} + nt + 1));
+    if (!me) lab_oom();
+    me->rc = 1; me->nc = nc; me->nt = nt; me->gen = ++lab__mesh_gen; me->corners = mc; me->tris = mt; lab_dup(mc); lab_dup(mt);
+    uint32_t *w = me->w;
+    ${corners.each("mc", "x")} { ${ty(corners.t)} v = ${corners.head("x")}; ${site.corner.map((l, j) => leafC("v", corners.t, l, `w[${j}]`)).join(" ")} w += ${cp}; }
+    ${tris.each("mt", "x")} { ${ty(tris.t)} v = ${tris.head("x")}; ${leafC("v", tris.t, { path: [], kind: "i32" }, "*w")} w++; }
+    if (lab__mesh_${k}) lab__mesh_release(lab__mesh_${k});
+    lab__mesh_${k} = me;
+  }
+  me->rc++;
+  uint32_t n = 0;
+  ${items.each("xs", "x")} n++;
+  lab_draw *d = lab_new(sizeof(lab_draw) + 4 * ((size_t)${nu} + (size_t)n * ${ip}), LAB_DRAW_T, 0);
+  d->site = ${k}; d->n = n; d->nu = ${nu}; d->mesh = me;
+  memset(d->w, 0, 4 * ${nu});
+  ${caps.join("\n  ")}
+  uint32_t *w = d->w + ${nu};
+  ${items.each("xs", "x")} { ${ty(items.t)} v = ${items.head("x")}; ${site.instance.map((l, j) => leafC("v", items.t, l, `w[${j}]`)).join(" ")} w += ${ip}; }
+  ${[drop(MT, "m"), drop(IT, "xs"), ...CT.map((t, j) => (counted(t) ? drop(t, `c${j}`) : ""))].filter(Boolean).join(" ")}
+  return (lab_cell *)d;
+}`);
+    }
+    // The sites, for the host: each one's module, its words for the
+    // captures (a multiple of 4), an instance and a corner, and whether
+    // its colour has an alpha (see-through, drawn without writing depth).
+    const all = Object.keys(drawn.sites).map(Number), most = all.length ? Math.max(...all) + 1 : 0;
+    out.push(`static const ters_draw_site ters_draw_sites[] = {\n${Array.from({ length: most }, (_, k) => { const s = drawn.sites[k]; return s ? `  { ${JSON.stringify(s.wgsl)}, ${Math.max(4, Math.ceil(s.caps.reduce((a, l) => a + l.length, 0) / 4) * 4)}, ${s.instance.length}, ${s.corner.length}, ${s.colour} },` : "  { 0, 0, 0, 0, 0 },"; }).join("\n")}\n  { 0, 0, 0, 0, 0 }\n};\nstatic const int ters_draw_nsites = ${most};`);
+    return out;
+  };
   // Arrays of records kept as columns (C60 c2d): a buffer's slots hold
   // field 0 of every slot, then field 1 of every slot, and so on, where
   // the program reads its items field by field (columns.ts) and nothing
@@ -1393,6 +1486,9 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   const types: string[] = [...arrays.values()].map((a) => `typedef struct { lab_cell *b; uint32_t s, n; } ${aname.get(a.key)!.view}; // an array: n items of buffer b from s`);
   // A file's bytes as they are (C350): a Bytes's list cell then, its list
   // made when first read.
+  // A draw packed for the host (G29f1): its site, its instances' count,
+  // its words (the captures, nu of them, then the instances) and its mesh.
+  if (drawsUsed.size) types.push("#define LAB_DRAW_T 65532", "#include <string.h>", "typedef struct lab_mesh { uint32_t rc, nc, nt, gen; lab_cell *corners, *tris; uint32_t w[]; } lab_mesh; // corners' words, then the triangles' indices", "typedef struct { lab_cell h; int32_t site; uint32_t n, nu; lab_mesh *mesh; uint32_t w[]; } lab_draw;", "static void lab__mesh_release(lab_mesh *m);", "typedef struct { const char *wgsl; int caps, instance, corner, colour; } ters_draw_site;");
   if (rawBytes) types.push("#define LAB_BYTES_T 65533", "typedef struct { lab_cell h; lab_cell *list; uint32_t n; uint8_t b[]; } lab_bytes; // a file's bytes, and their list once read", "static lab_cell *lab__bytes_list(lab_cell *c);");
   for (const r of inOrder) {
     const n = sname.get(r.key)!;
@@ -1487,6 +1583,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
     // while they run; an older one is rerooted when read, so it stays here.
     for (const t of tables.values()) sharesOf.push(`case ${tnum.get(`table ${t.key}`)}: ${tableUsed(t) ? `lab__share_t${t.index}(c);` : "lab_share_no = 1;"} break;`);
   }
+  if (drawsUsed.size) { fieldsOf.push("case LAB_DRAW_T: lab__mesh_release(((lab_draw *)c)->mesh); break;"); if (threads) sharesOf.push("case LAB_DRAW_T: break;"); }
   // A file's bytes give up their list (C350); shared, it is made first.
   if (rawBytes) { fieldsOf.push("case LAB_BYTES_T: lab_dec(((lab_bytes *)c)->list); break;"); if (threads) { sharesOf.push("case LAB_BYTES_T: lab_share(lab__bytes_list(c)); break;"); holdsOf.push("case LAB_BYTES_T: lab__hold(((lab_bytes *)c)->list); break;"); } }
   // A text's view gives up its base (I222).
@@ -1588,6 +1685,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
       : `static lab_cell *lab_m${i} = 0;\nstatic lab_cell *lab_m${i}_make(void) { lab_cell *x = ${names.get(i)}(), *z = 0; lab_forever(x); return __atomic_compare_exchange_n(&lab_m${i}, &z, x, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) ? x : z; }`
       : `static ${ty(funcs[i].result)} lab_m${i}; static int lab_m${i}_has = 0;`)),
     ...(opts.harness ? [`static void lab_memo_clear(void) { ${[...once].map((i) => `if (lab_m${i}_has) { ${counted(funcs[i].result) ? drop(funcs[i].result, `lab_m${i}`) : ""} lab_m${i}_has = 0; }`).join(" ")} }`] : []),
+    ...drawC(),
     "",
     text.join("\n\n"),
     ...(opts.harness ? ["", tests] : []),
@@ -1689,6 +1787,54 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
     const LM = MF && fname.has(MF.key) && isData(MF.result) ? (MF.result as DType) : null;
     const lm = LM && LM.cases.length === 2 ? consOf(LM) : null;
     const M = lm && lm.head >= 0 ? (LM!.cases[lm.c].fields[lm.head].t as DType) : null;
+    // A canvas's frame (G29f1, GPU-DESKTOP.md): its render function's
+    // passes, each draw as its site's words, told to the host, which draws
+    // them on the GPU.
+    const re = ci(A, "std.attribute.render"), RDF = re >= 0 ? (A.cases[re].fields[0].t as FType) : null;
+    const FRM = RDF && fname.has(RDF.key) && isRecord(RDF.result) ? RDF.result : null;
+    const LPS = FRM && isData(FRM.fields[0].t) ? (FRM.fields[0].t as DType) : null;
+    const lps = LPS && LPS.cases.length === 2 ? consOf(LPS) : null;
+    const PS = lps && lps.head >= 0 ? (LPS!.cases[lps.c].fields[lps.head].t as DType) : null;
+    const render = !!(PS && isData(PS) && ci(PS, "std.pass.pass") >= 0) && drawsUsed.size > 0;
+    const renderC = () => {
+      const pc = ci(PS!, "std.pass.pass"), cc = ci(PS!, "std.pass.copy"), fs = PS!.cases[pc].fields;
+      const T = fs[0].t as DType, tex = ci(T, "std.target.texture"), LD = fs[3].t as DType, ld = consOf(LD);
+      const int = (x: string, t: LType) => (t === "int" ? `(int)(LAB_IS_SMALL(${x}) ? LAB_VAL(${x}) : 0)` : `(int)(${x})`);
+      return `static void ters_render(ters_m *m, ters_attr *a) {
+  if (!ters_h->frame) return;
+  lab_cell *f = a->f;
+  lab_dup(f);
+  ters_rsave s; ters_rd_begin(&s);
+  ${ty(FRM!)} fr = ${call(RDF!, "f")};
+  ters_rd_end(&s, &a->r);
+  if (lab_st) { if (lab_st == 2) { fwrite(LAB_TB(lab_reason), 1, LAB_TN(lab_reason), stderr); fputc('\\n', stderr); } lab_st = 0; return; }
+  lab_cell *l = ${FRM!.mutable ? `((${sname.get(FRM!.key)} *)fr)->f0` : "fr.f0"};
+  size_t np = 0, nd = 0;
+  for (lab_cell *x = l; x->tag == ${lps!.c}; x = ${field(LPS!, lps!.c, lps!.rest, "x")}) { lab_cell *p = ${field(LPS!, lps!.c, lps!.head, "x")}; np++; if (p->tag == ${pc}) for (lab_cell *y = ${field(PS!, pc, 3, "p")}; y->tag == ${ld.c}; y = ${field(LD, ld.c, ld.rest, "y")}) nd++; }
+  ters_pass *ps = calloc(np + 1, sizeof *ps); ters_drawn *ds = calloc(nd + 1, sizeof *ds);
+  if (!ps || !ds) lab_oom();
+  size_t i = 0, k = 0;
+  for (lab_cell *x = l; x->tag == ${lps!.c}; x = ${field(LPS!, lps!.c, lps!.rest, "x")}, i++) {
+    lab_cell *p = ${field(LPS!, lps!.c, lps!.head, "x")};
+    ${cc >= 0 ? `if (p->tag == ${cc}) { ps[i].copy = 1; continue; }` : ""}
+    lab_cell *t = ${field(PS!, pc, 0, "p")}, *c = ${field(PS!, pc, 1, "p")};
+    ${tex >= 0 ? `if (t->tag == ${tex}) { lab_cell *nm = ${field(T, tex, 0, "t")}; ps[i].target = (const char *)LAB_TB(nm); ps[i].tn = LAB_TN(nm); ps[i].width = ${int(field(T, tex, 1, "t"), T.cases[tex].fields[1].t)}; ps[i].height = ${int(field(T, tex, 2, "t"), T.cases[tex].fields[2].t)}; }` : ""}
+    ps[i].clear = (const char *)LAB_TB(c); ps[i].cn = LAB_TN(c); ps[i].depth = ${field(PS!, pc, 2, "p")} != 0;
+    ps[i].draws = ds + k;
+    for (lab_cell *y = ${field(PS!, pc, 3, "p")}; y->tag == ${ld.c}; y = ${field(LD, ld.c, ld.rest, "y")}) {
+      lab_draw *d = (lab_draw *)${field(LD, ld.c, ld.head, "y")};
+      ters_drawn *o = &ds[k++];
+      o->site = d->site; o->s = &ters_draw_sites[d->site]; o->n = d->n; o->caps = d->w; o->instances = d->w + d->nu;
+      o->corners = d->mesh->w; o->ncorners = d->mesh->nc; o->triangles = d->mesh->w + (size_t)d->mesh->nc * (size_t)ters_draw_sites[d->site].corner; o->ntriangles = d->mesh->nt; o->mesh = d->mesh->gen;
+      ps[i].n++;
+    }
+  }
+  ters_h->frame(ters_h->ctx, m->view, ps, np);
+  free(ps); free(ds);
+  ${drop(FRM!, "fr")}
+}
+`;
+    };
     const MARKS = ["std.mark.disk", "std.mark.rectangle", "std.mark.segment", "std.mark.writing"];
     const paint = !!(M && typeof M === "object" && "cases" in M && MARKS.every((v) => ci(M, v) >= 0));
     // Each mark as kind (0 disk, 1 rectangle, 2 segment, 3 writing), its
@@ -1797,6 +1943,8 @@ static int ters__page_permission(int yes) {
     const call = (f: FType, c: string, xs: string[] = []) => `((${fname.get(f.key)})((lab_closure *)${c})->code)(${[c, ...xs].join(", ")})`;
     const field = (t: DType, c: number, j: number, v: string) => `((${cname(t, c)} *)${v})->f${j}`;
     return `// The page (C199b): main's Html on a view host.
+${drawsUsed.size ? "" : "typedef struct { const char *wgsl; int caps, instance, corner, colour; } ters_draw_site;\n"}typedef struct ters_drawn { int site; const ters_draw_site *s; uint32_t n; const uint32_t *caps, *instances, *corners, *triangles; uint32_t ncorners, ntriangles, mesh; } ters_drawn;
+typedef struct ters_pass { int copy; const char *target; size_t tn; int width, height; const char *clear; size_t cn; int depth; const ters_drawn *draws; size_t n; } ters_pass;
 typedef struct ters_host {
   void *ctx;
   void *(*element)(void *ctx, const char *tag, size_t n);
@@ -1825,6 +1973,15 @@ typedef struct ters_host {
   // width, writing x y size; the rest 0), then its colour and its text as
   // offsets and lengths in texts. May be null: canvases stay blank.
   void (*marks)(void *ctx, void *el, const double *m, size_t n, const char *texts, size_t tn);
+  // A canvas's frame (G29f1, GPU-DESKTOP.md): its passes in order, each
+  // into the canvas (target 0) or a texture by its name, cleared to a CSS
+  // colour, with a depth buffer or not, and its draws: each one's site
+  // in ters_draw_sites, its instances' count and its words (the captures,
+  // then the instances, each a 4-byte word), its mesh's corners and
+  // triangles, and the mesh's number, which changes when the mesh does.
+  // A copy pass isn't drawn yet. The words are the page's only during the
+  // call. May be null: canvases stay blank.
+  void (*frame)(void *ctx, void *el, const ters_pass *p, size_t n);
 } ters_host;
 // The page is the screen's thread's, and the audio thread's while it
 // plays a block (C217): each comes in through this lock, which one
@@ -1941,7 +2098,7 @@ static void ters_paint(ters_m *m, ters_attr *a) {
   ters_h->marks(ters_h->ctx, m->view, ters_mk, n, ters_mkt, ters_mktn);
   lab_drop(l);
 }
-` : ""}static int ters_handler(lab_cell *f) {
+` : ""}${render ? renderC() : ""}static int ters_handler(lab_cell *f) {
   if (ters_nh == ters_ch) { ters_ch = ters_ch ? 2 * ters_ch : 16; ters_handlers = realloc(ters_handlers, sizeof *ters_handlers * (size_t)ters_ch); }
   lab_dup(f);
   ters_handlers[ters_nh] = f;
@@ -2233,6 +2390,7 @@ static lab_cell *ters_snd_when(lab_cell *as) {
     if (a->tag == ${pr}) { t->name = ${field(A, pr, 0, "a")}; t->f = ${field(A, pr, 1, "a")}; lab_dup(t->name); lab_dup(t->f); ters_show(m, t); }
     else if (a->tag == ${on}) { t->name = ${field(A, on, 0, "a")}; lab_dup(t->name); t->handler = ters_handler(${field(A, on, 1, "a")}); ters_h->listen(ters_h->ctx, m->view, (const char *)LAB_TB(t->name), LAB_TN(t->name), t->handler); }
     ${paint ? `else if (a->tag == ${pa}) { t->f = ${field(A, pa, 0, "a")}; lab_dup(t->f); ters_paint(m, t); }` : ""}
+    ${render ? `else if (a->tag == ${re}) { t->f = ${field(A, re, 0, "a")}; lab_dup(t->f); ters_render(m, t); }` : ""}
     ${lw >= 0 ? `else if (a->tag == ${lw}) {}` : ""}
     else ${sound ? `if (ters_parts) fputs("a listen inside a part doesn't play: put it where main returns it\\n", stderr);` : `fputs("a page's sound plays only in a browser (ters build-web)\\n", stderr);`}
   }
@@ -2291,7 +2449,7 @@ static int ters_fits(ters_m *m, lab_cell *h) {
   for (lab_cell *x = ${field(H, el, 1, "h")}; x->tag == ${la.c}; x = ${field(LA, la.c, la.rest, "x")}, j++) {
     lab_cell *a = ${field(LA, la.c, la.head, "x")};
     if (j >= m->na || m->attrs[j].kind != (int)a->tag) return 0;
-    if (a->tag == ${pr} ? !ters_same(m->attrs[j].name, ${field(A, pr, 0, "a")}) : a->tag == ${on} ? !ters_same(m->attrs[j].name, ${field(A, on, 0, "a")}) : ${paint ? `a->tag != ${pa}` : "1"}) return 0;
+    if (a->tag == ${pr} ? !ters_same(m->attrs[j].name, ${field(A, pr, 0, "a")}) : a->tag == ${on} ? !ters_same(m->attrs[j].name, ${field(A, on, 0, "a")}) : ${paint || render ? [paint ? `a->tag != ${pa}` : "", render ? `a->tag != ${re}` : ""].filter(Boolean).join(" && ") : "1"}) return 0;
   }
   if (j != m->na) return 0;
   j = 0;
@@ -2307,6 +2465,7 @@ static void ters_lay(ters_m *m, lab_cell *h) {
       if (a->tag == ${pr}) { lab_cell *f = ${field(A, pr, 1, "a")}; lab_dup(f); lab_drop(m->attrs[j].f); m->attrs[j].f = f; ters_show(m, &m->attrs[j]); }
       else if (a->tag == ${on}) { lab_cell *f = ${field(A, on, 1, "a")}; lab_dup(f); lab_drop(ters_handlers[m->attrs[j].handler]); ters_handlers[m->attrs[j].handler] = f; }
       ${paint ? `else if (a->tag == ${pa}) { lab_cell *f = ${field(A, pa, 0, "a")}; lab_dup(f); lab_drop(m->attrs[j].f); m->attrs[j].f = f; ters_paint(m, &m->attrs[j]); }` : ""}
+      ${render ? `else if (a->tag == ${re}) { lab_cell *f = ${field(A, re, 0, "a")}; lab_dup(f); lab_drop(m->attrs[j].f); m->attrs[j].f = f; ters_render(m, &m->attrs[j]); }` : ""}
     }
     j = 0;
     for (lab_cell *x = ${field(H, el, 2, "h")}; x->tag == ${lh.c}; x = ${field(LH, lh.c, lh.rest, "x")}, j++) ters_lay(m->kids[j], ${field(LH, lh.c, lh.head, "x")});
@@ -2343,7 +2502,7 @@ static void ters_part(ters_m *m) {
 static void ters_refresh(ters_m *m) {
   if (m->kind == ${tx}) { if (ters_stale(&m->r)) ters_text(m); return; }
   if (m->kind == ${pt}) { if (ters_stale(&m->r)) ters_part(m); else if (m->part) ters_refresh(m->part); return; }
-  for (int j = 0; j < m->na; j++) if (!ters_stale(&m->attrs[j].r)) continue; else if (m->attrs[j].kind == ${pr}) ters_show(m, &m->attrs[j]);${paint ? ` else if (m->attrs[j].kind == ${pa}) ters_paint(m, &m->attrs[j]);` : ""}
+  for (int j = 0; j < m->na; j++) if (!ters_stale(&m->attrs[j].r)) continue; else if (m->attrs[j].kind == ${pr}) ters_show(m, &m->attrs[j]);${paint ? ` else if (m->attrs[j].kind == ${pa}) ters_paint(m, &m->attrs[j]);` : ""}${render ? ` else if (m->attrs[j].kind == ${re}) ters_render(m, &m->attrs[j]);` : ""}
   for (int j = 0; j < m->nk; j++) ters_refresh(m->kids[j]);
 }
 ${waits ? "static int ters_ask(const char *what, size_t n);\n" : ""}// main's page on host h: its root's view, or null when main has no answer.
@@ -3145,6 +3304,13 @@ int main(int argc, char **argv) {
             const xs = args(e.args, pre, d, after);
             const c = st[1] === "hpush" ? `lab_handlers_push(${n}, ${xs.length}, (lab_cell *[]){ ${xs.join(", ")} })` : st[1] === "hpop" ? `lab_handlers_pop(${n})` : st[1] === "hhas" ? `lab_handlers_has(${n})` : st[1] === "htake" ? `lab_handlers_take(${n}, ${st[3]})` : st[1] === "hrest" ? `lab_handlers_rest(${n})` : st[1] === "hgive" ? `lab_handlers_give(${n})` : `lab_handlers_case(${n}, ${st[3]})`;
             return stated(c, e.host!.t, pre, d);
+          }
+          // A draw (G29f1, GPU-DESKTOP.md): its mesh, instances and
+          // captures packed into its site's words, a cell the host draws.
+          const dw = /^frame\.draw:(\d+)$/.exec(e.fn);
+          if (dw) {
+            drawsUsed.set(Number(dw[1]), e.args.map((a) => typeOf(a, f.locals)));
+            return stated(`lab__draw_${dw[1]}(${args(e.args, pre, d, after).join(", ")})`, "host", pre, d);
           }
           if (isFiber(e.fn)) { rts.add("fibers"); return fiber(e as SExpr & { k: "rt" }, pre, d, after); }
           // `array of` a range (C207b): the array filled with 0 to n − 1

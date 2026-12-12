@@ -29,7 +29,7 @@ Defaults first (Ersagun 2026-11-10 15:34): "I want the default compiled code to 
 | L Language and library | "Language lane" | L271c (the fill's push); L266 parked 11-26 (Ersagun) |
 | L Language and library | "Language lane B" | L251, L253 (P3, from the 2026-11-13 docs refresh) |
 | L Language and library | "Speed up the interpreter on real programs" | no open row (round 2 stopped 2026-11-23, Ersagun: fix the failed compile instead, E320) |
-| G Game | "Work through the Game rows" | G29f1 to G29f5, the glider as a desktop app drawn on the GPU ([GPU-DESKTOP](docs/design/targets/GPU-DESKTOP.md)); the glider (Ersagun 2026-12-11, [GAME-3D](docs/design/GAME-3D-2026-12-11.md)); G12e, G12f, G16c, G16e when its steps meet them |
+| G Game | "Work through the Game rows" | G29f2 to G29f5, the glider as a desktop app drawn on the GPU ([GPU-DESKTOP](docs/design/targets/GPU-DESKTOP.md)); the glider (Ersagun 2026-12-11, [GAME-3D](docs/design/GAME-3D-2026-12-11.md)); G12e, G12f, G16c, G16e when its steps meet them |
 | L Language and library | "Build a tuner, metronome and looper app" | L271c |
 | T Testing | "Learn from Ephyra for our bug finding" | no open row (T18a-g done 2026-11-27; findings C366 and I387 are rows for their lanes) |
 
@@ -288,7 +288,6 @@ Ersagun 2026-11-17: a medium-sized original game to test Ters against current en
 | G16c | Bakes read on native and wasm ([BAKING.md](docs/design/targets/BAKING.md); JavaScript reads them now) | C | [BAKING](docs/design/targets/BAKING.md) | P3 | M | ⏸ until G29f5 meets it |
 | G16e | Bakes of lists whose items hold lists, and Bytes (Arrays and records of them: G16e1) ([BAKING.md](docs/design/targets/BAKING.md)) | C | [BAKING](docs/design/targets/BAKING.md) | P3 | M | ⏸ the glider's land (G29d1) is an Array of records, met by G16e1; the rest waits for a game that needs it |
 | G24 | Hot reload, PARKED 11-29 by Ersagun until a game needs it; left of [HOT-RELOAD](docs/design/editor/HOT-RELOAD.md): G24f a cell whose first value changed shape keeps what still fits (fields by name) | E | [GAME-READINESS-2026-11-17](docs/reports/GAME-READINESS-2026-11-17.md) | P2 | M | |
-| G29f1 | C runs `draw`: a draw as a value, the site table and packed instances, frames handed to a `ters_gpu` interface | G | [GPU-DESKTOP](docs/design/targets/GPU-DESKTOP.md) | P2 | M | |
 | G29f2 | A GPU host on the WebGPU C API (wgpu-native): the page's WGSL drawn from C, tested offscreen on Linux with lavapipe | G | [GPU-DESKTOP](docs/design/targets/GPU-DESKTOP.md) | P2 | M | |
 | G29f3 | The glider as a Mac app: a CAMetalLayer canvas, frames on Metal | G | [GPU-DESKTOP](docs/design/targets/GPU-DESKTOP.md) | P2 | S | |
 | G29f4 | The glider as a Windows app: the window's HWND, frames on Direct3D 12 | G | [GPU-DESKTOP](docs/design/targets/GPU-DESKTOP.md) | P2 | S | |
