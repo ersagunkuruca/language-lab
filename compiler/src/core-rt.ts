@@ -412,6 +412,8 @@ function handleK(name: string, handlers: Frame[]): (...xs: unknown[]) => unknown
     },
   });
 }
+type OneFrame = { e: string; busy: boolean; c: unknown[] };
+type OneStack = { ws: OneFrame[]; taken: number[]; captured: number };
 function rtFn(name: string, builtin?: BuiltinOf, tables?: TableSpec[], rand?: Record<string, (...xs: never[]) => unknown>, cells?: Record<Id, (...xs: Value[]) => Value | undefined>, code?: Code, spend?: () => boolean, info?: Info, rt?: Runtime, handlers: Frame[] = [], hostOps?: HostOps): (...xs: unknown[]) => unknown {
   if (name.startsWith("host:")) return hostFn(name, cells);
   // A place in a cell, its field positions worked out by the compiler.
@@ -472,6 +474,52 @@ function rtFn(name: string, builtin?: BuiltinOf, tables?: TableSpec[], rand?: Re
       try { v = (body as () => unknown)(); } finally { handlers.length = n; }
       return fin && v !== FAIL ? RUNTIME.ap(fin as never, v) : v;
     };
+  }
+  // WebAssembly's handler stack (wasm.ts STACK), for compiled JavaScript
+  // under TERS_ONE_SCHEDULER (effects step 4c1): the scheduler lowered
+  // for WebAssembly (scalar.ts `branching`, `simulating`) runs on these,
+  // each as wasm.ts's does. A frame is an effect and its cases; one whose
+  // case is running is busy, and those taken are kept, last on top; past
+  // them, the depth of the handler that kept the code's rest (CAPTURED).
+  if (name.startsWith("one.")) {
+    const one = ((handlers as { one?: OneStack }).one ??= { ws: [], taken: [], captured: 0 });
+    const [kind, e, opS] = name.slice(4).split(":"), op = Number(opS ?? 0), ws = one.ws;
+    const free = () => { for (let k = ws.length; k-- > 0;) if (ws[k].e === e && !ws[k].busy) return k; return -1; };
+    const any = () => { for (let k = ws.length; k-- > 0;) if (ws[k].e === e) return k; throw new Error(`no handler of ${e}`); };
+    const must = (k: number) => { if (k < 0) throw new Error(`no handler of ${e}`); return k; };
+    const take = () => { const k = must(free()); ws[k].busy = true; one.taken.push(k); return k; };
+    const give = () => { const k = one.taken.pop(); if (k === undefined) throw new Error(`no frame of ${e} taken`); ws[k].busy = false; return 0; };
+    const from = (d: number) => ws.slice(d).map((f) => ({ ...f }));
+    const on = (a: OneFrame[]) => { for (const f of a) ws.push({ ...f }); return 0; };
+    const above = (d: number) => { for (let k = ws.length; k-- > d;) if (ws[k].e === e && !ws[k].busy) return k; return -1; };
+    const topMine = () => ws.length > 0 && ws[ws.length - 1].e === e && !ws[ws.length - 1].busy;
+    switch (kind) {
+      case "hpush": return (...cases) => { ws.push({ e, busy: false, c: cases }); return 0; };
+      case "hpop": return () => { ws.length--; return 0; };
+      case "handler": return () => ws[any()].c[op];
+      case "hnear": return () => ws[must(free())].c[op];
+      case "hhas": return () => free() >= 0;
+      case "htake": return () => ws[take()].c[op];
+      case "hrest": return () => { take(); return 0; };
+      case "hgive": return give;
+      case "hdepth": return () => ws.length;
+      case "hcut": return (d) => { ws.length = d as number; return 0; };
+      case "hdown": return (d) => { if ((d as number) < ws.length) ws.length = d as number; return 0; };
+      case "hlift": return () => { if (topMine()) { const a = from(ws.length - 1); ws.length--; return a; } take(); return null; };
+      case "hland": return (a) => (a === null ? give() : on(a as OneFrame[]));
+      case "hdrop": return () => { if (topMine()) ws.length--; return 0; };
+      case "hoff": return () => { const k = any(); const a = from(k); ws.length = k; return a; };
+      case "hfrom": return (d) => from(d as number);
+      case "hon": return (a) => on(a as OneFrame[]);
+      case "hat": return (d) => above(d as number) >= 0;
+      case "hcatch": return (d) => { const k = must(above(d as number)); const c = ws[k].c[0]; ws.length = k; return c; };
+      case "hcaught": return () => one.captured !== 0;
+      case "hcatches": return (v) => { one.captured = (v as number) + 1; return 0; };
+      case "hclear": return (d) => { if (one.captured !== 0 && one.captured - 1 >= (d as number)) one.captured = 0; return 0; };
+      // An await of a moment outside any together or race: the program
+      // sleeps till then (wasm-rt.ts `fpark`).
+      case "fpark": return (at) => { const now = (rt?.world?.now ?? Date.now)(), ms = (at as number) - now; if (ms > 0) rt?.world?.wait?.(ms); return 0; };
+    }
   }
   // The same frames pushed and popped around code with several answers
   // (I486, scalar.ts handleOps `stacked`): while the rest of the search
@@ -1256,6 +1304,8 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
     case "startTimer": return (ms) => timers.start(clock(), ms as number);
     // A map or a search on a page's workers (core-branches.ts).
     case "mapAway": case "searchAway": return branched().world(op)!;
+    // The world's sleep, as WebAssembly's scheduler waits (TERS_ONE_SCHEDULER).
+    case "sleep": return (ms) => { sleep(ms as number); return unit; };
     case "wait": return (ms, k) => { try { sleep(ms as number); } catch (e) { paused(e, () => RUNTIME.ap(k as never, unit)); } return RUNTIME.tailAp(k, unit); };
     case "await": return (t, k) => awaited(t as Data, k);
     case "randomSeed": return () => (rt.world?.randomSeed ?? (() => Math.floor(Math.random() * 4294967296)))();

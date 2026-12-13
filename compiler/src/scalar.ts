@@ -153,6 +153,12 @@ const LOG_EFFECT = "std.log";
 const libDef = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name);
 const TOGETHER = libDef("together"), RACE = libDef("race"), NEIGHBOURS = libDef("neighbours");
 const SIMULATED = libDef("simulated");
+// Whether code calls together, race or simulated: compiled JavaScript
+// takes WebAssembly's scheduler for those under TERS_ONE_SCHEDULER
+// (core-js.ts, effects step 4c1).
+export function branchesIn(code: Code): boolean {
+  return nodesOfKind(code, "call").some((c) => { const r = code.nodes[c.fn]; return r?.kind === "ref" && [TOGETHER, RACE, SIMULATED].includes((r as NodeOf<"ref">).target); });
+}
 // The frames of together and race on WebAssembly's handler stack (C412).
 const BRANCHES = "branches" as Id;
 // The simulated world on WebAssembly (C413): its clock and schedule, and
@@ -1214,8 +1220,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   const callsTo = (...ts: (Id | undefined)[]) => nodesOfKind(code, "call").some((c) => { const r = code.nodes[c.fn]; return r?.kind === "ref" && ts.includes((r as NodeOf<"ref">).target); });
   // simulated(seed, action) there (C413): its world a frame on the handler
   // stack, which now, wait and await read and move while it's on.
-  const simulating = !!opts.handlers && !opts.host && !fibers && callsTo(SIMULATED);
-  const branching = !!opts.handlers && !opts.host && !fibers && (simulating || callsTo(TOGETHER, RACE));
+  // TERS_ONE_SCHEDULER (effects step 4c1): compiled JavaScript takes
+  // WebAssembly's scheduler too.
+  const oneScheduler = !!opts.handlers && !!opts.host && envSet("TERS_ONE_SCHEDULER");
+  const simulating = !!opts.handlers && (!opts.host || oneScheduler) && !fibers && callsTo(SIMULATED);
+  const branching = !!opts.handlers && (!opts.host || oneScheduler) && !fibers && (simulating || callsTo(TOGETHER, RACE));
+  // The program lowered as WebAssembly's is (handlers on a stack, a
+  // later case given the rest), compiled JavaScript too where it takes
+  // that scheduler.
+  const wasmish = !opts.host || branching;
   // The first ready of some tickets as functions of their own, per list type (WebAssembly, L57).
   const readyMade = new Map<string, { at: number; first: number; soonest: number; which: number }>();
   const passing = !!opts.host || (!!opts.handlers && !fibers);
@@ -1260,7 +1273,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // the program's answers is the world's (core-rt.ts `perform:`).
   // Wait and Time too (the simulated clock's, C180): a case that answers
   // at once may await, so the performer goes on by the rest.
-  const handledHere = (v: Id) => opts.host && nodesOfKind(code, "arm").some((n) => n.variant === v);
+  const handledHere = (v: Id) => opts.host && !branching && nodesOfKind(code, "arm").some((n) => n.variant === v);
   if (handledHere(AWAIT_OP) || handledHere(START_TIMER_OP)) { laterOps.set(AWAIT_OP, AWAIT); laterOps.set(START_TIMER_OP, AWAIT); }
   if (handledHere(WAIT_OP)) laterOps.set(WAIT_OP, WAIT);
   if (handledHere(NOW_OP)) laterOps.set(NOW_OP, TIME);
@@ -2219,7 +2232,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           if (fibers) return { k: "rt", fn: `fperform:${e}:${op}`, args: args(), host: { t, partial: true } };
           // WebAssembly (C325): the nearest handler's performer, given the
           // rest (laterHandler).
-          if (!opts.host) {
+          if (wasmish) {
             const ps = n.args.map((a) => stype(zonk(a)));
             if (ps.some((p) => !p)) throw new Refused(`uses ${nm(target)} on ${n.args.map((a) => whyNot(zonk(a))).join(", ")}`);
             const pt = performerType(ps as LType[], t);
@@ -2382,7 +2395,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         // A page handler's waits (C40 step 4): the world's timers, as the
         // evaluator's (run.ts `unhandled`); a wait or an await goes on by
         // the rest of the handler, given to it (cps).
-        if (opts.host && (target === WAIT_OP || target === AWAIT_OP || target === START_TIMER_OP)) {
+        if (opts.host && !branching && (target === WAIT_OP || target === AWAIT_OP || target === START_TIMER_OP)) {
           const t = stype(zonk(id));
           if (!t) throw new Refused(`uses ${nm(target)} on ${whyNot(zonk(id))}`);
           if (target === START_TIMER_OP) return { k: "world", op: "startTimer", aborts: false, args: args(), t };
@@ -2395,7 +2408,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           if (!r) throw new Refused(`awaits ${whyNot(zonk(id))}`);
           return { k: "world", op: "branch.await", aborts: false, args: args(), t: r, suspends: true };
         }
-        if (opts.handlers && !opts.host && (target === WAIT_OP || target === AWAIT_OP || target === START_TIMER_OP)) return blockingWait(n, target, id, env, f);
+        if (opts.handlers && (!opts.host || branching) && (target === WAIT_OP || target === AWAIT_OP || target === START_TIMER_OP)) return blockingWait(n, target, id, env, f);
         if (opts.data && target === CELL_OPS.changed) return changed(n, id, env, f);
         if (target === SET && n.args.length === 3) return setField(n, id, env, f);
         if (opts.data && target === RANDOM_OP) {
@@ -2418,7 +2431,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         if (opts.data && target === S.seeded) return seeded(n, id, env, f);
         // The simulated world on C (C413): the action seeded as the
         // library's is, run with the runtime's clock and schedule.
-        if (opts.data && !opts.host && (fibers || simulating) && target === SIMULATED) { simUsed ||= fibers; return seeded(n, id, env, f, fibers ? "c" : "wasm"); }
+        if (opts.data && (!opts.host || simulating) && (fibers || simulating) && target === SIMULATED) { simUsed ||= fibers; return seeded(n, id, env, f, fibers ? "c" : "wasm"); }
         if (target === S.valueOf && opts.data) return valueOf(n, id, env, f);
         if (target === S.oneOf && opts.data && n.args.length === 1) {
           const lt = stype(zonk(n.args[0]));
@@ -4810,7 +4823,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // with those above it off; else on out.
   let catchFn = -1;
   function catching(q: SFunc, d: SExpr, run: SExpr): SExpr {
-    if (!opts.passing || opts.host) return run;
+    if (!opts.passing || !wasmish) return run;
     const kt = kOf("text"), st = (fn: string, args: SExpr[], t: LType = "i32"): SExpr => ({ k: "rt", fn: `${fn}:${ABORTS}`, args, host: { t, partial: false } });
     if (catchFn < 0) {
       const c: SFunc = { def: q.def, name: "aborts.caught", params: ["i32", "text"], result: "i32", locals: ["i32", "text"], body: { k: "num", v: 0 }, spends: false, budgeted: false, inner: true, partial: true };
@@ -4880,7 +4893,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       const rt = zonk(a.binds[a.binds.length - 1]), st = stype(rt);
       if (rt.t === "fn" && st && typeof st === "object" && "params" in st && !st.several && (simulating || info.subst.resolveRow(rt.eff).effs.some((x) => laterEffs.has(x) || (branching && x === AWAIT)))) throw new NeedsSeveral(st.key);
     });
-    if (later && !opts.host) {
+    if (later && wasmish) {
       // Code that awaits where a branch's await parks its rest (C412): the
       // handler goes on by the rest too, not by a value returned (I589).
       // Under simulated too, whose togethers run their actions in turn
@@ -4919,7 +4932,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       const i = f.locals.push("i32") - 1;
       const run: SExpr = { k: "apply", fn: body, t: bt, args: [], tail: false, tmp: f.locals.push(bt) - 1 };
       return { k: "let", i, value: { k: "rt", fn: `hpush:${e}`, args: cases, host: { t: "i32", partial: false } },
-        body: { k: "released", body: run, release: { k: "rt", fn: `hpop:${e}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", e), stackOp("hgive", e)], ...(!opts.host && !fibers ? { lifts: e } : {}) } };
+        body: { k: "released", body: run, release: { k: "rt", fn: `hpop:${e}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", e), stackOp("hgive", e)], ...(wasmish && !fibers ? { lifts: e } : {}) } };
     }
     return { k: "rt", fn: `handleOps:${e}${t === "i32" ? ":bool" : ""}${finTag}`, args: [body, ...cases, ...finished], host: { t, partial: true } };
   }
@@ -6609,7 +6622,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // pushed, the action run and the frame popped however it ends (C's,
     // WebAssembly's), or the runtime's handleOps (JavaScript's).
     const held: SExpr = tailOwn.has(STATE) ? { k: "let", i: f.locals.push("i32") - 1, value: { k: "rt", fn: `hpush:${STATE}`, args: [get, put], host: { t: "i32", partial: false } },
-      body: { k: "released", body: body !== null ? action : { k: "apply", fn: action, t: ft, args: [], tail: false, tmp: f.locals.push(ft) - 1 }, release: stackOp("hpop", STATE), t: vt, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", STATE), stackOp("hgive", STATE)], ...(!opts.host && !fibers ? { lifts: STATE } : {}) } }
+      body: { k: "released", body: body !== null ? action : { k: "apply", fn: action, t: ft, args: [], tail: false, tmp: f.locals.push(ft) - 1 }, release: stackOp("hpop", STATE), t: vt, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", STATE), stackOp("hgive", STATE)], ...(wasmish && !fibers ? { lifts: STATE } : {}) } }
       : { k: "rt", fn: `handleOps:${STATE}${vt === "i32" ? ":bool" : ""}`, args: [action, get, put], host: { t: vt, partial: true } };
     const t = zonk(id);
     return { k: "let", i: c, value: { k: "make", t: cell, args: [expr(n.args[0], env, f, false)] },
@@ -7139,7 +7152,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         const j = join(k, e.result, g, arms(e.arms));
         return { ...e, arms: e.arms.map((a) => a && cps(a, j, tail, g)), result: "i32" };
       }
-      case "search": if (opts.host && waits(e.body)) return handledThen(e, k, g); break;
+      case "search": if (!wasmish && waits(e.body)) return handledThen(e, k, g); break;
       case "budget": if (waits(e.body) && !opts.host) throw new Refused("waits inside with fuel (not lowered yet)"); if (!several(e.otherwise)) return outside(e, k, g); break;
       // A handler of Abort around several answers, or a wait (C182): each
       // answer goes on to the rest outside it, so an abort in the rest
@@ -7160,7 +7173,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           const run: SExpr = one ? j.gen(local(a), tl) : { k: "attempt", body: j.gen(local(a), false), res: r, ok: out(local(r)), otherwise: out({ k: "fail" }), t: "i32" };
           return { k: "let", i: a, value: v, body: { k: "let", i: g.locals.push("i32") - 1, value: mark(one ? "rest.last" : "rest.in"), body: run } };
         } };
-        if (opts.host) return { ...e, body: cps(e.body, rest, false, g), arm: cps(e.arm, j, false, g), t: "i32", frame: fr };
+        if (!wasmish) return { ...e, body: cps(e.body, rest, false, g), arm: cps(e.arm, j, false, g), t: "i32", frame: fr };
         // On C and WebAssembly (C412) the frame is a box saying whether
         // the rest is running: an abort out of it goes on outward.
         g.locals[fr] = boxOf("i32");
@@ -7292,7 +7305,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         : e.kind === "optional" ? [made(SOME, [answer]), made(NONE, [])] : [made(CONS, [answer, made(NIL, [])]), made(NIL, [])];
       return { k: "attempt", body: e.body, res: e.res, ok, otherwise, t: e.t, ...(e.spent ? { spent: true as const } : {}) };
     }
-    if (waits(e.body) && !opts.host) throw new Refused(`waits inside ${e.kind} (not lowered yet)`);
+    if (waits(e.body) && wasmish) throw new Refused(`waits inside ${e.kind} (not lowered yet)`);
     const acc: LType = e.kind === "count" ? e.t : e.kind === "all" ? e.t : e.bt, box = boxOf(acc);
     const b = g.locals.push(box) - 1, got: SExpr = { k: "get", rec: local(b), t: box, i: 0 };
     const set = (value: SExpr, then: SExpr): SExpr => ({ k: "set", rec: local(b), t: box, i: 0, value, then });
