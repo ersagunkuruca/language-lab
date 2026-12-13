@@ -39,6 +39,7 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
+| I9000 | The editor keeps every program it has opened in memory: the JS heap after a forced collection grows 5-25 MB per new program and never comes down (74 MB after Numbers & physics, 459 MB after looper, which adds ~200 MB alone, 891 MB after all 50); reopening the same ones stays flat. A full walk without forced collections crashed the tab at Glider on 12-12 and 12-13. Measure first (heap snapshot after looper and after leaving it), then drop or bound what a left program keeps | QA-2026-12-13 M1 | 2026-12-13 |
 
 ## E: Editor
 
