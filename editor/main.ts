@@ -583,10 +583,28 @@ function switchProgram(p: Program) {
   wanted = null;
   deleted = null;
   save();
+  leave(doc, p);
   doc = docs[p] ?? initialFor(p);
   showProgram();
 }
 let wanted: Program | null = null;
+
+// The last few programs left are kept whole, so coming back to one finds it
+// as it was (its checks, its page still going: pagePanel.ts keeps as many).
+// An example left before them that has no edits is dropped, and opens from
+// the page again (I9000): kept, its code and every check and run kept for
+// that code (keyed by it: model.ts, typed.ts, relate.ts, modes.ts) stayed
+// in memory, 891 MB after all fifty, and the tab crashed at Glider. One
+// with edits, and one of your own, stays as it is.
+const KEPT_WHOLE = 3;
+let leftLately: Program[] = [];
+function leave(d: Doc, next: Program) {
+  leftLately = [d.program, ...leftLately.filter((p) => p !== d.program && p !== next)];
+  for (const p of leftLately.splice(KEPT_WHOLE)) {
+    const old = docs[p];
+    if (old && isExample(p) && !old.edited) { delete docs[p]; changes.forget(p); }
+  }
+}
 
 function showProgram() {
   changes.opened(doc);
