@@ -405,6 +405,38 @@ simulated tests and the 4a table:
 rests.ts (4b) stays as it is: it takes a program's own effects before
 lowering where it can, and it is checked again.
 
+### 4c1 and 4c2 done (12-13)
+
+Both behind `TERS_ONE_SCHEDULER`: compiled JavaScript (I848, #4370)
+and native C (I849, #4371) run together, race and simulated on
+WebAssembly's lowering. A program it refuses (a search that awaits)
+keeps the target's own scheduler. The shared simulated together now
+picks the next branch over its slots in place (on by default, so
+WebAssembly gained too). bench-together, ms, with the switch:
+
+| program | JavaScript | WebAssembly | native (fibers) |
+|---|---|---|---|
+| together loop 20k | 338 -> 116 | 37 | 12-14 (12) |
+| race loop 20k | 245 -> 109 | 34-40 | 11-13 (11) |
+| timers 1000 | 112 -> 65-70 | 50 | 17-24 (15) |
+| rounds 400x20 | 418 -> 84 | 92 -> 58 | 45 (20) |
+
+What 4c3 still needs:
+
+- **JavaScript on pages.** A page's world wait doesn't block: it stops
+  the run (Pending) and the page resumes it later. JavaScript's own
+  scheduler resumes through core-rt's `paused`; the shared one sleeps
+  with `world.sleep`/`fpark`, which has no rest to resume. Since a
+  branch's rest is already a closure there, the sleep can hand the
+  world that rest (sleep then go on), as WebAssembly's lowering of a
+  page wait would. Until then the default can only change for
+  programs run as commands.
+- **Native rounds.** 45 ms against the fibers' 20: each step walks the
+  slots as a list, and C counts every cell it reads on a shared list
+  (a dup and a drop each). An array of slots, or reading the list
+  without counting (borrowed), would close it.
+- **A search that awaits** inside a branch (C and WebAssembly refuse it).
+
 ## What Ersagun decides
 
 - Whether to start step 1.
