@@ -346,6 +346,21 @@ Step 4's plan, one small PR each, measured against this table:
 - **4d.** Remove `fbranches`, `branching`, `simulating` and core-rt's
   scheduler once nothing reaches them.
 
+4b first part (I845): compiler/src/rests.ts, behind `TERS_RESTS`, takes
+the program's own effects (the library's, together's among them, are
+4c). A handler's cases become functions given the rest; the code it
+handles takes where its answer goes, the handler's finish; a function
+whose row has the effect, or a definition sharing its row variable with
+a function it is given (`for each`, `map`), is copied to take the cases
+and that. An effect any of whose handlers or performs it can't take is
+left whole to the targets. With the switch on the compiler suite passed
+(1,034 of 1,037, the rest skipped or fixed: a case not naming the rest
+answers at once). Nested handlers of one effect, which gave 30 for 1060
+on WASI's handler stack, are right through it; a ten thousand deep
+`item + rest(unit)` now runs on compiled JavaScript (it overflowed) and
+still overflows WASI. No trampoline yet: the rests so far are called
+from where the case is, not from a loop.
+
 ## What Ersagun decides
 
 - Whether to start step 1.
