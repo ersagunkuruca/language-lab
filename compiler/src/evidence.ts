@@ -105,32 +105,44 @@ function tailAnswered(code: Code, info: Info, names: Names): Code | null {
     // Diverge's stop ends the program wherever the case runs.
     return effs.effs.every((x) => x === DIVERGE) && !z.params.some((p) => info.subst.resolve(p).t === "fn");
   };
-  // The call of the rest the case ends with, under its lets, if any.
-  const tailOf = (body: Id, rest: Id): Id | null => {
+  // The calls of the rest the case ends with, under its lets and in each
+  // arm of a match (an if) that isn't a handler, if every way ends so.
+  const isOp = (variant: Id) => { const e = info.owner.get(variant); return !!e && !!(code.nodes[(code.nodes[e] as NodeOf<"def">)?.body ?? ""] as NodeOf<"typedef"> | undefined)?.effect; };
+  const tailsOf = (body: Id, rest: Id): Id[] | null => {
     const n = code.nodes[body];
+    if (n?.kind === "match") {
+      if (n.name || !n.arms.length || n.arms.some((a) => isOp((code.nodes[a] as NodeOf<"arm">).variant))) return null;
+      const ways = [...n.arms.map((a) => (code.nodes[a] as NodeOf<"arm">).body), ...(n.otherwise ? [n.otherwise] : [])];
+      const out: Id[] = [];
+      for (const w of ways) { const t = tailsOf(w, rest); if (!t) return null; out.push(...t); }
+      return out;
+    }
     if (!isCall(n) || !n.args || n.given) return null;
     const f = code.nodes[n.fn];
-    if (f?.kind === "ref" && f.target === rest) return n.args.length === 1 ? body : null;
-    if (f?.kind === "lambda" && f.params.length === n.args.length) return tailOf(f.body, rest);
+    if (f?.kind === "ref" && f.target === rest) return n.args.length === 1 ? [body] : null;
+    if (f?.kind === "lambda" && f.params.length === n.args.length) return tailsOf(f.body, rest);
     return null;
   };
-  const taken: [NodeOf<"arm">, Id][] = [];
+  const taken: [NodeOf<"arm">, Id[]][] = [];
   const ops: Id[] = [];
   for (const [v, xs] of arms) {
     const op = code.nodes[v] as NodeOf<"variant">;
     const e = info.owner.get(v);
     if (!e || BUILTIN_EFFECTS.includes(e) || !op.returns || op.params?.length) continue;
-    const these: [NodeOf<"arm">, Id][] = [];
+    const these: [NodeOf<"arm">, Id[]][] = [];
     const ok = xs.every((a) => {
       if (a.binds.length !== op.fields.length + 1) return false;
       const rest = a.binds[a.binds.length - 1];
-      const at = tailOf(a.body, rest);
+      const at = tailsOf(a.body, rest);
       if (!at) return false;
+      // The library's own cases go only through lets (I833's rule).
+      if (v.startsWith("std.") && (at.length !== 1 || code.nodes[a.body]?.kind === "match")) return false;
+      const fns = new Set(at.map((t) => (code.nodes[t] as NodeOf<"call">).fn));
       for (const x of subtree(code, a.body)) {
         const n = code.nodes[x];
-        if (n.kind === "ref" && n.target === rest && x !== (code.nodes[at] as NodeOf<"call">).fn) return false;
+        if (n.kind === "ref" && n.target === rest && !fns.has(x)) return false;
         if (n.kind === "fold") return false;
-        if (v.startsWith("std.") && (n.kind === "match" || (isCall(n) && x !== at && (n.given || !pureCall(n as Node & { kind: "call" }))))) return false;
+        if (v.startsWith("std.") && (n.kind === "match" || (isCall(n) && !at.includes(x) && (n.given || !pureCall(n as Node & { kind: "call" }))))) return false;
       }
       these.push([a, at]);
       return true;
@@ -142,10 +154,12 @@ function tailAnswered(code: Code, info: Info, names: Names): Code | null {
   if (!ops.length) return null;
   const nodes: Record<Id, Node> = copyNodes(code.nodes);
   for (const v of ops) { const { later: _, ...op } = nodes[v] as NodeOf<"variant">; nodes[v] = op; }
-  for (const [a, at] of taken) {
+  for (const [a, ats] of taken) {
     nodes[a.id] = { ...a, binds: a.binds.slice(0, -1) };
-    const value = (code.nodes[at] as NodeOf<"call">).args![0];
-    nodes[at] = { ...code.nodes[value], id: at } as Node;
+    for (const at of ats) {
+      const value = (code.nodes[at] as NodeOf<"call">).args![0];
+      nodes[at] = { ...code.nodes[value], id: at } as Node;
+    }
   }
   if (debug()) console.error(`evidence: cases calling the rest last answer in place: ${ops.map((v) => names[v] ?? v).join(", ")}`);
   return { ...code, nodes };

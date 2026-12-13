@@ -37,6 +37,8 @@ const programs: [string, string][] = [
   // Such a case, its put before the rest, answers in place (effects step
   // 3a): a hundred thousand gives no longer keep a rest each.
   ["(0, 100000)\n", "print(show(with state(0, () => handle given(100000); give(x) with rest → { put state(get state() + 1); rest(unit) })))"],
+  // And one whose every way ends calling the rest (step 3b).
+  ["(0, 50000)\n", "print(show(with state(0, () => handle given(100000); give(x) with rest → if x > 50000 then { put state(get state() + 1); rest(unit) } else rest(unit))))"],
   ["(0, 10)\n", "print(show(with state(0, () => handle counted(4); give(x) with rest → rest(unit))))"],
   // An abort after an operation answered later, inside attempt, with the
   // handler outside it: State's case runs the rest once attempt has
