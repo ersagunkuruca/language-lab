@@ -1,4 +1,4 @@
-// Effects step 4c1 (I848): compiled JavaScript takes WebAssembly's
+// Effects step 4c1 (I848), 4c2 (I849): compiled JavaScript and native C take WebAssembly's
 // scheduler for together, race and simulated (scalar.ts `branching`,
 // `simulating`), its handler stack core-rt.ts's `one.` functions. Behind
 // TERS_ONE_SCHEDULER while JavaScript's own scheduler (the library's
@@ -48,5 +48,23 @@ test("together, race and simulated on compiled JavaScript run on WebAssembly's s
     assert.equal(r.status, 0, `${main}\n${r.stderr}`);
     assert.equal(/\.rt\("one\.hpush:/.test(readFileSync(js, "utf8")), one, main);
     assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, want, main);
+  }
+});
+
+// Effects step 4c2: native C too, with no fibers (c-rt.ts `handlers.more`).
+test("together, race and simulated on native C run on WebAssembly's scheduler, without fibers (I849)", () => {
+  for (const [want, main, one] of programs) {
+    const dir = join(mkdtempSync(join(tmpdir(), "one-scheduler-")), "p");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+    writeFileSync(join(dir, "names.default.json"), "{}\n");
+    const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+    ask("open", { path: dir });
+    ask("define", { name: "main", kind: "function", params: [] });
+    ask("replace", { at: "main", find: "□", text: main });
+    const nat = join(dir, "..", "nat"), r = spawnSync(process.execPath, [lab, "native", dir, "-o", nat], { encoding: "utf8", env });
+    assert.equal(r.status, 0, `${main}\n${r.stderr}`);
+    assert.equal(/lab__fpark|lab_fiber/.test(readFileSync(`${nat}.c`, "utf8")), !one, main);
+    assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want, main);
   }
 });

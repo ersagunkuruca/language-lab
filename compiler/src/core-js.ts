@@ -1130,7 +1130,7 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
   // its handlers are put in.
   ({ code, info, names } = overLiterals(`lowering's front ${roots.join(" ")}`, { code, info, names }, () => front(code, info, names, roots)));
   let f = overLiterals(`handlers put in ${roots.join(" ")}`, { code, info, names }, () => { const fu = fusedProgram(code, info, names); const se = withSearches(fu.code, fu.info, fu.names, roots); return envSet("TERS_NO_EVIDENCE") ? se : withEvidence(se.code, se.info, se.names, roots); });
-  let oneScheduler = envSet("TERS_ONE_SCHEDULER") && branchesIn(code);
+  let oneScheduler = envSet("TERS_ONE_SCHEDULER") && branchesIn(code, roots);
   const lowerF = () => lowerScalar(f.code, endsAsBefore(given, f.info), f.names, roots, { data: true, host: true, baked: true, ...(oneScheduler ? { handlers: true, passing: true } : {}), printed: (c, id) => planOf(c, `solve:${id}`) !== null });
   const refused = () => roots.some((r) => !ir.funcs.some((g) => g.def === r && !g.inner));
   let ir = lowerF();

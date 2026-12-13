@@ -1409,6 +1409,59 @@ static int lab_handlers_rest(int e) {
   exit(3);
 }
 static int lab_handlers_give(int e) { (void)e; if (lab_htn) lab_hs[lab_htaken[--lab_htn]].busy = 0; return 0; }` },
+  // WebAssembly's scheduler on C (effects step 4c2, scalar.ts with
+  // passing): the rest of the stack functions, each as wasm.ts's. Frames
+  // taken off the stack as one value (a branch's rest parked with the
+  // handlers around it) are a cell of their own type, LAB_HFRAMES, its
+  // frames' cases counted.
+  "handlers.more": { uses: ["handlers"], c: `#define LAB_HFRAMES 65535
+typedef struct { lab_cell h; int n; lab_hframe f[]; } lab_hframes;
+static int lab__hcaptured;
+static void lab__hframe_drop(lab_hframe *f) { for (int k = 0; k < f->n; k++) if (f->c[k]) lab_drop(f->c[k]); }
+static void lab__hframes_fields(lab_cell *c) { lab_hframes *a = (lab_hframes *)c; for (int i = 0; i < a->n; i++) lab__hframe_drop(&a->f[i]); }
+static int lab__hfree(int e) { for (int k = lab_hn; k-- > 0;) if (lab_hs[k].e == e && !lab_hs[k].busy) return k; return -1; }
+static int lab__hany(int e) { for (int k = lab_hn; k-- > 0;) if (lab_hs[k].e == e) return k; fputs("nothing handles an operation\\n", stderr); exit(3); }
+static int lab__habove(int e, int d) { for (int k = lab_hn; k-- > d;) if (lab_hs[k].e == e && !lab_hs[k].busy) return k; return -1; }
+// Down to d frames, their cases dropped.
+static void lab__hcut(int d) { while (lab_hn > d) lab__hframe_drop(&lab_hs[--lab_hn]); }
+// The frames from d up as a cell: moved (taken off) or copied.
+static lab_cell *lab__hcopy(int d, int move) {
+  int n = lab_hn > d ? lab_hn - d : 0;
+  lab_hframes *a = lab_new(sizeof(lab_hframes) + (size_t)n * sizeof(lab_hframe), LAB_HFRAMES, 0);
+  a->n = n;
+  for (int i = 0; i < n; i++) { a->f[i] = lab_hs[d + i]; if (!move) for (int k = 0; k < a->f[i].n; k++) lab_dup(a->f[i].c[k]); }
+  if (move) lab_hn = d;
+  return (lab_cell *)a;
+}
+static lab_cell *lab_handlers_near(int e, int i) { int k = lab__hfree(e); if (k < 0) { fputs("nothing handles an operation\\n", stderr); exit(3); } return lab_dup(lab_hs[k].c[i]); }
+static int lab_handlers_depth(int e) { (void)e; return lab_hn; }
+static int lab_handlers_cut(int e, int d) { (void)e; lab__hcut(d); return 0; }
+static int lab_handlers_down(int e, int d) { (void)e; if (d < lab_hn) lab__hcut(d); return 0; }
+static int lab__htop(int e) { return lab_hn > 0 && lab_hs[lab_hn - 1].e == e && !lab_hs[lab_hn - 1].busy; }
+static int lab_handlers_drop(int e) { if (lab__htop(e)) lab__hcut(lab_hn - 1); return 0; }
+static lab_cell *lab_handlers_from(int e, int d) { (void)e; return lab__hcopy(d, 0); }
+static int lab_handlers_on(int e, lab_cell *c) {
+  (void)e;
+  lab_hframes *a = (lab_hframes *)c;
+  if (lab_hn + a->n > 4096) { fputs("too many handlers\\n", stderr); exit(3); }
+  for (int i = 0; i < a->n; i++) { lab_hs[lab_hn] = a->f[i]; for (int k = 0; k < a->f[i].n; k++) lab_dup(a->f[i].c[k]); lab_hn++; }
+  lab_drop(c);
+  return 0;
+}
+static lab_cell *lab_handlers_lift(int e) { if (lab__htop(e)) return lab__hcopy(lab_hn - 1, 1); lab_handlers_rest(e); return 0; }
+static int lab_handlers_land(int e, lab_cell *c) { return c ? lab_handlers_on(e, c) : lab_handlers_give(e); }
+static lab_cell *lab_handlers_off(int e) { return lab__hcopy(lab__hany(e), 1); }
+static int lab_handlers_at(int e, int d) { return lab__habove(e, d) >= 0; }
+static lab_cell *lab_handlers_catch(int e, int d) {
+  int k = lab__habove(e, d);
+  if (k < 0) { fputs("nothing handles an operation\\n", stderr); exit(3); }
+  lab_cell *c = lab_dup(lab_hs[k].c[0]);
+  lab__hcut(k);
+  return c;
+}
+static int lab_handlers_caught(int e) { (void)e; return lab__hcaptured != 0; }
+static int lab_handlers_catches(int e, int v) { (void)e; lab__hcaptured = v + 1; return 0; }
+static int lab_handlers_clear(int e, int d) { (void)e; if (lab__hcaptured && lab__hcaptured - 1 >= d) lab__hcaptured = 0; return 0; }` },
   // A program's own handlers whose cases keep the rest (C44b): the code
   // handled runs on a fiber of its own (a stack, ucontext), which a
   // perform leaves for the handler's driver, taking its frame and those
