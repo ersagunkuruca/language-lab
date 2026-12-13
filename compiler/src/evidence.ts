@@ -32,6 +32,7 @@ import { laterOps } from "../../ters/src/lang/later-ops.ts";
 import { RELEASE_V, SIGS } from "../../ters/src/lang/std.ts";
 import { BUILTIN_EFFECTS, CHOICE, DIVERGE, Subst, type Type } from "../../ters/src/lang/types.ts";
 import { envSet } from "./zero-parts.ts";
+import { withRests } from "./rests.ts";
 
 type Names = Record<Id, string>;
 class Left extends Error {}
@@ -45,6 +46,10 @@ export function withEvidence(code: Code, info: Info, names: Names, roots: Id[]):
     if (checked.errors.length) { if (debug()) console.error("evidence: cases calling the rest last don't check"); }
     else { code = tail; info = checked; }
   }
+  // Effects whose cases keep the rest, made plain code first (rests.ts,
+  // step 4b, behind TERS_RESTS): the code they handle may then pass the
+  // others' cases.
+  ({ code, info, names } = withRests(code, info, names, roots));
   const tried = new Set<Id>();
   for (let round = 0; round < 8; round++) {
     const e = effectsTaken(code, info, roots).find((x) => !tried.has(x));
@@ -69,9 +74,11 @@ export function withEvidence(code: Code, info: Info, names: Names, roots: Id[]):
   return { code, info, names };
 }
 
-// A case that ends calling the rest, and does nothing else that could be
-// told apart (performs nothing, keeps no rest), answers in place: `tell(x)
-// with rest → rest(unit)` is `tell(x) → unit`. Every case of an operation
+// A case that ends calling the rest, once, and keeps no other hold of it
+// answers in place: `tell(x) with rest → rest(unit)` is `tell(x) → unit`.
+// What it does before (lets, calls, its own performs) runs where it ran:
+// a case is made where its handler is, so its performs go to the handlers
+// outside, as a case taking the rest's did. Every case of an operation
 // answered later that is so becomes a case that answers, and the operation
 // one answered at once, so evidence passing takes it (I833: compiled
 // JavaScript and WASI ran out of stack calling a thousand rests). As
@@ -84,8 +91,10 @@ function tailAnswered(code: Code, info: Info, names: Names): Code | null {
     const n = code.nodes[id];
     if (n.kind === "arm" && later.has(n.variant)) { const xs = arms.get(n.variant) ?? []; xs.push(n); arms.set(n.variant, xs); }
   }
-  // What a case may do besides calling the rest: lets, and calls of cases
-  // of data and of functions that perform nothing and take no function.
+  // A case of the library's own effects (together's start branch, whose
+  // start timer case answers with the world's timer) may only let and call
+  // what performs nothing: those cases are kept with their rests, which
+  // heap copies make flat on JavaScript (I815).
   const pureCall = (c: Node & { kind: "call" }): boolean => {
     const f = code.nodes[c.fn];
     if (f?.kind === "lambda") return true;
@@ -101,32 +110,44 @@ function tailAnswered(code: Code, info: Info, names: Names): Code | null {
     // Diverge's stop ends the program wherever the case runs.
     return effs.effs.every((x) => x === DIVERGE) && !z.params.some((p) => info.subst.resolve(p).t === "fn");
   };
-  // The call of the rest the case ends with, under its lets, if any.
-  const tailOf = (body: Id, rest: Id): Id | null => {
+  // The calls of the rest the case ends with, under its lets and in each
+  // arm of a match (an if) that isn't a handler, if every way ends so.
+  const isOp = (variant: Id) => { const e = info.owner.get(variant); return !!e && !!(code.nodes[(code.nodes[e] as NodeOf<"def">)?.body ?? ""] as NodeOf<"typedef"> | undefined)?.effect; };
+  const tailsOf = (body: Id, rest: Id): Id[] | null => {
     const n = code.nodes[body];
+    if (n?.kind === "match") {
+      if (n.name || !n.arms.length || n.arms.some((a) => isOp((code.nodes[a] as NodeOf<"arm">).variant))) return null;
+      const ways = [...n.arms.map((a) => (code.nodes[a] as NodeOf<"arm">).body), ...(n.otherwise ? [n.otherwise] : [])];
+      const out: Id[] = [];
+      for (const w of ways) { const t = tailsOf(w, rest); if (!t) return null; out.push(...t); }
+      return out;
+    }
     if (!isCall(n) || !n.args || n.given) return null;
     const f = code.nodes[n.fn];
-    if (f?.kind === "ref" && f.target === rest) return n.args.length === 1 ? body : null;
-    if (f?.kind === "lambda" && f.params.length === n.args.length) return tailOf(f.body, rest);
+    if (f?.kind === "ref" && f.target === rest) return n.args.length === 1 ? [body] : null;
+    if (f?.kind === "lambda" && f.params.length === n.args.length) return tailsOf(f.body, rest);
     return null;
   };
-  const taken: [NodeOf<"arm">, Id][] = [];
+  const taken: [NodeOf<"arm">, Id[]][] = [];
   const ops: Id[] = [];
   for (const [v, xs] of arms) {
     const op = code.nodes[v] as NodeOf<"variant">;
     const e = info.owner.get(v);
     if (!e || BUILTIN_EFFECTS.includes(e) || !op.returns || op.params?.length) continue;
-    const these: [NodeOf<"arm">, Id][] = [];
+    const these: [NodeOf<"arm">, Id[]][] = [];
     const ok = xs.every((a) => {
       if (a.binds.length !== op.fields.length + 1) return false;
       const rest = a.binds[a.binds.length - 1];
-      const at = tailOf(a.body, rest);
+      const at = tailsOf(a.body, rest);
       if (!at) return false;
+      // The library's own cases go only through lets (I833's rule).
+      if (v.startsWith("std.") && (at.length !== 1 || code.nodes[a.body]?.kind === "match")) return false;
+      const fns = new Set(at.map((t) => (code.nodes[t] as NodeOf<"call">).fn));
       for (const x of subtree(code, a.body)) {
         const n = code.nodes[x];
-        if (n.kind === "ref" && n.target === rest && x !== (code.nodes[at] as NodeOf<"call">).fn) return false;
-        if (n.kind === "match" || n.kind === "fold") return false;
-        if (isCall(n) && x !== at && (n.given || !pureCall(n as Node & { kind: "call" }))) return false;
+        if (n.kind === "ref" && n.target === rest && !fns.has(x)) return false;
+        if (n.kind === "fold") return false;
+        if (v.startsWith("std.") && (n.kind === "match" || (isCall(n) && !at.includes(x) && (n.given || !pureCall(n as Node & { kind: "call" }))))) return false;
       }
       these.push([a, at]);
       return true;
@@ -138,10 +159,12 @@ function tailAnswered(code: Code, info: Info, names: Names): Code | null {
   if (!ops.length) return null;
   const nodes: Record<Id, Node> = copyNodes(code.nodes);
   for (const v of ops) { const { later: _, ...op } = nodes[v] as NodeOf<"variant">; nodes[v] = op; }
-  for (const [a, at] of taken) {
+  for (const [a, ats] of taken) {
     nodes[a.id] = { ...a, binds: a.binds.slice(0, -1) };
-    const value = (code.nodes[at] as NodeOf<"call">).args![0];
-    nodes[at] = { ...code.nodes[value], id: at } as Node;
+    for (const at of ats) {
+      const value = (code.nodes[at] as NodeOf<"call">).args![0];
+      nodes[at] = { ...code.nodes[value], id: at } as Node;
+    }
   }
   if (debug()) console.error(`evidence: cases calling the rest last answer in place: ${ops.map((v) => names[v] ?? v).join(", ")}`);
   return { ...code, nodes };
