@@ -213,6 +213,14 @@ export function changesPanels(host: ChangesHost) {
     markChanges,
     // The version a program was opened as, the first time it's shown.
     opened(d: Doc) { if (!opened.has(d.program)) opened.set(d.program, d); },
+    // An example dropped as it was shipped (main.ts leave): nothing kept for
+    // it here holds its code, which every check and run kept things for
+    // (I9000). It's opened again as the first time.
+    forget(program: string) {
+      opened.delete(program);
+      shippedOf.delete(program);
+      for (const k of [...restored.keys()]) if (k.endsWith(program)) restored.delete(k);
+    },
     markReviewed() { const d = doc(); reviewed = { ...reviewed, [d.program]: { at: new Date().toISOString(), doc: host.keep(d) } }; keepReviewed(); },
     forgetReviewed() { const { [doc().program]: _, ...rest } = reviewed; reviewed = rest; keepReviewed(); },
   };

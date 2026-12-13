@@ -31,6 +31,8 @@ const errors: string[] = [];
 // job until its limit with nothing said; past this it throws, and the
 // smoke says where.
 const STEP_MS = 30_000;
+// The tab's JavaScript heap after every program was opened (I9000).
+const HEAP_MOST = 300e6;
 async function contextOf(o?: Parameters<typeof browser.newContext>[0]) { const c = await browser.newContext(o); c.setDefaultTimeout(STEP_MS); return c; }
 async function pageOf(o?: Parameters<typeof browser.newPage>[0]) { const c = await contextOf(o), p = await c.newPage(); p.on("close", () => void c.close()); return p; }
 let where = "loading";
@@ -227,6 +229,16 @@ async function visit(saved: string | null, only?: string) {
       defs++;
       if (process.env.SMOKE_LOG) console.log(where, Math.round(performance.now()));
     }
+  }
+  // Every program opened, the memory the tab holds stays bounded: a program
+  // left keeps only its own nodes, but for the last few (I9000: 891 MB after
+  // all fifty, and the tab crashed at Glider).
+  if (!only && !saved && watched) {
+    const w = watched;
+    await w.send("HeapProfiler.collectGarbage");
+    await w.send("Performance.enable");
+    const used = (await w.send("Performance.getMetrics")).metrics.find((m) => m.name === "JSHeapUsedSize")?.value ?? 0;
+    if (used > HEAP_MOST) errors.push(`every program opened: the tab holds ${Math.round(used / 1e6)} MB, more than ${HEAP_MOST / 1e6}`);
   }
   await context.close();
 }
