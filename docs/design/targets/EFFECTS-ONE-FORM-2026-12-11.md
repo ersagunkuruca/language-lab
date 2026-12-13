@@ -250,6 +250,50 @@ targets' search path waits: it still runs every left search. The next
 steps widen what is taken, starting with `otherwise` matches and then
 relations.
 
+## Step 3 begun (12-12)
+
+What landed, all in evidence.ts's `tailAnswered`, run before step 1's
+pass:
+
+- **I833** (#4354): a case that ends by calling the rest, and does nothing
+  else, answers in place. `tell(x) with rest → rest(unit)` is
+  `tell(x) → unit`. A million tells now run in 0.05 s on JavaScript and
+  WASI, where they used to run out of stack.
+- **3a** (#4357, I843): the case may perform before calling the rest. Its
+  performs go to the handlers outside, as they did. The library's own
+  later cases keep I833's rule. together's `start branch` answers
+  `start timer` that way, and taking it in place made together loops on
+  JavaScript hold memory each round (I815's test caught it).
+- **3b** (#4358, I844): the case may end calling the rest on every way of
+  an if or a match.
+
+This is the tail-resumptive case, Koka's `fun` beside its `ctl`, and most
+handlers written in practice are of that shape.
+
+What is left for step 3 proper, the cases that keep the rest or call it
+not last. In the examples there are two, both in tumble's `animate`:
+`std.list.cons(step(moment, board), rest(board))` (a generator collecting
+its frames) and `waiting(moment, board, rest)` (the rest stored). In the
+compiler suite they are the effect tests written for them (Gen, Give with
+state, together's own branches). For those, each target still uses its own
+mechanism: JavaScript's heap copies, C's fibers and WebAssembly's frame
+stack. Every one of them works today. Replacing them with one selective
+CPS in the pass would unify the three, not make any program run that
+doesn't now. Its risk is speed, measured on 12-11: a trampolined rest costs
+30 to 50 ns against 6 to 9 for a direct call.
+
+Plan, each a small PR measured against today:
+
+- **3c.** A census of the rests kept in the compiler suite (how many
+  performs, which targets' paths), as was done for searches.
+- **3d.** Selective CPS in the pass for one shape first: a later effect
+  whose cases call the rest once but not last (tumble's generator). The
+  performer and its callers are put in continuation passing style, with a
+  trampoline on JavaScript, and the target paths are refused for that
+  shape only once the pass covers it on all three.
+- **3e.** Stored rests (a rest kept in data and resumed later), which is
+  together's own shape, with step 4's scheduler.
+
 ## What Ersagun decides
 
 - Whether to start step 1.
