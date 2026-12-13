@@ -119,7 +119,7 @@ test("board on the core IR: a card added marks or moves none of the rows already
 // (C354b, C354d). C408's map in order pushes onto the back of an array of
 // its own, a push the memo's check refused, so every add flattened and
 // added every card's tags again (C354g).
-test("board on the core IR: the tags' flat map is kept, so an add adds one card's tags (C354g)", async () => {
+test("board on the core IR: the tags' flat map and the columns' keep are kept, so an add works out one card (C354g, C354h)", async () => {
   const { program } = await import("../gaps/board.ts");
   const { represented } = await import("../../ters/cli/represented.ts");
   const { representationsIn } = await import("../../ters/src/lang/represent.ts");
@@ -131,4 +131,9 @@ test("board on the core IR: the tags' flat map is kept, so an add adds one card'
   const at = ir.funcs.map((f, i) => [f.name, i] as const).filter(([n]) => n.startsWith("flat map·all tags"));
   assert.ok(at.length > 0, "the tags' flat map");
   for (const [n, i] of at) assert.match(js, new RegExp(`function ${fns[i].replace("$", "\\$")}\\$m\\(`), `${n} works out only new items`);
+  // And the columns' keep (at stage): its copy for the closure is the
+  // prelude's code too, so it keeps its answers (C354h).
+  const kept = ir.funcs.map((f, i) => [f.name, i] as const).filter(([n]) => n === "keep·at stage.λ");
+  assert.ok(kept.length > 0, "the columns' keep");
+  for (const [n, i] of kept) assert.match(js, new RegExp(`function ${fns[i].replace("$", "\\$")}\\$m\\(`), `${n} works out only new items`);
 });
