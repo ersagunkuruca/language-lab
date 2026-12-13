@@ -32,6 +32,7 @@ import { laterOps } from "../../ters/src/lang/later-ops.ts";
 import { RELEASE_V, SIGS } from "../../ters/src/lang/std.ts";
 import { BUILTIN_EFFECTS, CHOICE, DIVERGE, Subst, type Type } from "../../ters/src/lang/types.ts";
 import { envSet } from "./zero-parts.ts";
+import { withRests } from "./rests.ts";
 
 type Names = Record<Id, string>;
 class Left extends Error {}
@@ -45,6 +46,10 @@ export function withEvidence(code: Code, info: Info, names: Names, roots: Id[]):
     if (checked.errors.length) { if (debug()) console.error("evidence: cases calling the rest last don't check"); }
     else { code = tail; info = checked; }
   }
+  // Effects whose cases keep the rest, made plain code first (rests.ts,
+  // step 4b, behind TERS_RESTS): the code they handle may then pass the
+  // others' cases.
+  ({ code, info, names } = withRests(code, info, names, roots));
   const tried = new Set<Id>();
   for (let round = 0; round < 8; round++) {
     const e = effectsTaken(code, info, roots).find((x) => !tried.has(x));
