@@ -58,7 +58,7 @@ import { resolveArithmetic } from "../../ters/src/lang/arith.ts";
 import type { Code, Id, NodeOf } from "../../ters/src/model.ts";
 import { onlyLiteralValues, overLiterals } from "../../ters/src/lang/literals-again.ts";
 import { keptMap } from "../../ters/src/kept.ts";
-import { nodesOfKindIn, steadied, dependencies, nodesOfKind, portsOf, subtree, isCall, type Call, isUse, useTarget, type Use, nodeValues, dropNode, copyNodes } from "../../ters/src/model.ts";
+import { nodesOfKindIn, steadied, dependencies, dependenciesOfAll, nodesOfKind, portsOf, subtree, isCall, type Call, isUse, useTarget, type Use, nodeValues, dropNode, copyNodes } from "../../ters/src/model.ts";
 import { bindsOf, bodyOf, withBodies } from "./uses.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import type { Info, Options } from "../../ters/src/lang/infer.ts";
@@ -156,7 +156,9 @@ const SIMULATED = libDef("simulated");
 // Whether code calls together, race or simulated: compiled JavaScript
 // takes WebAssembly's scheduler for those under TERS_ONE_SCHEDULER
 // (core-js.ts, effects step 4c1).
-export function branchesIn(code: Code): boolean {
+// From roots: what they reach (the code may hold the whole library).
+export function branchesIn(code: Code, roots?: Id[]): boolean {
+  if (roots) { const d = dependenciesOfAll(code, roots); return [TOGETHER, RACE, SIMULATED].some((x) => !!x && d.has(x)); }
   return nodesOfKind(code, "call").some((c) => { const r = code.nodes[c.fn]; return r?.kind === "ref" && [TOGETHER, RACE, SIMULATED].includes((r as NodeOf<"ref">).target); });
 }
 // The frames of together and race on WebAssembly's handler stack (C412).
@@ -5561,7 +5563,42 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         }
         none = answer(sCall(vs, [sGet(sL(0), sb, 0)]));
       }
-      const step: SExpr = { k: "let", i: W, value: sCall(waiting, [sGet(sL(0), sb, 0)]), body: { k: "case", scrut: sL(W), s: settle.locals.push(TL) - 1, t: TL, result: "i32", arms: [none, simAwait({ k: "new", t: T, c: 1, args: [sL(W)] }, picked, settle, true)] } };
+      const listed: SExpr = { k: "let", i: W, value: sCall(waiting, [sGet(sL(0), sb, 0)]), body: { k: "case", scrut: sL(W), s: settle.locals.push(TL) - 1, t: TL, result: "i32", arms: [none, simAwait({ k: "new", t: T, c: 1, args: [sL(W)] }, picked, settle, true)] } };
+      // Where every waiting branch waits on a moment and no together
+      // outside parks this one (no frame of one over the simulated
+      // world's, whose record says how deep its frames were), the world's answer worked out over the
+      // slots in place, the same draw among those tied, no list made of
+      // their tickets (as C's fibers had it, I846): the soonest, how many
+      // are ready then, and the one the schedule picks among them.
+      const ticketAt = (sv: SExpr): SExpr => sField(sGet(sv, slot, 1), T, 0, 0);
+      const waits = (s2: number): SExpr => state(s2, 1);
+      // scan(slots, soonest so far, box of how many then): the soonest
+      // waiting moment, how many wait on it counted in the box; NaN where
+      // one waits on a list of tickets (the world's answer then).
+      const nb = boxOf("f64"), scan = simFn(`sim scan.${ak}`, g.def, [sl, "f64", nb], "f64");
+      if (scan.body.k === "num") {
+        const s2 = scan.locals.push(sl) - 1, r = scan.locals.push("f64") - 1, on = (m: SExpr): SExpr => sCall(scan, [one(s2, 1), m, sL(2)], true);
+        const counted = (n: SExpr, m: SExpr): SExpr => sSet(sL(2), nb, 0, n, on(m));
+        const met: SExpr = { k: "let", i: r, value: ticketAt(one(s2, 0)), body: sIf(sOp("less", sL(r), sL(1)), counted(sNum(1), sL(r)), sIf(sOp("equal", sL(r), sL(1)), counted(sOp("add", sGet(sL(2), nb, 0), sNum(1)), sL(1)), on(sL(1)), "f64"), "f64") };
+        scan.body = { k: "case", scrut: sL(0), s: s2, t: sl, result: "f64", arms: [sL(1), sIf(waits(s2), { k: "case", scrut: sGet(one(s2, 0), slot, 1), s: scan.locals.push(T) - 1, t: T, result: "f64", arms: [met, sNum(NaN)] }, on(sL(1)), "f64")] };
+      }
+      const pickAt = simFn(`sim pick at.${ak}`, g.def, [sl, "f64", "f64", "f64"], slot);
+      if (pickAt.body.k === "num") {
+        const s2 = pickAt.locals.push(sl) - 1, on = (x: SExpr, left: SExpr): SExpr => sCall(pickAt, [one(s2, 1), sL(1), x, left], true);
+        pickAt.body = { k: "case", scrut: sL(0), s: s2, t: sl, result: slot, arms: [{ k: "abort", reason: { k: "text", v: "no such branch waiting" } }, sIf(waits(s2), sIf(sOp("equal", ticketAt(one(s2, 0)), sL(1)),
+          sIf(sOp("or", sOp("less", sL(2), sNum(1)), sOp("equal", sL(3), sNum(1))), one(s2, 0), on(sOp("sub", sL(2), sNum(1)), sOp("sub", sL(3), sNum(1))), slot), on(sL(2), sL(3)), slot), on(sL(2), sL(3)), slot)] };
+      }
+      const { w } = simTypes(), wl = settle.locals.push(w) - 1, m = settle.locals.push("f64") - 1, nl = settle.locals.push(nb) - 1, sch = settle.locals.push("f64") - 1, sv = settle.locals.push(slot) - 1, slots = (): SExpr => sGet(sL(0), sb, 0);
+      const resume: SExpr = sSet(sL(1), cb, 0, sL(sv), sSet(sL(sv), slot, 0, sNum(0), { k: "let", i: settle.locals.push("i32") - 1, value: { k: "apply", fn: sGet(sL(sv), slot, 2), t: kt, args: [sInt(0)], tail: false, tmp: settle.locals.push(kt) - 1 },
+        body: sIf(kept(), sSet(sL(3), det, 0, sYes, sYes), sCall(settle, [sL(0), sL(1), sL(2), sL(3), sL(4)], true), "i32") }));
+      const nt = (): SExpr => sGet(sL(nl), nb, 0);
+      const inPlace: SExpr = { k: "let", i: sch, value: sGet(sL(wl), w, 1),
+        body: { k: "let", i: sv, value: sCall(pickAt, [slots(), sL(m), sOp("mul", sOp("mul", sL(sch), sNum(1 / M31)), nt()), nt()]),
+          body: sIf(sOp("less", sL(m), sGet(sL(wl), w, 0)), sSet(sL(wl), w, 1, simNext(sL(sch), settle), resume), sSet(sL(wl), w, 0, sL(m), sSet(sL(wl), w, 1, simNext(sL(sch), settle), resume)), "i32") } };
+      // In place when the scan finds a moment (none waiting gives
+      // infinity, a list NaN: the world's answer then, as listed).
+      const step: SExpr = { k: "let", i: wl, value: simWorld(), body: { k: "let", i: nl, value: { k: "make", t: nb, args: [sNum(0)] },
+        body: { k: "let", i: m, value: sIf(sRt(`hat:${SIMBR}`, [sGet(sL(wl), w, 5)]), sNum(NaN), sCall(scan, [slots(), sNum(Infinity), sL(nl)]), "f64"), body: sIf(sOp("less", sL(m), sNum(Infinity)), inPlace, listed, "i32") } } };
       if (!race) settle.body = step;
       else {
         // race: the first done, in order, wins, before each step.
