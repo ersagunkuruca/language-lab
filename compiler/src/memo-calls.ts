@@ -36,6 +36,7 @@
 import { isArray, isData, isFn, isRecord, kids, type CoreIR, type LType, type SExpr } from "./scalar.ts";
 import { SAFE_RT } from "./share-calls.ts";
 import { CELL_OPS, CONS, NIL } from "../../ters/src/lang/std-ids.ts";
+import { originalOf, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 
 const CELL_READ = `host:${CELL_OPS.read}`;
 
@@ -129,7 +130,9 @@ function analysed(ir: CoreIR, deep: ReadonlySet<number>): { memo: Set<number>; l
   ir.funcs.forEach((f) => closures(f.body));
   // `lib`: the prelude's own code may set its boxes and split for workers.
   const quietOf = (lib: boolean) => ir.funcs.map((f, i) => {
-    const own = lib && f.def.startsWith("@");
+    // The prelude's own code, its copies at a type or for a closure
+    // (keep·at stage.λ.kept) included: a copy's def is the copy's (C354h).
+    const own = lib && typedOriginalOf(originalOf(f.def)).startsWith("@");
     let ok = !f.multi && !f.spends && !f.budgeted;
     const walk = (e: SExpr) => {
       if (!ok) return;
