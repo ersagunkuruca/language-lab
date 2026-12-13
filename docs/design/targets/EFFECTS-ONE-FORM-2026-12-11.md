@@ -361,6 +361,50 @@ on WASI's handler stack, are right through it; a ten thousand deep
 still overflows WASI. No trampoline yet: the rests so far are called
 from where the case is, not from a loop.
 
+## Step 4c on the lowered code (12-13)
+
+4c as first planned, compiling the library's together, race and
+simulated through rests.ts, can't be checked again: `await(ticket:
+Ticket a) returns a` has a type variable of its own, so its case, handed
+around as a value, would need a type the checker has no way to give (one
+for every `a`). The library's `Branch` also names Await in a written
+type. Ersagun chose (12-13, card) to do the rewrite on the lowered code
+instead, where types are representations and aren't checked again.
+
+Looking there, most of it is written already. scalar.ts lowers together,
+race and simulated for WebAssembly in continuation-passing style
+(`branching`, `simulating`: `branches`, `simBranches`, `branchAwait`,
+C412/C413): the scheduler is lowered code, not the target's. A target
+gives only a handler stack, about twenty small runtime functions by name
+(`hpush`, `hhas`, `hcut`, `hcaught`, `hfrom`, `hon` and the rest, wasm.ts
+`STACK`). That is why WebAssembly grows linearly in the 4a table. The
+other two don't take that path:
+
+- compiled JavaScript (`host`) runs the library's together and simulated,
+  its handlers through core-rt's;
+- C runs each branch on a fiber (`fbranches:`, C44), its own handlers on
+  fibers too (C44b), and `branching` needs no fibers.
+
+So 4c is making JavaScript and C take WebAssembly's path, one at a time,
+behind `TERS_ONE_SCHEDULER`, each checked against the together, race and
+simulated tests and the 4a table:
+
+- **4c1.** JavaScript: core-rt gets the stack functions it lacks (it has
+  `hpush`, `hpop`, `hgive`, `hrest`, `handled`), with wasm.ts's meaning;
+  `branching` and `simulating` on for `host`. Tried by hand: with them on,
+  the first run stops at `hhas` missing, as expected.
+- **4c2.** C: its own handlers by continuation passing (`passing`), as
+  JavaScript's and WebAssembly's are, not fibers; c.ts prints what that
+  lowering makes (continuations as closures, the stack functions in
+  c-rt.ts). The largest piece.
+- **4c3.** The switch on by default for each target once its full suite
+  passes and its row of the table is no worse.
+- **4d.** Then remove `fbranches`, C's fibers, and compiled JavaScript's
+  use of the library's scheduler.
+
+rests.ts (4b) stays as it is: it takes a program's own effects before
+lowering where it can, and it is checked again.
+
 ## What Ersagun decides
 
 - Whether to start step 1.
