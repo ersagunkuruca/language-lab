@@ -2166,13 +2166,17 @@ export function buildPrelude(): Module {
       ]) },
     ]) },
   ])));
-  // The tied branches but the one going on, back in the list.
+  // The tied branches but the one going on, back in the list: in front
+  // of it as they are, in order, since they were the soonest and the
+  // first of those tied (not each put in again, a walk of the list each:
+  // I847, 400 clients tied by the 80 took 1 s on compiled JavaScript).
   const putBack = k.def("put back");
   k.define(putBack, k.fn(["ready", "time", "tied", "but"], (ready, time, ps, but) => k.match(ps, [
     { variant: NIL, names: [], body: () => ready },
     { variant: CONS, names: ["tied branch", "others"], body: ([pr, others]) => k.match(pr, [
-      { variant: PAIR_V, names: ["position", "resume"], body: ([p, resume]) => k.call(putBack,
-        k.if(k.equal(p, but), ready, k.call(readyInsert, ready, time, p, resume)), time, others, but) },
+      { variant: PAIR_V, names: ["position", "resume"], body: ([p, resume]) => k.if(k.equal(p, but),
+        k.call(putBack, ready, time, others, but),
+        k.call(CONS, P(P(time, p), resume), k.call(putBack, ready, time, others, but))) },
     ]) },
   ])));
   // The i-th of a list that has one (the world answers a position among
