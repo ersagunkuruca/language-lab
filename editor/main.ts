@@ -229,6 +229,9 @@ const STORE = "projectional-editor-v5";
 const OPEN = `${STORE}-open`;
 // A program's own ids: the library's are dotted (`std.map`) or `@`-named.
 const own = (id: Id) => !id.includes(".") && !id.startsWith("@");
+// A node of the program's own: its ids and their dotted parts (`a1b2.part`,
+// `a1b2.at`, ports.ts), which the program's defs point to as well (I1154).
+const ownNode = (id: Id) => own(id) || (!id.startsWith("@") && own(id.split(".")[0]) && !BASE.nodes[id]);
 
 // What every program is merged onto: the builtins, the standard library
 // and the modules (src/lang/library.ts). A file holds only what's on top.
@@ -340,7 +343,7 @@ function onToday(d: Doc): Doc {
   d = { ...d, code: readSaved(d.code) };
   const under = baseOf(d);
   return { ...d, code: {
-    nodes: withNodes(under.nodes, { ...Object.fromEntries(nodeEntries(d.code.nodes).filter(([id]) => own(id))) }),
+    nodes: withNodes(under.nodes, { ...Object.fromEntries(nodeEntries(d.code.nodes).filter(([id]) => ownNode(id))) }),
     defs: [...under.defs, ...d.code.defs.filter(own)],
   } };
 }
@@ -555,7 +558,7 @@ const kept = (d: Doc): Doc => {
   // at: the program's own are among them (I167: 20 ms an edit, walking
   // every node).
   const ids = changedFromLayer(d.code);
-  if (!code) keptCode.set(d.code, (code = { nodes: Object.fromEntries((ids ? [...ids] : nodeIds(d.code.nodes)).filter((id) => own(id) && d.code.nodes[id]).map((id) => [id, d.code.nodes[id]])), defs: d.code.defs.filter(own) }));
+  if (!code) keptCode.set(d.code, (code = { nodes: Object.fromEntries((ids ? [...ids] : nodeIds(d.code.nodes)).filter((id) => ownNode(id) && d.code.nodes[id]).map((id) => [id, d.code.nodes[id]])), defs: d.code.defs.filter(own) }));
   return { ...d, code };
 };
 const UNSAVED = "Not kept in this browser: its storage is full. Save file keeps this program; deleting a program you no longer need makes room.";
