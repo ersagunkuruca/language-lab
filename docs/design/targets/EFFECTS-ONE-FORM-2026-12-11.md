@@ -294,6 +294,58 @@ Plan, each a small PR measured against today:
 - **3e.** Stored rests (a rest kept in data and resumed later), which is
   together's own shape, with step 4's scheduler.
 
+## Step 4 measured (12-13)
+
+The census of step 3 (whole compiler suite) found that the rests still
+kept are mostly the library's: `start timer` in together's branches (444
+compiles), with state's get and put (432), and channels' send and receive
+(386). In programs, only test effects and tumble's `animate` keep one. So
+step 4 (the scheduler) comes before 3d, and 3d's selective CPS is built
+as the first piece of it, for together's shape.
+
+Today together, race and simulated are lowered three ways. On JavaScript,
+scalar.ts `branching` sends them to core-rt's scheduler over heap copies.
+On C, `fbranches:` runs them on fibers. On WebAssembly, the same
+`branching` path uses the frame stack, with `simulating` for simulated's
+world. A pure together goes to threads or runs in place (`together.pure`,
+`pureTogethers`). The prelude's own `together`, `start branch` and
+`settle`, which the evaluator runs, are not what any target runs.
+
+Before step 4 (compiler/gaps/bench-together.ts, fastest of 3, wall time
+including node's start-up of about 20 ms; all four ways print the same,
+and the evaluator agrees on the small ones):
+
+| program | JavaScript | WebAssembly | native |
+| --- | --- | --- | --- |
+| together loop (20,000 rounds of a timer branch and a plain one) | 346 ms | 37 ms | 13 ms |
+| race loop (20,000 rounds) | 265 ms | 34 ms | 11 ms |
+| simulated, 200 branches each on one timer | 46 ms | 26 ms | 7 ms |
+| simulated, 1,000 branches each on one timer | 109–122 ms | 45–55 ms | 31 ms |
+| simulated, 100 clients × 20 timers | 119 ms | 31 ms | 13 ms |
+| simulated, 400 clients × 20 timers | 841 ms | 84 ms | 116 ms |
+
+Two things stand out. JavaScript pays about 15 µs a round in a loop of
+small togethers, ten times WebAssembly. And going from 100 to 400 clients
+costs 7 times as much on JavaScript and 9 times as much natively, so each
+await there weighs every parked branch: it is quadratic, the cost I752
+found in the prelude's settle. WebAssembly grows about linearly.
+
+Step 4's plan, one small PR each, measured against this table:
+
+- **4a.** These numbers, and the bench.
+- **4b.** Rests kept in data, in the pass (3d and 3e together). A later
+  effect whose case stores the rest, as `start branch` does with
+  `parked(ticket, rest)`, has its performers and their callers put in
+  continuation passing style, as searches.ts does for a search's path,
+  with a trampoline on JavaScript. Behind a switch, tested on the effect
+  tests, with the targets' own paths still the default.
+- **4c.** The prelude's together, race and simulated compiled through 4b,
+  with the parked branches kept by time (I752's idea, done once here
+  rather than in each target). Each target's path is refused for a shape
+  only once 4c matches it on all three and the table doesn't get worse.
+- **4d.** Remove `fbranches`, `branching`, `simulating` and core-rt's
+  scheduler once nothing reaches them.
+
 ## What Ersagun decides
 
 - Whether to start step 1.
