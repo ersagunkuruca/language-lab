@@ -153,13 +153,23 @@ const LOG_EFFECT = "std.log";
 const libDef = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name);
 const TOGETHER = libDef("together"), RACE = libDef("race"), NEIGHBOURS = libDef("neighbours");
 const SIMULATED = libDef("simulated");
+// One scheduler for together, race and simulated (effects step 4c3):
+// compiled JavaScript and native C take WebAssembly's, unless
+// TERS_OLD_SCHEDULER asks for each one's own (JavaScript's library
+// scheduler, C's fibers) till step 4d removes them.
+export const oneSchedulerOn = (): boolean => !envSet("TERS_OLD_SCHEDULER");
 // Whether code calls together, race or simulated: compiled JavaScript
-// takes WebAssembly's scheduler for those under TERS_ONE_SCHEDULER
-// (core-js.ts, effects step 4c1).
+// takes WebAssembly's scheduler for those (core-js.ts, effects step 4c1).
 // From roots: what they reach (the code may hold the whole library).
 export function branchesIn(code: Code, roots?: Id[]): boolean {
   if (roots) { const d = dependenciesOfAll(code, roots); return [TOGETHER, RACE, SIMULATED].some((x) => !!x && d.has(x)); }
   return nodesOfKind(code, "call").some((c) => { const r = code.nodes[c.fn]; return r?.kind === "ref" && [TOGETHER, RACE, SIMULATED].includes((r as NodeOf<"ref">).target); });
+}
+// Whether what roots reach starts a fetch in the background: its ticket
+// isn't a moment, which WebAssembly's scheduler can't wait for yet (L57),
+// so compiled JavaScript keeps its own scheduler there (C111).
+export function fetchesIn(code: Code, roots: Id[]): boolean {
+  return dependenciesOfAll(code, roots).has(IO.startFetch as Id);
 }
 // The frames of together and race on WebAssembly's handler stack (C412).
 const BRANCHES = "branches" as Id;
@@ -1226,9 +1236,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   const callsTo = (...ts: (Id | undefined)[]) => nodesOfKind(code, "call").some((c) => { const r = code.nodes[c.fn]; return r?.kind === "ref" && ts.includes((r as NodeOf<"ref">).target); });
   // simulated(seed, action) there (C413): its world a frame on the handler
   // stack, which now, wait and await read and move while it's on.
-  // TERS_ONE_SCHEDULER (effects step 4c1): compiled JavaScript takes
-  // WebAssembly's scheduler too.
-  const oneScheduler = !!opts.handlers && !!opts.host && envSet("TERS_ONE_SCHEDULER");
+  // Compiled JavaScript takes WebAssembly's scheduler too (effects step
+  // 4c1, oneSchedulerOn).
+  const oneScheduler = !!opts.handlers && !!opts.host && oneSchedulerOn();
   const simulating = !!opts.handlers && (!opts.host || oneScheduler) && !fibers && callsTo(SIMULATED);
   const branching = !!opts.handlers && (!opts.host || oneScheduler) && !fibers && (simulating || callsTo(TOGETHER, RACE));
   // The program lowered as WebAssembly's is (handlers on a stack, a
