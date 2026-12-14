@@ -514,6 +514,9 @@ function rtFn(name: string, builtin?: BuiltinOf, tables?: TableSpec[], rand?: Re
       case "hat": return (d) => above(d as number) >= 0;
       case "hcatch": return (d) => { const k = must(above(d as number)); const c = ws[k].c[0]; ws.length = k; return c; };
       case "hcaught": return () => one.captured !== 0;
+      // How many times a page's wait has gone on (I850): code running
+      // when a count was read has been left if it moved.
+      case "resumes": return () => resumes;
       case "hcatches": return (v) => { one.captured = (v as number) + 1; return 0; };
       case "hclear": return (d) => { if (one.captured !== 0 && one.captured - 1 >= (d as number)) one.captured = 0; return 0; };
       // An await of a moment outside any together or race: the program
@@ -1124,6 +1127,8 @@ export const RUNTIME = {
 // it's ready, runs the rest as a step of its own. As the evaluator's
 // (run.ts `unhandled` and `paused`), awaiting a fetch on its way looks
 // again every few milliseconds.
+// Page waits gone on so far (worldFn `paused`, "one.resumes").
+let resumes = 0;
 function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (...xs: unknown[]) => unknown {
   // An operation answered later (handleK above): the case gets the rest.
   // A handler inside a function that waits (C185): given where its value goes.
@@ -1280,7 +1285,7 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
   const clock = () => (rt.world?.now ?? Date.now)();
   const sleep = (ms: number) => w("wait")(ms);
   const paused = (e: unknown, then: () => unknown): never => {
-    if (e instanceof Pending && e.resume === undefined) { let used = false; e.resume = () => { if (used) throw new Error("a page's run was resumed twice"); used = true; return [then()]; }; }
+    if (e instanceof Pending && e.resume === undefined) { let used = false; e.resume = () => { if (used) throw new Error("a page's run was resumed twice"); used = true; resumes++; return [then()]; }; }
     throw e;
   };
   const awaited = (t: Data, k: unknown): unknown => {
