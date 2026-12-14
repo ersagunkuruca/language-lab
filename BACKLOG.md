@@ -39,6 +39,11 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
+| I1250 | A fold carrying a value left to right (`fold xs from a = init`, cases giving functions of the carried value) compiles to a closure per item made first, then called through one call deeper per item; past a thousand deep JavaScript runs heap copies. 52% of distances' one-thread JavaScript. Lower it as a loop with the value in a variable, and `cons(x, go(…))` written front to back (TRMC) | GAPS round 28 D1 | 2026-12-14 |
+| I1251 | zipped, drop and map that feed a fold build their lists only to be read once (distances' `columns`: three lists a row, 23% of one-thread JavaScript). Read their sources by position inside the fold, as C23 did for characters | GAPS round 28 D2 | 2026-12-14 |
+| I1252 | A row made again each step while the last is let go (distances: GC 16% of one-thread JavaScript): after I1250, write the new row in place of a dead one, two buffers kept across the steps | GAPS round 28 D3 | 2026-12-14 |
+| I1253 | A pure flat map on threads is cut into one block per core by position, so uneven items (distances' pairs: row i has n − i − 1, long texts first) leave cores idle: native 2.5x on 4 cores, JavaScript 1.9x, hand C round-robin 3.9x. Cut by work, or in more blocks than cores taken as threads free up | GAPS round 28 D4 | 2026-12-14 |
+| I1254 | MCP text: `fold xs from a = init` (as the view prints it) isn't read back (session.ts foldIn), and `(x) => a = …; …` in a fold case reads `a = …` as an equality unless the body is in parentheses | GAPS round 28 D7 | 2026-12-14 |
 
 ## E: Editor
 
@@ -221,9 +226,7 @@ Ersagun 2026-11-17: "A universal instrument tuner, metronome, looper app. This I
 
 | id | item | source | pri | size | status |
 |---|---|---|---|---|---|
-| L421 | `steps of E` for effects that take types (`Send a`, `Receive a`, `State s`): ters/src/lang/steps.ts `cantStep` refuses them today ("it takes types (not yet)"). Then `Pipe` is `Steps of Send`: std.ts's hand-written `PIPE` and the prelude's `pipe of` go, `piped` keeps its meaning. Test: the channels tests the same on all four targets | Ersagun 2026-12-14 (card, effects and monads discussion https://claude.ai/artifact/UhPm5wP6SzFDtDFufPCFVK) | P2 | S | open |
-| L422 | SPEC and LANGUAGE.md, one paragraph per known limit: (a) an operation with a type of its own (`await(ticket: Ticket a) returns a`) can't be passed as a value or stepped, since its case would need a type for every `a` (rank 2) and its data form a field of some type; that is why `Branch` forgets the ticket's type and awaits again, and why step 4c works on the lowered code (Koka's System F core and OCaml 5's GADT effects with a polymorphic handler field pay for it with first-class polymorphism); (b) a rest runs once, so a monad that resumes several times (lists, distributions) can't be a program's own effect, and Choice is built in | Ersagun 2026-12-14 (card, effects and monads discussion https://claude.ai/artifact/UhPm5wP6SzFDtDFufPCFVK) | P2 | S | open |
-| L423 | LANGUAGE.md's bridge table recast as reify and reflect: `optional`/`value of`, `all`/`one of`, `attempt`/`value or abort`, `steps of E`; the rule "every effect has its steps (its free monad); each handler picks a monad" (Choice is Maybe under first, List under all). Credits in the text and CREDITS.md: Moggi 1991, Plotkin and Power 2003, Plotkin and Pretnar 2009, Filinski "Representing monads" 1994 (influence) | Ersagun 2026-12-14 (card, effects and monads discussion https://claude.ai/artifact/UhPm5wP6SzFDtDFufPCFVK) | P3 | S | open |
+| L421 | `piped` and `steps of Send` on the compiled targets (L421a, DONE, made `Pipe` the steps of Send on the evaluator). compiler/src/scalar.ts takes only std's State as an effect the program's own handlers answer (`libraryOwn`), so main calling piped is refused on JS, C and WASI, as it was before L421a. With Send and Receive added there, `steps of Send` driven by hand agrees on all four, but piped prints the producer's sends before the consumer's gets on JavaScript and stops on C and WASI ("illegal cast"), while the same pipe written with the program's own `Put a` and `Get a` effects agrees on all four (probes /mnt/project-files/probes/l421-piped-compiled.txt). Test: the channels tests the same on all four targets | Ersagun 2026-12-14 (card, effects and monads discussion https://claude.ai/artifact/UhPm5wP6SzFDtDFufPCFVK) | P2 | S | open |
 
 ### Relations and totality (BACKWARDS.md, MODES.md)
 

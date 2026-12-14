@@ -739,12 +739,9 @@ export const PAIR: typeof Std.PAIR = "std.tuple2";
 export const PAIR_V: typeof Std.PAIR_V = "std.tuple2.tuple";
 export const PASS: typeof Std.PASS = "std.pass";
 export const PERMISSIONS: typeof Std.PERMISSIONS = "std.permissions";
-export const PIPE: typeof Std.PIPE = "std.pipe";
 export const PIPE_OPS: typeof Std.PIPE_OPS = {
   "send": "std.send.send",
-  "receive": "std.receive.receive",
-  "finished": "std.pipe.finished",
-  "sent": "std.pipe.sent"
+  "receive": "std.receive.receive"
 };
 export const PLACED: typeof Std.PLACED = "std.placed";
 export const POOL: typeof Std.POOL = "std.pool";
@@ -1532,13 +1529,6 @@ export const stdNames: typeof Std.stdNames = {
   "std.receive.a": "a",
   "std.receive.receive": "receive",
   "std.receive": "Receive",
-  "std.pipe.a": "a",
-  "std.pipe.e": "e",
-  "std.pipe.finished": "finished",
-  "std.pipe.sent.item": "item",
-  "std.pipe.sent.more": "more",
-  "std.pipe.sent": "sent",
-  "std.pipe": "Pipe",
   "std.shown.a": "a",
   "std.shown.shown.as shown": "as shown",
   "std.shown.shown": "shown",

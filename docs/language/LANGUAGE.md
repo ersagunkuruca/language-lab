@@ -865,14 +865,34 @@ closures. Each pair keeps apart only what says something:
   datum is stored; an operation is performed where it is written, and the
   rest of the computation is the handler's to resume, later or not at all.
 
-The bridges are written in the language:
+The bridges are written in the language, and each is a pair: **reify**
+runs a computation and keeps what it did as data, **reflect** turns the
+data back into the effect (Filinski's names, "Representing monads", 1994).
+Each pair are inverses, by the language's own backwards machinery:
+`value of` is `optional` run backwards, and `value or abort` is `attempt`
+run backwards (LIBRARY.md).
 
-| computed | stored | across |
-|---|---|---|
-| `Choice` | `Optional a` | `optional(action)`; `value of(o)` |
-| `Abort` | `Outcome a` | `attempt(action)`; `value or abort(o)` |
-| any effect `E` | `Steps of E R ε` | `steps of E(c)`: the next operation, with the rest, as data (relations-and-effects/ANSWERED-LATER.md) |
-| an implementation | a record value | pass the record by hand and take it apart with a match: dispatch you ask for |
+| effect | handled as (its monad) | stored | reify | reflect |
+|---|---|---|---|---|
+| `Choice` | the first answer (Maybe) | `Optional a` | `optional(action)` | `value of(o)` |
+| `Choice` | every answer (List) | `List a` | `all(action)` | `one of(list)` |
+| `Abort` | the answer or the reason (Either) | `Outcome a` | `attempt(action)` | `value or abort(o)` |
+| any effect `E` | its steps (its free monad) | `Steps of E R ε` | `steps of E(c)`: the next operation, with the rest (relations-and-effects/ANSWERED-LATER.md) | a match whose case resumes the rest |
+
+The rule behind the table: **every effect has its steps, and each handler
+picks a monad.** `Steps of E` is the free monad of E's operations, the one
+monad that belongs to the effect itself (Plotkin and Power, "Algebraic
+operations and generic effects", 2003); a handler is a fold out of it into
+the monad it chooses (Plotkin and Pretnar, "Handlers of algebraic
+effects", 2009). That is why one effect has several data forms: Choice is
+Maybe under `first` and `optional`, List under `all`, and a count, no
+monad at all, under `count`. A program writes in direct style with the
+effect, and the monad is the handler's business (Moggi, "Notions of
+computation and monads", 1991, is where computations as monads start).
+
+The fourth reading has a bridge too, by hand: an implementation is stored
+as a record value, passed along and taken apart with a match, which is
+dispatch you ask for.
 
 The compiler uses the laws between them (monomorphisation, closure
 conversion, lambda lifting, a handler fused with its calls) and never
@@ -960,6 +980,27 @@ Two rules make this checkable. A definition's own value must be pure, and
 anything that acts is an action, a function with no inputs. `runMain`
 accepts an action only if its remaining effects are ones the runtime handles,
 so an unhandled `Choice` at the top is reported before anything runs.
+
+### What an effect can't be
+
+Two limits, written down so they aren't found by surprise (SPEC §6.8,
+L422):
+
+- **An operation with a type of its own** can't be handed around as a
+  value or stepped over. `await(ticket: Ticket a) returns a` has its own
+  `a`, so a case for it passed as a value would need a type for every
+  `a` (rank 2), and its data form a field whose type nobody names. That
+  is why std's `Branch` forgets the ticket's type and awaits it again, and
+  why the compiler lowers together and race on its own lowered code,
+  where the types are gone. Koka (a System F core) and OCaml 5 (GADT
+  effects with a polymorphic handler field) pay for it with first-class
+  polymorphism; Ters doesn't, for now. An effect that takes types
+  (`Send a`, `State s`) is fine: `steps of Send` takes its types.
+- **A rest runs once.** A monad that resumes its continuation several
+  times (lists, probability distributions, backtracking parsers) can't be
+  a program's own effect, so a program can't write its own search order as
+  a handler. `Choice` is built in for that, handled by `first`, `all`,
+  `count` and `optional`.
 
 ### Effects you define
 
@@ -1128,11 +1169,13 @@ effect Receive a = receive() returns Optional a, later      -- std
 `piped(producer, consumer)` runs the consumer and answers each `receive()`
 with the producer's next `send(item)`: `some(item)`, or `none` once the
 producer has finished. The producer runs only as far as the consumer asks,
-so their prints interleave (`test/state.test.ts`, BACKLOG L64). Both
-handlers are written in the prelude: `pipe of` runs the producer to its
-first send and keeps the rest as `sent(item, more)`, and `piped` hands that
-along as the state of the consumer's handler, as with State above. This is
-the pipes of Kammar, Lindley and Oury, "Handlers in action" (ICFP 2013).
+so their prints interleave (`test/state.test.ts`, BACKLOG L64). It is
+written in the prelude on the steps of Send: `steps of Send(producer)` runs
+the producer to its first send and gives it back as `send(item, rest)`, or
+`done(value)` once it has finished, and `piped` hands that along as the
+state of the consumer's handler, as with State above. The steps of an
+effect that takes types take its types first: `Steps of Send a R e`
+(L421). This is the pipes of Kammar, Lindley and Oury, "Handlers in action" (ICFP 2013).
 
 ### `Optional`: the data form of Choice
 

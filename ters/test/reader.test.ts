@@ -373,18 +373,18 @@ test("typed case names and effect operations read as meant", async () => {
   }
 });
 
-// A program's own case shares its name and size with std's (board's
-// finished, the pipe's finished): a value read back is the program's (I169).
+// A program's own case shares its name and size with std's (Optional's
+// none): a value read back is the program's (I169).
 test("a case read back is the program's own, not the library's of that name", async () => {
   const { Lang } = await import("../src/lang/dsl.ts");
   const { base, baseNames } = await import("../src/lang/load.ts");
   const { parseValue } = await import("../src/lang/values.ts");
   const k = new Lang();
-  k.type("Stage", [], [["todo", []], ["finished", []]]);
+  k.type("Stage", [], [["todo", []], ["none", []]]);
   const code = base(k.code), names = baseNames(k.names);
-  const mine = nodeIds(k.code.nodes).find((id) => k.names[id] === "finished")!;
-  assert.ok(nodeIds(code.nodes).some((id) => id !== mine && names[id] === "finished"), "the library has a finished too");
-  const r = parseValue("finished", code, names);
+  const mine = nodeIds(k.code.nodes).find((id) => k.names[id] === "none")!;
+  assert.ok(nodeIds(code.nodes).some((id) => id !== mine && names[id] === "none"), "the library has a none too");
+  const r = parseValue("none", code, names);
   assert.ok("value" in r && (r.value as { tag: string }).tag === mine);
 });
 

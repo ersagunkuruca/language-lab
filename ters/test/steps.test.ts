@@ -5,15 +5,16 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Id } from "../src/model.ts";
+import type { Id, NodeOf } from "../src/model.ts";
 import { Lang } from "../src/lang/dsl.ts";
 import { infer } from "../src/lang/infer.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { runMain } from "../src/lang/run.ts";
 import { stepsOf } from "../src/lang/steps.ts";
-import { CONS, NIL, S, UNIT, UNIT_V } from "../src/lang/std.ts";
+import { CONS, NIL, PIPE_OPS, S, UNIT, UNIT_V } from "../src/lang/std.ts";
 import { showType } from "../src/lang/types.ts";
+import { B } from "../src/prelude.ts";
 import { lowerCore, runCoreMain } from "../../compiler/src/core-js.ts";
 import { compiledDefs } from "../../compiler/src/core-js.ts";
 
@@ -119,4 +120,65 @@ test("the editor makes the steps of an effect once, and says why it can't", asyn
   const T = k.type("Plain", [], [["one", []]]);
   const no = makeSteps(k.code, k.names, T.def);
   assert.equal(no.ok, false);
+});
+
+// L421: an effect that takes types has steps too, the Steps type taking
+// them first: a program's own `Box a` on every target, and the prelude's
+// `steps of Send` (how `piped` holds the producer) on the evaluator; the
+// compiled targets don't take std's Send in a function yet (scalar.ts
+// libraryOwn), as piped before it.
+test("the steps of an effect that takes types: a Box a of the program's own", async () => {
+  let made = "";
+  const p = program((k) => {
+    const Box = k.effect("Box", [["put in", [["item", ([a]) => k.tref(a)]], () => k.tref(UNIT), "later"]], ["a"]);
+    const St = stepsOf(k, Box.def);
+    made = St.steps;
+    const fill = k.def("fill");
+    k.define(fill, k.thunk(() => k.seq(k.call(Box.op["put in"], k.lit("x")), k.call(Box.op["put in"], k.lit("y")), k.lit(2))));
+    // Each item printed, the rest run on; the value at the end.
+    const drive = k.def("drive");
+    k.define(drive, k.fn(["step"], (st) => k.match(st, [
+      { variant: St.done, names: ["value"], body: ([v]) => say(k, k.lit("done "), k.call(S.show, v)) },
+      { variant: St.v[Box.op["put in"]], names: ["item", "rest"], body: ([x, rest]) => k.seq(say(k, x), k.call(drive, k.call(rest, k.x(UNIT_V)))) },
+    ])));
+    const main = k.def("main");
+    k.define(main, k.thunk(() => k.call(drive, k.call(St.steps, k.x(fill)))));
+    return main;
+  });
+  assert.deepEqual(p.errors, []);
+  const want = ["x", "y", "done 2"];
+  assert.deepEqual(p.run(), want);
+  assert.deepEqual(await p.compiled(), want);
+  assert.deepEqual(p.core(), want);
+  assert.equal(p.type(made), "(() -[Box a, e]-> b) -[e]-> Steps of Box a b [e]");
+});
+
+test("the prelude's steps of Send, driven by hand", () => {
+  const p = program((k) => {
+    const def = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name)!;
+    const T = LIBRARY.code.nodes[(LIBRARY.code.nodes[def("Steps of Send")] as NodeOf<"def">).body!] as NodeOf<"typedef">;
+    const [send, done] = T.variants;
+    const two = k.def("send two");
+    k.define(two, k.thunk(() => k.seq(k.call(PIPE_OPS.send, k.lit(1)), k.call(PIPE_OPS.send, k.lit(2)))));
+    const total = k.def("total");
+    k.define(total, k.fn(["step", "sum"], (st, sum) => k.match(st, [
+      { variant: done, names: ["value"], body: () => sum },
+      { variant: send, names: ["item", "rest"], body: ([x, rest]) => k.call(total, k.call(rest, k.x(UNIT_V)), k.call(B.add, sum, x)) },
+    ])));
+    const main = k.def("main");
+    k.define(main, k.thunk(() => say(k, k.call(S.show, k.call(total, k.call(def("steps of Send"), k.x(two)), k.lit(0))))));
+    return main;
+  });
+  assert.deepEqual(p.errors, []);
+  assert.deepEqual(p.run(), ["3"]);
+  assert.equal(p.type(LIBRARY.code.defs.find((d) => LIBRARY.names[d] === "steps of Send")!), "(() -[Send a, e]-> b) -[e]-> Steps of Send a b [e]");
+});
+
+test("the editor makes the steps of an effect that takes types", async () => {
+  const { makeSteps } = await import("../src/lang/toplevel.ts");
+  const k = new Lang();
+  const Box = k.effect("Box", [["put in", [["item", ([a]) => k.tref(a)]], () => k.tref(UNIT), "later"]], ["a"]);
+  const r = makeSteps(k.code, k.names, Box.def);
+  assert.ok(r.ok);
+  if (r.ok) assert.ok(r.code.defs.some((d) => r.names[d] === "Steps of Box"));
 });

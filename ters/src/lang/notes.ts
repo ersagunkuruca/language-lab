@@ -66,7 +66,6 @@ export const NOTES: Comments = {
   "std.state": "A value a computation reads with get state and replaces with put state as it goes; with state(initial, action) answers both and gives the action's value and the last state.",
   "std.send": "Hands an item onward: piped(producer, consumer) answers it with the consumer's next receive.",
   "std.receive": "Asks for the next item: piped answers it with some(item) from the producer's next send, or none once the producer has finished.",
-  "std.pipe": "A producer run to its next send: finished, or sent(item, more), where more runs it on to the send after.",
   "std.word8": "Whole numbers from 0 to 255 that wrap around: + − · keep the low 8 bits, so 255 + 1 is 0. Made by as word8. For bytes and binary formats.",
   "std.word16": "Whole numbers from 0 to 65,535 that wrap around: + − · keep the low 16 bits. Made by as word16. For 16-bit audio samples and binary formats.",
   "std.word32": "Whole numbers from 0 to 2³² − 1 that wrap around: + − · keep the low 32 bits. Made by as word32. For hashes (FNV-1a), generators (xorshift) and samples.",
