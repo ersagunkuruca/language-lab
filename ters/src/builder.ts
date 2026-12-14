@@ -22,6 +22,11 @@ export class Builder {
     return id;
   }
 
+  // A node of the code being built or of what it knows.
+  nodeAt(id: Id): Node | undefined {
+    return this.code.nodes[id] ?? this.known.nodes[id];
+  }
+
   protected kind(id: Id) {
     return (this.code.nodes[id] ?? this.known.nodes[id])?.kind;
   }

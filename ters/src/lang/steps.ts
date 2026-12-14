@@ -18,8 +18,15 @@
 // E's operations are answered later (`later`): a case of E given the rest
 // is what keeps it. E taken by name, so a computation with two effects can
 // be stepped over either.
+//
+// An effect that takes types (L421: `Send a`, `State s`) gives a Steps
+// type that takes them first: `Steps of Send a R ε`, its cases' fields
+// typed with the type's own a. An operation with type variables of its own
+// (`await(ticket: Ticket a) returns a`) still can't be stepped: its case
+// would need a field of every type (rank 2, LANGUAGE.md's known limits).
 
-import type { Code, Id, NodeOf } from "../model.ts";
+import type { Code, Id, Node, NodeOf } from "../model.ts";
+import type { Names } from "../presentation.ts";
 import type { Lang } from "./dsl.ts";
 
 export interface Steps {
@@ -30,12 +37,11 @@ export interface Steps {
 }
 
 // Why E can't be stepped over, or null.
-export function cantStep(code: Code, effect: Id): string | null {
-  const d = code.nodes[effect];
-  const td = d?.kind === "def" && d.body ? code.nodes[d.body] : null;
+export function cantStep(code: Code, effect: Id, nodeAt: (id: Id) => Node | undefined = (id) => code.nodes[id]): string | null {
+  const d = nodeAt(effect);
+  const td = d?.kind === "def" && d.body ? nodeAt(d.body) : null;
   if (td?.kind !== "typedef" || !td.effect) return "it isn't an effect";
-  if (td.params.length) return "it takes types (not yet)";
-  const ops = td.variants.map((v) => code.nodes[v] as NodeOf<"variant">);
+  const ops = td.variants.map((v) => nodeAt(v) as NodeOf<"variant">);
   if (!ops.length) return "it has no operations";
   const now = ops.find((o) => !o.returns || o.params?.length);
   if (now) return `its operation ${now.id} has no answer, or types of its own (not yet)`;
@@ -43,38 +49,44 @@ export function cantStep(code: Code, effect: Id): string | null {
 }
 
 // Steps of E written into k's code: the type and the function, made once.
-export function stepsOf(k: Lang, effect: Id): Steps {
-  const effectName = k.names[effect] ?? effect, opNames = k.names;
-  const why = cantStep(k.code, effect);
+// `known`: names of E's when E is the library's (std.ts's Send).
+export function stepsOf(k: Lang, effect: Id, known: Names = {}): Steps {
+  const nameOf = (id: Id) => k.names[id] ?? known[id];
+  const node = <K extends Node["kind"]>(id: Id) => k.nodeAt(id) as NodeOf<K>;
+  const effectName = nameOf(effect) ?? effect;
+  const why = cantStep(k.code, effect, (id) => k.nodeAt(id));
   if (why) throw new Error(`can't take the steps of ${effectName}: ${why}`);
-  const td = k.code.nodes[(k.code.nodes[effect] as NodeOf<"def">).body!] as NodeOf<"typedef">;
+  const td = node<"typedef">(node<"def">(effect).body!);
   const ops = td.variants;
-  // A type of E's, copied: a node has one place.
-  const copy = (t: Id): Id => {
-    const n = k.code.nodes[t];
-    if (n.kind === "tfun") return k.tfun(n.params.map(copy), copy(n.result), [...(n.effects ?? [])]);
+  // A type of E's, copied: a node has one place, and E's own parameters
+  // are the Steps type's first ones.
+  const copy = (t: Id, ps: Id[]): Id => {
+    const n = node(t);
+    if (n.kind === "tfun") return k.tfun(n.params.map((p) => copy(p, ps)), copy(n.result, ps), [...(n.effects ?? [])]);
     const r = n as NodeOf<"tref">;
-    return k.tref(r.target, ...r.args.map(copy));
+    const at = td.params.indexOf(r.target);
+    return k.tref(at >= 0 ? ps[at] : r.target, ...r.args.map((a) => copy(a, ps)));
   };
-  const field = (f: Id) => k.code.nodes[f] as NodeOf<"field">;
-  const T = k.type(`Steps of ${effectName}`, ["R", "e"], [
+  const own = td.params.map((p) => nameOf(p) ?? "a");
+  const n = own.length;
+  const T = k.type(`Steps of ${effectName}`, [...own, "R", "e"], [
     ...ops.map((op): [string, [string, (self: Id, ps: Id[]) => Id][]] => {
-      const o = k.code.nodes[op] as NodeOf<"variant">;
-      return [opNames[op], [
-        ...o.fields.map((f): [string, (self: Id, ps: Id[]) => Id] => [k.names[f] ?? "x", () => copy(field(f).type)]),
-        ["rest", (self, [r, e]) => k.tfun([copy(o.returns!)], k.tref(self, k.tref(r), k.tref(e)), [e])],
+      const o = node<"variant">(op);
+      return [nameOf(op), [
+        ...o.fields.map((f): [string, (self: Id, ps: Id[]) => Id] => [nameOf(f) ?? "x", (_, ps) => copy(node<"field">(f).type, ps)]),
+        ["rest", (self, ps) => k.tfun([copy(o.returns!, ps)], k.tref(self, ...ps.map((p) => k.tref(p))), [ps[n + 1]])],
       ]];
     }),
-    ["done", [["value", (_, [r]) => k.tref(r)]]],
+    ["done", [["value", (_, ps) => k.tref(ps[n])]]],
   ]);
   const v: Record<Id, Id> = {};
-  ops.forEach((op) => (v[op] = T.v[opNames[op]]));
+  ops.forEach((op) => (v[op] = T.v[nameOf(op)]));
   const steps = k.def(`steps of ${effectName}`);
   // done(value) made inside the handler, not by a case for the normal
   // finish: the same steps, and what every target lowers already.
   k.define(steps, k.fn(["computation"], (c) => k.handle(k.call(T.v.done, k.call(c)), ops.map((op) => {
-    const o = k.code.nodes[op] as NodeOf<"variant">;
-    const names = [...o.fields.map((f) => k.names[f] ?? "x"), "rest"];
+    const o = node<"variant">(op);
+    const names = [...o.fields.map((f) => nameOf(f) ?? "x"), "rest"];
     return { variant: op, names, body: (xs: Id[]) => k.call(v[op], ...xs) };
   }))));
   return { type: T.def, v, done: T.v.done, steps };

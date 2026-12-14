@@ -69,7 +69,7 @@ export const SECTIONS: Section[] = [
   { title: "State", intro: "A value a computation reads and replaces as it goes, answered by a handler written in the language: with state gives the action's value and the last state.",
     ids: [...t("state"), ...prelude("with state", "change state"), ...t("open file", "kept files"), ...prelude("with open file")] },
   { title: "Channels", intro: "A producer sends items and a consumer receives them; piped joins the two, and the producer runs only as far as the consumer asks.",
-    ids: [...t("send"), ...t("receive"), ...t("pipe"), ...prelude("piped")] },
+    ids: [...t("send"), ...t("receive"), ...prelude("piped")] },
   { title: "Matrices", intro: "A Matrix of any size holds its items row by row. Sums, products and a matrix times a vector work for every number type and stop with both sizes when they don't fit; solved finds x with m·x = b at Float64. Mat2 to Mat4 are the fixed-size ones geometry uses.",
     ids: [...prelude("Matrix", "LU factors", "matrix of rows", "matrix rows", "row count", "column count", "matrix entry", "transposed", "identity matrix", "matrix scaled", "matrix sum", "matrix product", "matrix times vector", "solved", "factored", "solved with", "determinant", "inverted", "least squares")] },
   { title: "Tensors", intro: "A tensor is a shape, its axis lengths, and its items with the last axis changing fastest: tensor of([2, 3], [1, 2, 3, 4, 5, 6]) is 2 × 3. Any rank: [] is a single number, [n] a vector, [r, c] a matrix. Shapes are checked when the program runs, and a mismatch stops it and names both shapes. Tensors of any Number have + − · −x item by item (· is not the matrix product: that is contracted); different shapes stop the program.",
