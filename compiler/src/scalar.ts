@@ -1054,7 +1054,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     if (t.t === "var") { const x = m.get(t.v); return x && "t" in x ? x : t; }
     if (t.t === "con") return { ...t, args: t.args.map((a) => put(a, m)) };
     const x = t.eff.tail === null ? undefined : m.get(t.eff.tail);
-    const eff = x && "effs" in x ? { effs: [...new Set([...t.eff.effs, ...x.effs])].sort(), tail: x.tail } : t.eff;
+    // An effect's own types (Send a, L421) kept, and put in as a type's.
+    const xa = x && "effs" in x ? x.args : undefined, args0 = t.eff.args || xa ? { ...xa, ...t.eff.args } : undefined;
+    const args = args0 && Object.fromEntries(Object.entries(args0).map(([e, ts]) => [e, ts.map((a) => put(a, m))]));
+    const eff = x && "effs" in x ? { effs: [...new Set([...t.eff.effs, ...x.effs])].sort(), tail: x.tail, ...(args ? { args } : {}) } : args ? { ...t.eff, args } : t.eff;
     return { ...t, params: t.params.map((p) => put(p, m)), ret: put(t.ret, m), eff };
   };
   const zonk = (id: Id): Type => put(info.subst.zonk(info.typeOf.get(id) ?? { t: "var", v: -1 }), at);
@@ -1146,7 +1149,8 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // The library's own effects that no world answers (State: `with state`
   // handles it, I504) are the program's where its reached code handles
   // them, as one written in the program is.
-  const libraryOwn = (n: NodeOf<"def">) => n.id === "std.state" && (code.nodes[n.body!] as NodeOf<"typedef"> | undefined)?.variants?.some((v) => arms.has(v));
+  // Send and Receive likewise (piped's, L421).
+  const libraryOwn = (n: NodeOf<"def">) => ["std.state", "std.send", "std.receive"].includes(n.id) && (code.nodes[n.body!] as NodeOf<"typedef"> | undefined)?.variants?.some((v) => arms.has(v));
   const notOwn = (n: NodeOf<"def">, td: NodeOf<"typedef">) => (n.id.startsWith("std.") && !libraryOwn(n)) || (BUILTIN_EFFECTS.includes(n.id) && !td.variants.some((v) => arms.has(v)));
   const builtinOf = new Map(Object.entries(OP_OF_BUILTIN).map(([b, v]) => [v, b]));
   const tailOps = new Map<Id, Id>(), answeredLater = new Set(laterOpsOf(code));
@@ -2447,6 +2451,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           // What the callee's type variables and rows are here.
           const types: At = new Map();
           const ct = defType(target);
+          // The function's own type at this call first: an open number an
+          // effect takes there (piped's Send a, L421) made as arith.ts made it.
+          if (ct?.t === "fn" && code.nodes[n.fn]?.kind === "ref") bindVars(ct, zonk(n.fn), types);
           if (ct?.t === "fn") { ct.params.forEach((p, j) => n.args[j] && bindVars(p, zonk(n.args[j]), types)); bindVars(ct.ret, zonk(id), types); }
           // Called where it may wait, one that shares a map or a fold
           // has a copy of its own that may too (C61 c′3), so its map
@@ -6643,12 +6650,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     else if (p.t === "fn" && c.t === "fn") { p.params.forEach((a, j) => c.params[j] && bindVars(a, c.params[j], types)); bindVars(p.ret, c.ret, types); bindRow(p.eff, c.eff, types); }
   }
   // p's row variable stands for the effects c has beyond p's own.
+  // An effect's own types (Send a, L421) bound as a type's are.
   function bindRow(p: Row, c: Row, types: At) {
     const r = info.subst.resolveRow(p);
-    if (r.tail === null || types.has(r.tail)) return;
     const cr = info.subst.resolveRow(c);
+    for (const e of r.effs) r.args?.[e]?.forEach((a, j) => { const x = cr.args?.[e]?.[j]; if (x) bindVars(a, x, types); });
+    if (r.tail === null || types.has(r.tail)) return;
     const effs = cr.effs.filter((e) => !r.effs.includes(e));
-    if (effs.length) types.set(r.tail, { effs, tail: null });
+    const args = effs.filter((e) => cr.args?.[e]).map((e) => [e, cr.args![e]] as const);
+    if (effs.length) types.set(r.tail, { effs, tail: null, ...(args.length ? { args: Object.fromEntries(args) } : {}) });
   }
   // The binders a piece of the program refers to (inside its folds too, or not).
   function refsIn(id: Id, folds = true): Id[] {
