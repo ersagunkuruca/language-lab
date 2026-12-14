@@ -961,6 +961,27 @@ anything that acts is an action, a function with no inputs. `runMain`
 accepts an action only if its remaining effects are ones the runtime handles,
 so an unhandled `Choice` at the top is reported before anything runs.
 
+### What an effect can't be
+
+Two limits, written down so they aren't found by surprise (SPEC §6.8,
+L422):
+
+- **An operation with a type of its own** can't be handed around as a
+  value or stepped over. `await(ticket: Ticket a) returns a` has its own
+  `a`, so a case for it passed as a value would need a type for every
+  `a` (rank 2), and its data form a field whose type nobody names. That
+  is why std's `Branch` forgets the ticket's type and awaits it again, and
+  why the compiler lowers together and race on its own lowered code,
+  where the types are gone. Koka (a System F core) and OCaml 5 (GADT
+  effects with a polymorphic handler field) pay for it with first-class
+  polymorphism; Ters doesn't, for now. An effect that takes types
+  (`Send a`, `State s`) is fine: `steps of Send` takes its types.
+- **A rest runs once.** A monad that resumes its continuation several
+  times (lists, probability distributions, backtracking parsers) can't be
+  a program's own effect, so a program can't write its own search order as
+  a handler. `Choice` is built in for that, handled by `first`, `all`,
+  `count` and `optional`.
+
 ### Effects you define
 
 An effect is declared exactly like a data type, with one flag: its cases are
