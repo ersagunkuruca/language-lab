@@ -865,14 +865,34 @@ closures. Each pair keeps apart only what says something:
   datum is stored; an operation is performed where it is written, and the
   rest of the computation is the handler's to resume, later or not at all.
 
-The bridges are written in the language:
+The bridges are written in the language, and each is a pair: **reify**
+runs a computation and keeps what it did as data, **reflect** turns the
+data back into the effect (Filinski's names, "Representing monads", 1994).
+Each pair are inverses, by the language's own backwards machinery:
+`value of` is `optional` run backwards, and `value or abort` is `attempt`
+run backwards (LIBRARY.md).
 
-| computed | stored | across |
-|---|---|---|
-| `Choice` | `Optional a` | `optional(action)`; `value of(o)` |
-| `Abort` | `Outcome a` | `attempt(action)`; `value or abort(o)` |
-| any effect `E` | `Steps of E R ε` | `steps of E(c)`: the next operation, with the rest, as data (relations-and-effects/ANSWERED-LATER.md) |
-| an implementation | a record value | pass the record by hand and take it apart with a match: dispatch you ask for |
+| effect | handled as (its monad) | stored | reify | reflect |
+|---|---|---|---|---|
+| `Choice` | the first answer (Maybe) | `Optional a` | `optional(action)` | `value of(o)` |
+| `Choice` | every answer (List) | `List a` | `all(action)` | `one of(list)` |
+| `Abort` | the answer or the reason (Either) | `Outcome a` | `attempt(action)` | `value or abort(o)` |
+| any effect `E` | its steps (its free monad) | `Steps of E R ε` | `steps of E(c)`: the next operation, with the rest (relations-and-effects/ANSWERED-LATER.md) | a match whose case resumes the rest |
+
+The rule behind the table: **every effect has its steps, and each handler
+picks a monad.** `Steps of E` is the free monad of E's operations, the one
+monad that belongs to the effect itself (Plotkin and Power, "Algebraic
+operations and generic effects", 2003); a handler is a fold out of it into
+the monad it chooses (Plotkin and Pretnar, "Handlers of algebraic
+effects", 2009). That is why one effect has several data forms: Choice is
+Maybe under `first` and `optional`, List under `all`, and a count, no
+monad at all, under `count`. A program writes in direct style with the
+effect, and the monad is the handler's business (Moggi, "Notions of
+computation and monads", 1991, is where computations as monads start).
+
+The fourth reading has a bridge too, by hand: an implementation is stored
+as a record value, passed along and taken apart with a match, which is
+dispatch you ask for.
 
 The compiler uses the laws between them (monomorphisation, closure
 conversion, lambda lifting, a handler fused with its calls) and never
