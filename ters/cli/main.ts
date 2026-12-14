@@ -95,7 +95,7 @@ const { earlyAnd } = compiles ? await import("../../compiler/src/early-and.ts") 
 const { rangeChoices, rangeArrays } = compiles ? await import("../../compiler/src/range-choices.ts") : ({} as typeof import("../../compiler/src/range-choices.ts"));
 const { parallelColumnMaps } = compiles ? await import("../../compiler/src/par-columns.ts") : ({} as typeof import("../../compiler/src/par-columns.ts"));
 const { intoAsSets, ownedRecords } = compiles ? await import("../../compiler/src/owned-records.ts") : ({} as typeof import("../../compiler/src/owned-records.ts"));
-const { lowerScalar, branchesIn } = compiles ? await import("../../compiler/src/scalar.ts") : ({} as typeof import("../../compiler/src/scalar.ts"));
+const { lowerScalar, branchesIn, oneSchedulerOn } = compiles ? await import("../../compiler/src/scalar.ts") : ({} as typeof import("../../compiler/src/scalar.ts"));
 const { Aborted: CoreAborted, FAIL, Unsupported, codeLines, coreCall, coreMap, coreModule, hostOpsOf, loadCoreJs, lowerCore, plainValue, printedMain, runCoreMain, runPrintedMain } = compiles ? await import("../../compiler/src/core-js.ts") : ({} as typeof import("../../compiler/src/core-js.ts"));
 const { withInverses } = compiles ? await import("../../compiler/src/inverses.ts") : ({} as typeof import("../../compiler/src/inverses.ts"));
 const { withOperationLambdas } = compiles ? await import("../../compiler/src/operation-values.ts") : ({} as typeof import("../../compiler/src/operation-values.ts"));
@@ -361,9 +361,9 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
   // A map over a text's characters, a fold over them (C239).
   const q0 = withCharacterMaps(q01.code, q01.info, q01.names);
   const { q: q1, root } = !page && valueMain(q0.info, main) ? printingMain(q0, main) : { q: q0, root: main };
-  // Under TERS_ONE_SCHEDULER (effects step 4c2), C's together, race and
-  // simulated on WebAssembly's scheduler, not fibers.
-  const oneSchedulerC = (q: typeof q1) => !!process.env.TERS_ONE_SCHEDULER && branchesIn(q.code, [root]);
+  // C's together, race and simulated on WebAssembly's scheduler, not
+  // fibers (effects steps 4c2, 4c3), unless TERS_OLD_SCHEDULER.
+  const oneSchedulerC = (q: typeof q1) => oneSchedulerOn() && branchesIn(q.code, [root]);
   const lowerQ = (q: typeof q1, one = true) => {
     const handled = new Set(nodesOfKindIn(q.code.nodes, "arm").flatMap((n) => (n.kind === "arm" ? [n.variant] : [])));
     const hosted = new Set(ownOperations(q.code).flatMap((op) => (handled.has(op) ? [] : effectOfOperation(q.code, op) ?? [])));
