@@ -4942,6 +4942,24 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // deadline on the world's clock; an await of a timer or a ticket at a
   // time sleeps until then and gives its value. Tickets of fetches and
   // first ready (together, race) need fibers (C44), and abort.
+  // Till the moment at on the world's clock: a page's world doesn't
+  // block, so compiled JavaScript waits by the world's wait, given the
+  // rest (suspends, I850), as a page handler's own waits; elsewhere the
+  // runtime sleeps (wasm-rt.ts and c-rt.ts `fpark`). plain: the
+  // runtime's sleep anyway (a helper outside every branch, as before).
+  function parkTill(at: SExpr, plain = false): SExpr {
+    if (!opts.host || plain) return { k: "rt", fn: "fpark", args: [at], host: { t: "i32", partial: false } };
+    const ms: SExpr = { k: "op", op: "sub", args: [at, { k: "world", op: "now", aborts: false, args: [], t: "f64" }] };
+    return { k: "world", op: "wait", aborts: false, args: [{ k: "if", cond: { k: "op", op: "less", args: [ms, { k: "num", v: 0 }] }, then: { k: "num", v: 0 }, else: ms, t: "f64" }], t: "i32", suspends: true };
+  }
+  // Made where the code is already passing its rest on (branchAwait,
+  // branches run): till at, then then's code, which on JavaScript is the
+  // rest the world's wait is given (I850).
+  function parkThen(at: SExpr, then: (tail: boolean) => SExpr, g: SFunc): SExpr {
+    if (!opts.host) return { k: "let", i: g.locals.push("i32") - 1, value: parkTill(at), body: then(false) };
+    const ms = g.locals.push("f64") - 1, d: SExpr = { k: "op", op: "sub", args: [at, { k: "world", op: "now", aborts: false, args: [], t: "f64" }] };
+    return { k: "let", i: ms, value: d, body: { k: "world", op: "wait", aborts: false, args: [{ k: "if", cond: { k: "op", op: "less", args: [{ k: "local", i: ms }, { k: "num", v: 0 }] }, then: { k: "num", v: 0 }, else: { k: "local", i: ms }, t: "f64" }, restOf("i32", { gen: (_, tl) => then(tl) }, g)], t: "i32", suspends: true, cps: true } };
+  }
   function blockingWait(n: NodeOf<"call">, target: Id, id: Id, env: Map<Id, number>, f: SFunc): SExpr {
     const unit = stype(zonk(id)), args = n.args ?? [];
     const now: SExpr = simNow();
@@ -4961,7 +4979,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const s = f.locals.push(tt) - 1, scrut: SExpr = { k: "local", i: s };
     // Till the moment `at`: a branch of together or race parks (C44), and
     // the program sleeps.
-    const sleep = (at: SExpr, c: number): SExpr => ({ k: "let", i: f.locals.push("i32") - 1, value: { k: "rt", fn: "fpark", args: [at], host: { t: "i32", partial: false } }, body: { k: "field", rec: scrut, t: tt, c, i: 1 } });
+    const sleep = (at: SExpr, c: number): SExpr => ({ k: "let", i: f.locals.push("i32") - 1, value: parkTill(at), body: { k: "field", rec: scrut, t: tt, c, i: 1 } });
     const other: SExpr = { k: "abort", reason: { k: "text", v: fibers ? "a ticket of the world's other than a timer, awaited in C (C44)" : "a ticket of the world's other than a timer, awaited on WebAssembly (L57)" } };
     // The first ready of some tickets: the runtime sleeps till the first
     // is (c.ts `fready:`), and which gives its position.
@@ -5017,7 +5035,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // Sleep till then; its position.
     const h = funcs[first], now = h.locals.push("f64") - 1, m = h.locals.push("f64") - 1, i = h.locals.push("int") - 1;
     h.body = { k: "let", i: now, value: { k: "world", op: "now", aborts: false, args: [], t: "f64" }, body: { k: "let", i: m, value: call(soonest, [L(0), L(now), num(Number.MAX_VALUE)]),
-      body: { k: "let", i, value: call(which, [L(0), L(now), L(m), { k: "int", v: 0n }]), body: { k: "let", i: h.locals.push("i32") - 1, value: { k: "rt", fn: "fpark", args: [L(m)], host: { t: "i32", partial: false } }, body: L(i) } } } };
+      body: { k: "let", i, value: call(which, [L(0), L(now), L(m), { k: "int", v: 0n }]), body: { k: "let", i: h.locals.push("i32") - 1, value: parkTill(L(m), true), body: L(i) } } } };
     return { at, first, soonest, which };
   }
   // Branches without fibers (C412, WebAssembly): an await in a branch of
@@ -5045,7 +5063,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const th = madeClosure(branchThunk(), [L(kl), L(v)], [kt, r], `${g.name}.parked`, g.def, ["i32"], "i32", true, (cap, h) => ({ k: "apply", fn: cap(0), t: kt, args: [cap(1)], tail: false, tmp: h.locals.push(kt) - 1 }));
     const pt = branchPark();
     const park: SExpr = { k: "apply", fn: { k: "rt", fn: `handler:${BRANCHES}:0`, args: [], host: { t: pt, partial: false } }, t: pt, args: [L(at), th], tail: false, tmp: g.locals.push(pt) - 1 };
-    const sleep: SExpr = { k: "let", i: g.locals.push("i32") - 1, value: { k: "rt", fn: "fpark", args: [L(at)], host: { t: "i32", partial: false } }, body: { k: "apply", fn: L(kl), t: kt, args: [L(v)], tail: false, tmp: g.locals.push(kt) - 1 } };
+    const sleep: SExpr = parkThen(L(at), (tl) => ({ k: "apply", fn: L(kl), t: kt, args: [L(v)], tail: tl, tmp: g.locals.push(kt) - 1 }), g);
     return { k: "let", i: s, value: tk, body: { k: "let", i: now, value: { k: "world", op: "now", aborts: false, args: [], t: "f64" }, body: { k: "let", i: at, value: when,
       body: { k: "let", i: v, value, body: { k: "let", i: kl, value: kv, body: { k: "if", cond: { k: "rt", fn: `hhas:${BRANCHES}`, args: [], host: { t: "i32", partial: false } }, then: park, else: sleep, t: "i32" } } } } } };
   }
@@ -5161,11 +5179,14 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     }
     // run(queue's box): the soonest parked rest, till none.
     const rn = funcs.find((x) => x.name === "branches run") ? funcs.findIndex((x) => x.name === "branches run") : (() => {
-      const r = fn("branches run", [qb], "i32"), s = r.locals.push(q) - 1;
-      const go: SExpr = { k: "set", rec: L(0), t: qb, i: 0, value: { k: "field", rec: L(s), t: q, c: 1, i: 2 }, then: { k: "let", i: r.locals.push("i32") - 1, value: { k: "rt", fn: "fpark", args: [{ k: "field", rec: L(s), t: q, c: 1, i: 0 }], host: { t: "i32", partial: false } },
-        body: { k: "let", i: r.locals.push("i32") - 1, value: { k: "apply", fn: { k: "field", rec: L(s), t: q, c: 1, i: 1 }, t: th, args: [{ k: "bool", v: false }], tail: false, tmp: r.locals.push(th) - 1 }, body: { k: "if", cond: { k: "rt", fn: `hcaught:${KEPT}`, args: [], host: { t: "i32", partial: false } }, then: yes, else: { k: "call", fn: r.i, args: [L(0)], tail: true }, t: "i32" } } } };
+      // On JavaScript, also what goes on once the queue is empty (after,
+      // given true), which a page's wait leaves to it (I850).
+      const r = fn("branches run", opts.host ? [qb, th] : [qb], "i32"), s = r.locals.push(q) - 1, more = opts.host ? [L(1)] : [];
+      const go: SExpr = { k: "set", rec: L(0), t: qb, i: 0, value: { k: "field", rec: L(s), t: q, c: 1, i: 2 }, then: parkThen({ k: "field", rec: L(s), t: q, c: 1, i: 0 }, () =>
+        ({ k: "let", i: r.locals.push("i32") - 1, value: { k: "apply", fn: { k: "field", rec: L(s), t: q, c: 1, i: 1 }, t: th, args: [{ k: "bool", v: false }], tail: false, tmp: r.locals.push(th) - 1 }, body: { k: "if", cond: { k: "rt", fn: `hcaught:${KEPT}`, args: [], host: { t: "i32", partial: false } }, then: yes, else: { k: "call", fn: r.i, args: [L(0), ...more], tail: true }, t: "i32" } }), r) };
       r.name = "branches run";
-      r.body = { k: "case", scrut: get(L(0), qb), s, t: q, result: "i32", arms: [yes, go] };
+      const empty: SExpr = opts.host ? { k: "apply", fn: L(1), t: th, args: [{ k: "bool", v: true }], tail: true, tmp: r.locals.push(th) - 1 } : yes;
+      r.body = { k: "case", scrut: get(L(0), qb), s, t: q, result: "i32", arms: [empty, go] };
       return r.i;
     })();
     const fi = g.locals.push(flag) - 1, ci = g.locals.push(count) - 1, wi = g.locals.push(box) - 1, bi = g.locals.push(bb) - 1, ki = g.locals.push(kt) - 1, oi = g.locals.push(pt) - 1, qi = g.locals.push(qb) - 1, li = g.locals.push(lt) - 1;
@@ -5203,7 +5224,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
             body: { k: "released", body: catching(h2, L(d), run(c2(0), h2)), release: { k: "rt", fn: `hcut:${BRANCHES}`, args: [L(d)], host: { t: "i32", partial: false } }, t: "i32", st: h2.locals.push("i32") - 1 } } }, t: "i32" };
         });
         // Going on (-1): the actions not started yet, then the parked rests.
-        const resume: SExpr = { k: "if", cond: get(det, flag), then: { k: "set", rec: det, t: flag, i: 0, value: { k: "bool", v: false }, then: { k: "let", i: h.locals.push("i32") - 1, value: sched(h, sc), body: { k: "if", cond: { k: "rt", fn: `hcaught:${KEPT}`, args: [], host: { t: "i32", partial: false } }, then: { k: "set", rec: det, t: flag, i: 0, value: yes, then: yes }, else: runs(cap(1), det, r), t: "i32" } } }, else: yes, t: "i32" };
+        const resume: SExpr = { k: "if", cond: get(det, flag), then: { k: "set", rec: det, t: flag, i: 0, value: { k: "bool", v: false }, then: { k: "let", i: h.locals.push("i32") - 1, value: sched(h, sc), body: { k: "if", cond: { k: "rt", fn: `hcaught:${KEPT}`, args: [], host: { t: "i32", partial: false } }, then: { k: "set", rec: det, t: flag, i: 0, value: yes, then: yes }, else: runs(cap(1), det, r, h, false), t: "i32" } } }, else: yes, t: "i32" };
         const insert = (m: SExpr, then: SExpr): SExpr => ({ k: "let", i: seg, value: { k: "rt", fn: `hfrom:${BRANCHES}`, args: [cap(2)], host: { t: "host", partial: false } },
           body: { k: "set", rec: cap(1), t: qb, i: 0, value: { k: "call", fn: branchInsert(g.def), args: [get(cap(1), qb), m, wrapped], tail: false }, then } });
         return { k: "if", cond: below(-9.5), then: insert({ k: "op", op: "sub", args: [{ k: "num", v: -10 }, L(1)] }, yes), else: { k: "if", cond: below(-1.5), then: get(det, flag), else: { k: "if", cond: below(0), then: resume,
@@ -5214,8 +5235,21 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // started: detached when an operation answered outside goes out
     // through them (no answer, status 1), the rest of the branch going on
     // without them.
-    function runs(queue: SExpr, det: SExpr, r: number): SExpr {
-      return { k: "let", i: r, value: { k: "call", fn: rn, args: [queue], tail: false }, body: keptOut(det) };
+    function runs(queue: SExpr, det: SExpr, r: number, f: SFunc, tl: boolean, then?: (h: SFunc, cap: (i: number) => SExpr) => SExpr, caps: [SExpr, LType][] = []): SExpr {
+      if (!opts.host) return { k: "let", i: r, value: { k: "call", fn: rn, args: [queue], tail: false }, body: keptOut(det) };
+      // On JavaScript the queue's run ends in after: given true there, it
+      // goes on only if a page's wait left it since the run began (the
+      // count of resumes moved), else here, given false, once the run
+      // has come back.
+      const c0 = f.locals.push("f64") - 1, ai = f.locals.push(th) - 1;
+      const ac: [SExpr, LType][] = [[L(c0), "f64"], [det, flag], ...caps];
+      const after = madeClosure(th, ac.map((x) => x[0]), ac.map((x) => x[1]), `${g.name}.after`, g.def, ["i32"], "i32", true, (cap, h) => {
+        const on: SExpr = { k: "let", i: h.locals.push("i32") - 1, value: keptOut(cap(1)), body: then ? then(h, (i) => cap(i + 2)) : yes };
+        const here: SExpr = { k: "op", op: "and", args: [L(1), { k: "op", op: "equal", args: [{ k: "rt", fn: "one.resumes", args: [], host: { t: "f64", partial: false } }, cap(0)] }] };
+        return { k: "if", cond: here, then: yes, else: on, t: "i32" };
+      });
+      return { k: "let", i: c0, value: { k: "rt", fn: "one.resumes", args: [], host: { t: "f64", partial: false } }, body: { k: "let", i: ai, value: after,
+        body: { k: "let", i: r, value: { k: "call", fn: rn, args: [queue, L(ai)], tail: false }, body: { k: "apply", fn: L(ai), t: th, args: [{ k: "bool", v: false }], tail: tl, tmp: f.locals.push(th) - 1 } } } };
     }
     function keptOut(det: SExpr): SExpr { return { k: "if", cond: { k: "rt", fn: `hcaught:${KEPT}`, args: [], host: { t: "i32", partial: false } }, then: { k: "set", rec: det, t: flag, i: 0, value: yes, then: yes }, else: yes, t: "i32" }; }
     const start = (frame: SExpr, det?: SExpr, kl = ki): SExpr => {
@@ -5240,10 +5274,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       return { k: "if", cond: get(cap(3), flag), then: { k: "apply", fn: cap(0), t: kt, args: [L(1)], tail: true, tmp: h.locals.push(kt) - 1 },
         else: race ? { k: "set", rec: cap(4), t: qb, i: 0, value: { k: "new", t: q, c: 0, args: [] }, then: kept } : kept, t: "i32" };
     });
-    const queued: SExpr = { k: "let", i: di, value: rt(`hdepth:${BRANCHES}`), body: { k: "let", i: g.locals.push("i32") - 1, value: start(parks(null), L(ti), kdi), body: { k: "if", cond: { k: "get", rec: L(ti), t: flag, i: 0 }, then: yes, else: runs(L(qi), L(ti), g.locals.push("i32") - 1), t: "i32" } } };
+    // Then: the answer, if kept, given to k (on JavaScript, the queue's
+    // run's after: I850).
+    const answered = (h: SFunc, c: (i: number) => SExpr, tl: boolean): SExpr => ({ k: "set", rec: c(0), t: flag, i: 0, value: yes,
+      then: { k: "if", cond: get(c(1), flag), then: { k: "apply", fn: c(3), t: kt, args: [get(c(2), ab)], tail: tl, tmp: h.locals.push(kt) - 1 }, else: yes, t: "i32" } });
+    const ans: [SExpr, LType][] = [[L(ti), flag], [L(gi), flag], [L(vi), ab], [L(ki), kt]];
+    const runTop = opts.host ? runs(L(qi), L(ti), g.locals.push("i32") - 1, g, tail, (h, c) => answered(h, c, true), ans) : runs(L(qi), L(ti), g.locals.push("i32") - 1, g, false);
+    const queued: SExpr = { k: "let", i: di, value: rt(`hdepth:${BRANCHES}`), body: { k: "let", i: g.locals.push("i32") - 1, value: start(parks(null), L(ti), kdi), body: { k: "if", cond: { k: "get", rec: L(ti), t: flag, i: 0 }, then: opts.host ? answered(g, (i) => ans[i][0], tail) : yes, else: runTop, t: "i32" } } };
     const top: SExpr = { k: "let", i: gi, value: { k: "make", t: flag, args: [{ k: "bool", v: false }] }, body: { k: "let", i: vi, value: { k: "make", t: ab, args: [{ k: "zero", t }] }, body: { k: "let", i: qi, value: { k: "make", t: qb, args: [{ k: "new", t: q, c: 0, args: [] }] }, body: { k: "let", i: kdi, value: keeps,
-      body: { k: "let", i: g.locals.push("i32") - 1, value: queued, body: { k: "set", rec: L(ti), t: flag, i: 0, value: yes,
-        then: { k: "if", cond: get(L(gi), flag), then: { k: "apply", fn: L(ki), t: kt, args: [get(L(vi), ab)], tail, tmp: g.locals.push(kt) - 1 }, else: yes, t: "i32" } } } } } } };
+      body: opts.host ? queued : { k: "let", i: g.locals.push("i32") - 1, value: queued, body: answered(g, (i) => ans[i][0], tail) } } } } };
     // None to start: together's answer at once.
     const none: SExpr = race ? { k: "abort", reason: { k: "text", v: "race of no actions never ends" } } : { k: "apply", fn: L(ki), t: kt, args: [{ k: "new", t: t as DType, c: (t as DType).cases.findIndex((c) => c.variant !== CONS), args: [] }], tail: false, tmp: g.locals.push(kt) - 1 };
     const counted: SExpr = { k: "call", fn: branchCount(lt, g.def), args: [L(li)], tail: false };
@@ -5311,7 +5350,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   }
   // wait(ms): the simulated clock moved on, else the world's sleep.
   function simSleep(ms: SExpr, unit: LType, f: SFunc): SExpr {
-    const sleep = (v: SExpr): SExpr => ({ k: "world", op: "sleep", aborts: false, args: [v], t: unit });
+    const sleep = (v: SExpr): SExpr => (opts.host ? { k: "world", op: "wait", aborts: false, args: [v], t: unit, suspends: true } : { k: "world", op: "sleep", aborts: false, args: [v], t: unit });
     if (!simulating) return sleep(ms);
     const { w } = simTypes(), m = f.locals.push("f64") - 1, wl = f.locals.push(w) - 1;
     const moved: SExpr = { k: "let", i: wl, value: simWorld(), body: sSet(sL(wl), w, 0, sOp("add", sGet(sL(wl), w, 0), sL(m)), { k: "zero", t: unit }) };
