@@ -345,6 +345,29 @@ so the same seed gives the same numbers on every engine.
 effect, including `Abort`, `Log`, `Random`, `Time` and `State`, is
 declared in the library like a program's own.
 
+6.8. **Known limits** (L422). Two things an effect can't do, on purpose
+for now:
+
+- **An operation with a type of its own can't be a value or be stepped.**
+  `await(ticket: Ticket a) returns a` (std's Await) has its own `a`. A
+  case for it, passed around as a value, would need a type that holds for
+  every `a` (rank 2), and its data form a field of some type nobody names
+  (an existential). Ters has neither, so `steps of Await` is refused, and
+  std's `Branch` forgets the ticket's type and awaits it again instead;
+  together and race are lowered on the compiled code, where the types are
+  gone. Koka (a System F core) and OCaml 5 (GADT effects, with a handler
+  record whose field is polymorphic) pay for this with first-class
+  polymorphism in one place. An effect that takes types (`Send a`,
+  `State s`) has no such limit: its steps take its types (L421).
+- **A rest runs once** (§6.4). So a monad whose bind resumes several
+  times (lists, probability distributions, backtracking parsers) can't be
+  a program's own effect, and a program can't write its own search order
+  (breadth first, fair interleaving, weighted outcomes) as a handler.
+  `Choice` is built in to cover lists; `first`, `all`, `count` and
+  `optional` are its handlers. A second resume would have to keep a world
+  effect or a release from happening twice and give each resumption its
+  own copy of what it owns, and no example asks for it yet.
+
 ## 7. Running backwards
 
 7.1. Every definition is a relation between its inputs and its result,
