@@ -624,6 +624,31 @@ async function keptOnReload() {
   if (shown !== "kept") errors.push(`${where}: the page opened again on ${shown}, not on kept, the definition that was open`);
 }
 
+// An edit to an example is there when the page is opened again (I1154):
+// the program's own nodes are kept with their dotted parts (`….part`,
+// `….of`, ports.ts), which the reload once dropped, so the example
+// didn't resolve and was opened as shipped.
+async function keptExampleEdit() {
+  where = "an example's edit kept on reload";
+  const p = await browser.newPage();
+  await p.locator("[data-set=program]", { hasText: "Numbers & physics" }).first().click();
+  await p.locator(".nav-row", { hasText: "+ New definition" }).click();
+  await p.locator('[data-panel="node"]').click();
+  await p.locator("#f-def-name").fill("grows");
+  await p.locator("#f-def-inputs").fill("x");
+  await p.locator("button", { hasText: "Create" }).click();
+  await p.locator(".hole").first().click();
+  await p.locator("#f-query").fill("x · x + 1"); await p.waitForTimeout(400);
+  await p.keyboard.press("Enter"); await p.waitForTimeout(400);
+  const saved = open.at(-1)!.window.localStorage.getItem("projectional-editor-v5") ?? "";
+  const stored = JSON.parse(saved || "{}").docs?.numbers?.code?.nodes ?? {};
+  if (!Object.keys(stored).some((id) => id.includes("."))) errors.push(`${where}: no dotted part of the program's own nodes was kept`);
+  const again = openEditor(saved);
+  open.push(again);
+  for (let t = 0; t < 100 && !again.texts("[data-def]").some((t) => t.trim() === "grows"); t++) await new Promise((r) => setTimeout(r, 50));
+  if (!again.texts("[data-def]").some((t) => t.trim() === "grows")) errors.push(`${where}: grows isn't there when the page is opened again`);
+}
+
 // In the graph, an input dropped on another input of the same + moves
 // there (BACKLOG E101); one Undo puts it back.
 async function reorderInputs() {
@@ -854,12 +879,12 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { stuckRead, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { stuckRead, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs"],
-  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "undoNewDefinition"],
+  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "undoNewDefinition", "keptExampleEdit"],
   ["simplifyAppend", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue"],
 ];
 const grouped = GROUPS.flat();

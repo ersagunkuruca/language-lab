@@ -479,6 +479,7 @@ export function pagePanels(host: PageHost) {
   // as it was: its cells, what was typed. An edit to its program starts it
   // again, as before.
   const keptPages = new Map<Program, { for: Code; root: globalThis.Node | null; now: Preview | null }>();
+  const KEPT_PAGES = 3;
   function leavePage() {
     if (page.for && page.program && page.program !== doc().program) {
       // A page left for another program goes on, but silent: nothing plays
@@ -489,7 +490,12 @@ export function pagePanels(host: PageHost) {
       if (page.root && page.root.ownerDocument !== page.maker) page.maker.body.append(page.maker.adoptNode(page.root));
       keptPages.get(page.program)?.now?.stop();
       // One still showing its last version (E279a) is started again on return.
+      keptPages.delete(page.program);
       keptPages.set(page.program, { for: page.deferred ? null as never : page.for, root: page.root, now: page.now });
+      // Only the last few go on (I9000: every page left was kept running,
+      // its cells and compiled code with it, till the tab ran out of
+      // memory); an older one is stopped and starts again on return.
+      for (const [p, k] of keptPages) { if (keptPages.size <= KEPT_PAGES) break; k.now?.stop(); k.root?.parentNode?.removeChild(k.root); keptPages.delete(p); }
     } else page.now?.stop();
     page.deferred = false;
     page.now = null;

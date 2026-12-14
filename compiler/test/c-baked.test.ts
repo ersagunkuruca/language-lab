@@ -103,9 +103,12 @@ test("the glider's hills read baked in C draw the frame computed ones do (G29f5)
   const p0 = loadProgram(join(import.meta.dirname, "../../ters/examples/glider-page"));
   const info = infer(p0.code, p0.pres.names, undefined, p0.options);
   const main = pageMain(p0.own.defs, info, p0.pres.names)!;
-  // As build-native-app bakes it for a desktop: the land is kept.
-  const b = bakedPage(p0.code, info, p0.pres.names, main, p0.options);
+  // As build-native-app bakes it for a desktop, the land held baked and
+  // the motes computed at start, so no timing decides what is baked.
+  const named = (n: string) => Object.keys(p0.pres.names).find((id) => p0.pres.names[id] === n && p0.own.defs.includes(id))!;
+  const b = bakedPage(p0.code, info, p0.pres.names, main, p0.options, new Map([[named("land"), "baked to a file"], [named("start motes"), "at start"]]));
   assert.deepEqual(b.weighed.filter((w) => w.baked).map((w) => w.name), ["land"]);
+  assert.equal(Object.keys(b.files).length, 1);
   const l = lowerScalar(b.code, b.info, p0.pres.names, [main], { data: true, releases: true, handlers: true, threads: true, cells: true, draws: true, baked: true });
   const dir = mkdtempSync(join(tmpdir(), "c-baked-glider-"));
   try {

@@ -34,6 +34,11 @@ const programs: [string, string][] = [
   // and the program trapped (I580).
   ["(0, 5)\n", "print(show(with state(0, () => handle { give(1); put state(5); 0 }; give(x) with rest → rest(unit))))"],
   ["(0, 10)\n", "print(show(with state(0, () => handle given(4); give(x) with rest → { put state(get state() + x); rest(unit) })))"],
+  // Such a case, its put before the rest, answers in place (effects step
+  // 3a): a hundred thousand gives no longer keep a rest each.
+  ["(0, 100000)\n", "print(show(with state(0, () => handle given(100000); give(x) with rest → { put state(get state() + 1); rest(unit) })))"],
+  // And one whose every way ends calling the rest (step 3b).
+  ["(0, 50000)\n", "print(show(with state(0, () => handle given(100000); give(x) with rest → if x > 50000 then { put state(get state() + 1); rest(unit) } else rest(unit))))"],
   ["(0, 10)\n", "print(show(with state(0, () => handle counted(4); give(x) with rest → rest(unit))))"],
   // An abort after an operation answered later, inside attempt, with the
   // handler outside it: State's case runs the rest once attempt has
@@ -145,16 +150,18 @@ const w = new WASI({ version: "preview1", args: ["p"], returnOnExit: true }); pr
 // is now held in a cell there (I583b): State's two operations answered at
 // once, one value through every choice in order, as the evaluator's. A
 // with state inside the search whose choices go out past it keeps a state
-// per choice on the evaluator, which a cell doesn't: still refused. C runs
-// the first ones on fibers; the third, whose fiber was given no rest, C
-// refuses (I584). A first of with fuel, a budget, went by another path
+// per path (I583c): searches.ts passes it along each path as a value. C runs
+// the first ones on fibers (I584). A first of with fuel, a budget, went by another path
 // that missed the refusal (I820).
-test("State inside a search, with state outside it, runs on JavaScript and WebAssembly as the evaluator; inside, refused (I583b, I584, I820)", () => {
+test("State inside a search, with state outside it, runs on JavaScript and WebAssembly as the evaluator; inside, each path its own state (I583b, I583c, I584, I820)", () => {
   const cases: [string, string, RegExp | null][] = [
     ["(2, 3)\n", "print(show(with state(0, () => first(() => { x = one of([1, 2, 3]); put state(get state() + x); if x = 2 then x else fail() }, else 0))))", null],
     ["([1, 2, 3], 6)\n", "print(show(with state(0, () => all(() => { x = one of([1, 2, 3]); put state(get state() + x); x }))))", null],
-    // Each path its own state (Ersagun 12-12): the evaluator since I583c1.
-    ["[(1, 1), (2, 2), (3, 3)]\n", "print(show(all(() => with state(0, () => { x = one of([1, 2, 3]); put state(get state() + x); get state() }))))", /handles State around several answers/],
+    // Each path its own state (Ersagun 12-12): the evaluator since I583c1;
+    // compiled, searches.ts passes the state along the path (I583c).
+    ["[(1, 1), (2, 2), (3, 3)]\n", "print(show(all(() => with state(0, () => { x = one of([1, 2, 3]); put state(get state() + x); get state() }))))", null],
+    ["[(11, 11), (12, 12), (13, 13)]\n", "print(show(all(() => with state(0, () => { put state(10); x = one of([1, 2, 3]); put state(get state() + x); get state() }))))", null],
+    ["[(31, 31), (41, 41), (33, 33), (43, 43)]\n", "print(show(all(() => with state(10, () => { put state(get state() * 2); x = one of([1, 2, 3]); y = one of([10, 20]); put state(get state() + x + y); if x = 2 then fail() else get state() }))))", null],
     ["(7, 1)\n", "print(show(with state(0, () => first(() => with fuel(10, () => { put state(get state() + 1); 7 }), else 0))))", null],
     ["(4, 10)\n", "print(show(with state(0, () => count(() => { x = one of(range(10)); put state(get state() + 1); if remainder(x, 3) = 0 then x else fail() }))))", null],
     // A with state wholly inside one path of the search: its action's row is

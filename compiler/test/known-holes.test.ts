@@ -99,3 +99,21 @@ test("R12 §3 a choice whose pick is the same but whose words changed isn't stal
   // The pick changed: stale, as now.
   assert.equal(staleChoices([was], [now.replace(": one loop; among", ": made, then walked; among")]).length, 2);
 });
+
+// ---------------------------------------------------------------- the fifteenth review (REVIEW-2026-12-14.md)
+
+// A long expression overflows the compiler's stack before it runs: a sum
+// written out 400 terms deep, x + 1 + 1 + … (as a generated table or a
+// polynomial written out would be), is checked and evaluated, but lowering
+// it for JavaScript recurses once per node (scalar.ts exprAt -> expr ->
+// args) and throws RangeError at about 330 terms. The checker throws the
+// same way at about 650 (ters known-holes, R15 §3).
+test("R15 §3 a sum 400 terms deep compiles to JavaScript", { todo: "scalar.ts lowers an expression by recursion, one frame chain per node" }, () => {
+  const k = new Lang();
+  const deep = k.def("deep");
+  k.define(deep, k.fn(["x"], (x) => { let e = x; for (let i = 0; i < 400; i++) e = k.call(B.add, e, k.lit(1)); return e; }));
+  const code = base(k.code), names = { ...baseNames(), ...k.names }, info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const js = compiledDefs(code, info, names, ["deep"]) as Record<string, (x: number) => number>;
+  assert.equal(js.deep(0), 400);
+});

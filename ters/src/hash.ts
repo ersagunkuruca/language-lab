@@ -262,7 +262,10 @@ function canon(code: Code, defId: Id, group: Map<Id, number | null>, memo: Map<I
         const head = binders.has(n.target) ? ["var", binders.get(n.target)] : defRef(n.target);
         return n.unit ? ["tref", head, ...n.args.map(go), ["unit", unitKey(n.unit)]] : ["tref", head, ...n.args.map(go)];
       }
-      case "tfun": return n.effects?.length ? ["tfun", n.params.map(go), go(n.result), n.effects.map(defRef)] : ["tfun", n.params.map(go), go(n.result)];
+      // A row variable among the effects (a type's own `e`, L421's Steps
+      // of Send) by its place, as a ref to a binder is; every other hash
+      // stays.
+      case "tfun": return n.effects?.length ? ["tfun", n.params.map(go), go(n.result), n.effects.map((e) => (binders.has(e) ? ["var", binders.get(e)] : defRef(e)))] : ["tfun", n.params.map(go), go(n.result)];
       case "match": return ["match", go(n.scrutinee), n.arms.map(go), n.otherwise ? go(n.otherwise) : null];
       case "fold": return ["fold", go(n.scrutinee), n.arms.map(go)];
       // An arm on a literal (L164c) is its value, not its node's id (L178a).

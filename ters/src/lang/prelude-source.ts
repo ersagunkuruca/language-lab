@@ -7,10 +7,11 @@
 import { merge, type Id, type NodeOf } from "../model.ts";
 import { B, prelude } from "../prelude.ts";
 import { Lang } from "./dsl.ts";
+import { stepsOf } from "./steps.ts";
 import { makeModule, publish, type Module } from "./modules.ts";
 import { library } from "./programs.ts";
 import { INT } from "./types.ts";
-import { ARRAY_OPS, ROUNDING_V, ROUNDING_OPS, POWERS_V, READING_V, LITERAL_V, FILE_OPS, NEXT_LINE_OP, WRITE_LINE_OP, NEXT_BYTES_OP, ADD_BYTES_OP, ZONE_OPS, ABORT_OP, ARITH, CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, MAP_V, NIL, NONE, ORDER_V, OUTCOME_V, PAIR_V, S, SET_V, SOME, TEXT_OPS, TIMES_V, ALGEBRA_V, TRIG_V, TRIG_POLAR, TRIG_UNPOLAR, TRIG_ASIN, TRIG_ACOS, TRUE, TICKET_V, AWAIT_OP, START_TIMER_OP, NOW_OP, WAIT_OP, BRANCH_V, ARITHMETIC_V, TRIG_OPS, ORDERED_V, DIVISION_V, SHOWN_V, SHOW_ANY, BITS_V, WORD_SIZES, WORD_V, EXTENDED_V, ALGEBRAIC_OPS, REAL_OPS, CHECK_OP, RANDOM_OP, QUEUE_V, PRIORITY_QUEUE_V, POOL_V, POOL_KEY_V, TENSOR_V, BYTES_V, JSON_V, DATE_V, TIME_OF_DAY_V, INSTANT_V, EMBEDDING_V, STATE_OPS, PIPE_OPS, std } from "./std.ts";
+import { ARRAY_OPS, ROUNDING_V, ROUNDING_OPS, POWERS_V, READING_V, LITERAL_V, FILE_OPS, NEXT_LINE_OP, WRITE_LINE_OP, NEXT_BYTES_OP, ADD_BYTES_OP, ZONE_OPS, ABORT_OP, ARITH, CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, MAP_V, NIL, NONE, ORDER_V, OUTCOME_V, PAIR_V, S, SET_V, SOME, TEXT_OPS, TIMES_V, ALGEBRA_V, TRIG_V, TRIG_POLAR, TRIG_UNPOLAR, TRIG_ASIN, TRIG_ACOS, TRUE, TICKET_V, AWAIT_OP, START_TIMER_OP, NOW_OP, WAIT_OP, BRANCH_V, ARITHMETIC_V, TRIG_OPS, ORDERED_V, DIVISION_V, SHOWN_V, SHOW_ANY, BITS_V, WORD_SIZES, WORD_V, EXTENDED_V, ALGEBRAIC_OPS, REAL_OPS, CHECK_OP, RANDOM_OP, QUEUE_V, PRIORITY_QUEUE_V, POOL_V, POOL_KEY_V, TENSOR_V, BYTES_V, JSON_V, DATE_V, TIME_OF_DAY_V, INSTANT_V, EMBEDDING_V, STATE_OPS, PIPE_OPS, SEND, stdNames, std } from "./std.ts";
 
 export function buildPrelude(): Module {
   const k = new Lang();
@@ -1901,19 +1902,17 @@ export function buildPrelude(): Module {
     ], undefined, () => k.call(FILE_OPS.close, f)) },
   ]));
   const changeState = def("change state", ["f"], (f) => k.call(STATE_OPS.put, k.call(f, k.call(STATE_OPS.get))));
-  // A pipeline (L64, std.ts's Send, Receive and Pipe): `pipe of` runs the
-  // producer to its first send and stops it there; `piped` runs the
-  // consumer, and each receive takes the item the producer stopped at and
-  // runs it on to its next send, or gives none once it has finished.
-  const pipeOf = def("pipe of", ["producer"], (pr) => k.handle(k.call(pr), [
-    { variant: PIPE_OPS.send, names: ["item", "rest"], body: ([x, rest]) => k.call(PIPE_OPS.sent, x, k.thunk(() => k.call(rest, k.unitValue))) },
-  ], ["value", () => k.x(PIPE_OPS.finished)]));
+  // A pipeline (L64, std.ts's Send and Receive): `piped` runs the consumer
+  // with the producer's steps over Send (steps.ts, L421) as its handler's
+  // state; each receive takes the item the producer stopped at and runs it
+  // on to its next send, or gives none once it is done.
+  const sendSteps = stepsOf(k, SEND, stdNames);
   const piped = def("piped", ["producer", "consumer"], (pr, co) => k.call(k.handle(k.call(co), [
     { variant: PIPE_OPS.receive, names: ["rest"], body: ([rest]) => k.fn(["pipe"], (p) => k.match(p, [
-      { variant: PIPE_OPS.sent, names: ["item", "more"], body: ([x, more]) => k.call(k.call(rest, k.call(SOME, x)), k.call(more)) },
-      { variant: PIPE_OPS.finished, names: [], body: () => k.call(k.call(rest, k.x(NONE)), p) },
+      { variant: sendSteps.v[PIPE_OPS.send], names: ["item", "more"], body: ([x, more]) => k.call(k.call(rest, k.call(SOME, x)), k.call(more, k.unitValue)) },
+      { variant: sendSteps.done, names: ["value"], body: () => k.call(k.call(rest, k.x(NONE)), p) },
     ])) },
-  ], ["value", (v) => k.fn(["pipe"], () => v)]), k.call(pipeOf, pr)));
+  ], ["value", (v) => k.fn(["pipe"], () => v)]), k.call(sendSteps.steps, pr)));
   const matrixHelpers = [tensorAdd, tensorSub, tensorMul, tensorNeg];
   // The three set operations: one walk down both sorted lists at once,
   // keeping what each wants from the smaller head, the shape of merge
@@ -2080,7 +2079,13 @@ export function buildPrelude(): Module {
   ], k.call(ticketId, t))));
   const startBranch = k.def("start branch");
   k.define(startBranch, k.fn(["action"], (a) => k.handle(k.call(a), [
-    { variant: AWAIT_OP, names: ["ticket", "rest"], body: ([t, rest]) => k.call(BRANCH_V.parked, k.call(parkedAs, t), k.thunk(() => k.call(rest, k.call(AWAIT_OP, t)))) },
+    // A timer, counted from when it is awaited, is started here, so the
+    // branch's rest awaits that one again and not a new timer from when
+    // it resumes (I507: two waits of 10 and 5 ms ended at 10 and 15).
+    { variant: AWAIT_OP, names: ["ticket", "rest"], body: ([t, rest]) => k.match(t, [
+      { variant: TICKET_V.timer, names: ["milliseconds", "value"], body: ([ms, v]) => k.let("started", k.call(START_TIMER_OP, ms), (s) =>
+        k.call(BRANCH_V.parked, k.call(ticketId, s), k.thunk(() => k.call(rest, k.seq(k.call(AWAIT_OP, s), v))))) },
+    ], k.call(BRANCH_V.parked, k.call(parkedAs, t), k.thunk(() => k.call(rest, k.call(AWAIT_OP, t))))) },
     // Starting a timer is answered outward, and the branch goes on at once.
     { variant: START_TIMER_OP, names: ["milliseconds", "rest"], body: ([ms, rest]) => k.call(rest, k.call(START_TIMER_OP, ms)) },
   ], ["value", (v) => k.call(BRANCH_V.done, v)])));
@@ -2116,43 +2121,61 @@ export function buildPrelude(): Module {
     { variant: CONS, names: ["first", "more"], body: ([f, m]) => k.call(settle, k.call(goOn, bs, k.call(AWAIT_OP, k.call(anyOf, k.call(CONS, f, m))))) },
   ])));
   // I752d: while every parked branch waits on a ticket `at` a known time
-  // (I752c), together keeps them in a map by (time, position), so each
-  // await looks at the soonest and those tied with it, not every branch:
-  // it awaits the first ready of just those, in their order, so the world
-  // sees the same time and the same ties and picks the same one. A branch
-  // that parks on any other ticket sends the rest back to settle.
+  // (I752c), together keeps them in a list sorted by (time, position), so
+  // each await looks at the soonest and those tied with it, not every
+  // branch: it awaits the first ready of just those, in their order, so
+  // the world sees the same time and the same ties and picks the same one.
+  // A branch that parks on any other ticket sends the rest back to settle.
+  // Lists, not a Map: a Map here made every compiled program with a
+  // together choose the Map's representation and check it again (#4351).
+  const readyBefore = k.def("ready before");
+  k.define(readyBefore, k.fn(["time", "position", "other time", "other position"], (t, p, t2, p2) =>
+    k.call(S.or, k.call(S.less, t, t2), k.and(k.equal(t, t2), k.call(INT_OPS.less, p, p2)))));
+  const readyInsert = k.def("ready insert");
+  k.define(readyInsert, k.fn(["ready", "time", "position", "resume"], (ready, t, p, r) => k.match(ready, [
+    { variant: NIL, names: [], body: () => k.call(CONS, P(P(t, p), r), k.x(NIL)) },
+    { variant: CONS, names: ["entry", "others"], body: ([e, others]) => k.match(e, [
+      { variant: PAIR_V, names: ["key", "its resume"], body: ([key]) => k.match(key, [
+        { variant: PAIR_V, names: ["its time", "its position"], body: ([t2, p2]) => k.if(k.call(readyBefore, t, p, t2, p2),
+          k.call(CONS, P(P(t, p), r), ready),
+          k.call(CONS, e, k.call(readyInsert, others, t, p, r))) },
+      ]) },
+    ]) },
+  ])));
   const readyIndex = k.def("ready index");
-  k.define(readyIndex, k.fn(["branches", "position", "kept", "ready"], (bs, pos, kept, ready) => k.match(bs, [
-    { variant: NIL, names: [], body: () => k.call(SOME, P(kept, ready)) },
+  k.define(readyIndex, k.fn(["branches", "position", "ready"], (bs, pos, ready) => k.match(bs, [
+    { variant: NIL, names: [], body: () => k.call(SOME, ready) },
     { variant: CONS, names: ["branch", "others"], body: ([b, others]) => k.let("next", k.call(INT_OPS.add, pos, k.int(1)), (nx) => k.match(b, [
-      { variant: BRANCH_V.done, names: ["value"], body: () => k.call(readyIndex, others, nx, k.call(put, kept, pos, b), ready) },
+      { variant: BRANCH_V.done, names: ["value"], body: () => k.call(readyIndex, others, nx, ready) },
       { variant: BRANCH_V.parked, names: ["ticket", "resume"], body: ([t, resume]) => k.match(t, [
-        { variant: TICKET_V.at, names: ["time", "value"], body: ([at]) => k.call(readyIndex, others, nx, k.call(put, kept, pos, b), k.call(put, ready, P(at, pos), resume)) },
+        { variant: TICKET_V.at, names: ["time", "value"], body: ([at]) => k.call(readyIndex, others, nx, k.call(readyInsert, ready, at, pos, resume)) },
       ], k.x(NONE)) },
     ])) },
   ])));
-  // The soonest key and what it holds, or none: a search, answered here.
-  const soonestReady = k.def("soonest ready");
-  k.define(soonestReady, k.fn(["ready"], (ready) => first(k.let("key", k.call(smallestKey, ready), (key) => k.call(SOME, P(key, k.call(lookup, ready, key)))), k.x(NONE))));
-  // The (position, resume) of the branches ready at this time, taken out
-  // of the map, last first.
+  // The (position, resume) of the branches ready at this time, taken off
+  // the front, last first.
   const takeTied = k.def("take tied");
-  k.define(takeTied, k.fn(["ready", "time", "taken"], (ready, time, taken) => k.match(k.call(soonestReady, ready), [
-    { variant: SOME, names: ["soonest"], body: ([e]) => k.match(e, [
+  k.define(takeTied, k.fn(["ready", "time", "taken"], (ready, time, taken) => k.match(ready, [
+    { variant: NIL, names: [], body: () => P(ready, taken) },
+    { variant: CONS, names: ["entry", "others"], body: ([e, others]) => k.match(e, [
       { variant: PAIR_V, names: ["key", "resume"], body: ([key, resume]) => k.match(key, [
         { variant: PAIR_V, names: ["at", "position"], body: ([at, pos]) => k.if(k.equal(at, time),
-          k.call(takeTied, k.call(remove, ready, key), time, k.call(CONS, P(pos, resume), taken)),
+          k.call(takeTied, others, time, k.call(CONS, P(pos, resume), taken)),
           P(ready, taken)) },
       ]) },
     ]) },
-  ], P(ready, taken))));
-  // The tied branches but the one going on, back in the map.
+  ])));
+  // The tied branches but the one going on, back in the list: in front
+  // of it as they are, in order, since they were the soonest and the
+  // first of those tied (not each put in again, a walk of the list each:
+  // I847, 400 clients tied by the 80 took 1 s on compiled JavaScript).
   const putBack = k.def("put back");
   k.define(putBack, k.fn(["ready", "time", "tied", "but"], (ready, time, ps, but) => k.match(ps, [
     { variant: NIL, names: [], body: () => ready },
     { variant: CONS, names: ["tied branch", "others"], body: ([pr, others]) => k.match(pr, [
-      { variant: PAIR_V, names: ["position", "resume"], body: ([p, resume]) => k.call(putBack,
-        k.if(k.equal(p, but), ready, k.call(put, ready, P(time, p), resume)), time, others, but) },
+      { variant: PAIR_V, names: ["position", "resume"], body: ([p, resume]) => k.if(k.equal(p, but),
+        k.call(putBack, ready, time, others, but),
+        k.call(CONS, P(P(time, p), resume), k.call(putBack, ready, time, others, but))) },
     ]) },
   ])));
   // The i-th of a list that has one (the world answers a position among
@@ -2162,14 +2185,18 @@ export function buildPrelude(): Module {
     { variant: NIL, names: [], body: () => h },
     { variant: CONS, names: ["next", "others"], body: ([nx, others]) => k.call(pickedOf, nx, others, k.call(INT_OPS.sub, i, k.int(1))) },
   ]))));
-  const keptValues = k.def("kept branches");
-  k.define(keptValues, k.fn(["kept"], (kept) => k.call(map, k.call(entries, kept), k.fn(["entry"], (e) => k.match(e, [
-    { variant: PAIR_V, names: ["position", "branch"], body: ([, b]) => b },
-  ])))));
+  // The branches with the one at a position put in its place.
+  const branchAt = k.def("branch replaced");
+  k.define(branchAt, k.fn(["branches", "position", "branch"], (bs, p, b) => k.match(bs, [
+    { variant: NIL, names: [], body: () => bs },
+    { variant: CONS, names: ["first", "others"], body: ([f, others]) => k.if(k.equal(p, k.int(0)),
+      k.call(CONS, b, others),
+      k.call(CONS, f, k.call(branchAt, others, k.call(INT_OPS.sub, p, k.int(1)), b))) },
+  ])));
   const settleReady = k.def("settle ready");
-  k.define(settleReady, k.fn(["kept", "ready"], (kept, ready) => k.match(k.call(soonestReady, ready), [
-    { variant: NONE, names: [], body: () => k.call(finished, k.call(keptValues, kept)) },
-    { variant: SOME, names: ["soonest"], body: ([e]) => k.match(e, [
+  k.define(settleReady, k.fn(["kept", "ready"], (kept, ready) => k.match(ready, [
+    { variant: NIL, names: [], body: () => k.call(finished, kept) },
+    { variant: CONS, names: ["soonest", "later"], body: ([e]) => k.match(e, [
       { variant: PAIR_V, names: ["key", "resume"], body: ([key]) => k.match(key, [
         { variant: PAIR_V, names: ["time", "position"], body: ([time]) => k.match(k.call(takeTied, ready, time, NIL), [
           { variant: PAIR_V, names: ["rest", "tied last first"], body: ([rest, last]) => k.match(k.call(reverse, last), [
@@ -2177,24 +2204,22 @@ export function buildPrelude(): Module {
               k.let("i", k.call(AWAIT_OP, k.call(anyOf, k.call(map, tied, k.fn(["p"], () => k.call(TICKET_V.at, time, k.unitValue))))), (i) =>
                 k.match(k.call(pickedOf, f, more, i), [
                   { variant: PAIR_V, names: ["position", "resume"], body: ([p, resume]) => k.let("others", k.call(putBack, rest, time, tied, p), (others) =>
-                    k.let("went on", k.call(resume), (b) => k.let("now kept", k.call(put, kept, p, b), (nk) => k.match(b, [
+                    k.let("went on", k.call(resume), (b) => k.let("now kept", k.call(branchAt, kept, p, b), (nk) => k.match(b, [
                       { variant: BRANCH_V.done, names: ["value"], body: () => k.call(settleReady, nk, others) },
                       { variant: BRANCH_V.parked, names: ["ticket", "resume"], body: ([t, r2]) => k.match(t, [
-                        { variant: TICKET_V.at, names: ["time", "value"], body: ([at]) => k.call(settleReady, nk, k.call(put, others, P(at, p), r2)) },
-                      ], k.call(settle, k.call(keptValues, nk))) },
+                        { variant: TICKET_V.at, names: ["time", "value"], body: ([at]) => k.call(settleReady, nk, k.call(readyInsert, others, at, p, r2)) },
+                      ], k.call(settle, nk)) },
                     ])))) },
                 ]))) },
-          ], k.call(finished, k.call(keptValues, kept))) },
+          ], k.call(finished, kept)) },
         ]) },
       ]) },
     ]) },
   ])));
   const together = k.def("together");
   k.define(together, k.fn(["actions"], (as) => k.let("branches", k.call(map, as, startBranch), (bs) =>
-    k.match(k.call(readyIndex, bs, k.int(0), k.x(emptyMap), k.x(emptyMap)), [
-      { variant: SOME, names: ["index"], body: ([ix]) => k.match(ix, [
-        { variant: PAIR_V, names: ["kept", "ready"], body: ([kept, ready]) => k.call(settleReady, kept, ready) },
-      ]) },
+    k.match(k.call(readyIndex, bs, k.int(0), k.x(NIL)), [
+      { variant: SOME, names: ["ready"], body: ([ready]) => k.call(settleReady, bs, ready) },
     ], k.call(settle, bs)))));
   // race and within (L71c): the first action to finish wins; the others
   // stay parked and are dropped, which is all cancelling them takes.
@@ -2322,7 +2347,7 @@ export function buildPrelude(): Module {
   const simulated = k.def("simulated");
   k.define(simulated, k.fn(["seed", "action"], (seed, a) => k.call(S.seeded, seed, k.thunk(() => k.call(k.call(simulatedWorld, k.thunk(() => k.call(simulatedClock, a))), k.lit(0), k.call(firstDraw, seed))))));
   const simulatedHelpers = [readyAt, soonestFrom, earliest, tiedAt, pickAt, nextDraw, firstDraw, simulatedWorld, simulatedClock];
-  const awaitHelpers = [knownTime, soonestKnown, parkedAs, startBranch, waiting, goOn, finished, settle, readyIndex, soonestReady, takeTied, putBack, pickedOf, keptValues, settleReady, firstDone, raceSettle, ...simulatedHelpers];
+  const awaitHelpers = [knownTime, soonestKnown, parkedAs, startBranch, waiting, goOn, finished, settle, readyBefore, readyInsert, readyIndex, takeTied, putBack, pickedOf, branchAt, settleReady, firstDone, raceSettle, ...simulatedHelpers];
 
   // Bytes (L189): a list of Ints 0 to 255, checked when made. UTF-8 is
   // written here in the language (RFC 3629): a code point in one to four
@@ -3145,7 +3170,8 @@ export function buildPrelude(): Module {
     [withState]: "Runs the action with get state and put state answered, starting from initial, and gives (its value, the last state): with state(0, () ↦ put state(get state() + 1)) is ((), 1).",
     [changeState]: "Puts f(the state) as the state: change state((n) ↦ n + 1).",
     [piped]: "Runs the consumer with each receive() answered by the producer's next send(item): some(item), or none once the producer has finished. The producer runs only as far as the consumer asks.",
-    [pipeOf]: "A helper of piped: the producer run to its first send. Not offered.",
+    [sendSteps.type]: "A producer run to its next send: send(item, rest), where rest() runs it on to the send after, or done(value) once it has finished. A helper of piped. Not offered.",
+    [sendSteps.steps]: "A helper of piped: the producer run to its first send. Not offered.",
     ...Object.fromEntries(matrixHelpers.map((d) => [d, "A helper of the matrix operations. Not offered."])),
     [contractedSlopesOfFirst]: "A helper of gradient: contracted's first input's slopes. Not offered.",
     [contractedSlopesOfSecond]: "A helper of gradient: contracted's second input's slopes. Not offered.",
@@ -3198,9 +3224,9 @@ export function buildPrelude(): Module {
     ...Object.fromEntries(awaitHelpers.map((d) => [d, simulatedHelpers.includes(d) ? "A helper of simulated. Not offered in the palette." : "A helper of together and race. Not offered in the palette."])),
     [applied]: "A helper of inverse: f(x), as a definition solve can name. Not offered in the palette.",
   };
-  const p = publish(merge(prelude, std, k.code), k.names, [...offered, onto, addedAtEnd, applied, ...awaitHelpers, ...arithmetics, trigF, cosBySin, sinByCos, polarBy, sinByPolar, cosByPolar, polarF, unpolarF, asinBy, acosBy, asinF, acosF, ...numberOnly, ...perTypeShows, ...textOnly, numberedFrom, positionFrom, ...divisions, ...showns, ...bitses, intShiftUp, ...wordHelpers, mergeSorted, addRun, mergeByKey, addRunByKey, leastKeyed, firstByKey, ...mapHelpers, growRounds, stepSize, roundsNeeded, settledRounds, settlingRounds, ...matrixHelpers, contractedSlopesOfFirst, contractedSlopesOfSecond, pipeOf, onGrid, ...gridHelpers, ...poolShaped, ...laws, ...bakeHelpers], merge(prelude, std));
+  const p = publish(merge(prelude, std, k.code), k.names, [...offered, onto, addedAtEnd, applied, ...awaitHelpers, ...arithmetics, trigF, cosBySin, sinByCos, polarBy, sinByPolar, cosByPolar, polarF, unpolarF, asinBy, acosBy, asinF, acosF, ...numberOnly, ...perTypeShows, ...textOnly, numberedFrom, positionFrom, ...divisions, ...showns, ...bitses, intShiftUp, ...wordHelpers, mergeSorted, addRun, mergeByKey, addRunByKey, leastKeyed, firstByKey, ...mapHelpers, growRounds, stepSize, roundsNeeded, settledRounds, settlingRounds, ...matrixHelpers, contractedSlopesOfFirst, contractedSlopesOfSecond, sendSteps.type, sendSteps.steps, onGrid, ...gridHelpers, ...poolShaped, ...laws, ...bakeHelpers], merge(prelude, std));
   if (!p.ok) throw new Error(`the prelude can't be published: ${p.reason}`);
   const at = (d: Id) => p.rename.get(d)!;
   const notes = Object.fromEntries(Object.entries(comments).map(([d, c]) => [at(d), c]));
-  return makeModule("prelude", p.code, p.names, offered.map(at), p.pins, notes, [addedAtEnd, ...awaitHelpers, ...numberOnly, ...perTypeShows, ...textOnly, numberedFrom, positionFrom, ...divisions, ...showns, ...bitses, intShiftUp, ...wordHelpers, mergeSorted, addRun, mergeByKey, addRunByKey, leastKeyed, firstByKey, ...mapHelpers, growRounds, stepSize, roundsNeeded, settledRounds, settlingRounds, ...matrixHelpers, contractedSlopesOfFirst, contractedSlopesOfSecond, pipeOf, onGrid, ...gridHelpers, ...arithmetics, trigF, cosBySin, sinByCos, polarBy, sinByPolar, cosByPolar, polarF, unpolarF, asinBy, acosBy, asinF, acosF, ...poolShaped, ...laws, ...bakeHelpers].map(at));
+  return makeModule("prelude", p.code, p.names, offered.map(at), p.pins, notes, [addedAtEnd, ...awaitHelpers, ...numberOnly, ...perTypeShows, ...textOnly, numberedFrom, positionFrom, ...divisions, ...showns, ...bitses, intShiftUp, ...wordHelpers, mergeSorted, addRun, mergeByKey, addRunByKey, leastKeyed, firstByKey, ...mapHelpers, growRounds, stepSize, roundsNeeded, settledRounds, settlingRounds, ...matrixHelpers, contractedSlopesOfFirst, contractedSlopesOfSecond, sendSteps.type, sendSteps.steps, onGrid, ...gridHelpers, ...arithmetics, trigF, cosBySin, sinByCos, polarBy, sinByPolar, cosByPolar, polarF, unpolarF, asinBy, acosBy, asinF, acosF, ...poolShaped, ...laws, ...bakeHelpers].map(at));
 }

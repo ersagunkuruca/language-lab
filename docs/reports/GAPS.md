@@ -6727,3 +6727,166 @@ Not gaps: the hand-written versions hold the right key as a constant,
 where the program asks a Set four times a tick (`held`). That is 1% in
 the profile. The program also checks `crashed` before flying and keeps
 the keys, which the hand-written versions do the same way.
+
+## Round 28: distances, Levenshtein over every pair, against SIMD, bits and a GPU (2026-12-14)
+
+`compiler/gaps/distances` adds up the Levenshtein distance of every pair
+of lines in a file. It was prompted by a chart leostera posted (Apple M5
+Max) that ranks this benchmark (bddicken/languages' `levenshtein`: every
+pair of a list of words, the distances added up) from Node at 96 ms down
+through C at 35 ms, SIMD at 0.4 ms and Metal at 9 µs to an FPGA at 21
+ns. Each rung uses more hardware, so it compares hardware as much as
+languages. The question for Ters: written plainly, with nothing picking
+a loop, threads, SIMD or a GPU, how far does the compiler get up that
+ladder, and where does it stop?
+
+It is the first round on a dynamic-programming table: a fold over one
+text's characters carrying the row above, each row a fold over the other
+text's characters carrying the cell to its left, with a map over every
+pair around it. **16 definitions** (1 type, 15 functions and values).
+
+It was written through the MCP (`gaps-round28/drive.ts` and
+`gaps-round28/distances.txt` in the project's files), one `define` and
+one `replace` each, with nothing refused once the text was right. Three
+things had to be written another way (D7).
+
+Files:
+- `compiler/gaps/distances/`: the program, its README (credits) and
+  `kitten.txt`.
+- `compiler/gaps/distances.ideal.js`: by hand in JavaScript, two rows of
+  Int32Arrays.
+- `compiler/gaps/distances.ideal.c`: by hand in C, four ways. `rows`:
+  the textbook two rows. `diagonal`: the table an anti-diagonal at a
+  time, each diagonal in SIMD lanes (the wavefront, Wozniak 1997).
+  `bits`: Myers' bit-vectors (1999) in Hyyrö's blocks of 64 (2003), 64
+  cells of a column in a few word operations. `threads`: bits with the
+  pairs dealt round-robin over the cores.
+- `compiler/gaps/distances.ideal-gpu.js`: by hand in WebGPU, one
+  workgroup a pair, its table a wavefront of anti-diagonals in workgroup
+  memory, a barrier between diagonals.
+- `compiler/gaps/distances.ts`: the evaluator, the core IR's module and
+  the hand JavaScript in one process, and `texts`, made-up texts shaped
+  like the benchmark's list (mostly short lines, nine of 750 letters;
+  some lines near copies of others). The list itself isn't copied.
+- `compiler/test/distances.test.ts`: the three print the same.
+- `compiler/gaps/bench-distances.ts`: the table below.
+
+**Correctness.** Every way prints the same sum: the evaluator, `ters
+compile` (with and without workers), `ters wasi`, `ters native` (with and
+without threads), the hand JavaScript, the four C ways and the GPU
+kernel (on SwiftShader). On the benchmark's own word list (fetched, not
+committed) every way gives 554,324, as a Python check does.
+
+### Results
+
+```
+72 texts, 2,556 pairs, total 700,161     time        against hand C rows
+ters js (workers)                        9372 ms     72.7x
+ters js (one thread)                    17788 ms    138.1x
+ters wasm (one thread)                   5624 ms     43.7x
+ters native (threads)                    2621 ms     20.3x
+ters native (one thread)                 6616 ms     51.4x
+hand js rows                              385 ms      3.0x
+hand c rows                               129 ms      1.0x
+hand c diagonal (SIMD)                   20.1 ms     0.16x
+hand c bits                              10.6 ms     0.08x
+hand c threads (bits, 4 cores)            2.7 ms     0.02x
+hand gpu wavefront (SwiftShader)         8032 ms     (the CPU emulating a GPU)
+```
+
+`RUNS=3 GPU=1 node compiler/gaps/bench-distances.ts` on main of
+2026-12-14 (290e66e), 4 cores of a Xeon at 2.3 GHz with AVX-512, no GPU.
+Ters ways are processes, start-up included (3 ms native, 60 ms
+JavaScript, both small here); hand ways are in-process best times.
+
+So Ters is 51x hand C on one core and 2,450x (native one thread) to
+6,600x (JavaScript) the best hand way. The ladder the chart shows, rows
+to SIMD to bits to threads, is 48x on this machine; Ters climbs one rung
+of it on its own (threads over the pairs), and stands 20x to 50x below
+the bottom rung.
+
+### The gaps, ranked
+
+**D1. A fold carrying a value left to right is a chain of closures, built
+first and then called through, one call deeper per item.** The language
+has no loops: a row is `fold cols from left = …`, written as a fold
+whose cases give a function of the value carried (`nil → (left) => nil`,
+`cons(col, others) with go → (left) => …; cons(cell, go(cell))`), and so
+is the fold over rows. Compiled, the fold first walks the items and
+makes a closure per item capturing the folded rest (JavaScript `f34`,
+native `lab_row_from_fold_items_counted`), then calls the first, which
+calls the next from inside it: a closure made and an indirect call per
+cell, and recursion as deep as a row is long. Past a thousand calls deep
+JavaScript switches to its heap copies (`f35$h`, R.drive, `aph`, C21),
+which run 750-letter rows. In the one-thread JavaScript profile (21.4 s
+under the profiler) making the closures is 4.4 s, calling through them
+2.9 s and the heap copies 4.0 s: 52%. Native does the same with a
+reference count taken and dropped on each closure and on each Int. The
+ideal is a loop with the carried cell in a local. The fix: lower a fold
+whose every case is a function applied at once to the carried value (the
+shape `fold xs from a = init` prints as) as a loop over the items with
+the value in a variable; where the case builds `cons(x, go(…))`, the
+loop writes the list front to back (C24's TRMC does that for direct
+recursion). (I1250)
+
+**D2. Each row builds three lists only to read them once.**
+`columns(top, above)` is `map(zipped(top, zipped(above, drop(above,
+1))), …)`: per row a list of pairs, a list of pairs of those, and a list
+of Column records, then the row's fold reads it. JavaScript `f89`, `f91`
+and `f81`: 4.9 s of the 21.4 (23%), with a record made per cell three
+times. The ideal reads `top[j]`, `above[j]` and `above[j+1]` where the
+cell needs them. The fix: zipped, drop and map that feed a fold read
+their sources by position inside the fold (C23 fused `characters` into
+a fold; this is the same for zipped and drop over arrays). (I1251)
+
+**D3. Every row is a new list; the row above is let go.** Garbage
+collection is 3.5 s of the one-thread JavaScript's 21.4 (16%); native
+frees each row by its count. The ideal swaps two buffers made once,
+sized for the longest text. Once D1 makes a row an array written front
+to back, the row above is dead when the next is done, which is when the
+compiler may already write in place (`push`'s "when nothing else holds
+it"); two buffers kept across the rows is the next step. (I1252)
+
+**D4. The pairs go to the cores in four blocks of rows, and the work
+isn't even.** The compiler finds by itself that `pair distances` is a
+pure map and shares it out: JavaScript to worker threads, native to its
+pool (`TERS_BRANCHES=say`: 2,361 items on threads, 4 blocks cut). Row i
+of the pairs has n − i − 1 of them and the long texts come first, so the
+first block has most of the work: native 2.5x on 4 cores, JavaScript
+1.9x. The hand C deals rows round-robin and gets 3.9x. The fix: cut by
+the work (a flat map's blocks by the inner lengths) or in more blocks
+than cores, taken as threads free up. (I1253)
+
+**D5. No GPU and no SIMD: those need a different schedule or a different
+algorithm, which the compiler doesn't choose.** The shader lowering
+refuses `distance` ("takes or gives something other than Float64 or
+Bool"; `change cost` "compares values that aren't Float64s or Bools"),
+and the GPU runs only a page's maps of Ints and records of numbers
+(C61d′, G12), not `ters run`, native or WASI. Even with Text as codes
+and the table as arrays, a kernel would be one thread a pair running the
+whole table. The wavefront (diagonal, GPU) is the same algorithm
+scheduled along skew lines, which compilers can find by loop skewing
+(Wolfe, 1986; the polyhedral model): the two folds' dependence (the cell
+above, left and above-left) is exactly the one skewing makes parallel.
+Bit-vectors are a different algorithm, which no compiler would choose.
+Not proposed as a row: it is a large step (a dependence analysis of
+nested folds), and the cheaper rungs above (D1 to D4) are 50x. Recorded
+so the question has an answer.
+
+**D6. WebAssembly on one thread is faster than native on one thread.**
+5.6 s against 6.6 s; native's Ints are tagged and boxed when large
+(`lab_int_add` with `LAB_SMALL`), each closure, Column and Text counted
+up and down (`lab_dup`, `lab_drop`, `Column_drop`), where WebAssembly
+has the host's collector. D1 to D3 remove most of those counts; worth
+measuring again after them, not a row of its own.
+
+**D7. Writing it through the MCP.** (a) `fold xs from a = init`, as the
+view prints a carrying fold, isn't read back (session.ts `foldIn` takes
+no `from`): written as a fold giving functions, applied after. (b)
+`(left) => cell = …; cons(cell, go(cell))` in a case was read as
+`(left) => (cell = …)`, an equality, refused as "equal works only on
+plain data"; parenthesizing the lambda's body worked. (c) `col.second.first`
+on a tuple of a tuple, in a definition whose callers weren't written
+yet, was refused as no `second`, `first` or `+` fitting; a record type
+(Column) was written instead, which reads better anyway. (a) and (b)
+are I1254; (c) is not narrowed, no row until it is.

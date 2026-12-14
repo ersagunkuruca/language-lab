@@ -36,6 +36,7 @@
 import { isArray, isData, isFn, isRecord, kids, type CoreIR, type LType, type SExpr } from "./scalar.ts";
 import { SAFE_RT } from "./share-calls.ts";
 import { CELL_OPS, CONS, NIL } from "../../ters/src/lang/std-ids.ts";
+import { originalOf, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 
 const CELL_READ = `host:${CELL_OPS.read}`;
 
@@ -129,7 +130,9 @@ function analysed(ir: CoreIR, deep: ReadonlySet<number>): { memo: Set<number>; l
   ir.funcs.forEach((f) => closures(f.body));
   // `lib`: the prelude's own code may set its boxes and split for workers.
   const quietOf = (lib: boolean) => ir.funcs.map((f, i) => {
-    const own = lib && f.def.startsWith("@");
+    // The prelude's own code, its copies at a type or for a closure
+    // (keep·at stage.λ.kept) included: a copy's def is the copy's (C354h).
+    const own = lib && typedOriginalOf(originalOf(f.def)).startsWith("@");
     let ok = !f.multi && !f.spends && !f.budgeted;
     const walk = (e: SExpr) => {
       if (!ok) return;
@@ -141,7 +144,11 @@ function analysed(ir: CoreIR, deep: ReadonlySet<number>): { memo: Set<number>; l
         // In the lenient reading an apply is a call of each code its type has.
         case "apply": { const codes = coded.get(e.t.key); if (!lib || e.cps || !codes) { ok = false; return; } codes.forEach((g) => calls[i].add(g)); break; }
         case "world": case "abort": case "handle": case "released": case "choose": case "search": case "budget": ok = false; return;
-        case "rt": if (e.host || e.own || !(SAFE_RT(e.fn) || READS.test(e.fn) || BUILDS.test(e.fn) || (own && SPLITS.test(e.fn)))) { ok = false; return; } break;
+        // An owned push (holders.ts) grows its array in place. The
+        // prelude's own code pushes so onto what it made (map in order,
+        // C408), and the list memos keep their inputs and answers as views
+        // of their own (keptList), so the lenient reading takes it (C354g).
+        case "rt": if (e.host || (e.own && !own) || !(SAFE_RT(e.fn) || READS.test(e.fn) || BUILDS.test(e.fn) || (own && SPLITS.test(e.fn)))) { ok = false; return; } break;
         case "call": if (e.cps) { ok = false; return; } calls[i].add(e.fn); break;
         case "attempt": if (e.spent || e.resumes) { ok = false; return; } break;
         case "make": case "new": if (e.into !== undefined && !(lib && turning(i))) { ok = false; return; } break;

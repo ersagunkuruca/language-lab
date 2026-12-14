@@ -1128,11 +1128,13 @@ effect Receive a = receive() returns Optional a, later      -- std
 `piped(producer, consumer)` runs the consumer and answers each `receive()`
 with the producer's next `send(item)`: `some(item)`, or `none` once the
 producer has finished. The producer runs only as far as the consumer asks,
-so their prints interleave (`test/state.test.ts`, BACKLOG L64). Both
-handlers are written in the prelude: `pipe of` runs the producer to its
-first send and keeps the rest as `sent(item, more)`, and `piped` hands that
-along as the state of the consumer's handler, as with State above. This is
-the pipes of Kammar, Lindley and Oury, "Handlers in action" (ICFP 2013).
+so their prints interleave (`test/state.test.ts`, BACKLOG L64). It is
+written in the prelude on the steps of Send: `steps of Send(producer)` runs
+the producer to its first send and gives it back as `send(item, rest)`, or
+`done(value)` once it has finished, and `piped` hands that along as the
+state of the consumer's handler, as with State above. The steps of an
+effect that takes types take its types first: `Steps of Send a R e`
+(L421). This is the pipes of Kammar, Lindley and Oury, "Handlers in action" (ICFP 2013).
 
 ### `Optional`: the data form of Choice
 

@@ -250,6 +250,193 @@ targets' search path waits: it still runs every left search. The next
 steps widen what is taken, starting with `otherwise` matches and then
 relations.
 
+## Step 3 begun (12-12)
+
+What landed, all in evidence.ts's `tailAnswered`, run before step 1's
+pass:
+
+- **I833** (#4354): a case that ends by calling the rest, and does nothing
+  else, answers in place. `tell(x) with rest → rest(unit)` is
+  `tell(x) → unit`. A million tells now run in 0.05 s on JavaScript and
+  WASI, where they used to run out of stack.
+- **3a** (#4357, I843): the case may perform before calling the rest. Its
+  performs go to the handlers outside, as they did. The library's own
+  later cases keep I833's rule. together's `start branch` answers
+  `start timer` that way, and taking it in place made together loops on
+  JavaScript hold memory each round (I815's test caught it).
+- **3b** (#4358, I844): the case may end calling the rest on every way of
+  an if or a match.
+
+This is the tail-resumptive case, Koka's `fun` beside its `ctl`, and most
+handlers written in practice are of that shape.
+
+What is left for step 3 proper, the cases that keep the rest or call it
+not last. In the examples there are two, both in tumble's `animate`:
+`std.list.cons(step(moment, board), rest(board))` (a generator collecting
+its frames) and `waiting(moment, board, rest)` (the rest stored). In the
+compiler suite they are the effect tests written for them (Gen, Give with
+state, together's own branches). For those, each target still uses its own
+mechanism: JavaScript's heap copies, C's fibers and WebAssembly's frame
+stack. Every one of them works today. Replacing them with one selective
+CPS in the pass would unify the three, not make any program run that
+doesn't now. Its risk is speed, measured on 12-11: a trampolined rest costs
+30 to 50 ns against 6 to 9 for a direct call.
+
+Plan, each a small PR measured against today:
+
+- **3c.** A census of the rests kept in the compiler suite (how many
+  performs, which targets' paths), as was done for searches.
+- **3d.** Selective CPS in the pass for one shape first: a later effect
+  whose cases call the rest once but not last (tumble's generator). The
+  performer and its callers are put in continuation passing style, with a
+  trampoline on JavaScript, and the target paths are refused for that
+  shape only once the pass covers it on all three.
+- **3e.** Stored rests (a rest kept in data and resumed later), which is
+  together's own shape, with step 4's scheduler.
+
+## Step 4 measured (12-13)
+
+The census of step 3 (whole compiler suite) found that the rests still
+kept are mostly the library's: `start timer` in together's branches (444
+compiles), with state's get and put (432), and channels' send and receive
+(386). In programs, only test effects and tumble's `animate` keep one. So
+step 4 (the scheduler) comes before 3d, and 3d's selective CPS is built
+as the first piece of it, for together's shape.
+
+Today together, race and simulated are lowered three ways. On JavaScript,
+scalar.ts `branching` sends them to core-rt's scheduler over heap copies.
+On C, `fbranches:` runs them on fibers. On WebAssembly, the same
+`branching` path uses the frame stack, with `simulating` for simulated's
+world. A pure together goes to threads or runs in place (`together.pure`,
+`pureTogethers`). The prelude's own `together`, `start branch` and
+`settle`, which the evaluator runs, are not what any target runs.
+
+Before step 4 (compiler/gaps/bench-together.ts, fastest of 3, wall time
+including node's start-up of about 20 ms; all four ways print the same,
+and the evaluator agrees on the small ones):
+
+| program | JavaScript | WebAssembly | native |
+| --- | --- | --- | --- |
+| together loop (20,000 rounds of a timer branch and a plain one) | 346 ms | 37 ms | 13 ms |
+| race loop (20,000 rounds) | 265 ms | 34 ms | 11 ms |
+| simulated, 200 branches each on one timer | 46 ms | 26 ms | 7 ms |
+| simulated, 1,000 branches each on one timer | 109–122 ms | 45–55 ms | 31 ms |
+| simulated, 100 clients × 20 timers | 119 ms | 31 ms | 13 ms |
+| simulated, 400 clients × 20 timers | 841 ms | 84 ms | 116 ms |
+
+Two things stand out. JavaScript pays about 15 µs a round in a loop of
+small togethers, ten times WebAssembly. And going from 100 to 400 clients
+costs 7 times as much on JavaScript and 9 times as much natively, so each
+await there weighs every parked branch: it is quadratic, the cost I752
+found in the prelude's settle. WebAssembly grows about linearly.
+
+Step 4's plan, one small PR each, measured against this table:
+
+- **4a.** These numbers, and the bench.
+- **4b.** Rests kept in data, in the pass (3d and 3e together). A later
+  effect whose case stores the rest, as `start branch` does with
+  `parked(ticket, rest)`, has its performers and their callers put in
+  continuation passing style, as searches.ts does for a search's path,
+  with a trampoline on JavaScript. Behind a switch, tested on the effect
+  tests, with the targets' own paths still the default.
+- **4c.** The prelude's together, race and simulated compiled through 4b,
+  with the parked branches kept by time (I752's idea, done once here
+  rather than in each target). Each target's path is refused for a shape
+  only once 4c matches it on all three and the table doesn't get worse.
+- **4d.** Remove `fbranches`, `branching`, `simulating` and core-rt's
+  scheduler once nothing reaches them.
+
+4b first part (I845): compiler/src/rests.ts, behind `TERS_RESTS`, takes
+the program's own effects (the library's, together's among them, are
+4c). A handler's cases become functions given the rest; the code it
+handles takes where its answer goes, the handler's finish; a function
+whose row has the effect, or a definition sharing its row variable with
+a function it is given (`for each`, `map`), is copied to take the cases
+and that. An effect any of whose handlers or performs it can't take is
+left whole to the targets. With the switch on the compiler suite passed
+(1,034 of 1,037, the rest skipped or fixed: a case not naming the rest
+answers at once). Nested handlers of one effect, which gave 30 for 1060
+on WASI's handler stack, are right through it; a ten thousand deep
+`item + rest(unit)` now runs on compiled JavaScript (it overflowed) and
+still overflows WASI. No trampoline yet: the rests so far are called
+from where the case is, not from a loop.
+
+## Step 4c on the lowered code (12-13)
+
+4c as first planned, compiling the library's together, race and
+simulated through rests.ts, can't be checked again: `await(ticket:
+Ticket a) returns a` has a type variable of its own, so its case, handed
+around as a value, would need a type the checker has no way to give (one
+for every `a`). The library's `Branch` also names Await in a written
+type. Ersagun chose (12-13, card) to do the rewrite on the lowered code
+instead, where types are representations and aren't checked again.
+
+Looking there, most of it is written already. scalar.ts lowers together,
+race and simulated for WebAssembly in continuation-passing style
+(`branching`, `simulating`: `branches`, `simBranches`, `branchAwait`,
+C412/C413): the scheduler is lowered code, not the target's. A target
+gives only a handler stack, about twenty small runtime functions by name
+(`hpush`, `hhas`, `hcut`, `hcaught`, `hfrom`, `hon` and the rest, wasm.ts
+`STACK`). That is why WebAssembly grows linearly in the 4a table. The
+other two don't take that path:
+
+- compiled JavaScript (`host`) runs the library's together and simulated,
+  its handlers through core-rt's;
+- C runs each branch on a fiber (`fbranches:`, C44), its own handlers on
+  fibers too (C44b), and `branching` needs no fibers.
+
+So 4c is making JavaScript and C take WebAssembly's path, one at a time,
+behind `TERS_ONE_SCHEDULER`, each checked against the together, race and
+simulated tests and the 4a table:
+
+- **4c1.** JavaScript: core-rt gets the stack functions it lacks (it has
+  `hpush`, `hpop`, `hgive`, `hrest`, `handled`), with wasm.ts's meaning;
+  `branching` and `simulating` on for `host`. Tried by hand: with them on,
+  the first run stops at `hhas` missing, as expected.
+- **4c2.** C: its own handlers by continuation passing (`passing`), as
+  JavaScript's and WebAssembly's are, not fibers; c.ts prints what that
+  lowering makes (continuations as closures, the stack functions in
+  c-rt.ts). The largest piece.
+- **4c3.** The switch on by default for each target once its full suite
+  passes and its row of the table is no worse.
+- **4d.** Then remove `fbranches`, C's fibers, and compiled JavaScript's
+  use of the library's scheduler.
+
+rests.ts (4b) stays as it is: it takes a program's own effects before
+lowering where it can, and it is checked again.
+
+### 4c1 and 4c2 done (12-13)
+
+Both behind `TERS_ONE_SCHEDULER`: compiled JavaScript (I848, #4370)
+and native C (I849, #4371) run together, race and simulated on
+WebAssembly's lowering. A program it refuses (a search that awaits)
+keeps the target's own scheduler. The shared simulated together now
+picks the next branch over its slots in place (on by default, so
+WebAssembly gained too). bench-together, ms, with the switch:
+
+| program | JavaScript | WebAssembly | native (fibers) |
+|---|---|---|---|
+| together loop 20k | 338 -> 116 | 37 | 12-14 (12) |
+| race loop 20k | 245 -> 109 | 34-40 | 11-13 (11) |
+| timers 1000 | 112 -> 65-70 | 50 | 17-24 (15) |
+| rounds 400x20 | 418 -> 84 | 92 -> 58 | 45 (20) |
+
+What 4c3 still needs:
+
+- **JavaScript on pages.** A page's world wait doesn't block: it stops
+  the run (Pending) and the page resumes it later. JavaScript's own
+  scheduler resumes through core-rt's `paused`; the shared one sleeps
+  with `world.sleep`/`fpark`, which has no rest to resume. Since a
+  branch's rest is already a closure there, the sleep can hand the
+  world that rest (sleep then go on), as WebAssembly's lowering of a
+  page wait would. Until then the default can only change for
+  programs run as commands.
+- **Native rounds.** 45 ms against the fibers' 20: each step walks the
+  slots as a list, and C counts every cell it reads on a shared list
+  (a dup and a drop each). An array of slots, or reading the list
+  without counting (borrowed), would close it.
+- **A search that awaits** inside a branch (C and WebAssembly refuse it).
+
 ## What Ersagun decides
 
 - Whether to start step 1.
