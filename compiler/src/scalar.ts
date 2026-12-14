@@ -2463,7 +2463,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           const ct = defType(target);
           // The function's own type at this call first: an open number an
           // effect takes there (piped's Send a, L421) made as arith.ts made it.
-          if (ct?.t === "fn" && code.nodes[n.fn]?.kind === "ref") bindVars(ct, zonk(n.fn), types);
+          if (ct?.t === "fn" && code.nodes[n.fn]?.kind === "ref") bindEffectTypes(ct, zonk(n.fn), types);
           if (ct?.t === "fn") { ct.params.forEach((p, j) => n.args[j] && bindVars(p, zonk(n.args[j]), types)); bindVars(ct.ret, zonk(id), types); }
           // Called where it may wait, one that shares a map or a fold
           // has a copy of its own that may too (C61 c′3), so its map
@@ -6660,6 +6660,16 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     else if (p.t === "fn" && c.t === "fn") { p.params.forEach((a, j) => c.params[j] && bindVars(a, c.params[j], types)); bindVars(p.ret, c.ret, types); bindRow(p.eff, c.eff, types); }
   }
   // p's row variable stands for the effects c has beyond p's own.
+  // Only the types effects take in p's rows (Send a, L421), from c's.
+  function bindEffectTypes(p: Type, c: Type, types: At) {
+    if (p.t === "con" && c.t === "con") p.args.forEach((a, j) => c.args[j] && bindEffectTypes(a, c.args[j], types));
+    else if (p.t === "fn" && c.t === "fn") {
+      p.params.forEach((a, j) => c.params[j] && bindEffectTypes(a, c.params[j], types));
+      bindEffectTypes(p.ret, c.ret, types);
+      const r = info.subst.resolveRow(p.eff), cr = info.subst.resolveRow(c.eff);
+      for (const e of r.effs) r.args?.[e]?.forEach((a, j) => { const x = cr.args?.[e]?.[j]; if (x) bindVars(a, x, types); });
+    }
+  }
   // An effect's own types (Send a, L421) bound as a type's are.
   function bindRow(p: Row, c: Row, types: At) {
     const r = info.subst.resolveRow(p);

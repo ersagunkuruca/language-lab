@@ -226,7 +226,6 @@ Ersagun 2026-11-17: "A universal instrument tuner, metronome, looper app. This I
 
 | id | item | source | pri | size | status |
 |---|---|---|---|---|---|
-| L421 | `piped` and `steps of Send` on the compiled targets (L421a, DONE, made `Pipe` the steps of Send on the evaluator). compiler/src/scalar.ts takes only std's State as an effect the program's own handlers answer (`libraryOwn`), so main calling piped is refused on JS, C and WASI, as it was before L421a. With Send and Receive added there, `steps of Send` driven by hand agrees on all four, but piped prints the producer's sends before the consumer's gets on JavaScript and stops on C and WASI ("illegal cast"), while the same pipe written with the program's own `Put a` and `Get a` effects agrees on all four (probes /mnt/project-files/probes/l421-piped-compiled.txt). Test: the channels tests the same on all four targets | Ersagun 2026-12-14 (card, effects and monads discussion https://claude.ai/artifact/UhPm5wP6SzFDtDFufPCFVK) | P2 | S | open |
 
 ### Relations and totality (BACKWARDS.md, MODES.md)
 
