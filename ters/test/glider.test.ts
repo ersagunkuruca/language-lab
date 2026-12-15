@@ -114,30 +114,30 @@ test("glider: the hills' mesh is a 129 by 129 grid of corners, two triangles a s
 test("glider: the ground it touches is the ground drawn, and the hills shade the low sun (G29d1)", () => {
   const at = (x: number, z: number) => call("ground at", x, z) as number;
   // On a corner of the grid, the height there (as a Float32); between
-  // corners, near it (the grid is 15.625 m).
-  for (const [x, z] of [[0, 0], [-1000, -1000], [1000, 1000], [-375, 125], [250, 343.75]]) assert.ok(Math.abs(at(x, z) - ground(x, z)) < 1e-3, `${x}, ${z}`);
-  for (const [x, z] of [[7, 3], [270, 330], [-390, 110], [431, -296]]) assert.ok(Math.abs(at(x, z) - ground(x, z)) < 1.5, `${x}, ${z}`);
+  // corners, near it (the grid is 7.8125 m).
+  for (const [x, z] of [[0, 0], [-500, -500], [500, 500], [-187.5, 62.5], [125, 171.875]]) assert.ok(Math.abs(at(x, z) - ground(x, z)) < 1e-3, `${x}, ${z}`);
+  for (const [x, z] of [[3.5, 1.5], [135, 165], [-195, 55], [215.5, -148]]) assert.ok(Math.abs(at(x, z) - ground(x, z)) < 0.75, `${x}, ${z}`);
   // Along a square's edge, a straight line between its corners.
-  const a = at(0, 0), b = at(15.625, 0);
-  assert.ok(Math.abs(at(7.8125, 0) - (a + b) / 2) < 1e-9);
+  const a = at(0, 0), b = at(7.8125, 0);
+  assert.ok(Math.abs(at(3.90625, 0) - (a + b) / 2) < 1e-9);
   // The sun is low, toward −x and −z, behind the glider as it sets
   // off: a hill's far side from it is in shadow, its own side and the
   // top are not.
-  assert.equal(call("in sun", 260, ground(260, 340), 340), 1, "the top of the big hill");
-  assert.equal(call("in sun", 400, ground(400, 560), 560), 0, "behind the big hill");
-  assert.equal(call("in sun", 260, ground(260, 150), 150), 1, "its sunny side");
+  assert.equal(call("in sun", 130, ground(130, 170), 170), 1, "the top of the big hill");
+  assert.equal(call("in sun", 200, ground(200, 280), 280), 0, "behind the big hill");
+  assert.equal(call("in sun", 130, ground(130, 75), 75), 1, "its sunny side");
 });
 
 test("glider: flying through the next ring counts it; going round it doesn't", () => {
-  // The first ring's middle is (0, 130, -400), facing north (+z).
-  assert.equal(passed(ticks(at(0, 130, -402, 0, 14, 0), 20)), 1);
-  assert.equal(passed(ticks(at(0, 130 + 20, -402, 0, 14, 0), 20)), 0, "over its rim");
-  assert.equal(passed(ticks(at(0, 185, -102, 0.46, 14, 2), 20)), 2, "not the next ring");
+  // The first ring's middle is (0, 65, -200), facing north (+z), 12 m round.
+  assert.equal(passed(ticks(at(0, 65, -202, 0, 14, 0), 20)), 1);
+  assert.equal(passed(ticks(at(0, 65 + 15, -202, 0, 14, 0), 20)), 0, "over its rim");
+  assert.equal(passed(ticks(at(75, 92.5, -52, 0.46, 14, 2), 20)), 2, "not the next ring");
 });
 
 test("glider: every ring flown and down on the pad, slow and level, wins", () => {
-  // The pad is at (700, 780), running at heading 0.14.
-  const f = ticks(at(700, ground(700, 770) + 0.5, 770, 0.14, 13, 4), 60);
+  // The pad is at (350, 390), running at heading 0.14, 160 m long.
+  const f = ticks(at(350, ground(350, 385) + 0.5, 385, 0.14, 13, 4), 60);
   assert.equal(ended(f), 1);
   assert.equal(down(f), 0);
   const later = ticks(f, 60);
@@ -145,25 +145,26 @@ test("glider: every ring flown and down on the pad, slow and level, wins", () =>
 });
 
 test("glider: down anywhere else, or before every ring, crashes", () => {
-  assert.ok(down(ticks(at(300, ground(300, -200) + 0.3, -200, 0, 13, 4), 60)) > 0, "off the pad");
-  assert.ok(down(ticks(at(700, ground(700, 770) + 0.5, 770, 0.14, 13, 3), 60)) > 0, "a ring missed");
-  assert.ok(down(ticks(at(700, ground(700, 770) + 0.5, 770, 0.14, 22, 4), 60)) > 0, "too fast");
+  assert.ok(down(ticks(at(150, ground(150, -100) + 0.3, -100, 0, 13, 4), 60)) > 0, "off the pad");
+  assert.ok(down(ticks(at(350 + 0.14 * 90, ground(362.6, 480) + 0.3, 480, 0.14, 13, 4), 60)) > 0, "past its end");
+  assert.ok(down(ticks(at(350, ground(350, 385) + 0.5, 385, 0.14, 13, 3), 60)) > 0, "a ring missed");
+  assert.ok(down(ticks(at(350, ground(350, 385) + 0.5, 385, 0.14, 22, 4), 60)) > 0, "too fast");
 });
 
 test("glider: dusk ends a flight still in the air", () => {
-  const f = ticks(at(0, 175, -700, 0, 14, 0, 14400 - 5), 10);
+  const f = ticks(at(0, 87, -350, 0, 14, 0, 14400 - 5), 10);
   assert.equal(ended(f), 2);
   assert.match(call("status", f) as string, /Dusk fell/);
 });
 
 test("glider: a thermal carries it up, still air doesn't", () => {
-  // The first thermal rises at (90, -250), 3.2 m/s at its middle.
-  assert.ok(Math.abs((call("air", { ...v0, fields: [90, 150, -250] }) as number) - 3.2) < 1e-9);
-  assert.equal(call("air", { ...v0, fields: [90, 300, -250] }), 0, "above the thermals' top");
-  assert.equal(call("air", { ...v0, fields: [-700, 150, 700] }), 0, "away from every thermal");
+  // The first thermal rises at (45, -125), 3.2 m/s at its middle, 50 m round, to 140 m.
+  assert.ok(Math.abs((call("air", { ...v0, fields: [45, 75, -125] }) as number) - 3.2) < 1e-9);
+  assert.equal(call("air", { ...v0, fields: [45, 150, -125] }), 0, "above the thermals' top");
+  assert.equal(call("air", { ...v0, fields: [-350, 75, 350] }), 0, "away from every thermal");
   // Circling round the thermal's middle for twenty seconds, held at a lean
   // of about 0.5 and near 11 m/s, as a pilot would.
-  let f = at(90 - 22, 150, -250, 0, 12, 1);
+  let f = at(45 - 22, 75, -125, 0, 12, 1);
   const keys = new Set<string>();
   const hold = (key: string, on: boolean) => { if (on && !keys.has(key)) { f = press(f, key); keys.add(key); } else if (!on && keys.has(key)) { f = lift(f, key); keys.delete(key); } };
   for (let k = 0; k < 1200; k++) {
@@ -171,7 +172,7 @@ test("glider: a thermal carries it up, still air doesn't", () => {
     hold("d", g.lean < 0.45); hold("a", g.lean > 0.55); hold("w", g.speed > 11.5); hold("s", g.speed < 9.5);
     f = call("ticked", f);
   }
-  assert.ok(plane(f).y > 150 + 10, `${plane(f).y}`);
+  assert.ok(plane(f).y > 75 + 10, `${plane(f).y}`);
   assert.equal(down(f), 0);
 });
 
@@ -191,8 +192,8 @@ test("glider: its shadow lies on the ground along the low sun, and fades high up
   const nose = { ...v0, fields: [0, 0, 1.3] };
   const vec = (v: Value) => (v as Rec).fields as number[];
   const [sx, sy, sz] = vec(r.value(named("sun")));
-  for (const over of [1, 10, 30, 80, 200]) {
-    const glider = (at(0, ground(0, -700) + over, -700, 0.3, 14, 0) as Rec).fields[0];
+  for (const over of [1, 10, 30, 60, 100]) {
+    const glider = (at(0, ground(0, -350) + over, -350, 0.3, 14, 0) as Rec).fields[0];
     const c = call("camera of", glider);
     const placed = call("shadow corner", c, glider, nose) as Rec, shade = (placed.fields[1] as Rec).fields as number[];
     // The nose, carried down along the sun to the ground, 1.5 m above it.
@@ -202,7 +203,7 @@ test("glider: its shadow lies on the ground along the low sun, and fades high up
     ((placed.fields[0] as Rec).fields as number[]).forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-6 * Math.max(1, Math.abs(want[i])), `${over} m: ${v} ${want[i]}`));
     // Seen near the ground and fading out higher; none right at the ground
     // (the glider hides it) or high up.
-    if (over === 1 || over === 200) assert.equal(shade[0], 0, `${over} m`);
+    if (over === 1 || over === 100) assert.equal(shade[0], 0, `${over} m`);
     else assert.ok(shade[0] > 0 && shade[0] < 1, `${over} m: ${shade[0]}`);
   }
 });
@@ -210,18 +211,18 @@ test("glider: its shadow lies on the ground along the low sun, and fades high up
 test("glider: three courses, each harder: lower starts, weaker air, a ring low in a valley (G29e)", () => {
   const course = (level: number) => call("course start", level) as Rec;
   const height0 = (level: number) => plane(course(level)).y;
-  assert.deepEqual([0, 1, 2].map(height0), [160, 145, 140]);
+  assert.deepEqual([0, 1, 2].map(height0), [80, 72.5, 70]);
   assert.deepEqual([0, 1, 2].map((l) => course(l).fields[8]), [0, 1, 2]);
   // The second course's thermals lift 85% as much; the third's as the first's.
-  const climb = (level: number) => { const f = { ...course(level), fields: [...course(level).fields] }; const g = f.fields[0] as Rec; f.fields[0] = { ...g, fields: [{ ...v0, fields: [90, 120, -250] }, ...g.fields.slice(1)] }; return plane(ticks(f, 60)).y; };
-  const still = (level: number) => { const f = { ...course(level), fields: [...course(level).fields] }; const g = f.fields[0] as Rec; f.fields[0] = { ...g, fields: [{ ...v0, fields: [-900, 120, -250] }, ...g.fields.slice(1)] }; return plane(ticks(f, 60)).y; };
+  const climb = (level: number) => { const f = { ...course(level), fields: [...course(level).fields] }; const g = f.fields[0] as Rec; f.fields[0] = { ...g, fields: [{ ...v0, fields: [45, 60, -125] }, ...g.fields.slice(1)] }; return plane(ticks(f, 60)).y; };
+  const still = (level: number) => { const f = { ...course(level), fields: [...course(level).fields] }; const g = f.fields[0] as Rec; f.fields[0] = { ...g, fields: [{ ...v0, fields: [-450, 60, -125] }, ...g.fields.slice(1)] }; return plane(ticks(f, 60)).y; };
   const lift = [0, 1, 2].map((l) => climb(l) - still(l));
   assert.ok(Math.abs(lift[1] / lift[0] - 0.85) < 0.05 && Math.abs(lift[2] - lift[0]) < 1e-9, String(lift));
   // The third course's first ring sits in the valley between the two
   // southern hills, lower than both of them.
   const rings = (level: number) => { const o: Rec[] = []; for (let c = call("rings of", level) as Rec; c.fields.length; c = c.fields[1] as Rec) o.push(c.fields[0] as Rec); return o; };
   const [vx, vy, vz] = (rings(2)[0].fields[0] as Rec).fields as number[];
-  assert.ok(vy < ground(-120, -420) && vy < ground(420, -300) && vy > ground(vx, vz) + 30, `${vy}`);
+  assert.ok(vy < ground(-60, -210) && vy < ground(210, -150) && vy > ground(vx, vz) + 15, `${vy}`);
   assert.equal(rings(0).length, 4);
   assert.match(call("status", course(2)) as string, /^Course 3 · ring 1 of 4/);
 });
