@@ -1,7 +1,7 @@
 // Effects step 4b (I845, rests.ts): an effect whose cases keep the rest,
 // call it before doing more, or drop it, is lowered to plain code in
-// continuation-passing style: a rest is a closure. Behind TERS_RESTS while
-// the targets' own handler stacks and fibers stay the default. Each program
+// continuation-passing style: a rest is a closure. The default since step
+// 4d3b (TERS_NO_RESTS turns it off). Each program
 // runs on the evaluator, compiled JavaScript, WASI and native C, the same.
 
 import { test } from "node:test";
@@ -14,7 +14,7 @@ import { call } from "../../ters/mcp/server.ts";
 import { wasiImportsSource } from "../src/wasi-imports.ts";
 
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
-const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", TERS_RESTS: "1", TERS_RESTS_DEBUG: "1" };
+const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", TERS_RESTS_DEBUG: "1" };
 
 const Y: [string, string][] = [["Yield", "yield(item: Int) returns Unit, later"]];
 const gen = ["gen", ["n"], "if n = 0 then 0 else { yield(n); gen(n - 1) }"] as [string, string[], string];
