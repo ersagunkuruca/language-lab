@@ -153,11 +153,6 @@ const LOG_EFFECT = "std.log";
 const libDef = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name);
 const TOGETHER = libDef("together"), RACE = libDef("race"), NEIGHBOURS = libDef("neighbours");
 const SIMULATED = libDef("simulated");
-// One scheduler for together, race and simulated (effects step 4c3):
-// compiled JavaScript and native C take WebAssembly's, unless
-// TERS_OLD_SCHEDULER asks for each one's own (JavaScript's library
-// scheduler, C's fibers) till step 4d removes them.
-export const oneSchedulerOn = (): boolean => !envSet("TERS_OLD_SCHEDULER");
 // Whether code calls together, race or simulated: compiled JavaScript
 // takes WebAssembly's scheduler for those (core-js.ts, effects step 4c1).
 // From roots: what they reach (the code may hold the whole library).
@@ -1232,7 +1227,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // stack, which now, wait and await read and move while it's on.
   // Compiled JavaScript takes WebAssembly's scheduler too (effects step
   // 4c1, oneSchedulerOn).
-  const oneScheduler = !!opts.handlers && !!opts.host && oneSchedulerOn();
+  const oneScheduler = !!opts.handlers && !!opts.host;
   const simulating = !!opts.handlers && (!opts.host || oneScheduler) && !fibers && callsTo(SIMULATED);
   const branching = !!opts.handlers && (!opts.host || oneScheduler) && !fibers && (simulating || callsTo(TOGETHER, RACE));
   // The program lowered as WebAssembly's is (handlers on a stack, a
@@ -7370,7 +7365,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     if (["op", "call", "make", "new", "rt", "world", "get", "field", "tag", "apply", "abort", "list"].includes(e.k)) {
       return inOrder(kids(e), (vs, tl) => { let j = 0; return k.gen(untail(mapKids(e, () => vs[j++])), tl); }, tail, g);
     }
-    throw new Refused("chooses among several answers where WebAssembly can't yet");
+    throw new Refused("chooses among several answers where its rest waits or runs beside others (a search whose paths wait), which no target compiles");
   }
   // `with fuel` around several answers (C137c21): each answer goes on to
   // the rest of the search, which runs on the fuel of the budget outside,
@@ -7440,7 +7435,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         : e.kind === "optional" ? [made(SOME, [answer]), made(NONE, [])] : [made(CONS, [answer, made(NIL, [])]), made(NIL, [])];
       return { k: "attempt", body: e.body, res: e.res, ok, otherwise, t: e.t, ...(e.spent ? { spent: true as const } : {}) };
     }
-    if (waits(e.body) && wasmish) throw new Refused(`waits inside ${e.kind} (not lowered yet)`);
+    if (waits(e.body) && wasmish) throw new Refused(`waits inside ${e.kind} (a search whose paths wait, not compiled)`);
     const acc: LType = e.kind === "count" ? e.t : e.kind === "all" ? e.t : e.bt, box = boxOf(acc);
     const b = g.locals.push(box) - 1, got: SExpr = { k: "get", rec: local(b), t: box, i: 0 };
     const set = (value: SExpr, then: SExpr): SExpr => ({ k: "set", rec: local(b), t: box, i: 0, value, then });

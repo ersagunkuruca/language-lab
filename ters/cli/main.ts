@@ -95,7 +95,7 @@ const { earlyAnd } = compiles ? await import("../../compiler/src/early-and.ts") 
 const { rangeChoices, rangeArrays } = compiles ? await import("../../compiler/src/range-choices.ts") : ({} as typeof import("../../compiler/src/range-choices.ts"));
 const { parallelColumnMaps } = compiles ? await import("../../compiler/src/par-columns.ts") : ({} as typeof import("../../compiler/src/par-columns.ts"));
 const { intoAsSets, ownedRecords } = compiles ? await import("../../compiler/src/owned-records.ts") : ({} as typeof import("../../compiler/src/owned-records.ts"));
-const { lowerScalar, branchesIn, oneSchedulerOn } = compiles ? await import("../../compiler/src/scalar.ts") : ({} as typeof import("../../compiler/src/scalar.ts"));
+const { lowerScalar, branchesIn } = compiles ? await import("../../compiler/src/scalar.ts") : ({} as typeof import("../../compiler/src/scalar.ts"));
 const { Aborted: CoreAborted, FAIL, Unsupported, codeLines, coreCall, coreMap, coreModule, hostOpsOf, loadCoreJs, lowerCore, plainValue, printedMain, runCoreMain, runPrintedMain } = compiles ? await import("../../compiler/src/core-js.ts") : ({} as typeof import("../../compiler/src/core-js.ts"));
 const { withInverses } = compiles ? await import("../../compiler/src/inverses.ts") : ({} as typeof import("../../compiler/src/inverses.ts"));
 const { withOperationLambdas } = compiles ? await import("../../compiler/src/operation-values.ts") : ({} as typeof import("../../compiler/src/operation-values.ts"));
@@ -361,13 +361,12 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
   // A map over a text's characters, a fold over them (C239).
   const q0 = withCharacterMaps(q01.code, q01.info, q01.names);
   const { q: q1, root } = !page && valueMain(q0.info, main) ? printingMain(q0, main) : { q: q0, root: main };
-  // C's together, race and simulated on WebAssembly's scheduler, not
-  // fibers (effects steps 4c2, 4c3), unless TERS_OLD_SCHEDULER.
-  const oneSchedulerC = (q: typeof q1) => oneSchedulerOn() && branchesIn(q.code, [root]);
-  const lowerQ = (q: typeof q1, one = true) => {
+  // C's together, race and simulated on the shared scheduler, not fibers
+  // (effects steps 4c2 to 4d).
+  const lowerQ = (q: typeof q1) => {
     const handled = new Set(nodesOfKindIn(q.code.nodes, "arm").flatMap((n) => (n.kind === "arm" ? [n.variant] : [])));
     const hosted = new Set(ownOperations(q.code).flatMap((op) => (handled.has(op) ? [] : effectOfOperation(q.code, op) ?? [])));
-    return lowerScalar(q.code, q.info, q.names, [root], { data: true, dataKeys: true, releases: true, handlers: true, passing: wasm || (one && oneSchedulerC(q)), hosted, threads: !wasm, cells: true, closureArgs: true, ...(wasm ? {} : { draws: true as const, baked: true as const }) });
+    return lowerScalar(q.code, q.info, q.names, [root], { data: true, dataKeys: true, releases: true, handlers: true, passing: wasm || branchesIn(q.code, [root]), hosted, threads: !wasm, cells: true, closureArgs: true, ...(wasm ? {} : { draws: true as const, baked: true as const }) });
   };
   // Handlers whose cases answer in place, passed as values (evidence.ts);
   // where the target then refuses main (simulated's world on WebAssembly,
@@ -381,9 +380,6 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
     q = q1;
     lowered = lowerQ(q1);
   }
-  // And where WebAssembly's scheduler refuses main on C (a search that
-  // awaits, 4c2), C's fibers.
-  if (!wasm && !lowered.funcs.some((g) => g.def === root && !g.inner) && oneSchedulerC(q)) lowered = lowerQ(q, false);
   // A map writes into the array it was given (C60 c2): in place where
   // nothing else counts it.
   // An array a function walks by its rests, read by position, with no

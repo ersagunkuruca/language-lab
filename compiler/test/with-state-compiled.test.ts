@@ -218,17 +218,16 @@ test("an effect whose case puts state, performed inside a search, runs on JavaSc
   assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want, "native");
 });
 
-// I583's refusal took in the world's waits on JavaScript, which go on by a
-// resumed run (C181): a search that awaits compiled before and was then
-// refused. Only a program's own handler of them (simulated) around such a
-// search is refused there, as State's is: it printed (0, 0) for (2, 10)
-// (I587).
-test("a search that awaits compiles on JavaScript; simulated around one is refused, not answered wrongly (I587)", () => {
-  const cases: [string, string, boolean][] = [
-    ["[2, 3]\n", "print(show(together([() => count(() => { x = one of(range(5)); t = start timer(1.0); await(t); if x > 2 then x else fail() }), () => 3])))", true],
-    ["(2, 10)\n", "print(show(simulated(0, () => first(() => { x = one of([1, 2, 3]); t = start timer(5.0); await(t); if x = 2 then (x, now()) else fail() }, else (0, 0.0)))))", false],
+// A search that awaits inside together, or simulated around one, is
+// refused on JavaScript, not answered wrongly: simulated's printed (0, 0)
+// for (2, 10) (I587). Since effects step 4d (Ersagun 12-15) a search whose
+// paths wait beside other branches is refused on every target.
+test("a search that awaits beside other branches is refused on JavaScript; simulated around one is refused, not answered wrongly (I587)", () => {
+  const cases: [string, string, RegExp][] = [
+    ["[2, 3]\n", "print(show(together([() => count(() => { x = one of(range(5)); t = start timer(1.0); await(t); if x > 2 then x else fail() }), () => 3])))", /a search whose paths wait/],
+    ["(2, 10)\n", "print(show(simulated(0, () => first(() => { x = one of([1, 2, 3]); t = start timer(5.0); await(t); if x = 2 then (x, now()) else fail() }, else (0, 0.0)))))", /handles Await around several answers|a search whose paths wait/],
   ];
-  for (const [want, text, compiles] of cases) {
+  for (const [want, text, refused] of cases) {
     const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
     mkdirSync(dir);
     writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
@@ -239,8 +238,7 @@ test("a search that awaits compiles on JavaScript; simulated around one is refus
     ask("replace", { at: "main", find: "□", text });
     assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, want);
     const js = join(dir, "..", "p.mjs"), r = spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env });
-    if (!compiles) { assert.notEqual(r.status, 0); assert.match(r.stderr, /handles Await around several answers/); continue; }
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, want);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, refused);
   }
 });
