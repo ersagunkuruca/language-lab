@@ -23,13 +23,13 @@ const chromiumPath = (): string | undefined => {
   return d ? ["chrome-linux64", "chrome-linux"].map((x) => join(root, d, x, "chrome")).find((x) => existsSync(x)) : undefined;
 };
 const exe = chromiumPath();
-const rainPage = join(import.meta.dirname, "../../ters/examples/rain-page");
+const rainPage = join(import.meta.dirname, "programs/rain-gpu");
 
 // rain-page's first glass at a zoom, drawn once: no ticks, so both
 // pages draw the same drops.
 function still(zoom: number, held?: (lines: string[]) => void): string {
   const program = join(dir, `rain-${zoom}${held ? "-held" : ""}`), out = `${program}.html`;
-  cpSync(join(import.meta.dirname, "../../ters/examples/rain-page"), program, { recursive: true });
+  cpSync(join(import.meta.dirname, "programs/rain-gpu"), program, { recursive: true });
   const s = new Session(program);
   s.remove("main");
   s.define("main", "function", []);

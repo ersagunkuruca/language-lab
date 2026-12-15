@@ -23,7 +23,10 @@ A shape falling fast would be found touching the floor only once it is
 well into it, and pushing the overlap out would throw it back up. So the
 floor is looked for as far below a shape as it may fall in a tick, and a
 touch found before the two meet lets the shape come as near as it is
-apart and no nearer (speculative contacts).
+apart and no nearer (speculative contacts). That stops a falling shape
+dead where it meets the floor, so the floor's bounce is given after the
+ten passes, in one more pass over the touches that were pushed and hit
+hard (Box2D v3's restitution step).
 
 The same physics, with a `main` that piles a thousand discs, is
 `compiler/gaps/hail`, raced against hand-written C by
@@ -36,6 +39,7 @@ Baumgarte stabilised constraints (1972); the bars' touches by separating
 axes (Stefan Gottschalk, Ming C. Lin and Dinesh Manocha, "OBBTree", 1996)
 and clipping (Dirk Gregorius, "Robust contact creation for physics
 simulations", GDC 2013; Box2D Lite); speculative contacts after Paul
-Firth (2011) and Erin Catto ("Continuous collision", GDC 2013); a fixed
+Firth (2011) and Erin Catto ("Continuous collision", GDC 2013), their
+bounce after Box2D v3's restitution step (Erin Catto, MIT licence); a fixed
 step after Glenn Fiedler's Fix Your Timestep (2004); random numbers by
 the ZX81's generator (Sinclair Research, 1981).

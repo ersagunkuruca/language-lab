@@ -1,6 +1,6 @@
 # flock-page: Flock
 
-A stress test, not a game: 2,000 birds in a 120 m box, drawn in 3D. Each
+Not a game: 300 birds in a 120 m box, drawn in 3D. Each
 bird looks only at the birds within ten metres and does three things:
 keeps apart from the nearest, flies the way they fly, and stays with them.
 A point that roams the box draws the whole flock after it, and the walls
@@ -15,9 +15,18 @@ asks std's `neighbours` for the birds within ten metres of each bird,
 and each bird reads only those. The program says what it wants, every
 pair within reach; the compiler finds them on a grid of 10 m cells
 (L280g), so a bird is compared only with the birds in its own cell and
-the 26 around it. The picture is canvas marks drawn in perspective: each bird a dart
-that shrinks and darkens with distance, its shadow on the floor, the
-floor's grid and the box's edges. Each frame runs the ticks the time since
+the 26 around it. The picture is canvas marks drawn in perspective: each bird two
+triangles, a wing each side of its body, swept back from its nose and
+turned along its flight in 3D, its wingtips a little raised. A canvas mark
+has no triangle, so each triangle is painted as four lines across it, each
+as thick as its quarter of the triangle shows deep, and outlined in the
+night's colour so a bird stays apart from the one behind it. The birds are
+painted farthest first, paler the nearer they are, over the floor's grid,
+the box's edges and all their shadows on the floor.
+
+The page flew 2,000 birds until 2026-12-15, each a short line; that read as
+a blur, so it flies fewer, larger, bird-shaped ones.
+compiler/gaps/flock still flies thousands, for measuring. Each frame runs the ticks the time since
 the last one holds, two at most.
 
 compiler/gaps/flock is the same flock without the page, for measuring

@@ -399,7 +399,7 @@ test("tally measured with 3000 words: its Map's update at counted, 505 entries a
 });
 
 // A page measured (L280d): flock-page given 4 frames of a clock at 60 a
-// second, which fly its 2,000 birds twice; compass given again the clicks
+// second, which fly its 300 birds twice and draw each as two triangles; compass given again the clicks
 // a logged run of it was given (`--replay`). Then picked from those.
 test("pages measured: flock-page's frames and compass's logged clicks, its List counted", () => {
   const dir = mkdtempSync(join(tmpdir(), "choices-")), ters = fileURLToPath(new URL("../cli/ters.ts", import.meta.url));
@@ -409,7 +409,7 @@ test("pages measured: flock-page's frames and compass's logged clicks, its List 
     const flock = join(dir, "flock-page");
     cpSync(root + "flock-page", flock, { recursive: true });
     run("decisions", flock, "--measure", "--frames", "4");
-    assert.deepEqual(measured(flock), ["std.list measured: List: append 12 times, cons 4 times, item at 24288 times, length 4 times, map 2 times, match 26288 times; up to 4001 items; from a run with 4 frames", "std.set measured: Set: has item 8 times; from a run with 4 frames"]);
+    assert.deepEqual(measured(flock), ["std.list measured: List: append 3616 times, cons 4 times, item at 286 times, length 4 times, map 2406 times, match 586 times; up to 300 items; from a run with 4 frames", "std.set measured: Set: has item 8 times; from a run with 4 frames"]);
     assert.match(readFileSync(`${flock}.decisions`, "utf8"), /\nstd\.list representation: List as array of List from /);
     assert.deepEqual(run("check", flock).split("\n").filter((l) => /^(stale|new) /.test(l)), []);
     // compass's buttons, clicked: since G12d its lists are arrays, picked

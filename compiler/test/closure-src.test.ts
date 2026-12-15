@@ -42,7 +42,7 @@ test("a closure's capture holding a Bool is turned along its Bool paths when loo
 // So rain-page's map of its drops, whose function captures the hand, can go
 // away from the page's thread (G12a): before, a capture holding a Bool kept it.
 test("rain-page's map of its drops goes away, its capture with it (G12a)", () => {
-  const p = load("rain-page"), main = p.named("main");
+  const p = load("../../compiler/test/programs/rain-gpu"), main = p.named("main");
   const ir = lowerCore(p.code, p.info, p.pres.names, [main]) as { awayMaps?: { how: string; caps: string[] }[] };
   // The drops' map is the one that captures the hand, `w`; the hail's
   // (G19a) go away too.
