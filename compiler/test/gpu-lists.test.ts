@@ -29,7 +29,7 @@ const exe = chromiumPath();
 // outside the draw so the draw captures it.
 function glass(name: string, lamps: string, red: string, list = false): string {
   const program = join(dir, name), out = `${program}.html`;
-  cpSync(join(import.meta.dirname, "../../ters/examples/rain-page"), program, { recursive: true });
+  cpSync(join(import.meta.dirname, "programs/rain-gpu"), program, { recursive: true });
   const s = new Session(program);
   const def = (n: string, params: string[], body: string) => { s.define(n, "function", params); s.replace(/□#(\w+)/.exec(s.view(n))![1], body); };
   def("glow from", ["a", "i", "acc"], "if i > 0 then glow from(a, i - 1, acc + first(item at(a, i - 1), else 0.0)) else acc");

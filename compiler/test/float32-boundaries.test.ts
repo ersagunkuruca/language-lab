@@ -64,7 +64,7 @@ function into(at: string): string[] {
 const at = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 test("where a Float32 meets the runtime: rain's cells, its frame's draw and its slide's map (C373a)", () => {
   const rain = ["host:builtin.cells.cell:deep", "host:builtin.cells.write:deep", "host:builtin.frame.draw", "map.worth"];
-  assert.deepEqual(into(at("../../ters/examples/rain-page")), rain);
+  assert.deepEqual(into(at("programs/rain-gpu")), rain);
   assert.deepEqual(into(at("../gaps/rain")), rain);
 });
 test("where a Float32 meets the runtime: arrays of them, and mnist's cells (C373a)", () => {
