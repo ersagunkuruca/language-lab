@@ -34,7 +34,7 @@ test("the digits page learns: a pass names most test digits right", () => {
   const status = () => byClass(root, "status")!.textContent;
   assert.equal(status(), "pass 1, batch 1 of 120");
   for (let i = 0; i < 120; i++) step.fire("click");
-  const m = /^pass 2, batch 1 of 120 · last pass's loss ([\d.]+) · test: (\d+) of 1000 right$/.exec(status());
+  const m = /^pass 2, batch 1 of 120 · loss ([\d.]+) · test: (\d+) of 1000 right$/.exec(status());
   assert.ok(m, status());
   assert.ok(Number(m[1]) < 1.5, `loss ${m[1]}`);
   assert.ok(Number(m[2]) >= 750, `${m[2]} right`);
