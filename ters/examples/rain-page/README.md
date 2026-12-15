@@ -23,14 +23,16 @@ toward white (1 − e^(−exposure · light)) before the screen's gamma.
 
 ## The pictures
 
-`sky.ppm` and `view.ppm` come from Greg Zaal's Rooitou Park HDRI (Poly
-Haven, CC0: https://polyhaven.com/a/rooitou_park), its 1k `.hdr`, made by
-`node examples/rain-page/sky.ts rooitou_park_1k.hdr`. `sky.ppm` is every
-direction a drop can bend the light from, 200° across and 140° up, one
-texel a degree; `view.ppm` is the window's own 75° view, blurred a little,
-as behind a glass the eye is focused on. A PPM's texels are 0 to 255, so
-each part c of the light is kept as √(c / (1 + c)) and the page gives it
-back as s² / (1 − s²).
+The program holds two pictures, `sky data` and `view data`, as bytes in
+base64 text, so the page and the editor have them with nothing to read.
+Both come from Greg Zaal's Rooitou Park HDRI (Poly Haven, CC0:
+https://polyhaven.com/a/rooitou_park), its 1k `.hdr`, made by
+`node examples/rain-page/sky.ts rooitou_park_1k.hdr > pictures.json`.
+The sky is every direction a drop can bend the light from, 200° across
+and 140° up, one texel a degree; the view is the window's own 75° view,
+blurred a little, as behind a glass the eye is focused on. A byte is 0 to
+255, so each part c of the light is kept as √(c / (1 + c)) and the page
+gives it back as s² / (1 − s²).
 
 The night rain of 20,000 drops that was this example until 2026-12-15,
 the subject of the GPU rows G12 to G15a, is kept unchanged for their tests

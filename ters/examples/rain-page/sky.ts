@@ -1,23 +1,24 @@
-// Makes rain-page's two pictures of what lies behind the glass, sky.ppm
-// and view.ppm, from Greg Zaal's Rooitou Park HDRI (Poly Haven, CC0:
+// Makes rain-page's two pictures of what lies behind the glass, `sky data`
+// and `view data`, from Greg Zaal's Rooitou Park HDRI (Poly Haven, CC0:
 // https://polyhaven.com/a/rooitou_park, its 1k .hdr). Run once by hand:
-//   node examples/rain-page/sky.ts rooitou_park_1k.hdr
+//   node examples/rain-page/sky.ts rooitou_park_1k.hdr > pictures.json
+// It prints both as base64 ({ sky, view }), which the program holds as
+// text, so the page and the editor have them with nothing to read.
 //
 // Both are seen from behind the window, which looks a little left of the
-// sun and 5° up. sky.ppm is every direction a drop can bend the light
+// sun and 5° up. The sky is every direction a drop can bend the light
 // from: 200° across (−100° to 100° from straight ahead) and 140° up
 // (−60° to 80°), one texel a degree, its longitude and latitude in the
-// window's own frame. view.ppm is the window's own view, 75° across,
+// window's own frame. The view is the window's own view, 75° across,
 // 128 by 96 texels, blurred a little, as behind a glass the eye is
 // focused on.
 //
 // The HDRI's light is unclipped (the sun is tens of thousands of times the
-// sky). A PPM's texels are 0 to 255, so each part c is kept as
+// sky). A byte is 0 to 255, so each part c is kept as
 // s = √(c / (1 + c)) (255 s, at most 254): the page gives c back as
 // s² / (1 − s²), the sun clipped near 127 times a bright sky's 1.
 
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 
 const YAW = (0.42 - 0.5) * 2 * Math.PI, PITCH = (5 * Math.PI) / 180;
 
@@ -59,21 +60,21 @@ function light(x: number, y: number, z: number): number[] {
   return [0, 1, 2].map((c) => (at(u0, v0, c) * (1 - fu) + at(u0 + 1, v0, c) * fu) * (1 - fv) + (at(u0, v0 + 1, c) * (1 - fu) + at(u0 + 1, v0 + 1, c) * fu) * fv);
 }
 
-function ppm(name: string, width: number, height: number, texel: (i: number, j: number) => number[], comment: string) {
-  const lines = ["P3", `# ${comment}`, `${width} ${height}`, "255"];
-  for (let j = 0; j < height; j++) {
-    const row: string[] = [];
-    for (let i = 0; i < width; i++) row.push(texel(i, j).map((c) => Math.min(254, Math.round(255 * Math.sqrt(Math.max(0, c) / (1 + Math.max(0, c)))))).join(" "));
-    lines.push(row.join("  "));
-  }
-  writeFileSync(join(import.meta.dirname, name), lines.join("\n") + "\n");
+// A picture as bytes, three a texel (red, green, blue), row by row from
+// the top left, in base64 as rain-page's `sky data` and `view data` hold it.
+function picture(width: number, height: number, texel: (i: number, j: number) => number[]) {
+  const bytes = new Uint8Array(width * height * 3);
+  for (let j = 0; j < height; j++)
+    for (let i = 0; i < width; i++)
+      texel(i, j).forEach((c, k) => { bytes[(j * width + i) * 3 + k] = Math.min(254, Math.round(255 * Math.sqrt(Math.max(0, c) / (1 + Math.max(0, c))))); });
+  return Buffer.from(bytes).toString("base64");
 }
 
 const rad = Math.PI / 180;
-ppm("sky.ppm", 200, 140, (i, j) => {
+const sky = picture(200, 140, (i, j) => {
   const lam = (-100 + i + 0.5) * rad, phi = (80 - j - 0.5) * rad;
   return light(Math.cos(phi) * Math.sin(lam), Math.sin(phi), Math.cos(phi) * Math.cos(lam));
-}, "Behind rain-page's glass, from Greg Zaal's Rooitou Park (Poly Haven, CC0): -100 to 100 degrees across, 80 to -60 up; each part s of a light c is sqrt(c / (1 + c)). Made by sky.ts.");
+});
 
 const W = 128, H = 96, t = Math.tan(37.5 * rad);
 const sharp = Array.from({ length: W * H }, (_, k) => light(((k % W + 0.5) / W * 2 - 1) * t, (1 - (Math.floor(k / W) + 0.5) / H * 2) * t * 0.75, 1));
@@ -89,4 +90,5 @@ const blurred = (img: number[][], dx: number, dy: number) => img.map((_, k) => {
   return out.map((c) => c / total);
 });
 const soft = blurred(blurred(sharp, 1, 0), 0, 1);
-ppm("view.ppm", W, H, (i, j) => soft[j * W + i], "The view through rain-page's glass, 75 degrees across, from Greg Zaal's Rooitou Park (Poly Haven, CC0), blurred; each part s of a light c is sqrt(c / (1 + c)). Made by sky.ts.");
+const view = picture(W, H, (i, j) => soft[j * W + i]);
+console.log(JSON.stringify({ sky, view }));

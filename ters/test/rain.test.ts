@@ -78,9 +78,8 @@ test("rain: checked, its first frame the bright park through the glass, with dro
   const named = (n: string) => p.own.defs.find((d) => p.pres.names[d] === n)!;
   const r = makeRunner(p.code, info, { print: () => {} });
   const call = (f: string, ...xs: Value[]) => [...r.call(r.value(named(f)), ...xs)][0] as Value;
-  // Two small pictures as sky.ts writes them: sky above, grass below.
-  const picture = (w: number, h: number) => `P3\n${w} ${h}\n255\n` + Array.from({ length: w * h }, (_, i) => (i < (w * h) / 2 ? "150 190 240" : "90 160 60")).join("  ");
-  const sky = call("ppm image", picture(8, 6) as unknown as Value), view = call("ppm image", picture(8, 6) as unknown as Value);
+  // The park the program holds (sky.ts made it), read by the program itself.
+  const sky = r.value(named("sky picture")), view = r.value(named("view picture"));
   const img = rasterize(call("frame of", r.value(named("start pane")), sky, view), 64, 48, evaluatorCall);
   let bright = 0, blue = 0, green = 0;
   for (let y = 0; y < 48; y++) for (let x = 0; x < 64; x++) {
