@@ -144,7 +144,7 @@ test("the page's second press runs the keep on the GPU: the CPU's answer, and ou
 // The page here ticks on a press and says a sum of where the drops are.
 function rainPage(close?: "offered" | "held", way: "at start" | "baked to a file" = "at start"): string {
   const program = join(dir, close ? `rain-${close}` : way === "at start" ? "rain" : "rain-baked");
-  cpSync(join(import.meta.dirname, "../../ters/examples/rain-page"), program, { recursive: true });
+  cpSync(join(import.meta.dirname, "programs/rain-gpu"), program, { recursive: true });
   const s = new Session(program);
   // A wobble not a power of two: a product the GPU may fuse with a sum.
   if (close) s.replace("wobble", "0.001", "0.0009765625");
@@ -201,7 +201,7 @@ test("rain-page with its start pane baked to a file keeps its kernel's seeds unc
 // (the attributes main appends are main's), so the slide has its kernel.
 test("rain-page as written sends its slide to the GPU's kernel (G12d)", () => {
   const program = join(dir, "rain-as-written"), out = join(dir, "rain-as-written.html");
-  cpSync(join(import.meta.dirname, "../../ters/examples/rain-page"), program, { recursive: true });
+  cpSync(join(import.meta.dirname, "programs/rain-gpu"), program, { recursive: true });
   const r = spawnSync(process.execPath, [lab, "build-web", program, "-o", out], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.match(readFileSync(out, "utf8"), /pageGpu\(\{\d+:\{how:"map",result:"words",/);
@@ -263,7 +263,7 @@ test("rain-page as written asks for one WebGPU device, for its kernel and its fr
   const { chromium } = await import("../../ters/node_modules/playwright-core/index.mjs");
   const browser = await chromium.launch({ executablePath: exe, args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader"] });
   const program = join(dir, "rain-one-device"), out = join(dir, "rain-one-device.html");
-  cpSync(join(import.meta.dirname, "../../ters/examples/rain-page"), program, { recursive: true });
+  cpSync(join(import.meta.dirname, "programs/rain-gpu"), program, { recursive: true });
   const r = spawnSync(process.execPath, [lab, "build-web", program, "-o", out], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   try {
@@ -301,7 +301,7 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
   const browser = await chromium.launch({ executablePath: exe, args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader"] });
   const run = async (held: boolean) => {
     const program = join(dir, held ? "rain-on-cpu" : "rain-kept"), out = join(dir, held ? "rain-on-cpu.html" : "rain-kept.html");
-    cpSync(join(import.meta.dirname, "../../ters/examples/rain-page"), program, { recursive: true });
+    cpSync(join(import.meta.dirname, "programs/rain-gpu"), program, { recursive: true });
     // The slide held on the GPU, so each tick takes it there (SwiftShader,
     // the CPU's, is never the quicker); the drops kept there, or held on
     // the CPU.
@@ -413,7 +413,7 @@ test("a slide that checks nothing ticks on the GPU with nothing read back after 
   const browser = await chromium.launch({ executablePath: exe, args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader"] });
   try {
     const program = join(dir, "rain-sure"), out = join(dir, "rain-sure.html");
-    cpSync(join(import.meta.dirname, "../../ters/examples/rain-page"), program, { recursive: true });
+    cpSync(join(import.meta.dirname, "programs/rain-gpu"), program, { recursive: true });
     const s = new Session(program);
     s.replace("ticked", "drop(d.x, d.y − d.size, d.speed, d.size, d.seed)", "slid(d, w)");
     s.save();
