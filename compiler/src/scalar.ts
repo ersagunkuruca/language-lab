@@ -743,7 +743,16 @@ export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], o
       }
     }
   };
-  const ir = lowered(opts);
+  let ir = lowered(opts);
+  // A handler that keeps its rest past the rests pass (rests.ts), on C:
+  // lowered again by passing, as WebAssembly's scheduler does (effects
+  // step 4d3c), kept where that refuses no more of the roots.
+  const fiberIn = (e: SExpr): boolean => (e.k === "rt" && /^(fbranches|fperform|fhandle):/.test(e.fn)) || kids(e).some(fiberIn);
+  const fibered = (r: CoreIR) => r.funcs.some((f) => fiberIn(f.body));
+  if (opts.handlers && !opts.host && !opts.passing && fibered(ir)) {
+    const refusedIn = (r: CoreIR) => roots.filter((d) => r.refused.has(d)).length;
+    try { const p = lowered({ ...opts, passing: true }); if (refusedIn(p) <= refusedIn(ir)) { ir = p; opts = { ...opts, passing: true }; } } catch { /* kept on fibers */ }
+  }
   // State inside a search, with state outside it, refused as answered
   // later (I583): lowered again with the state in a cell (I583b), kept
   // where that refuses fewer of the roots.
