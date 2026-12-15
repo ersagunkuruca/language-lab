@@ -1,10 +1,11 @@
 # lights-page: Lights and panes
 
 A dark room: a back wall with plain pillars in front of it, lit by three
-lamps that flicker each on its own. Twelve panes of tinted glass stand
-at their own depths and turn slowly, and three hundred sparks of light
-drift among them. Drag to move the nearest lamp: its soft shadows past
-the pillars and its light through the panes follow it.
+lamps, each travelling on its own slow path, so the shadows and streaks
+past the pillars swing round. Twelve panes of tinted glass stand at
+their own depths and turn slowly, and sixty sparks of light drift among
+them. Drag to move the nearest lamp; let go and it goes on along its
+path from there.
 
 It is the example of light in the GPU rows (BACKLOG G15 to G18, G26).
 
@@ -19,11 +20,14 @@ the shadows are soft and move with a lamp.
 The panes are drawn with depth (G26): see-through, since their colours
 have an alpha, so each is tested against the depth but writes none, and
 they are made farthest first so each is drawn over those behind it.
-Each lamp has a shadow map (G15c, LIGHTS.md): a pass before the picture
-draws the panes as the lamp sees them, keeping for each place the nearest
-pane's depth and its tint. A pane is lit through by each lamp that
-reaches it; where a nearer pane is in the way, the light comes through
-coloured by that pane.
+The lamps hang in front of the panes, and each has a shadow map (G15c,
+LIGHTS.md): a pass before the picture draws the panes as the lamp sees
+them, carried on to the back wall, keeping for each place the nearest
+pane's depth and its tint. Where a pane is in a lamp's way, the lamp's
+light on the wall, and on the panes behind it, comes through coloured by
+that pane, so each pane throws a coloured shadow on the wall that slides
+and grows as the lamp moves. The pillars stand a little in front of the
+wall, so their shadows fall away from each lamp.
 
 The sparks are a list made each tick, each a small light with its own
 reach. The room sums the light of those within reach of each place

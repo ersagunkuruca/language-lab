@@ -18,6 +18,8 @@ import { join } from "node:path";
 import { Session } from "../../ters/mcp/session.ts";
 
 const root = fileURLToPath(new URL("../../ters/examples/", import.meta.url));
+// rain-page as it was before its daytime redesign, kept for its GPU rows (G12 to G14).
+const rainGpu = fileURLToPath(new URL("programs/rain-gpu", import.meta.url));
 const resident = (name: string, held: ReadonlySet<string> = new Set(), at = root + name) => {
   const p = loadProgram(at), names = p.pres.names, main = p.own.defs.find((d) => names[d] === "main")!;
   const info = infer(p.code, names, undefined, p.options);
@@ -29,7 +31,7 @@ const resident = (name: string, held: ReadonlySet<string> = new Set(), at = root
 };
 
 test("rain-page's drops stay on the GPU between ticks: only the slide's kernel and the draw read them (G13a)", () => {
-  const r = resident("rain-page");
+  const r = resident("rain-page", new Set(), rainGpu);
   assert.deepEqual(r.fields.map((f) => `${f.type}'s ${f.field}`), ["Pane's drops"]);
   // The slide's answers go back into the field, so its site keeps them.
   assert.deepEqual(r.sites, r.kernels);
@@ -46,7 +48,7 @@ test("rain-page's drops stay on the GPU between ticks: only the slide's kernel a
     assert.deepEqual(kept!.places.map((j) => kept!.leaves[j]), instance);
   }
   // Held on the CPU, by the field's node: none stays.
-  const cpu = resident("rain-page", new Set([r.fields[0].at]));
+  const cpu = resident("rain-page", new Set([r.fields[0].at]), rainGpu);
   assert.deepEqual([cpu.fields, cpu.kept.resident.fields], [[], []]);
   // and its draw sends only the leaves the vertex reads.
   for (const d of r.draws) assert.deepEqual([cpu.kept.draws[d].instance, cpu.kept.draws[d].kept], [r.kept.draws[d].instance, undefined]);
@@ -58,7 +60,7 @@ test("rain-page's drops stay on the GPU between ticks: only the slide's kernel a
 // still go only into the field, so the drops still stay.
 test("rain-page's drops stay on the GPU when a call follows the slide, in the record's making (C368)", () => {
   const dir = join(mkdtempSync(join(tmpdir(), "gpu-resident-")), "rain");
-  cpSync(root + "rain-page", dir, { recursive: true });
+  cpSync(rainGpu, dir, { recursive: true });
   const s = new Session(dir);
   // A call the tick makes after the slide: a fold, so it isn't inlined
   // (it was the hail ticked until the rain split, G28).
@@ -89,7 +91,7 @@ for (const [name, kernels] of [["moths-page", 1], ["flock-page", 0], ["greenhous
 // leaves as the slide's kernel does, so the slide and the draw take its
 // buffer as it is.
 test("rain's starting drops are a list made on the GPU, its kernel's leaves the slide's (C376a)", () => {
-  for (const at of [root + "rain-page", fileURLToPath(new URL("../gaps/rain", import.meta.url))]) {
+  for (const at of [rainGpu, fileURLToPath(new URL("../gaps/rain", import.meta.url))]) {
     const r = resident("rain", new Set(), at);
     assert.equal(r.made.length, 1, at);
     const [m] = r.made, k = r.madeKernels[m.site];
@@ -112,12 +114,12 @@ test("rain's starting drops are a list made on the GPU, its kernel's leaves the 
 // so the checks can't trip and are left out; without the ranges they stay.
 // A slide of Floats alone, copying the seed, is sure either way.
 test("rain-page's slide is a sure kernel: its seeds' range leaves out its Int checks (G27a1, G27d)", () => {
-  const r = resident("rain-page");
+  const r = resident("rain-page", new Set(), rainGpu);
   assert.deepEqual(r.sure, r.kernels);
   process.env.NO_INT_RANGES = "1";
-  try { assert.deepEqual(resident("rain-page").sure, []); } finally { delete process.env.NO_INT_RANGES; }
+  try { assert.deepEqual(resident("rain-page", new Set(), rainGpu).sure, []); } finally { delete process.env.NO_INT_RANGES; }
   const at = join(mkdtempSync(join(tmpdir(), "gpu-sure-")), "rain");
-  cpSync(root + "rain-page", at, { recursive: true });
+  cpSync(rainGpu, at, { recursive: true });
   const s = new Session(at);
   s.replace("ticked", "drop(d.x, d.y − d.size, d.speed, d.size, d.seed)", "slid(d, w)");
   s.save();

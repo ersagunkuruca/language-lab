@@ -109,19 +109,35 @@ test("shapes: the pointer pushes a row along the floor, and the shapes come to r
   }
 });
 
-test("shapes: a shape shot at the floor ten times as fast as they fall stops on it, not in it (G19d)", () => {
+test("shapes: a shape shot at the floor ten times as fast as they fall stops on it, not in it, bounces and comes to rest (G19d)", () => {
   for (const bar of [false, true]) {
     // At 6 box heights a second, a tenth of one a tick: more than three
     // times its size, so a shape found touching only once it overlaps
     // would be far into the floor first.
     const s = { tag: shape.tag, fields: [7, 0.6, 0.3, 0.3, 0, -6.0, 0, 0.03, truth(bar)] };
-    let h = pileOf([s]), deepest = 0, last = shapes(h)[0];
-    for (let k = 0; k < 120; k++) {
+    let h = pileOf([s]), deepest = 0, highest = 0, last = shapes(h)[0];
+    for (let k = 0; k < 300; k++) {
       h = call("pile ticked", h, 1 + (k % 29), off);
       last = shapes(h)[0];
       deepest = Math.max(deepest, floor - lowest(last));
+      if (k > 10) highest = Math.max(highest, last.y);
     }
     assert.ok(deepest < 0.003, `a ${bar ? "bar" : "disc"} ${deepest.toFixed(4)} into the floor`);
+    assert.ok(highest > 0.3, `a ${bar ? "bar" : "disc"} bounced only to ${highest.toFixed(3)}`);
     assert.ok(last.y < floor + 0.06 && last.v < 0.1, `a ${bar ? "bar" : "disc"} at ${last.y}, moving ${last.v}`);
   }
+});
+
+test("shapes: the first shape bounces off the floor (the floor's touch is found before they meet, and its bounce is given after the passes)", () => {
+  // Shape 0 comes at tick 0 and meets the floor near tick 47.
+  let h: Value = none, met = -1, up = 0;
+  for (let tick = 0; tick < 80; tick++) {
+    h = call("pile ticked", h, tick, off);
+    const s = shapes(h).find((s) => s.id === 0)!;
+    const vy = num((items((h as Rec).fields[0]).find((x) => num(x.fields[0]) === 0)!).fields[5]);
+    if (met < 0 && lowest(s) < floor + 0.02) met = tick;
+    if (met >= 0) up = Math.max(up, vy);
+  }
+  assert.ok(met > 0, "the first shape never came near the floor");
+  assert.ok(up > 0.3, `the first shape left the floor at ${up.toFixed(3)} a second`);
 });
