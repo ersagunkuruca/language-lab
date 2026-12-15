@@ -1,9 +1,9 @@
 // Effects step 4c1 (I848), 4c2 (I849): compiled JavaScript and native C take WebAssembly's
 // scheduler for together, race and simulated (scalar.ts `branching`,
-// `simulating`), its handler stack core-rt.ts's `one.` functions. Behind
-// TERS_ONE_SCHEDULER while JavaScript's own scheduler (the library's
-// together run by core-rt's handlers) stays the default. Each program
-// prints what the evaluator prints.
+// `simulating`), its handler stack core-rt.ts's `one.` functions; the
+// only scheduler since step 4d. Each program prints what the evaluator
+// prints; a search whose paths wait beside other branches is refused
+// (Ersagun 12-15), as on WebAssembly.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,9 +14,9 @@ import { join } from "node:path";
 import { call } from "../../ters/mcp/server.ts";
 
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
-const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", TERS_ONE_SCHEDULER: "1" };
+const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
 
-// [what the evaluator prints, main, whether it takes the one scheduler]
+// [what the evaluator prints, main, false where the targets refuse it]
 const programs: [string, string, boolean][] = [
   ["[1, 2]\n", "print(show(together([() => { t = start timer(0.2); await(t); 1 }, () => 2])))", true],
   // A branch that awaits a timer parks; the other wins.
@@ -29,7 +29,7 @@ const programs: [string, string, boolean][] = [
   // State and Abort inside branches.
   ["(1, 50)\n", "print(show(with state(1, () => race([() => { put state(5); 1 }, () => { put state(get state() * 10); 2 }]))))", true],
   ["(refused(\"x\"), 4)\n", "print(show(with state(0, () => attempt(() => together([() => { put state(4); abort(\"x\") }, () => 1])))))", true],
-  // A search that awaits isn't lowered on that scheduler yet: JavaScript's own.
+  // A search whose paths wait beside another branch: refused.
   ["[2, 3]\n", "print(show(together([() => count(() => { x = one of(range(5)); t = start timer(1.0); await(t); if x > 2 then x else fail() }), () => 3])))", false],
 ];
 
@@ -45,8 +45,9 @@ test("together, race and simulated on compiled JavaScript run on WebAssembly's s
     ask("replace", { at: "main", find: "□", text: main });
     assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, want, main);
     const js = join(dir, "..", "p.mjs"), r = spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env });
+    if (!one) { assert.notEqual(r.status, 0, main); assert.match(r.stderr, /a search whose paths wait/, main); continue; }
     assert.equal(r.status, 0, `${main}\n${r.stderr}`);
-    assert.equal(/\.rt\("one\.hpush:/.test(readFileSync(js, "utf8")), one, main);
+    assert.equal(/\.rt\("one\.hpush:/.test(readFileSync(js, "utf8")), true, main);
     assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, want, main);
   }
 });
@@ -63,8 +64,9 @@ test("together, race and simulated on native C run on WebAssembly's scheduler, w
     ask("define", { name: "main", kind: "function", params: [] });
     ask("replace", { at: "main", find: "□", text: main });
     const nat = join(dir, "..", "nat"), r = spawnSync(process.execPath, [lab, "native", dir, "-o", nat], { encoding: "utf8", env });
+    if (!one) { assert.notEqual(r.status, 0, main); assert.match(r.stderr, /a search whose paths wait/, main); continue; }
     assert.equal(r.status, 0, `${main}\n${r.stderr}`);
-    assert.equal(/lab__fpark|lab_fiber/.test(readFileSync(`${nat}.c`, "utf8")), !one, main);
+    assert.equal(/lab__fpark|lab_fiber/.test(readFileSync(`${nat}.c`, "utf8")), false, main);
     assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want, main);
   }
 });
