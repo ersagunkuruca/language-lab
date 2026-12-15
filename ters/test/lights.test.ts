@@ -37,10 +37,10 @@ test("lights: checked; panes at their depths, farthest first, with the sparks am
   assert.deepEqual(info.errors.map((e) => e.message), []);
   const panes = items(call("panes at", 0));
   assert.equal(panes.length, 12);
-  // How far back: panes from 0.22 to 0.88, made farthest first so each is
+  // How far back: panes from 0.54 to 0.92, made farthest first so each is
   // drawn over those behind it; sparks 0.3 to 0.9.
   const far = panes.map((f) => num(f.fields[1]));
-  for (const f of far) assert.ok(f >= 0.2 && f <= 0.9);
+  for (const f of far) assert.ok(f >= 0.5 && f <= 0.93);
   for (let i = 1; i < far.length; i++) assert.ok(far[i] < far[i - 1]);
   const sparks = items(call("sparks at", 0));
   assert.equal(sparks.length, 60);
@@ -66,6 +66,17 @@ test("lights: each lamp's shadow map keeps the panes' depth and tint, and colour
   let darker = 0, lighter = 0;
   for (let i = 0; i < a.length; i += 4) { const da = a[i] + a[i + 1] + a[i + 2], db = b[i] + b[i + 1] + b[i + 2]; if (da < db) darker++; if (da > db) lighter++; }
   assert.ok(darker > 20 && darker > 2 * lighter, `${darker} darker, ${lighter} lighter in shadow`);
+});
+
+test("lights: the lamps hang in front of the panes, so each pane colours their light on the back wall", () => {
+  // The wall alone (the room's draw, the panes and sparks left out), with
+  // the shadow maps as made and kept empty: where a pane is in a lamp's way
+  // the wall's light is coloured, so the two differ in hue, not only in how bright.
+  const only = (f: Rec, maps: boolean) => ({ ...f, fields: [listOf(items(f.fields[0]).map((p) => p === passes.at(-1) ? { ...p, fields: [p.fields[0], p.fields[1], p.fields[2], listOf([items(p.fields[3])[0]])] } : !maps && passes.slice(0, 3).includes(p) ? { ...p, fields: [p.fields[0], p.fields[1], p.fields[2], listOf([])] } : p))] });
+  const a = rasterize(only(frame, true) as unknown as Value, 32, 24, evaluatorCall).rgba, b = rasterize(only(frame, false) as unknown as Value, 32, 24, evaluatorCall).rgba;
+  let tinted = 0;
+  for (let i = 0; i < a.length; i += 4) { const ra = a[i] / (a[i + 2] + 1), rb = b[i] / (b[i + 2] + 1); if (Math.abs(ra - rb) > 0.15 && b[i] + b[i + 1] + b[i + 2] > 60) tinted++; }
+  assert.ok(tinted > 20, `${tinted} wall pixels coloured by a pane`);
 });
 
 test("lights: each lamp travels on its own slow path", () => {
