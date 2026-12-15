@@ -20,9 +20,9 @@ Built so far: the flight (G29a), the course, the landing and dusk
 (G29b), thermals (G29c), the hills on a finer grid, shadowed and baked
 (G29d1), the glider's shadow (G29d2), three courses (G29e), the desktop
 app (G29f), and the flight worked out from the air's push on each surface
-(G31a). The
-flight starts at 160 m, too low to reach the far rings on one glide:
-circle in a thermal to climb.
+(G31a), and the world made half as large (G31b): the hills are a
+kilometre square. The flight starts at 80 m, too low to reach the
+second ring on one glide: circle in a thermal to climb.
 
 - **Flight (G31a):** a fixed step of a sixtieth of a second. The glider
   is a rigid body: a place and a velocity, an attitude (a quaternion) and
@@ -45,7 +45,7 @@ circle in a thermal to climb.
   sampled on a 129 by 129 grid (`land`, an Array of corners). Each
   corner carries its height and how brightly the low sun lights it: how
   squarely its slope faces the sun, and nothing of the sun where a walk
-  of 720 m toward it meets a hill (`in sun`). The mesh is made from the
+  of 360 m toward it meets a hill (`in sun`). The mesh is made from the
   grid, and the glider touches the ground on the grid's triangles
   (`ground at`), so it touches what is drawn.
 - **Baked:** `land` is the same every flight and costly to make (about
@@ -58,7 +58,7 @@ circle in a thermal to climb.
   inside its rim (a segment against a disc). Each ring is a torus mesh
   made in Ters and drawn at its own place and turn.
 - **Thermals:** three rising columns, each strongest at its middle and
-  fading to nothing 70 m out and above 280 m. `air(p)` is the sum of
+  fading to nothing 50 m out and above 140 m. `air(p)` is the sum of
   their lift where the glider is: air the glider flies through, so it
   meets its wings from lower down and they lift more.
 - **Motes:** 240 specks of dust drifting up each column, spun around
@@ -69,13 +69,16 @@ circle in a thermal to climb.
 - **The glider's shadow:** the glider's mesh drawn a second time, each
   corner carried down along the sun's light to the ground and laid
   1.5 m above it, see-through and dark. It shows from just off the
-  ground to about 150 m up, fading as the glider climbs.
-- **Courses:** three, chosen under the picture, each harder than the
-  last. The first starts at 160 m. The second starts at 145 m in
-  thermals 85% as strong. The third starts at 140 m, first dips into
-  the valley between the two southern hills, and must climb out of it;
-  its last rings are low. A scripted pilot in the evaluator wins each
-  one, with 0:56, 0:15 and 0:06 of light to spare.
+  ground to about 75 m up, fading as the glider climbs.
+- **Courses:** three, chosen under the picture. The first starts at
+  80 m. The second starts at 72.5 m in thermals 85% as strong. The
+  third starts at 70 m, first dips into the valley between the two
+  southern hills, and must climb out of it; its last rings are low.
+  Rings are 12 m round. The pad is 160 m long and 24 m wide: a glider
+  floats a long way before it settles. A scripted pilot in the
+  evaluator (project files, `game-glider/g31a/ap.ts`), steering only
+  with the keys, wins each one, with 1:37, 0:14 and 1:57 of light to
+  spare: for it the weaker air of the second costs the most.
 - **Picture:** one pass with depth. The hills and the glider are drawn
   through a chase camera, in perspective with w set to the distance so
   that the GPU clips what's behind the camera. Everything fades into the
