@@ -611,7 +611,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       if (!onFail || !partial) return ex(e, out, d);
       let c: string;
       if (e.k === "call") c = call(e.fn, filledFrom(e, inputs(e.args, out, d), out, d));
-      else { const fn = ex(e.fn, out, d), xs = inputs(e.args, out, d); out.push(`${d}${local(e.tmp)} = ${fn};`); c = ap(e.t, [local(e.tmp), ...xs]); }
+      // The function worked out before its inputs' statements (L421: a
+      // rest resumed, then the producer run on, not the other way).
+      else { out.push(`${d}${local(e.tmp)} = ${ex(e.fn, out, d)};`); c = ap(e.t, [local(e.tmp), ...inputs(e.args, out, d)]); }
       const t = temp();
       out.push(`${d}const ${t} = ${c};`, `${d}if (${t} === R.FAIL) ${onFail}`);
       return t;
@@ -982,9 +984,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
         return [...out, `${d}if (${ok}) {`, ...block(e.ok, to, d + "  "), `${d}} else {`, ...block(e.otherwise, to, d + "  "), `${d}}`];
       }
       if (failable && e.k === "apply" && e.t.partial) {
-        const c = ex(e.fn, out, d), xs = inputs(e.args, out, d);
-        out.push(`${d}${local(e.tmp)} = ${c};`);
-        return give(ap(e.t, [local(e.tmp), ...xs]));
+        // The function first, as `slot` has it (L421).
+        out.push(`${d}${local(e.tmp)} = ${ex(e.fn, out, d)};`);
+        return give(ap(e.t, [local(e.tmp), ...inputs(e.args, out, d)]));
       }
       // A match hands `to` to its arms, so a self call in one is the
       // loop's next round, not a call as deep as the data (L181b).
