@@ -1,5 +1,6 @@
 // Holes found by the reviews (REVIEW.md, REVIEW-2026-10-22b.md,
-// REVIEW-2026-10-26.md, REVIEW-2026-11-09.md, then REVIEW-2026-12-07.md).
+// REVIEW-2026-10-26.md, REVIEW-2026-11-09.md, REVIEW-2026-12-07.md, then
+// REVIEW-2026-12-14.md).
 // Each test states what
 // *should* happen. One still open is marked todo, so it runs and reports
 // without failing the suite; when a fix lands, the todo is dropped and the
@@ -310,4 +311,21 @@ test("R14 §2 a search past remainder's first 64 rounds of answers finds the nex
   const r = makeRunner(code, info, { print: () => {}, names });
   const [v] = [...r.call(r.value(big))];
   assert.equal(showValue(v as never, code, names), "some(301)");
+});
+
+// ---------------------------------------------------------------- the fifteenth review (REVIEW-2026-12-14.md)
+
+// The checker types an expression by recursion (infer.ts exprAt -> expr),
+// so a long one overflows the stack: a sum written out 1,000 terms deep,
+// x + 1 + 1 + …, throws RangeError ("Maximum call stack size exceeded")
+// instead of being checked, at about 650 terms. Compiling overflows
+// sooner, at about 330 (compiler known-holes, R15 §3). I1153 was a checker
+// stack overflow of another kind (a loop), found by the Language lane.
+test("R15 §3 a sum 1,000 terms deep is checked", { todo: "infer.ts types an expression by recursion, a frame chain per node" }, () => {
+  const k = new Lang();
+  const deep = k.def("deep");
+  k.define(deep, k.fn(["x"], (x) => { let e = x; for (let i = 0; i < 1000; i++) e = k.call(B.add, e, k.lit(1)); return e; }));
+  const code = base(k.code), names = baseNames(k.names);
+  const info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
 });

@@ -39,6 +39,11 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
+| I1250 | A fold carrying a value left to right (`fold xs from a = init`, cases giving functions of the carried value) compiles to a closure per item made first, then called through one call deeper per item; past a thousand deep JavaScript runs heap copies. 52% of distances' one-thread JavaScript. Lower it as a loop with the value in a variable, and `cons(x, go(…))` written front to back (TRMC) | GAPS round 28 D1 | 2026-12-14 |
+| I1251 | zipped, drop and map that feed a fold build their lists only to be read once (distances' `columns`: three lists a row, 23% of one-thread JavaScript). Read their sources by position inside the fold, as C23 did for characters | GAPS round 28 D2 | 2026-12-14 |
+| I1252 | A row made again each step while the last is let go (distances: GC 16% of one-thread JavaScript): after I1250, write the new row in place of a dead one, two buffers kept across the steps | GAPS round 28 D3 | 2026-12-14 |
+| I1253 | A pure flat map on threads is cut into one block per core by position, so uneven items (distances' pairs: row i has n − i − 1, long texts first) leave cores idle: native 2.5x on 4 cores, JavaScript 1.9x, hand C round-robin 3.9x. Cut by work, or in more blocks than cores taken as threads free up | GAPS round 28 D4 | 2026-12-14 |
+| I1254 | MCP text: `fold xs from a = init` (as the view prints it) isn't read back (session.ts foldIn), and `(x) => a = …; …` in a fold case reads `a = …` as an equality unless the body is in parentheses | GAPS round 28 D7 | 2026-12-14 |
 
 ## E: Editor
 

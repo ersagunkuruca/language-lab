@@ -215,8 +215,8 @@ test("a handler that waits, with a case answered at once: compiled, each answers
   });
   assert.deepEqual(p.errors, []);
   assert.deepEqual(p.run(), ["asked", "sized", "asked", "[10, 17]"]);
-  // A core IR gap (C137, a yield built as a value): when the core IR lowers it, compiled gives the evaluator's.
-  await assert.rejects(p.compiled(), /builds yield/);
+  // Compiled through the rests pass (effects step 4d3b), as the evaluator does.
+  assert.deepEqual(await p.compiled(), ["asked", "sized", "asked", "[10, 17]"]);
 });
 
 test("a case that may give several answers can't hold the rest", () => {

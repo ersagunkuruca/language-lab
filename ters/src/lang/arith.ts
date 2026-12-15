@@ -337,7 +337,10 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
     const r = s.resolve(t);
     if (r.t === "var") return env.has(r.v) ? env.get(r.v)! : s.arith.has(r.v) || read(r.v) ? otherwise(r.v) : r;
     if (r.t === "con") { const args = closed(r.args, env); return args === r.args ? r : { t: "con", id: r.id, args }; }
-    const params = closed(r.params, env), ret = close(r.ret, env), eff = s.resolveRow(r.eff);
+    // An effect's own types (Receive a, L421) closed as a type's are.
+    const params = closed(r.params, env), ret = close(r.ret, env), row = s.resolveRow(r.eff);
+    const args = row.args && Object.entries(row.args).map(([e, xs]) => [e, closed(xs, env)] as const);
+    const eff = args && args.some(([e, xs]) => xs !== row.args![e]) ? { ...row, args: Object.fromEntries(args) } : row;
     return params === r.params && ret === r.ret && eff === r.eff ? r : { t: "fn", params, ret, eff };
   };
   const closed = (ts: Type[], env: Env): Type[] => {
@@ -351,7 +354,20 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
   const bind = (pat: Type, t: Type, vars: Set<number>, out: Env) => {
     if (pat.t === "var") { if (vars.has(pat.v) && !out.has(pat.v)) out.set(pat.v, t); return; }
     if (pat.t === "con" && t.t === "con") pat.args.forEach((a, i) => t.args[i] && bind(a, t.args[i], vars, out));
-    if (pat.t === "fn" && t.t === "fn") { pat.params.forEach((p, i) => t.params[i] && bind(p, t.params[i], vars, out)); bind(pat.ret, t.ret, vars, out); }
+    if (pat.t === "fn" && t.t === "fn") { pat.params.forEach((p, i) => t.params[i] && bind(p, t.params[i], vars, out)); bind(pat.ret, t.ret, vars, out); rowArgs(pat, t, (x, y) => bind(x, y, vars, out)); }
+  };
+  // Whether an effect in t's rows takes a type (Send a).
+  const inRowArgs = (t: Type): boolean => {
+    const r = s.resolve(t);
+    if (r.t === "con") return r.args.some(inRowArgs);
+    if (r.t !== "fn") return false;
+    const args = s.resolveRow(r.eff).args;
+    return (!!args && Object.keys(args).length > 0) || r.params.some(inRowArgs) || inRowArgs(r.ret);
+  };
+  // The types an effect takes in two function types' rows, side by side.
+  const rowArgs = (a: Type & { t: "fn" }, b: Type & { t: "fn" }, each: (x: Type, y: Type) => void) => {
+    const ra = s.resolveRow(a.eff).args, rb = s.resolveRow(b.eff).args;
+    if (ra && rb) for (const [e, xs] of Object.entries(ra)) xs.forEach((x, i) => rb[e]?.[i] && each(x, rb[e][i]));
   };
   const show = (t: Type): string => (t.t === "con" ? [names[t.id] ?? t.id, ...t.args.map(show)].join(" ") : t.t === "var" ? `?${t.v}` : "a function");
 
@@ -371,7 +387,7 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
       b = s.resolve(b); p = s.resolve(p);
       if (b.t === "var") { if (p.t === "var" && !out.has(p.v)) out.set(p.v, b.v); return; }
       if (b.t === "con" && p.t === "con") b.args.forEach((a, i) => p.args[i] && pair(a, p.args[i]));
-      if (b.t === "fn" && p.t === "fn") { b.params.forEach((x, i) => p.params[i] && pair(x, p.params[i])); pair(b.ret, p.ret); }
+      if (b.t === "fn" && p.t === "fn") { b.params.forEach((x, i) => p.params[i] && pair(x, p.params[i])); pair(b.ret, p.ret); rowArgs(b, p, pair); }
     };
     if (own) pair(own, sc.type);
     return out;
@@ -405,7 +421,7 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
         b = s.resolve(b);
         if (b.t === "var") { if (p.t === "var" && env.has(p.v) && !env.has(b.v)) env.set(b.v, env.get(p.v)!); return; }
         if (b.t === "con" && p.t === "con") b.args.forEach((a, i) => p.args[i] && pair(a, p.args[i]));
-        if (b.t === "fn" && p.t === "fn") { b.params.forEach((x, i) => p.params[i] && pair(x, p.params[i])); pair(b.ret, p.ret); }
+        if (b.t === "fn" && p.t === "fn") { b.params.forEach((x, i) => p.params[i] && pair(x, p.params[i])); pair(b.ret, p.ret); rowArgs(b, p, pair); }
       };
       pair(own, sc.type);
     }
@@ -649,6 +665,12 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
             bind(sc.type, close(t, env), new Set(constrained(sc)), at);
             const target = instance(n.target, at, sc);
             if (target !== n.target) nodes[id] = { ...n, target };
+          } else if (inRowArgs(t)) {
+            // A generic one (piped) given functions whose effects take an
+            // open number (Send a, L421): at that number's type here, as
+            // the copies it is given are (send at Int's), so its own copy
+            // holds the items as they do.
+            typeOf.set(id, close(t, env));
           }
         }
         return;

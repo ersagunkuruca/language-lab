@@ -47,7 +47,7 @@ export function withEvidence(code: Code, info: Info, names: Names, roots: Id[]):
     else { code = tail; info = checked; }
   }
   // Effects whose cases keep the rest, made plain code first (rests.ts,
-  // step 4b, behind TERS_RESTS): the code they handle may then pass the
+  // step 4b, default since 4d3b): the code they handle may then pass the
   // others' cases.
   ({ code, info, names } = withRests(code, info, names, roots));
   const tried = new Set<Id>();

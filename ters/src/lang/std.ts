@@ -1152,27 +1152,22 @@ export const STATE_OPS = { get: "std.state.get state", put: "std.state.put state
 // producer going on only when the consumer asks (a pipe handler, as in
 // Kammar, Lindley and Oury, "Handlers in action", 2013, and Unix pipes
 // before it). The channel is scoped to the one `piped` call: nothing else
-// can send on it or receive from it. A Pipe is the producer stopped at an
-// item, with how to go on (its own effects in `e`, as a Branch's), or
-// finished. After the state, so ids above don't move.
+// can send on it or receive from it. The producer stopped at an item is
+// `Steps of Send` (steps.ts, L421), made in the prelude. After the state,
+// so ids above don't move.
 export const SEND = typedef("std.send", "Send", ["a"], [
   ["send", [["item", ([a]) => tref(a)]], () => tref(UNIT), { later: true }],
 ], true);
 export const RECEIVE = typedef("std.receive", "Receive", ["a"], [
   ["receive", [], ([a]) => tref(OPTIONAL, tref(a)), { later: true }],
 ], true);
-const PIPE_ID = "std.pipe";
-export const PIPE = typedef(PIPE_ID, "Pipe", ["a", "e"], [
-  ["finished", []],
-  ["sent", [["item", ([a]) => tref(a)], ["more", ([a, e], self) => tfun([], tref(self, tref(a), node({ id: `${PIPE_ID}.e.arg`, kind: "tref", target: e, args: [] })), [e])]]],
-]);
-export const PIPE_OPS = { send: "std.send.send", receive: "std.receive.receive", finished: "std.pipe.finished", sent: "std.pipe.sent" } as const;
+export const PIPE_OPS = { send: "std.send.send", receive: "std.receive.receive" } as const;
 // How a value of a type shows as text, as an interface (BACKLOG L205,
 // MATHEMATICS-AS-LIBRARIES-2026-11-03.md): `show any` shows a value of a
 // type with an implementation through it, so a type of your own shows its
 // own way, `shown at quaternion = shown(show quaternion)`. The prelude's
-// number types are implementations, not names run.ts knows. After the
-// pipe, so ids above don't move.
+// number types are implementations, not names run.ts knows. After Send
+// and Receive, so ids above don't move.
 export const SHOWN = typedef("std.shown", "Shown", ["a"], [
   ["shown", [["as shown", ([a]) => tfun([tref(a)], tref(STRING), [])]]],
 ], false, true);
@@ -1538,7 +1533,7 @@ export const READING = typedef("std.reading", "Reading", ["a"], [
 ], false, true);
 export const READING_V = "std.reading.reading";
 export const READ_NUMBER = `${READING_V}.read number`;
-export const std: Code = { nodes: Object.fromEntries(nodes.map((n) => [n.id, n])), defs: [BOOL, UNIT, LIST, OPTIONAL, ABORT, LOG, RANDOM, CHECK, TIME, WAIT, EVENT, INPUT, ATTRIBUTE, HTML, ORDER, OUTCOME, MAP, SET_TYPE, TABLE_ENTRY, ALGEBRA, EXTENDED, TICKET, AWAIT, BRANCH, ALGEBRAIC, TRIG, ARITHMETIC, ORDERED, COST, REPRESENTATION, CONSOLE_TYPE, FILES_TYPE, NETWORK_TYPE, VIEW_ROW, HANDLER_ROW, SOUND_ROW, ROW_TYPE, ...TUPLES, DIVISION, QUEUE, PRIORITY_QUEUE, STATE, SEND, RECEIVE, PIPE, SHOWN, WORD8, WORD32, WORD64, BITS, WORD16, TENSOR, BYTES, JSON_TYPE, DATE, TIME_OF_DAY, INSTANT, EMBEDDING, REQUEST, RESPONSE, LOCALE, SETTINGS, PERMISSIONS, ENVIRONMENT, RELEASE, OPEN_FILE, KEPT_FILES, LITERAL, REAL, POOL, POOL_KEY, MARK, MESH, PLACED, TARGET, DRAW, PASS, FRAME, TEXEL, FILE_KIND, FILE_INFO, IMAGE, ROUNDING, POWERS, READING] };
+export const std: Code = { nodes: Object.fromEntries(nodes.map((n) => [n.id, n])), defs: [BOOL, UNIT, LIST, OPTIONAL, ABORT, LOG, RANDOM, CHECK, TIME, WAIT, EVENT, INPUT, ATTRIBUTE, HTML, ORDER, OUTCOME, MAP, SET_TYPE, TABLE_ENTRY, ALGEBRA, EXTENDED, TICKET, AWAIT, BRANCH, ALGEBRAIC, TRIG, ARITHMETIC, ORDERED, COST, REPRESENTATION, CONSOLE_TYPE, FILES_TYPE, NETWORK_TYPE, VIEW_ROW, HANDLER_ROW, SOUND_ROW, ROW_TYPE, ...TUPLES, DIVISION, QUEUE, PRIORITY_QUEUE, STATE, SEND, RECEIVE, SHOWN, WORD8, WORD32, WORD64, BITS, WORD16, TENSOR, BYTES, JSON_TYPE, DATE, TIME_OF_DAY, INSTANT, EMBEDDING, REQUEST, RESPONSE, LOCALE, SETTINGS, PERMISSIONS, ENVIRONMENT, RELEASE, OPEN_FILE, KEPT_FILES, LITERAL, REAL, POOL, POOL_KEY, MARK, MESH, PLACED, TARGET, DRAW, PASS, FRAME, TEXEL, FILE_KIND, FILE_INFO, IMAGE, ROUNDING, POWERS, READING] };
 // What the signatures say that a run needs, as data (C251), so the
 // evaluator and a page don't carry the signatures: each builtin's number
 // of inputs, and the builtins that only compute (their row has at most

@@ -7,10 +7,11 @@
 import { merge, type Id, type NodeOf } from "../model.ts";
 import { B, prelude } from "../prelude.ts";
 import { Lang } from "./dsl.ts";
+import { stepsOf } from "./steps.ts";
 import { makeModule, publish, type Module } from "./modules.ts";
 import { library } from "./programs.ts";
 import { INT } from "./types.ts";
-import { ARRAY_OPS, ROUNDING_V, ROUNDING_OPS, POWERS_V, READING_V, LITERAL_V, FILE_OPS, NEXT_LINE_OP, WRITE_LINE_OP, NEXT_BYTES_OP, ADD_BYTES_OP, ZONE_OPS, ABORT_OP, ARITH, CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, MAP_V, NIL, NONE, ORDER_V, OUTCOME_V, PAIR_V, S, SET_V, SOME, TEXT_OPS, TIMES_V, ALGEBRA_V, TRIG_V, TRIG_POLAR, TRIG_UNPOLAR, TRIG_ASIN, TRIG_ACOS, TRUE, TICKET_V, AWAIT_OP, START_TIMER_OP, NOW_OP, WAIT_OP, BRANCH_V, ARITHMETIC_V, TRIG_OPS, ORDERED_V, DIVISION_V, SHOWN_V, SHOW_ANY, BITS_V, WORD_SIZES, WORD_V, EXTENDED_V, ALGEBRAIC_OPS, REAL_OPS, CHECK_OP, RANDOM_OP, QUEUE_V, PRIORITY_QUEUE_V, POOL_V, POOL_KEY_V, TENSOR_V, BYTES_V, JSON_V, DATE_V, TIME_OF_DAY_V, INSTANT_V, EMBEDDING_V, STATE_OPS, PIPE_OPS, std } from "./std.ts";
+import { ARRAY_OPS, ROUNDING_V, ROUNDING_OPS, POWERS_V, READING_V, LITERAL_V, FILE_OPS, NEXT_LINE_OP, WRITE_LINE_OP, NEXT_BYTES_OP, ADD_BYTES_OP, ZONE_OPS, ABORT_OP, ARITH, CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, MAP_V, NIL, NONE, ORDER_V, OUTCOME_V, PAIR_V, S, SET_V, SOME, TEXT_OPS, TIMES_V, ALGEBRA_V, TRIG_V, TRIG_POLAR, TRIG_UNPOLAR, TRIG_ASIN, TRIG_ACOS, TRUE, TICKET_V, AWAIT_OP, START_TIMER_OP, NOW_OP, WAIT_OP, BRANCH_V, ARITHMETIC_V, TRIG_OPS, ORDERED_V, DIVISION_V, SHOWN_V, SHOW_ANY, BITS_V, WORD_SIZES, WORD_V, EXTENDED_V, ALGEBRAIC_OPS, REAL_OPS, CHECK_OP, RANDOM_OP, QUEUE_V, PRIORITY_QUEUE_V, POOL_V, POOL_KEY_V, TENSOR_V, BYTES_V, JSON_V, DATE_V, TIME_OF_DAY_V, INSTANT_V, EMBEDDING_V, STATE_OPS, PIPE_OPS, SEND, stdNames, std } from "./std.ts";
 
 export function buildPrelude(): Module {
   const k = new Lang();
@@ -1901,19 +1902,17 @@ export function buildPrelude(): Module {
     ], undefined, () => k.call(FILE_OPS.close, f)) },
   ]));
   const changeState = def("change state", ["f"], (f) => k.call(STATE_OPS.put, k.call(f, k.call(STATE_OPS.get))));
-  // A pipeline (L64, std.ts's Send, Receive and Pipe): `pipe of` runs the
-  // producer to its first send and stops it there; `piped` runs the
-  // consumer, and each receive takes the item the producer stopped at and
-  // runs it on to its next send, or gives none once it has finished.
-  const pipeOf = def("pipe of", ["producer"], (pr) => k.handle(k.call(pr), [
-    { variant: PIPE_OPS.send, names: ["item", "rest"], body: ([x, rest]) => k.call(PIPE_OPS.sent, x, k.thunk(() => k.call(rest, k.unitValue))) },
-  ], ["value", () => k.x(PIPE_OPS.finished)]));
+  // A pipeline (L64, std.ts's Send and Receive): `piped` runs the consumer
+  // with the producer's steps over Send (steps.ts, L421) as its handler's
+  // state; each receive takes the item the producer stopped at and runs it
+  // on to its next send, or gives none once it is done.
+  const sendSteps = stepsOf(k, SEND, stdNames);
   const piped = def("piped", ["producer", "consumer"], (pr, co) => k.call(k.handle(k.call(co), [
     { variant: PIPE_OPS.receive, names: ["rest"], body: ([rest]) => k.fn(["pipe"], (p) => k.match(p, [
-      { variant: PIPE_OPS.sent, names: ["item", "more"], body: ([x, more]) => k.call(k.call(rest, k.call(SOME, x)), k.call(more)) },
-      { variant: PIPE_OPS.finished, names: [], body: () => k.call(k.call(rest, k.x(NONE)), p) },
+      { variant: sendSteps.v[PIPE_OPS.send], names: ["item", "more"], body: ([x, more]) => k.call(k.call(rest, k.call(SOME, x)), k.call(more, k.unitValue)) },
+      { variant: sendSteps.done, names: ["value"], body: () => k.call(k.call(rest, k.x(NONE)), p) },
     ])) },
-  ], ["value", (v) => k.fn(["pipe"], () => v)]), k.call(pipeOf, pr)));
+  ], ["value", (v) => k.fn(["pipe"], () => v)]), k.call(sendSteps.steps, pr)));
   const matrixHelpers = [tensorAdd, tensorSub, tensorMul, tensorNeg];
   // The three set operations: one walk down both sorted lists at once,
   // keeping what each wants from the smaller head, the shape of merge
@@ -3171,7 +3170,8 @@ export function buildPrelude(): Module {
     [withState]: "Runs the action with get state and put state answered, starting from initial, and gives (its value, the last state): with state(0, () ↦ put state(get state() + 1)) is ((), 1).",
     [changeState]: "Puts f(the state) as the state: change state((n) ↦ n + 1).",
     [piped]: "Runs the consumer with each receive() answered by the producer's next send(item): some(item), or none once the producer has finished. The producer runs only as far as the consumer asks.",
-    [pipeOf]: "A helper of piped: the producer run to its first send. Not offered.",
+    [sendSteps.type]: "A producer run to its next send: send(item, rest), where rest() runs it on to the send after, or done(value) once it has finished. A helper of piped. Not offered.",
+    [sendSteps.steps]: "A helper of piped: the producer run to its first send. Not offered.",
     ...Object.fromEntries(matrixHelpers.map((d) => [d, "A helper of the matrix operations. Not offered."])),
     [contractedSlopesOfFirst]: "A helper of gradient: contracted's first input's slopes. Not offered.",
     [contractedSlopesOfSecond]: "A helper of gradient: contracted's second input's slopes. Not offered.",
@@ -3224,9 +3224,9 @@ export function buildPrelude(): Module {
     ...Object.fromEntries(awaitHelpers.map((d) => [d, simulatedHelpers.includes(d) ? "A helper of simulated. Not offered in the palette." : "A helper of together and race. Not offered in the palette."])),
     [applied]: "A helper of inverse: f(x), as a definition solve can name. Not offered in the palette.",
   };
-  const p = publish(merge(prelude, std, k.code), k.names, [...offered, onto, addedAtEnd, applied, ...awaitHelpers, ...arithmetics, trigF, cosBySin, sinByCos, polarBy, sinByPolar, cosByPolar, polarF, unpolarF, asinBy, acosBy, asinF, acosF, ...numberOnly, ...perTypeShows, ...textOnly, numberedFrom, positionFrom, ...divisions, ...showns, ...bitses, intShiftUp, ...wordHelpers, mergeSorted, addRun, mergeByKey, addRunByKey, leastKeyed, firstByKey, ...mapHelpers, growRounds, stepSize, roundsNeeded, settledRounds, settlingRounds, ...matrixHelpers, contractedSlopesOfFirst, contractedSlopesOfSecond, pipeOf, onGrid, ...gridHelpers, ...poolShaped, ...laws, ...bakeHelpers], merge(prelude, std));
+  const p = publish(merge(prelude, std, k.code), k.names, [...offered, onto, addedAtEnd, applied, ...awaitHelpers, ...arithmetics, trigF, cosBySin, sinByCos, polarBy, sinByPolar, cosByPolar, polarF, unpolarF, asinBy, acosBy, asinF, acosF, ...numberOnly, ...perTypeShows, ...textOnly, numberedFrom, positionFrom, ...divisions, ...showns, ...bitses, intShiftUp, ...wordHelpers, mergeSorted, addRun, mergeByKey, addRunByKey, leastKeyed, firstByKey, ...mapHelpers, growRounds, stepSize, roundsNeeded, settledRounds, settlingRounds, ...matrixHelpers, contractedSlopesOfFirst, contractedSlopesOfSecond, sendSteps.type, sendSteps.steps, onGrid, ...gridHelpers, ...poolShaped, ...laws, ...bakeHelpers], merge(prelude, std));
   if (!p.ok) throw new Error(`the prelude can't be published: ${p.reason}`);
   const at = (d: Id) => p.rename.get(d)!;
   const notes = Object.fromEntries(Object.entries(comments).map(([d, c]) => [at(d), c]));
-  return makeModule("prelude", p.code, p.names, offered.map(at), p.pins, notes, [addedAtEnd, ...awaitHelpers, ...numberOnly, ...perTypeShows, ...textOnly, numberedFrom, positionFrom, ...divisions, ...showns, ...bitses, intShiftUp, ...wordHelpers, mergeSorted, addRun, mergeByKey, addRunByKey, leastKeyed, firstByKey, ...mapHelpers, growRounds, stepSize, roundsNeeded, settledRounds, settlingRounds, ...matrixHelpers, contractedSlopesOfFirst, contractedSlopesOfSecond, pipeOf, onGrid, ...gridHelpers, ...arithmetics, trigF, cosBySin, sinByCos, polarBy, sinByPolar, cosByPolar, polarF, unpolarF, asinBy, acosBy, asinF, acosF, ...poolShaped, ...laws, ...bakeHelpers].map(at));
+  return makeModule("prelude", p.code, p.names, offered.map(at), p.pins, notes, [addedAtEnd, ...awaitHelpers, ...numberOnly, ...perTypeShows, ...textOnly, numberedFrom, positionFrom, ...divisions, ...showns, ...bitses, intShiftUp, ...wordHelpers, mergeSorted, addRun, mergeByKey, addRunByKey, leastKeyed, firstByKey, ...mapHelpers, growRounds, stepSize, roundsNeeded, settledRounds, settlingRounds, ...matrixHelpers, contractedSlopesOfFirst, contractedSlopesOfSecond, sendSteps.type, sendSteps.steps, onGrid, ...gridHelpers, ...arithmetics, trigF, cosBySin, sinByCos, polarBy, sinByPolar, cosByPolar, polarF, unpolarF, asinBy, acosBy, asinF, acosF, ...poolShaped, ...laws, ...bakeHelpers].map(at));
 }

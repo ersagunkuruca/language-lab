@@ -702,7 +702,11 @@ const isPerform = (fn: string) => fn.startsWith("perform:");
 // A program's own handler of operations answered at once (L213c4): its
 // cases pushed while the code it handles runs, and a perform's case the
 // nearest's (scalar.ts handleOps with `handlers`).
-const STACK = /^(hpush|hpop|handler|hhas|htake|hrest|hgive):([^:]+)(?::(\d+))?$/;
+const STACK = /^(hpush|hpop|handler|hnear|hhas|htake|hrest|hgive|hdepth|hcut|hdown|hdrop|hlift|hland|hoff|hon|hfrom|hat|hcatch|hcaught|hcatches|hclear):([^:]+)(?::(\d+))?$/;
+// The stack functions WebAssembly's scheduler adds (effects step 4c2),
+// c-rt.ts `handlers.more`, by the kind, each given the effect's number
+// and then its arguments.
+const STACK_MORE: Record<string, string> = { hnear: "lab_handlers_near", hdepth: "lab_handlers_depth", hcut: "lab_handlers_cut", hdown: "lab_handlers_down", hdrop: "lab_handlers_drop", hlift: "lab_handlers_lift", hland: "lab_handlers_land", hoff: "lab_handlers_off", hon: "lab_handlers_on", hfrom: "lab_handlers_from", hat: "lab_handlers_at", hcatch: "lab_handlers_catch", hcaught: "lab_handlers_caught", hcatches: "lab_handlers_catches", hclear: "lab_handlers_clear" };
 const isStack = (fn: string) => STACK.test(fn);
 // A program's own handler whose cases keep the rest (C44b), and a perform
 // of one of its operations: the code handled on a fiber (c-rt "fibers").
@@ -922,6 +926,9 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   const derived = lowered.derived ?? new Map<string, FType>();
   const LIBRARY = opts.math === "fdlibm" ? FDLIBM : PLATFORM;
   const { shapes } = lowered;
+  // Whether the program's handlers that keep the rest run on fibers
+  // (C44b), or WebAssembly's scheduler lowered them by passing (4c2).
+  const fibered = lowered.funcs.some((f) => walk(f.body).some((e) => e.k === "rt" && /^(fbranches|fperform|fhandle):/.test(e.fn)));
   // A value that can't be had (a search's k given no answer) is the
   // expression it's in failing, when nothing before it in that
   // expression does anything: C has no value of every type to stand in.
@@ -974,7 +981,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   // data and functions, calling only what can be printed.
   const refused = new Map<number, string>();
   const why = (t: LType): string | null =>
-    t === "f64" || t === "i32" || t === "int32" || t === "i64" || t === "int" || t === "text" ? null
+    t === "f64" || t === "i32" || t === "int32" || t === "i64" || t === "int" || t === "text" || t === "host" ? null
     : isRecord(t) ? t.fields.map((x) => why(x.t)).find(Boolean) ?? null
     : isData(t) ? null
     : isArray(t) ? why(t.item)
@@ -1211,6 +1218,9 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
     const key = `${tf.key} ${how}`;
     if (!countPars.has(key)) countPars.set(key, { n: countPars.size, tf, how });
     if (how === "count") rts.add("int.add");
+    // Its runs set the split (lab__split) whether or not a choice in the
+    // body reads it (a search lowered by passing has none, 4c2).
+    splits = true;
     return countPars.get(key)!.n;
   };
   const splitLists = new Map<string, { n: number; t: DType }>();
@@ -1587,6 +1597,7 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
     // while they run; an older one is rerooted when read, so it stays here.
     for (const t of tables.values()) sharesOf.push(`case ${tnum.get(`table ${t.key}`)}: ${tableUsed(t) ? `lab__share_t${t.index}(c);` : "lab_share_no = 1;"} break;`);
   }
+  if (rts.has("handlers.more")) fieldsOf.push("case 65535: lab__hframes_fields(c); break;");
   if (drawsUsed.size) { fieldsOf.push("case LAB_DRAW_T: lab__mesh_release(((lab_draw *)c)->mesh); break;"); if (threads) sharesOf.push("case LAB_DRAW_T: break;"); }
   // A file's bytes give up their list (C350); shared, it is made first.
   if (rawBytes) { fieldsOf.push("case LAB_BYTES_T: lab_dec(((lab_bytes *)c)->list); break;"); if (threads) { sharesOf.push("case LAB_BYTES_T: lab_share(lab__bytes_list(c)); break;"); holdsOf.push("case LAB_BYTES_T: lab__hold(((lab_bytes *)c)->list); break;"); } }
@@ -1647,6 +1658,7 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
     ...([...data.values()].some(stackOf) ? [stackC(TL)] : []),
     ...counts,
     ...(keeps ? [readsC(!!opts.page)] : []),
+    ...(rts.has("handlers.more") ? ["static void lab__hframes_fields(lab_cell *c);"] : []),
     ...(cells ? [`static void lab_fields(lab_cell *c) { switch (c->type) { ${fieldsOf.filter(Boolean).join(" ")} default: break; } }`] : []),
     ...(threads ? [...[...tables.values()].filter(tableUsed).map((t) => `static void lab__share_t${t.index}(lab_cell *c);`), `static void lab_shares(lab_cell *c) { switch (c->type) { ${sharesOf.filter(Boolean).join(" ")} default: break; } }`, `static void lab__holds(lab_cell *c) { switch (c->type) { ${holdsOf.filter(Boolean).join(" ")} default: break; } }`] : []),
     ...(text.some((t) => t.includes("lab_none")) ? [`static ${TL}int lab_none = 0; // no answer inside a search (C166)`] : []),
@@ -3156,6 +3168,14 @@ int main(int argc, char **argv) {
         }
         return checked(`${F}(${args(e.args, pre, d, after).join(", ")})`, "int", pre, d, after);
       }
+      // Without fibers (WebAssembly's scheduler, effects step 4c2) the
+      // program sleeps till then, as wasm-rt.ts's fpark.
+      if (kind === "fpark" && !fibered && !lowered.sim) {
+        rts.add("world.now"); rts.add("world.sleep");
+        const [at] = args(e.args, pre, d, after);
+        pre.push(`${d}lab_world_sleep(${at} - lab_world_now());`);
+        return "0";
+      }
       if (kind === "fpark") {
         rts.add("world.now"); rts.add("world.sleep"); rts.add("fibers.park");
         if (lowered.sim) rts.add("sim.fibers");
@@ -3319,6 +3339,11 @@ int main(int argc, char **argv) {
             let n = effectNums.get(st[2]);
             if (n === undefined) effectNums.set(st[2], (n = effectNums.size));
             const xs = args(e.args, pre, d, after);
+            const more = STACK_MORE[st[1]];
+            if (more) {
+              rts.add("handlers.more");
+              return stated(`${more}(${[String(n), ...(st[1] === "hnear" ? [st[3]] : []), ...xs].join(", ")})`, e.host!.t, pre, d);
+            }
             const c = st[1] === "hpush" ? `lab_handlers_push(${n}, ${xs.length}, (lab_cell *[]){ ${xs.join(", ")} })` : st[1] === "hpop" ? `lab_handlers_pop(${n})` : st[1] === "hhas" ? `lab_handlers_has(${n})` : st[1] === "htake" ? `lab_handlers_take(${n}, ${st[3]})` : st[1] === "hrest" ? `lab_handlers_rest(${n})` : st[1] === "hgive" ? `lab_handlers_give(${n})` : `lab_handlers_case(${n}, ${st[3]})`;
             return stated(c, e.host!.t, pre, d);
           }

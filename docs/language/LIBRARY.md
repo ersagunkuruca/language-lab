@@ -422,7 +422,6 @@ A producer sends items and a consumer receives them; piped joins the two, and th
 
 - **Send** (type). Hands an item onward: piped(producer, consumer) answers it with the consumer's next receive.
 - **Receive** (type). Asks for the next item: piped answers it with some(item) from the producer's next send, or none once the producer has finished.
-- **Pipe** (type). A producer run to its next send: finished, or sent(item, more), where more runs it on to the send after.
 - **piped** : `(() -[Send a, e]-> b, () -[Receive a, e]-> c) -[e]-> c`. Runs the consumer with each receive() answered by the producer's next send(item): some(item), or none once the producer has finished. The producer runs only as far as the consumer asks.
 
 ## Matrices
