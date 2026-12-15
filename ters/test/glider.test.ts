@@ -1,7 +1,9 @@
-// Glider (examples/glider-page, G29a to G29e, GAME-3D-2026-12-11): a paper
-// glider over hills, flown a tick at a time. Interpreted here: it glides
-// down slowly with no key held, trades speed for height nose up and
-// stalls, turns when it leans, crashes on the ground and starts over;
+// Glider (examples/glider-page, G29a to G29e and G31a, GAME-3D-2026-12-11):
+// a glider over hills, flown a tick at a time by the air's push on its
+// four surfaces. Interpreted here: it glides down slowly with no key held,
+// trades speed for height nose up until its wings meet the air past the
+// stall angle and the nose drops, turns when it leans, crashes on the
+// ground and starts over;
 // flying through a ring counts it, landing on the pad after every ring
 // wins, landing anywhere else crashes, and dusk ends the flight; a
 // thermal carries it up, and the motes rise in the thermals.
@@ -24,17 +26,34 @@ const start = r.value(named("start flight")) as Rec;
 const press = (f: Value, key: string) => call("pressed", f, key);
 const lift = (f: Value, key: string) => call("released", f, key);
 const ticks = (f: Value, n: number) => { for (let k = 0; k < n; k++) f = call("ticked", f); return f; };
-// The glider's place, speed, heading and pitch; its height over the ground.
-const plane = (f: Value) => { const g = (f as Rec).fields[0] as Rec, at = g.fields[0] as Rec; return { x: at.fields[0] as number, y: at.fields[1] as number, z: at.fields[2] as number, speed: g.fields[1] as number, heading: g.fields[2] as number, pitch: g.fields[3] as number }; };
+// The glider's place, speed, heading, pitch and lean, and the angle its
+// wings meet the air at (radians); its height over the ground. The glider
+// is (place, velocity, attitude, spin, elevator, aileron), its attitude a
+// quaternion (real, i, j, k).
+const turned = (q: number[], v: number[]) => {
+  const [w, x, y, z] = q, u = [x, y, z];
+  const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const t = cross(u, v).map((c) => 2 * c), ut = cross(u, t);
+  return v.map((c, i) => c + w * t[i] + ut[i]);
+};
+const nums = (v: Value) => (v as Rec).fields as number[];
+const plane = (f: Value) => {
+  const g = (f as Rec).fields[0] as Rec, [x, y, z] = nums(g.fields[0]), v = nums(g.fields[1]), q = nums(g.fields[2]);
+  const nose = turned(q, [0, 0, 1]), roof = turned(q, [0, 1, 0]), wing = turned(q, [1, 0, 0]);
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  return { x, y, z, speed: Math.hypot(...v), heading: Math.atan2(nose[0], nose[2]), pitch: Math.asin(nose[1]), lean: -Math.asin(wing[1]), angle: Math.atan2(-dot(v, roof), dot(v, nose)) };
+};
 const over = (f: Value) => { const g = plane(f); return g.y - (call("height", g.x, g.z) as number); };
 const down = (f: Value) => (f as Rec).fields[3] as number;
 const passed = (f: Value) => (f as Rec).fields[4] as number;
 const ended = (f: Value) => (f as Rec).fields[6] as number;
-// A flight with the glider put somewhere, as the page keeps one:
-// (plane, keys, spare, down, passed, clock, ended).
-const g0 = (start.fields[0] as Rec), v0 = g0.fields[0] as Rec;
+// A flight with the glider put somewhere, flying level at a heading, as
+// the page keeps one: (plane, keys, spare, down, passed, clock, ended,
+// motes, level).
+const g0 = (start.fields[0] as Rec), v0 = g0.fields[0] as Rec, q0 = g0.fields[2] as Rec;
+const vec = (x: number, y: number, z: number): Value => ({ ...v0, fields: [x, y, z] });
 const at = (x: number, y: number, z: number, heading: number, speed: number, rings: number, clock = 0): Value =>
-  ({ ...start, fields: [{ ...g0, fields: [{ ...v0, fields: [x, y, z] }, speed, heading, g0.fields[3], 0] }, start.fields[1], 0, 0, rings, clock, 0, start.fields[7], start.fields[8]] });
+  ({ ...start, fields: [{ ...g0, fields: [vec(x, y, z), vec(speed * Math.sin(heading), 0, speed * Math.cos(heading)), { ...q0, fields: [Math.cos(heading / 2), 0, Math.sin(heading / 2), 0] }, vec(0, 0, 0), g0.fields[4], 0] }, start.fields[1], 0, 0, rings, clock, 0, start.fields[7], start.fields[8]] });
 const ground = (x: number, z: number) => call("height", x, z) as number;
 
 test("glider: checked, and with no key held it glides down slowly and steadily", () => {
@@ -48,19 +67,29 @@ test("glider: checked, and with no key held it glides down slowly and steadily",
   assert.ok(b.speed > 10 && b.speed < 16, `${b.speed}`);
 });
 
-test("glider: nose up trades speed for height, then it stalls and the nose drops", () => {
-  const up = ticks(press(start, "ArrowUp"), 120);
-  assert.ok(plane(up).y > plane(start).y, "climbs at first");
-  assert.ok(plane(up).speed < plane(start).speed, "and slows");
-  const stalled = ticks(up, 240);
-  assert.ok(plane(stalled).speed < 7, `${plane(stalled).speed}`);
-  const after = ticks(lift(stalled, "ArrowUp"), 240);
-  assert.ok(plane(after).speed > 9, "the drop gives the speed back");
+test("glider: nose up trades speed for height, then its wings stall and the nose drops (G31a)", () => {
+  const up = ticks(press(start, "ArrowUp"), 90);
+  assert.ok(plane(up).pitch > 0.15, `noses up: ${plane(up).pitch}`);
+  assert.ok(plane(up).speed < plane(start).speed - 1.5, "and slows");
+  // Held on, the wings meet the air past the stall angle (0.26), lift
+  // little, and the nose falls through the horizon, though up is still held.
+  let f = up, most = 0, n = 0;
+  while (plane(f).pitch > -0.1 && n < 600) { f = call("ticked", f); most = Math.max(most, plane(f).angle); n++; }
+  assert.ok(most > 0.3, `stalled: ${most}`);
+  assert.ok(plane(f).pitch < -0.1, `the nose drops: ${plane(f).pitch}`);
+  const after = ticks(lift(f, "ArrowUp"), 180);
+  assert.ok(plane(after).speed > 10, `the drop gives the speed back: ${plane(after).speed}`);
+  assert.ok(Math.abs(plane(after).angle) < 0.2, `and the air flows smoothly again: ${plane(after).angle}`);
 });
 
 test("glider: leaning right turns it right", () => {
-  const f = ticks(press(start, "d"), 180);
-  assert.ok(plane(f).heading > 0.3, `${plane(f).heading}`);
+  // A second and a half of right: the ailerons lean it; let go, the wings'
+  // tilt brings it slowly back level, and the lean turns it meanwhile.
+  const leaning = ticks(press(start, "d"), 90);
+  assert.ok(plane(leaning).lean > 0.3, `${plane(leaning).lean}`);
+  const f = ticks(lift(leaning, "d"), 180);
+  assert.ok(plane(f).heading > 0.5, `${plane(f).heading}`);
+  assert.ok(plane(f).lean < plane(leaning).lean, "coming level");
   assert.ok(plane(f).x > plane(start).x, "toward +x, its right");
 });
 
@@ -108,7 +137,7 @@ test("glider: flying through the next ring counts it; going round it doesn't", (
 
 test("glider: every ring flown and down on the pad, slow and level, wins", () => {
   // The pad is at (700, 780), running at heading 0.14.
-  const f = ticks(at(700, ground(700, 770) + 0.8, 770, 0.14, 13, 4), 60);
+  const f = ticks(at(700, ground(700, 770) + 0.5, 770, 0.14, 13, 4), 60);
   assert.equal(ended(f), 1);
   assert.equal(down(f), 0);
   const later = ticks(f, 60);
@@ -117,8 +146,8 @@ test("glider: every ring flown and down on the pad, slow and level, wins", () =>
 
 test("glider: down anywhere else, or before every ring, crashes", () => {
   assert.ok(down(ticks(at(300, ground(300, -200) + 0.3, -200, 0, 13, 4), 60)) > 0, "off the pad");
-  assert.ok(down(ticks(at(700, ground(700, 770) + 0.8, 770, 0.14, 13, 3), 60)) > 0, "a ring missed");
-  assert.ok(down(ticks(at(700, ground(700, 770) + 0.8, 770, 0.14, 22, 4), 60)) > 0, "too fast");
+  assert.ok(down(ticks(at(700, ground(700, 770) + 0.5, 770, 0.14, 13, 3), 60)) > 0, "a ring missed");
+  assert.ok(down(ticks(at(700, ground(700, 770) + 0.5, 770, 0.14, 22, 4), 60)) > 0, "too fast");
 });
 
 test("glider: dusk ends a flight still in the air", () => {
@@ -132,9 +161,18 @@ test("glider: a thermal carries it up, still air doesn't", () => {
   assert.ok(Math.abs((call("air", { ...v0, fields: [90, 150, -250] }) as number) - 3.2) < 1e-9);
   assert.equal(call("air", { ...v0, fields: [90, 300, -250] }), 0, "above the thermals' top");
   assert.equal(call("air", { ...v0, fields: [-700, 150, 700] }), 0, "away from every thermal");
-  // Leaning into a turn round the thermal's middle for twenty seconds.
-  const f = ticks(press(at(90 - 30, 150, -250, 0, 12, 1), "d"), 1200);
+  // Circling round the thermal's middle for twenty seconds, held at a lean
+  // of about 0.5 and near 11 m/s, as a pilot would.
+  let f = at(90 - 22, 150, -250, 0, 12, 1);
+  const keys = new Set<string>();
+  const hold = (key: string, on: boolean) => { if (on && !keys.has(key)) { f = press(f, key); keys.add(key); } else if (!on && keys.has(key)) { f = lift(f, key); keys.delete(key); } };
+  for (let k = 0; k < 1200; k++) {
+    const g = plane(f);
+    hold("d", g.lean < 0.45); hold("a", g.lean > 0.55); hold("w", g.speed > 11.5); hold("s", g.speed < 9.5);
+    f = call("ticked", f);
+  }
   assert.ok(plane(f).y > 150 + 10, `${plane(f).y}`);
+  assert.equal(down(f), 0);
 });
 
 test("glider: the motes rise in their thermals and start again at the foot", () => {

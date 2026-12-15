@@ -9,22 +9,38 @@ lasts four minutes and dims over the last two. When it's gone the
 flight ends.
 
 The glider only comes down: nose down to gain speed, nose up to trade
-the speed back for height, and too slow it stalls and the nose drops.
-Left and right lean it, and leaning turns it.
+the speed back for height, and pulled up too far its wings stall and the
+nose drops. Left and right lean it, and leaning turns it. Nothing of this
+is written as a rule: the keys only turn the elevator and the ailerons,
+and the rest comes from the air's push on the glider's surfaces.
 
 This is the 3D game Ersagun chose on 2026-12-11 for the held Game rows
 ([GAME-3D-2026-12-11](../../../docs/design/GAME-3D-2026-12-11.md)).
 Built so far: the flight (G29a), the course, the landing and dusk
 (G29b), thermals (G29c), the hills on a finer grid, shadowed and baked
-(G29d1), the glider's shadow (G29d2), and three courses (G29e). The
-desktop app (G29f) comes next. The
+(G29d1), the glider's shadow (G29d2), three courses (G29e), the desktop
+app (G29f), and the flight worked out from the air's push on each surface
+(G31a). The
 flight starts at 160 m, too low to reach the far rings on one glide:
 circle in a thermal to climb.
 
-- **Flight:** a fixed step of a sixtieth of a second. The speed changes
-  by gravity along the nose and drag against the square of the speed. The
-  heading turns by g·tan(bank)/speed, as a level turn does. The pitch
-  settles back to a glide with no key held.
+- **Flight (G31a):** a fixed step of a sixtieth of a second. The glider
+  is a rigid body: a place and a velocity, an attitude (a quaternion) and
+  a spin about its own three axes. Four flat surfaces carry it, the two
+  wings (tipped up 8.6° toward their tips), the tailplane and the fin.
+  Each tick the air each surface meets (the glider's velocity, plus its
+  spin times the surface's distance from the middle, less the rising air
+  of a thermal) gives that surface an angle to the air and a speed. Lift,
+  square to that air, and drag, against it, are each half the air's
+  density times the speed squared times the area times a coefficient of
+  the angle: in line with it up to the stall angle (15°), with drag from
+  the skin and from the lift, and blending over 6° into a flat plate's
+  (lift sin 2a, drag 1.9 sin² a). The pushes move the glider and, by
+  where they act, turn it. The glide settles at about 12 m/s and 11 m
+  on for every metre down; the stall, the nose dropping, the turn from a
+  lean and the wings coming level by themselves all come out of this.
+  The keys turn the elevator (the whole tailplane, 8° either way) and the
+  ailerons (2.9°, opposite on each wing), a little at a time.
 - **Hills:** `height(x, z)`, a sum of six round hills and a gentle roll,
   sampled on a 129 by 129 grid (`land`, an Array of corners). Each
   corner carries its height and how brightly the low sun lights it: how
@@ -43,7 +59,8 @@ circle in a thermal to climb.
   made in Ters and drawn at its own place and turn.
 - **Thermals:** three rising columns, each strongest at its middle and
   fading to nothing 70 m out and above 280 m. `air(p)` is the sum of
-  their lift where the glider is, added to its climb each tick.
+  their lift where the glider is: air the glider flies through, so it
+  meets its wings from lower down and they lift more.
 - **Motes:** 240 specks of dust drifting up each column, spun around
   it, so a thermal can be seen from far off. Each tick maps the list of
   motes to the next one, and each is drawn as an instance of a small
