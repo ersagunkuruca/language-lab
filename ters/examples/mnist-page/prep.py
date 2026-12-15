@@ -1,14 +1,14 @@
 # Makes digits.bin and digits.b64 for examples/mnist-page from MNIST's four
 # files (https://ossci-datasets.s3.amazonaws.com/mnist/, unzipped):
 #   python3 prep.py <folder with the four files> <out folder>
-# The first 600 training digits and the first 150 test digits, each shrunk
+# The first 6000 training digits and the first 1000 test digits, each shrunk
 # to 14 x 14 by averaging 2 x 2 pixels and kept to 16 shades. Layout: the
 # training count and the test count, two bytes each, high byte first; then
 # for each digit its label byte and 98 bytes of pixels, two to a byte, the
 # first pixel in the high half.
 import base64, sys
 
-TRAIN, TEST = 600, 150
+TRAIN, TEST = 6000, 1000
 src, out = sys.argv[1], sys.argv[2]
 
 def read(name, skip):

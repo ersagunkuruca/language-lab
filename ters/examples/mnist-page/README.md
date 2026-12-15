@@ -7,21 +7,20 @@ by backpropagation and Adam, a batch of 50 digits a frame. It computes in
 products written with `contracted`: the pixels by the hidden weights, the
 hidden units by the output weights, and their transposes on the way back.
 The canvas shows
-30 test digits with the network's guess under each, green when right and
+120 test digits with the network's guess under each, green when right and
 red when not, and the mean loss of each pass over the training digits.
 
     ters build-web examples/mnist-page -o digits.html
 
 Learn runs a batch every frame until Pause. Step runs one batch, and Start
-over goes back to the starting weights. In a browser it names about 130 of
-the 150 test digits right after 5 seconds or so (a batch a frame, at 60
-frames a second). Past that it learns the
-600 training digits by heart: the loss keeps falling, and the test count
-stays put.
+over goes back to the starting weights. A pass over the 6000 training
+digits is 120 batches, two seconds at 60 frames a second. In a browser it
+names about 850 of the 1000 test digits right after the first pass and
+about 900 after eight.
 
 The digits are inside the program, as one base64 text read into an array
-of bytes, so the page loads with nothing to fetch (99 KB). They are MNIST's
-first 600 training digits and first 150 test digits, each shrunk to
+of bytes, so the page loads with nothing to fetch (920 KB). They are
+MNIST's first 6000 training digits and first 1000 test digits, each shrunk to
 14 × 14 by averaging 2 × 2 pixels and kept to 16 shades. `prep.py` makes
 them from MNIST's four files.
 
@@ -33,7 +32,7 @@ PyTorch, is `compiler/gaps/mnist`.
 
 - Data: the MNIST database of handwritten digits, by Yann LeCun, Corinna
   Cortes and Christopher J. C. Burges, licensed under Creative Commons
-  Attribution-Share Alike 3.0. The 750 shrunk digits in this program are
+  Attribution-Share Alike 3.0. The 7000 shrunk digits in this program are
   derived from it and shared under the same licence.
 - Backpropagation: Rumelhart, Hinton and Williams, "Learning
   representations by back-propagating errors" (*Nature*, 1986).
