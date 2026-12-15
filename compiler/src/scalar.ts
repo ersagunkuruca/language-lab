@@ -165,12 +165,6 @@ export function branchesIn(code: Code, roots?: Id[]): boolean {
   if (roots) { const d = dependenciesOfAll(code, roots); return [TOGETHER, RACE, SIMULATED].some((x) => !!x && d.has(x)); }
   return nodesOfKind(code, "call").some((c) => { const r = code.nodes[c.fn]; return r?.kind === "ref" && [TOGETHER, RACE, SIMULATED].includes((r as NodeOf<"ref">).target); });
 }
-// Whether what roots reach starts a fetch in the background: its ticket
-// isn't a moment, which WebAssembly's scheduler can't wait for yet (L57),
-// so compiled JavaScript keeps its own scheduler there (C111).
-export function fetchesIn(code: Code, roots: Id[]): boolean {
-  return dependenciesOfAll(code, roots).has(IO.startFetch as Id);
-}
 // The frames of together and race on WebAssembly's handler stack (C412).
 const BRANCHES = "branches" as Id;
 // The simulated world on WebAssembly (C413): its clock and schedule, and
@@ -5063,6 +5057,18 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // worked out when it is awaited: a timer is ready that long after.
   function branchAwait(tk: SExpr, tt: DType, r: LType, k: Cont, g: SFunc): SExpr {
     const L = (i: number): SExpr => ({ k: "local", i });
+    // A fetch's ticket on JavaScript (C111, effects step 4d): not ready at
+    // a moment known now, so asked again each few milliseconds, parked
+    // between as a timer's branch is; the others go on meanwhile.
+    const fetchC = opts.host ? tt.cases.findIndex((c) => c.variant === TICKET_V.ticket) : -1;
+    if (fetchC >= 0 && !tk2.has(tt)) {
+      const s0 = g.locals.push(tt) - 1, kl0 = g.locals.push(kOf(r)) - 1;
+      tk2.add(tt);
+      const rest = branchAwait(L(s0), tt, r, { direct: L(kl0), gen: (v, tl) => ({ k: "apply", fn: L(kl0), t: kOf(r), args: [v], tail: tl, tmp: g.locals.push(kOf(r)) - 1 }) }, g);
+      tk2.delete(tt);
+      return { k: "let", i: s0, value: tk, body: { k: "let", i: kl0, value: restOf(r, k, g), body: { k: "case", scrut: L(s0), s: g.locals.push(tt) - 1, t: tt, result: "i32",
+        arms: tt.cases.map((_, c) => (c === fetchC ? sCall({ i: fetchAwait(tt, r, g.def) }, [L(s0), L(kl0)]) : rest)) } } };
+    }
     const s = g.locals.push(tt) - 1, now = g.locals.push("f64") - 1, at = g.locals.push("f64") - 1, v = g.locals.push(r) - 1;
     const timer = tt.cases.findIndex((c) => c.variant === TICKET_V.timer), atC = tt.cases.findIndex((c) => c.variant === TICKET_V.at), first = tt.cases.findIndex((c) => c.variant === TICKET_V.firstReady);
     const fl = (c: number, i: number): SExpr => ({ k: "field", rec: L(s), t: tt, c, i });
@@ -5083,6 +5089,24 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const sleep: SExpr = parkThen(L(at), (tl) => ({ k: "apply", fn: L(kl), t: kt, args: [L(v)], tail: tl, tmp: g.locals.push(kt) - 1 }), g);
     return { k: "let", i: s, value: tk, body: { k: "let", i: now, value: { k: "world", op: "now", aborts: false, args: [], t: "f64" }, body: { k: "let", i: at, value: when,
       body: { k: "let", i: v, value, body: { k: "let", i: kl, value: kv, body: { k: "if", cond: { k: "rt", fn: `hhas:${BRANCHES}`, args: [], host: { t: "i32", partial: false } }, then: park, else: sleep, t: "i32" } } } } } };
+  }
+  const tk2 = new Set<DType>();
+  // A fetch awaited in a branch (or outside every one): ready, its text
+  // to the rest; else parked 5 ms and asked again, as the runtime's own
+  // await polls (core-rt.ts `awaited`).
+  function fetchAwait(tt: DType, r: LType, def: Id): number {
+    const kt = kOf(r), name = `fetch await.${tt.key}.${typeof r === "string" ? r : r.key}`;
+    const had = funcs.findIndex((x) => x.name === name);
+    if (had >= 0) return had;
+    const g = simFn(name, def, [tt, kt], "i32"), L = (i: number): SExpr => ({ k: "local", i });
+    const at = g.locals.push("f64") - 1, pt = branchPark();
+    const again = madeClosure(branchThunk(), [L(0), L(1)], [tt, kt], `${name}.again`, def, ["i32"], "i32", true, (cap) => sCall(g, [cap(0), cap(1)], true));
+    const park: SExpr = { k: "apply", fn: { k: "rt", fn: `handler:${BRANCHES}:0`, args: [], host: { t: pt, partial: false } }, t: pt, args: [L(at), again], tail: true, tmp: g.locals.push(pt) - 1 };
+    const sleep = parkThen(L(at), (tl) => sCall(g, [L(0), L(1)], tl), g);
+    const got: SExpr = { k: "apply", fn: L(1), t: kt, args: [{ k: "world", op: "fetched", aborts: true, args: [L(0)], t: r }], tail: true, tmp: g.locals.push(kt) - 1 };
+    g.body = sIf({ k: "world", op: "pending", aborts: true, args: [L(0)], t: "i32" },
+      { k: "let", i: at, value: sOp("add", { k: "world", op: "now", aborts: false, args: [], t: "f64" }, sNum(5)), body: sIf(sRt(`hhas:${BRANCHES}`), park, sleep, "i32") }, got, "i32");
+    return g.i;
   }
   // A parked rest (given a dummy), and the queue of them by moment.
   const branchThunk = (): FType => kOf("i32");

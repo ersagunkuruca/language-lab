@@ -68,7 +68,7 @@ import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/p
 import { markZipped, zippedArrays } from "./zipped-arrays.ts";
 import { earlyAnd } from "./early-and.ts";
 import { intArgs } from "./int-args.ts";
-import { ARRAY_RT, emptyArray, isArray, isDual, isTable, endsAsBefore, fails, keyList, kids, listSteps, mapKids, RT, isData, isFloat32, isFn, isRecord, lowerScalar, branchesIn, fetchesIn, oneSchedulerOn, mapsFromBack, poolHeld, type AType, type CoreIR, type FType, type LType, type Op, type RType, type SExpr, type SFunc, type TType } from "./scalar.ts";
+import { ARRAY_RT, emptyArray, isArray, isDual, isTable, endsAsBefore, fails, keyList, kids, listSteps, mapKids, RT, isData, isFloat32, isFn, isRecord, lowerScalar, branchesIn, oneSchedulerOn, mapsFromBack, poolHeld, type AType, type CoreIR, type FType, type LType, type Op, type RType, type SExpr, type SFunc, type TType } from "./scalar.ts";
 import type { Type } from "../../ters/src/lang/types.ts";
 import { runtime } from "./wasm-rt.ts";
 import { siteOf, STOPS } from "./stops.ts";
@@ -1132,7 +1132,7 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
   // its handlers are put in.
   ({ code, info, names } = overLiterals(`lowering's front ${roots.join(" ")}`, { code, info, names }, () => front(code, info, names, roots)));
   let f = overLiterals(`handlers put in ${roots.join(" ")}`, { code, info, names }, () => { const fu = fusedProgram(code, info, names); const se = withSearches(fu.code, fu.info, fu.names, roots); return envSet("TERS_NO_EVIDENCE") ? se : withEvidence(se.code, se.info, se.names, roots); });
-  let oneScheduler = oneSchedulerOn() && branchesIn(code, roots) && !fetchesIn(code, roots);
+  let oneScheduler = oneSchedulerOn() && branchesIn(code, roots);
   const lowerF = () => lowerScalar(f.code, endsAsBefore(given, f.info), f.names, roots, { data: true, host: true, baked: true, ...(oneScheduler ? { handlers: true, passing: true } : {}), printed: (c, id) => planOf(c, `solve:${id}`) !== null });
   const refused = () => roots.some((r) => !ir.funcs.some((g) => g.def === r && !g.inner));
   let ir = lowerF();
