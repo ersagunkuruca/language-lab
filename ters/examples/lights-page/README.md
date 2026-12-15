@@ -1,10 +1,11 @@
 # lights-page: Lights and panes
 
 A dark room: a back wall with plain pillars in front of it, lit by three
-lamps that flicker each on its own. Twelve panes of tinted glass stand
-at their own depths and turn slowly, and three hundred sparks of light
-drift among them. Drag to move the nearest lamp: its soft shadows past
-the pillars and its light through the panes follow it.
+lamps, each travelling on its own slow path, so the shadows and streaks
+past the pillars swing round. Twelve panes of tinted glass stand at
+their own depths and turn slowly, and sixty sparks of light drift among
+them. Drag to move the nearest lamp; let go and it goes on along its
+path from there.
 
 It is the example of light in the GPU rows (BACKLOG G15 to G18, G26).
 
