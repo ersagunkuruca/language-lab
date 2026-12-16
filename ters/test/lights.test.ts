@@ -1,4 +1,4 @@
-// Lights and panes (examples/lights-page, G28b): tinted panes at their
+// Lights and panes as it was on 2026-12-15 (compiler/test/programs/lights-gpu, G28b): tinted panes at their
 // depths and sparks among them, each lamp's shadow map keeping the panes'
 // depth and tint. Interpreted here: the panes and sparks, the passes, and
 // light through a pane coloured by it. These were rain-page's fronds tests
@@ -15,7 +15,7 @@ import { rasterize } from "../src/lang/raster.ts";
 import { FALSE, FRAME_V } from "../src/lang/std.ts";
 import { listOf } from "../src/lang/std-values.ts";
 
-const p = loadProgram(join(import.meta.dirname, "../examples/lights-page"));
+const p = loadProgram(join(import.meta.dirname, "../../compiler/test/programs/lights-gpu"));
 // The back wall's lightmap and the pillars' field traced small: the
 // evaluator takes about 25 ms a texel, and no test here reads them.
 for (const [n, v] of [["wall width", 16], ["wall height", 12], ["field width", 16], ["field height", 12]] as const) {

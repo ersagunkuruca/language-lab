@@ -1,4 +1,4 @@
-// Baked lightmaps (G17, LIGHTMAPS.md): lights-page's back wall is lit by its
+// Baked lightmaps (G17, LIGHTMAPS.md): lights-gpu's back wall is lit by its
 // lamps, soft shadows and occlusion traced for each texel, seconds of
 // work compiled. The compiler weighs it (bake-file.ts bakedPage) and bakes
 // it to a file the page carries; held at start, the page traces it as it
@@ -26,11 +26,11 @@ const chromiumPath = (): string | undefined => {
 };
 const exe = chromiumPath();
 
-// lights-page's first picture, drawn once at the start, its wall and field
+// lights-gpu's first picture, drawn once at the start, its wall and field
 // baked or, every answer held at start, traced as the page loads.
 function still(held: boolean): { html: string; decisions: string[] } {
   const program = join(dir, held ? "lights-held" : "lights"), out = `${program}.html`;
-  cpSync(join(import.meta.dirname, "../../ters/examples/lights-page"), program, { recursive: true });
+  cpSync(join(import.meta.dirname, "programs/lights-gpu"), program, { recursive: true });
   const s = new Session(program);
   s.remove("main");
   s.define("main", "function", []);
@@ -46,7 +46,7 @@ function still(held: boolean): { html: string; decisions: string[] } {
 }
 const baked = still(false), traced = still(true);
 
-test("lights-page's back wall is baked to a file its page carries, the compiler's choice (G17)", () => {
+test("lights-gpu's back wall is baked to a file its page carries, the compiler's choice (G17)", () => {
   assert.deepEqual(baked.decisions.filter((l) => / way: back wall's answer: /.test(l)).map((l) => l.replace(/^\S+ /, "")), ["way: back wall's answer: baked to a file; among at start, baked to a file; target JavaScript page"]);
   assert.match(readFileSync(baked.html, "utf8"), /baked\/[0-9a-f]{24}\.bin/);
   assert.doesNotMatch(readFileSync(traced.html, "utf8"), /baked\/[0-9a-f]{24}\.bin/);
@@ -54,7 +54,7 @@ test("lights-page's back wall is baked to a file its page carries, the compiler'
   // the panes, the sparks, the panes in each lamp's shadow map): the
   // sparks' within reach is one loop
   // over a list kept as written (library-reps.ts), not an array of List.
-  const draws = drawsIn(join(import.meta.dirname, "../../ters/examples/lights-page"), "frame of");
+  const draws = drawsIn(join(import.meta.dirname, "programs/lights-gpu"), "frame of");
   for (const p of [baked.html, traced.html]) assert.equal((readFileSync(p, "utf8").match(/@fragment/g) ?? []).length, draws);
 });
 
@@ -63,8 +63,8 @@ test("lights-page's back wall is baked to a file its page carries, the compiler'
 // distance is exact: less than 0 inside a pillar, the way to the nearest
 // edge outside. The field is computed (or baked) as the weighing says, and
 // the room stays on the GPU (above: every draw's fragment).
-test("lights-page's sparks' shadows march the pillars' distance, kept as samples (G18c, G18d)", () => {
-  const s = new Session(join(import.meta.dirname, "../../ters/examples/lights-page"));
+test("lights-gpu's sparks' shadows march the pillars' distance, kept as samples (G18c, G18d)", () => {
+  const s = new Session(join(import.meta.dirname, "programs/lights-gpu"));
   const value = (e: string) => /= (.+) : (Float64|Int)$/m.exec(s.eval(e))![1];
   // Inside the pillar at 0.3 (0.035 each side of its middle), and 0.1
   // above the top of it (0.62 high).
@@ -74,7 +74,7 @@ test("lights-page's sparks' shadows march the pillars' distance, kept as samples
   assert.equal(baked.decisions.filter((l) => / way: pillar field's answer: /.test(l)).length, 1);
 });
 
-test("lights-page's picture is the same with its wall baked or traced at start (G17)", { skip: !exe && "no Chromium" }, async () => {
+test("lights-gpu's picture is the same with its wall baked or traced at start (G17)", { skip: !exe && "no Chromium" }, async () => {
   const { chromium } = await import("../../ters/node_modules/playwright-core/index.mjs");
   const browser = await chromium.launch({ executablePath: exe, args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader"] });
   const picture = async (html: string) => {

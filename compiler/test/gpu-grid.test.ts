@@ -1,4 +1,4 @@
-// The grid (G15b2, LIGHTS.md): lights-page's room sums the glow of the
+// The grid (G15b2, LIGHTS.md): lights-gpu's room sums the glow of the
 // sparks within reach of each place on it. Its fragment reads only the
 // sparks filed in its place's cell of a grid over their places, which
 // two compute passes build when the sparks move (gpu-draws.ts,
@@ -25,11 +25,11 @@ const chromiumPath = (): string | undefined => {
 };
 const exe = chromiumPath();
 
-// lights-page's first picture, drawn once at the start: no ticks, so both
+// lights-gpu's first picture, drawn once at the start: no ticks, so both
 // pages draw the same sparks.
 function still(held?: (lines: string[]) => void): string {
   const program = join(dir, held ? "lights-held" : "lights"), out = `${program}.html`;
-  cpSync(join(import.meta.dirname, "../../ters/examples/lights-page"), program, { recursive: true });
+  cpSync(join(import.meta.dirname, "programs/lights-gpu"), program, { recursive: true });
   const s = new Session(program);
   s.remove("main");
   s.define("main", "function", []);
@@ -48,7 +48,7 @@ function still(held?: (lines: string[]) => void): string {
 }
 const html = still();
 
-test("lights-page's room reads its sparks by cell of a grid two passes build (G15b2)", () => {
+test("lights-gpu's room reads its sparks by cell of a grid two passes build (G15b2)", () => {
   const page = readFileSync(html, "utf8");
   assert.equal((page.match(/fn lab_grid\d+_bounds\(/g) ?? []).length, 1);
   assert.equal((page.match(/fn lab_grid\d+_main\(/g) ?? []).length, 1);
@@ -59,7 +59,7 @@ test("lights-page's room reads its sparks by cell of a grid two passes build (G1
 // The grid is the compiler's choice, written in the program's decisions
 // (G15b2b) by the within reach call as written: a person may hold it to
 // every item, no grid.
-test("lights-page's within reach is a decisions entry, held to every item it has no grid (G15b2b)", () => {
+test("lights-gpu's within reach is a decisions entry, held to every item it has no grid (G15b2b)", () => {
   let entry = "";
   const page = readFileSync(still((lines) => {
     const at = lines.findIndex((l) => / way: room colour's items within reach: /.test(l));
@@ -77,7 +77,7 @@ test("lights-page's within reach is a decisions entry, held to every item it has
   assert.deepEqual(said, [`held   ${entry.split(" ")[1]} (JavaScript page): every item read, where the compiler would read them by a grid`]);
 });
 
-test("lights-page's room by the grid is the picture drawn reading every spark (G15b2)", { skip: !exe && "no Chromium" }, async () => {
+test("lights-gpu's room by the grid is the picture drawn reading every spark (G15b2)", { skip: !exe && "no Chromium" }, async () => {
   const { chromium } = await import("../../ters/node_modules/playwright-core/index.mjs");
   const browser = await chromium.launch({ executablePath: exe, args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader"] });
   const picture = async (off: boolean) => {
