@@ -14,6 +14,7 @@ import { nearByPlaces, nearOnGrid } from "../src/lang/near-grid.ts";
 import { shareFoldItems } from "../../compiler/src/fold-items.ts";
 import { fuseWalks } from "../../compiler/src/fuse-walks.ts";
 import { replaceReads } from "../../compiler/src/replace-reads.ts";
+import { withCarriedFolds } from "../../compiler/src/carried-folds.ts";
 import { poolShapes } from "../../compiler/src/pool-shapes.ts";
 import { firstSorted } from "../../compiler/src/first-sorted.ts";
 import { intCases, usesIntCases } from "../src/lang/int-cases.ts";
@@ -132,8 +133,12 @@ function sameNames(a: Names, b: Names): boolean {
 function representedIn<P extends Program>(p00: P, main: Id, hostMaps: boolean, tables: boolean, sound: boolean, dataKeys: boolean): P {
   // A match on an Int's cases written out on Int first (int-cases.ts,
   // L249b): what it gives is a Nat, stored as the chooser picks.
-  const cased = usesIntCases(p00.code) ? intCases(p00.code, p00.info, p00.names) : null;
-  const p03 = cased ? { ...p00, ...cased } : p00;
+  // A fold carrying a value along the items, plain recursion
+  // (carried-folds.ts, I1250), before its lists are chosen a store.
+  const carried = withCarriedFolds(p00.code, p00.info, p00.names);
+  const p04 = carried.code !== p00.code ? { ...p00, ...carried, own: [...p00.own, ...carried.code.defs.filter((d) => !p00.code.defs.includes(d))] } : p00;
+  const cased = usesIntCases(p04.code) ? intCases(p04.code, p04.info, p04.names) : null;
+  const p03 = cased ? { ...p04, ...cased } : p04;
   // A search given by name, all(meeting), written in place (I491).
   const inPlace = usesSearchesByName(p03.code) ? searchesInPlace(p03.code, p03.info, p03.names) : null;
   const p02 = inPlace ? { ...p03, ...inPlace } : p03;

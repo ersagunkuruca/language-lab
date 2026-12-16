@@ -54,6 +54,7 @@ import { useDirections } from "../../ters/src/lang/directions.ts";
 import { withInverses } from "./inverses.ts";
 import { withOperationLambdas } from "./operation-values.ts";
 import { withCharacterMaps } from "./character-maps.ts";
+import { withCarriedFolds } from "./carried-folds.ts";
 import { withLiteralCalls } from "./literal-calls.ts";
 import { hoistInvariants } from "./hoist.ts";
 import { idsSeeded, ownerOfTypeParts, subtree, type Code, type Id, type NodeOf, type Use, nodeIds } from "../../ters/src/model.ts";
@@ -1296,7 +1297,10 @@ function front(code: Code, info: Info, names: Record<Id, string>, roots: Id[]): 
   ({ code, info, names } = withOperationLambdas(code, info, names));
   // A map over a text's characters, a fold over them (character-maps.ts,
   // C239): one walk over the text, no list of one-character texts.
-  return withCharacterMaps(code, info, names);
+  ({ code, info, names } = withCharacterMaps(code, info, names));
+  // A fold carrying a value along the items, plain recursion
+  // (carried-folds.ts, I1250).
+  return withCarriedFolds(code, info, names);
 }
 
 // `array of` a written list: `array.ofItems`, its items handed as they
