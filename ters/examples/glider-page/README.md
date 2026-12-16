@@ -8,9 +8,10 @@ crash, and the flight starts over a second and a half later. The light
 lasts four minutes and dims over the last two. When it's gone the
 flight ends.
 
-The glider only comes down: nose down to gain speed, nose up to trade
-the speed back for height, and pulled up too far its wings stall and the
-nose drops. Left and right lean it, and leaning turns it. Nothing of this
+Nose down to gain speed, nose up to trade the speed back for height,
+and pulled up too far its wings stall and the nose drops. The keys work
+as a pilot's stick (G31e): up or W pushes the nose down, down or S pulls
+it up. Left and right (A and D) lean it, and leaning turns it. Nothing of this
 is written as a rule: the keys only turn the elevator and the ailerons,
 and the rest comes from the air's push on the glider's surfaces.
 
