@@ -71,24 +71,31 @@ test("glider: checked, and with no key held it glides down slowly and steadily",
 
 test("glider: a dive and a pull-up give back nearly all the height (G31c)", () => {
   const settled = ticks(start, 300), y0 = plane(settled).y;
-  const dived = ticks(press(settled, "ArrowDown"), 180);
+  const dived = ticks(press(settled, "ArrowUp"), 180);
   assert.ok(plane(dived).y < y0 - 15 && plane(dived).speed > 20, `${plane(dived).y} ${plane(dived).speed}`);
-  let f = press(lift(dived, "ArrowDown"), "ArrowUp"), top = -Infinity;
+  let f = press(lift(dived, "ArrowUp"), "ArrowDown"), top = -Infinity;
   for (let k = 0; k < 400; k++) { f = call("ticked", f); top = Math.max(top, plane(f).y); }
   assert.ok(top > y0 - 3, `${top} against ${y0}`);
 });
 
+test("glider: as a pilot's stick, up or W pushes the nose down and down or S pulls it up (G31e)", () => {
+  for (const [key, sign] of [["w", -1], ["ArrowUp", -1], ["s", 1], ["ArrowDown", 1]] as const) {
+    const f = ticks(press(start, key), 30);
+    assert.ok(sign * (plane(f).pitch - plane(start).pitch) > 0.02, `${key}: ${plane(f).pitch}`);
+  }
+});
+
 test("glider: nose up trades speed for height, then its wings stall and the nose drops (G31a)", () => {
-  const up = ticks(press(start, "ArrowUp"), 90);
+  const up = ticks(press(start, "ArrowDown"), 90);
   assert.ok(plane(up).pitch > 0.15, `noses up: ${plane(up).pitch}`);
   assert.ok(plane(up).speed < plane(start).speed - 1.5, "and slows");
   // Held on, the wings meet the air past the stall angle (0.26), lift
-  // little, and the nose falls through the horizon, though up is still held.
+  // little, and the nose falls through the horizon, though down (S) is still held.
   let f = up, most = 0, n = 0;
   while (plane(f).pitch > -0.1 && n < 600) { f = call("ticked", f); most = Math.max(most, plane(f).angle); n++; }
   assert.ok(most > 0.3, `stalled: ${most}`);
   assert.ok(plane(f).pitch < -0.1, `the nose drops: ${plane(f).pitch}`);
-  const after = ticks(lift(f, "ArrowUp"), 180);
+  const after = ticks(lift(f, "ArrowDown"), 180);
   assert.ok(plane(after).speed > 10, `the drop gives the speed back: ${plane(after).speed}`);
   assert.ok(Math.abs(plane(after).angle) < 0.2, `and the air flows smoothly again: ${plane(after).angle}`);
 });
@@ -105,7 +112,7 @@ test("glider: leaning right turns it right", () => {
 });
 
 test("glider: diving into the ground crashes it, and it starts over", () => {
-  let f = press(start, "s");
+  let f = press(start, "w");
   let n = 0;
   while (down(f) === 0 && n < 3000) { f = call("ticked", f); n++; }
   assert.ok(down(f) > 0, "crashed");
@@ -189,7 +196,7 @@ test("glider: a thermal carries it up, still air doesn't", () => {
   const hold = (key: string, on: boolean) => { if (on && !keys.has(key)) { f = press(f, key); keys.add(key); } else if (!on && keys.has(key)) { f = lift(f, key); keys.delete(key); } };
   for (let k = 0; k < 1200; k++) {
     const g = plane(f);
-    hold("d", g.lean < 0.45); hold("a", g.lean > 0.55); hold("w", g.speed > 11.5); hold("s", g.speed < 9.5);
+    hold("d", g.lean < 0.45); hold("a", g.lean > 0.55); hold("s", g.speed > 11.5); hold("w", g.speed < 9.5);
     f = call("ticked", f);
   }
   assert.ok(plane(f).y > 75 + 10, `${plane(f).y}`);
