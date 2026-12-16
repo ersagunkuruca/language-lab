@@ -3,7 +3,7 @@
 Fly a paper glider through four rings in order, then land on the pad
 before dusk. The next ring is gold, flown rings are green, and the rest
 are white. A landing counts only on the pad, after every ring, under
-16 m/s and with the wings level. Touching the ground anywhere else is a
+20 m/s and with the wings level. Touching the ground anywhere else is a
 crash, and the flight starts over a second and a half later. The light
 lasts four minutes and dims over the last two. When it's gone the
 flight ends.
@@ -33,7 +33,8 @@ second ring on one glide: circle in a thermal to climb.
   of a thermal) gives that surface an angle to the air and a speed. Lift,
   square to that air, and drag, against it, are each half the air's
   density times the speed squared times the area times a coefficient of
-  the angle: in line with it up to the stall angle (15°), with drag from
+  the angle: in line with it up to the stall angle (20°; a real wing
+  stalls nearer 15°, later is kinder to a player), with drag from
   the skin and from the lift, and blending over 6° into a flat plate's
   (lift sin 2a, drag 1.9 sin² a). The pushes move the glider and, by
   where they act, turn it. The glide settles at about 12 m/s and 11 m
@@ -41,6 +42,13 @@ second ring on one glide: circle in a thermal to climb.
   lean and the wings coming level by themselves all come out of this.
   The keys turn the elevator (the whole tailplane, 8° either way) and the
   ailerons (2.9°, opposite on each wing), a little at a time.
+- **Engine (G31c):** unseen, it pushes along the nose: 6 N always, and
+  as much again as the lift is costing in drag. A plain glider loses
+  about 17 m of height in a dive and a pull-up; with the engine it comes
+  back to about where it started, so speed can be spent on height and
+  height on speed, and only the skin's drag is lost. In still air it
+  still sinks about a quarter of a metre a second (Ersagun 2026-12-15:
+  help the player, don't lose their energy).
 - **Hills:** `height(x, z)`, a sum of six round hills and a gentle roll,
   sampled on a 129 by 129 grid (`land`, an Array of corners). Each
   corner carries its height and how brightly the low sun lights it: how
@@ -58,7 +66,7 @@ second ring on one glide: circle in a thermal to climb.
   inside its rim (a segment against a disc). Each ring is a torus mesh
   made in Ters and drawn at its own place and turn.
 - **Thermals:** three rising columns, each strongest at its middle and
-  fading to nothing 50 m out and above 140 m. `air(p)` is the sum of
+  fading to nothing 60 m out and above 140 m. `air(p)` is the sum of
   their lift where the glider is: air the glider flies through, so it
   meets its wings from lower down and they lift more.
 - **Motes:** 240 specks of dust drifting up each column, spun around
@@ -77,7 +85,7 @@ second ring on one glide: circle in a thermal to climb.
   Rings are 12 m round. The pad is 160 m long and 24 m wide: a glider
   floats a long way before it settles. A scripted pilot in the
   evaluator (project files, `game-glider/g31a/ap.ts`), steering only
-  with the keys, wins each one, with 1:37, 0:14 and 1:57 of light to
+  with the keys, wins each one, with 2:21, 1:10 and 2:25 of light to
   spare: for it the weaker air of the second costs the most.
 - **Picture:** one pass with depth. The hills and the glider are drawn
   through a chase camera, in perspective with w set to the distance so
