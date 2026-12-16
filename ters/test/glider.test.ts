@@ -155,6 +155,18 @@ test("glider: the ground it touches is the ground drawn, and the hills shade the
   assert.equal(call("in sun", 130, ground(130, 75), 75), 1, "its sunny side");
 });
 
+test("glider: the land is rough at every scale, but level around the pad (G31f)", () => {
+  // The pad's ground is flat to its ends and a little past them.
+  const level = ground(350, 390);
+  for (const a of [-80, -40, 0, 50, 80]) for (const c of [-12, 0, 12])
+    assert.ok(Math.abs(ground(350 + Math.sin(0.14) * a + Math.cos(0.14) * c, 390 + Math.cos(0.14) * a - Math.sin(0.14) * c) - level) < 1e-9, `${a}, ${c}`);
+  // Away from it, the ground changes over a few metres as well as over
+  // a hundred: a small bump's worth between points 10 m apart.
+  let small = 0;
+  for (let x = -400; x < 0; x += 37) for (let z = -400; z < 0; z += 41) small = Math.max(small, Math.abs(ground(x + 10, z) - 2 * ground(x + 5, z) + ground(x, z)));
+  assert.ok(small > 0.1, `${small}`);
+});
+
 test("glider: flying through the next ring counts it; going round it doesn't", () => {
   // The first ring's middle is (0, 65, -200), facing north (+z), 12 m round.
   assert.equal(passed(ticks(at(0, 65, -202, 0, 14, 0), 20)), 1);
