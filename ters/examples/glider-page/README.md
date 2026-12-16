@@ -50,7 +50,15 @@ second ring on one glide: circle in a thermal to climb.
   height on speed, and only the skin's drag is lost. In still air it
   still sinks about a quarter of a metre a second (Ersagun 2026-12-15:
   help the player, don't lose their energy).
-- **Hills:** `height(x, z)`, a sum of six round hills and a gentle roll,
+- **Hills:** `height(x, z)`, a sum of six round hills made rough by four
+  layers of smooth noise (G31f, Ersagun 2026-12-16: more detail), each
+  half as wide and half as high as the one before, from 110 m swells
+  of 9 m to 14 m bumps. The noise is value noise: a height fixed at
+  each whole-numbered corner by scrambling whole numbers (exact in
+  Float32 too, so the GPU, which reads `height` to lay the pad, the
+  motes and the shadow, agrees with the CPU), blended smoothly between
+  them, each layer turned so no two line up. Around the pad the land is
+  levelled to the pad's height, blending back over 80 m. All of it is
   sampled on a 129 by 129 grid (`land`, an Array of corners). Each
   corner carries its height and how brightly the low sun lights it: how
   squarely its slope faces the sun, and nothing of the sun where a walk
