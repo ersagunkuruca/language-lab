@@ -120,6 +120,15 @@ test("glider: the hills' mesh is a 129 by 129 grid of corners, two triangles a s
   const count = (l: Value) => { let k = 0; for (let c = l as Rec; c.fields.length; c = c.fields[1] as Rec) k++; return k; };
   assert.equal(count(m.fields[0]), 129 * 129);
   assert.equal(count(m.fields[1]), 128 * 128 * 6);
+  // Each corner is drawn where the ground it stands for is: the grid is
+  // 1,000 m square, its corners 7.8125 m apart (G31b halved the world but
+  // left the drawn hills twice as wide, so the pad sank under them).
+  for (const k of [0, 128, 129 * 64 + 64, 129 * 100 + 108, 129 * 129 - 1]) {
+    const s = call("spot at", k) as Rec, [x, y, z] = s.fields as number[];
+    assert.equal(x, (k % 129) * 7.8125 - 500, `x of ${k}`);
+    assert.equal(z, Math.floor(k / 129) * 7.8125 - 500, `z of ${k}`);
+    assert.ok(Math.abs(y - ground(x, z)) < 1e-3, `y of ${k}`);
+  }
 });
 
 test("glider: the ground it touches is the ground drawn, and the hills shade the low sun (G29d1)", () => {
