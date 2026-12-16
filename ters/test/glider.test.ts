@@ -58,13 +58,24 @@ const ground = (x: number, z: number) => call("height", x, z) as number;
 
 test("glider: checked, and with no key held it glides down slowly and steadily", () => {
   assert.deepEqual(info.errors.map((e) => e.message), []);
-  const f = ticks(start, 600);
+  const f = ticks(start, 600), g = ticks(start, 3600);
   const a = plane(start), b = plane(f);
   assert.equal(down(f), 0);
-  // Ten seconds of glide: about 130 metres on, a few metres down.
+  // Ten seconds of glide: about 120 metres on; the small engine (G31c)
+  // keeps it from coming down more than a few metres a minute.
   assert.ok(Math.hypot(b.x - a.x, b.z - a.z) > 100, `${b.z - a.z}`);
-  assert.ok(a.y - b.y > 3 && a.y - b.y < 25, `${a.y - b.y}`);
-  assert.ok(b.speed > 10 && b.speed < 16, `${b.speed}`);
+  assert.ok(a.y - b.y > -5 && a.y - b.y < 10, `${a.y - b.y}`);
+  assert.ok(b.speed > 9 && b.speed < 16, `${b.speed}`);
+  assert.ok(a.y - plane(g).y > 3 && a.y - plane(g).y < 30, `a minute: ${a.y - plane(g).y}`);
+});
+
+test("glider: a dive and a pull-up give back nearly all the height (G31c)", () => {
+  const settled = ticks(start, 300), y0 = plane(settled).y;
+  const dived = ticks(press(settled, "ArrowDown"), 180);
+  assert.ok(plane(dived).y < y0 - 15 && plane(dived).speed > 20, `${plane(dived).y} ${plane(dived).speed}`);
+  let f = press(lift(dived, "ArrowDown"), "ArrowUp"), top = -Infinity;
+  for (let k = 0; k < 400; k++) { f = call("ticked", f); top = Math.max(top, plane(f).y); }
+  assert.ok(top > y0 - 3, `${top} against ${y0}`);
 });
 
 test("glider: nose up trades speed for height, then its wings stall and the nose drops (G31a)", () => {
@@ -137,7 +148,7 @@ test("glider: flying through the next ring counts it; going round it doesn't", (
 
 test("glider: every ring flown and down on the pad, slow and level, wins", () => {
   // The pad is at (350, 390), running at heading 0.14, 160 m long.
-  const f = ticks(at(350, ground(350, 385) + 0.5, 385, 0.14, 13, 4), 60);
+  const f = ticks(at(350, ground(350, 385) + 0.5, 385, 0.14, 17, 4), 60);
   assert.equal(ended(f), 1);
   assert.equal(down(f), 0);
   const later = ticks(f, 60);
@@ -148,7 +159,7 @@ test("glider: down anywhere else, or before every ring, crashes", () => {
   assert.ok(down(ticks(at(150, ground(150, -100) + 0.3, -100, 0, 13, 4), 60)) > 0, "off the pad");
   assert.ok(down(ticks(at(350 + 0.14 * 90, ground(362.6, 480) + 0.3, 480, 0.14, 13, 4), 60)) > 0, "past its end");
   assert.ok(down(ticks(at(350, ground(350, 385) + 0.5, 385, 0.14, 13, 3), 60)) > 0, "a ring missed");
-  assert.ok(down(ticks(at(350, ground(350, 385) + 0.5, 385, 0.14, 22, 4), 60)) > 0, "too fast");
+  assert.ok(down(ticks(at(350, ground(350, 385) + 0.5, 385, 0.14, 24, 4), 60)) > 0, "too fast");
 });
 
 test("glider: dusk ends a flight still in the air", () => {
