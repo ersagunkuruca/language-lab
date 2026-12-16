@@ -425,14 +425,14 @@ async function stepOrder() {
   if ((await first()) !== was) errors.push(`${where}: one Undo doesn't put the order back`);
   // A dot put on a wire is a let among the steps: the steps keep their
   // numbers (it took them all away, I281).
-  await p.locator('[data-set="program"]', { hasText: "Eight queens" }).first().click();
+  await p.locator('[data-set="program"]', { hasText: "Run backwards" }).first().click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   const count = () => p.locator(".p-graph svg.canvas > g.world g:has(> rect.order) text.portl").count();
   const before = await count();
   await p.locator(".p-graph svg.canvas > g.world [data-edge]").nth(3).click({ force: true });
-  if (!(await p.locator(".status[role=status]").innerText()).startsWith("Put a dot")) errors.push(`${where}: a click on a wire of Eight queens' main put no dot on it`);
+  if (!(await p.locator(".status[role=status]").innerText()).startsWith("Put a dot")) errors.push(`${where}: a click on a wire of Run backwards' main put no dot on it`);
   // A dot's let is numbered as a step too (graph one drawing, 11-14).
-  else if (before < 4 || (await count()) < before) errors.push(`${where}: Eight queens' main numbers ${before} steps, and ${await count()} with a dot on a wire`);
+  else if (before < 4 || (await count()) < before) errors.push(`${where}: Run backwards' main numbers ${before} steps, and ${await count()} with a dot on a wire`);
   await p.locator('button[data-act="undo"]').first().click();
   // count's action taken off its input lies loose where it was, and wires
   // back in by its frame's end (I286).
@@ -920,7 +920,7 @@ async function pagePreview() {
   await f.locator("#roll").click();
   if (!(await says("Rolls: 102;"))) errors.push(`${where}: Roll after going back to main: the page says ${await status()}`);
   // Another program and back: the page is as it was, and still answers.
-  await p.locator('[data-set="program"][data-value="calculus-text"]').click();
+  await p.locator('[data-set="program"][data-value="backwards"]').click();
   await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
   if (!(await says("Rolls: 102;"))) errors.push(`${where}: after another program and back the page says ${await status()}`);
   await f.locator("#roll").click();
