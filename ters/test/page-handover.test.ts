@@ -33,7 +33,7 @@ test("dice goes compiled with its rolls, and on compiled after a pause and a ste
   // and dice's first drawing in Node can be (CI, 2026-11-16).
   (e.window as unknown as { tersDrawWithin?: number }).tersDrawWithin = 60_000;
   try {
-    await e.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
+    await e.locator('[data-set="program"]', { hasText: "Two dice" }).click();
     const frame = () => (e.doc.querySelector("iframe.page") as HTMLIFrameElement | null)?.contentDocument ?? null;
     const status = () => frame()?.getElementById("status")?.textContent ?? "";
     const roll = () => (frame()!.getElementById("roll") as HTMLElement).click();

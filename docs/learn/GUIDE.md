@@ -3,7 +3,7 @@
 Do this tour with the editor open beside it:
 https://ersagunkuruca.github.io/language-lab/.
 
-We start from one small program, *Page: two dice*, and change it with real
+We start from one small program, *Two dice*, and change it with real
 edits. Each section is short. Each one ends with one thing to try.
 
 New words are explained when they first come up. There's a list of them
@@ -23,7 +23,7 @@ has every detail.
 ## 1. What you're looking at
 
 Open the editor. In the **Programs** list on the left, pick
-**Page: two dice**.
+**Two dice**.
 
 Under the program's name are its **definitions**. A definition is a named
 piece of the program, usually a function. This one has `die`, `two dice`,
