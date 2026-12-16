@@ -10,10 +10,18 @@ twice the biggest radius (`neighbours`), finds which of those touching it
 is biggest, and is taken in by it; the drop that takes others in keeps
 their volume (radius cubed), and its place and speed become theirs weighed
 by volume, so a bead barely moves a big drop but two of a size meet in the
-middle. A drop past a clinging radius is pulled down, faster the bigger it
-is, until the glass's drag holds it; now and then it catches, and it
-wanders a little across. Running down, it takes in the beads in its way,
-and leaves a clear trail that the rain slowly fills again. Drag across the
+middle, and the step across that a merge makes carries on as drift, so a
+running drop sways toward the drops it takes in.
+
+Each drop has a grip of its own, how firmly the glass holds it: a drop
+bigger than its grip lets go is pulled down, so middling drops slide too,
+slowly, while one of the same size with a firmer grip waits. A drop runs
+faster the bigger it is, but its speed levels off at a top speed however
+big it grows; now and then it catches for a moment, and it drifts a little
+across. Running down, it takes in the beads in its way and now and then
+leaves a little of itself behind as a small drop, more often the bigger
+and faster it is, so a running drop stops growing and its trail holds
+only a few small drops until the rain fills it again. Drag across the
 glass to wipe it.
 
 Each drop is a small lens: the park seen through it upside down and wide,
