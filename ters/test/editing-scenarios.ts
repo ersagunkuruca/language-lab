@@ -249,7 +249,7 @@ async function heldSeed() {
   const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
   await p.locator("[data-def]", { hasText: /^a hundred rolls$/ }).click();
   await p.locator(".blocks-wrap .ref.var", { hasText: /^seed$/ }).first().click();
   await p.keyboard.press("Delete");
@@ -283,7 +283,7 @@ async function listItems() {
   const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   const text = async () => (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
   const before = await text();
@@ -679,7 +679,7 @@ async function looseParts() {
   const p = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   const text = async () => (await p.locator(".p-text .body").innerText()).replace(/\s+/g, " ");
   await p.locator(".blocks-wrap .head", { hasText: /^named$/ }).first().click();
@@ -801,7 +801,7 @@ async function letNodes() {
   const p = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   const canvas = p.locator(".p-graph svg.tgraph").first();
   const menu = async () => { const b = (await canvas.boundingBox())!; await canvas.dispatchEvent("contextmenu", { clientX: b.x + b.width - 30, clientY: b.y + b.height - 30 }); };

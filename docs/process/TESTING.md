@@ -61,7 +61,7 @@ example, about 2.2 s each, most of it waiting out 500 ms click timeouts.
 | Shader: ray marching | 47 | 16 |
 | Calculus | 32 | 21 |
 | Relations, as saved by an older editor | 29 | 16 |
-| Unit converter | 19 | 14 |
+| Page: unit converter | 19 | 14 |
 | Run backwards | 19 | 12 |
 | Shader: ripples | 18 | 6 |
 | Conjugation | 17 | 10 |
