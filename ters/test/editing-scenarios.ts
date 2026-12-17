@@ -249,7 +249,7 @@ async function heldSeed() {
   const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
   await p.locator("[data-def]", { hasText: /^a hundred rolls$/ }).click();
   await p.locator(".blocks-wrap .ref.var", { hasText: /^seed$/ }).first().click();
   await p.keyboard.press("Delete");
@@ -283,7 +283,7 @@ async function listItems() {
   const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   const text = async () => (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
   const before = await text();
@@ -549,7 +549,7 @@ async function stuckRead() {
   const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "calc, a calculator" }).first().click();
+  await p.locator('[data-set="program"]', { hasText: "Calc, a calculator" }).first().click();
   await p.locator(".nav-row", { hasText: "+ New definition" }).click();
   await p.locator('[data-panel="node"]').click();
   await p.locator("#f-def-name").fill("try");
@@ -679,7 +679,7 @@ async function looseParts() {
   const p = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   const text = async () => (await p.locator(".p-text .body").innerText()).replace(/\s+/g, " ");
   await p.locator(".blocks-wrap .head", { hasText: /^named$/ }).first().click();
@@ -728,10 +728,10 @@ async function runInputs() {
   const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: /calc, a calculator/ }).first().click();
+  await p.locator('[data-set="program"]', { hasText: /Calc, a calculator/ }).first().click();
   const stdin = await p.locator("#t-stdin").inputValue();
   if (!stdin.startsWith("1 + 2")) errors.push(`${where}: calc's standard input is ${JSON.stringify(stdin)}`);
-  await p.locator('[data-set="program"]', { hasText: /sheet, a spreadsheet/ }).first().click();
+  await p.locator('[data-set="program"]', { hasText: /Sheet, a spreadsheet/ }).first().click();
   // What main does, once, in the Definition panel's comment box (E288; E276's ⓘ repeated it).
   await p.locator('[data-panel="node"]').click();
   if (!(await p.locator("#f-comment").inputValue()).startsWith("Runs the sheet")) errors.push(`${where}: the comment box doesn't say what sheet's main does`);
@@ -783,7 +783,7 @@ async function newtonOpens() {
   const p = await browser.newPage();
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: /^Calculus$/ }).first().click();
+  await p.locator('[data-set="program"]', { hasText: /^Calculus, a derivative/ }).first().click();
   await p.locator(".p-nav .nav-row[data-def]", { hasText: /^newton$/ }).first().click();
   for (let i = 0; i < 40 && !(await p.locator(".port-row input[type=text]").evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value)))[0]; i++) await p.waitForTimeout(100);
   const vals = await p.locator(".port-row input[type=text]").evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
@@ -801,7 +801,7 @@ async function letNodes() {
   const p = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   const canvas = p.locator(".p-graph svg.tgraph").first();
   const menu = async () => { const b = (await canvas.boundingBox())!; await canvas.dispatchEvent("contextmenu", { clientX: b.x + b.width - 30, clientY: b.y + b.height - 30 }); };
