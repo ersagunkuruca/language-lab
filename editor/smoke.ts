@@ -296,7 +296,7 @@ async function textKeepsPlace() {
   const p = await pageOf({ viewport: { width: 1280, height: 700 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   const body = p.locator(".p-text .body");
   const top = () => body.evaluate((e) => e.scrollTop);
@@ -328,7 +328,7 @@ async function swapDrop() {
   const p = await pageOf({ viewport: { width: 1600, height: 1000 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   await p.locator('.p-graph button:has-text("Fit")').first().click().catch(() => {});
   const words = p.locator(".p-graph g.items > g", { has: p.locator("text.cl", { hasText: /^words$/ }) }).locator("circle.outp[data-out]").first();
@@ -425,14 +425,14 @@ async function stepOrder() {
   if ((await first()) !== was) errors.push(`${where}: one Undo doesn't put the order back`);
   // A dot put on a wire is a let among the steps: the steps keep their
   // numbers (it took them all away, I281).
-  await p.locator('[data-set="program"]', { hasText: "Eight queens" }).first().click();
+  await p.locator('[data-set="program"]', { hasText: "Run backwards" }).first().click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   const count = () => p.locator(".p-graph svg.canvas > g.world g:has(> rect.order) text.portl").count();
   const before = await count();
   await p.locator(".p-graph svg.canvas > g.world [data-edge]").nth(3).click({ force: true });
-  if (!(await p.locator(".status[role=status]").innerText()).startsWith("Put a dot")) errors.push(`${where}: a click on a wire of Eight queens' main put no dot on it`);
+  if (!(await p.locator(".status[role=status]").innerText()).startsWith("Put a dot")) errors.push(`${where}: a click on a wire of Run backwards' main put no dot on it`);
   // A dot's let is numbered as a step too (graph one drawing, 11-14).
-  else if (before < 4 || (await count()) < before) errors.push(`${where}: Eight queens' main numbers ${before} steps, and ${await count()} with a dot on a wire`);
+  else if (before < 4 || (await count()) < before) errors.push(`${where}: Run backwards' main numbers ${before} steps, and ${await count()} with a dot on a wire`);
   await p.locator('button[data-act="undo"]').first().click();
   // count's action taken off its input lies loose where it was, and wires
   // back in by its frame's end (I286).
@@ -646,7 +646,7 @@ async function dotOnWire() {
   const p = await pageOf({ viewport: { width: 1600, height: 1000 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   await p.locator('.p-graph button:has-text("Fit")').first().click().catch(() => {});
   const places = () => p.locator(".p-graph .items > g").evaluateAll((es) => Object.fromEntries(es.map((e) => [e.querySelector("[data-id]")?.getAttribute("data-id") ?? "", e.getAttribute("transform")])));
@@ -677,7 +677,7 @@ async function foldedFrame() {
   const p = await pageOf({ viewport: { width: 1600, height: 1000 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   await p.locator('.p-graph .fold-t:text("▾")').first().dispatchEvent("click");
   // Frames may start folded (I43), some inside others: take a folded box
@@ -709,7 +709,7 @@ async function plusDrop() {
   const p = await pageOf({ viewport: { width: 1600, height: 1000 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   await p.locator('.p-graph button:has-text("Fit")').first().click().catch(() => {});
   const words = p.locator(".p-graph g.items > g", { has: p.locator("text.cl", { hasText: /^words$/ }) }).locator("circle.outp[data-out]");
@@ -733,7 +733,7 @@ async function navScroll() {
   const p = await pageOf({ viewport: { width: 1280, height: 800 } });
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Page: guitar pedal" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Guitar pedal" }).click();
   const seen = await p.locator(".p-nav .nav-row[data-def].on").evaluate((e) => {
     const r = e.getBoundingClientRect(), nav = e.closest(".p-nav")!.getBoundingClientRect();
     return r.top >= nav.top && r.bottom <= nav.bottom;
@@ -890,7 +890,7 @@ async function pagePreview() {
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   p.on("console", (m) => { if (m.type() === "error") errors.push(`${where}: ${m.text()}`); });
   await p.goto(page);
-  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
   const f = p.frameLocator("iframe.page");
   // Once it's drawn: read before, the frame is still the empty one.
   await f.locator("#hundred").waitFor({ timeout: 30000 }).catch(() => {});
@@ -920,8 +920,8 @@ async function pagePreview() {
   await f.locator("#roll").click();
   if (!(await says("Rolls: 102;"))) errors.push(`${where}: Roll after going back to main: the page says ${await status()}`);
   // Another program and back: the page is as it was, and still answers.
-  await p.locator('[data-set="program"][data-value="calculus-text"]').click();
-  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
+  await p.locator('[data-set="program"][data-value="backwards"]').click();
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
   if (!(await says("Rolls: 102;"))) errors.push(`${where}: after another program and back the page says ${await status()}`);
   await f.locator("#roll").click();
   if (!(await says("Rolls: 103;"))) errors.push(`${where}: Roll after another program and back: the page says ${await status()}`);
@@ -942,11 +942,11 @@ async function pagePreview() {
   await p.locator("[data-def]", { hasText: /^main$/ }).click();
   // A part with a frame handler is only a picture, and stops when it's gone:
   // spacetime's `charges moving` failed every frame, for good (I263).
-  await p.locator('[data-set="program"]', { hasText: "Page: spacetime" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Spacetime" }).click();
   await p.locator("[data-def]", { hasText: /^charges moving$/ }).first().click();
   await p.waitForTimeout(1000);
   // What's typed in a page's field is said too (BACKLOG E76).
-  await p.locator('[data-set="program"]', { hasText: "Page: unit converter" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Unit converter" }).click();
   const field = f.locator("input").first();
   await field.fill("100");
   await field.press("Enter");
@@ -955,7 +955,7 @@ async function pagePreview() {
   // would read once per guess (BACKLOG E150).
   await p.locator("[data-def]", { hasText: /^quantity$/ }).click();
   if (await p.locator(".status-line.bad").count() || !(await p.locator(".run .hint, p.hint").allInnerTexts()).some((t) => t.includes("Forwards only"))) errors.push(`${where}: quantity, which reads files, offers to run backwards`);
-  await p.locator('[data-set="program"]', { hasText: "Page: two dice" }).click();
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
   const [file] = await Promise.all([p.waitForEvent("download"), p.locator('[data-act="page-save"]').click()]);
   // Saved where its name says it's a page, or the browser shows it as text.
   const saved = join(mkdtempSync(join(tmpdir(), "smoke-")), file.suggestedFilename());
@@ -979,7 +979,7 @@ async function pageEditCompiles() {
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
-  for (const [program, def] of [["Page: pond", "main"], ["Page: flock", "birds on page"]]) {
+  for (const [program, def] of [["Pond, fish and herons", "main"], ["Flock, 3D boids", "birds on page"]]) {
     where = `edited page: ${program} / ${def}`;
     await p.locator('[data-set="program"]', { hasText: program }).first().click();
     // An opened program draws again soon after (its page and graph in

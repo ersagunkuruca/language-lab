@@ -437,6 +437,19 @@ What 4c3 still needs:
   without counting (borrowed), would close it.
 - **A search that awaits** inside a branch (C and WebAssembly refuse it).
 
+### 4d done (12-15)
+
+- Compiled JavaScript's fallback to the library's scheduler is gone (I855, #4385).
+- Background fetches now wait on the shared scheduler (I854, #4384).
+- A search whose paths wait gets one refusal on every target (I855). Ersagun chose this.
+- The rests pass is on by default (I856, #4386).
+- C passes handlers the rest, as WebAssembly does (I857, #4397, and I858, #4404). This covers `with state`, handlers that keep the rest as a value, together, race, simulated and the first ready of some tickets.
+- The printer's code for those fibers (`fhandle`, `fperform`, `fbranches`, `fready`, `fibers.park`, `sim`) was removed in I859.
+
+With state on C got faster: 3 million puts take 0.40 s instead of 0.47-0.69 s on fibers. crew is within noise.
+
+The table rows above that name fibers describe how it was before. C's fibers now serve only a native page's asks (permission, file dialogs), which park the whole event handler until the person answers.
+
 ## What Ersagun decides
 
 - Whether to start step 1.

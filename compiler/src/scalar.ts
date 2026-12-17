@@ -648,7 +648,7 @@ export interface DrawSite { site: number; at: Id; vertex: Id; fragment: Id; caps
 // `partSlots`: the registers records' parts are given back in
 // (call-parts.ts), each slot's type; `parts.out.<slot>…` writes them and
 // `parts.in.<slot>` reads one.
-export interface CoreIR { sim?: true; partSlots?: LType[]; stops?: { node: Id; def: Id; name?: string }[]; funcs: SFunc[]; refused: Map<Id, string>; records: RType[]; data: DType[]; arrays: AType[]; tables: TType[]; fns: FType[]; shapes: Shape[]; code: Code; info: Info; escapes: DType[]; rounded: Set<Id>; shader?: true; int32?: true; awayMaps?: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[] }[]; drawSites?: DrawSite[]; sharedSites?: { site: number; at: Id; how: string }[]; nearSites?: { at: Id; by: "grid" | "k-d tree" }[]; threadSites?: { e: SExpr; at: Id; how: string }[]; derived?: Map<string, FType>; intFields?: Map<string, (readonly [number, number] | null)[]>; columnItems?: Map<number, (x: Extract<SExpr, { k: "local" }>, j: Extract<SExpr, { k: "local" }>) => SExpr> }
+export interface CoreIR { partSlots?: LType[]; stops?: { node: Id; def: Id; name?: string }[]; funcs: SFunc[]; refused: Map<Id, string>; records: RType[]; data: DType[]; arrays: AType[]; tables: TType[]; fns: FType[]; shapes: Shape[]; code: Code; info: Info; escapes: DType[]; rounded: Set<Id>; shader?: true; int32?: true; awayMaps?: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[] }[]; drawSites?: DrawSite[]; sharedSites?: { site: number; at: Id; how: string }[]; nearSites?: { at: Id; by: "grid" | "k-d tree" }[]; threadSites?: { e: SExpr; at: Id; how: string }[]; derived?: Map<string, FType>; intFields?: Map<string, (readonly [number, number] | null)[]>; columnItems?: Map<number, (x: Extract<SExpr, { k: "local" }>, j: Extract<SExpr, { k: "local" }>) => SExpr> }
 
 class Refused extends Error {}
 // A closure of a function type, at `key`, gives several answers: lowering
@@ -734,6 +734,9 @@ export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], o
   // The passes before made again as they were are the same nodes as last
   // compile's (model.ts steadied), so what is kept by node is found.
   code = steadied(code);
+  // Handlers that keep the rest are passed it on every target, as on
+  // WebAssembly (effects step 4d3d): C's no longer run on fibers.
+  if (opts.handlers && !opts.host) opts = { ...opts, passing: true };
   const lowered = (o: typeof opts): CoreIR => {
     for (;;) {
       try { return lowerOnce(code, info, names, roots, o, several, carry); } catch (e) {
@@ -743,16 +746,7 @@ export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], o
       }
     }
   };
-  let ir = lowered(opts);
-  // A handler that keeps its rest past the rests pass (rests.ts), on C:
-  // lowered again by passing, as WebAssembly's scheduler does (effects
-  // step 4d3c), kept where that refuses no more of the roots.
-  const fiberIn = (e: SExpr): boolean => (e.k === "rt" && /^(fbranches|fperform|fhandle):/.test(e.fn)) || kids(e).some(fiberIn);
-  const fibered = (r: CoreIR) => r.funcs.some((f) => fiberIn(f.body));
-  if (opts.handlers && !opts.host && !opts.passing && fibered(ir)) {
-    const refusedIn = (r: CoreIR) => roots.filter((d) => r.refused.has(d)).length;
-    try { const p = lowered({ ...opts, passing: true }); if (refusedIn(p) <= refusedIn(ir)) { ir = p; opts = { ...opts, passing: true }; } } catch { /* kept on fibers */ }
-  }
+  const ir = lowered(opts);
   // State inside a search, with state outside it, refused as answered
   // later (I583): lowered again with the state in a cell (I583b), kept
   // where that refuses fewer of the roots.
@@ -1172,12 +1166,11 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // An effect whose cases answer at once but use one answered later
   // (yield's case putting state, with state outside): its performs need
   // the rest of the code after them, so its operations are answered
-  // later here too, each such case answering at once (I577). C runs them
-  // on fibers as they are.
+  // later here too, each such case answering at once (I577).
   // Those kept answered at once, around a body of several answers: their
   // case can't go on by the rest (refused, I577).
   const usesLater = new Set<Id>();
-  if (!(opts.handlers && !opts.host && !opts.passing)) {
+  {
     const effectOf = (v: Id) => info.owner.get(v);
     const laterEffects = () => new Set([...answeredLater].flatMap((v) => effectOf(v) ?? []));
     for (let grew = true; grew; ) {
@@ -1223,13 +1216,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // the performer runs in continuation passing (several_), and a perform
   // hands the case the rest it was given (core-rt.ts `perform:`).
   const laterOps = new Map<Id, Id>();
-  // C (C44b): the code a handler of one handles runs on a fiber of its
-  // own, which a perform leaves and the rest goes back to.
-  // A program's own handlers that answer later: C's on fibers (C44b), and
-  // JavaScript's and WebAssembly's (`passing`, C325) by continuation passing.
-  const fibers = !!opts.handlers && !opts.host && !opts.passing;
-  let simUsed = false;
-  // Without fibers or a host (WebAssembly, C412), where together or race
+  // A program's own handlers that answer later, by continuation passing
+  // (`passing`, C325) on every target.
+  // Without a host (WebAssembly and C, C412), where together or race
   // is called: an await may park the rest of its branch.
   const callsTo = (...ts: (Id | undefined)[]) => nodesOfKind(code, "call").some((c) => { const r = code.nodes[c.fn]; return r?.kind === "ref" && ts.includes((r as NodeOf<"ref">).target); });
   // simulated(seed, action) there (C413): its world a frame on the handler
@@ -1237,15 +1226,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // Compiled JavaScript takes WebAssembly's scheduler too (effects step
   // 4c1, oneSchedulerOn).
   const oneScheduler = !!opts.handlers && !!opts.host;
-  const simulating = !!opts.handlers && (!opts.host || oneScheduler) && !fibers && callsTo(SIMULATED);
-  const branching = !!opts.handlers && (!opts.host || oneScheduler) && !fibers && (simulating || callsTo(TOGETHER, RACE));
+  const simulating = !!opts.handlers && (!opts.host || oneScheduler) && callsTo(SIMULATED);
+  const branching = !!opts.handlers && (!opts.host || oneScheduler) && (simulating || callsTo(TOGETHER, RACE));
   // The program lowered as WebAssembly's is (handlers on a stack, a
   // later case given the rest), compiled JavaScript too where it takes
   // that scheduler.
   const wasmish = !opts.host || branching;
   // The first ready of some tickets as functions of their own, per list type (WebAssembly, L57).
   const readyMade = new Map<string, { at: number; first: number; soonest: number; which: number }>();
-  const passing = !!opts.host || (!!opts.handlers && !fibers);
+  const passing = !!opts.host || !!opts.handlers;
   let parallel: Set<Id> | undefined, inPlace: Set<Id> | undefined, parallelList: Map<Id, ListJob> | undefined, foldsShared: Set<Id> | undefined, counts: Map<Id, "count" | "all" | "first"> | undefined;
   const countsShared = () => (counts ??= parallelCounts(code, info));
   // In C (C203), a count's, an all's or a first's search split.
@@ -1295,8 +1284,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // Answered later and not lowered around several answers (I583): on
   // WebAssembly every such effect; on JavaScript one whose case keeps
   // the rest to run after it answers (with state's `(s) => rest(s)(s)`),
-  // since the search's next choice isn't in the rest it keeps. C runs
-  // both on fibers.
+  // since the search's next choice isn't in the rest it keeps.
   const keepsRest = (e: Id): boolean => (nodesOfKindIn(code.nodes, "arm") as NodeOf<"arm">[]).some((a) => {
     if (info.owner.get(a.variant) !== e || a.binds.length <= (code.nodes[a.variant] as NodeOf<"variant">).fields.length) return false;
     const rest = a.binds[a.binds.length - 1], inPlace = new Set(subtree(code, a.body).flatMap((x) => { const c = code.nodes[x]; return c && isCall(c) && code.nodes[c.fn]?.kind === "lambda" ? [c.fn] : []; }));
@@ -1312,10 +1300,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const own = ownEffects(code, info, a.body);
     return !!own && [...own].some((x) => x !== e && laterEffs.has(x) && x !== AWAIT && x !== WAIT && x !== TIME && keepsRestIn(x, seen));
   })));
-  const notAroundSeveral = (e: Id) => laterEffs.has(e) && !fibers && (!opts.host || (keepsRestIn(e) && e !== AWAIT && e !== WAIT && e !== TIME));
+  const notAroundSeveral = (e: Id) => laterEffs.has(e) && (!opts.host || (keepsRestIn(e) && e !== AWAIT && e !== WAIT && e !== TIME));
   // A handler of one around an action whose choices go out past it: C's
   // fiber runs the action once, not by a rest it's given (I584).
-  const notHandledAroundSeveral = (e: Id) => laterEffs.has(e) && (fibers || notAroundSeveral(e));
+  const notHandledAroundSeveral = (e: Id) => laterEffs.has(e) && notAroundSeveral(e);
   // The effect a call's function handles around an action it's given
   // that has several answers: one its input's row has and its own hasn't.
   const aroundSeveral = (n: Call): Id | undefined => {
@@ -1330,7 +1318,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       if (e && ownEffects(code, info, a.body)?.has(CHOICE)) return e;
       // A program's own handler of the world's waits (simulated's) around
       // a search that waits, on JavaScript: refused as State is (I587).
-      if (!opts.host || fibers) continue;
+      if (!opts.host) continue;
       const w = info.subst.resolveRow(p.eff).effs.find((x) => (x === AWAIT || x === WAIT || x === TIME) && laterEffs.has(x) && keepsRest(x) && !own.includes(x));
       if (w && subtree(code, a.body).some((x) => {
         const c = code.nodes[x], g = c && isCall(c) ? code.nodes[c.fn] : undefined;
@@ -1852,7 +1840,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         // g(f(a), f(b)) in f's own body (C61 e): the two calls of f given to
         // the runtime, which may run them on other cores (branches-rt.ts
         // `both`), the first's answer back and the second's after it.
-        if (opts.host && !fibers && !halving.has(n.id) && !onMain.js.has(n.id) && (halves ??= parallelHalves(code, info)).has(n.id)) {
+        if (opts.host && !halving.has(n.id) && !onMain.js.has(n.id) && (halves ??= parallelHalves(code, info)).has(n.id)) {
           const [j0, j1] = halves.get(n.id)!, c0 = code.nodes[n.args[j0]] as Call, c1 = code.nodes[n.args[j1]] as Call;
           const rt = stype(zonk(n.args[j0])), ps = c0.args.map((a) => stype(zonk(a)));
           if (rt && ps.every((p) => p)) {
@@ -1905,7 +1893,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
               lets.push({ i, value });
             }
             const next = code.nodes[lam.body];
-            if (next.kind !== "call" || code.nodes[next.fn].kind !== "lambda" || isUse(next) || pinned?.(lam.body) || (opts.host && !fibers && (halves ??= parallelHalves(code, info)).has(next.id))) break;
+            if (next.kind !== "call" || code.nodes[next.fn].kind !== "lambda" || isUse(next) || pinned?.(lam.body) || (opts.host && (halves ??= parallelHalves(code, info)).has(next.id))) break;
             at = next;
             here = { node: at.id, def: f.def };
           }
@@ -2143,13 +2131,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         // A together whose actions only compute, in JavaScript: run side
         // by side on worker threads where there are any (branches-rt.ts,
         // C41), given the fuel, since under a budget they stay in order.
-        if (opts.host && !fibers && target === TOGETHER && !onMain.js.has(n.id) && (parallel ??= parallelTogethers(code, info)).has(n.id)) return { k: "rt", fn: "together.pure", args: [...args(), { k: "rt", fn: "fuel.get", args: [] }] };
+        if (opts.host && target === TOGETHER && !onMain.js.has(n.id) && (parallel ??= parallelTogethers(code, info)).has(n.id)) return { k: "rt", fn: "together.pure", args: [...args(), { k: "rt", fn: "fuel.get", args: [] }] };
         // A map of a function that only computes, likewise by its items
         // (C42), where its items are worth sharing by what each took the
         // last time (map.worth); otherwise the map as compiled, which is
         // the faster for the small maps a loop makes many of.
         // Not a text's characters, which no worker is worth (C281).
-        if (opts.host && !fibers && !given.has(n.id) && !charactersCall(n.args[0]) && !onMain.js.has(n.args[1]) && (parallelList ??= parallelLists(code, info, !!opts.threads)).has(n.id)) {
+        if (opts.host && !given.has(n.id) && !charactersCall(n.args[0]) && !onMain.js.has(n.args[1]) && (parallelList ??= parallelLists(code, info, !!opts.threads)).has(n.id)) {
           const tx = stype(zonk(n.args[0])), t = stype(zonk(id));
           if (tx && t) {
             // The list once, as a local; the function as written, made
@@ -2234,16 +2222,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           // Under simulated too (simBranches, I819).
           return { k: "world", op: target === RACE ? "branch.race" : "branch.together", aborts: false, args: args(), t, suspends: true };
         }
-        if (fibers && (target === TOGETHER || target === RACE)) {
-          const t = stype(zonk(id));
-          if (!t) throw new Refused(`uses ${nm(target)} on ${whyNot(zonk(id))}`);
-          return { k: "rt", fn: `fbranches:${target === TOGETHER ? "all" : "first"}`, args: args(), host: { t, partial: true } };
-        }
         if (laterOps.has(target)) {
           const t = stype(zonk(id));
           if (!t) throw new Refused(`uses ${nm(target)} on ${whyNot(zonk(id))}`);
           const e = laterOps.get(target)!, op = (code.nodes[(code.nodes[e] as NodeOf<"def">).body!] as NodeOf<"typedef">).variants.indexOf(target);
-          if (fibers) return { k: "rt", fn: `fperform:${e}:${op}`, args: args(), host: { t, partial: true } };
           // WebAssembly (C325): the nearest handler's performer, given the
           // rest (laterHandler).
           if (wasmish) {
@@ -2445,7 +2427,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         if (opts.data && target === S.seeded) return seeded(n, id, env, f);
         // The simulated world on C (C413): the action seeded as the
         // library's is, run with the runtime's clock and schedule.
-        if (opts.data && (!opts.host || simulating) && (fibers || simulating) && target === SIMULATED) { simUsed ||= fibers; return seeded(n, id, env, f, fibers ? "c" : "wasm"); }
+        if (opts.data && simulating && target === SIMULATED) return seeded(n, id, env, f, "wasm");
         if (target === S.valueOf && opts.data) return valueOf(n, id, env, f);
         if (target === S.oneOf && opts.data && n.args.length === 1) {
           const lt = stype(zonk(n.args[0]));
@@ -4897,7 +4879,6 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const now = later ? ops.flatMap((v, i) => (arms.find((x) => x.variant === v)!.binds.length === (code.nodes[v] as NodeOf<"variant">).fields.length ? [i] : [])) : [];
     // C (C44b): the code on a fiber, the cases called and returning; the
     // printer writes the handler's driver (c.ts `fhandle:`).
-    if (later && fibers) return { k: "rt", fn: `fhandle:${n.id}:${e}:${now.join(",")}:${fin ? "fin" : "-"}`, args: [body, ...cases, ...finished], host: { t, partial: true } };
     // WebAssembly (C325): the same continuation passing, made of closures
     // over the handler stack (laterHandler).
     // A handler inside code that waits for one outside it (C185): a case's
@@ -4949,14 +4930,14 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       const i = f.locals.push("i32") - 1;
       const run: SExpr = { k: "apply", fn: body, t: bt, args: [], tail: false, tmp: f.locals.push(bt) - 1 };
       return { k: "let", i, value: { k: "rt", fn: `hpush:${e}`, args: cases, host: { t: "i32", partial: false } },
-        body: { k: "released", body: run, release: { k: "rt", fn: `hpop:${e}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", e), stackOp("hgive", e)], ...(wasmish && !fibers ? { lifts: e } : {}) } };
+        body: { k: "released", body: run, release: { k: "rt", fn: `hpop:${e}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", e), stackOp("hgive", e)], ...(wasmish ? { lifts: e } : {}) } };
     }
     return { k: "rt", fn: `handleOps:${e}${t === "i32" ? ":bool" : ""}${finTag}`, args: [body, ...cases, ...finished], host: { t, partial: true } };
   }
   // C's waits (C44a): a wait sleeps; a timer is the ticket `at` its
   // deadline on the world's clock; an await of a timer or a ticket at a
-  // time sleeps until then and gives its value. Tickets of fetches and
-  // first ready (together, race) need fibers (C44), and abort.
+  // time sleeps until then and gives its value. A ticket of any other
+  // kind aborts.
   // Till the moment at on the world's clock: a page's world doesn't
   // block, so compiled JavaScript waits by the world's wait, given the
   // rest (suspends, I850), as a page handler's own waits; elsewhere the
@@ -4995,21 +4976,16 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // Till the moment `at`: a branch of together or race parks (C44), and
     // the program sleeps.
     const sleep = (at: SExpr, c: number): SExpr => ({ k: "let", i: f.locals.push("i32") - 1, value: parkTill(at), body: { k: "field", rec: scrut, t: tt, c, i: 1 } });
-    const other: SExpr = { k: "abort", reason: { k: "text", v: fibers ? "a ticket of the world's other than a timer, awaited in C (C44)" : "a ticket of the world's other than a timer, awaited on WebAssembly (L57)" } };
-    // The first ready of some tickets: the runtime sleeps till the first
-    // is (c.ts `fready:`), and which gives its position.
+    const other: SExpr = { k: "abort", reason: { k: "text", v: "a ticket of the world's other than a timer, awaited on WebAssembly (L57)" } };
+    // The first ready of some tickets: the program sleeps till the first
+    // is, and which gives its position.
     const first = tt.cases.findIndex((c) => c.variant === TICKET_V.firstReady);
     const firstReady = (c: number) => firstReadyIn(tt, c, scrut, f);
-    const ready = (): SExpr => {
-      const lt = tt.cases[first].fields[0].t as DType, wt = tt.cases[first].fields[1].t as FType, i = f.locals.push("int") - 1;
-      return { k: "let", i, value: { k: "rt", fn: `fready:${lt.key}`, args: [{ k: "field", rec: scrut, t: tt, c: first, i: 0 }], host: { t: "int", partial: true } }, body: { k: "apply", fn: { k: "field", rec: scrut, t: tt, c: first, i: 1 }, t: wt, args: [{ k: "local", i }], tail: false, tmp: f.locals.push(wt) - 1 } };
-    };
-    return { k: "case", scrut: expr(args[0], env, f, false), s, t: tt, result: r, arms: tt.cases.map((_, c): SExpr => (c === timer ? sleep({ k: "op", op: "add", args: [now, { k: "field", rec: scrut, t: tt, c, i: 0 }] }, c) : c === at ? sleep({ k: "field", rec: scrut, t: tt, c, i: 0 }, c) : c === first ? (fibers ? ready() : firstReady(first)) : other)) };
+    return { k: "case", scrut: expr(args[0], env, f, false), s, t: tt, result: r, arms: tt.cases.map((_, c): SExpr => (c === timer ? sleep({ k: "op", op: "add", args: [now, { k: "field", rec: scrut, t: tt, c, i: 0 }] }, c) : c === at ? sleep({ k: "field", rec: scrut, t: tt, c, i: 0 }, c) : c === first ? firstReady(first) : other)) };
   }
-  // The first ready of some tickets without fibers (WebAssembly, L57):
+  // The first ready of some tickets (L57):
   // when each is ready on the world's clock, the program sleeps till the
-  // soonest, and its position (the first of those tied) goes to `which`,
-  // as C's fibers have it (c.ts `fready:`).
+  // soonest, and its position (the first of those tied) goes to `which`.
   function firstReadyIn(tt: DType, first: number, scrut: SExpr, f: SFunc): SExpr {
     const lt = tt.cases[first].fields[0].t as DType, wt = tt.cases[first].fields[1].t as FType, i = f.locals.push("int") - 1;
     return { k: "let", i, value: { k: "call", fn: readyFns(lt, f.def).first, args: [{ k: "field", rec: scrut, t: tt, c: first, i: 0 }], tail: false }, body: { k: "apply", fn: { k: "field", rec: scrut, t: tt, c: first, i: 1 }, t: wt, args: [{ k: "local", i }], tail: false, tmp: f.locals.push(wt) - 1 } };
@@ -5873,7 +5849,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         funcs.pop();
       }
       const held = arms.find((a) => a.variant === CONS)?.id, kept = held !== undefined && (opts.threads ? onMain.c : onMain.js).has(held);
-      const each = (result === "int" || isRecord(result)) && !underBudget && !kept && (opts.host && !fibers || opts.threads) && !(s.k === "rt" && s.fn === "text.characters") && (foldsShared ??= parallelFolds(code, info)).has(n.id) ? itemFold(st, arms, free, env, f, result) : null;
+      const each = (result === "int" || isRecord(result)) && !underBudget && !kept && (opts.host || opts.threads) && !(s.k === "rt" && s.fn === "text.characters") && (foldsShared ??= parallelFolds(code, info)).has(n.id) ? itemFold(st, arms, free, env, f, result) : null;
       if (each) {
         const arr = s.k === "rt" && /^array\.items\.a\d+$/.test(s.fn);
         // In C (C202d), an array's, on the threads, which time it themselves.
@@ -5984,7 +5960,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // other cores (branches-rt.ts bothPure), as a function's two calls
       // of itself are.
       const halves = a.results.flatMap((r, j) => (r && c.fields[j].t === st ? [j] : []));
-      if (opts.host && !fibers && !underBudget && !onMain.js.has(a.id) && halves.length === 2 && a.results.filter((r) => r).length === 2 && (treeFolds ??= parallelTreeFolds(code, info)).get(n.id)?.has(a.id)) {
+      if (opts.host && !underBudget && !onMain.js.has(a.id) && halves.length === 2 && a.results.filter((r) => r).length === 2 && (treeFolds ??= parallelTreeFolds(code, info)).get(n.id)?.has(a.id)) {
         const fn = foldValue(gi, fnOf(params, result));
         const half = (j: number): SExpr[] => [{ k: "field", rec: scrut, t: st, c: ci, i: j }, ...captured];
         const on = g.locals.push("i32") - 1;
@@ -6761,7 +6737,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // pushed, the action run and the frame popped however it ends (C's,
     // WebAssembly's), or the runtime's handleOps (JavaScript's).
     const held: SExpr = tailOwn.has(STATE) ? { k: "let", i: f.locals.push("i32") - 1, value: { k: "rt", fn: `hpush:${STATE}`, args: [get, put], host: { t: "i32", partial: false } },
-      body: { k: "released", body: body !== null ? action : { k: "apply", fn: action, t: ft, args: [], tail: false, tmp: f.locals.push(ft) - 1 }, release: stackOp("hpop", STATE), t: vt, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", STATE), stackOp("hgive", STATE)], ...(wasmish && !fibers ? { lifts: STATE } : {}) } }
+      body: { k: "released", body: body !== null ? action : { k: "apply", fn: action, t: ft, args: [], tail: false, tmp: f.locals.push(ft) - 1 }, release: stackOp("hpop", STATE), t: vt, st: f.locals.push("i32") - 1, outside: [stackOp("hrest", STATE), stackOp("hgive", STATE)], ...(wasmish ? { lifts: STATE } : {}) } }
       : { k: "rt", fn: `handleOps:${STATE}${vt === "i32" ? ":bool" : ""}`, args: [action, get, put], host: { t: vt, partial: true } };
     const t = zonk(id);
     return { k: "let", i: c, value: { k: "make", t: cell, args: [expr(n.args[0], env, f, false)] },
@@ -6879,7 +6855,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // Only a search with several answers, its closure taking the rest
     // (a search of one answer or none has no choice to split).
     const searchClosure = (): SExpr | null => { const c = expr(n.args[0], env, f, false); return c.k === "closure" && c.t.several ? c : null; };
-    if (opts.host && !fibers && kind === "first" && dflt && !onMain.js.has(n.id) && countsShared().get(n.id) === "first" && !soleSolve(search) && !soleCall(search)) {
+    if (opts.host && kind === "first" && dflt && !onMain.js.has(n.id) && countsShared().get(n.id) === "first" && !soleSolve(search) && !soleCall(search)) {
       const c = searchClosure();
       if (c) {
         const res = f.locals.push(t) - 1;
@@ -6894,7 +6870,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         return { k: "attempt", body: { k: "rt", fn: "first.search", args: [c, { k: "rt", fn: "fuel.get", args: [] }, { k: "num", v: mapSites++ }, ...always(n.id)] }, res, ok: local(res), otherwise: expr(dflt, env, f, false), t };
       }
     }
-    if (opts.host && !fibers && (kind === "count" || kind === "all") && !onMain.js.has(n.id) && countsShared().has(n.id)) {
+    if (opts.host && (kind === "count" || kind === "all") && !onMain.js.has(n.id) && countsShared().has(n.id)) {
       // all's answers as the list kind its type is: an array, or a list
       // the compiled code reads as it reads any of the runtime's.
       const how: SExpr[] = kind === "all" ? [{ k: "bool", v: isArray(t) }] : [], c = searchClosure();
@@ -7221,7 +7197,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     };
     // Where a count's alternatives are shared (C43), the runtime may keep
     // only one item of a run's first choice.
-    const split = opts.host ? !fibers && countsShared().size > 0 : !!opts.threads && splitsC();
+    const split = opts.host ? countsShared().size > 0 : !!opts.threads && splitsC();
     return { k: "call", fn: l.hi, args: [split ? { k: "rt", fn: "choose.split", args: [list], ...(opts.host ? {} : { host: { t: lt, partial: false } }) } : list, ...l.passed], tail };
   }
   // A call of a function with several answers: the rest of the search as
@@ -7462,7 +7438,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     let inner: SExpr = searched;
     // In C (C203) the split is a thread's own, an f64; the one the threads
     // split keeps it.
-    if ((opts.host ? !fibers && countsShared().size > 0 : opts.threads && splitsC() && !e.splits) && !waits(e.body)) {
+    if ((opts.host ? countsShared().size > 0 : opts.threads && splitsC() && !e.splits) && !waits(e.body)) {
       const ht: LType = opts.host ? "host" : "f64", host = opts.host ? {} : { host: { t: ht, partial: false } };
       const held = g.locals.push(ht) - 1, v = g.locals.push(e.t) - 1;
       inner = { k: "let", i: held, value: { k: "rt", fn: "split.hold", args: [], ...host }, body: { k: "let", i: v, value: searched, body: { k: "let", i: g.locals.push(ht) - 1, value: { k: "rt", fn: "split.give", args: [local(held)], ...host }, body: local(v) } } };
@@ -7794,7 +7770,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // seeded(seed, body) (C106): the generator's words as the body found
   // them are kept, it's seeded, the body runs, and they're put back, so an
   // outer seeded goes on where it was. random() is rand.next.
-  function seeded(n: Call, id: Id, env: Map<Id, number>, f: SFunc, sim: false | "c" | "wasm" = false): SExpr {
+  function seeded(n: Call, id: Id, env: Map<Id, number>, f: SFunc, sim: false | "wasm" = false): SExpr {
     const t = stype(zonk(id));
     if (!t || n.args.length !== 2) throw new Refused(`seeds Random around ${whyNot(zonk(id))}`);
     const lam = code.nodes[n.args[1]];
@@ -7810,8 +7786,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const ran: SExpr = !own ? body : { k: "let", i: f.locals.push("i32") - 1, value: { k: "rt", fn: `seeded.in:${RANDOM}`, args: [], host: { t: "i32", partial: false } },
       body: { k: "released", body, release: { k: "rt", fn: `seeded.out:${RANDOM}`, args: [], host: { t: "i32", partial: false } }, t, st: f.locals.push("i32") - 1 } };
     const seedV = f.locals.push("f64") - 1;
-    const simmed: SExpr = !sim ? ran : sim === "c" ? { k: "let", i: f.locals.push("f64") - 1, value: rt("sim.begin", { k: "local", i: seedV }), body: { k: "released", body: ran, release: rt("sim.end"), t, st: f.locals.push("i32") - 1 } }
-      : simBegun({ k: "local", i: seedV }, ran, t, f);
+    const simmed: SExpr = !sim ? ran : simBegun({ k: "local", i: seedV }, ran, t, f);
     const lets: [number, SExpr][] = [
       ...keep.map((l, k): [number, SExpr] => [l, rt(`rand.s${k}`)]),
       [seedV, expr(n.args[0], env, f, false)],
@@ -8007,7 +7982,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   const derived = new Map([...fns.values()].flatMap((t): [string, FType][] => (derivedKeys.has(plainKey(t)) ? [[t.key, derivativeType(t)]] : [])));
   // Refusals by definition; those of one specialization stay inside.
   const niche = opts.data ? niches(funcs, [...records.values()], [...datas.values()], [...arrays.values()], [...fns.values()], shapes, [...tables.values()]) : new Set<string>();
-  const ir: CoreIR = { ...(simUsed ? { sim: true as const } : {}), stops: sites, funcs, refused: new Map([...refused].filter(([k]) => !k.includes("|"))), records: [...records.values()], data: [...datas.values()].filter((d) => !niche.has(d.key)), arrays: [...arrays.values()], tables: [...tables.values()], fns: [...fns.values()], shapes, code, info, escapes: escapes.map((e) => stype({ t: "con", id: e, args: [] }) as DType), rounded, ...(opts.shader && !opts.data ? { shader: true as const } : {}), ...(!opts.data ? { int32: true as const } : {}), ...(awayMaps.length ? { awayMaps } : {}), ...(drawSites.length ? { drawSites } : {}), ...(sharedSites.length ? { sharedSites } : {}), ...(nearSites.length ? { nearSites } : {}), ...(threadSites.length ? { threadSites } : {}), ...(derived.size ? { derived } : {}) };
+  const ir: CoreIR = { stops: sites, funcs, refused: new Map([...refused].filter(([k]) => !k.includes("|"))), records: [...records.values()], data: [...datas.values()].filter((d) => !niche.has(d.key)), arrays: [...arrays.values()], tables: [...tables.values()], fns: [...fns.values()], shapes, code, info, escapes: escapes.map((e) => stype({ t: "con", id: e, args: [] }) as DType), rounded, ...(opts.shader && !opts.data ? { shader: true as const } : {}), ...(!opts.data ? { int32: true as const } : {}), ...(awayMaps.length ? { awayMaps } : {}), ...(drawSites.length ? { drawSites } : {}), ...(sharedSites.length ? { sharedSites } : {}), ...(nearSites.length ? { nearSites } : {}), ...(threadSites.length ? { threadSites } : {}), ...(derived.size ? { derived } : {}) };
   // A record's Int field proved to fit 32 bits, stored as a machine word
   // (C150e): WebAssembly and C, not core JS, whose values the host reads.
   // A record a loop carries, its fields as values of their own (C68a); a
