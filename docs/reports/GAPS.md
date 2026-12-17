@@ -9,7 +9,7 @@ gap below gets its evidence, a fix and a rank.
 
 The programs are original, written for this purpose.
 
-**Rounds so far (2026-12-10):** 1 calc, 2 Countdown and chapters, 3
+**Rounds so far (2026-12-17):** 1 calc, 2 Countdown and chapters, 3
 ledger, 4 the guitar pedal, 5 routes, 6 notebook, 7 sheet (written in the
 editor), 8 board (a page, written in the editor), 9 machine (an assembler
 and interpreter, on every target), 10 clinic (a simulation, written in
@@ -20,7 +20,9 @@ run time), 16 trek (a hiking track with units), 17 depot, 18 pack, 19
 scan (regular expressions made automata), 20 strings, 21 mini, 22 mnist,
 23 bazaar, 24 typeset, 25 larder (exact fractions, and lines read by
 running their printers backwards), 26 rebuild (an incremental build as
-Cells formulas) and 27 quorum (a replicated store in a simulated world). Each round's gaps are
+Cells formulas), 27 quorum (a replicated store in a simulated world), 28
+distances (Levenshtein against SIMD, bit-vectors and a GPU) and 29 marks
+(Markdown to HTML through pipes and handlers). Each round's gaps are
 below, as written then. The gaps still open are rows in BACKLOG.md, lane
 C (C30, C31, C59, C63, C64, C70 to C73, C85 to C88, C91 to C96), and the next round's
 program is chosen when the weekly round is due.
@@ -6890,3 +6892,173 @@ on a tuple of a tuple, in a definition whose callers weren't written
 yet, was refused as no `second`, `first` or `+` fitting; a record type
 (Column) was written instead, which reads better anyway. (a) and (b)
 are I1254; (c) is not narrowed, no row until it is.
+
+## Round 29: marks, Markdown to HTML through pipes and handlers (2026-12-17)
+
+`compiler/gaps/marks` turns a subset of Markdown into HTML: headings,
+paragraphs, lists, quotes, fenced code and rules; escapes, code spans,
+strong and emphasis, links in four forms and footnotes; heading ids and
+a contents; and warnings about the document on standard error (a link
+or footnote not defined, defined twice or never used, a code block not
+closed), each with its line.
+
+It is the first round built on the program's own effects and the
+library's effects together, and on text. Lines go through two pipes (a
+blocks stage receiving lines and sending blocks, a render stage receiving
+blocks and printing them); rendering asks three questions as the
+program's own effect `Marks` (a link's address, a footnote's number, a
+heading's id), which a handler answers from the definitions and a `with
+state`; warnings are a second effect, `Warn`, which a handler around each
+block says again with the block's line and one at the top keeps in the
+state. The inline parser is recursion over a text's characters. **83
+definitions** (9 types and effects, 74 functions and values).
+
+It was written through the MCP (`gaps-round29/drive.ts` and
+`gaps-round29/marks.txt` in the project's files), one `define` and one
+`replace` each. The driver now defines every function first and fills
+the bodies after, so definitions may call ones further down. Four things
+had to be written another way (MK9).
+
+Files:
+- `compiler/gaps/marks/`: the program, its README (credits) and
+  `notes.md`, a sample that hits every warning.
+- `compiler/gaps/marks.ideal.js`: by hand, an index loop over each text
+  with `indexOf` for the closers, one object for the state, Sets for the
+  ids and names, and each block rendered as soon as it is finished.
+- `compiler/gaps/marks.ts`: the evaluator, the core IR's module and the
+  hand JavaScript in one process, and `document`, made-up documents with
+  every block and inline, missing, repeated and unused definitions. The
+  core way lowers and runs on a worker with a 64 MB stack (MK1), each run
+  from functions loaded afresh (MK2).
+- `compiler/test/marks.test.ts`: the three print the same.
+- `compiler/gaps/bench-marks.ts`: the table below.
+
+**Correctness.** The evaluator, the core IR's module (`ters compile`)
+and the hand JavaScript print the same on the
+sample, on 40 made-up documents and on the errors (usage exits 2, a
+missing file 1). `ters native` doesn't build (MK3) and `ters wasi` traps
+at once (MK4). A smaller program warning from inside a `first`'s `else`
+in a map, under a state handler, crashes every compiled target (MK5).
+
+### Results
+
+```
+sections  lines   characters   evaluator      core (JS)          hand JS
+    10      186        5,545   708.6 ms 1396x   12.5 ms  24.6x    0.51 ms
+   100    1,547       45,692                   104.6 ms  25.8x    4.06 ms
+ 1,000   15,346      464,283                  1282.2 ms  23.6x   54.29 ms
+```
+
+`node compiler/gaps/bench-marks.ts 10 100 1000` on main of 2026-12-17
+(cf2f3a61), median of 3 after a warm-up, in process; the core way's time
+is taken on its worker. Native and WebAssembly have no times (MK3, MK4).
+
+The core module's profile on the 1,000-section document (`node
+--stack-size=60000 --cpu-prof`, 1.54 s): the effects' runtime and the
+functions' generator copies 32%, `contains` 19%, the collector 15%, the
+program's own code 13%, printing 12%, text builtins 8%.
+
+### The gaps, ranked
+
+**MK1. `ters run marks` fails: lowering overflows the stack in the
+read-tracking analysis.** `compiler/src/cell-paths.ts` (C162) follows
+each value through calls, one JavaScript frame per call and per
+expression level, and `NESTED = 300` bounds the calls, not the stack.
+marks' long `if … else if` chains (`kind of` has eleven, `esc` four) and
+deep `++` chains in nested calls overflow Node's default stack in `ev`
+and `sig`, a RangeError, not the analysis' GiveUp: `ters run marks`
+exits 1 unless node's stack is raised (`node --stack-size=60000`), and
+so does lowering in a test's process. `ters compile`, `wasi` and
+`native` get through, just: they start with fewer frames below the
+lowering. The fix: catch the overflow where the analysis
+starts and give up as with GiveUp (reads stay whole, as they do past
+NESTED), and walk `if` chains in a loop rather than by recursion.
+(I1400)
+
+**MK2. A kept empty list is grown in place by reverse, so a second run of
+main prints the first run's contents too.** The contents are a List of
+Toc records, kept as columns. The empty one `reverse` starts from is
+made once and kept (`f19() { return f19$v ??= … }`), and reverse appends
+to it in place (`f334`, when the length reaches the columns' size the
+arrays are copied, else written). So the second run of the same loaded
+module printed ten entries for three headings; the count, taken from the
+list reversed, was right. One run of `ters run` prints right; a page or
+a harness that runs main again, or a program reversing a List of
+records kept as columns twice, would not (a small program reversing two
+lists of records did not hit it: its lists weren't kept as columns). The
+fix: a kept value is never the target of an in-place write; reverse's
+accumulator starts from a new empty list, or the in-place rule
+(owned-arrays.ts) counts a kept value as held by someone else. (I1401)
+
+**MK3. Native doesn't build: a map whose function performs is shared out
+to threads, and called with too few arguments.** `items html` maps
+`inline text` over a list's items, and inline text performs `link to`,
+`note number` and `warn`. The C has it as a parallel map
+(`lab_par_one_5`, `lab_par_map_in_5`) and calls the function as
+`Fn_55(f, item)` where Fn_55 takes three arguments: cc refuses (`too
+few arguments to function`). Even if it built, effects performed on
+other threads would come in another order. The fix: a map whose
+function may perform an op someone handles is not shared out; the call
+through a closure takes its arity from the closure's type. (I1402)
+
+**MK4. WebAssembly traps at once.** `ters wasi marks` builds, and the
+program traps with `RuntimeError: illegal cast` before printing
+anything, even on an empty file; usage and a missing file work. Each
+feature alone runs on WASI (a warn handled in a map, a pipe, warnings
+counted by a state handler), so the trap is in how they combine in
+`render doc` (a `with state` around a handle of Marks around a handle of
+Warn around two pipes). Not narrowed further. The fix: bisect `render
+doc` by stage on WASI and add marks to the WebAssembly tests. (I1403)
+
+**MK5. A warn from inside a `first`'s else in a map's function, handled
+by a state change, crashes every compiled target.** The probe (in the
+project's files, `gaps-round29`): `nums(ws) = keep(map(ws, (w) =>
+first(read whole number(w), else { warn("not a number: " ++ w); 0 - 1
+})), …)` under `with state(0, () => handle nums(ws); warn(why) → change
+state((n) => n + 1))`, then a pipe. The evaluator runs it; `ters
+compile` throws `NeedsSeveral: closures of
+fn(text,fn(text)>std.unit<>*)>int give several answers` (scalar.ts
+`several_`), and WASI and native don't build. marks avoids it by
+warning nowhere inside a `first`. The fix: a function that performs
+only ops whose handlers answer once has one answer, however its caller
+is lowered: `several_` should not count the warn's rest as a choice.
+(I1404)
+
+**MK6. Each op answered costs a handler frame, and the stack grows with
+them.** 32% of the profile is the effects' runtime (`R.h`, `perform.h`,
+`R.aph`, `R.drive`) and the generator copies of functions (`f147$h`,
+inline's). The rests of `with state`'s cases are called inside the
+handler's frame, so the stack deepens by each op answered; past 1,000
+frames every function runs as its generator copy (`R.drive` is called
+7,271 times on 1,000 sections and never on 10). The ideal has plain
+calls and one state object. Every handler case in marks resumes once,
+at its end: the case effects step 4 (evidence passing, the Compiler
+lane's #4259 note, after Koka) is about. No new row; marks is a
+benchmark for it.
+
+**MK7. A list used as a set: `contains` over the ids given is 19%.**
+`fresh` tries `id`, `id-2`, `id-3` and on, each by `contains` over the
+list of ids so far, so a title used k times costs k scans of every id:
+quadratic in the headings on the 1,000-section document. The hand code
+keeps a Set. The program chose a list; the language leaves
+representations to the compiler, and a List that is only consed onto,
+asked `contains` and reversed could carry a hash of its items beside it
+(as Map's representations do, C358). (I1405)
+
+**MK8. Text as lists of characters.** `inline` matches on
+`characters(t)`, a list of one-character texts, and builds its output
+with `++` a piece at a time; the hand code walks indexes and slices. The
+collector's 15% is mostly these lists and texts. C23 fused `characters`
+into a fold; a recursive match over `characters(t)` that never keeps the
+list could read the text by position the same way. Measure after MK6; no
+row until then.
+
+**MK9. Writing it through the MCP.** (a) `"\\"` (a backslash) inside an
+`if`'s test isn't read (`if c = "\\" then …`); a value `backslash =
+"\\"` was used. (b) One `handle` can't answer the ops of two effects
+(`warn is not an operation of Marks`): two handlers in two definitions
+(`asked`, `answered`). That may be by design; the language docs don't
+say. (c) `if … else { … }; more` as a step is refused: the `if` went into
+a definition of its own (`nav`). (d) `length` of an Optional is refused
+(right: an Optional isn't a collection; `has key` matches instead). (a)
+to (c) are I1406.
