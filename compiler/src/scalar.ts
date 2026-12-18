@@ -2186,8 +2186,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         // any pass, the first test that decides.
         const job = opts.threads && !onMain.c.has(n.args[1]) ? (parallelList ??= parallelLists(code, info, !!opts.threads)).get(n.id) : undefined;
         if (job === "map" || job === "keep" || job === "all" || job === "any" || job === "first") {
-          const t = stype(zonk(id)), tx = stype(zonk(n.args[0]));
-          if (t && (job === "all" || job === "any" ? tx && isArray(tx) : isArray(t))) return onThreads({ k: "rt", fn: `par:${job}`, args: args(), host: { t, partial: true } }, n.args[1], job === "all" ? "every" : job);
+          const t = stype(zonk(id)), tx = stype(zonk(n.args[0])), fx = stype(zonk(n.args[1]));
+          // Not a function that takes the rest (I1402: marks' items html
+          // over inline text, whose operations a case changing with
+          // state's state answers): the threads call it with its item alone.
+          const rests = !!fx && typeof fx === "object" && "params" in fx && !!(fx as FType).several;
+          if (t && !rests && (job === "all" || job === "any" ? tx && isArray(tx) : isArray(t))) return onThreads({ k: "rt", fn: `par:${job}`, args: args(), host: { t, partial: true } }, n.args[1], job === "all" ? "every" : job);
           // first where (C202c): the item that first passes, as an array
           // of it or of none, which first where as compiled then answers
           // from, as in JavaScript.
