@@ -1,22 +1,18 @@
-// The examples through JavaScript printed from the core IR (C137c4,
-// docs/design/targets/CORE-IR.md): every example whose main lowers to the
-// core IR runs there and in the evaluator, with the same files and
-// arguments in a world in memory, and must print, write to standard error,
-// write files and exit the same. The examples whose main doesn't lower
-// are listed with the reason, so the list shrinks as the lowering grows.
-// Both runs over the examples are sweeps (T14): a slice per change, all of
-// them with SWEEP=all.
+// JavaScript printed from the core IR (C137c4, docs/design/targets/CORE-IR.md)
+// against the evaluator: ters compile --core and build-web --core, the pages
+// whose main lowers, for some, remainders and Int-keyed maps. The examples'
+// mains, a sweep, are core-js-examples.test.ts's; the pages are a sweep
+// here (T14): a slice per change, all of them with SWEEP=all.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFile } from "node:child_process";
 import { runInNewContext } from "node:vm";
 import { FakeEl, fakeDoc } from "../../ters/test/fakedom.ts";
-import type { Runtime, World } from "../../ters/src/lang/run.ts";
-import { equal, fromList, makeRunner, runProgram, type Data, type Value } from "../../ters/src/lang/run.ts";
+import { equal, fromList, makeRunner, type Data, type Value } from "../../ters/src/lang/run.ts";
 import { Cells } from "../../ters/src/lang/cells.ts";
 import { evaluatorCall, htmlText, NoAnswer } from "../../ters/src/lang/html.ts";
 import { HTML_V, S, SHOW_ANY, TRUE, WAIT_OP } from "../../ters/src/lang/std.ts";
@@ -24,75 +20,14 @@ import { Lang } from "../../ters/src/lang/dsl.ts";
 import { base, baseNames } from "../../ters/src/lang/load.ts";
 import { infer } from "../../ters/src/lang/infer.ts";
 import { B } from "../../ters/src/prelude.ts";
-import { subtree, type Id, copyNodes, nodeIds } from "../../ters/src/model.ts";
+import { type Id, nodeIds } from "../../ters/src/model.ts";
 import { lowerScalar } from "../src/scalar.ts";
 import { represented } from "../../ters/cli/represented.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
-import { compiledDefs, emitCoreJs, FAIL, loadCoreJs, loadPrinted, lowerCore, printed, runCoreMain } from "../src/core-js.ts";
+import { compiledDefs, emitCoreJs, FAIL, loadCoreJs, loadPrinted, lowerCore, printed } from "../src/core-js.ts";
 import { examples, load } from "../src/program.ts";
-import { book as chaptersBook } from "../gaps/chapters.ts";
-import { book as ledgerBook } from "../gaps/ledger.ts";
+import { sized } from "./sized-examples.ts";
 import { sweep } from "../../ters/test/helpers.ts";
-
-// What an example is given: its arguments and the files they name.
-const inputs: Record<string, () => [string[], Record<string, string>]> = {
-  chapters: () => [["book.md", "out"], { "book.md": chaptersBook(3, 5) }],
-  ledger: () => [["book.csv"], { "book.csv": ledgerBook(60, 6) }],
-  notebook: () => [["notes.txt"], { "notes.txt": readFileSync(join(examples, "notebook/notes.txt"), "utf8") }],
-  routes: () => [["roads.txt"], { "roads.txt": readFileSync(join(examples, "routes/roads.txt"), "utf8") }],
-  wc: () => [["a.txt"], { "a.txt": "two words\nand three more\n" }],
-  swarm: () => [["20", "10"], {}],
-  // Their defaults are sized for compiled code (I202).
-  "swarm-pool": () => [["20", "10"], {}],
-  herd: () => [["20", "10"], {}],
-  langford: () => [["7"], {}],
-  "queens-first": () => [["8"], {}],
-  tally: () => [["3000"], {}],
-};
-
-// agent's page works its coupled search out (A* over place and velocity,
-// L123) for each of its two trips, minutes in the evaluator: the search
-// keeps the cells it reached in a map and its states in a queue, both
-// lists there, so each step costs more as they grow (140 states looked
-// at: 1 s; 810: 11 s; a whole trip: about 3 minutes). Here each trip's
-// goal is nearer, (3, 3) and (7, 2), the program otherwise as it is
-// (L243); core-js-agent.test.ts checks it as it is in the nightly (I195).
-function nearer(p: ReturnType<typeof load>): ReturnType<typeof load> {
-  const goal = p.own.defs.find((d) => p.pres.names[d] === "goal of")!;
-  const lits: Id[] = [], seen = new Set<Id>();
-  const walk = (id: Id) => {
-    const n = p.code.nodes[id] as unknown as Record<string, unknown> | undefined;
-    if (!n || seen.has(id)) return;
-    seen.add(id);
-    if (n.kind === "lit" && typeof n.value === "number" && !n.of) lits.push(id);
-    for (const v of Object.values(n)) for (const w of Array.isArray(v) ? v : [v]) if (typeof w === "string" && w !== id && p.code.nodes[w]) walk(w);
-  };
-  walk((p.code.nodes[goal] as { body: Id }).body);
-  assert.deepEqual(lits.map((id) => (p.code.nodes[id] as { value: number }).value), [8, 9, 2, 8], "agent's goal of: (8, 9) and (2, 8)");
-  const nodes = copyNodes(p.code.nodes);
-  [3, 3, 7, 2].forEach((v, i) => (nodes[lits[i]] = { ...nodes[lits[i]], value: v } as never));
-  const code = { ...p.code, nodes };
-  return { ...p, code, info: infer(code, p.pres.names, undefined, p.options) };
-}
-// numbers counts in Peano Nat as written (L265): 18! as s(s(…z)) is
-// 6.4·10¹⁵ cells, which no run holds, so here main asks for 7! and 2¹²
-// (5040 and 4096 cells deep), the program otherwise as it is, run as
-// written in both. `ters run` stores its Nat as an Int (cli/represented.ts),
-// and `ters test` checks each representation's jobs against Nat's own.
-function smaller(p: ReturnType<typeof load>): ReturnType<typeof load> {
-  const main = p.own.defs.find((d) => p.pres.names[d] === "main")!;
-  const nodes = copyNodes(p.code.nodes);
-  let changed = 0;
-  for (const id of subtree(p.code, main)) {
-    const n = nodes[id] as unknown as { kind: string; value?: unknown };
-    const to = n.kind === "lit" ? ({ 18: 7, 50: 12 } as Record<string, number>)[String(n.value)] : undefined;
-    if (to !== undefined) { nodes[id] = { ...nodes[id], value: to } as never; changed++; }
-  }
-  assert.equal(changed, 2, "numbers' main: 18! and 2^50");
-  const code = { ...p.code, nodes };
-  return { ...p, code, info: infer(code, p.pres.names, undefined, p.options) };
-}
-const sized = (name: string): ReturnType<typeof load> => (name === "agent" ? nearer(load(name)) : name === "numbers" ? smaller(load(name)) : load(name));
 
 // A program saved as the editor saves one.
 function saved(k: Lang): string {
@@ -118,48 +53,10 @@ function countsWaiting(): string {
   return saved(k);
 }
 
-// A world in memory: files in a map, everything written collected.
-function world(files: Record<string, string>): { rt: Runtime; out: { printed: string[]; errors: string[]; files: Record<string, string> } } {
-  const out = { printed: [] as string[], errors: [] as string[], files: { ...files } };
-  const w: Partial<World> = {
-    error: (l) => out.errors.push(l), log: (l) => out.printed.push(l), input: () => "", readLine: () => null,
-    readFile: (p) => { if (!(p in out.files)) throw new Error(`no such file: ${p}`); return out.files[p]; },
-    writeFile: (p, t) => { out.files[p] = t; }, appendFile: (p, t) => { out.files[p] = (out.files[p] ?? "") + t; },
-    fileExists: (p) => p in out.files, listFolder: () => Object.keys(out.files).sort(),
-  };
-  return { rt: { print: (s) => out.printed.push(s), world: w }, out };
-}
-
 // A process run to its end (T14): each ters run spends seconds checking the
 // library, so a test starts the ones it needs side by side.
 const spawn = (args: string[], cwd?: string): Promise<[string, string, number]> =>
   new Promise((done) => { execFile(process.execPath, args, { cwd, encoding: "utf8" }, (e, out, err) => done([out, err, e ? Number(e.code ?? 1) : 0])).stdin?.end(); });
-
-test("the examples whose main lowers to the core IR say the same in JavaScript printed from it as in the evaluator (C137c4)", () => {
-  const ran: string[] = [], refused: string[] = [];
-  for (const name of sweep(readdirSync(examples, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort())) {
-    const p = sized(name);
-    const main = p.code.defs.find((d) => p.pres.names[d] === "main" && p.own.defs.includes(d));
-    if (!main) continue;
-    const l = lowerCore(p.code, p.info, p.pres.names, p.own.defs);
-    if (l.refused.has(main)) { refused.push(`${name}: ${l.refused.get(main)}`); continue; }
-    const mt = p.info.typeOf.get(main);
-    if (mt && p.info.subst.zonk(mt).t !== "fn") {
-      // A main that is a value (lockstep-text's Text): the same value.
-      const fi = l.funcs.findIndex((g) => g.name === "main" && !g.inner && !g.budgeted);
-      assert.deepEqual(loadCoreJs(l)[fi](), makeRunner(p.code, p.info, { print: () => {}, names: p.pres.names }).value(main), name);
-      ran.push(name);
-      continue;
-    }
-    const [args, files] = inputs[name]?.() ?? [[], {}];
-    const want = world(files), got = world(files);
-    const exit = runProgram(p.code, p.info, main, args, { ...want.rt, names: p.pres.names });
-    assert.deepEqual([runCoreMain(l, "main", args, got.rt), got.out], [exit, want.out], name);
-    ran.push(name);
-  }
-  console.log(`ran ${ran.join(", ")}`);
-  assert.deepEqual(refused, [], "every example lowers since C137c24");
-});
 
 // ters compile --core (C137c5): a module that runs main in Node, printed
 // from the core IR, says what ters run says, standard error and exit

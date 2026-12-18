@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Code, Id } from "../src/model.ts";
 import type { Names } from "../src/presentation.ts";
-import { Cells, carried, handOver } from "../src/lang/cells.ts";
+import { Cells, carried, handOver, matchedRows } from "../src/lang/cells.ts";
 import { counterProgram, fractionsProgram } from "../src/lang/cells-programs.ts";
 import { infer } from "../src/lang/infer.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
@@ -353,4 +353,28 @@ test("handOver gives the new version's functions where the last one's first valu
   d.cell(kind(newF));
   c.write(e, kind((x: number) => x * 3));
   assert.equal(handOver(c.kept, d.kept, d, true), -1);
+});
+
+test("each finds its old rows by item and by a key equal items share, as a walk over them all would (C354i)", () => {
+  // The walk each had: for each new item, the first old row not taken
+  // whose item is the item itself, else the first equal one.
+  const walk = (old: Value[], items: Value[], same: (a: Value, b: Value) => boolean) => {
+    const rest = old.map((x, i) => ({ x, i }));
+    const at = items.map((item) => {
+      let j = rest.findIndex((r) => r.x === item);
+      if (j < 0) j = rest.findIndex((r) => same(r.x, item));
+      return j >= 0 ? rest.splice(j, 1)[0].i : -1;
+    });
+    return { at, taken: old.map((_, i) => !rest.some((r) => r.i === i)) };
+  };
+  let seed = 7;
+  const rand = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const card = (k: number): Value => ({ tag: "card", fields: [`Card ${k % 9}`, k % 3, { tag: "tags", fields: [k % 2 ? "a" : "b"] }, k % 5 === 0 ? -0 : 0, k % 11 === 0 ? NaN : 1] } as unknown as Value);
+  const pool = Array.from({ length: 40 }, (_, k) => card(k));
+  const values: Value[] = [...pool, "x", "y", 1, 0, -0, NaN, 2n as unknown as Value, { tag: "std.list.nil", fields: [] } as unknown as Value];
+  for (let round = 0; round < 200; round++) {
+    const pick = () => (rand(3) === 0 ? card(rand(40)) : values[rand(values.length)]);
+    const old = Array.from({ length: rand(30) }, pick), items = Array.from({ length: rand(30) }, pick);
+    for (const same of [equal, Object.is] as ((a: Value, b: Value) => boolean)[]) assert.deepEqual(matchedRows(old, items, same), walk(old, items, same), `round ${round}`);
+  }
 });
