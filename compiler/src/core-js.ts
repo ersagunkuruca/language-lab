@@ -310,10 +310,15 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   // Arrays and tables of a type written in place (owned-arrays.ts,
   // owned-tables.ts): a definition giving one gives a new one each time it
   // is named, as holders.ts reads it (G3f).
-  const written = new Set<number>(), writtenTables = new Set<number>();
+  // An array kept as columns pushed onto or set in place (columns.ts) is
+  // written into even when it starts empty, its room made with it: a
+  // definition giving an empty one gives a new one too (I1401: marks' Toc
+  // list reversed onto the kept empty one grew across runs of main).
+  const written = new Set<number>(), writtenTables = new Set<number>(), columnsWritten = new Set<number>();
   const writes = (e: SExpr): void => {
     if (e.k === "rt" && !e.cached) {
       const m = /^array\.(replaceOwned|pushFrontOwned|pushOwned)\.a(\d+)$/.exec(e.fn); if (m) written.add(Number(m[2]));
+      const c = /^array\.c(push|set[\d_]+)\.a(\d+)$/.exec(e.fn); if (c) columnsWritten.add(Number(c[2]));
       const t = /^table\.(putOwned|removeOwned)\.t(\d+)$/.exec(e.fn); if (t) writtenTables.add(Number(t[2]));
     }
     kids(e).forEach(writes);
@@ -1091,7 +1096,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // A definition that isn't a function is worked out once, at its first
     // use, as compile.ts has it (`??=`): sheet's `symbols`, a set made from
     // a written list, was made again for every character (C137d17).
-    if (f.value && !cycle && !deep.has(i) && !f.partial && !f.spends && !f.budgeted && !params.length && !(isArray(f.result) && written.has(f.result.index) && !emptyArray(f.body)) && !(isTable(f.result) && writtenTables.has(f.result.index))) {
+    if (f.value && !cycle && !deep.has(i) && !f.partial && !f.spends && !f.budgeted && !params.length && !(isArray(f.result) && ((written.has(f.result.index) && !emptyArray(f.body)) || columnsWritten.has(f.result.index))) && !(isTable(f.result) && writtenTables.has(f.result.index))) {
       return [`let ${names[i]}$v;`, `function ${names[i]}() { return ${names[i]}$v ??= ${names[i]}$w(); }`, `function ${names[i]}$w() {`, ...(locals.length ? [`  let ${locals.join(", ")};`] : []), ...body, "}"].join("\n");
     }
     return [`function${cycle ? "*" : ""} ${cycle ? gens[i] : names[i]}(${params.join(", ")}) {`, ...(locals.length ? [`  let ${locals.join(", ")};`] : []), ...body, "}"].join("\n");
