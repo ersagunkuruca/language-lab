@@ -1394,10 +1394,21 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   // it is (C207r: queens' columns, read by `safe`'s loop).
   // (A derivative's maker too, called as a closure's code is, I245.)
   const viaClosure = new Set(kept.flatMap((i) => walk(funcs[i].body).flatMap((e) => (e.k === "closure" ? [e.fn, ...(e.d !== undefined ? [e.d] : [])] : []))));
+  // A closure's code is given its closure, input 0, and lends it the same
+  // way (C306): a closure called item by item (table of's function, called
+  // by its filled loop) is lent to each call, its captures read in place
+  // where they are only read or lent on, where before each call took a
+  // count of the closure, then of each capture, and gave them all back.
+  // The code the closure holds gives the closure back after, as `name`.
+  const closureCode = new Set(kept.flatMap((i) => walk(funcs[i].body).flatMap((e) => (e.k === "closure" ? [e.fn] : []))));
+  const derivedMaker = new Set(kept.flatMap((i) => walk(funcs[i].body).flatMap((e) => (e.k === "closure" && e.d !== undefined ? [e.d] : []))));
   const lent = new Map<number, Set<number>>();
   for (const i of kept) {
     const f = funcs[i];
-    if (viaClosure.has(i)) continue;
+    if (viaClosure.has(i)) {
+      if (!process.env.NO_LENT_CLOSURES && closureCode.has(i) && !derivedMaker.has(i) && f.params.length && isFn(f.params[0])) lent.set(i, new Set([0]));
+      continue;
+    }
     const rounds = calls(f.body).filter((x) => x.fn === i && x.tail);
     const same = (j: number) => rounds.every((x) => x.args[j].k === "local" && (x.args[j] as { i: number }).i === j);
     // One that makes a new value of the input's type is an update (machine's
@@ -2963,6 +2974,8 @@ int main(int argc, char **argv) {
         throw new Error(`C: a lent fold's stack read below its top into a local (${f.name})`);
       }
       if (v.k === "field" && v.rec.k === "local" && !isCounted(v.rec.i)) return `((${cname(v.t, v.c)} *)${local(v.rec.i)})->f${v.i}`;
+      // A capture of a lent closure (C306).
+      if (v.k === "cap" && !isCounted(0)) return `((${shapeName.get(v.shape)} *)p0)->c${v.i}`;
       if (v.k === "get" && !v.t.mutable && v.rec.k === "local" && !isCounted(v.rec.i)) return rawBytes && v.t.key === BYTES_T ? `lab__bytes_list(${local(v.rec.i)}.f${v.i})` : `${local(v.rec.i)}.f${v.i}`;
       return null;
     };
@@ -2975,7 +2988,7 @@ int main(int argc, char **argv) {
       s = new Set<number>();
       const bound = e.k === "let" ? e.i : e.k === "case" ? e.s : e.k === "attempt" ? e.res : -1;
       if (e.k === "local") { if (isCounted(e.i)) s.add(e.i); }
-      else if (e.k === "cap") s.add(0);
+      else if (e.k === "cap") { if (isCounted(0)) s.add(0); }
       else if (e.k === "let" || e.k === "case") { free(e.k === "let" ? e.value : e.scrut).forEach((x) => s!.add(x)); kids(e).slice(1).forEach((k) => free(k).forEach((x) => x !== bound && s!.add(x))); }
       else if (e.k === "attempt") { free(e.body).forEach((x) => s!.add(x)); free(e.ok).forEach((x) => x !== bound && s!.add(x)); free(e.otherwise).forEach((x) => s!.add(x)); }
       else if (e.k === "handle") { free(e.body).forEach((x) => s!.add(x)); free(e.arm).forEach((x) => x !== e.reason && s!.add(x)); }
@@ -5457,7 +5470,7 @@ function borrowed(body: SExpr, lentIn: Set<number>, owns: (e: SExpr, j: number) 
   const go = (e: SExpr) => {
     if (e.k === "let") {
       const v = e.value;
-      const from = v.k === "local" ? v.i : (v.k === "field" || (v.k === "get" && !v.t.mutable)) && v.rec.k === "local" ? v.rec.i : -1;
+      const from = v.k === "local" ? v.i : v.k === "cap" ? 0 : (v.k === "field" || (v.k === "get" && !v.t.mutable)) && v.rec.k === "local" ? v.rec.i : -1;
       if (from >= 0 && out.has(from) && !owns(e.body, e.i)) out.add(e.i);
     } else if (e.k === "case" && e.scrut.k === "local" && out.has(e.scrut.i) && !e.arms.some((a) => !!a && owns(a, e.s))) out.add(e.s);
     kids(e).forEach(go);
