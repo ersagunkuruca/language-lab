@@ -99,4 +99,9 @@ process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readF
   // file running beside three others.
   const newton = w.ideal(["d", "newton", "100", "1"], files).out;
   assert.deepEqual(spawnSync(join(dir, "p"), ["d", "reverse-newton", "100", "1"], { cwd: dir, encoding: "utf8" }).stdout.trimEnd().split("\n").slice(1), newton.slice(1), "ters native, reverse-newton");
+  // C306d: a product's rows shared out to threads of their own give the
+  // same bits, at Float64 (Adam) and at Dual (Newton).
+  const on = { cwd: dir, encoding: "utf8" as const, env: { ...process.env, TERS_WORKERS: "3" } };
+  assert.equal(spawnSync(join(dir, "p"), ["d", "adam", "200", "1"], on).stdout, want, "ters native, products on threads");
+  assert.deepEqual(spawnSync(join(dir, "p"), ["d", "newton", "100", "1"], on).stdout.trimEnd().split("\n"), newton, "ters native, Newton's products on threads");
 });

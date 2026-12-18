@@ -62,11 +62,11 @@ import { BASE, C_TAKEN, cName, FIBERS_FIRST, POSIX, reservedNames, RT_C, runtime
 // The `lab_` names c.ts's own runtime text defines (the thread pool, the
 // shared counts, stops, fdlibm's maths), kept from a program's definitions
 // (I214). c-rt.ts's are found in its text (reservedNames).
-export const C_RUNTIME = ["grid_entry", "bytes", "mesh", "draw", "sp_in", "sp_one", "sp_eight", "spd_one", "spd_eight", "grid_order", "g_x", "g_near", "g_c", "g_by", "g_lo", "g_hi", "g_st", "g_start", "g_job", "_hd", "_hd_cap", "_hd_n", "_held", "_hold", "_holds", "_hs", "_hs_cap", "_hs_n", "_hseen", "_int_hold", "mk", "mk_n", "mk_cap", "unshare", "fz", "fz_cap", "freeze", "thaw", "_dup_shared", "_last_shared", "argc", "argv", "bail", "bits", "block", "block_end", "closure", "code", "dclosure", "crd", "cwr", "dc_c", "dc_depth", "dc_done", "dc_failed", "dc_finish", "dc_go", "dc_join", "dc_m", "dc_on", "dc_push", "dc_serve", "dc_stack", "dc_take", "dc_task", "dead", "dead_cap", "dead_n", "fdlibm_atan2", "fdlibm_cos", "fdlibm_exp", "fdlibm_log", "fdlibm_pow", "fdlibm_sin", "fdlibm_tan", "fields", "forever", "framed", "free", "hex", "hexd", "host_fail", "host_why", "i32", "iabs", "iadd", "imul", "in", "in_par", "ineg", "int_share", "isub", "live", "memo_clear", "mod", "none", "nrd", "nwr", "on_pool", "out", "par_ahead", "par_always", "par_items", "par_runs", "par_say", "par_worth", "pool_arg", "pool_busy", "pool_done", "pool_fn", "pool_gen", "pool_go", "pool_live", "pool_loop", "pool_m", "pool_n", "pool_ready", "pool_run", "range_job", "rd", "rding", "run", "share", "share_cap", "share_forever", "share_n", "share_no", "share_st", "shared", "shares", "sites", "split_give", "split_hold", "stack", "stack_below", "stack_copy", "stack_done", "stack_new", "stack_push", "stack_spare", "stop_at", "stopped", "stops", "together_quick", "token", "touch", "unused", "w", "word", "wr", "wrote"];
+export const C_RUNTIME = ["grid_entry", "bytes", "mesh", "draw", "sp_in", "sp_one", "sp_eight", "sp_one_m", "sp_m", "sp_go", "sp_done", "sp_fn", "sp_arg", "sp_gen", "sp_busy", "sp_n", "sp_loop", "sp_share", "sp_job", "sp_rows", "spd_one", "spd_eight", "grid_order", "g_x", "g_near", "g_c", "g_by", "g_lo", "g_hi", "g_st", "g_start", "g_job", "_hd", "_hd_cap", "_hd_n", "_held", "_hold", "_holds", "_hs", "_hs_cap", "_hs_n", "_hseen", "_int_hold", "mk", "mk_n", "mk_cap", "unshare", "fz", "fz_cap", "freeze", "thaw", "_dup_shared", "_last_shared", "argc", "argv", "bail", "bits", "block", "block_end", "closure", "code", "dclosure", "crd", "cwr", "dc_c", "dc_depth", "dc_done", "dc_failed", "dc_finish", "dc_go", "dc_join", "dc_m", "dc_on", "dc_push", "dc_serve", "dc_stack", "dc_take", "dc_task", "dead", "dead_cap", "dead_n", "fdlibm_atan2", "fdlibm_cos", "fdlibm_exp", "fdlibm_log", "fdlibm_pow", "fdlibm_sin", "fdlibm_tan", "fields", "forever", "framed", "free", "hex", "hexd", "host_fail", "host_why", "i32", "iabs", "iadd", "imul", "in", "in_par", "ineg", "int_share", "isub", "live", "memo_clear", "mod", "none", "nrd", "nwr", "on_pool", "out", "par_ahead", "par_always", "par_items", "par_runs", "par_say", "par_worth", "pool_arg", "pool_busy", "pool_done", "pool_fn", "pool_gen", "pool_go", "pool_live", "pool_loop", "pool_m", "pool_n", "pool_ready", "pool_run", "range_job", "rd", "rding", "run", "share", "share_cap", "share_forever", "share_n", "share_no", "share_st", "shared", "shares", "sites", "split_give", "split_hold", "stack", "stack_below", "stack_copy", "stack_done", "stack_new", "stack_push", "stack_spare", "stop_at", "stopped", "stops", "together_quick", "token", "touch", "unused", "w", "word", "wr", "wrote"];
 // The prefixes this file puts a number after (lab_m3), or with true any
 // name (lab_print_ and a type's), which a program's own names must not
 // start with either (c-names.test.ts checks both lists against this file).
-export const C_OWN_PREFIXES: [string, boolean][] = [["grid_job_", false], ["grid_work_", false], ["Store_t", false], ["Table_t", false], ["array_at_a", false], ["array_atb_a", false], ["array_c", true], ["array_clength_a", false], ["array_cnew_a", false], ["array_empty_a", false], ["array_first_a", false], ["array_get_a", false], ["array_getb_a", false], ["array_has_a", false], ["array_items_a", false], ["array_length_a", false], ["array_lengthb_a", false], ["array_of_a", false], ["array_ofBytes_a", false], ["array_peek_a", false], ["array_pushFront_a", false], ["array_push_a", false], ["array_rangeF_a", false], ["array_range_a", false], ["array_replaceAt_a", false], ["array_rest_a", false], ["array_slice_a", false], ["b", false], ["both_", true], ["both_alone_", true], ["both_job_", true], ["both_one_", true], ["both_quick_", true], ["both_r_", true], ["both_top_", true], ["chunks_job_", true], ["chunks_work_", true], ["host_", true], ["m", false], ["merge_t", false], ["par_", true], ["print_", true], ["range_", true], ["range_work_", true], ["read_", true], ["s", false], ["split_", true], ["table_at_t", false], ["table_atb_t", false], ["table_empty_t", false], ["table_entries_t", false], ["table_has_t", false], ["table_put_t", false], ["table_remove_t", false], ["table_size_t", false], ["together_job_", true], ["together_one_", true], ["together_quick_", true], ["together_work_", true]];
+export const C_OWN_PREFIXES: [string, boolean][] = [["grid_job_", false], ["sp_job", false], ["sp_rows", false], ["grid_work_", false], ["Store_t", false], ["Table_t", false], ["array_at_a", false], ["array_atb_a", false], ["array_c", true], ["array_clength_a", false], ["array_cnew_a", false], ["array_empty_a", false], ["array_first_a", false], ["array_get_a", false], ["array_getb_a", false], ["array_has_a", false], ["array_items_a", false], ["array_length_a", false], ["array_lengthb_a", false], ["array_of_a", false], ["array_ofBytes_a", false], ["array_peek_a", false], ["array_pushFront_a", false], ["array_push_a", false], ["array_rangeF_a", false], ["array_range_a", false], ["array_replaceAt_a", false], ["array_rest_a", false], ["array_slice_a", false], ["b", false], ["both_", true], ["both_alone_", true], ["both_job_", true], ["both_one_", true], ["both_quick_", true], ["both_r_", true], ["both_top_", true], ["chunks_job_", true], ["chunks_work_", true], ["host_", true], ["m", false], ["merge_t", false], ["par_", true], ["print_", true], ["range_", true], ["range_work_", true], ["read_", true], ["s", false], ["split_", true], ["table_at_t", false], ["table_atb_t", false], ["table_empty_t", false], ["table_entries_t", false], ["table_has_t", false], ["table_put_t", false], ["table_remove_t", false], ["table_size_t", false], ["together_job_", true], ["together_one_", true], ["together_quick_", true], ["together_work_", true]];
 import { runtime } from "./wasm-rt.ts";
 import type { HostOps } from "./core-rt.ts";
 import { hostCName as hostName, type Shape } from "../../ters/src/lang/hosts.ts";
@@ -144,6 +144,95 @@ static void lab_sp_eight(const double *x, int64_t a0, int64_t a1, int64_t sa, co
   }
   o0[0] = s00; o0[1] = s01; o0[2] = s02; o0[3] = s03;
   o1[0] = s10; o1[1] = s11; o1[2] = s12; o1[3] = s13;
+}
+#endif`;
+// The products' rows shared out (C306d): a product with work enough has
+// its pairs of rows taken in turn by this thread and threads of its own,
+// started at the first such product and kept, as many as the cores less
+// one (at most 15; TERS_WORKERS says otherwise). Each item is the same
+// sum in the same order whichever thread works it out, so the bits are
+// the same. One product at a time uses them: another meanwhile (from a
+// map's threads) works its rows alone.
+const PRODUCTS_POOL_C = `#ifndef LAB_PRODUCTS_POOL_C
+#define LAB_PRODUCTS_POOL_C
+#define LAB_SP_WORK ((uint64_t)1 << 18)
+#ifdef _WIN32
+#define LAB_SP_CORES (pthread_num_processors_np() - 1)
+#else
+#define LAB_SP_CORES (sysconf(_SC_NPROCESSORS_ONLN) - 1)
+#endif
+static pthread_mutex_t lab_sp_one_m = PTHREAD_MUTEX_INITIALIZER, lab_sp_m = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t lab_sp_go = PTHREAD_COND_INITIALIZER, lab_sp_done = PTHREAD_COND_INITIALIZER;
+static void (*lab_sp_fn)(void *);
+static void *lab_sp_arg;
+static unsigned long lab_sp_gen = 0;
+static int lab_sp_busy = 0, lab_sp_n = -1;
+static void *lab_sp_loop(void *unused) {
+  unsigned long seen = 0;
+  (void)unused;
+  for (;;) {
+    pthread_mutex_lock(&lab_sp_m);
+    while (lab_sp_gen == seen) pthread_cond_wait(&lab_sp_go, &lab_sp_m);
+    seen = lab_sp_gen;
+    void (*fn)(void *) = lab_sp_fn;
+    void *arg = lab_sp_arg;
+    pthread_mutex_unlock(&lab_sp_m);
+    fn(arg);
+    pthread_mutex_lock(&lab_sp_m);
+    if (--lab_sp_busy == 0) pthread_cond_signal(&lab_sp_done);
+    pthread_mutex_unlock(&lab_sp_m);
+  }
+  return 0;
+}
+static void lab_sp_share(void (*fn)(void *), void *arg) {
+  if (pthread_mutex_trylock(&lab_sp_one_m)) { fn(arg); return; }
+  if (lab_sp_n < 0) {
+    const char *w = getenv("TERS_WORKERS");
+    long n = w ? atol(w) : LAB_SP_CORES;
+    lab_sp_n = 0;
+    for (long k = 0; k < (n > 15 ? 15 : n); k++) { pthread_t t; if (pthread_create(&t, 0, lab_sp_loop, 0)) break; pthread_detach(t); lab_sp_n++; }
+  }
+  if (lab_sp_n > 0) {
+    pthread_mutex_lock(&lab_sp_m);
+    lab_sp_fn = fn; lab_sp_arg = arg; lab_sp_busy = lab_sp_n; lab_sp_gen++;
+    pthread_cond_broadcast(&lab_sp_go);
+    pthread_mutex_unlock(&lab_sp_m);
+  }
+  fn(arg);
+  if (lab_sp_n > 0) {
+    pthread_mutex_lock(&lab_sp_m);
+    while (lab_sp_busy) pthread_cond_wait(&lab_sp_done, &lab_sp_m);
+    pthread_mutex_unlock(&lab_sp_m);
+  }
+  pthread_mutex_unlock(&lab_sp_one_m);
+}
+#endif`;
+// A product's rows, two at a time, the next pair taken by whichever
+// thread is free (suffix names the item type's copy).
+const PRODUCTS_ROWS_C = (T: string, suffix: string, one: string, eight: string, none: string) => `#ifndef LAB_PRODUCTS_ROWS${suffix}
+#define LAB_PRODUCTS_ROWS${suffix}
+typedef struct { const ${T} *xs, *ys; ${T} *out; const int64_t *as, *bs; const char *aok, *bok; uint32_t na, nb, next; int64_t sa, sb, count; } lab_sp_job${suffix};
+static void lab_sp_rows${suffix}(void *v) {
+  lab_sp_job${suffix} *J = v;
+  const ${T} *xs = J->xs, *ys = J->ys;
+  const int64_t *bs = J->bs;
+  const char *bok = J->bok;
+  uint32_t na = J->na, nb = J->nb;
+  int64_t sa = J->sa, sb = J->sb, count = J->count;
+  for (;;) {
+    uint32_t i = __atomic_fetch_add(&J->next, 2, __ATOMIC_RELAXED);
+    if (i >= na) return;
+    int two = i + 1 < na;
+    int64_t a0 = J->as[i], a1 = two ? J->as[i + 1] : 0;
+    int ok0 = J->aok[i], ok1 = two && J->aok[i + 1];
+    ${T} *o0 = J->out + (size_t)i * nb, *o1 = two ? o0 + nb : 0;
+    uint32_t j = 0;
+    if (ok0 && ok1) for (; j + 4 <= nb; j += 4) if (bok[j] && bok[j + 1] && bok[j + 2] && bok[j + 3]) ${eight}(xs, a0, a1, sa, ys, bs + j, sb, count, o0 + j, o1 + j); else break;
+    for (; j < nb; j++) {
+      o0[j] = ok0 && bok[j] ? ${one}(xs, a0, sa, ys, bs[j], sb, count) : ${none};
+      if (two) o1[j] = ok1 && bok[j] ? ${one}(xs, a1, sa, ys, bs[j], sb, count) : ${none};
+    }
+  }
 }
 #endif`;
 // The same at Dual (the numbers module's, C type T): a product's value
@@ -1612,6 +1701,8 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
   const entry = opts.main === undefined ? "" : opts.page ? pageC(opts.main, opts.page) : program(opts.main);
   const TL = threads ? "_Thread_local " : "";
   const stops = text.some((t) => t.includes("lab_stop(")) || rts.has("world.stopWith") || !!opts.harness;
+  // Matrix products shared out to threads of their own (C306d, PRODUCTS_POOL_C).
+  const shared = text.some((t) => t.includes("lab_sp_share("));
   const fuelled = int32Used.size > 0 || text.some((t) => t.includes("lab_fuel"));
   const c = [
     ...(rts.has("fibers") ? [FIBERS_FIRST] : []),
@@ -1642,8 +1733,8 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
     "#define LAB_APART",
     "#endif",
     ...(world ? [WORLD_H] : []),
-    ...(entry || threads ? ["#include <pthread.h>", PTHREAD_STACK] : []),
-    ...(threads ? ["#include <string.h>", "#include <time.h>", "#include <unistd.h>"] : []),
+    ...(entry || threads || shared ? ["#include <pthread.h>", PTHREAD_STACK] : []),
+    ...(threads ? ["#include <string.h>", "#include <time.h>", "#include <unistd.h>"] : shared ? ["#include <unistd.h>"] : []),
     ...(math ? [FDLIBM_C] : []),
     ...(cells ? [cellsC(threads)] : []),
     ...(ints ? [BASE] : []),
@@ -2813,12 +2904,13 @@ int main(int argc, char **argv) {
     const dual = isDual(xa.item);
     if (dual ? !isDual(xb.item) || !isDual(r.item) : xa.item !== "f64" || xb.item !== "f64" || r.item !== "f64") return null;
     const T = dual ? ty(xa.item) : "double", one = dual ? "lab_spd_one" : "lab_sp_one", eight = dual ? "lab_spd_eight" : "lab_sp_eight", none = dual ? `(${T}){ 0, 0 }` : "0";
+    const suffix = dual ? "2" : "";
     if (![xa, xb, sa, sb, r].every((t) => aname.has(t.key))) return null;
     arrayFns.add(`array.getb.a${sa.index}`).add(`array.getb.a${sb.index}`);
     const XB = aname.get(xa.key)!.buf, YB = aname.get(xb.key)!.buf, OB = aname.get(r.key)!.buf;
     return {
       out: r.index,
-      pre: dual ? [PRODUCTS_DUAL_C(T)] : [],
+      pre: [...(dual ? [PRODUCTS_DUAL_C(T)] : []), PRODUCTS_POOL_C, PRODUCTS_ROWS_C(T, suffix, one, eight, none)],
       body: [
         "  uint32_t na = p2.n, nb = p3.n;",
         "  if ((uint64_t)na * nb > UINT32_MAX) lab_oom();",
@@ -2827,22 +2919,14 @@ int main(int argc, char **argv) {
         "  int64_t xn = p0.n, yn = p1.n, sa = lab__clamp(p4), sb = lab__clamp(p5), count = lab__clamp(p6);",
         `  ${OB} *ob = lab__buf_a${r.index}(n, 0);`,
         `  ${T} *out = (${T} *)(ob->it + ob->lo);`,
-        "  int64_t *bs = malloc(((size_t)nb + 1) * sizeof(int64_t));",
-        "  char *bok = malloc((size_t)nb + 1);",
-        "  if (!bs || !bok) lab_oom();",
+        "  int64_t *bs = malloc(((size_t)nb + 1) * sizeof(int64_t)), *as = malloc(((size_t)na + 1) * sizeof(int64_t));",
+        "  char *bok = malloc((size_t)nb + 1), *aok = malloc((size_t)na + 1);",
+        "  if (!bs || !bok || !as || !aok) lab_oom();",
         `  for (uint32_t j = 0; j < nb; j++) { bs[j] = lab__clamp(lab_array_getb_a${sb.index}(p3, LAB_SMALL(j))); bok[j] = (char)lab_sp_in(bs[j], sb, count, yn); }`,
-        "  for (uint32_t i = 0; i < na; i += 2) {",
-        "    int two = i + 1 < na;",
-        `    int64_t a0 = lab__clamp(lab_array_getb_a${sa.index}(p2, LAB_SMALL(i))), a1 = two ? lab__clamp(lab_array_getb_a${sa.index}(p2, LAB_SMALL(i + 1))) : 0;`,
-        "    int ok0 = lab_sp_in(a0, sa, count, xn), ok1 = two && lab_sp_in(a1, sa, count, xn);",
-        `    ${T} *o0 = out + (size_t)i * nb, *o1 = two ? o0 + nb : 0;`,
-        "    uint32_t j = 0;",
-        `    if (ok0 && ok1) for (; j + 4 <= nb; j += 4) if (bok[j] && bok[j + 1] && bok[j + 2] && bok[j + 3]) ${eight}(xs, a0, a1, sa, ys, bs + j, sb, count, o0 + j, o1 + j); else break;`,
-        "    for (; j < nb; j++) {",
-        `      o0[j] = ok0 && bok[j] ? ${one}(xs, a0, sa, ys, bs[j], sb, count) : ${none};`,
-        `      if (two) o1[j] = ok1 && bok[j] ? ${one}(xs, a1, sa, ys, bs[j], sb, count) : ${none};`,
-        "    }",
-        "  }",
+        `  for (uint32_t i = 0; i < na; i++) { as[i] = lab__clamp(lab_array_getb_a${sa.index}(p2, LAB_SMALL(i))); aok[i] = (char)lab_sp_in(as[i], sa, count, xn); }`,
+        `  lab_sp_job${suffix} job = { xs, ys, out, as, bs, aok, bok, na, nb, 0, sa, sb, count };`,
+        `  if (na > 2 && (uint64_t)n * (uint64_t)(count > 0 ? count : 0) >= LAB_SP_WORK) lab_sp_share(lab_sp_rows${suffix}, &job); else lab_sp_rows${suffix}(&job);`,
+        "  free(as); free(aok);",
         "  free(bs); free(bok);",
       ],
     };
