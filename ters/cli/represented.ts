@@ -15,6 +15,7 @@ import { shareFoldItems } from "../../compiler/src/fold-items.ts";
 import { fuseWalks } from "../../compiler/src/fuse-walks.ts";
 import { replaceReads } from "../../compiler/src/replace-reads.ts";
 import { withCarriedFolds } from "../../compiler/src/carried-folds.ts";
+import { withZippedMaps } from "../../compiler/src/zipped-maps.ts";
 import { flatMapsShared } from "../../compiler/src/flat-maps.ts";
 import { listsAsSets } from "../../compiler/src/list-sets.ts";
 import { poolShapes } from "../../compiler/src/pool-shapes.ts";
@@ -135,6 +136,10 @@ function sameNames(a: Names, b: Names): boolean {
 function representedIn<P extends Program>(p00: P, main: Id, hostMaps: boolean, tables: boolean, sound: boolean, dataKeys: boolean, threads: boolean): P {
   // A match on an Int's cases written out on Int first (int-cases.ts,
   // L249b): what it gives is a Nat, stored as the chooser picks.
+  // A map over zippings nested inside one another, one walk over the
+  // lists (zipped-maps.ts, I1251), before its lists are chosen a store.
+  const zippedMaps = withZippedMaps(p00.code, p00.info, p00.names);
+  const p06 = zippedMaps.code !== p00.code ? { ...p00, ...zippedMaps, own: [...p00.own, ...zippedMaps.code.defs.filter((d) => !p00.code.defs.includes(d))] } : p00;
   // A fold carrying a value along the items, plain recursion
   // (carried-folds.ts, I1250), before its lists are chosen a store.
   // A flat map of a pure function, the flatten of a map C's threads
@@ -143,14 +148,14 @@ function representedIn<P extends Program>(p00: P, main: Id, hostMaps: boolean, t
   // the short rows, and kept most of distances' rows on the main thread
   // (3.8 s against 2.6 s), nor for WebAssembly on one thread, where the
   // lists of lists cost (5.6 s against 4.8 s).
-  const flat = !threads ? { code: p00.code, info: p00.info, names: p00.names } : flatMapsShared(p00.code, p00.info, p00.names, p00.own);
-  const p05 = flat.code !== p00.code ? { ...p00, ...flat } : p00;
+  const flat = !threads ? { code: p06.code, info: p06.info, names: p06.names } : flatMapsShared(p06.code, p06.info, p06.names, p06.own);
+  const p05 = flat.code !== p06.code ? { ...p06, ...flat } : p06;
   // A record's List field used only as a set, made a Set (list-sets.ts,
   // I1405), before the chooser picks how Sets are stored.
   const setted = listsAsSets(p05.code, p05.info, p05.names, p05.own);
-  const p06 = setted.code !== p05.code ? { ...p05, ...setted } : p05;
-  const carried = withCarriedFolds(p06.code, p06.info, p06.names);
-  const p04 = carried.code !== p06.code ? { ...p06, ...carried, own: [...p06.own, ...carried.code.defs.filter((d) => !p06.code.defs.includes(d))] } : p06;
+  const p045 = setted.code !== p05.code ? { ...p05, ...setted } : p05;
+  const carried = withCarriedFolds(p045.code, p045.info, p045.names);
+  const p04 = carried.code !== p045.code ? { ...p045, ...carried, own: [...p045.own, ...carried.code.defs.filter((d) => !p045.code.defs.includes(d))] } : p045;
   const cased = usesIntCases(p04.code) ? intCases(p04.code, p04.info, p04.names) : null;
   const p03 = cased ? { ...p04, ...cased } : p04;
   // A search given by name, all(meeting), written in place (I491).
