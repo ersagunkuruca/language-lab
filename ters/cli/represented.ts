@@ -15,6 +15,7 @@ import { shareFoldItems } from "../../compiler/src/fold-items.ts";
 import { fuseWalks } from "../../compiler/src/fuse-walks.ts";
 import { replaceReads } from "../../compiler/src/replace-reads.ts";
 import { withCarriedFolds } from "../../compiler/src/carried-folds.ts";
+import { flatMapsShared } from "../../compiler/src/flat-maps.ts";
 import { poolShapes } from "../../compiler/src/pool-shapes.ts";
 import { firstSorted } from "../../compiler/src/first-sorted.ts";
 import { intCases, usesIntCases } from "../src/lang/int-cases.ts";
@@ -37,7 +38,7 @@ function fail(message: string): never { throw new Error(message); }
 // again, like any program.
 // `sound`: main is a sound played in blocks (library-reps.ts).
 // `dataKeys`: the target's tables take keys that are data (C's, C243).
-export function represented<P extends Program>(p00: P, main: Id, hostMaps: boolean, tables = false, sound = false, dataKeys = false): P {
+export function represented<P extends Program>(p00: P, main: Id, hostMaps: boolean, tables = false, sound = false, dataKeys = false, threads = false): P {
   // Where checks are kept, the ids the steps make are drawn the same way
   // each compile (model.ts idsSeeded), so their checks again find their
   // groups kept. The choices made are kept too, by this program but for
@@ -49,9 +50,9 @@ export function represented<P extends Program>(p00: P, main: Id, hostMaps: boole
   // so resolving its arithmetic takes the library's kept resolving (a
   // List chosen as an array: the editor's first Run of length([1, 2])
   // resolved all the library again, 3 s; I397).
-  const go = () => { const r = representedIn(p00, main, hostMaps, tables, sound, dataKeys); const code = steadied(r.code), layer = layerOf(p00.code); if (layer && !layerOf(code)) onLayer(code, layer); return code === r.code ? r : { ...r, code }; };
+  const go = () => { const r = representedIn(p00, main, hostMaps, tables, sound, dataKeys, threads); const code = steadied(r.code), layer = layerOf(p00.code); if (layer && !layerOf(code)) onLayer(code, layer); return code === r.code ? r : { ...r, code }; };
   if (!checksKept(p00.info.options)) return go();
-  const key = classKey(p00.code, [optionsText(p00.info.options), main, p00.own, p00.reps, hostMaps, tables, sound, dataKeys, [...(p00.held ?? [])].sort(), [...(p00.measured ?? [])].map(([t, m]) => [t, m.size, [...m.calls].sort()])]);
+  const key = classKey(p00.code, [optionsText(p00.info.options), main, p00.own, p00.reps, hostMaps, tables, sound, dataKeys, threads, [...(p00.held ?? [])].sort(), [...(p00.measured ?? [])].map(([t, m]) => [t, m.size, [...m.calls].sort()])]);
   const again = butLiterals(key, p00);
   if (again) return again;
   const out = idsSeeded(`representing ${main}`, () => keepingWhole(() => choosingFor(key, go)));
@@ -130,13 +131,21 @@ function sameNames(a: Names, b: Names): boolean {
   const ka = Object.keys(a);
   return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
 }
-function representedIn<P extends Program>(p00: P, main: Id, hostMaps: boolean, tables: boolean, sound: boolean, dataKeys: boolean): P {
+function representedIn<P extends Program>(p00: P, main: Id, hostMaps: boolean, tables: boolean, sound: boolean, dataKeys: boolean, threads: boolean): P {
   // A match on an Int's cases written out on Int first (int-cases.ts,
   // L249b): what it gives is a Nat, stored as the chooser picks.
   // A fold carrying a value along the items, plain recursion
   // (carried-folds.ts, I1250), before its lists are chosen a store.
-  const carried = withCarriedFolds(p00.code, p00.info, p00.names);
-  const p04 = carried.code !== p00.code ? { ...p00, ...carried, own: [...p00.own, ...carried.code.defs.filter((d) => !p00.code.defs.includes(d))] } : p00;
+  // A flat map of a pure function, the flatten of a map C's threads
+  // share (flat-maps.ts, I1253): for `ters native` only. Not for
+  // JavaScript's workers, whose sharing measures a run by the last ones,
+  // the short rows, and kept most of distances' rows on the main thread
+  // (3.8 s against 2.6 s), nor for WebAssembly on one thread, where the
+  // lists of lists cost (5.6 s against 4.8 s).
+  const flat = !threads ? { code: p00.code, info: p00.info, names: p00.names } : flatMapsShared(p00.code, p00.info, p00.names, p00.own);
+  const p05 = flat.code !== p00.code ? { ...p00, ...flat } : p00;
+  const carried = withCarriedFolds(p05.code, p05.info, p05.names);
+  const p04 = carried.code !== p05.code ? { ...p05, ...carried, own: [...p05.own, ...carried.code.defs.filter((d) => !p05.code.defs.includes(d))] } : p05;
   const cased = usesIntCases(p04.code) ? intCases(p04.code, p04.info, p04.names) : null;
   const p03 = cased ? { ...p04, ...cased } : p04;
   // A search given by name, all(meeting), written in place (I491).

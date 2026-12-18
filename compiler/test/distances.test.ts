@@ -5,8 +5,11 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { skip as cSkip } from "./c-harness.ts";
 import { folder, texts, ways } from "../gaps/distances.ts";
 
 const w = await ways();
@@ -42,4 +45,24 @@ test("distances: made-up texts", () => {
 test("distances: usage", () => {
   const r = all([], {});
   assert.deepEqual([r.out, r.code], [["usage: distances <file>"], 2]);
+});
+
+// I1253 (GAPS round 28 D4): on C's threads the pairs are shared out by
+// rows, `pair distances`' flat map written as the flatten of a map
+// (flat-maps.ts), the long rows first, each thread taking the next row as
+// it frees up; not each row's map in turn, waited for. The same sum on
+// one thread and on four.
+test("distances: native shares the pairs by rows (I1253)", { skip: cSkip }, () => {
+  const out = mkdtempSync(join(tmpdir(), "distances-")), exe = join(out, "d"), file = join(out, "t.txt");
+  writeFileSync(file, texts(24, 5, 3));
+  const built = spawnSync(process.execPath, [join(import.meta.dirname, "../../ters/cli/ters.ts"), "native", folder, "-o", exe], { encoding: "utf8", env: { ...process.env, TERS_NO_KEPT_OUTPUT: "1" } });
+  assert.equal(built.status, 0, built.stderr);
+  const c = readFileSync(exe + ".c", "utf8");
+  const body = c.slice(c.indexOf("static Array_2 lab_pair_distances(Array p0) {"));
+  assert.match(body.slice(0, body.indexOf("\n}\n")), /lab_par_map_\d+\(/, "pair distances' rows a map on the threads");
+  const want = w.ideal(["t.txt"], { "t.txt": readFileSync(file, "utf8") }).out[0];
+  for (const workers of ["0", "3"]) {
+    const r = spawnSync(exe, [file], { encoding: "utf8", env: { ...process.env, TERS_WORKERS: workers } });
+    assert.equal(r.stdout.split("\n")[0], want, `${workers} workers`);
+  }
 });
