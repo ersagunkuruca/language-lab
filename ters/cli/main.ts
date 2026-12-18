@@ -332,8 +332,8 @@ function compiledChecks(p: Program, saved: Record<Id, Saved[]>) {
   });
 }
 
-function represented(p: Program, main: Id, hostMaps: boolean, tables = false, sound = false, dataKeys = false): Program {
-  try { return representedOr(p, main, hostMaps, tables, sound, dataKeys); } catch (e) { fail((e as Error).message); }
+function represented(p: Program, main: Id, hostMaps: boolean, tables = false, sound = false, dataKeys = false, threads = false): Program {
+  try { return representedOr(p, main, hostMaps, tables, sound, dataKeys, threads); } catch (e) { fail((e as Error).message); }
 }
 
 // The program lowered for C and WebAssembly (ters native, ters wasi):
@@ -773,7 +773,7 @@ const outputKeyed = (command === "compile" || command === "native" || command ==
   return outputKey(runKey(loaded.code, loaded.names, loaded.options, main), [command, flags, writtenChoices, staticPage, hostFile ? host(hostFile) : null, dir ? host(join(dir, "hosts", "c.c")) : null, process.env.CC ?? null, esbuildHere, Object.keys(process.env).filter((k) => k.startsWith("TERS_")).sort().map((k) => [k, process.env[k]])]);
 })() : "";
 const keptOut: KeptOutput | undefined = outputKeyed ? keptOutput(outputKeyed) : undefined;
-const representedHere = () => represented(loaded, main, command !== "native" && command !== "wasi" && command !== "build-native-app", command === "native" || command === "wasi" || command === "build-native-app", false, command === "native" || command === "wasi" || command === "build-native-app");
+const representedHere = () => represented(loaded, main, command !== "native" && command !== "wasi" && command !== "build-native-app", command === "native" || command === "wasi" || command === "build-native-app", false, command === "native" || command === "wasi" || command === "build-native-app", command === "native" || command === "build-native-app");
 const p = main && defined < 0 && !kept && !keptOut ? representedHere() : loaded;
 // A page or app bundles the same file into its script (L69a3).
 const pageHost = hostFile && existsSync(hostFile) ? resolve(hostFile) : undefined;
@@ -820,7 +820,7 @@ async function places(q: { code: Code; info: Info; names: Names }, root: Id): Pr
 function cPlaces(root: Id): string[] {
   if (staticPage) return [];
   try {
-    const c = representedOr(loaded, root, false, true, false, true);
+    const c = representedOr(loaded, root, false, true, false, true, true);
     return threadLines(nativeLowered(root, false, false, c).lowered, c.names, root);
   } catch { return []; }
 }
