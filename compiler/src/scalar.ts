@@ -1416,7 +1416,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // Where branches park (WebAssembly's together, race and simulated), a
       // closure whose row says no Wait may still take the rest: one calling
       // simulated, whose world answers the waits inside (I753).
-      const chooses = effs.includes(CHOICE) && severalTypes.has(key), waits = passing && (branching || effs.includes(WAIT) || effs.includes(AWAIT) || effs.some((e) => laterEffs.has(e))) && severalTypes.has(key);
+      // A function given a handler's operation that takes the rest (the
+      // operation passed to it, as a handler passing, I1404: warn handled
+      // by with state's change, called in a map's function) takes it too
+      // once a closure of it calls one, though its row says no wait.
+      const takesRest = (ps: LType[]) => ps.some((p) => typeof p === "object" && "params" in p && !!(p as FType).several && !!(p as FType).waits);
+      const chooses = effs.includes(CHOICE) && severalTypes.has(key), waits = passing && (branching || effs.includes(WAIT) || effs.includes(AWAIT) || effs.some((e) => laterEffs.has(e)) || takesRest(params as LType[])) && severalTypes.has(key);
       if (chooses || waits) {
         const sk = `${key}*`;
         if (!fns.has(sk)) fns.set(sk, { key: sk, params: [...params as LType[], kOf(result)], result: "i32", partial: true, several: true, answer: result, ...(chooses ? { chooses } : {}), ...(waits ? { waits } : {}) } as FType);
