@@ -500,6 +500,47 @@ export function mountedWaiting<T>(may: boolean, f: () => T): T {
 // What a page's attempt (Cells.attempt) undoes if taken back, and does if kept.
 interface Journal { undo: (() => void)[]; later: (() => void)[] }
 
+// Each new item's old row, as `each` matches them (C354i): the first old
+// row not yet taken whose item is the item itself, else the first whose
+// item is equal (`same`), else none (-1). The same answer as looking
+// through the old rows for each item, but the old rows are found by the
+// item and by a key that equal items share, not by a walk over all of
+// them: a filter cleared on 4,000 cards compared each new card with
+// every card shown, 2.4 million times.
+export function matchedRows(old: Value[], items: Value[], same: (a: Value, b: Value) => boolean): { at: number[]; taken: boolean[] } {
+  const taken = old.map(() => false), byItem = new Map<Value, number[]>(), byKey = new Map<string, number[]>();
+  const push = <K>(m: Map<K, number[]>, k: K, i: number) => { const l = m.get(k); if (l) l.push(i); else m.set(k, [i]); };
+  old.forEach((x, i) => { push(byItem, x, i); push(byKey, shallowKey(x), i); });
+  const firstFree = (l: number[] | undefined, ok: (i: number) => boolean) => {
+    if (!l) return -1;
+    for (const i of l) if (!taken[i] && ok(i)) return i;
+    return -1;
+  };
+  const at = items.map((item) => {
+    // A NaN isn't itself (===), as findIndex had it; Map's keys would say it is.
+    let i = item === item ? firstFree(byItem.get(item), (j) => old[j] === item) : -1;
+    if (i < 0) i = firstFree(byKey.get(shallowKey(item)), (j) => same(old[j], item));
+    if (i >= 0) taken[i] = true;
+    return i;
+  });
+  return { at, taken };
+}
+// A key two equal values share (run-values.ts equal; Object.is too): the
+// value itself for a number, text or other plain value, else its tag and
+// its fields' plain values (a field that holds more is only "o").
+function shallowKey(x: Value): string {
+  const plain = (v: unknown): string => {
+    if (typeof v === "number") return `n${v === 0 ? 0 : v}`;
+    return typeof v !== "object" || v === null ? `${typeof v}:${String(v)}` : "o";
+  };
+  if (typeof x !== "object" || x === null) return plain(x);
+  // An array's fields are all its items, made when asked: not asked.
+  if ("ver" in x) return "o";
+  const t = (x as { tag?: unknown }).tag, fs = (x as { fields?: unknown }).fields;
+  if (typeof t !== "string" || !Array.isArray(fs) || fs.length > 64) return "o";
+  return `${t}(${fs.map(plain).join(",")})`;
+}
+
 export class Cells {
   private current: CellNode | null = null;
   private owner: CellNode | null = null;
@@ -1109,13 +1150,19 @@ export class Cells {
           while (k < old.length && k < xs.length && old[k].item === xs[k]) k++;
           const rest = old.slice(k);
           rows = old.slice(0, k);
-          for (let at = k; at < xs.length; at++) {
-            const item = xs[at];
-            let i = rest.findIndex((r) => r.item === item);
-            if (i < 0) i = rest.findIndex((r) => this.same(r.item, item));
-            rows.push(i >= 0 ? rest.splice(i, 1)[0] : row(item, at, made));
+          if (rest.length * (xs.length - k) <= 4096) {
+            for (let at = k; at < xs.length; at++) {
+              const item = xs[at];
+              let i = rest.findIndex((r) => r.item === item);
+              if (i < 0) i = rest.findIndex((r) => this.same(r.item, item));
+              rows.push(i >= 0 ? rest.splice(i, 1)[0] : row(item, at, made));
+            }
+            gone = rest;
+          } else {
+            const m = matchedRows(rest.map((r) => r.item), xs.slice(k), this.same);
+            m.at.forEach((i, j) => rows.push(i >= 0 ? rest[i] : row(xs[k + j], k + j, made)));
+            gone = rest.filter((_, i) => !m.taken[i]);
           }
-          gone = rest;
         }
         rows.forEach((r, i) => { r.spot.i = i; });
       } catch (e) {
