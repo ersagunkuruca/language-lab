@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { folder, document, ways } from "../gaps/marks.ts";
 
@@ -37,6 +38,17 @@ test("marks: the sample document", () => {
   ]);
 });
 
+// The module's functions run main again, as a page does: what a run keeps
+// (a definition of no inputs, worked out once) is never written into, so
+// the second prints what the first did (I1401: the kept empty List Toc
+// grew by the headings of every run).
+test("marks: the sample again in the same module prints the same (I1401)", () => {
+  const files = { "notes.md": sample };
+  const once = w.core(["notes.md"], files);
+  assert.deepEqual(w.core(["notes.md"], files), once);
+  assert.deepEqual(w.core(["notes.md"], files), w.ideal(["notes.md"], files));
+});
+
 test("marks: made-up documents", () => {
   for (const seed of [1, 2, 3, 4]) all(["d.md"], { "d.md": document(1 + seed, seed, seed % 2 === 0) });
 });
@@ -51,4 +63,16 @@ test("marks: what goes wrong, and the exit codes", () => {
   assert.deepEqual(all(["a", "b"], {}), { out: [], err: ["usage: marks document.md"], code: 2 });
   assert.deepEqual(all(["nope"], {}), { out: [], err: ["marks: no such file or folder: nope"], code: 1 });
   assert.deepEqual(all(["e"], { e: "" }), { out: ["<!-- 0 headings, 0 footnotes, 0 links, 0 warnings -->", w.ideal(["e"], { e: "" }).out[1]], err: [], code: 0 });
+});
+
+// I1400: `ters run` lowers marks on Node's default stack. Its long
+// `if … else if` chains, blocks of steps and closures in closures went past
+// the stack in cell-paths.ts, which now walks chains in a loop and gives
+// up (reads stay whole) where the stack would end.
+test("marks: ters run on Node's default stack", () => {
+  const cli = join(import.meta.dirname, "../../ters/cli/ters.ts");
+  const r = spawnSync(process.execPath, [cli, "run", folder, join(folder, "notes.md")], { encoding: "utf8", cwd: folder });
+  assert.equal(r.status, 0, r.stderr.slice(-2000));
+  const want = all(["notes.md"], { "notes.md": sample });
+  assert.deepEqual(r.stdout.trimEnd().split("\n"), want.out.join("\n").split("\n"));
 });

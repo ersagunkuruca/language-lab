@@ -122,18 +122,25 @@ function trackReadsIn(ir: CoreIR): number {
   // The places a formula's answer holds as they are, by read.
   const kept: Set<string>[] = [];
   let changed = false;
-  const need = (a: Abs, only: boolean) => {
-    for (const s of [...a.srcs, ...a.held.map((h) => ({ ...h, whole: true }))]) {
-      const n = needs[s.o];
-      if (n === null) continue;
-      const key = s.at + (only && !("whole" in s) ? "=" : "");
-      if (n.has(key) || covers(n, key)) continue;
-      changed = true;
-      if (key === "") { needs[s.o] = null; continue; }
-      n.add(key);
-      if (n.size > PLACES) { const w = widened(n); needs[s.o] = w; }
+  // What a closure captures is needed whole: walked with a list, each
+  // value once, since a closure may capture one that captures another a
+  // long way down (I1400: marks' were deeper than the stack).
+  const need = (top: Abs, topOnly: boolean) => {
+    const todo: [Abs, boolean][] = [[top, topOnly]], seen = new Set<Abs>();
+    while (todo.length) {
+      const [a, only] = todo.pop()!;
+      for (const s of [...a.srcs, ...a.held.map((h) => ({ ...h, whole: true }))]) {
+        const n = needs[s.o];
+        if (n === null) continue;
+        const key = s.at + (only && !("whole" in s) ? "=" : "");
+        if (n.has(key) || covers(n, key)) continue;
+        changed = true;
+        if (key === "") { needs[s.o] = null; continue; }
+        n.add(key);
+        if (n.size > PLACES) { const w = widened(n); needs[s.o] = w; }
+      }
+      for (const c of a.clos) for (const x of c.caps) if (!seen.has(x)) { seen.add(x); todo.push([x, false]); }
     }
-    for (const c of a.clos) for (const x of c.caps) need(x, false);
   };
   // A formula's answer: what it holds of a read, as it is.
   const keep = (a: Abs) => {
@@ -257,12 +264,24 @@ function trackReadsIn(ir: CoreIR): number {
         // (map.worth, C42, C43) computes what its else does in turn, so
         // the else says what is read, as columns.ts and zero-parts.ts take
         // it (I219: the shared one's list and closure counted as used whole).
+        // An `if … else if …` chain walked in a loop, not a frame per arm
+        // (I1400: marks' long chains overflowed the stack).
         case "if": {
-          if (e.cond.k === "rt" && e.cond.fn === "map.worth") return ev(e.else);
-          need(ev(e.cond), false);
-          return join(ev(e.then), ev(e.else));
+          let a: Abs = NONE, x: SExpr = e;
+          while (x.k === "if") {
+            if (x.cond.k === "rt" && x.cond.fn === "map.worth") { x = x.else; continue; }
+            need(ev(x.cond), false);
+            a = join(a, ev(x.then));
+            x = x.else;
+          }
+          return join(a, ev(x));
         }
-        case "let": { env[e.i] = ev(e.value); return ev(e.body); }
+        // A run of lets (a long block of steps) in a loop too.
+        case "let": {
+          let x: SExpr = e;
+          while (x.k === "let") { env[x.i] = ev(x.value); x = x.body; }
+          return ev(x);
+        }
         case "call": return call(e.fn, e.args.map(ev));
         case "get": {
           const rec = ev(e.rec), r = step(rec, `f${e.i}/`, e.t, e.t.fields[e.i].t);
@@ -332,7 +351,9 @@ function trackReadsIn(ir: CoreIR): number {
       if (round === 49) return 0;
     }
   } catch (e) {
-    if (e instanceof GiveUp) return 0;
+    // Too deep for the stack is given up as past NESTED is (I1400): the
+    // reads stay whole, the same meaning at another speed.
+    if (e instanceof GiveUp || e instanceof RangeError) return 0;
     throw e;
   }
   let n = 0;
