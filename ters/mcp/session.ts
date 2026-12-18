@@ -414,7 +414,7 @@ export class Session {
   private reading: string | null = null;
 
   private fillIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
-    text = stepsInBrackets(applyIn(T.tablesIn(text)));
+    text = stepsInBrackets(lambdaSteps(applyIn(T.tablesIn(text))));
     // A record taken apart by a step written before `;`, `reading(called,
     // place) = nearest step(…); □`, is the step on a line of its own
     // (I343: it was read as a value, "nothing is named place here"); so is
@@ -794,8 +794,23 @@ export class Session {
   //     cons(head, tail) with total → head + total
   // Every case of the type is written (a fold has no otherwise); a
   // recursive field with no name after `with` isn't folded there.
+  // A fold carrying values along, as the view prints one (render.ts
+  // fromFold): `fold xs from a = 0` or `fold n from (a = 0, b = 1)`, each
+  // case given them by name. Read as the fold to a function of them,
+  // applied to the starting values (I1254).
   private foldIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
-    const { head, cases } = casesOf(text, "fold");
+    const { head: foldHead, cases } = casesOf(text, "fold");
+    let head = foldHead, carried: { name: string; init: string }[] = [];
+    for (const at of [...foldHead.matchAll(/\s+from\s+/g)].map((m) => m.index!)) {
+      if (bracketDepth(foldHead.slice(0, at)) !== 0) continue;
+      const rest = foldHead.slice(at).replace(/^\s+from\s+/, "").trim();
+      const inner = /^\((.*)\)$/s.exec(rest)?.[1] ?? rest;
+      const parts = topLevel(inner, ",").map((p) => /^([^=()]+?)\s*=(?!=)\s*([\s\S]+)$/.exec(p.trim()));
+      if (!parts.length || parts.some((p) => !p)) continue;
+      head = foldHead.slice(0, at).trim();
+      carried = parts.map((p) => ({ name: norm(p![1]), init: p![2].trim() }));
+      break;
+    }
     const all = this.namesOver(names);
     const read = cases.map((c) => /^(.+?)\s*(?:\(([^)]*)\))?\s*(?:with\s+([^→]+?))?\s*(?:→|->)[ \t]*([\s\S]*)$/.exec(c.trim()));
     const bad = read.findIndex((k) => !k);
@@ -831,9 +846,15 @@ export class Session {
       const results = recursive.map((rec) => { if (!rec || r >= folded.length) return null; const b = add({ kind: "binder" }); out[b] = folded[r++]; return b; });
       const at = add({ kind: "hole" });
       fills.push([at, dedent(k[4])]);
-      arms.push(add({ kind: "arm", variant, binds, results, body: at }));
+      // Carrying values: the case is a function of them, by name.
+      const body = carried.length ? add({ kind: "lambda", params: carried.map((c) => { const b = add({ kind: "binder" }); out[b] = c.name; return b; }), body: at }) : at;
+      arms.push(add({ kind: "arm", variant, binds, results, body }));
     }
-    nodes[hole] = { id: hole, kind: "fold", scrutinee, arms } as NodeOf<"fold">;
+    if (carried.length) {
+      const fold = add({ kind: "fold", scrutinee, arms });
+      const starts = carried.map((c) => { const s = add({ kind: "hole" }); fills.push([s, c.init]); return s; });
+      nodes[hole] = { id: hole, kind: "call", fn: fold, args: starts } as NodeOf<"call">;
+    } else nodes[hole] = { id: hole, kind: "fold", scrutinee, arms } as NodeOf<"fold">;
     let cur: { ok: true; code: Code; names: Names } | { ok: false; reason: string } = { ok: true, code: { nodes, defs: code.defs }, names: out };
     for (const [h, t] of fills) {
       if (!cur.ok) return cur;
@@ -1645,6 +1666,41 @@ function nameFirst(t: string, name: string): boolean {
   const words = t.trimStart().replace(/[ \t]+/g, " ");
   return words.startsWith(name) && !/^[\p{L}\p{N}_']/u.test(words.slice(name.length));
 }
+// A function whose body on its line is steps, `(left) => cell = left +
+// h; cons(cell, go(cell))`, is the function of them all, as if the body
+// were in brackets (I1254: `cell = …` was read as an equality). The body
+// runs to the bracket around the function, or a `,` there; one that
+// starts the text runs to its line's end.
+function lambdaSteps(t: string): string {
+  const out: [number, number][] = [];
+  const opens: number[] = [];
+  let quoted = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; continue; }
+    if (c === '"') { quoted = true; continue; }
+    if ("([{".includes(c)) { opens.push(i); continue; }
+    if (")]}".includes(c)) { opens.pop(); continue; }
+    if (c !== "=" || t[i + 1] !== ">") continue;
+    const from = i + 2;
+    if (!/^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*=(?![=>])/u.test(t.slice(from))) continue;
+    if (!opens.length && !/^\s*(?:\([^()]*\)|[\p{L}_][\p{L}\p{N}_']*)\s*$/u.test(t.slice(0, i))) continue;
+    let depth = 0, q = false, end = t.length, semi = -1;
+    for (let j = from; j < t.length; j++) {
+      const d = t[j];
+      if (q) { if (d === "\\") j++; else if (d === '"') q = false; continue; }
+      if (d === '"') q = true;
+      else if ("([{".includes(d)) depth++;
+      else if (")]}".includes(d)) { if (!depth) { end = j; break; } depth--; }
+      else if (!depth && (d === "," && opens.length || d === "\n")) { end = j; break; }
+      else if (!depth && d === ";" && semi < 0) semi = j;
+    }
+    if (semi > 0) out.push([from, end]);
+  }
+  let r = t;
+  for (const [a, b] of out.reverse()) r = `${r.slice(0, a)} (${r.slice(a, b).trim()})${r.slice(b)}`;
+  return r;
+}
 function firstSemicolon(t: string): number {
   let depth = 0, quoted = false;
   for (let i = 0; i < t.length; i++) {
@@ -2145,7 +2201,10 @@ function dedent(text: string): string {
   const [first, ...more] = text.split("\n");
   const lines = more.filter((l) => l.trim());
   const least = Math.min(...lines.map((l) => l.length - l.trimStart().length));
-  return [first.trim(), ...lines.map((l) => l.slice(least))].filter((l, i) => i > 0 || l).join("\n").trim();
+  // Under a first line ending in `=>`, the lines stay deeper than it:
+  // they are its function's body (I1254).
+  const under = /=>\s*$/.test(first) ? "  " : "";
+  return [first.trim(), ...lines.map((l) => under + l.slice(least))].filter((l, i) => i > 0 || l).join("\n").trim();
 }
 
 const norm = (s: string) => s.replace(/#[0-9a-v]{3,}\b/g, "").replace(/[‹›]/g, "").replace(/·/g, "*").replace(/−/g, "-").replace(/≤/g, "<=").replace(/≥/g, ">=").replace(/\s+/g, " ").trim();
