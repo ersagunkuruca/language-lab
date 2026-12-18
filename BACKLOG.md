@@ -39,7 +39,6 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
-| I1402 | Native: a map whose function performs a handled op (marks' `items html` over `inline text`) is shared out to threads (lab_par_map) and its closure called with too few arguments, so cc refuses the C. Don't share out a map whose function may perform; take the call's arity from the closure's type | GAPS round 29 MK3 | 2026-12-17 |
 | I1403 | WASI: marks traps with `illegal cast` before printing anything, even on an empty file (with state around a handle of an own effect around a handle of Warn around two pipes); each feature alone runs. Bisect and add marks to the WebAssembly tests | GAPS round 29 MK4 | 2026-12-17 |
 | I1405 | A List only consed onto, asked `contains` and reversed scans every item per question (marks' heading ids: `contains` 19% of the core profile, quadratic in headings). Keep a hash of its items beside it, chosen by the compiler as Map's representations are | GAPS round 29 MK7 | 2026-12-17 |
 | I1406 | MCP text: `"\\"` (a backslash) inside an `if`'s test isn't read; one `handle` can't answer ops of two effects (may be by design, the docs don't say); `if … else { … }; more` as a step is refused | GAPS round 29 MK9 | 2026-12-17 |

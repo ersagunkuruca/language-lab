@@ -5,7 +5,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { folder, document, ways, program } from "../gaps/marks.ts";
@@ -89,4 +90,16 @@ test("marks: ters run on Node's default stack", () => {
   assert.equal(r.status, 0, r.stderr.slice(-2000));
   const want = all(["notes.md"], { "notes.md": sample });
   assert.deepEqual(r.stdout.trimEnd().split("\n"), want.out.join("\n").split("\n"));
+});
+
+// A map whose function takes the rest (items html over inline text,
+// whose lookups a case changing with state's state answers) isn't shared
+// out to C's threads, which call it with its item alone: cc refused the
+// call (GAPS round 29 MK3, I1402).
+test("marks: compiles as a native program", () => {
+  const cli = join(import.meta.dirname, "../../ters/cli/ters.ts");
+  const out = join(mkdtempSync(join(tmpdir(), "marks-native-")), "marks");
+  const r = spawnSync(process.execPath, [cli, "native", folder, "-o", out], { encoding: "utf8", env: { ...process.env, TERS_NO_KEPT_OUTPUT: "1" } });
+  if (r.status !== 0 && /no C compiler|cc: not found/.test(r.stderr)) return;
+  assert.equal(r.status, 0, r.stderr.slice(-2000));
 });
