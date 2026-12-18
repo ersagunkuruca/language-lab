@@ -83,6 +83,13 @@ process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readF
   if (skip) return;
   const built = spawnSync(process.execPath, [lab, "native", folder, "-o", join(dir, "p")], { encoding: "utf8" });
   assert.equal(built.status, 0, built.stderr);
+  // The input table's function, a closure, is lent to each call of its
+  // filled loop (C306): no count of it taken per pixel, and its code reads
+  // the digits it captured in place.
+  const c = readFileSync(join(dir, "p.c"), "utf8");
+  assert.match(c, /lab_table_of_inputs\w*_2_b\(p3, /);
+  assert.doesNotMatch(c, /lab_table_of_inputs\w*_2(_b)?\(lab_dup\(p3\)/);
+  assert.match(c, /static double lab_inputs\w*_2_b\(lab_cell \* p0, lab_int p1, lab_int p2\) \{[^}]*\w+ = \(\(Closure_\d+ \*\)p0\)->c1;/);
   assert.equal(spawnSync(join(dir, "p"), ["d", "adam", "200", "1"], { cwd: dir, encoding: "utf8" }).stdout, want, "ters native");
   assert.equal(spawnSync(join(dir, "p"), ["d", "reverse", "200", "1"], { cwd: dir, encoding: "utf8" }).stdout, want.replace("tanh, adam", "tanh, reverse"), "ters native, reverse");
   // Newton with gradient's gradient and Hessian times a vector (L285)
