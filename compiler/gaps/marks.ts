@@ -51,10 +51,9 @@ export function program(dir = folder) {
 // --stack-size raised) the core way lowers and runs on a worker with a
 // 64 MB stack, and each run waits for the worker's answer (Atomics.wait),
 // so a way stays a plain call. A run's time is taken on the worker.
-// Each run loads the module's functions afresh from the IR: a second run
-// of the same ones prints the contents of the first run too (the empty
-// List Toc that reverse fills in place is made once and kept, GAPS.md
-// round 29 MK2).
+// Every run calls the same module's functions, as a page runs main again:
+// what one run keeps must not change what the next prints (GAPS.md round
+// 29 MK2, I1401: the empty List Toc reverse filled in place was kept).
 type Rt = { print: (s: string) => void; world?: World };
 export function coreRun(fromCore: (args: string[]) => number, rt: Rt, args: string[], files: Record<string, string>): Run {
   const out: string[] = [], err: string[] = [];
@@ -67,7 +66,8 @@ async function coreWay(inHere: boolean): Promise<Way> {
   if (inHere) {
     const p = program(), rt: Rt = { print: () => {} };
     const ir = lowerCore(p.code, p.info, p.names, [p.main]);
-    return (args, files) => { const f = coreMain(ir, "main", rt), t = performance.now(), r = coreRun(f, rt, args, files); coreMs = performance.now() - t; return r; };
+    const f = coreMain(ir, "main", rt);
+    return (args, files) => { const t = performance.now(), r = coreRun(f, rt, args, files); coreMs = performance.now() - t; return r; };
   }
   const here = (f: string) => JSON.stringify(pathToFileURL(join(import.meta.dirname, f)).href);
   const src = `
@@ -77,9 +77,10 @@ async function coreWay(inHere: boolean): Promise<Way> {
     const { port, flag } = workerData, rt = { print: () => {} };
     const p = program();
     const ir = lowerCore(p.code, p.info, p.names, [p.main]);
+    const f = coreMain(ir, "main", rt);
     port.on("message", ({ args, files }) => {
       let r;
-      const f = coreMain(ir, "main", rt), t = performance.now();
+      const t = performance.now();
       try { r = { run: coreRun(f, rt, args, files) }; } catch (e) { r = { error: String(e?.stack ?? e) }; }
       r.ms = performance.now() - t;
       port.postMessage(r);

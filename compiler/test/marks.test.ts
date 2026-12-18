@@ -38,6 +38,17 @@ test("marks: the sample document", () => {
   ]);
 });
 
+// The module's functions run main again, as a page does: what a run keeps
+// (a definition of no inputs, worked out once) is never written into, so
+// the second prints what the first did (I1401: the kept empty List Toc
+// grew by the headings of every run).
+test("marks: the sample again in the same module prints the same (I1401)", () => {
+  const files = { "notes.md": sample };
+  const once = w.core(["notes.md"], files);
+  assert.deepEqual(w.core(["notes.md"], files), once);
+  assert.deepEqual(w.core(["notes.md"], files), w.ideal(["notes.md"], files));
+});
+
 test("marks: made-up documents", () => {
   for (const seed of [1, 2, 3, 4]) all(["d.md"], { "d.md": document(1 + seed, seed, seed % 2 === 0) });
 });
