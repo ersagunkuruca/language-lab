@@ -17,6 +17,7 @@ import { replaceReads } from "../../compiler/src/replace-reads.ts";
 import { withCarriedFolds } from "../../compiler/src/carried-folds.ts";
 import { withZippedMaps } from "../../compiler/src/zipped-maps.ts";
 import { flatMapsShared } from "../../compiler/src/flat-maps.ts";
+import { listsAsSets } from "../../compiler/src/list-sets.ts";
 import { poolShapes } from "../../compiler/src/pool-shapes.ts";
 import { firstSorted } from "../../compiler/src/first-sorted.ts";
 import { intCases, usesIntCases } from "../src/lang/int-cases.ts";
@@ -149,8 +150,12 @@ function representedIn<P extends Program>(p00: P, main: Id, hostMaps: boolean, t
   // lists of lists cost (5.6 s against 4.8 s).
   const flat = !threads ? { code: p06.code, info: p06.info, names: p06.names } : flatMapsShared(p06.code, p06.info, p06.names, p06.own);
   const p05 = flat.code !== p06.code ? { ...p06, ...flat } : p06;
-  const carried = withCarriedFolds(p05.code, p05.info, p05.names);
-  const p04 = carried.code !== p05.code ? { ...p05, ...carried, own: [...p05.own, ...carried.code.defs.filter((d) => !p05.code.defs.includes(d))] } : p05;
+  // A record's List field used only as a set, made a Set (list-sets.ts,
+  // I1405), before the chooser picks how Sets are stored.
+  const setted = listsAsSets(p05.code, p05.info, p05.names, p05.own);
+  const p045 = setted.code !== p05.code ? { ...p05, ...setted } : p05;
+  const carried = withCarriedFolds(p045.code, p045.info, p045.names);
+  const p04 = carried.code !== p045.code ? { ...p045, ...carried, own: [...p045.own, ...carried.code.defs.filter((d) => !p045.code.defs.includes(d))] } : p045;
   const cased = usesIntCases(p04.code) ? intCases(p04.code, p04.info, p04.names) : null;
   const p03 = cased ? { ...p04, ...cased } : p04;
   // A search given by name, all(meeting), written in place (I491).

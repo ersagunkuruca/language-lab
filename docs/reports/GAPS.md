@@ -7045,6 +7045,10 @@ keeps a Set. The program chose a list; the language leaves
 representations to the compiler, and a List that is only consed onto,
 asked `contains` and reversed could carry a hash of its items beside it
 (as Map's representations do, C358). (I1405)
+Closed by I1405: a record's List field used only so (consed onto, asked
+`contains`, handed along) is made a Set before the chooser runs
+(compiler/src/list-sets.ts), which stores marks' `slugs` as a hash set:
+core JS at 1,000 sections 1,111 ms to 916 ms.
 
 **MK8. Text as lists of characters.** `inline` matches on
 `characters(t)`, a list of one-character texts, and builds its output
