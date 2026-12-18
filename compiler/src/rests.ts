@@ -24,8 +24,9 @@
 // or a definition given a function that performs it. The program after it
 // is checked again; one that doesn't check is left too.
 //
-// Behind TERS_RESTS while the targets' own paths stay the default (step 4b);
-// step 4c compiles together, race and simulated through it.
+// On by default since effects step 4d3b (TERS_NO_RESTS turns it off): a
+// handler of one effect inside another's answered wrong on WebAssembly
+// and, once C's fibers went, on C (30 for 1060); through it, right.
 //
 // Prior art: Plotkin and Pretnar's handlers in CPS (Hillerström, Lindley,
 // Atkey and Sivaramakrishnan, "Continuation passing style for effect
@@ -44,7 +45,7 @@ class Left extends Error {}
 const debug = () => envSet("TERS_RESTS_DEBUG");
 
 export function withRests(code: Code, info: Info, names: Names, roots: Id[]): { code: Code; info: Info; names: Names } {
-  if (!envSet("TERS_RESTS")) return { code, info, names };
+  if (envSet("TERS_NO_RESTS")) return { code, info, names };
   const tried = new Set<Id>();
   for (let round = 0; round < 8; round++) {
     const e = effectsKept(code, info, roots).find((x) => !tried.has(x));
@@ -114,6 +115,16 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
         if (!ops.every((v) => vs.includes(v))) throw new Left("a handler of only some of its operations");
         if (!vs.every((v) => ops.includes(v))) throw new Left("a handler of it and of another effect");
         if (n.otherwise && code.nodes[n.otherwise]?.kind !== "lambda") throw new Left("a finish that isn't a function written there");
+        // A case's rest only ever called there: passed on, nothing would
+        // stop it being resumed twice (later.test's "resumed a second
+        // time", which the targets' own paths catch when it happens).
+        for (const a of n.arms) {
+          const arm = code.nodes[a] as NodeOf<"arm">;
+          const rest = arm.binds.length === (code.nodes[arm.variant] as NodeOf<"variant">).fields.length + 1 ? arm.binds[arm.binds.length - 1] : null;
+          if (!rest || !arm.body) continue;
+          const inside = subtree(code, arm.body), called = new Set(inside.flatMap((y) => { const c = code.nodes[y]; return c?.kind === "call" ? [c.fn] : []; }));
+          if (inside.some((y) => { const r = code.nodes[y]; return r?.kind === "ref" && r.target === rest && !called.has(y); })) throw new Left("a case that passes its rest on");
+        }
       }
       if (n.kind === "ref" && code.nodes[n.target]?.kind === "builtin") {
         const sig = SIGS[n.target]?.(new Subst());

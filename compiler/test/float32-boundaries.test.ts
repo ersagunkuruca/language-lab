@@ -64,14 +64,16 @@ function into(at: string): string[] {
 const at = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 test("where a Float32 meets the runtime: rain's cells, its frame's draw and its slide's map (C373a)", () => {
   const rain = ["host:builtin.cells.cell:deep", "host:builtin.cells.write:deep", "host:builtin.frame.draw", "map.worth"];
-  assert.deepEqual(into(at("../../ters/examples/rain-page")), rain);
+  assert.deepEqual(into(at("programs/rain-gpu")), rain);
   assert.deepEqual(into(at("../gaps/rain")), rain);
 });
 test("where a Float32 meets the runtime: arrays of them, and mnist's cells (C373a)", () => {
   assert.deepEqual(into(at("../../ters/examples/sparks")), ["array.cget0.a1", "array.cget1.a1", "array.cget2.a1", "array.cget3.a1", "array.clength.a1", "array.cset0_1_2_3.a1", "array.get.a1", "array.length.a1", "array.pushFrontOwned.a1"]);
   // (array.push.a0: the generic `filled`, which nothing calls once its
   // copies take their closures' captures, C398, no longer written in place.)
-  assert.deepEqual(into(at("../../ters/examples/mnist-page")), ["array.at.a0", "array.length.a0", "array.of.a0", "array.push.a0", "array.pushOwned.a0", "array.slice.a0", "host:builtin.cells.cell", "host:builtin.cells.write"]);
+  // (array.first, get, pushFrontOwned and rest: the drawing pad's lists of
+  // Float32s, its ten scores and the drawing as the network reads it.)
+  assert.deepEqual(into(at("../../ters/examples/mnist-page")), ["array.at.a0", "array.first.a0", "array.get.a0", "array.length.a0", "array.of.a0", "array.push.a0", "array.pushFrontOwned.a0", "array.pushOwned.a0", "array.rest.a0", "array.slice.a0", "host:builtin.cells.cell", "host:builtin.cells.write"]);
 });
 
 // A record class with a number field (C374): V8 holds a field as its first

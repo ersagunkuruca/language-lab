@@ -1313,6 +1313,10 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
     case "sleep": return (ms) => { sleep(ms as number); return unit; };
     case "wait": return (ms, k) => { try { sleep(ms as number); } catch (e) { paused(e, () => RUNTIME.ap(k as never, unit)); } return RUNTIME.tailAp(k, unit); };
     case "await": return (t, k) => awaited(t as Data, k);
+    // A fetch's ticket asked whether its body has come, and its text once
+    // it has (scalar.ts `fetchAwait`, on the shared scheduler).
+    case "pending": return (t) => (timers.pending(t as Data) ? 1 : 0);
+    case "fetched": return (t) => timers.value(t as Data) ?? "";
     case "randomSeed": return () => (rt.world?.randomSeed ?? (() => Math.floor(Math.random() * 4294967296)))();
     // A stop with a reason (L51c): the program ends, as an overflow's stop.
     case "stopWith": return (why) => { throw new Stopped(why as string); };

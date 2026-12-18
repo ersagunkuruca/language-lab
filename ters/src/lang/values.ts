@@ -7,6 +7,7 @@ import type { Code, Id } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { DEF_VALUE, toList, type Value } from "./run.ts";
 import { EXTENDED_V } from "./std.ts";
+import { LIBRARY } from "./library.ts";
 
 // What a text's names may be, found once for each version of the code and
 // its names (T14g): the editor reads every port's text after each edit,
@@ -95,7 +96,10 @@ export function parseValue(text: string, code: Code, names: Names): { value: Val
     // finished, std's pipe's finished): the Run panel prints the program's
     // value and reads it back (I169).
     const fit = tags.filter((t) => arity(t) === fields.length);
-    const tag = fit.find((t) => !/^(std|builtin)\./.test(t)) ?? fit[0];
+    // The library's own helper types count as the library's though their
+    // ids are hashes: piped's Steps of Send has a done(value), and
+    // together's done(1) read as that one (C412).
+    const tag = fit.find((t) => !/^(std|builtin)\./.test(t) && !LIBRARY.code.nodes[t]) ?? fit.find((t) => !LIBRARY.hidden.has(t.split(":")[0])) ?? fit[0];
     if (!tag) return fail(`${name} takes ${arity(tags[0])} value${arity(tags[0]) === 1 ? "" : "s"}, not ${fields.length}`);
     return { tag, fields };
   };

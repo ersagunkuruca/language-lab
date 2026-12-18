@@ -1,0 +1,67 @@
+// marks (compiler/gaps/marks), GAPS.md round 29's program: Markdown to
+// HTML, its stages pipes and its lookups the program's own effects
+// answered over State. The evaluator, the core IR's module and the
+// hand-written ideal must print the same and exit the same way.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { folder, document, ways } from "../gaps/marks.ts";
+
+const w = await ways();
+const all = (args: string[], files: Record<string, string>) => {
+  const want = w.ideal(args, files);
+  for (const way of ["evaluator", "core"] as const) assert.deepEqual(w[way](args, files), want, way);
+  return want;
+};
+const sample = readFileSync(join(folder, "notes.md"), "utf8");
+
+test("marks: the sample document", () => {
+  const r = all(["notes.md"], { "notes.md": sample });
+  assert.equal(r.code, 0);
+  assert.equal(r.out[0], '<h1 id="field-notes">Field notes</h1>');
+  const html = r.out.join("\n");
+  assert.ok(html.includes('<li>Check the <a href="https://example.org/weather">weather</a> first<sup><a href="#fn-1">1</a></sup>.</li>'));
+  assert.ok(html.includes('<h2 id="before-you-go-2">Before you go</h2>'));
+  assert.ok(html.includes("<p>Escapes: *not emphasis*, a [broken][nowhere] link, [^missing], and **unclosed.</p>"));
+  assert.equal(r.out.at(-2), "<!-- 3 headings, 2 footnotes, 4 links, 6 warnings -->");
+  assert.match(r.out.at(-1)!, /^<!-- credits: blocks and inlines after CommonMark \(John MacFarlane\)/);
+  assert.deepEqual(r.err, [
+    "marks: line 32: link maps is defined again (first on line 29)",
+    "marks: line 27: no link named nowhere",
+    "marks: line 27: no footnote named missing",
+    "marks: line 37: a code block is not closed",
+    "marks: line 31: link unused is never used",
+    "marks: line 35: footnote spare is never used",
+  ]);
+});
+
+test("marks: made-up documents", () => {
+  for (const seed of [1, 2, 3, 4]) all(["d.md"], { "d.md": document(1 + seed, seed, seed % 2 === 0) });
+});
+
+test("marks: blocks, inlines and footnotes cited from footnotes", () => {
+  const r = all(["d"], { d: "1. one\n2. *two*\n\n> a `<b>`\n>\n> c\n\nx [^a] \\\\ [y](z \\\n\n[^a]: see [^b]\n[^b]: deep\n" });
+  assert.deepEqual(r.out.slice(0, 7), ["<ol>\n<li>one</li>\n<li><em>two</em></li>\n</ol>", "<blockquote><p>a <code>&lt;b&gt;</code>  c</p></blockquote>", '<p>x <sup><a href="#fn-1">1</a></sup> \\ [y](z \\</p>', '<section class="footnotes">\n<ol>', '<li id="fn-1">see <sup><a href="#fn-2">2</a></sup></li>', "</ol>\n</section>", "<!-- 0 headings, 2 footnotes, 0 links, 0 warnings -->"]);
+});
+
+test("marks: what goes wrong, and the exit codes", () => {
+  assert.deepEqual(all([], {}), { out: [], err: ["usage: marks document.md"], code: 2 });
+  assert.deepEqual(all(["a", "b"], {}), { out: [], err: ["usage: marks document.md"], code: 2 });
+  assert.deepEqual(all(["nope"], {}), { out: [], err: ["marks: no such file or folder: nope"], code: 1 });
+  assert.deepEqual(all(["e"], { e: "" }), { out: ["<!-- 0 headings, 0 footnotes, 0 links, 0 warnings -->", w.ideal(["e"], { e: "" }).out[1]], err: [], code: 0 });
+});
+
+// I1400: `ters run` lowers marks on Node's default stack. Its long
+// `if … else if` chains, blocks of steps and closures in closures went past
+// the stack in cell-paths.ts, which now walks chains in a loop and gives
+// up (reads stay whole) where the stack would end.
+test("marks: ters run on Node's default stack", () => {
+  const cli = join(import.meta.dirname, "../../ters/cli/ters.ts");
+  const r = spawnSync(process.execPath, [cli, "run", folder, join(folder, "notes.md")], { encoding: "utf8", cwd: folder });
+  assert.equal(r.status, 0, r.stderr.slice(-2000));
+  const want = all(["notes.md"], { "notes.md": sample });
+  assert.deepEqual(r.stdout.trimEnd().split("\n"), want.out.join("\n").split("\n"));
+});

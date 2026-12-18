@@ -1,55 +1,48 @@
 # lights-page: Lights and panes
 
-A dark room: a back wall with plain pillars in front of it, lit by three
-lamps that flicker each on its own. Twelve panes of tinted glass stand
-at their own depths and turn slowly, and three hundred sparks of light
-drift among them. Drag to move the nearest lamp: its soft shadows past
-the pillars and its light through the panes follow it.
+A room seen from its open front, a little down from eye height: a tiled
+floor, pale walls, a grey ceiling, four square pillars from floor to
+ceiling, and five panes of tinted glass standing on the floor, each
+turning slowly. Three lamps, warm, cool and white, wander among them on
+slow paths of their own: across the room, up and down, nearer and
+farther. Each pillar's shadow swings round as a lamp passes, and each
+pane throws its colour on the floor and the walls behind it. Drag on
+the canvas to take the lamp seen nearest the pointer and move it, at its
+own depth in the room; let go and it goes on along its path from there.
 
-It is the example of light in the GPU rows (BACKLOG G15 to G18, G26).
+Every pixel is traced on the GPU (one draw over the whole canvas; its
+fragment function lowers to WGSL). The ray from the eye meets the floor,
+a wall or the ceiling, or a pillar first (the slab test). There, each
+lamp's light falls off with the distance squared and:
 
-The back wall's openness is baked (G16, G17; BAKING.md, LIGHTMAPS.md):
-32 short rays round each place of it find the pillars near, darkening
-the corners. That is 160 × 120 places, and the compiler bakes `back
-wall` to a file the page carries. The lamps' light on it is worked out
-as the room is drawn, wherever they hang: from each place the room
-marches toward each lamp past the pillars, as for the sparks below, so
-the shadows are soft and move with a lamp.
+- the pillars shadow it softly: the way to the lamp is marched, each
+  step as long as the nearest pillar is far, keeping the narrowest the
+  way gets for how far along (sphere tracing, a soft shadow as Íñigo
+  Quílez marches one), so the shadow's edge widens away from the pillar;
+- each pane the way crosses colours it with its tint, over an edge as
+  soft as a small bulb's half shadow (by similar triangles: how far the
+  pane is from the place for how far it is from the lamp).
 
-The panes are drawn with depth (G26): see-through, since their colours
-have an alpha, so each is tested against the depth but writes none, and
-they are made farthest first so each is drawn over those behind it.
-Each lamp has a shadow map (G15c, LIGHTS.md): a pass before the picture
-draws the panes as the lamp sees them, keeping for each place the nearest
-pane's depth and its tint. A pane is lit through by each lamp that
-reaches it; where a nearer pane is in the way, the light comes through
-coloured by that pane.
+Then the panes the eye's ray passes through tint what is behind them,
+their thin rims show, the bulbs shine where they are in front of what
+the ray meets, and the light is brought within what the screen shows by
+Reinhard's operator.
 
-The sparks are a list made each tick, each a small light with its own
-reach. The room sums the light of those within reach of each place
-(`within reach`, G15b), which the compiler makes one loop over the
-sparks, each tested where it is, with a grid of them by place built on
-the GPU each tick, so a pixel tests only those filed in its own cell
-(G15b2). Each spark casts a soft shadow past the pillars (G18c, G18d): the
-room marches from a place toward the spark, as toward a lamp, each step as long as the
-nearest pillar is far, reading the pillars' distance from `pillar
-field`, a 256 × 192 picture of it baked as the wall is.
+Before 2026-12-16 this was a flat wall with pillars painted on it, its
+openness baked, sparks of light drifting in front and panes casting
+shadows through shadow maps. What it couldn't show was where anything
+was. That program is kept unchanged as `compiler/test/programs/lights-gpu`
+for the GPU tests of baking, shadow maps, the sparks' grid and depth.
 
-Every draw is on the GPU: their vertex and fragment functions lower to
-WGSL.
-
-Credits: the wall's openness baked as Quake's lightmaps were (id
-Software, 1996), its corners darkened after Sergei Zhukov,
-Andrei Iones and Grigorij Kronin ("An ambient light illumination model",
-1998); the pillars found in the way by the slab test (Timothy L. Kay and
-James T. Kajiya, "Ray tracing complex scenes", SIGGRAPH 1986); the
-lamps' and sparks' soft shadows by sphere tracing (John C. Hart, "Sphere tracing",
-1996) the pillars' distance as Íñigo Quílez marches a soft shadow ("Soft
-shadows in raymarched SDFs", 2010), the distance kept as samples (Sarah
-F. Frisken, Ronald N. Perry, Alyn P. Rockwood and Thouis R. Jones,
-"Adaptively sampled distance fields", 2000); the panes at their depths
-with a depth buffer (Edwin Catmull, 1974), see-through ones after the
-opaque as engines keep a transparent queue; the panes' shadows by shadow
-maps (Lance Williams, "Casting curved shadows on curved surfaces",
-SIGGRAPH 1978); a fixed step after Glenn Fiedler's Fix Your Timestep
-(2004).
+Credits: every pixel traced through the scene after Turner Whitted
+("An improved illumination model for shaded display", 1980); the pillars
+met by the slab test (Timothy L. Kay and James T. Kajiya, "Ray tracing
+complex scenes", SIGGRAPH 1986); their soft shadows by sphere tracing
+(John C. Hart, "Sphere tracing", 1996) as Íñigo Quílez marches a soft
+shadow ("Soft shadows in raymarched SDFs", 2010); the light brought
+within the screen by Reinhard's operator (Erik Reinhard, Michael Stark,
+Peter Shirley and James Ferwerda, "Photographic tone reproduction for
+digital images", SIGGRAPH 2002); the panes spread by Martin Roberts' R2
+sequence ("The unreasonable effectiveness of quasirandom sequences",
+2018); a fixed step after Glenn Fiedler's Fix Your Timestep (2004). The
+room, the program and the pane's soft coloured shadow are our own.

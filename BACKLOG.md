@@ -29,7 +29,7 @@ Defaults first (Ersagun 2026-11-10 15:34): "I want the default compiled code to 
 | L Language and library | "Language lane" | no open Language row (L266, L266af, L280b parked by Ersagun; L271c done); takes a Compiler perf row with the Compiler lane |
 | L Language and library | "Language lane B" | no open row (L251 and L253 done; the lane is not running) |
 | L Language and library | "Speed up the interpreter on real programs" | no open row (round 2 stopped 2026-11-23, Ersagun: fix the failed compile instead, E320) |
-| G Game | "Work through the Game rows" | the glider (Ersagun 2026-12-11, [GAME-3D](docs/design/GAME-3D-2026-12-11.md)); G12e, G12f, G16c, G16e when its steps meet them |
+| G Game | "Work through the Game rows" | the glider (Ersagun 2026-12-11, [GAME-3D](docs/design/GAME-3D-2026-12-11.md)) on Ersagun's feedback; G16c, G16e when a program needs them |
 | L Language and library | "Build a tuner, metronome and looper app" | L271c |
 | T Testing | "Learn from Ephyra for our bug finding" | no open row (T18a-g done 2026-11-27; findings C366 and I387 are rows for their lanes) |
 
@@ -39,7 +39,12 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
-| I1250 | A fold carrying a value left to right (`fold xs from a = init`, cases giving functions of the carried value) compiles to a closure per item made first, then called through one call deeper per item; past a thousand deep JavaScript runs heap copies. 52% of distances' one-thread JavaScript. Lower it as a loop with the value in a variable, and `cons(x, go(…))` written front to back (TRMC) | GAPS round 28 D1 | 2026-12-14 |
+| I1401 | A kept (hoisted, `f$v ??=`) empty list is the start of `reverse`'s accumulator and is appended to in place, so it grows across calls: marks' second run of main in one process printed the first run's contents too (List Toc kept as columns). A kept value must never be written in place | GAPS round 29 MK2 | 2026-12-17 |
+| I1402 | Native: a map whose function performs a handled op (marks' `items html` over `inline text`) is shared out to threads (lab_par_map) and its closure called with too few arguments, so cc refuses the C. Don't share out a map whose function may perform; take the call's arity from the closure's type | GAPS round 29 MK3 | 2026-12-17 |
+| I1403 | WASI: marks traps with `illegal cast` before printing anything, even on an empty file (with state around a handle of an own effect around a handle of Warn around two pipes); each feature alone runs. Bisect and add marks to the WebAssembly tests | GAPS round 29 MK4 | 2026-12-17 |
+| I1404 | A warn inside `first(…, else { warn(…); … })` in a map's function, handled by `change state`, crashes every compiled target: NeedsSeveral "closures of fn(text,fn(text)>std.unit<>*)>int give several answers" (scalar.ts several_); the evaluator runs it. Probe in project files gaps-round29/probe-m5.txt | GAPS round 29 MK5 | 2026-12-17 |
+| I1405 | A List only consed onto, asked `contains` and reversed scans every item per question (marks' heading ids: `contains` 19% of the core profile, quadratic in headings). Keep a hash of its items beside it, chosen by the compiler as Map's representations are | GAPS round 29 MK7 | 2026-12-17 |
+| I1406 | MCP text: `"\\"` (a backslash) inside an `if`'s test isn't read; one `handle` can't answer ops of two effects (may be by design, the docs don't say); `if … else { … }; more` as a step is refused | GAPS round 29 MK9 | 2026-12-17 |
 | I1251 | zipped, drop and map that feed a fold build their lists only to be read once (distances' `columns`: three lists a row, 23% of one-thread JavaScript). Read their sources by position inside the fold, as C23 did for characters | GAPS round 28 D2 | 2026-12-14 |
 | I1252 | A row made again each step while the last is let go (distances: GC 16% of one-thread JavaScript): after I1250, write the new row in place of a dead one, two buffers kept across the steps | GAPS round 28 D3 | 2026-12-14 |
 | I1253 | A pure flat map on threads is cut into one block per core by position, so uneven items (distances' pairs: row i has n − i − 1, long texts first) leave cores idle: native 2.5x on 4 cores, JavaScript 1.9x, hand C round-robin 3.9x. Cut by work, or in more blocks than cores taken as threads free up | GAPS round 28 D4 | 2026-12-14 |
@@ -226,7 +231,6 @@ Ersagun 2026-11-17: "A universal instrument tuner, metronome, looper app. This I
 
 | id | item | source | pri | size | status |
 |---|---|---|---|---|---|
-| L421 | `piped` and `steps of Send` on the compiled targets (L421a, DONE, made `Pipe` the steps of Send on the evaluator). compiler/src/scalar.ts takes only std's State as an effect the program's own handlers answer (`libraryOwn`), so main calling piped is refused on JS, C and WASI, as it was before L421a. With Send and Receive added there, `steps of Send` driven by hand agrees on all four, but piped prints the producer's sends before the consumer's gets on JavaScript and stops on C and WASI ("illegal cast"), while the same pipe written with the program's own `Put a` and `Get a` effects agrees on all four (probes /mnt/project-files/probes/l421-piped-compiled.txt). Test: the channels tests the same on all four targets | Ersagun 2026-12-14 (card, effects and monads discussion https://claude.ai/artifact/UhPm5wP6SzFDtDFufPCFVK) | P2 | S | open |
 
 ### Relations and totality (BACKWARDS.md, MODES.md)
 
@@ -277,8 +281,6 @@ Ersagun 2026-11-17: a medium-sized original game to test Ters against current en
 
 | id | item | lane | source | pri | size | status |
 |---|---|---|---|---|---|---|
-| G12e | A map whose answer is a record of another type than its item, as a GPU kernel of words (G12's tail: now only a map made like its item, or of one leaf, crosses) | C | [GAME-READINESS-2026-11-17](docs/reports/GAME-READINESS-2026-11-17.md) | P3 | M | ⏸ the glider's motes (G29c) are columns mapped on the CPU, not offered away yet; next try with G29g |
-| G12f | Items held as columns sent to a kernel as they are, not rows packed (G12's tail) | C | [GAME-READINESS-2026-11-17](docs/reports/GAME-READINESS-2026-11-17.md) | P3 | M | ⏸ the glider's motes (G29c) are columns mapped on the CPU, not offered away yet; next try with G29g |
 | G16c | Bakes read on WebAssembly ([BAKING.md](docs/design/targets/BAKING.md); JavaScript and C read them now, G16c1) | C | [BAKING](docs/design/targets/BAKING.md) | P3 | M | ⏸ until an example run on WebAssembly has a bake that pays |
 | G16e | Bakes of lists whose items hold lists, and Bytes (Arrays and records of them: G16e1) ([BAKING.md](docs/design/targets/BAKING.md)) | C | [BAKING](docs/design/targets/BAKING.md) | P3 | M | ⏸ the glider's land (G29d1) is an Array of records, met by G16e1; the rest waits for a game that needs it |
 | G24 | Hot reload, PARKED 11-29 by Ersagun until a game needs it; left of [HOT-RELOAD](docs/design/editor/HOT-RELOAD.md): G24f a cell whose first value changed shape keeps what still fits (fields by name) | E | [GAME-READINESS-2026-11-17](docs/reports/GAME-READINESS-2026-11-17.md) | P2 | M | |

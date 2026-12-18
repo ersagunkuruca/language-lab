@@ -95,8 +95,8 @@ test("piped: each receive takes the producer's next item, none once it has finis
   }, true);
   const want = ["sends 1", "got 1", "sends 2", "got 2", "producer done", "3"];
   assert.deepEqual(ran, want);
-  // A core IR gap (C137).
-  assert.match(compiled as string, /takes or gives a function with effects \(Console, Send\)/);
+  // Compiled to JavaScript too since L421 (a core IR gap before, C137).
+  assert.deepEqual(compiled, want);
 });
 
 // Under a search each path has its own state (I583c, Ersagun's card

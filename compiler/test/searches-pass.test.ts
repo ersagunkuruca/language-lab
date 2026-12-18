@@ -20,7 +20,7 @@ import { wasiImportsSource } from "../src/wasi-imports.ts";
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", TERS_SEARCHES_DEBUG: "1" };
 
-type Program = { want: string; effects: [string, string][]; defs: [string, string[], string][]; main: string; passed: boolean; left?: boolean };
+type Program = { want: string; effects: [string, string][]; defs: [string, string[], string][]; main: string; passed: boolean; left?: boolean; statePushes?: number };
 const programs: Program[] = [
   {
     // A handler around all and around count.
@@ -38,6 +38,9 @@ const programs: Program[] = [
     defs: [["f", [], "first({ x = one of([1, 2, 3]); emit(x); if x = 2 then x else fail() }, else 0)"]],
     main: "print(show(with state([], () => handle f(); emit(x) → put state(append(get state(), [x])))))",
     passed: true,
+    // with state itself on the handler stack on C, as on WebAssembly
+    // (effects step 4d3c); Emit's handler passed as a value.
+    statePushes: 1,
   },
   {
     // A match with otherwise on the path, its cases performing (I842).
@@ -107,6 +110,6 @@ test("searches performing the program's own effects run as plain code, handlers 
     if (cn.status !== 0 && /no C compiler|cc: not found/.test(cn.stderr)) continue;
     assert.equal(cn.status, 0, cn.stderr);
     assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, p.want, p.main);
-    if (p.passed && !p.left) assert.doesNotMatch(readFileSync(`${nat}.c`, "utf8"), /lab_handlers_push\((?!int e)/, p.main);
+    if (p.passed && !p.left) assert.equal(readFileSync(`${nat}.c`, "utf8").match(/lab_handlers_push\((?!int e)/g)?.length ?? 0, p.statePushes ?? 0, p.main);
   }
 });

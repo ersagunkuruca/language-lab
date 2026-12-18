@@ -54,6 +54,7 @@ import { useDirections } from "../../ters/src/lang/directions.ts";
 import { withInverses } from "./inverses.ts";
 import { withOperationLambdas } from "./operation-values.ts";
 import { withCharacterMaps } from "./character-maps.ts";
+import { withCarriedFolds } from "./carried-folds.ts";
 import { withLiteralCalls } from "./literal-calls.ts";
 import { hoistInvariants } from "./hoist.ts";
 import { idsSeeded, ownerOfTypeParts, subtree, type Code, type Id, type NodeOf, type Use, nodeIds } from "../../ters/src/model.ts";
@@ -611,7 +612,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       if (!onFail || !partial) return ex(e, out, d);
       let c: string;
       if (e.k === "call") c = call(e.fn, filledFrom(e, inputs(e.args, out, d), out, d));
-      else { const fn = ex(e.fn, out, d), xs = inputs(e.args, out, d); out.push(`${d}${local(e.tmp)} = ${fn};`); c = ap(e.t, [local(e.tmp), ...xs]); }
+      // The function worked out before its inputs' statements (L421: a
+      // rest resumed, then the producer run on, not the other way).
+      else { out.push(`${d}${local(e.tmp)} = ${ex(e.fn, out, d)};`); c = ap(e.t, [local(e.tmp), ...inputs(e.args, out, d)]); }
       const t = temp();
       out.push(`${d}const ${t} = ${c};`, `${d}if (${t} === R.FAIL) ${onFail}`);
       return t;
@@ -982,9 +985,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
         return [...out, `${d}if (${ok}) {`, ...block(e.ok, to, d + "  "), `${d}} else {`, ...block(e.otherwise, to, d + "  "), `${d}}`];
       }
       if (failable && e.k === "apply" && e.t.partial) {
-        const c = ex(e.fn, out, d), xs = inputs(e.args, out, d);
-        out.push(`${d}${local(e.tmp)} = ${c};`);
-        return give(ap(e.t, [local(e.tmp), ...xs]));
+        // The function first, as `slot` has it (L421).
+        out.push(`${d}${local(e.tmp)} = ${ex(e.fn, out, d)};`);
+        return give(ap(e.t, [local(e.tmp), ...inputs(e.args, out, d)]));
       }
       // A match hands `to` to its arms, so a self call in one is the
       // loop's next round, not a call as deep as the data (L181b).
@@ -1130,21 +1133,17 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
   // its handlers are put in.
   ({ code, info, names } = overLiterals(`lowering's front ${roots.join(" ")}`, { code, info, names }, () => front(code, info, names, roots)));
   let f = overLiterals(`handlers put in ${roots.join(" ")}`, { code, info, names }, () => { const fu = fusedProgram(code, info, names); const se = withSearches(fu.code, fu.info, fu.names, roots); return envSet("TERS_NO_EVIDENCE") ? se : withEvidence(se.code, se.info, se.names, roots); });
-  let oneScheduler = envSet("TERS_ONE_SCHEDULER") && branchesIn(code, roots);
+  const oneScheduler = branchesIn(code, roots);
   const lowerF = () => lowerScalar(f.code, endsAsBefore(given, f.info), f.names, roots, { data: true, host: true, baked: true, ...(oneScheduler ? { handlers: true, passing: true } : {}), printed: (c, id) => planOf(c, `solve:${id}`) !== null });
   const refused = () => roots.some((r) => !ir.funcs.some((g) => g.def === r && !g.inner));
   let ir = lowerF();
-  // Where WebAssembly's scheduler then refuses a root (simulated's world,
+  // Where the shared scheduler then refuses a root (simulated's world,
   // whose finish uses its effect again, copied by evidence.ts), the
-  // program as searches.ts left it, as ters/cli/main.ts does.
-  // And where it refuses that too (a search that awaits), JavaScript's
-  // own scheduler, as before.
-  if (oneScheduler && refused()) {
-    const given0 = f;
-    if (!envSet("TERS_NO_EVIDENCE")) { const fu = fusedProgram(code, info, names); f = withSearches(fu.code, fu.info, fu.names, roots); ir = lowerF(); }
-    if (refused()) { f = given0; oneScheduler = false; ir = lowerF(); }
-  }
-  // Under TERS_ONE_SCHEDULER (effects step 4c1) the handlers are lowered
+  // program as searches.ts left it, as ters/cli/main.ts does. Where it
+  // refuses that too (a search whose paths wait), the root is refused, as
+  // on WebAssembly and C (effects step 4d, Ersagun 12-15).
+  if (oneScheduler && refused() && !envSet("TERS_NO_EVIDENCE")) { const fu = fusedProgram(code, info, names); f = withSearches(fu.code, fu.info, fu.names, roots); ir = lowerF(); }
+  // On one scheduler (effects step 4c1, oneSchedulerOn) the handlers are lowered
   // as for WebAssembly: its stack's functions are core-rt's `one.` ones.
   if (oneScheduler) { const one = (e: SExpr): SExpr => { const x = mapKids(e, one); return x.k === "rt" && ONE_STACK.test(x.fn) ? { ...x, fn: `one.${x.fn}` } : x; }; for (const g of ir.funcs) g.body = one(g.body); }
   // The passes up to the Ints' ranges read numbers' values only where
@@ -1298,7 +1297,10 @@ function front(code: Code, info: Info, names: Record<Id, string>, roots: Id[]): 
   ({ code, info, names } = withOperationLambdas(code, info, names));
   // A map over a text's characters, a fold over them (character-maps.ts,
   // C239): one walk over the text, no list of one-character texts.
-  return withCharacterMaps(code, info, names);
+  ({ code, info, names } = withCharacterMaps(code, info, names));
+  // A fold carrying a value along the items, plain recursion
+  // (carried-folds.ts, I1250).
+  return withCarriedFolds(code, info, names);
 }
 
 // `array of` a written list: `array.ofItems`, its items handed as they

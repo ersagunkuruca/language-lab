@@ -418,3 +418,15 @@ test("every draw of flock-frame-page's frame, its fog pass too, has a site", asy
   assert.equal(Object.keys(d.sites).length, 7);
   assert.ok(Object.values(d.sites).some((s) => (s.textures ?? []).length === 2), "the fog's fragment reads two textures");
 });
+
+test("every draw of shapes-page's frame has a site, so it draws on WebGPU and not on the CPU (G30b)", async () => {
+  // The shapes' vertex function once read the tick off the whole page
+  // state, whose pile holds lists, and that draw was refused: every frame
+  // was then drawn by raster.ts, about 15 a second.
+  const { loadProgram } = await import("../../ters/src/lang/load.ts");
+  const p = loadProgram(join(import.meta.dirname, "../../ters/examples/shapes-page"));
+  const info = infer(p.code, p.pres.names, undefined, p.options);
+  const d = gpuDraws(lowerCore(p.code, info, p.pres.names, [p.named("main")]));
+  assert.deepEqual([...d.refused.values()], []);
+  assert.equal(Object.keys(d.sites).length, 3);
+});
