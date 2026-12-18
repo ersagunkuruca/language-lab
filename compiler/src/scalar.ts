@@ -1399,6 +1399,25 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   const unconstrained = (x: Type) => x.t === "var" && !rootVars.has(x.v);
   const freeInside = (x: Type): boolean => unconstrained(x) || (x.t === "con" && x.args.some(freeInside)) || (x.t === "fn" && (x.params.some(freeInside) || freeInside(x.ret)));
   const freed = (x: Type): Type => (unconstrained(x) ? { t: "con", id: NUMBER, args: [] } : x.t === "con" && x.args.some(freeInside) ? { ...x, args: x.args.map(freed) } : x.t === "fn" && freeInside(x) ? { ...x, params: x.params.map(freed), ret: freed(x.ret) } : x);
+  // The places of a type's parameters that are rows its fields' functions
+  // perform (L149: Steps of E's `e`), by its definition.
+  const rowParamsMemo = new Map<Id, Set<number>>();
+  function rowParams(id: Id): Set<number> {
+    let out = rowParamsMemo.get(id);
+    if (out) return out;
+    out = new Set<number>();
+    const td = code.nodes[(code.nodes[id] as NodeOf<"def"> | undefined)?.body ?? ""];
+    if (td?.kind === "typedef") {
+      const walk = (tid: Id) => {
+        const n = code.nodes[tid];
+        if (n?.kind === "tfun") { (n.effects ?? []).forEach((x) => { const j = td.params.indexOf(x); if (j >= 0) out!.add(j); }); n.params.forEach(walk); walk(n.result); }
+        else if (n?.kind === "tref") n.args.forEach(walk);
+      };
+      for (const v of td.variants) for (const f of (code.nodes[v] as NodeOf<"variant">).fields) walk((code.nodes[f] as NodeOf<"field">).type);
+    }
+    rowParamsMemo.set(id, out);
+    return out;
+  }
   function stype(t: Type, inside: Id[] = []): LType | null {
     if (t.t === "fn" && closures) {
       // A function that may not finish, have no answer or abort is fine
@@ -1497,7 +1516,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       return a;
     }
     if (!opts.records) return null;
-    const key = `${t.id}<${t.args.map(show).join(",")}>`;
+    // A row a type takes (L149: the steps of an effect, their rests
+    // performing it) is in its key: its functions' fields take the rest
+    // where it holds an effect answered later (I1403: a pipe inside a
+    // pipe, its producer's steps sending on to the outer one).
+    const rows = rowParams(t.id);
+    const rowOf = (a: Type, j: number) => (rows.has(j) && a.t === "fn" ? `{${[...info.subst.resolveRow(a.eff).effs].sort().join(",")}}` : "");
+    const key = `${t.id}<${t.args.map((a, j) => show(a) + rowOf(a, j)).join(",")}>`;
     if (!sources.has(key)) sources.set(key, t);
     if (records.has(key)) return records.get(key)!;
     if (datas.has(key)) return datas.get(key)!;
@@ -2454,6 +2479,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           // effect takes there (piped's Send a, L421) made as arith.ts made it.
           if (ct?.t === "fn" && code.nodes[n.fn]?.kind === "ref") bindEffectTypes(ct, zonk(n.fn), types);
           if (ct?.t === "fn") { ct.params.forEach((p, j) => n.args[j] && bindVars(p, zonk(n.args[j]), types)); bindVars(ct.ret, zonk(id), types); }
+          // An input's row names effects of the callee's own too (piped's
+          // producer: Send a | e), so its rest, bound from that row, loses
+          // one the rest also holds: the outer pipe's Send in a pipe inside
+          // a pipe (I1403), both lowered as one copy with no Send. Such an
+          // effect the callee's own row has here is put back.
+          const here = code.nodes[n.fn]?.kind === "ref" ? zonk(n.fn) : undefined;
+          if (ct?.t === "fn" && here?.t === "fn") restoreNamed(ct, here, types);
           // Called where it may wait, one that shares a map or a fold
           // has a copy of its own that may too (C61 c′3), so its map
           // goes to a page's workers; elsewhere it is the one in turn.
@@ -4812,7 +4844,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // first, the handler's frame (the nearest of e, the code having
       // ended) taken off: an operation there is the next handler's.
       const finish = (h: SFunc, x: SExpr, kcell: SExpr, fc: SExpr | null): SExpr => {
-        if (!fin || !fc) return call(h, get(kcell, kcT), kt, [x], true);
+        // Without one too, the frame comes off before the code's value
+        // goes on, where it is the top one: passed on, it goes on inside
+        // this call, and what runs there is outside the handler (I1403: a
+        // pipe's stage sending after the producer before it had ended found
+        // that producer's steps).
+        if (!fin || !fc) return passes ? lets(h, [["i32", rt(`hdrop:${e}`, [], "i32")]], () => call(h, get(kcell, kcT), kt, [x], true)) : call(h, get(kcell, kcT), kt, [x], true);
         return lets(h, [["host", rt(`hoff:${e}`, [], "host")]], () => fin.t.several
           ? call(h, fc, fin.t, [x, get(kcell, kcT)], true)
           : lets(h, [[t, call(h, fc, fin.t, [x])]], ([v]) => call(h, get(kcell, kcT), kt, [v], true)));
@@ -6682,6 +6719,21 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       const r = info.subst.resolveRow(p.eff), cr = info.subst.resolveRow(c.eff);
       for (const e of r.effs) r.args?.[e]?.forEach((a, j) => { const x = cr.args?.[e]?.[j]; if (x) bindVars(a, x, types); });
     }
+  }
+  // The effects the inputs' rows of fn type p name (each filtered from
+  // what its rest is bound to) that the callee's own row at the call, c,
+  // also has: added to the rest p's own row is bound to.
+  function restoreNamed(p: Extract<Type, { t: "fn" }>, c: Extract<Type, { t: "fn" }>, types: At) {
+    const own = info.subst.resolveRow(p.eff);
+    if (own.tail === null) return;
+    const bound = types.get(own.tail) as Row | undefined;
+    if (!bound || !("effs" in bound)) return;
+    const named = new Set<Id>();
+    const walk = (t: Type) => { if (t.t === "fn") { const r = info.subst.resolveRow(t.eff); if (r.tail === own.tail) r.effs.forEach((e) => named.add(e)); t.params.forEach(walk); walk(t.ret); } else if (t.t === "con") t.args.forEach(walk); };
+    p.params.forEach(walk);
+    const here = info.subst.resolveRow(c.eff).effs;
+    const extra = here.filter((e) => named.has(e) && !bound.effs.includes(e) && !own.effs.includes(e));
+    if (extra.length) types.set(own.tail, { ...bound, effs: [...bound.effs, ...extra] });
   }
   // An effect's own types (Send a, L421) bound as a type's are.
   function bindRow(p: Row, c: Row, types: At) {

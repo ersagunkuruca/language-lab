@@ -19,6 +19,8 @@ const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
 const total: [string, string[], string] = ["total", ["acc"], "match receive()\n  some(x) → (print(\"got \" ++ show(x)); total(acc + x))\n  none → acc"];
 const prod = (a: string, b: string): [string, string[], string] => ["prod", [], `(print("sends 1"); send(${a}); print("sends 2"); send(${b}); print("producer done"))`];
+const mid = (send: string): [string, string[], string] => ["mid", [], `match receive()\n  some(x) → (${send}; mid())\n  none → unit`];
+const last = (use: string): [string, string[], string] => ["last", [], `match receive()\n  some(x) → (${use}; last())\n  none → unit`];
 const steps = (a: string, b: string) => `sends 1\ngot ${a}\nsends 2\ngot ${b}\nproducer done\n`;
 // [what each prints, its definitions, main]
 const programs: [string, [string, string[], string][], string][] = [
@@ -30,6 +32,18 @@ const programs: [string, [string, string[], string][], string][] = [
   // piped written out on them: the rest resumed before the producer goes on.
   [`${steps("1", "2")}3\n`, [total, prod("1", "2"), ["step", ["rest", "s"], "match s\n  send(x, more) → rest(some(x))(more(unit))\n  done(v) → rest(none)(s)"],
     ["pp", ["pr"], "(handle total(0); receive(rest) → (s) ↦ step(rest, s); done(v) → (s) ↦ v)(steps of Send(pr()))"]], "print(show(pp(prod)))"],
+  // A pipe inside a pipe: the middle stage receives from the inner one
+  // and sends to the outer. The inner piped's row holds the outer's Send,
+  // so it is a copy of its own whose receive's rest may take the rest; it
+  // was lowered as the outer's, with no Send (JavaScript resumed a rest
+  // twice, WebAssembly trapped, C aborted: GAPS round 29 MK4, I1403).
+  ["10\n20\n", [mid("send(x * 10)"), last("print(show(x))")], "piped(() ↦ piped(() ↦ for each([1, 2], (x) ↦ send(x)), () ↦ mid()), () ↦ last())"],
+  ["10!\n20!\n", [mid("send(show(x * 10) ++ \"!\")"), last("print(x)")], "piped(() ↦ piped(() ↦ for each([1, 2], (x) ↦ send(x)), () ↦ mid()), () ↦ last())"],
+  // The middle stage sending once its input has ended: a handler's frame
+  // comes off before the code's value goes on, so that send isn't the
+  // ended producer's steps' (WebAssembly and C resumed the receive's rest
+  // twice: marks' last block, I1403).
+  ["10\n20\n99\n", [["mid", [], "match receive()\n  some(x) → (send(x * 10); mid())\n  none → send(99)"], last("print(show(x))")], "piped(() ↦ piped(() ↦ for each([1, 2], (x) ↦ send(x)), () ↦ mid()), () ↦ last())"],
 ];
 
 const made = (defs: [string, string[], string][], main: string): string => {
