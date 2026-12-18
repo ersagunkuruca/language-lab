@@ -41,7 +41,6 @@ New items land here until the next triage gives them a lane and a priority.
 |---|---|---|---|
 | I1405 | A List only consed onto, asked `contains` and reversed scans every item per question (marks' heading ids: `contains` 19% of the core profile, quadratic in headings). Keep a hash of its items beside it, chosen by the compiler as Map's representations are | GAPS round 29 MK7 | 2026-12-17 |
 | I1406 | MCP text: `"\\"` (a backslash) inside an `if`'s test isn't read; one `handle` can't answer ops of two effects (may be by design, the docs don't say); `if … else { … }; more` as a step is refused | GAPS round 29 MK9 | 2026-12-17 |
-| I1252 | A row made again each step while the last is let go (distances: GC 16% of one-thread JavaScript): after I1250, write the new row in place of a dead one, two buffers kept across the steps | GAPS round 28 D3 | 2026-12-14 |
 | I1254 | MCP text: `fold xs from a = init` (as the view prints it) isn't read back (session.ts foldIn), and `(x) => a = …; …` in a fold case reads `a = …` as an equality unless the body is in parentheses | GAPS round 28 D7 | 2026-12-14 |
 
 ## E: Editor
