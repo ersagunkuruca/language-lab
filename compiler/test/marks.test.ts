@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { folder, document, ways } from "../gaps/marks.ts";
+import { folder, document, ways, program } from "../gaps/marks.ts";
 
 const w = await ways();
 const all = (args: string[], files: Record<string, string>) => {
@@ -47,6 +47,20 @@ test("marks: the sample again in the same module prints the same (I1401)", () =>
   const once = w.core(["notes.md"], files);
   assert.deepEqual(w.core(["notes.md"], files), once);
   assert.deepEqual(w.core(["notes.md"], files), w.ideal(["notes.md"], files));
+});
+
+test("marks: the heading ids given so far kept a set (I1405)", () => {
+  // `slugs` is only written onto and asked `contains`: a Set. `used` and
+  // `cited` are appended and walked, and stay lists (stored as
+  // the chooser picks). The chooser stores
+  // that Set as it does any Set of Text (here a hash set).
+  const p = program();
+  const fieldType = (name: string) => {
+    const f = Object.values(p.code.nodes).find((n) => n.kind === "field" && p.names[n.id] === name) as { type: string } | undefined;
+    return (p.code.nodes[f!.type] as { target: string }).target;
+  };
+  assert.match(fieldType("slugs"), /^(std\.set|type\.hashset)$/);
+  for (const list of ["used", "cited"]) assert.doesNotMatch(fieldType(list), /set/, list);
 });
 
 test("marks: made-up documents", () => {
