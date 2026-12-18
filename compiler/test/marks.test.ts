@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { folder, document, ways } from "../gaps/marks.ts";
 
@@ -51,4 +52,16 @@ test("marks: what goes wrong, and the exit codes", () => {
   assert.deepEqual(all(["a", "b"], {}), { out: [], err: ["usage: marks document.md"], code: 2 });
   assert.deepEqual(all(["nope"], {}), { out: [], err: ["marks: no such file or folder: nope"], code: 1 });
   assert.deepEqual(all(["e"], { e: "" }), { out: ["<!-- 0 headings, 0 footnotes, 0 links, 0 warnings -->", w.ideal(["e"], { e: "" }).out[1]], err: [], code: 0 });
+});
+
+// I1400: `ters run` lowers marks on Node's default stack. Its long
+// `if … else if` chains, blocks of steps and closures in closures went past
+// the stack in cell-paths.ts, which now walks chains in a loop and gives
+// up (reads stay whole) where the stack would end.
+test("marks: ters run on Node's default stack", () => {
+  const cli = join(import.meta.dirname, "../../ters/cli/ters.ts");
+  const r = spawnSync(process.execPath, [cli, "run", folder, join(folder, "notes.md")], { encoding: "utf8", cwd: folder });
+  assert.equal(r.status, 0, r.stderr.slice(-2000));
+  const want = all(["notes.md"], { "notes.md": sample });
+  assert.deepEqual(r.stdout.trimEnd().split("\n"), want.out.join("\n").split("\n"));
 });

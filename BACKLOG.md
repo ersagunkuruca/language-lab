@@ -39,7 +39,6 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
-| I1400 | `ters run` of a program with long `if … else if` and `++` chains overflows Node's stack while lowering: cell-paths.ts `ev`/`sig` recurse per expression level and per call (NESTED bounds calls, not the stack), and the RangeError isn't a GiveUp (marks exits 1; compile/wasi/native get through just). Give up on overflow as on GiveUp, and walk `if` chains in a loop | GAPS round 29 MK1 | 2026-12-17 |
 | I1401 | A kept (hoisted, `f$v ??=`) empty list is the start of `reverse`'s accumulator and is appended to in place, so it grows across calls: marks' second run of main in one process printed the first run's contents too (List Toc kept as columns). A kept value must never be written in place | GAPS round 29 MK2 | 2026-12-17 |
 | I1402 | Native: a map whose function performs a handled op (marks' `items html` over `inline text`) is shared out to threads (lab_par_map) and its closure called with too few arguments, so cc refuses the C. Don't share out a map whose function may perform; take the call's arity from the closure's type | GAPS round 29 MK3 | 2026-12-17 |
 | I1403 | WASI: marks traps with `illegal cast` before printing anything, even on an empty file (with state around a handle of an own effect around a handle of Warn around two pipes); each feature alone runs. Bisect and add marks to the WebAssembly tests | GAPS round 29 MK4 | 2026-12-17 |
