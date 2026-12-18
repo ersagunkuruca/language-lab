@@ -242,3 +242,32 @@ test("a search that awaits beside other branches is refused on JavaScript; simul
     assert.match(r.stderr, refused);
   }
 });
+
+// An effect's operation called inside first's else, in a map's function,
+// handled by a case that changes with state's state: the function given
+// the operation (handlers passing) didn't take the rest though the
+// operation it's given does, and every compiled target refused to lower
+// it ("closures of fn(text,fn(text)>std.unit<>*)>int give several
+// answers", GAPS round 29 MK5, I1404).
+test("an operation handled by change state, called in a map's function under first's else, compiles as the evaluator runs it (I1404)", () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  const ask = (n: string, args: Record<string, unknown>) => { const r = call(n, args); assert.ok(!r.error, r.text); };
+  ask("open", { path: dir });
+  ask("define", { name: "Warn", kind: "effect", first: "warn(why: Text) returns Unit" });
+  ask("define", { name: "nums", kind: "function", params: ["ws"] });
+  ask("replace", { at: "nums", find: "□", text: "map(ws, (w) => first(read whole number(w), else { warn(\"not a number: \" ++ w); 0 - 1 }))" });
+  ask("define", { name: "counted", kind: "function", params: ["ws"] });
+  ask("replace", { at: "counted", find: "□", text: "with state(0, () => handle nums(ws); warn(why) → change state((n) => n + 1))" });
+  ask("define", { name: "main", kind: "function", params: ["arguments"] });
+  ask("replace", { at: "main", find: "□", text: "print(show(counted(append(arguments, [\"a\", \"3\", \"b\", \"4\"])))); 0" });
+  const want = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout;
+  assert.equal(want, "([-1, 3, -1, 4], 2)\n");
+  for (const r of compiledRuns(dir)) { assert.equal(r.status, 0, `${r.how}: ${r.err}`); assert.equal(r.out, want, r.how); }
+  const nat = join(dir, "..", "nat"), made = spawnSync(process.execPath, [lab, "native", dir, "-o", nat], { encoding: "utf8", env });
+  if (made.status !== 0 && /no C compiler|cc: not found/.test(made.stderr)) return;
+  assert.equal(made.status, 0, made.stderr);
+  assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, want, "native");
+});
