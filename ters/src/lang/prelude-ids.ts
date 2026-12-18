@@ -2,7 +2,7 @@ import { nodesOfKindIn, children, type Code, type Id, type Node, nodeValues } fr
 
 // The prelude definitions the passes and the solver find by name
 // (arith.ts preludeDef): fractions' and grammars' pieces, `inverse`,
-// `together`, `map` and `flat map` (fuse-walks.ts; the trees module's for arrays too, C42), `keep` and `any pass`, `within reach` and `reaches` (fuse-steps.ts), a bake's decoder's (G16, BAKING.md), and the checks a printer's arms make (descent.ts). A table,
+// `together`, `map` and `flat map` (fuse-walks.ts; the trees module's for arrays too, C42), `keep` and `any pass`, `within reach` and `reaches` (fuse-steps.ts), a bake's decoder's (G16, BAKING.md), and the checks a printer's arms make (descent.ts), and the steps of a list used as a set (list-sets.ts). A table,
 // so that a compiled program that solves doesn't carry the library (library/prelude.json, 4 MB) to look them up
 // (C137d2); test/prelude-ids.test.ts checks it against the prelude.
 // A library type's private constructor the solver keeps the rule of
@@ -83,6 +83,8 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "padded start": "@p9oec8ns0priahlo1970brkupl",
  "padded end": "@adaj9q1ooe34kuk98lmdsju99l",
  "has item": "@3dgh95hgsvuaeji4luu1mq1imc",
+ "empty set": "@2bjqjakvffvpmuq0eckueaa9j3",
+ "contains": "@cjrjs4jets8sk57qb33a3abuji",
  "value at": "@3c7r8ujk3ii28tegpnpo8f02l5",
  "drop": "@dt2075i1us8bjg5lbfu671c4g3",
  "item at": "@k8goc3glumjd1d6t7gejcpupa9",
