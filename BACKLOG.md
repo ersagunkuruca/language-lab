@@ -29,7 +29,7 @@ Defaults first (Ersagun 2026-11-10 15:34): "I want the default compiled code to 
 | L Language and library | "Language lane" | no open Language row (L266, L266af, L280b parked by Ersagun; L271c done); takes a Compiler perf row with the Compiler lane |
 | L Language and library | "Language lane B" | no open row (L251 and L253 done; the lane is not running) |
 | L Language and library | "Speed up the interpreter on real programs" | no open row (round 2 stopped 2026-11-23, Ersagun: fix the failed compile instead, E320) |
-| G Game | "Work through the Game rows" | the glider (Ersagun 2026-12-11, [GAME-3D](docs/design/GAME-3D-2026-12-11.md)) on Ersagun's feedback; G16c, G16e when a program needs them |
+| G Game | "Work through the Game rows" | the glider (Ersagun 2026-12-11, [GAME-3D](docs/design/GAME-3D-2026-12-11.md)) on Ersagun's feedback; G16e when a program needs it |
 | L Language and library | "Build a tuner, metronome and looper app" | L271c |
 | T Testing | "Learn from Ephyra for our bug finding" | no open row (T18a-g done 2026-11-27; findings C366 and I387 are rows for their lanes) |
 
@@ -273,7 +273,6 @@ Ersagun 2026-11-17: a medium-sized original game to test Ters against current en
 
 | id | item | lane | source | pri | size | status |
 |---|---|---|---|---|---|---|
-| G16c | Bakes read on WebAssembly ([BAKING.md](docs/design/targets/BAKING.md); JavaScript and C read them now, G16c1) | C | [BAKING](docs/design/targets/BAKING.md) | P3 | M | ⏸ until an example run on WebAssembly has a bake that pays |
 | G16e | Bakes of lists whose items hold lists, and Bytes (Arrays and records of them: G16e1) ([BAKING.md](docs/design/targets/BAKING.md)) | C | [BAKING](docs/design/targets/BAKING.md) | P3 | M | ⏸ the glider's land (G29d1) is an Array of records, met by G16e1; the rest waits for a game that needs it |
 | G24 | Hot reload, PARKED 11-29 by Ersagun until a game needs it; left of [HOT-RELOAD](docs/design/editor/HOT-RELOAD.md): G24f a cell whose first value changed shape keeps what still fits (fields by name) | E | [GAME-READINESS-2026-11-17](docs/reports/GAME-READINESS-2026-11-17.md) | P2 | M | |
 
