@@ -1036,6 +1036,21 @@ match's value is the computation's value when it finishes normally. Each
 case runs *outside* its handler (deep handlers), so a `Log` case that logs
 reaches the next handler out, and in the end the runtime.
 
+One handler answers one effect: its cases are the operations of one
+effect, and a case for another's (`warn` beside `ask`) is refused as "warn
+is not an operation of Ask". The other effect's operations pass through to
+a handler further out, so two effects are answered by two handlers, one
+inside the other:
+
+```
+match (match work()
+       | ask(question) → 30)
+| warn(line) → unit
+```
+
+This is by design, as in Koka (where a handler is for one effect): it lets
+the checker say which one effect a handler removes from the row.
+
 A handler may also say what its normal finish gives, in the match's
 `otherwise` slot, as a function of the computation's value. That lets the
 handler change the result's type (OCaml's value case, L57):

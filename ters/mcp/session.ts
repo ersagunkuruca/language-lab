@@ -424,6 +424,10 @@ export class Session {
     const head = semi > 0 ? text.slice(0, semi) : "";
     const apart = /^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*\([^()]*\)\s*=(?![=>])/u.test(head);
     const step = /^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*=(?![=>])/u.test(head);
+    // An if done as a step, `if c then a else { … }; more`, ends at its
+    // `;`: each step a line of its own (I1406: refused).
+    const parts = semi > 0 && !text.includes("\n") && !/^\s*(?:match|fold|handle)\s/.test(text) && nestedMatches(text).length === 0 ? topLevel(text, ";") : [];
+    if (parts.slice(0, -1).some((p) => /^if\s/.test(p) && / then /.test(p) && / else /.test(p))) return this.fillIn(code, names, hole, parts.join("\n"), def, as);
     // So is one on the same line as a match, in brackets or after it,
     // `x = 2; show(x + (match xs; nil → 0; …))` or `x = 2; match [x]; nil →
     // 0; …` (I1128: read around the match as `((nested…`, "“((nested” isn't
@@ -628,7 +632,8 @@ export class Session {
     let depth = 0, inText = false;
     for (let i = 0; i < body.length; i++) {
       const c = body[i];
-      if (c === '"') inText = !inText;
+      if (inText && c === "\\") i++;
+      else if (c === '"') inText = !inText;
       else if (!inText && "([{".includes(c)) depth++;
       else if (!inText && ")]}".includes(c)) depth--;
     }
@@ -732,7 +737,8 @@ export class Session {
       if (!cased) return { ok: false, reason: `${parts[1]}(${parts[2]}) = … isn't read in a body: a step names a function, as in ${parts[1]} = (${parts[2]}) => ${parts[3].split("\n")[0].trim()}; ${parts[1]}(1), or Make a definition makes one beside this` };
     }
     if (parts) return this.fill(code, names, hole, `match ${[parts[3], ...lines.slice(1, next).map((l) => l.trim())].join(" ")}\n  ${parts[1]}(${parts[2]}) →\n${after.split("\n").map((l) => "    " + l).join("\n")}`, def, as);
-    const step = /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*=(?![=>])\s*(\S[\s\S]*)$/u.exec(lines[0].trim());
+    // `if c = 1 then …` isn't a step named `if c` (I1406).
+    const step = /^if\s/.test(lines[0].trim()) ? null : /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*=(?![=>])\s*(\S[\s\S]*)$/u.exec(lines[0].trim());
     // A case's lines (`nil → 1`, a match's cases written at its own
     // indent) are the match's to read, not steps.
     // An arrow inside brackets, `q = (handle f(); ask(q) → 1)`, is the
@@ -1646,8 +1652,8 @@ function topLevel(text: string, sep: string): string[] {
   let depth = 0, from = 0, quoted = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === '"') quoted = !quoted;
-    else if (quoted) continue;
+    if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; continue; }
+    if (c === '"') quoted = true;
     else if ("([{".includes(c)) depth++;
     else if (")]}".includes(c)) depth--;
     else if (c === sep && !depth) { out.push(text.slice(from, i).trim()); from = i + 1; }

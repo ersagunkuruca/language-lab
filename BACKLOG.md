@@ -40,7 +40,6 @@ New items land here until the next triage gives them a lane and a priority.
 | id | item | source | added |
 |---|---|---|---|
 | I9001 | Without a GPU, opening Lights and panes freezes the editor for about 15 s: the first definition opened (any) takes 15 s, later ones 0.6 s; 13 of the 14 s is the page's compiled code on the main thread. The built page draws a CPU frame every 7.7 s, so two full-size frames run before I400's smaller fallback size takes over. It was 7.6 s before #4411 (room in perspective). Start a GPU-less page at its fallback size, or stop a full-size frame over its time, so no frame blocks the editor for seconds. | QA-2026-12-19 M1 | 2026-12-19 |
-| I1406 | MCP text: `"\\"` (a backslash) inside an `if`'s test isn't read; one `handle` can't answer ops of two effects (may be by design, the docs don't say); `if … else { … }; more` as a step is refused | GAPS round 29 MK9 | 2026-12-17 |
 
 ## E: Editor
 

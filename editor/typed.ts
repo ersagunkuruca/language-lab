@@ -817,7 +817,7 @@ function pairCalls(text: string): [number, string, string, string, number][] {
     let close = -1;
     for (let i = open; i < text.length && close < 0; i++) {
       const c = text[i];
-      if (c === '"' && text[i - 1] !== "\\") inText = !inText;
+      if (c === '"' && !escapedAt(text, i)) inText = !inText;
       if (inText) continue;
       if ("([{".includes(c)) depth++;
       else if (")]}".includes(c)) { depth--; if (depth === 0) close = i; }
@@ -1836,7 +1836,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     let depth = 0, quoted = false;
     for (let i = t.length - 1; i > 0; i--) {
       const c = t[i];
-      if (c === '"' && t[i - 1] !== "\\") quoted = !quoted;
+      if (c === '"' && !escapedAt(t, i)) quoted = !quoted;
       if (quoted) continue;
       if (")]".includes(c)) depth++;
       else if ("([".includes(c)) depth--;
@@ -1867,7 +1867,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     let depth = 0, quoted = false;
     for (let i = 0; i < t.length; i++) {
       const c = t[i];
-      if (c === '"' && t[i - 1] !== "\\") quoted = !quoted;
+      if (c === '"' && !escapedAt(t, i)) quoted = !quoted;
       if (quoted) continue;
       if ("([".includes(c)) depth++;
       else if (")]".includes(c)) depth--;
@@ -2283,7 +2283,7 @@ function solveOf(t: string, steps: string[] | undefined): SolveText | null {
   let depth = 0, quoted = false, close = -1;
   for (let i = open; i < head.length && close < 0; i++) {
     const c = head[i];
-    if (c === '"' && head[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(head, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([{".includes(c)) depth++;
     else if (")]}".includes(c) && --depth === 0) close = i;
@@ -2515,7 +2515,7 @@ function ifParts(text: string): [string, string, string] | undefined {
   let depth = 0, quoted = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === '"' && text[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(text, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([".includes(c)) depth++;
     else if (")]".includes(c)) depth--;
@@ -2546,7 +2546,7 @@ function closing(text: string, from: number): number {
   let depth = 0, quoted = false;
   for (let i = from; i < text.length; i++) {
     const c = text[i];
-    if (c === '"' && text[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(text, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([".includes(c)) depth++;
     else if (")]".includes(c) && --depth === 0) return i;
@@ -2560,7 +2560,7 @@ function openingOf(text: string, to: number): number {
   let quoted = false;
   for (let i = 0; i <= to; i++) {
     const c = text[i];
-    if (c === '"' && text[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(text, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([".includes(c)) open.push(i);
     else if (")]".includes(c)) { const at = open.pop(); if (at === undefined) return -1; if (i === to) return at; }
@@ -2574,7 +2574,7 @@ function lastDot(text: string): number {
   let depth = 0, quoted = false, at = -1;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === '"' && text[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(text, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([".includes(c)) depth++;
     else if (")]".includes(c)) depth--;
@@ -2658,7 +2658,7 @@ export function callInputs(text: string, name: string): string[] | null {
   let depth = 0, quoted = false;
   for (let i = open; i < text.length; i++) {
     const c = text[i];
-    if (c === '"' && text[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(text, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([".includes(c)) depth++;
     else if (")]".includes(c) && --depth === 0) return topLevel(text.slice(open + 1, i))?.map((x) => x.trim()) ?? null;
@@ -2800,7 +2800,7 @@ function topLevel(text: string, by = ","): string[] | undefined {
   let depth = 0, quoted = false, from = 0;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === '"' && text[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(text, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([{".includes(c)) depth++;
     else if (")]}".includes(c) && --depth < 0) return undefined;
@@ -4552,4 +4552,13 @@ export function definitionFrom(code: Code, names: Names, info: Info, defId: Id, 
   if (!r.ok || !r.fn) return r.ok ? { ok: false, reason: "it didn't make a function" } : r;
   // makeFunction's fn is the function it made.
   return liftToDefinition(r.code, r.names, check(r.code, { ...display, ...r.names }), defId, r.fn);
+}
+
+// A quote at i is inside a text when an odd number of backslashes come
+// before it: `"\\"` is a backslash, its second quote the text's end
+// (I1406: the quote after `\\` was taken for an escaped one).
+function escapedAt(t: string, i: number): boolean {
+  let k = i - 1;
+  while (k >= 0 && t[k] === "\\") k--;
+  return (i - 1 - k) % 2 === 1;
 }
