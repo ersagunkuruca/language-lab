@@ -109,3 +109,4 @@ which also has how they compound per benchmark.
 | I192 | graph search worker | 3% of the open |
 | T14 | editing tests | a small program for simplifyAppend: under 10% |
 | L180 | test runs | std split: 6% fewer runs |
+| L266af | edit recompile (machine body edit) | holders without its per-expression closure: 0; mapsFromBack by a ref index: 25 to 19 ms |
