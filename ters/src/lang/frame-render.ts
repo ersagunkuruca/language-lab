@@ -42,7 +42,7 @@ const vertexNode = (d: Data): string | undefined => {
   const meta = typeof f === "function" ? (f as unknown as Record<symbol, { lambda?: string } | undefined>)[META] : undefined;
   return site?.vertex ?? meta?.lambda;
 };
-export function renderFrame(e: El, v: Value | null, call: Mount["call"]): void {
+export function renderFrame(e: El, v: Value | null, call: Mount["call"], redraw?: () => void): void {
   if (v === null) return;
   let r = rendering.get(e);
   if (!r) {
@@ -55,7 +55,10 @@ export function renderFrame(e: El, v: Value | null, call: Mount["call"]): void {
         state.gpu = g;
         // Lists may stay on the GPU only while the frames draw there (G13b).
         drawnOnGpu(!!g);
-        if (state.latest !== null) renderFrame(e, state.latest, call);
+        // Drawn again by the page, within its time, where it can be: a
+        // frame then drawn on the CPU (no adapter) is one the page's time
+        // stops (I9001).
+        if (state.latest !== null) { if (redraw) redraw(); else renderFrame(e, state.latest, call); }
       });
     }
   }
