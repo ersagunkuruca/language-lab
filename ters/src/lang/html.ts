@@ -345,6 +345,7 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
       if (!first && m.ran) for (const x of made()) m.ran(x, node);
       first = false;
     }, label);
+    return node;
   };
   switch (d.tag) {
     case HTML_V.text: {
@@ -496,7 +497,15 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
           // a cell its view read changes.
           if (!RENDER) throw new Error("this page was made without what renders frames");
           const render = RENDER;
-          watch(e, "render", () => render(e, viewOf(m.call, a.fields[0]), m.call), (byTime) => late(e, "render", byTime));
+          // Drawn again from here once WebGPU has answered, so a frame then
+          // drawn on the CPU has the page's time too (I9001: drawn from the
+          // answer, it had none, and held the editor's thread 11 s).
+          const kick = cells.own(0, "redraw");
+          let kicks = 0;
+          const node = watch(e, "render", () => {
+            cells.read(kick);
+            render(e, viewOf(m.call, a.fields[0]), m.call, () => { if (!node.disposed) cells.write(kick, ++kicks); });
+          }, (byTime) => late(e, "render", byTime));
         } else if (a.tag === HTML_V.listeningWhile) {
           // Read by the listen beside it.
         } else if (a.tag === HTML_V.listen || a.tag === HTML_V.listenStereo) {
@@ -530,7 +539,7 @@ const TYPED = new Set(["input", "textarea", "select"]);
 // What renders a frame on a canvas (frame-render.ts), given by a page that
 // renders one (page.ts, and a compiled page's script: core-js.ts
 // corePageScript), so a page that renders none carries none of it.
-type Render = (e: El, v: Value | null, call: Mount["call"]) => void;
+type Render = (e: El, v: Value | null, call: Mount["call"], redraw?: () => void) => void;
 let RENDER: Render | undefined;
 export const useRender = (f: Render): void => { RENDER = f; };
 

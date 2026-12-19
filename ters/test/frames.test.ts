@@ -17,6 +17,7 @@ import { evaluatorCall } from "../src/lang/html.ts";
 import { cssColour, outlineOf, pickedAt, pickedOf, rasterize, type Image } from "../src/lang/raster.ts";
 import { renderFrame, type Shown } from "../src/lang/frame-render.ts";
 import { merge, type Id } from "../src/model.ts";
+import { deadline, OutOfSteps } from "../src/lang/over.ts";
 
 // A program with a corner (x, y), a clip-space point and a colour of its
 // own, and the frame `main` builds from `draws`.
@@ -332,4 +333,23 @@ test("a CPU frame that runs out of time is drawn next smaller and scaled up", ()
   assert.throws(() => renderFrame(canvas, f, outOfTime), (e: Error & { again?: boolean }) => /out of time/.test(e.message) && e.again === true);
   renderFrame(canvas, f, evaluatorCall);
   assert.deepEqual(drawn, ["small 4×3 255", "scaled to 8×6"]);
+});
+
+// I9001: compiled fragments spend no steps, so the page's deadline is asked
+// a row at a time; a frame past it stops there, not at its end.
+test("a CPU frame stops at the page's deadline, a row at a time", () => {
+  const { frame } = program((k, t) => {
+    const main = k.def("main");
+    k.define(main, k.thunk(() => k.call(FRAME_V.frame, k.list(t.pass("#000", false,
+      k.call(FRAME_OPS.draw, t.square(), k.list(k.unitValue), k.fn(["_", "c"], (_, c) => k.call(FRAME_V.placed, t.point(t.cx(c), t.cy(c), k.lit(0.5)), k.lit(0))), k.fn(["_"], () => t.colour(k.lit(1), k.lit(0), k.lit(0)))))))));
+    return { main };
+  });
+  const f = frame();
+  let shaded = 0, rows = 0;
+  const counted: typeof evaluatorCall = (fn, ...args) => { shaded++; return evaluatorCall(fn, ...args); };
+  const was = deadline.over;
+  deadline.over = () => ++rows > 3;
+  try { assert.throws(() => rasterize(f, 20, 20, counted), OutOfSteps); } finally { deadline.over = was; }
+  assert.ok(shaded > 0 && shaded <= 3 * 20, `${shaded} pixels shaded before it stopped`);
+  assert.equal(rasterize(f, 20, 20, evaluatorCall).rgba[0], 255, "with no deadline it draws");
 });
