@@ -2322,3 +2322,24 @@ test("a case with no fields given to a definition keeps its divide's Choice (I93
   text("define", { name: "say2", kind: "function", params: [] });
   assert.match(call("replace", { at: "say2", find: "□", text: "print(show(pick(none)))" }).text, /while a Choice is open/);
 });
+
+test("a backslash in a text, and an if done as a step before more, are read (I1406)", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "pond");
+  cpSync("../compiler/gaps/pond", dir, { recursive: true });
+  text("open", { path: dir });
+  // `"\\"` is one backslash: the quote after it ends the text.
+  text("define", { name: "slash", kind: "function", params: ["c"] });
+  text("replace", { at: "slash", find: "□", text: 'if c = "\\\\" then 1 else 2' });
+  assert.match(text("eval", { text: 'slash("\\\\")' }), /^= 1 :/);
+  assert.match(text("eval", { text: 'slash("x")' }), /^= 2 :/);
+  // An if done for what it does ends at its `;`, braces or not.
+  text("define", { name: "said", kind: "function", params: ["c"] });
+  text("replace", { at: "said", find: "□", text: 'x = 1; if c = "a" then print("a") else { print("b"); print("c") }; x + 1' });
+  assert.match(text("eval", { text: 'said("z")' }), /^b\nc\n= 2 :/);
+  text("define", { name: "lined", kind: "function", params: ["c"] });
+  text("replace", { at: "lined", find: "□", text: 'if c = "a" then print("a") else print("b")\n3' });
+  assert.match(text("eval", { text: 'lined("a")' }), /^a\n= 3 :/);
+});
