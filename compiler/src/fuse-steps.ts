@@ -20,7 +20,8 @@
 // consumer's shape rather than a foldr/build rule.
 
 import { children, mapIds, freshId, subtree, isCall, type Code, type Id, type Node, copyNodes, dropNode } from "../../ters/src/model.ts";
-import { NODE_COPIED_FROM } from "../../ters/src/lang/prelude-ids.ts";
+import { NODE_COPIED_FROM, writtenAt } from "../../ters/src/lang/prelude-ids.ts";
+import { FLAT_MAP_ITEMS } from "./flat-maps.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
 import { preludeDef } from "../../ters/src/lang/arith.ts";
 import { ARRAY_OPS, CONS, LIST, NIL, TRUE, FALSE } from "../../ters/src/lang/std.ts";
@@ -68,6 +69,10 @@ function candidate(code: Code, info: Info, made: Map<Id, Type> | null): (() => {
     // a function written there.
     const gn = nodes[g];
     if (gn.kind !== "ref" && gn.kind !== "lambda") continue;
+    // A flat map's map (flat-maps.ts, I1253) is left a map, so its items
+    // are shared, each making its list on a thread, rather than each
+    // item's map shared in turn and waited for.
+    if (gn.kind === "lambda" && FLAT_MAP_ITEMS.has(writtenAt(g))) continue;
     if (!onlyComputes(code, info, g)) continue;
     return () => rewrite(code, info, made, id, consumer, xs, g);
   }

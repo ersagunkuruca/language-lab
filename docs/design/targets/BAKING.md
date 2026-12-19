@@ -155,8 +155,8 @@ Each target finds the bytes its own way:
   none, so a decoder gives its definition's body as written. All of them
   are in prelude-ids.ts for the compiler to find.
 - **G16b2** (done): compiled JavaScript reads `baked/<key>.bin` from its
-  world for `baked bytes` (none without it); native and WebAssembly keep
-  the prelude's none until G16c. bake.ts never folds what reaches `baked
+  world for `baked bytes` (none without it); native and WebAssembly
+  read it since G16c. bake.ts never folds what reaches `baked
   bytes`. Test: compiler/test/baked-bytes.test.ts.
 - **G16b3a** (done): the power tables are values, made once. Decoding
   20,000 drops in compiled JavaScript went from 934 ms to 30 ms, which is
@@ -190,15 +190,23 @@ Each target finds the bytes its own way:
   most of the work, and a bake doesn't save that (as "How it is loaded"
   says). What pays is an answer that is costly for each item, like G17's
   lightmaps.
-- **G16c**: native and WebAssembly. Run the bake as C where there is a
+- **G16c** (done): native and WebAssembly. Run the bake as C where there is a
   C compiler, with the file beside the executable or preopened.
   Native reads them now (G16c1, for G29f5): C's world gives `baked bytes`
   and the word readers (c-rt.ts `world.bakedBytes`, `world.bakedInt32`,
   `world.bakedFloat32`, `world.bakedFloat64`), the file looked for where
   TERS_BAKED says, then in `baked/` beside the program, then in a Mac
   app's Resources, then where it runs. The bake itself still runs as
-  compiled JavaScript at build time. WebAssembly keeps the prelude's none.
-  Test: compiler/test/c-baked.test.ts.
+  compiled JavaScript at build time. Test: compiler/test/c-baked.test.ts.
+  WebAssembly reads them too (G16c): a WASI command's world gives `baked
+  bytes` from `baked/<key>.bin` in the folder it is given (wasm-rt.ts
+  `wasi.bakedBytes`) and the word readers (`wasi.bakedInt32`,
+  `wasi.bakedFloat32`, `wasi.bakedFloat64`), and `ters wasi` bakes as
+  build-web does and writes the files beside the module. The prelude's
+  readers would read a word by walking the bytes as a list: the glider
+  benchmark's land took 27 s that way, and 16 ms to start with the
+  runtime's readers, against 170 ms computing it. Test:
+  compiler/test/wasm-baked.test.ts.
 - **G16d**: the decisions entry, and build-web baking what the weighing
   keeps (G16d1, done), with the bytes and the weighing kept in the store
   so a rebuild runs nothing (G16d2, done).

@@ -332,8 +332,8 @@ function compiledChecks(p: Program, saved: Record<Id, Saved[]>) {
   });
 }
 
-function represented(p: Program, main: Id, hostMaps: boolean, tables = false, sound = false, dataKeys = false): Program {
-  try { return representedOr(p, main, hostMaps, tables, sound, dataKeys); } catch (e) { fail((e as Error).message); }
+function represented(p: Program, main: Id, hostMaps: boolean, tables = false, sound = false, dataKeys = false, threads = false): Program {
+  try { return representedOr(p, main, hostMaps, tables, sound, dataKeys, threads); } catch (e) { fail((e as Error).message); }
 }
 
 // The program lowered for C and WebAssembly (ters native, ters wasi):
@@ -366,7 +366,7 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
   const lowerQ = (q: typeof q1) => {
     const handled = new Set(nodesOfKindIn(q.code.nodes, "arm").flatMap((n) => (n.kind === "arm" ? [n.variant] : [])));
     const hosted = new Set(ownOperations(q.code).flatMap((op) => (handled.has(op) ? [] : effectOfOperation(q.code, op) ?? [])));
-    return lowerScalar(q.code, q.info, q.names, [root], { data: true, dataKeys: true, releases: true, handlers: true, hosted, threads: !wasm, cells: true, closureArgs: true, ...(wasm ? {} : { draws: true as const, baked: true as const }) });
+    return lowerScalar(q.code, q.info, q.names, [root], { data: true, dataKeys: true, releases: true, handlers: true, hosted, threads: !wasm, cells: true, closureArgs: true, baked: true, ...(wasm ? {} : { draws: true as const }) });
   };
   // Handlers whose cases answer in place, passed as values (evidence.ts);
   // where the target then refuses main (simulated's world on WebAssembly,
@@ -773,7 +773,7 @@ const outputKeyed = (command === "compile" || command === "native" || command ==
   return outputKey(runKey(loaded.code, loaded.names, loaded.options, main), [command, flags, writtenChoices, staticPage, hostFile ? host(hostFile) : null, dir ? host(join(dir, "hosts", "c.c")) : null, process.env.CC ?? null, esbuildHere, Object.keys(process.env).filter((k) => k.startsWith("TERS_")).sort().map((k) => [k, process.env[k]])]);
 })() : "";
 const keptOut: KeptOutput | undefined = outputKeyed ? keptOutput(outputKeyed) : undefined;
-const representedHere = () => represented(loaded, main, command !== "native" && command !== "wasi" && command !== "build-native-app", command === "native" || command === "wasi" || command === "build-native-app", false, command === "native" || command === "wasi" || command === "build-native-app");
+const representedHere = () => represented(loaded, main, command !== "native" && command !== "wasi" && command !== "build-native-app", command === "native" || command === "wasi" || command === "build-native-app", false, command === "native" || command === "wasi" || command === "build-native-app", command === "native" || command === "build-native-app");
 const p = main && defined < 0 && !kept && !keptOut ? representedHere() : loaded;
 // A page or app bundles the same file into its script (L69a3).
 const pageHost = hostFile && existsSync(hostFile) ? resolve(hostFile) : undefined;
@@ -820,7 +820,7 @@ async function places(q: { code: Code; info: Info; names: Names }, root: Id): Pr
 function cPlaces(root: Id): string[] {
   if (staticPage) return [];
   try {
-    const c = representedOr(loaded, root, false, true, false, true);
+    const c = representedOr(loaded, root, false, true, false, true, true);
     return threadLines(nativeLowered(root, false, false, c).lowered, c.names, root);
   } catch { return []; }
 }
@@ -971,10 +971,19 @@ switch (command) {
     // ters native lowers it.
     const o = rest.indexOf("-o");
     const out = o >= 0 ? rest[o + 1] ?? fail("-o needs a file") : `${basename(resolve(path)).replace(/\.json$/, "")}.wasm`;
+    // The answers it reads back baked (G16c, BAKING.md), as build-web and
+    // the desktop apps bake them: each file in baked/ beside the module,
+    // which it reads from the folder it is given (--dir .).
+    let baked: Record<string, Uint8Array> = {}, from: Program = p;
+    try {
+      const b = await bakedHere(p, main);
+      if (Object.keys(b.files).length) { baked = b.files; from = { ...p, code: b.code, info: b.info }; }
+    } catch (e) { fail((e as Error).message.replace(/^(ters|lab): /, "")); }
+    for (const [file, x] of Object.entries(baked)) { mkdirSync(join(dirname(out), dirname(file)), { recursive: true }); writeFileSync(join(dirname(out), file), x); }
     let bytes: Uint8Array;
     if (keptOut?.bytes) bytes = keptOut.bytes;
     else {
-      const { lowered, root } = nativeLowered(main, true);
+      const { lowered, root } = nativeLowered(main, true, false, from);
       if (!lowered.funcs.some((f) => f.def === root && !f.inner)) fail(`main isn't in WebAssembly: ${lowered.refused.get(root as never) ?? "it isn't lowered"}`);
       let m: ReturnType<typeof emitWasm>;
       try { m = emitWasm(lowered, { wasi: true, main: root }); } catch (e) { fail((e as Error).message); }
@@ -984,7 +993,7 @@ switch (command) {
       if (outputKeyed) keepOutput(outputKeyed, { bytes });
     }
     writeFileSync(out, bytes);
-    process.stderr.write(`ters: wrote ${out}; run it with: wasmtime -W gc=y,function-references=y,tail-call=y --dir . ${out} [arguments…]\n`);
+    process.stderr.write(`ters: wrote ${out}${Object.keys(baked).length ? ` and ${Object.keys(baked).join(", ")} beside it` : ""}; run it with: wasmtime -W gc=y,function-references=y,tail-call=y --dir . ${out} [arguments…]\n`);
     break;
   }
   case "build-web": {

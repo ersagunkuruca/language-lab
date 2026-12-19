@@ -70,7 +70,7 @@ const OPS: Record<string, [number[], Imm[]]> = {
   "i64.add": [[0x7c], []], "i64.sub": [[0x7d], []], "i64.mul": [[0x7e], []], "i64.div_s": [[0x7f], []], "i64.div_u": [[0x80], []], "i64.rem_s": [[0x81], []], "i64.rem_u": [[0x82], []],
   "i64.and": [[0x83], []], "i64.or": [[0x84], []], "i64.xor": [[0x85], []], "i64.shl": [[0x86], []], "i64.shr_s": [[0x87], []], "i64.shr_u": [[0x88], []],
   "i64.lt_u": [[0x54], []], "i64.gt_u": [[0x56], []], "i64.le_u": [[0x58], []], "i64.ge_u": [[0x5a], []],
-  "i64.reinterpret_f64": [[0xbd], []], "f64.reinterpret_i64": [[0xbf], []], "f64.convert_i64_u": [[0xba], []], "i32.shl": [[0x74], []], "i32.clz": [[0x67], []], "i32.shr_u": [[0x76], []], "i32.shr_s": [[0x75], []], "i32.div_s": [[0x6d], []], "i32.rem_s": [[0x6f], []],
+  "i64.reinterpret_f64": [[0xbd], []], "f64.reinterpret_i64": [[0xbf], []], "f32.reinterpret_i32": [[0xbe], []], "f64.convert_i64_u": [[0xba], []], "i32.shl": [[0x74], []], "i32.clz": [[0x67], []], "i32.shr_u": [[0x76], []], "i32.shr_s": [[0x75], []], "i32.div_s": [[0x6d], []], "i32.rem_s": [[0x6f], []],
   "f64.sqrt": [[0x9f], []], "f64.convert_i32_s": [[0xb7], []], "i32.trunc_f64_s": [[0xaa], []],
   "f64.abs": [[0x99], []], "f64.neg": [[0x9a], []], "f64.floor": [[0x9c], []], "f64.add": [[0xa0], []], "f64.sub": [[0xa1], []], "f64.mul": [[0xa2], []], "f64.div": [[0xa3], []],
   "i32.wrap_i64": [[0xa7], []], "i64.extend_i32_s": [[0xac], []], "i64.extend_i32_u": [[0xad], []], "i64.trunc_f64_s": [[0xb0], []], "f64.convert_i64_s": [[0xb9], []], "f32.demote_f64": [[0xb6], []], "f64.promote_f32": [[0xbb], []],
@@ -9791,6 +9791,294 @@ const WASI: Record<string, Omit<RtFn, "name">> = {
       local.get $y
       struct.new $Bytes
       i32.const 0`,
+  },
+  // A bake's bytes (G16c, docs/design/targets/BAKING.md), as C and
+  // compiled JavaScript read them: baked/<key>.bin in the folder the
+  // command is given (preopened), behind its header (bake-header.ts:
+  // TERSBAKE, version 1, the key's length and the key, the answer's
+  // length), or none when there is no such file or its header doesn't
+  // match, so the decoder computes the answer as written. Opt: the
+  // module's Optional Bytes, wasm.ts gives it.
+  "wasi.bakedBytes": {
+    params: [["key", "text"]], result: "Opt" as VT, list: "std.list<type.int<>>",
+    locals: [["p", "text"], ["fd", "i32"], ["n", "i32"], ["kn", "i32"], ["len", "i32"], ["i", "i32"], ["y", "raw"]],
+    uses: ["text.concat", "text.size", "text.byte", "wasi.open", "wasi.readAll", "wasi_fd_close", "BytesOption.none", "BytesOption.some"],
+    body: `
+      ${lit("baked/")}
+      local.get $key
+      call $text.concat
+      ${lit(".bin")}
+      call $text.concat
+      local.set $p
+      local.get $p
+      i32.const 0
+      i64.const ${RIGHT.READ | RIGHT.SEEK | RIGHT.FILESTAT}
+      i32.const 0
+      call $wasi.open
+      local.tee $fd
+      i32.const 0
+      i32.lt_s
+      if void
+        call $BytesOption.none
+        return
+      end
+      local.get $fd
+      call $wasi.readAll
+      local.set $n
+      local.get $fd
+      call $wasi_fd_close
+      drop
+      local.get $key
+      call $text.size
+      local.set $kn
+      block void
+        i32.const 16
+        i32.load
+        br_if 0
+        local.get $n
+        local.get $kn
+        i32.const 20
+        i32.add
+        i32.lt_u
+        br_if 0
+        i32.const @buf
+        i64.load
+        i64.const 4993156364991874388
+        i64.ne
+        br_if 0
+        i32.const @buf
+        i32.const 8
+        i32.add
+        i32.load
+        i32.const 1
+        i32.ne
+        br_if 0
+        i32.const @buf
+        i32.const 12
+        i32.add
+        i32.load
+        local.get $kn
+        i32.ne
+        br_if 0
+        ${loopTo("local.get $i\nlocal.get $kn\ni32.ge_u", `
+        local.get $i
+        i32.const @buf
+        i32.add
+        i32.const 16
+        i32.add
+        i32.load8_u
+        local.get $key
+        local.get $i
+        call $text.byte
+        i32.ne
+        br_if 2
+        local.get $i
+        i32.const 1
+        i32.add
+        local.set $i`)}
+        local.get $kn
+        i32.const @buf
+        i32.add
+        i32.const 16
+        i32.add
+        i32.load
+        local.tee $len
+        local.get $n
+        local.get $kn
+        i32.const 20
+        i32.add
+        i32.sub
+        i32.ne
+        br_if 0
+        local.get $len
+        array.new_default $bytes
+        local.set $y
+        i32.const 0
+        local.set $i
+        ${loopTo("local.get $i\nlocal.get $len\ni32.ge_u", `
+        local.get $y
+        local.get $i
+        local.get $i
+        local.get $kn
+        i32.add
+        i32.const @buf
+        i32.add
+        i32.const 20
+        i32.add
+        i32.load8_u
+        array.set $bytes
+        local.get $i
+        i32.const 1
+        i32.add
+        local.set $i`)}
+        ref.null $list
+        local.get $y
+        struct.new $Bytes
+        call $BytesOption.some
+        return
+      end
+      call $BytesOption.none`,
+  },
+  // A bake's words (G16c), as the C world reads them: so many bytes from a
+  // position, little-endian, 0 outside the bytes (its Ints are i64s, as
+  // every runtime function's are, below). A baked answer's bytes
+  // are stored side by side; bytes made as a list are walked.
+  "wasi.bakedWord": {
+    params: [["b", "Bytes" as VT], ["p", "i64"], ["n", "i32"]], result: "i64", list: "std.list<type.int<>>",
+    locals: [["y", "raw"], ["l", "list"], ["nil", "i32"], ["j", "i32"], ["q", "i64"], ["w", "i64"]],
+    uses: ["bytes.list", "int.small", "IntList.nil", "IntList.case", "IntList.cons.head", "IntList.cons.tail"],
+    body: `
+      local.get $b
+      struct.get $Bytes 1
+      local.tee $y
+      ref.is_null
+      if void
+        local.get $b
+        call $bytes.list
+        local.set $l
+        call $IntList.nil
+        call $IntList.case
+        local.set $nil
+        block void
+        loop void
+          local.get $l
+          call $IntList.case
+          local.get $nil
+          i32.eq
+          local.get $q
+          local.get $p
+          local.get $n
+          i64.extend_i32_u
+          i64.add
+          i64.ge_s
+          i32.or
+          br_if 1
+          local.get $q
+          local.get $p
+          i64.ge_s
+          if void
+            local.get $w
+            local.get $l
+            call $IntList.cons.head
+            call $int.small
+            i64.const 255
+            i64.and
+            local.get $q
+            local.get $p
+            i64.sub
+            i64.const 8
+            i64.mul
+            i64.shl
+            i64.or
+            local.set $w
+          end
+          local.get $l
+          call $IntList.cons.tail
+          local.set $l
+          local.get $q
+          i64.const 1
+          i64.add
+          local.set $q
+          br 0
+        end
+        end
+        local.get $w
+        return
+      end
+      block void
+      loop void
+        local.get $j
+        local.get $n
+        i32.ge_s
+        br_if 1
+        local.get $p
+        local.get $j
+        i64.extend_i32_u
+        i64.add
+        local.tee $q
+        i64.const 0
+        i64.ge_s
+        local.get $q
+        local.get $y
+        array.len
+        i64.extend_i32_u
+        i64.lt_s
+        i32.and
+        if void
+          local.get $w
+          local.get $y
+          local.get $q
+          i32.wrap_i64
+          array.get_u $bytes
+          i64.extend_i32_u
+          local.get $j
+          i32.const 8
+          i32.mul
+          i64.extend_i32_u
+          i64.shl
+          i64.or
+          local.set $w
+        end
+        local.get $j
+        i32.const 1
+        i32.add
+        local.set $j
+        br 0
+      end
+      end
+      local.get $w`,
+  },
+  "wasi.bakedInt32": {
+    params: [["b", "Bytes" as VT], ["p", "int"]], result: "int", locals: [], uses: ["wasi.bakedWord"],
+    body: `
+      local.get $b
+      local.get $p
+      i32.const 4
+      call $wasi.bakedWord
+      i32.wrap_i64
+      i64.extend_i32_s`,
+  },
+  // Infinities and NaN, which a finite Float64 never is, read as 0, as
+  // the prelude's readers read them.
+  "wasi.bakedFloat32": {
+    params: [["b", "Bytes" as VT], ["p", "int"]], result: "f64", locals: [["x", "f64"]], uses: ["wasi.bakedWord"],
+    body: `
+      local.get $b
+      local.get $p
+      i32.const 4
+      call $wasi.bakedWord
+      i32.wrap_i64
+      f32.reinterpret_i32
+      f64.promote_f32
+      local.tee $x
+      local.get $x
+      f64.sub
+      f64.const 0
+      f64.eq
+      if f64
+        local.get $x
+      else
+        f64.const 0
+      end`,
+  },
+  "wasi.bakedFloat64": {
+    params: [["b", "Bytes" as VT], ["p", "int"]], result: "f64", locals: [["x", "f64"]], uses: ["wasi.bakedWord"],
+    body: `
+      local.get $b
+      local.get $p
+      i32.const 8
+      call $wasi.bakedWord
+      f64.reinterpret_i64
+      local.tee $x
+      local.get $x
+      f64.sub
+      f64.const 0
+      f64.eq
+      if f64
+        local.get $x
+      else
+        f64.const 0
+      end`,
   },
   // A file handed to the person and one they choose (L271a), as world.ts
   // on the command line: an offered file written in the folder the

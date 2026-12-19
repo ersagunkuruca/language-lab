@@ -7,9 +7,8 @@ turned into HTML, with warnings about the document.
 ters run compiler/gaps/marks notes.md
 ```
 
-(`ters run` overflows Node's default stack while lowering it, GAPS.md
-round 29 MK1: until that is fixed, `ters compile` it and run the module,
-or use `ters run --evaluator`.)
+(`ters run` used to overflow Node's default stack while lowering it,
+GAPS.md round 29 MK1; fixed as I1400.)
 
 marks reads:
 

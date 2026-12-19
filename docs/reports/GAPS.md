@@ -6857,7 +6857,8 @@ of the pairs has n − i − 1 of them and the long texts come first, so the
 first block has most of the work: native 2.5x on 4 cores, JavaScript
 1.9x. The hand C deals rows round-robin and gets 3.9x. The fix: cut by
 the work (a flat map's blocks by the inner lengths) or in more blocks
-than cores, taken as threads free up. (I1253)
+than cores, taken as threads free up. (I1253; done 2026-12-18: the
+flat map itself shared by rows on native, 3.5x, flat-maps.ts.)
 
 **D5. No GPU and no SIMD: those need a different schedule or a different
 algorithm, which the compiler doesn't choose.** The shader lowering
@@ -7044,6 +7045,10 @@ keeps a Set. The program chose a list; the language leaves
 representations to the compiler, and a List that is only consed onto,
 asked `contains` and reversed could carry a hash of its items beside it
 (as Map's representations do, C358). (I1405)
+Closed by I1405: a record's List field used only so (consed onto, asked
+`contains`, handed along) is made a Set before the chooser runs
+(compiler/src/list-sets.ts), which stores marks' `slugs` as a hash set:
+core JS at 1,000 sections 1,111 ms to 916 ms.
 
 **MK8. Text as lists of characters.** `inline` matches on
 `characters(t)`, a list of one-character texts, and builds its output
