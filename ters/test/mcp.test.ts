@@ -574,6 +574,25 @@ test("a fold is written as the view prints it, each folded value named after wit
   text("replace", { at: "count", find: "□", text: "fold xs; nil → 0; cons(h, t) with n → n + 1" });
   assert.match(text("eval", { text: "count([4, 4, 4, 4])" }), /^= 4 :/);
   assert.match(call("replace", { at: "count", find: "0", text: "fold xs; nil → 0" }).text, /a fold writes every case/);
+  // A fold carrying a value along, as the view prints one, reads back (I1254).
+  text("define", { name: "running", kind: "function", params: ["xs"] });
+  const running = text("replace", { at: "running", find: "□", text: "fold xs from a = 10\n  nil → a\n  cons(h, t) with rest → rest(a + h)" });
+  assert.match(running, /fold xs from a#\w+ = 10/);
+  assert.match(text("eval", { text: "running([1, 2, 3])" }), /^= 16 :/);
+  text("define", { name: "both", kind: "function", params: ["xs"] });
+  text("replace", { at: "both", find: "□", text: "fold xs from (s = 0, n = 0); nil → s * 10 + n; cons(h, t) with rest → rest(s + h, n + 1)" });
+  assert.match(text("eval", { text: "both([4, 5])" }), /^= 92 :/);
+  // A function's steps on its line, or on the lines under its `=>` in a
+  // case, are its body: `cell = …` isn't an equality (I1254).
+  text("define", { name: "sums", kind: "function", params: ["xs"] });
+  text("replace", { at: "sums", find: "□", text: "fold xs\n  nil → (left) => nil\n  cons(h, t) with go → (left) => cell = left + h; cons(cell, go(cell))" });
+  assert.match(text("eval", { text: "sums([1, 2, 3])(0)" }), /^= \[1, 3, 6\] :/);
+  text("define", { name: "sums2", kind: "function", params: ["xs"] });
+  text("replace", { at: "sums2", find: "□", text: "fold xs\n  nil → (left) => nil\n  cons(h, t) with go → (left) =>\n    cell = left + h\n    cons(cell, go(cell))" });
+  assert.match(text("eval", { text: "sums2([1, 2, 3])(1)" }), /^= \[2, 4, 7\] :/);
+  text("define", { name: "twice", kind: "function", params: ["xs"] });
+  text("replace", { at: "twice", find: "□", text: "map(xs, (y) => z = y + 1; z * 2)" });
+  assert.match(text("eval", { text: "twice([1, 2])" }), /^= \[4, 6\] :/);
 });
 
 // A name that starts with a keyword stays a name (I410, GAPS round 26 R4:
