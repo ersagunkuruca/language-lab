@@ -147,6 +147,14 @@ made by it); the next will be a letter w to z, outside base32's
 alphabet. The table from old hashes to new already exists for content
 changes: `ters/library/moved.json` (L184).
 
+Until the first release the recipe may still change without a letter
+(Ersagun, 2026-12-20, after the hash was corrected for ties and for
+members that unfold alike: I9010, I9016). Nothing outside the repository
+publishes modules yet, and no stored module's id moved. A module published
+before a correction can fail verify; verify then says it may have been
+hashed by an earlier, pre-release rule and to publish it again. From the
+first release on, the rule above holds.
+
 And: **published code is never deleted.** An author can mark a version
 broken (§4); programs that use it keep running and get a warning.
 

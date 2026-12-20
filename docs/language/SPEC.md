@@ -81,8 +81,12 @@ undecidable in general, so the hash promises less, and exactly this
   unordered; it only tells you that a draft is the same as an existing
   definition up to order (`same` lines) and never names anything.
 
-A change to these lists is a change of every published id and goes with a
-new hash recipe (`RECIPE`, SHARING.md §3).
+**Until Ters's first release these lists, and the ids they give, may
+still change** (Ersagun, 2026-12-20). The hash was corrected twice on
+2026-12-20 (I9010, I9016), so a module published before then can fail
+verify, which then says to publish it again. At the first release the
+recipe is frozen: after that a change to these lists is a change of every
+published id and goes with a new hash recipe (`RECIPE`, SHARING.md §3).
 
 1.4. A **hole** is an expression not written yet. A program with holes is
 well formed and can be checked. Running into a hole is a stop (§8).
