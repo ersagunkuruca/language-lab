@@ -1941,8 +1941,12 @@ according to which member was asked about first, so the same group could
 get two hashes. It is now hashed as a unit the way Unison does it: each
 member is hashed with references inside the group left anonymous, the
 members are sorted by that, then the group is hashed with those references
-numbered by the sorted order. `is even` and `is odd` get the same hashes
-whichever is written or asked about first (tested). FNV-64 became SHA-256,
+numbered by the sorted order. Members can tie in that sort and still
+differ, so a tie is broken by canonical labelling, as nauty labels a graph
+(colour refinement, then trying each tied member first); members alike in
+every way get one hash. `is even` and `is odd`, and random groups full of
+ties, get the same hashes whichever is written or asked about first
+(tested). FNV-64 became SHA-256,
 written out from FIPS 180-4 in `src/sha256.ts` so it runs synchronously in
 the browser.
 
