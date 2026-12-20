@@ -2872,3 +2872,22 @@ test("an Int's remainder runs backwards for the divisor", () => {
   assert.deepEqual(run("below"), [-3, -6, -17, -34, -51, -102]);
   assert.deepEqual(run("negative"), [2, 4, 8]);
 });
+
+// Outside review 2026-12-20 (I9014): text is code points, but the cuts of a
+// join run backwards were made at every UTF-16 code unit, so "🎸" gave a
+// third answer, its surrogate pair split into two halves that aren't text.
+test("a join run backwards cuts text between characters, never inside one", () => {
+  const c = program((k) => {
+    const joined = k.def("joined");
+    k.define(joined, k.fn(["a", "b"], (a, b) => k.call(S.concat, a, b)));
+  });
+  assert.deepEqual(c.info.errors, []);
+  const joined = c.named("joined");
+  const [a, b] = params(c.code, joined);
+  const whole = (t: string) => !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(t);
+  for (const t of ["", "a", "é", "🎸", "a🎸b", "𝄞"]) {
+    const answers = [...relate(c.code, joined, { out: t })].map((x) => [x.values[a], x.values[b]] as [string, string]);
+    assert.equal(answers.length, [...t].length + 1, t);
+    for (const [x, y] of answers) assert.ok(x + y === t && whole(x) && whole(y), `${t}: ${JSON.stringify([x, y])}`);
+  }
+});

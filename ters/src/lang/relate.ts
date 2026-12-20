@@ -1151,6 +1151,8 @@ function wake(w: Wait, s: State): Goal | null {
       for (let i = 0; i <= c.length; i++) {
         const x = c.slice(0, i);
         if (front?.past?.(x)) break;
+        // Text is code points: never cut between a surrogate pair's halves.
+        if (i > 0 && i < c.length && isHighSurrogate(c.charCodeAt(i - 1)) && isLowSurrogate(c.charCodeAt(i))) continue;
         const y = c.slice(i);
         if ((!front || front(x)) && (!back || back(y))) {
           if (p !== undefined) { place(r!, x, p); place(r!, y, p + i); }
@@ -5132,3 +5134,5 @@ function groundValue(t: Term): Value {
   return root[0];
 }
 
+const isHighSurrogate = (u: number) => u >= 0xd800 && u <= 0xdbff;
+const isLowSurrogate = (u: number) => u >= 0xdc00 && u <= 0xdfff;
