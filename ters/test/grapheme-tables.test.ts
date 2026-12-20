@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import saved from "../library/graphemes.json" with { type: "json" };
 import { graphemeBreaks, graphemeOf, loadGraphemes, type SavedGraphemes } from "../src/lang/grapheme-tables.ts";
+import { seeded } from "./helpers.ts";
 
 const runs = loadGraphemes(saved as SavedGraphemes);
 const seg = new Intl.Segmenter("en", { granularity: "grapheme" });
@@ -45,8 +46,7 @@ test("the tables' rules break text where the host does", { skip: sameHost ? fals
     "\u0915\u094d\u200d\u0915", "\u0915\u094d\u0915", "\u0915\u093c\u094d\u0915", "\u0915\u093c\u0915", "\r\n", "\u1100\u1161\u11a8", "e\u0301\u0600a"]) check([...t].map((x) => x.codePointAt(0)!));
   for (const a of letters) for (const b of letters) { check([a, b]); for (const c of letters) check([a, b, c]); }
   // Random text from every run, the longer rules' letters among it.
-  let seed = 7;
-  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  const rnd = seeded(7).int;
   const pool = [...letters, 0x1f600, 0x200d, 0x1f1e6, 0x1f1e8, 0x915, 0x94d, 0x93c, 0xd, 0xa];
   for (let i = 0; i < 4000; i++) {
     const cps = Array.from({ length: 2 + rnd(8) }, () => {

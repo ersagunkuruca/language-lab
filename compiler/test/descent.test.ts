@@ -18,6 +18,7 @@ import { infer } from "../../ters/src/lang/infer.ts";
 import { merge } from "../../ters/src/model.ts";
 import { S, SHOW_ANY } from "../../ters/src/lang/std.ts";
 import { emitCoreJs, lowerCore, loadCoreJs } from "../src/core-js.ts";
+import { seeded } from "../../ters/test/helpers.ts";
 
 const p = load("calc");
 const r = makeRunner(p.code, p.info, { print: () => {} });
@@ -50,8 +51,7 @@ test("calc's printer, read back by descent, gives each of 300 random expressions
   // The printer's arms, one per case: literal, variable, negative, binary.
   const printer = p.code.nodes[(p.code.nodes[p.named("expression text")] as { body: string }).body] as { body: string };
   const [lit, vari, neg, bin] = (p.code.nodes[printer.body] as { arms: string[] }).arms.map((a) => (p.code.nodes[a] as { variant: string }).variant);
-  let seed = 7;
-  const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
+  const rand = seeded(7).int;
   const make = (depth: number): Value => {
     const k = depth === 0 ? rand(2) : rand(4);
     if (k === 0) return { tag: lit, fields: [rand(100)] };

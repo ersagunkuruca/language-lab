@@ -23,6 +23,7 @@ import { runMain } from "../src/lang/run.ts";
 import { NUMBER } from "../src/lang/types.ts";
 import { ARITH, CONS, INT_OPS, NIL, S, SHOW_ANY } from "../src/lang/std.ts";
 import { root } from "../src/io.ts";
+import { seeded } from "./helpers.ts";
 
 const prelude = (name: string) => PRELUDE.exports.find((d) => PRELUDE.names[d] === name) ?? PRELUDE.code.defs.find((d) => PRELUDE.names[d] === name)!;
 
@@ -166,12 +167,16 @@ test("publishing any small recursive group gives a module that verifies", () => 
 // in every way) are common, hash alike however they are written: any order
 // of definitions, so other ids, any member asked first.
 test("random recursive groups hash the same in any order of writing and asking", () => {
-  let seed = 7;
-  const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+  const rand = seeded(7).int;
   const shuffle = (xs: number[]) => { for (let i = xs.length - 1; i > 0; i--) { const j = rand(i + 1); [xs[i], xs[j]] = [xs[j], xs[i]]; } return xs; };
+  // The generator is checked too: an LCG stepped in Float64 gave 199 groups
+  // of two members out of 200, and 6 different groups (I9017).
+  const sizes = [0, 0, 0, 0, 0, 0], specs = new Set<string>();
   for (let round = 0; round < 200; round++) {
     const size = 2 + rand(4);
     const spec = { base: Array.from({ length: size }, () => 1 + rand(2)), calls: Array.from({ length: size }, () => [rand(size), rand(size)] as [number, number]) };
+    sizes[size]++;
+    specs.add(JSON.stringify(spec));
     const results = new Set<string>();
     for (let t = 0; t < 6; t++) {
       const { code, defs } = group(spec, shuffle([...defs0(size)]));
@@ -181,6 +186,8 @@ test("random recursive groups hash the same in any order of writing and asking",
     }
     assert.equal(results.size, 1, JSON.stringify(spec));
   }
+  for (const n of [2, 3, 4, 5]) assert.ok(sizes[n] > 30, `groups of ${n}: ${sizes[n]}`);
+  assert.ok(specs.size > 150, `${specs.size} different groups`);
 });
 const defs0 = (n: number) => Array.from({ length: n }, (_, i) => i);
 

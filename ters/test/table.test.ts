@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { CONS, TABLE_OPS } from "../src/lang/std.ts";
 import { DirectMap, held, Table, tableRead } from "../src/lang/table.ts";
 import { STD_IMPL } from "../src/lang/std-impl.ts";
+import { seeded } from "./helpers.ts";
 
 const put = STD_IMPL[TABLE_OPS.put] as (t: Table, k: unknown, v: unknown) => Table;
 const remove = STD_IMPL[TABLE_OPS.remove] as (t: Table, k: unknown) => Table;
@@ -29,8 +30,7 @@ const asMap = (xs: unknown[][]) => { const m = new Map(xs as [unknown, unknown][
 // text since C59, #2095).
 for (const [kind, keyOf] of [["Int", (r: number) => r], ["Text", (r: number) => `k${r}`]] as const)
 test(`a table's versions each keep their entries, however they branch and are read (${kind} keys)`, () => {
-  let seed = 7;
-  const rand = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const rand = seeded(7).int;
   const versions: { t: Table; want: Map<unknown, unknown> }[] = [{ t: empty(), want: new Map() }];
   for (let i = 0; i < 4000; i++) {
     // Mostly the newest (one holder), sometimes an old one.
@@ -70,8 +70,7 @@ test("a version's entries are listed once, however often they are read (C72)", (
 });
 
 test("a table of Int keys lists them in order, put in order or not (C58b')", () => {
-  let seed = 11;
-  const rand = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const rand = seeded(11).int;
   let t = empty(), want = new Map<number, number>();
   for (let i = 0; i < 2000; i++) {
     // Mostly a counter's next key, as an entity store's are; sometimes an
