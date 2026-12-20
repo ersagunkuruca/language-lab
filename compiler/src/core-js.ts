@@ -1576,9 +1576,13 @@ export function compiledDefs(code: Code, info: Info, names: Record<Id, string>, 
   for (const [i, d] of ids.entries()) { const why = ir.refused.get(d); if (why) throw new Error(`${exports[i]} isn't compiled through the core IR: it ${why}`); }
   const fns = loadCoreJs(ir, rt);
   return Object.fromEntries(exports.map((n, i) => {
-    // By its id, or by its name where a pass before the lowering
-    // made the definition again (withInverses, hoist.ts).
-    const fi = ir.funcs.findIndex((g) => (g.def === ids[i] || g.name === n) && !g.budgeted && (!g.inner || g.multi));
+    // By its id, or, where a pass before the lowering made the definition
+    // again (withInverses, hoist.ts), by its name among definitions the
+    // program didn't have: never another of the program's own definitions
+    // that shares the name (outside review 2026-12-20, I9013).
+    const whole = (g: (typeof ir.funcs)[number]) => !g.budgeted && (!g.inner || g.multi);
+    const byId = ir.funcs.findIndex((g) => g.def === ids[i] && whole(g));
+    const fi = byId >= 0 ? byId : ir.funcs.findIndex((g) => g.name === n && !code.nodes[g.def] && whole(g));
     if (fi < 0) throw new Error(`${n}: not compiled`);
     // One with several answers takes the rest last (scalar.ts several_):
     // its first answer, or FAIL with none, as main's run takes it.
