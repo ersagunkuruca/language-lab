@@ -158,6 +158,7 @@ Each note says why, then gives the plan as steps; each step is a backlog row.
 |---|---|---|
 | [COMPILER.md](design/targets/COMPILER.md) | The compiler's design: effect types decide the code's shape | current |
 | [CORE-IR.md](design/targets/CORE-IR.md) | The core IR every compiled target prints from, JavaScript included since compile.ts went (C137), and its contract | current |
+| [QUERIES-2026-12-20.md](design/targets/QUERIES-2026-12-20.md) | The compiler as cached queries with early cutoff, so an edit redoes only what it touched; replaces L266af's plan | designed (C415) |
 | [README.md](../compiler/README.md) | Using the compiler: commands, files, tests | current |
 | [GAPS.md](reports/GAPS.md) | Bigger-program rounds: compiled output against ideal hand-written code, gap by gap | current (rounds 1 to 15) |
 | [WASM.md](design/targets/WASM.md) | WebAssembly, with WASI | built (W1 to W4) |
