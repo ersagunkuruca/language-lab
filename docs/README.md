@@ -122,6 +122,7 @@ Each note says why, then gives the plan as steps; each step is a backlog row.
 | doc | what it is | status |
 |---|---|---|
 | [MODES.md](design/relations-and-effects/MODES.md) | Mode analysis: in which order a function run backwards does its work, how many answers, whether it ends | built (L11; editor display E160) |
+| [CONSTRAINED-VALUES-2026-12-20.md](design/relations-and-effects/CONSTRAINED-VALUES-2026-12-20.md) | Holding a partly solved answer (`x + y = 10`) as a value: three designs, a recommendation in four steps, the choices that are Ersagun's | designed (L424), waiting on Ersagun |
 | [FIXPOINT.md](design/relations-and-effects/FIXPOINT.md) | Fixed points: the three ways one ends (finite and growing, contraction, neither), `grow`, a proposed `settled` with a contraction checked as it runs, PageRank worked | `grow` built (L237); the rest designed (L238) |
 | [PATTERNS.md](design/relations-and-effects/PATTERNS.md) | Nested patterns as a view over nested matches | built |
 | [GRAMMARS-2026-11-02.md](design/relations-and-effects/GRAMMARS-2026-11-02.md) | Grammars written once, as printers, and parsed by running them backwards | built (L70, C110) |
