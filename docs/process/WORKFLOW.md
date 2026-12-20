@@ -38,8 +38,8 @@ the other before touching its files.
    lane; "do this now" lets it interrupt the lane's current item (which is
    parked, not thrown away, and resumes after).
 
-The recurring quality practices (QA pass, critical review, bigger program;
-see the project instructions) don't take a lane: QA and review write reports
+The recurring quality practices (QA pass, critical review, bigger program,
+simplification pass; see the project instructions and below) don't take a lane: QA and review write reports
 only, and their findings come in as backlog items. The bigger-program round
 is lane C's item when it's due.
 Each bigger-program round also reports how far the generated programs reach
@@ -47,6 +47,22 @@ Each bigger-program round also reports how far the generated programs reach
 `ters/src/lang` that `compiler/test/fuzz.test.ts` runs, and the files it never
 enters. A round that adds a part of the language to the generator says which
 file it aimed at and the reach before and after (EPHYRA-LESSONS-2026-11-27).
+
+**Simplification pass, weekly** (P12, Ersagun 2026-12-20, after an outside
+review warned that fixing corner cases one by one can hide that twenty of
+them come from one missing idea). Besides the three practices above, once
+a week a pass looks for what can go: two mechanisms that do the same job,
+special cases that are one rule written many times, passes or helpers no
+example needs any more, and rules of the language that could be one rule.
+It writes a dated report, `docs/reports/reviews/SIMPLIFY-<date>.md`, in its
+own PR, naming each candidate with the files and lines it would remove and
+the tests and examples that show behaviour stays the same; the removals
+come after, one PR each, as rows like any other. It is measured by what it
+removes, not what it adds: each report gives lines removed since the last
+one (`git diff --shortstat` of the removal PRs) and the size of the largest
+files (`wc -l` of `compiler/src`, `ters/src`, `editor`), so the trend is
+visible. A candidate that is a design call (removing a feature, merging two
+rules programs see) goes to Ersagun as a question in the report, not a row.
 
 **Keyboard and screen reader, every QA pass** (E231, BLIND-SPOTS-2026-11-03
 §10). Besides the mouse, each QA pass does one task with the keyboard only
