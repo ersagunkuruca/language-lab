@@ -11,13 +11,13 @@ import { infer } from "../src/lang/infer.ts";
 import { base, baseNames } from "../src/lang/load.ts";
 import { LIBRARY, STEADY } from "../src/lang/library.ts";
 import { makeRunner, type Value } from "../src/lang/run.ts";
+import { seeded } from "./helpers.ts";
 
 const steady = (name: string) => STEADY.exports.find((d) => LIBRARY.names[d] === name)!;
 const FNS = { sin: Math.sin, cos: Math.cos, tan: Math.tan, exp: Math.exp, log: Math.log, atan: Math.atan, asin: Math.asin, acos: Math.acos } as const;
 
 // Inputs over each one's range, and the edges fdlibm's branches turn on.
-let seed = 11;
-const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+const rnd = seeded(11).next;
 const inputs = (f: keyof typeof FNS): number[] => [
   ...Array.from({ length: 400 }, (_, i) => f === "log" ? Math.exp((rnd() - 0.5) * 1400) : f === "exp" ? (rnd() - 0.5) * 1400
     : f === "atan" ? [1e-20, 0.3, 0.6, 1, 1.5, 2.4, 3, 1e3, 1e30][i % 9] * (rnd() * 2 - 1) : f === "asin" || f === "acos" ? (i % 5 === 0 ? 1e-9 : 1) * (rnd() * 2 - 1)

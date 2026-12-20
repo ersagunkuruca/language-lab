@@ -16,6 +16,7 @@ import { choose, jobProblem, represent } from "../src/lang/represent.ts";
 import { withMapTree } from "../src/lang/map-tree.ts";
 import { CONS, NIL, PAIR_V, S, SET_TYPE, SHOW_ANY } from "../src/lang/std.ts";
 import { merge, type Id } from "../src/model.ts";
+import { seeded } from "./helpers.ts";
 
 // A prelude definition by name, as the library's build finds them: the
 // ones the prelude keeps to itself too (`Pool shape`, G4).
@@ -88,8 +89,7 @@ test("each tree job agrees with the definition through meaning, and the tree sta
     if (sl + sr >= 2) assert.ok(sl <= 3 * sr && sr <= 3 * sl, `unbalanced: ${sl} against ${sr}`);
     return sl + sr + 1;
   };
-  let seed = 7;
-  const rand = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  const rand = seeded(7).int;
   // Whole keys, then Float64s a near step apart (each within equal's 1e-9
   // of the next) with −0 and 0: compare's exact order keeps the tree
   // and the sorted list agreeing on those too (REVIEW-2026-10-26.md §1.1).

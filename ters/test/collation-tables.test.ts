@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildCollationTables, collationCompare } from "../src/lang/collation-tables.ts";
+import { seeded } from "./helpers.ts";
 
 const tables = buildCollationTables();
 const host = new Intl.Collator("und", { sensitivity: "variant", usage: "sort" });
@@ -23,8 +24,7 @@ const POOLS: Record<string, string[]> = {
 const MARKS = [..."̧̀́̂̈̊"];
 
 test("the tables order text as the host's root order does", () => {
-  let seed = 7;
-  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  const rnd = seeded(7).int;
   const wrong: string[] = [];
   for (const [name, pool] of Object.entries(POOLS)) {
     const text = () => {
