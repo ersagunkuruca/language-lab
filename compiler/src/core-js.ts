@@ -43,7 +43,7 @@ import { ownedRecords } from "./owned-records.ts";
 import { ownedTables } from "./owned-tables.ts";
 import { envSet, zeroParts } from "./zero-parts.ts";
 import { ARITH, ARRAY_OPS, BYTES_V, FALSE, FIRST, HTML_V, PAIR_V, S, SECOND, TRUE } from "../../ters/src/lang/std.ts";
-import { FLOAT32_V } from "../../ters/src/lang/library.ts";
+import { FLOAT32_V, LIBRARY } from "../../ters/src/lang/library.ts";
 import { STD_IMPL, STD_MANY } from "../../ters/src/lang/std-impl.ts";
 import { toList, type Runtime } from "../../ters/src/lang/run.ts";
 import { fusedProgram } from "./handlers.ts";
@@ -1061,8 +1061,12 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // runtime's ItemsList: Bytes' items, a table's keys) read it in place,
     // as an array's are (C321): walked a cell at a time, `byte at` read
     // mnist-page's 74 KB of digits from their start, 3 s a batch.
-    const inPlace = !f.def.startsWith("@") || params.length !== (f.name === "item at" ? 3 : f.name === "length" ? 1 : -1) ? []
-      : f.name === "length" ? [`  if (${params[0]} instanceof R.ItemsList) return ${params[0]}.b.length - ${params[0]}.i;`]
+    // Known by the definition's id, never its name: a program's own
+    // definition shown as `length` is not the library's (outside review
+    // 2026-12-20, I9012).
+    const listRead = LIST_READS.get(f.def);
+    const inPlace = !listRead || params.length !== (listRead === "item at" ? 3 : 1) ? []
+      : listRead === "length" ? [`  if (${params[0]} instanceof R.ItemsList) return ${params[0]}.b.length - ${params[0]}.i;`]
       : [`  if (${params[0]} instanceof R.ItemsList && typeof ${params[1]} === "number") return Number.isInteger(${params[1]}) && ${params[1]} >= 0 && ${params[0]}.i + ${params[1]} < ${params[0]}.b.length ? ${params[0]}.b[${params[0]}.i + ${params[1]}] : ${params[2]};`];
     const views = [...kept].flatMap(([j, w]) => columnsOf.has(j)
       ? [`  const ${w} = ${params[j]}, ${w}n = ${w}.n${[...columnsOf.get(j)!].sort((x, y) => x - y).map((c) => `, ${w}c${c} = ${w}.c${c}`).join("")};`]
@@ -1109,6 +1113,13 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
 // (effects' Ask) needs no handler at run time (C137c17).
 import { reachedImplementing } from "../../ters/src/lang/reached.ts";
 import { passesAgain } from "./ir-again.ts";
+
+// The library's `length` and `item at` (every version it keeps), by id: on a
+// list over one array (the runtime's ItemsList) they read it in place (C321).
+const LIST_READS = new Map<Id, "length" | "item at">(LIBRARY.code.defs.flatMap((d) => {
+  const n = LIBRARY.names[d];
+  return LIBRARY.code.nodes[d]?.kind === "def" && (n === "length" || n === "item at") ? [[d, n] as [Id, "length" | "item at"]] : [];
+}));
 export { reachedImplementing };
 
 export function lowerCore(code: Code, info: Info, names: Record<Id, string>, roots: Id[]): CoreIR {
