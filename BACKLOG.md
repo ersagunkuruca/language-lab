@@ -39,6 +39,7 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
+| I9002 | Without a GPU, the first open of Lights and panes still stalls the editor for about 4 s after I9001 (#4441): three 1,000 ms tasks back to back (I400 halves the size once per frame that runs out: full, half, quarter), then 0.3 s frames. Start a GPU-less page from the size its last CPU frame fitted, or step down further when a frame runs out by far. | QA-2026-12-20 L1 | 2026-12-20 |
 
 ## E: Editor
 
