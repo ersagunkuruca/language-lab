@@ -52,6 +52,61 @@ test("a recursive group hashes the same whichever member is asked first, or writ
   assert.notEqual(ex, oy);
 });
 
+// A recursive group given by spec: member i is
+// `n < 1 ? base[i] : calls[i][0](n - 1) + calls[i][1](n - 1)`, its members
+// written in the order `written`, so their ids and places differ.
+function group(spec: { base: number[]; calls: [number, number][] }, written: number[]) {
+  const k = new Lang();
+  const defs: Id[] = [];
+  for (const i of written) defs[i] = k.def(`m${i}`);
+  for (const i of written) {
+    const [a, b] = spec.calls[i];
+    k.define(defs[i], k.fn(["n"], (n) => k.if(k.call(INT_OPS.less, n, k.int(1)), k.int(spec.base[i]),
+      k.call(INT_OPS.add, k.call(defs[a], k.call(INT_OPS.sub, n, k.int(1))), k.call(defs[b], k.call(INT_OPS.sub, n, k.int(1)))))));
+  }
+  return { code: merge(CORE, k.code), defs };
+}
+
+// The outside review of 12-20 found members that tie before references are
+// followed (f and g below) and yet differ, hashed by whichever was reached
+// first: f's hash changed with the member asked about.
+test("a recursive group's members that tie at first hash the same whichever member is asked first (canonical labelling)", () => {
+  const spec = { base: [1, 1, 2], calls: [[0, 2], [1, 0], [1, 2]] as [number, number][] };
+  const seen = new Set<string>();
+  for (const written of [[0, 1, 2], [2, 1, 0], [1, 2, 0]]) {
+    const { code, defs } = group(spec, written);
+    for (const start of defs) {
+      const h = hashes(code, [start]);
+      seen.add(defs.map((d) => h.get(d)).join(" "));
+    }
+  }
+  assert.equal(seen.size, 1);
+  const [f, g, h] = [...seen][0].split(" ");
+  assert.ok(f !== g && g !== h && f !== h);
+});
+
+// Property: random groups, with few bases so that ties (and members alike
+// in every way) are common, hash alike however they are written: any order
+// of definitions, so other ids, any member asked first.
+test("random recursive groups hash the same in any order of writing and asking", () => {
+  let seed = 7;
+  const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+  const shuffle = (xs: number[]) => { for (let i = xs.length - 1; i > 0; i--) { const j = rand(i + 1); [xs[i], xs[j]] = [xs[j], xs[i]]; } return xs; };
+  for (let round = 0; round < 200; round++) {
+    const size = 2 + rand(4);
+    const spec = { base: Array.from({ length: size }, () => 1 + rand(2)), calls: Array.from({ length: size }, () => [rand(size), rand(size)] as [number, number]) };
+    const results = new Set<string>();
+    for (let t = 0; t < 6; t++) {
+      const { code, defs } = group(spec, shuffle([...defs0(size)]));
+      const h = hashes(code, [defs[rand(size)]]);
+      for (const d of defs) if (!h.has(d)) hashes(code, [d], h);
+      results.add(defs.map((d) => h.get(d)).join(" "));
+    }
+    assert.equal(results.size, 1, JSON.stringify(spec));
+  }
+});
+const defs0 = (n: number) => Array.from({ length: n }, (_, i) => i);
+
 test("the prelude is what it says it is, and publishing it again gives the same bytes", () => {
   assert.equal(verify(PRELUDE, CORE, true), null);
   // As the saved form prints them (I240: canonical, one node per line).

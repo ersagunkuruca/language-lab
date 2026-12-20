@@ -14,8 +14,10 @@
 //     first. This is how Unison hashes cycles: each member is first hashed
 //     with references inside the group left anonymous, the members are
 //     sorted by that, and then the group is hashed with each such reference
-//     numbered by its target's place in the sorted order. Members that tie
-//     are the same up to swapping them, so either order gives the same group.
+//     numbered by its target's place in the sorted order. Members can tie
+//     there and still differ (f calls itself and h, g calls itself and f:
+//     alike until you follow the calls), so ties are broken by canonical
+//     labelling (`groupOrder`), never by which member came first.
 //   - The hash is SHA-256 (src/sha256.ts), cut to 130 bits: the size of a
 //     fresh id, and far past where two different definitions could share one.
 
@@ -132,16 +134,84 @@ export function hashes(code: Code, roots: Id[], memo = new Map<Id, string>(), co
   const owner = ownerOfTypeParts(code);
   for (const group of defGroups(code, roots.filter((r) => !memo.has(r)), owner)) {
     if (group.every((d) => memo.has(d))) continue;
-    const anon = new Map(group.map((d) => [d, null as number | null]));
-    const sorted = group
-      .map((d, i) => ({ d, i, key: digest(canon(code, d, anon, memo, owner, commutes)) }))
-      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.i - b.i))
-      .map((x) => x.d);
-    const place = new Map(sorted.map((d, i) => [d, i as number | null]));
-    const groupHash = digest(["group", sorted.map((d) => canon(code, d, place, memo, owner, commutes))]);
-    sorted.forEach((d, i) => memo.set(d, group.length === 1 ? groupHash : digest(["member", groupHash, i])));
+    const { order, at } = groupOrder(group, (d, refs) => canon(code, d, refs, memo, owner, commutes));
+    const place = new Map(order.map((d, i) => [d, i as unknown]));
+    const groupHash = digest(["group", order.map((d) => canon(code, d, place, memo, owner, commutes))]);
+    for (const d of group) memo.set(d, group.length === 1 ? groupHash : digest(["member", groupHash, at.get(d)!]));
   }
   return memo;
+}
+
+// The order a recursive group is hashed in, from its content alone, and the
+// place each member's hash is numbered by. `form(d, refs)` is d's canonical
+// form with each reference to a member written as ["rec", refs.get(member)].
+//
+// First, as Unison does, members are sorted by their form with those
+// references anonymous. Where that leaves no ties, that is the order, so
+// every hash made before ties were handled is unchanged. Where members tie,
+// the tie is broken the way nauty labels a graph canonically (Brendan
+// McKay, "Practical graph isomorphism", 1981; McKay and Piperno 2014):
+// - refinement: each member's colour becomes its form with references
+//   written as their target's cell, and cells split by colour until none
+//   splits (colour refinement, Weisfeiler and Leman 1968);
+// - individualisation: if a cell still holds several members, each in turn
+//   is put in a cell of its own ahead of the rest, refined again, and so on
+//   until every member has its own place; the order whose whole group form
+//   is least wins.
+// Members still tied after that are alike in every way (swapping them maps
+// the group onto itself), so they mean the same thing and are numbered by
+// the same place: the least place either takes in a winning order. They
+// then get one hash, as two equal definitions written apart do.
+// Every order is tried with no pruning: groups are a few members, and ties
+// that survive refinement are rarer still.
+function groupOrder(group: Id[], form: (d: Id, refs: Map<Id, unknown>) => Canon): { order: Id[]; at: Map<Id, number> } {
+  const anon = new Map<Id, unknown>(group.map((d) => [d, null]));
+  const key0 = new Map(group.map((d) => [d, digest(form(d, anon))]));
+  const byKey = (k: Map<Id, string>) => (a: Id, b: Id) => (k.get(a)! < k.get(b)! ? -1 : k.get(a)! > k.get(b)! ? 1 : 0);
+  const first = [...group].sort(byKey(key0));
+  const cells: Id[][] = [];
+  for (const d of first) {
+    const last = cells.at(-1);
+    if (last && key0.get(last[0]) === key0.get(d)) last.push(d); else cells.push([d]);
+  }
+  if (cells.length === group.length) return { order: first, at: new Map(first.map((d, i) => [d, i])) };
+  // Split cells by each member's form with references as their target's
+  // cell, until no cell splits. Cells keep their order; parts of a split
+  // cell are ordered by colour.
+  const refine = (cells: Id[][]): Id[][] => {
+    for (;;) {
+      const cellOf = new Map<Id, unknown>();
+      cells.forEach((c, i) => c.forEach((d) => cellOf.set(d, ["cell", i])));
+      const colour = new Map(group.map((d) => [d, digest(form(d, cellOf))]));
+      const next: Id[][] = [];
+      for (const c of cells) {
+        const parts = new Map<string, Id[]>();
+        for (const d of c) parts.set(colour.get(d)!, [...(parts.get(colour.get(d)!) ?? []), d]);
+        next.push(...[...parts.keys()].sort().map((k) => parts.get(k)!));
+      }
+      if (next.length === cells.length) return cells;
+      cells = next;
+    }
+  };
+  let best: { key: string; orders: Id[][] } | null = null;
+  const search = (cells: Id[][]) => {
+    cells = refine(cells);
+    const i = cells.findIndex((c) => c.length > 1);
+    if (i < 0) {
+      const order = cells.flat();
+      const place = new Map(order.map((d, j) => [d, j as unknown]));
+      const key = JSON.stringify(order.map((d) => form(d, place)));
+      if (!best || key < best.key) best = { key, orders: [order] };
+      else if (key === best.key) best.orders.push(order);
+      return;
+    }
+    for (const d of cells[i]) search([...cells.slice(0, i), [d], cells[i].filter((e) => e !== d), ...cells.slice(i + 1)]);
+  };
+  search(cells);
+  const { orders } = best!;
+  const at = new Map<Id, number>();
+  for (const o of orders) o.forEach((d, j) => at.set(d, Math.min(at.get(d) ?? j, j)));
+  return { order: orders[0], at };
 }
 
 export function hashDef(code: Code, defId: Id, memo?: Map<Id, string>): string {
@@ -151,7 +221,7 @@ export function hashDef(code: Code, defId: Id, memo?: Map<Id, string>): string {
 
 // The canonical form of one def. `group` gives the place of each def in the
 // group being hashed (null: anonymous); every other def is already in memo.
-function canon(code: Code, defId: Id, group: Map<Id, number | null>, memo: Map<Id, string>, owner: Map<Id, Id>, commutes?: ReadonlySet<string>): Canon {
+function canon(code: Code, defId: Id, group: Map<Id, unknown>, memo: Map<Id, string>, owner: Map<Id, Id>, commutes?: ReadonlySet<string>): Canon {
   const def = code.nodes[defId] as { body: Id | null };
   const binders = new Map<Id, number>();
   const defRef = (id: Id): Canon => {
