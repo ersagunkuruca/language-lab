@@ -262,7 +262,9 @@ export function verify(m: Module, base: Code, checkPins = false): string | null 
   const memo = hashes(code, m.code.defs);
   const seen = new Set<Id>();
   for (const d of m.code.defs) {
-    if (`@${memo.get(d)}` !== d) return `${m.names[d] ?? d} was changed after it was published: its content hashes to @${memo.get(d)}`;
+    // Before the first release the hash may still be corrected under the
+    // same recipe (SPEC §1.3), so an old module can fail here unchanged.
+    if (`@${memo.get(d)}` !== d) return `${m.names[d] ?? d} was changed after it was published, or was published before a correction to the hash (ids may change until Ters's first release): its content hashes to @${memo.get(d)}, so publish it again`;
     for (const [i, id] of idsUnder(code, d).entries()) {
       if (id !== (i === 0 ? d : `${d}:${i}`)) return `node ${id} is out of place in ${m.names[d] ?? d}`;
       seen.add(id);
