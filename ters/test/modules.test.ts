@@ -13,7 +13,7 @@ import { Lang } from "../src/lang/dsl.ts";
 import { fillings, infer } from "../src/lang/infer.ts";
 import { CORE, HTML_MODULE, LIBRARY, PRELUDE } from "../src/lang/library.ts";
 import { base, baseNames, checkOptions, loadProgram } from "../src/lang/load.ts";
-import { addToStore, addVersions, adopt, previousVersion, lineageOf, orderFreeHash, publishVersion, shapeOf, replacing, upgradeNames, upgradeOwn, publish, sameAs, sameLines, sameUpToOrder, upgrade, verify, type Module } from "../src/lang/modules.ts";
+import { addToStore, addVersions, adopt, makeModule, previousVersion, lineageOf, orderFreeHash, publishVersion, shapeOf, replacing, upgradeNames, upgradeOwn, publish, sameAs, sameLines, sameUpToOrder, upgrade, verify, type Module } from "../src/lang/modules.ts";
 import { buildPrelude } from "../src/lang/prelude-source.ts";
 import { printSaved } from "../src/saved.ts";
 import { library as listHelpers } from "../src/lang/programs.ts";
@@ -55,16 +55,19 @@ test("a recursive group hashes the same whichever member is asked first, or writ
 // A recursive group given by spec: member i is
 // `n < 1 ? base[i] : calls[i][0](n - 1) + calls[i][1](n - 1)`, its members
 // written in the order `written`, so their ids and places differ.
-function group(spec: { base: number[]; calls: [number, number][] }, written: number[]) {
+// The builtins a group uses, all the code its hash reads (CORE is large:
+// the exhaustive test below builds 35,000 groups).
+const GROUP_OPS: Code = { defs: [], nodes: Object.fromEntries([INT_OPS.less, INT_OPS.add, INT_OPS.sub].map((id) => [id, CORE.nodes[id]])) };
+function group(spec: { base: number[]; calls: [number, number][] }, written: number[], name = (i: number) => `m${i}`, under: Code = CORE) {
   const k = new Lang();
   const defs: Id[] = [];
-  for (const i of written) defs[i] = k.def(`m${i}`);
+  for (const i of written) defs[i] = k.def(name(i));
   for (const i of written) {
     const [a, b] = spec.calls[i];
     k.define(defs[i], k.fn(["n"], (n) => k.if(k.call(INT_OPS.less, n, k.int(1)), k.int(spec.base[i]),
       k.call(INT_OPS.add, k.call(defs[a], k.call(INT_OPS.sub, n, k.int(1))), k.call(defs[b], k.call(INT_OPS.sub, n, k.int(1)))))));
   }
-  return { code: merge(CORE, k.code), defs };
+  return { code: merge(under, k.code), defs, k };
 }
 
 // The outside review of 12-20 found members that tie before references are
@@ -83,6 +86,80 @@ test("a recursive group's members that tie at first hash the same whichever memb
   assert.equal(seen.size, 1);
   const [f, g, h] = [...seen][0].split(" ");
   assert.ok(f !== g && g !== h && f !== h);
+});
+
+// The third outside review (12-20) published f1 and f2, each calling the
+// other twice, under one name: they hashed alike, publishing merged them
+// into one f calling itself, and verify then hashed that f differently and
+// called the module changed. Members that unfold the same are one
+// definition, hashed as that one.
+test("members that call each other the same way are one definition, and publishing them verifies", () => {
+  const { k, defs } = group({ base: [1, 1], calls: [[1, 1], [0, 0]] }, [0, 1], () => "f");
+  const r = publishVersion(null, "twins", base(k.code), baseNames(k.names), defs, LIBRARY.code, LIBRARY.pins);
+  assert.ok(r.ok, !r.ok ? r.reason : "");
+  assert.equal(r.added.length, 1);
+  assert.equal(r.module.code.defs.length, 1);
+  assert.equal(verify(r.module, LIBRARY.code, true), null);
+  // Unfolding the same, whatever the group's size: one member calling
+  // itself, two calling each other, three in a ring.
+  const one = group({ base: [1], calls: [[0, 0]] }, [0]);
+  const h = hashDef(one.code, one.defs[0]);
+  for (const spec of [{ base: [1, 1], calls: [[1, 1], [0, 0]] }, { base: [1, 1, 1], calls: [[1, 1], [2, 2], [0, 0]] }, { base: [1, 1], calls: [[0, 1], [1, 0]] }] as { base: number[]; calls: [number, number][] }[]) {
+    const g = group(spec, spec.base.map((_, i) => spec.base.length - 1 - i));
+    for (const d of g.defs) assert.equal(hashDef(g.code, d), h, JSON.stringify(spec));
+  }
+});
+
+// Every group of two and three members (each member's base 1 or 2, and
+// which members its two calls go to: 2^n n^(2n) groups, 64 and 5,832), in
+// every order of writing: each member's hash is the same, and publishing
+// the group gives a module that verifies (members alike share a name, so
+// they merge rather than being refused).
+const perms = (xs: number[]): number[][] => xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p]));
+function* allGroups(n: number) {
+  for (let b = 0; b < 2 ** n; b++) for (let c = 0; c < n ** (2 * n); c++) {
+    const calls: [number, number][] = [];
+    for (let i = 0, x = c; i < n; i++, x = Math.floor(x / (n * n))) calls.push([x % n, Math.floor(x / n) % n]);
+    yield { base: Array.from({ length: n }, (_, i) => 1 + ((b >> i) & 1)), calls };
+  }
+}
+test("every group of two or three members hashes the same in every order of writing", () => {
+  type Spec = { base: number[]; calls: [number, number][] };
+  for (const n of [2, 3]) {
+    // Each group is built once, written in member order and asked about
+    // member 0 first. Renumbering its members is another group in the list,
+    // written in another order and asked from another member: each member
+    // must hash as its renumbered self does.
+    const seen = new Map<string, string[]>();
+    const specs = [...allGroups(n)];
+    for (const spec of specs) {
+      const { code, defs } = group(spec, defs0(n), undefined, GROUP_OPS);
+      const h = hashes(code, [defs[0]]);
+      for (const d of defs) if (!h.has(d)) hashes(code, [d], h);
+      seen.set(JSON.stringify(spec), defs.map((d) => h.get(d)!));
+    }
+    for (const spec of specs) for (const p of perms(defs0(n))) {
+      const moved: Spec = { base: [], calls: [] };
+      spec.base.forEach((b, i) => { moved.base[p[i]] = b; moved.calls[p[i]] = [p[spec.calls[i][0]], p[spec.calls[i][1]]]; });
+      const a = seen.get(JSON.stringify(spec))!, b = seen.get(JSON.stringify(moved))!;
+      for (let i = 0; i < n; i++) assert.equal(b[p[i]], a[i], `${JSON.stringify(spec)} as ${JSON.stringify(moved)}`);
+    }
+  }
+});
+
+// What publishing gives verifies (the third review's invariant), for every
+// group of two members and every tenth of three (all of them take half a
+// minute), all named alike so that members alike merge rather than being
+// refused.
+test("publishing any small recursive group gives a module that verifies", () => {
+  for (const [n, every] of [[2, 1], [3, 10]]) for (const [i, spec] of [...allGroups(n)].entries()) {
+    if (i % every) continue;
+    const { code, k, defs } = group(spec, defs0(n), () => "m");
+    const p = publish(code, k.names, defs, CORE);
+    assert.ok(p.ok, `${JSON.stringify(spec)}: ${!p.ok && p.reason}`);
+    const m = makeModule("g", p.code, p.names, [...new Set(p.published)], p.pins);
+    assert.equal(verify(m, CORE), null, JSON.stringify(spec));
+  }
 });
 
 // Property: random groups, with few bases so that ties (and members alike

@@ -1942,10 +1942,14 @@ get two hashes. It is now hashed as a unit the way Unison does it: each
 member is hashed with references inside the group left anonymous, the
 members are sorted by that, then the group is hashed with those references
 numbered by the sorted order. Members can tie in that sort and still
-differ, so a tie is broken by canonical labelling, as nauty labels a graph
-(colour refinement, then trying each tied member first); members alike in
-every way get one hash. `is even` and `is odd`, and random groups full of
-ties, get the same hashes whichever is written or asked about first
+differ, so tied members are split by following their calls (colour
+refinement, the first step of nauty's canonical labelling). Members still
+tied after that unfold to the same infinite tree, so they are one
+definition and the group is hashed with them merged, as a DFA is
+minimised: f and g calling each other the same way hash as one f calling
+itself, which is what publishing them leaves. `is even` and `is odd`, and
+every group of two or three members, get the same hashes whichever is
+written or asked about first, and publish to a module that verifies
 (tested). FNV-64 became SHA-256,
 written out from FIPS 180-4 in `src/sha256.ts` so it runs synchronously in
 the browser.
