@@ -50,10 +50,36 @@ comments, layout and notation are presentation: renaming anything never
 changes meaning. Two programs that differ only in presentation mean the
 same thing.
 
-1.3. A published definition is identified by a **hash of its meaning**.
-Everything that changes what a definition means must change its hash,
-and nothing else may (L178 makes the hash keep this; today it doesn't
-quite, see §12 S13).
+1.3. A published definition is identified by a **hash of its structure**:
+its tree with presentation and incidental choices left out. It is not a
+hash of its behaviour. Whether two definitions behave alike in every use is
+undecidable in general, so the hash promises less, and exactly this
+(`ters/src/hash.ts`; the review asking for it, 2026-12-20):
+
+- **Never changes it:** names, comments, notation and layout (§1.2); the
+  ids of nodes; which name a binder has (binders are numbered by their
+  place); the order definitions are written in, published in or reached
+  in, inside a mutually recursive group too (I9010); the order a use's
+  given and bound ports are written in.
+- **Always changes it:** anything else in the tree: a node's kind, a
+  literal's value and its digits as written, which definition or builtin a
+  reference points at (by that definition's own hash), the order of a
+  call's arguments, of a type's cases and of a case's fields, and the marks
+  that say what a definition is (an effect, an interface, `unique`, which
+  inputs are results, a direction's relation).
+- **Two definitions alike in every way** inside one recursive group (the
+  same structure up to swapping them) get the same hash, as two equal
+  definitions written apart do; publishing refuses two such under
+  different names.
+- **Not recognized:** equal behaviour from different trees. `x + 0` and
+  `x`, two sorts written differently, a loop and its closed form, all hash
+  apart. A second, advisory hash (`orderFreeHash`, modules.ts) also takes
+  the operands of commutative operations and a definition's inputs as
+  unordered; it only tells you that a draft is the same as an existing
+  definition up to order (`same` lines) and never names anything.
+
+A change to these lists is a change of every published id and goes with a
+new hash recipe (`RECIPE`, SHARING.md §3).
 
 1.4. A **hole** is an expression not written yet. A program with holes is
 well formed and can be checked. Running into a hole is a stop (§8).
@@ -557,7 +583,7 @@ hasn't been chosen. None is answered here. Rows are in BACKLOG.md.
 | S10 | **Evaluation order inside a use.** Decided (L198): given ports first, in port order, then the solve (§7.2b). | the evaluator (L198); compiled code: C147 | L198 |
 | S11 | **`compare` on Float64** was documented in LIBRARY.md as putting NaN after every other Float64, but NaN isn't a value (§3.2). Fixed at its source, the note in ters/src/lang/notes.ts (L200). | fixed | L200 |
 | S12 | **Library functions' bits.** Decided 2026-11-03 (Ersagun): the platform's own, within a few ulp (§3.2); exact agreement across machines comes from a type that asks for it | C calls libm (C144); WASI carries fdlibm, having no maths of its own; the agreement tests build C with fdlibm to compare to the bit, and c.test.ts checks libm within 4 ulp | C144 |
-| S13 | **The hash misses meaning** (L178): an effect and a data type of one shape, a literal arm's value. §1.3 is the rule L178 implements. | fixed: the hash covers what a definition means (L178a, L178b) | L178 |
+| S13 | **The hash misses meaning** (L178): an effect and a data type of one shape, a literal arm's value. §1.3 is the rule L178 implements. | fixed: the hash covers what a definition means (L178a, L178b); §1.3 now says exactly which equivalences it recognizes (L425, 2026-12-20) | L178, L425 |
 | S14 | **A direction's law** (§7.6). Decided (L201, 2026-11-03): a direction gives only answers of the relation and chooses among them; its first is the canonical one in its direction, not the search's first, which differs for unpolar at (−2, 0.5). | written; checked on unpolar by directions.test.ts | L201 |
 
 ## How this page is kept
