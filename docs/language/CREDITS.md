@@ -51,6 +51,12 @@ Prefer original demos. When reusing, link the source and respect its
 licence. Textbook algorithms say they are the textbook ones. Ideas count too,
 not only code: an influence is credited even when nothing was copied.
 
+## How Ters is presented
+
+| What | Label | Who and where |
+|---|---|---|
+| README's opening line ("a structural, bidirectional programming language that separates what a program means from how it is written, displayed and executed"), its three things to see, and the "What Ters pulls apart" and prior art tables | Influence | An outside review of the project by ChatGPT (OpenAI), shared by Ersagun on 2026-12-20; the opening line is its wording, the rest reworded. Named in README.md. |
+
 ## The program is a tree, not text
 
 | What | Label | Who and where |
