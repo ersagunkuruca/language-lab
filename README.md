@@ -1,13 +1,66 @@
 # language-lab: home of Ters
 
-**Ters** is a programming language you edit as a tree instead of typing as
-text, and whose definitions run backwards as well as forwards. *Ters* is
-Turkish for "reverse" or "inside out", and it rhymes with *terse*. It is
-Ersagun's experiment, and the only one in this repo for now; the repo keeps
-its older name, language-lab.
+**Ters is a structural, bidirectional programming language that separates
+what a program means from how it is written, displayed and executed.** A
+program is a tree you edit, not text you type; its definitions run
+backwards as well as forwards; and the compiler, not the program, decides
+how values are laid out in memory and where the code runs. *Ters* is
+Turkish for "reverse" or "inside out", and it rhymes with *terse*. The repo
+keeps its older name, language-lab.
 
-To try it, open [the editor](https://ersagunkuruca.github.io/language-lab/)
-and start with [the learn page](https://ersagunkuruca.github.io/language-lab/learn.html).
+Ters is a research language. Its ideas are built and run real programs on
+several targets, but it is not ready for production use.
+
+Try it in [the editor](https://ersagunkuruca.github.io/language-lab/), and
+start with [the learn page](https://ersagunkuruca.github.io/language-lab/learn.html).
+
+## Three things to see
+
+- **One program, several views.** Open any example in
+  [the editor](https://ersagunkuruca.github.io/language-lab/): its text, its
+  blocks and its graph are views of the same tree, and names and comments
+  are kept beside it, so changing a view or a name never changes the
+  program.
+- **One definition, several directions.** In
+  [the unit converter](https://ersagunkuruca.github.io/language-lab/apps/converter.html),
+  type into any field and the others follow: the page runs its definitions
+  backwards to find the inputs that give what you typed
+  ([BACKWARDS.md](docs/language/BACKWARDS.md)).
+- **Plain functional code, compiled for the machine.** Lists written as
+  `cons`/`nil` become arrays, records become columns, and arithmetic becomes
+  GPU shaders ([shaders.html](https://ersagunkuruca.github.io/language-lab/shaders.html)),
+  or native code through C with `ters native`.
+
+## What Ters pulls apart
+
+Most languages tie these pairs together. Ters keeps them separate:
+
+| Usually one thing | In Ters |
+|---|---|
+| A program and its text | The program is a tree; text, blocks and graph are views of it |
+| A definition and its name | Everything is referred to by id, published code by a hash of its content; names are a layer beside the code |
+| A function and its direction | A definition runs forwards, or backwards to find its inputs |
+| A value and its memory layout | The compiler picks how each value is stored (an array, columns, a machine integer) from how it is used |
+| An algorithm and where it runs | One meaning, compiled to JavaScript, WebAssembly, C and GPU shaders |
+
+## Prior art
+
+Each idea has been done before; what Ters tries is putting them in one
+language where they help each other.
+
+| Idea | Done before in |
+|---|---|
+| Definitions named by a hash of their content | [Unison](https://www.unison-lang.org) |
+| Editing the tree, not the text | JetBrains MPS, Intentional Programming |
+| Running definitions backwards, with a fair search | miniKanren; functional logic languages such as Curry |
+| Modes and how many answers a call gives | Mercury |
+| Effects in the types, answered by handlers | Koka, Eff |
+| Functional code compiled for parallel hardware | Futhark |
+
+[CREDITS.md](docs/language/CREDITS.md) lists every influence, prior work and
+adapted piece of code, feature by feature. The framing above, the three
+things to see and the two tables follow an outside review of the project
+(ChatGPT, 2026-12-20).
 
 ## What is here
 
@@ -131,7 +184,7 @@ worked on next at the top, then the open items by theme. Finished items are in
 
 ## Credits
 
-The language is Ersagun's experiment, but many of its ideas were had before,
+The language is Ersagun's design, but many of its ideas were had before,
 and some code is adapted from other people's work: Inigo Quilez's distance
 functions in the ray-marching shader, Gosper's continued-fraction arithmetic
 (for exact real numbers), Solid.js's reactivity (pages that update
