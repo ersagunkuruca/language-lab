@@ -170,6 +170,16 @@ programs saved in the editor are the same in both. When the root's editor
 changes how it saves, the stable one may not read the newer form until it
 catches up (the store's key, `projectional-editor-v5`, names its version).
 
+What each level promises, since Check main runs the tests a change reaches
+and a slice of the big sweeps, not every test (the third outside review,
+2026-12-20, asked for this to be said):
+
+| Level | Promise |
+| --- | --- |
+| The site's root | main's newest commit; typechecked before merging, the affected tests run before merging by the lane |
+| `/stable/` | the newest commit Check main passed: the tests the change reaches and the sweeps' slice. Never another commit: with no green run found, the deploy fails rather than put main's newest there |
+| The `good` tag | the newest commit the nightly full run (T5) passed: every test and whole sweeps. Running Pages by hand on it puts that site up |
+
 ### T2. Run only what the change reaches
 
 One script, `npm run affected [base]` (default: the last commit Check main
