@@ -197,7 +197,7 @@ export function publishVersion(prev: Module | null, title: string, code: Code, n
     // A version published again after a newer one (an edit undone) is the
     // newest again.
     const vs = (lineages[draft] ??= []);
-    if (vs.at(-1) !== id) { if (vs.includes(id)) vs.splice(vs.indexOf(id), 1); vs.push(id); added.push(id); }
+    if (vs.at(-1) !== id) { if (vs.includes(id)) vs.splice(vs.indexOf(id), 1); vs.push(id); if (!added.includes(id)) added.push(id); }
   }
   const newestOf = (d: Id) => { const l = lineageOf(lineages, d); return l ? lineages[l].at(-1)! : d; };
   const offered = [...new Set([...defs.map((d) => p.rename.get(d) ?? d), ...(prev?.exports ?? [])].map(newestOf))];

@@ -67,10 +67,13 @@ undecidable in general, so the hash promises less, and exactly this
   call's arguments, of a type's cases and of a case's fields, and the marks
   that say what a definition is (an effect, an interface, `unique`, which
   inputs are results, a direction's relation).
-- **Two definitions alike in every way** inside one recursive group (the
-  same structure up to swapping them) get the same hash, as two equal
-  definitions written apart do; publishing refuses two such under
-  different names.
+- **Definitions that unfold the same** inside one recursive group (f and g
+  calling each other the same way, so that following their calls forever
+  gives one infinite tree) are one definition and get one hash: the hash
+  of that definition written alone, calling itself, as two equal
+  definitions written apart do. So publishing them leaves one, and
+  verifying it gives its hash back (I9016). Publishing refuses two such
+  under different names.
 - **Not recognized:** equal behaviour from different trees. `x + 0` and
   `x`, two sorts written differently, a loop and its closed form, all hash
   apart. A second, advisory hash (`orderFreeHash`, modules.ts) also takes
