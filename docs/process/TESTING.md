@@ -158,6 +158,18 @@ old commit and reaches even more: 94 of its last 100 runs were cancelled.
 A nightly full run (T5) moves a `good` tag; running the Pages workflow by
 hand on `good` puts the last fully checked site back if ever needed.
 
+Since 2026-12-20 (P11, after an outside review asked for a known-good
+channel beside the fast one) the site has two channels: the root is main's
+newest commit as before, and [`/stable/`](https://ersagunkuruca.github.io/language-lab/stable/)
+is the newest commit on main that Check main passed. pages.yml runs again
+when Check main finishes green, builds that commit once (cached by commit)
+and writes it under `stable/`, with the commit in `stable/COMMIT`. Merges
+are as fast as before; a link given to someone else points at `/stable/`.
+Both channels are one origin, so they share the browser's storage: your
+programs saved in the editor are the same in both. When the root's editor
+changes how it saves, the stable one may not read the newer form until it
+catches up (the store's key, `projectional-editor-v5`, names its version).
+
 ### T2. Run only what the change reaches
 
 One script, `npm run affected [base]` (default: the last commit Check main
