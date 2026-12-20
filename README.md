@@ -12,7 +12,9 @@ Ters is a research language. Its ideas are built and run real programs on
 several targets, but it is not ready for production use.
 
 Try it in [the editor](https://ersagunkuruca.github.io/language-lab/), and
-start with [the learn page](https://ersagunkuruca.github.io/language-lab/learn.html).
+start with [the learn page](https://ersagunkuruca.github.io/language-lab/learn.html). The
+site follows every merge; [/stable/](https://ersagunkuruca.github.io/language-lab/stable/)
+is the last version whose tests passed.
 
 ## Three things to see
 

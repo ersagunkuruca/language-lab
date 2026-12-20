@@ -5,19 +5,26 @@
 #
 # Needs Settings → Pages → Source: "GitHub Actions".
 #
-# It only builds and deploys, so a merge is live in about two minutes. The
-# test suites run beside it in check-main.yml and report: a failure there
-# is fixed by the next pull request, but doesn't hold back the site
-# (docs/process/TESTING.md, T1).
+# Two channels. The root is main's newest commit, live about three minutes
+# after a merge; the test suites run beside it in check-main.yml and
+# report, and a failure there is fixed by the next pull request
+# (docs/process/TESTING.md, T1). /stable/ is the newest commit on main that
+# Check main passed: it moves when Check main goes green (the workflow_run
+# trigger), and its build is cached by commit, so it is built once.
 name: Pages
 
 on:
   push:
     branches: [main]
+  workflow_run:
+    workflows: ["Check main"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -29,29 +36,46 @@ concurrency:
 
 jobs:
   deploy:
+    # A Check main that failed or was cancelled moves nothing.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: ters/package-lock.json
-      - name: Build the pages
-        working-directory: ters
+      - name: Build main's newest commit, the site's root
+        run: .github/site/build.sh . _site
+      - name: Find the newest commit Check main passed
+        id: stable
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          npm ci
-          npm run build-editor
-          node cli/bundle.ts -o ../ters.mjs
-      - name: Lay out the site like the repository
+          sha=$(gh api "repos/${{ github.repository }}/actions/workflows/check-main.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
+          echo "sha=${sha:-$(git rev-parse HEAD)}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: stable-cache
+        with:
+          path: _stable
+          key: stable-site-${{ steps.stable.outputs.sha }}
+      - name: Build it, for /stable/
+        if: steps.stable-cache.outputs.cache-hit != 'true'
         run: |
-          mkdir _site
-          git archive HEAD | tar -x -C _site
-          cp -r index.html learn.html tutorial.html guide.html reactive.html shaders.html apps prebuilt runtimes library.*.js example-files example-checks checks.json ters.mjs _site/
+          git fetch --depth=1 origin ${{ steps.stable.outputs.sha }}
+          git worktree add ../stable-src ${{ steps.stable.outputs.sha }}
+          .github/site/build.sh ../stable-src _stable
+      - name: Put the stable site under /stable/
+        run: |
+          cp -r _stable _site/stable
+          echo "${{ steps.stable.outputs.sha }}" > _site/stable/COMMIT
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
