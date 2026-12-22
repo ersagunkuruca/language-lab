@@ -2914,8 +2914,10 @@ document.addEventListener("click", (e) => {
     return;
   }
   const def = t.closest<HTMLElement>("[data-def]");
-  // Drawn once, with the pane picked (the open drew it twice, I192).
-  if (def) { openDef(def.dataset.def!, false); ui.back = []; ui.pane = "graph"; return render(); }
+  // Drawn once, with the pane picked (the open drew it twice, I192). The
+  // definition picked is selected, its panel on the right, as a click on
+  // its name in the blocks does (I9019: the panel showed its first hole).
+  if (def) { openDef(def.dataset.def!, false); ui.selected = def.dataset.def!; ui.back = []; ui.pane = "graph"; return render(); }
   const tb = t.closest<HTMLElement>("[data-tab]");
   if (tb) { if (tb.dataset.tab !== ui.def) { openDef(tb.dataset.tab!, false); ui.back = []; render(); } return; }
   const close = t.closest<HTMLElement>("[data-close-tab]");
