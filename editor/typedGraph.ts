@@ -390,7 +390,7 @@ interface Item {
   own?: { w: number; h: number }; // its own size, when it can be resized
 }
 // note and top: its own comment, the top row of its box (I381, as an item's).
-interface Frame { id: Id; parent: Id | null; title: string; cls: string; note?: string; top?: number; wiresIn?: true; binders: Id[]; labels: string[]; results?: Id[]; resultLabels?: string[]; out: End | null; pad: [number, number, number, number]; minH: number; minW: number }
+interface Frame { id: Id; parent: Id | null; title: string; cls: string; note?: string; hints?: Map<Id, string>; top?: number; wiresIn?: true; binders: Id[]; labels: string[]; results?: Id[]; resultLabels?: string[]; out: End | null; pad: [number, number, number, number]; minH: number; minW: number }
 // tuple: a wire carrying a tuple is drawn bundled, one thick wire (E167b,
 // PORTS-2026-11-01.md §5). Its parts aren't written on it, and it doesn't
 // fan out (I9034, Ersagun 2026-12-22: "Let's get rid of it").
@@ -1254,6 +1254,10 @@ function build(code: Code, pres: Presentation, info: Info | null, defId: Id, hoo
       const op = handles ? node(arm.variant) : null;
       const later = op?.kind === "variant" && op.later && arm.binds.length === op.fields.length + 1;
       addCase(arm.id, params, lam ? lam.body : arm.body, later ? paramsTitle(arm.binds.slice(0, -1).map(name), name(arm.binds.at(-1)!)) : paramsTitle(params.map(name)));
+      // A fold's answer for a field, on hover, says what it holds (I9029:
+      // where the list he was building came from, and whether reversed).
+      const fr = n.kind === "fold" ? frames.get(arm.id) : undefined;
+      if (fr) arm.results.forEach((r, i) => { if (r) (fr.hints ??= new Map()).set(r, `${name(r)}: what this fold gives for ${name(arm.binds[i])}, worked out before this case runs`); });
     }
     if (n.kind === "match" && n.otherwise) { labels.push("otherwise"); addCase(n.otherwise, [], n.otherwise, ""); }
     const lw = Math.max(0, ...labels.map((l) => tw(l, 6.6)));
@@ -1686,7 +1690,10 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
     if (ch) frameG.append(choiceMark(f.id, b.x + b.w - (f.id !== scene.defId && hooks.fold ? 46 : 24), b.y + t + 5, ch));
     const port = (right: boolean) => (bd: Id, i: number) => {
       const p = point({ frame: f.id, port: i, right });
-      portG.append(s("circle", { cx: p.x, cy: p.y, r: 6, class: `src${right ? " res" : ""}${sel(bd)}${scene.lit.has(bd) ? " lit" : ""}`, "data-src": bd, "data-id": bd }));
+      const c = s("circle", { cx: p.x, cy: p.y, r: 6, class: `src${right ? " res" : ""}${sel(bd)}${scene.lit.has(bd) ? " lit" : ""}`, "data-src": bd, "data-id": bd });
+      const hint = f.hints?.get(bd);
+      if (hint) c.append(s("title", {}, hint));
+      portG.append(c);
     };
     f.binders.forEach(port(false));
     f.results?.forEach(port(true));
@@ -1767,7 +1774,10 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
   for (const f of scene.frames.values()) {
     f.binders.forEach((bd, i) => {
       const p = point({ frame: f.id, port: i });
-      nameL(within(f.id)).append(s("text", { x: p.x + 9, y: p.y - 6, class: "portl halo" }, f.labels[i]));
+      const t = s("text", { x: p.x + 9, y: p.y - 6, class: "portl halo" }, f.labels[i]);
+      const hint = f.hints?.get(bd);
+      if (hint) t.append(s("title", {}, hint));
+      nameL(within(f.id)).append(t);
     });
     f.results?.forEach((bd, i) => {
       const p = point({ frame: f.id, port: i, right: true });
