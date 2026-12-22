@@ -544,8 +544,10 @@ function build(code: Code, pres: Presentation, info: Info | null, defId: Id, hoo
   };
   // How wide a node is for its comment's row to say its first line, up
   // to a cap past which it's cut (I382: a value's or a get's 30 px said "n…").
+  // A node resized by hand keeps the width given it, its comment cut to
+  // fit (I9031: a comment widened it, and it couldn't be made narrower).
   const noteW = (key: Id): number => {
-    const c = key !== defId ? pres.comments[key] : undefined;
+    const c = key !== defId && !hooks.sizes?.[key] ? pres.comments[key] : undefined;
     return c ? Math.min(NOTEMAX, tw(resolveRefs(c, (r) => pres.names[r] ?? r).split("\n")[0], NOTEPX) + 16) : 0;
   };
   const item = (key: Id, w: number, h: number, draw: (g: SVGGElement) => void, extra: Partial<Item> = {}): Sub => {

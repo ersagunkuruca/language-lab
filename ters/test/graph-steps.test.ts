@@ -193,3 +193,22 @@ test("a list made with cons ends in an input that takes the rest (I9025)", async
   } as never).root as unknown as El;
   assert.ok(svg.all().some((e) => e.getAttribute("data-id") === nil || e.getAttribute("data-edge") === nil), "the nil is drawn, wired into the list");
 });
+
+test("a node resized by hand keeps its width when it has a comment (I9031)", () => {
+  // Ersagun 12-22: a comment widened a node he had resized, and it couldn't
+  // be resized narrower again.
+  const p = loadProgram(join(root, "examples", "queens"));
+  const safe = p.named("safe");
+  const abs = subtree(p.code, safe).find((x) => { const n = p.code.nodes[x]; return isCall(n) && p.pres.names[(p.code.nodes[n.fn] as { target?: string }).target ?? ""] === "abs"; })!;
+  const pres = { ...p.pres, comments: { ...p.pres.comments, [abs]: "how far apart the two queens are, across" } };
+  const width = (sizes?: Record<string, { w: number; h: number }>) => {
+    const svg = typedGraph(p.code, pres, infer(p.code, p.pres.names), safe, {
+      selected: null, select() {}, open() {}, canUse: () => null, use() {}, clear() {}, addDot() {},
+      canShare: () => () => null, share() {}, at: {}, moved() {}, named: new Set(), folded: new Set(), order: false, ...(sizes ? { sizes, resized() {} } : {}),
+    } as never).root as unknown as El;
+    return Number(svg.all().find((e) => e.tagName === "rect" && e.getAttribute("data-id") === abs)!.getAttribute("width"));
+  };
+  const wide = width();
+  assert.ok(wide > 150, `the comment widens it: ${wide}`);
+  assert.ok(width({ [abs]: { w: 60, h: 30 } }) < 100, "resized, it's as narrow as it was made");
+});
