@@ -647,6 +647,7 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   const scope = new Map<string, Id>();
   for (const d of code.defs) if (all[d]) scope.set(all[d], d);
   for (const b of defId ? scopeAt(code, defId, hole) : []) if (all[b]) scope.set(all[b], b);
+  text = primed(text, scope);
   const r0 = typedOut(text, code, all, scope);
   if ("error" in r0) return { ok: false, reason: readError(text, fieldsTold(code, all, info, scope, text, r0.error), code, all, scope) };
   const r = unlisted(info, r0);
@@ -4561,4 +4562,24 @@ function escapedAt(t: string, i: number): boolean {
   let k = i - 1;
   while (k >= 0 && t[k] === "\\") k--;
   return (i - 1 - k) % 2 === 1;
+}
+
+// A name the editor made with a prime, a fold's tail′ (toplevel.ts) or a
+// derivative's f′, typed with the ' a keyboard has: tail' is tail′ where
+// only tail′ is named (I9024: renamed to taill to get on). Outside texts.
+function primed(text: string, scope: Map<string, Id>): string {
+  if (!text.includes("'")) return text;
+  const meant = [...scope.keys()].filter((n) => n.includes("′") && !scope.has(n.replace(/′/g, "'")));
+  if (!meant.length) return text;
+  let out = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { out += c; if (c === "\\") out += text[++i] ?? ""; else if (c === '"') quoted = false; continue; }
+    if (c === '"') { quoted = true; out += c; continue; }
+    const hit = c === "'" || /[\p{L}_]/u.test(c) && (i === 0 || !/[\p{L}\p{N}_'′]/u.test(text[i - 1]))
+      ? meant.map((n) => n.replace(/′/g, "'")).filter((a) => text.startsWith(a, i) && !/[\p{L}\p{N}_'′]/u.test(text[i + a.length] ?? " ")).sort((a, b) => b.length - a.length)[0]
+      : undefined;
+    if (hit) { out += hit.replace(/'/g, "′"); i += hit.length - 1; } else out += c;
+  }
+  return out;
 }
