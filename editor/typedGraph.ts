@@ -766,6 +766,15 @@ function build(code: Code, pres: Presentation, info: Info | null, defId: Id, hoo
       out.push(n.args[0]);
     }
   };
+  // The nil a list made of cons cells ends in, drawn as its last input so
+  // another list can take its place (I9025: cons((head, 1), nil) was drawn
+  // as a list of one, with no place for the rest that was to come). A
+  // `list of` call has none: its items are all it has.
+  const listEnd = (id: Id): Id | null => {
+    let at = id;
+    for (let n = node(at); isCall(n) && node(n.fn)?.kind === "ref" && (node(n.fn) as NodeOf<"ref">).target === CONS; n = node(at)) at = n.args[1];
+    return at === id ? null : at;
+  };
 
   // Arguments stacked in a column left of a box, each wired into its input.
   // `box` is drawn at (bx, by); portY gives each input's height on it.
@@ -812,7 +821,8 @@ function build(code: Code, pres: Presentation, info: Info | null, defId: Id, hoo
     const label = list ? "list" : at ? `${at[1]} at ${at[2]}` : port ? `.${port}` : f.kind === "ref" ? (nota?.glyph?.trim() || `${field ? "." : ""}${name(f.target)}`) : "apply";
     // a ++ b ++ c is one ++ node with three inputs, as the text writes it;
     // an inner ++ with a dot on it stays its own node.
-    const inputs = list ?? chainOperands(code, id, (a) => !!dotOf(a)) ?? (f.kind === "ref" ? n.args : [n.fn, ...n.args]);
+    const end = list ? listEnd(id) : null;
+    const inputs = (list && (end ? [...list, end] : list)) ?? chainOperands(code, id, (a) => !!dotOf(a)) ?? (f.kind === "ref" ? n.args : [n.fn, ...n.args]);
     // An input with nothing in it is drawn as an empty port, not a node
     // (NODE-EDITOR.md "Loose parts", rule 3): click it for the palette.
     const empty = (a: Id) => node(a)?.kind === "hole";

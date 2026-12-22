@@ -5,8 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { root } from "../src/io.ts";
-import type { Id } from "../src/model.ts";
-import { isCall, subtree } from "../src/model.ts";
+import type { Id, NodeOf } from "../src/model.ts";
+import { isCall, nodeValues, replace, subtree } from "../src/model.ts";
 import { infer } from "../src/lang/infer.ts";
 import { loadProgram } from "../src/lang/load.ts";
 
@@ -171,4 +171,25 @@ test("a frame's own comment is its top row too, open or folded, and a folded fra
   // Folded inside a folded frame: that one's mark says it.
   const marks = svg(new Set([outer])).all().filter((x) => /\bcmt-mark\b/.test(x.getAttribute("class") ?? "")).map((x) => x.children.find((c) => c.tagName === "title")!.textContent);
   assert.ok(marks.some((m) => m.includes("one queen against the others")), marks.join(" | "));
+});
+
+test("a list made with cons ends in an input that takes the rest (I9025)", async () => {
+  // Ersagun 12-22: cons((head, 1), nil) was drawn as a list of one, with
+  // no input where the rest of the list was to go.
+  const { fillValue } = await import("../../editor/typed.ts");
+  const p = loadProgram(join(root, "examples", "sort"));
+  const names = p.pres.names, insert = p.named("insert");
+  const arm = nodeValues(p.code.nodes).find((n): n is NodeOf<"arm"> => n.kind === "arm" && n.results.some((r) => !!r && names[r] === "tail′") && subtree(p.code, insert).includes(n.id))!;
+  const open = replace(p.code, arm.body, () => ({ kind: "hole" }));
+  const r = fillValue(open, names, infer(open, names), arm.body, "cons(head, nil)", insert);
+  assert.ok(r.ok, !r.ok ? r.reason : "");
+  if (!r.ok) return;
+  const cons = r.code.nodes[arm.body];
+  assert.ok(isCall(cons));
+  const nil = cons.args[1];
+  const svg = typedGraph(r.code, { ...p.pres, names: r.names }, infer(r.code, r.names), insert, {
+    selected: null, select() {}, open() {}, canUse: () => null, use() {}, clear() {}, addDot() {},
+    canShare: () => () => null, share() {}, at: {}, moved() {}, named: new Set(), folded: new Set(), order: true,
+  } as never).root as unknown as El;
+  assert.ok(svg.all().some((e) => e.getAttribute("data-id") === nil || e.getAttribute("data-edge") === nil), "the nil is drawn, wired into the list");
 });
