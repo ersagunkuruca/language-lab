@@ -551,6 +551,10 @@ pre.out { max-height: 260px; overflow: auto; margin: 8px 0 0; }
 .tgraph .items > g.faded, .tgraph .tw.faded { opacity: .55; }
 .tgraph .items > g.faded:hover { opacity: 1; }
 .tgraph .rg.arm { fill: color-mix(in oklch, var(--frame) 55%, var(--tone)); }
+/* A frame in a frame: the other shade, and a soft shadow, no border (I9033). */
+.tgraph .rg.deep { fill: color-mix(in oklch, var(--frame) 45%, var(--canvas)); }
+.tgraph .rg.arm.deep { fill: color-mix(in oklch, var(--frame) 70%, var(--canvas)); }
+.tgraph .rg:not(.def):not(.loose):not(.group) { filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .14)); }
 .tgraph .rg.sel, .tgraph .dia.sel, .tgraph .src.sel { stroke: var(--accent); stroke-width: 2.5; }
 .tgraph .cn.sel, .tgraph .pill.sel { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
 .tgraph .rt { fill: var(--faint); font: 500 11.5px var(--font-code); }

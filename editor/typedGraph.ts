@@ -1666,7 +1666,10 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
   for (const f of [...scene.frames.values()].sort((a, b) => depth(a.parent) - depth(b.parent))) {
     const frameG = frameL(within(f.id)), portG = portL(within(f.id));
     const b = boxes.get(f.id)!;
-    const r = s("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 9, class: `rg ${f.cls}${sel(f.id)}${picked.has(f.id) ? " picked" : ""}`, "data-id": f.id, "data-frame": f.id });
+    // A frame in a frame is shaded the other way from the one it's in, so
+    // each reads apart without a border (I9033, Ersagun 2026-12-22).
+    const deep = depth(f.id) > 1 && depth(f.id) % 2 === 1 ? " deep" : "";
+    const r = s("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 9, class: `rg ${f.cls}${deep}${sel(f.id)}${picked.has(f.id) ? " picked" : ""}`, "data-id": f.id, "data-frame": f.id });
     if (f.id !== scene.defId) r.setAttribute("data-move", f.id);
     const t = f.top ?? 0;
     frameG.append(r, s("text", { x: b.x + 10, y: b.y + t + 14, class: "rt" }, f.title));
