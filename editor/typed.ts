@@ -6,7 +6,7 @@
 // checked by re-inferring the whole program and refused if it adds an error.
 
 import type { Code, Id, Node, NodeData, NodeOf } from "../ters/src/model.ts";
-import { nodesOfKindIn, children, collect, derived, derivedFrom, freshId, layerOf, onLayer, parentAt, parentLookup, parentOf, portsOf, scanningOnLayer, refTargets, replace, subtree, swapIn, copyNodes, dropNode, nodeIds, nodeValues, withNodes } from "../ters/src/model.ts";
+import { nodesOfKindIn, children, collect, derived, derivedFrom, freshId, layerOf, onLayer, parentAt, parentLookup, parentOf, portsOf, scanningOnLayer, refTargets, replace, subtree, swapIn, copyNodes, dropNode, nodeEntries, nodeIds, nodeValues, withNodes } from "../ters/src/model.ts";
 import type { Names, Notation, Presentation } from "../ters/src/presentation.ts";
 import blocksStyle from "../ters/styles/blocks.json" with { type: "json" };
 import { fillings, fillingsInPieces, fillingSubst, implementationKey, implementationOf, infer as check, inferEdited, type Filling, type Info, type Options } from "../ters/src/lang/infer.ts";
@@ -3103,6 +3103,23 @@ export function deleteOne(code: Code, names: Names, info: Info, def: Id, of: Rec
   const lb = of[at] ? code.nodes[at] as NodeOf<"def"> : null;
   const root = lb?.body ? (code.nodes[lb.body].kind === "lambda" ? (code.nodes[lb.body] as NodeOf<"lambda">).body : lb.body) : null;
   // A part that is itself a function is its root too (I286).
+  // The top node of a loose part, deleted, goes alone, as any node does:
+  // what's wired into it lies loose, each a part of its own (I9023:
+  // Delete on one loose node threw its whole tree away).
+  const kids = lb && id === root && id !== lb.body ? inputsOf(code, id).filter((r) => code.nodes[r] && code.nodes[r].kind !== "hole") : [];
+  if (kids.length) {
+    let c = code, o = of, hm = home;
+    for (const r of kids) { const x = setLoose(c, o, hm, of[at], r, scopeAt(c, at, r)); c = x.code; o = x.of; hm = x.home; }
+    const keep = new Set(kids.flatMap((r) => subtree(c, r)));
+    const gone = new Set(subtree(c, at).filter((x) => !keep.has(x)));
+    const { [at]: _, ...rest } = o;
+    // A new part's input for one of the old part's own inputs stands for
+    // what that one stood for.
+    const back = Object.fromEntries(Object.entries(hm).filter(([p]) => !gone.has(p)).map(([p, v]) => [p, gone.has(v) ? hm[v] ?? v : v]));
+    const left = { nodes: Object.fromEntries(nodeEntries(c.nodes).filter(([x]) => !gone.has(x))), defs: c.defs.filter((x) => x !== at) };
+    return { ok: true, code: left, names, of: rest, home: back, note: `Deleted it. What was wired into it lies loose, ${kids.length === 1 ? "a part" : "each a part"} of its own.` };
+  }
+  if (code.nodes[id]?.kind === "hole" && !(lb && id === root)) return { ok: false, reason: "it's an empty input: nothing to delete" };
   if (lb && (id === at || id === root || id === lb.body)) {
     const r = dropLoose(code, of, home, at);
     return { ok: true, code: r.code, names, of: r.of, home: r.home, note: "Threw the loose part away. Undo brings it back." };

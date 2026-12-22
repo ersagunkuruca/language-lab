@@ -84,6 +84,33 @@ test("Delete takes out one node: what fed it lies loose, and wires back in", asy
   assert.ok(!gone.code.nodes.hi);
 });
 
+test("Delete on a loose part's top node takes that node alone: what fed it lies loose (I9023)", async () => {
+  // Ersagun 12-22: deleting one loose node threw the whole loose tree away.
+  const T = await import("../../editor/typed.ts");
+  const { code, names } = greet();
+  const u = T.unwire(code, names, infer(code, baseNames(names)), "greet", {}, {}, "outer");
+  if (!u.ok) assert.fail(u.reason);
+  const [part] = looseOf(u.code, u.of!, "greet");
+  const lam = u.code.nodes[(u.code.nodes[part] as NodeOf<"def">).body!] as NodeOf<"lambda">;
+  const top = lam.body;
+  assert.equal((u.code.nodes[top] as Call).args.length, 2, "the loose ++ on top");
+  const d = T.deleteOne(u.code, u.names, infer(u.code, baseNames(u.names)), "greet", u.of!, u.home!, top);
+  if (!d.ok) assert.fail(d.reason);
+  assert.ok(!d.code.nodes[top] && !d.code.nodes[part], "the ++ is gone");
+  const parts = looseOf(d.code, d.of!, "greet");
+  assert.equal(parts.length, 2, "\"Hi \" and name ++ \"!\" are each left");
+  assert.ok(d.code.nodes.hi && d.code.nodes.inner && d.code.nodes.bang);
+  assert.equal(infer(d.code, baseNames(d.names)).errors.length, 0);
+  const inner = d.code.nodes[(d.code.nodes[parts[1]] as NodeOf<"def">).body!] as NodeOf<"lambda">;
+  assert.equal(d.home![inner.params[0]], "name", "its input still stands for greet's name");
+
+  // A loose part of one node goes, as before.
+  const leaf = (d.code.nodes[parts[0]] as NodeOf<"def">).body!;
+  const one = T.deleteOne(d.code, d.names, infer(d.code, baseNames(d.names)), "greet", d.of!, d.home!, leaf);
+  if (!one.ok) assert.fail(one.reason);
+  assert.deepEqual(looseOf(one.code, one.of!, "greet"), [parts[1]]);
+});
+
 test("pulling a value off its input leaves the input a hole and the value loose", async () => {
   const T = await import("../../editor/typed.ts");
   const { code, names } = greet();
