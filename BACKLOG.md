@@ -39,7 +39,7 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
-| I9032 | The Selected panel's comment box keeps the last node's comment, and the text cursor stays in it, when another node is selected. Typing then gave the new node a comment. It should show the selected node's own comment, or an empty box. High: it writes to the wrong node. | Ersagun trying the graph, 2026-12-22 | 2026-12-22 |
+| I9032 | The Selected panel's comment box keeps showing the last node's comment, with the text cursor still in it, after another node is selected: the box doesn't update (the comment itself stays on its own node, Ersagun 2026-12-22). It should show the selected node's own comment, or an empty box. | Ersagun trying the graph, 2026-12-22 | 2026-12-22 |
 | I9031 | A node widened by its comment can't be resized narrower with its handle, even back to the width it had. | Ersagun trying the graph, 2026-12-22 | 2026-12-22 |
 | I9033 | Frames inside frames can't be told apart: no border, no shade. Ersagun's taste: no borders; alternate the shade per depth, or a box shadow. | Ersagun trying the graph, 2026-12-22 | 2026-12-22 |
 | I9034 | Remove the type label floating over a tuple's thick edge ("a, a where a is a Number") and the click that splits the edge into its parts (DECIDED, Ersagun 2026-12-22: "Let's get rid of it"). The thick edge stays: he likes it. A type is shown on hover or in the Selected panel. | Ersagun trying the graph, 2026-12-22 | 2026-12-22 |
