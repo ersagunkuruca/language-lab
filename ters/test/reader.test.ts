@@ -815,3 +815,19 @@ test("a short unknown name isn't offered unrelated short names", () => {
   const r = fillValue(open, names, infer(open, names), re.id, "q", escape);
   assert.equal(r.ok ? "" : r.reason, "nothing is named q here");
 });
+
+// I9024: a fold names the rest's result tail′ (toplevel.ts), which a
+// keyboard can't type: tail' is read as it where only tail′ is named.
+test("a name with a prime is typed with '", () => {
+  const p = loadProgram(join(root, "examples", "sort"));
+  const { code } = p, names = p.pres.names, insert = p.named("insert");
+  const arm = nodeValues(code.nodes).find((n): n is NodeOf<"arm"> => n.kind === "arm" && n.results.some((r) => !!r && names[r] === "tail′") && subtree(code, insert).includes(n.id))!;
+  assert.ok(arm);
+  const open = replace(code, arm.body, () => ({ kind: "hole" }));
+  const info = infer(open, names);
+  const typed = fillValue(open, names, info, arm.body, "cons(head, tail')", insert);
+  const written = fillValue(open, names, info, arm.body, "cons(head, tail′)", insert);
+  assert.ok(typed.ok && written.ok, !typed.ok ? typed.reason : "");
+  if (!typed.ok || !written.ok) return;
+  assert.equal(renderLet(typed.code, { ...p.pres, names: typed.names }, insert), renderLet(written.code, { ...p.pres, names: written.names }, insert));
+});
