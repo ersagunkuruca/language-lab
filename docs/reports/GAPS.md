@@ -9,7 +9,7 @@ gap below gets its evidence, a fix and a rank.
 
 The programs are original, written for this purpose.
 
-**Rounds so far (2026-12-17):** 1 calc, 2 Countdown and chapters, 3
+**Rounds so far (2026-12-24):** 1 calc, 2 Countdown and chapters, 3
 ledger, 4 the guitar pedal, 5 routes, 6 notebook, 7 sheet (written in the
 editor), 8 board (a page, written in the editor), 9 machine (an assembler
 and interpreter, on every target), 10 clinic (a simulation, written in
@@ -21,8 +21,9 @@ scan (regular expressions made automata), 20 strings, 21 mini, 22 mnist,
 23 bazaar, 24 typeset, 25 larder (exact fractions, and lines read by
 running their printers backwards), 26 rebuild (an incremental build as
 Cells formulas), 27 quorum (a replicated store in a simulated world), 28
-distances (Levenshtein against SIMD, bit-vectors and a GPU) and 29 marks
-(Markdown to HTML through pipes and handlers). Each round's gaps are
+distances (Levenshtein against SIMD, bit-vectors and a GPU), 29 marks
+(Markdown to HTML through pipes and handlers) and 30 plotter (filled
+outlines on Fixed numbers written as a PNG). Each round's gaps are
 below, as written then. The gaps still open are rows in BACKLOG.md, lane
 C (C30, C31, C59, C63, C64, C70 to C73, C85 to C88, C91 to C96), and the next round's
 program is chosen when the weekly round is due.
@@ -7067,3 +7068,128 @@ say. (c) `if … else { … }; more` as a step is refused: the `if` went into
 a definition of its own (`nav`). (d) `length` of an Optional is refused
 (right: an Optional isn't a collection; `has key` matches instead). (a)
 to (c) are I1406.
+
+## Round 30: plotter, filled outlines on Fixed numbers written as a PNG (2026-12-24)
+
+`compiler/gaps/plotter` reads a scene of filled outlines (lines,
+quadratic curves, circles, rectangles; the nonzero and even-odd rules;
+colours with opacity), paints it with coverage from four scanlines a row,
+and writes the canvas as a PNG through `write bytes`: a zlib stream of
+stored deflate blocks, its Adler-32 and each chunk's CRC-32.
+
+It is the first round on Fixed numbers (every coordinate, crossing and
+share of a pixel is a Fixed, so the image has the same bits on every
+target), on Word32 (the CRC-32 table and its steps), on Bytes and on
+writing a binary file through the Files effect. **107 definitions** (12
+types, 95 functions and values).
+
+It was written through the MCP (`gaps-round30/drive.ts` and
+`gaps-round30/plotter.txt` in the project's files), one `define` and one
+`replace` each; three things had to be written another way (PL5).
+
+Files:
+- `compiler/gaps/plotter/`: the program, its README (credits) and
+  `scene.txt`, a hill, a sun, a window with a hole by the even-odd rule
+  and a ribbon.
+- `compiler/gaps/plotter.ideal.js`: by hand, Fixed steps held in plain
+  JS numbers (exact under 2⁵³ steps) with BigInt only for a product or a
+  quotient, a Float64Array for a row's coverage, a Uint8Array canvas and
+  the PNG written into one buffer.
+- `compiler/gaps/plotter.ts`: the evaluator, the core IR's module and the
+  hand JavaScript in one process, each writing into memory, and `scene`,
+  made-up scenes with every kind of shape, see-through colours and
+  corners on quarters of a pixel, some past the canvas.
+- `compiler/test/plotter.test.ts`: the three print the same and write the
+  same bytes; the PNG inflates and its pixels are what source over gives.
+- `compiler/gaps/bench-plotter.ts`: the table below.
+
+**Correctness.** No gaps. The evaluator, the core IR's module, `ters
+native` and `ters wasi` print the same and write the same PNG to the byte
+as the hand JavaScript on the sample, on 40 made-up scenes (evaluator and
+core in process) and on 8 more as processes (native and WASI), and exit
+the same way on usage and scene errors. The PNGs read back (the test
+inflates the sample's, which checks the Adler-32, and its chunks'
+CRC-32s match Python's zlib).
+
+### Results
+
+```
+width x shapes   evaluator        core (JS)          hand JS
+   32 x 8        598.6 ms 164x     16.7 ms   4.6x      3.7 ms
+  128 x 24                        221.6 ms  15.8x     14.0 ms
+  512 x 64                       4255.0 ms  26.9x    158.0 ms
+```
+
+`node compiler/gaps/bench-plotter.ts` on main of 2026-12-24 (58e11204),
+median of 3 after a warm-up, in process. As processes, start-up included:
+
+```
+                 hand JS   ters compile   ters native   ters wasi
+128 x 24 (96 rows)  0.07 s      0.34 s        0.12 s       0.33 s
+512 x 64 (384 rows) 0.23 s      3.58 s        2.04 s       4.90 s
+```
+
+The core module's profile on 512 x 64 (`node --cpu-prof`, 4.7 s): the
+library's list trees 33% (`list tree balance` 12%, `without first` 5%,
+`map` 4%, `onto` 3%, …), the collector 12%, Int arithmetic on BigInts
+(int.ts `big`, `norm`, `mul`, `shiftDown`) 10%, `paint row` 10%, `covered`
+6%, hash tables (table.ts and `table update at`) 8%, `crc over` 3%.
+Native under callgrind on 128 x 24: the list tree functions are 58% of
+the instructions, `lab_new` 11%.
+
+### The gaps, ranked
+
+**PL1. Every List is a balanced tree.** The chooser keeps one
+representation per type, and gives every List of the program `tree of
+List` (`represented()`'s picks: "List as tree of List", "Map as hash
+table"). plotter's positional uses are few (`take` and `drop` in `stored`,
+`item at` on a line's words); the rest of its lists are built by `cons`,
+`append` and `flatten` and walked once by a match: the 786,816 bytes of
+the scanlines on 512 x 64, the edges every scanline maps over, the
+crossings it sorts. Each cons is a rebalance and each match a `without
+first`: 33% of the JavaScript profile and 58% of native's instructions.
+The hand code has typed arrays. The fix: choose per list, not per type,
+as the chooser's split already does for programs with Bytes (C188, C192)
+and for Maps' key types (C358): the byte lists as arrays written front to
+back, the edges and crossings as plain lists or arrays, a tree only where
+a list is cut by position more than it is walked. Measure first which use
+picked the tree. (I1600)
+
+**PL2. In JavaScript an Int past 2²⁸ is a BigInt, so every Fixed is.** A
+Fixed is an Int of steps of 2⁻³², so any coordinate of a pixel or more is
+over 2³² steps, and int.ts' `small` (|x| < 2²⁸) sends each +, −, <, · and
+shift through BigInt: 10% of the profile in int.ts, and much of the
+collector's 12% in BigInts made and dropped. The hand code keeps steps in
+doubles, exact while under 2⁵³, and needs BigInt only for a product or a
+quotient (up to 2⁸⁸). The fix: small Ints up to 2⁵³ in JavaScript (add,
+subtract, compare and shifts are exact there; multiply checks that the
+product stays under 2⁵³), or Fixed's own lowering with a double for its
+steps and a 128-bit product, as C has. (I1601)
+
+**PL3. Maps keyed by a dense range of Ints are hash tables.** The canvas
+is `Map Int Paint` keyed by y · width + x, and each row's coverage `Map
+Int Fixed` keyed by x; every pixel painted is an `update at` and a `put`
+in a table, and every row's coverage is read back with `entries of`: 8%
+of the profile. The hand code has a Float64Array of the row and a
+Uint8Array of the canvas. The fix: a Map with Int keys that int ranges
+(int-ranges.ts) bound to 0 up to n, built by `put` and `update at` and
+read by `value at` and `entries of`, as an array with a mark for each key
+held. (I1602)
+
+**PL4. Native is 9x the hand JavaScript and WebAssembly 21x.** On 512 x 64
+native takes 2.04 s and WASI 4.90 s, against 0.23 s. Native has the same
+trees (PL1) with a `lab_new` for each node. No row of its own: measure
+again after PL1.
+
+**PL5. Writing it.** (a) Fixed has no Rounding, so `whole part` and
+`floor` refuse a Fixed; and the refusal blamed another operation
+("multiply needs Float64 or Int or Float32 or Algebraic or Rational here,
+got Fixed"). Written `shifted down(x.steps, 32)`. (b) A Fixed can't be
+written as a literal: a sixteenth is `fixed(268435456)`, √2/2
+`fixed(3037000499)`. A literal where a Fixed is needed could be read as
+the Fixed at or below it, rounded once, as a Float32 literal is. (c) A
+constant built by a map whose function counts an Int down (`crc steps(c,
+k - 1)`) is refused as Diverge, by design, but the message also offered
+`map needs (Float64) -> a` (range read as Float64's); the eight steps were
+written out. (a)'s Rounding is I1603, (b) I1604, and the two messages
+I1605.
