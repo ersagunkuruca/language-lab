@@ -89,3 +89,43 @@ test("plotter: numbers with zeros in front read as written (I9050)", () => {
   assert.deepEqual(at("01.0625").wrote, at("1.0625").wrote);
   assert.deepEqual(at("1.06250").wrote, at("1.0625").wrote);
 });
+
+// The picture of a shape, not of how its outline is written (fourth outside
+// review, 2026-12-26, I9045). The three ways agreeing can't show these:
+// they shared a crossing that rounded the product before dividing, so a
+// straight edge split at its exact middle moved a pixel by 16 levels.
+const pixels = (s: string) => {
+  const r = all(["s", "o"], { s });
+  const png = Buffer.from(r.wrote["o"], "hex");
+  return inflateSync(png.subarray(8 + 25 + 8, 8 + 25 + 8 + png.readUInt32BE(8 + 25)));
+};
+const filled = (size: string, rule: string, paths: [number, number][][], colour = "0 0 0 255") =>
+  `size ${size}\ncolour ink ${colour}\nfill ink ${rule}\n${paths.map((p) => p.map(([x, y], i) => `${i ? "line" : "move"} ${x} ${y}`).join("\n")).join("\n")}\nend\n`;
+
+test("plotter: a straight edge split at its middle draws the same (I9045)", () => {
+  // The review's scene: one pixel, an edge one step from level.
+  const y0 = "0.12499999976716935634613037109375", y1 = "0.12500000023283064365386962890625";
+  const one = (mid: string) => `size 1 1\ncolour ink 0 0 0 255\nfill ink nonzero\nmove 0 ${y0}\n${mid}line 0.5 ${y1}\nline 0 1\nend\n`;
+  assert.deepEqual(pixels(one("line 0.25 0.125\n")), pixels(one("")));
+  // And edges of every slope, each split at its middle.
+  const shape: [number, number][] = [[0.5, 0.25], [7.75, 1.125], [6.375, 7.5], [1.0625, 5.5]];
+  const split = shape.flatMap((p, i) => { const q = shape[(i + 1) % shape.length]; return [p, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as [number, number]]; });
+  assert.deepEqual(pixels(filled("8 8", "nonzero", [split])), pixels(filled("8 8", "nonzero", [shape])));
+});
+
+test("plotter: reversed, started elsewhere, moved by whole pixels or under a clear shape, the picture stays (I9045)", () => {
+  const shape: [number, number][] = [[0.5, 0.25], [5.75, 1.125], [4.375, 5.5], [1.0625, 3.5]];
+  const hole: [number, number][] = [[2, 2], [3.5, 2.25], [3, 3.25]];
+  const base = pixels(filled("8 8", "nonzero", [shape, hole]));
+  // Every contour reversed: the winding changes sign, nonzero doesn't see it.
+  assert.deepEqual(pixels(filled("8 8", "nonzero", [[...shape].reverse(), [...hole].reverse()])), base);
+  // Started at another corner.
+  assert.deepEqual(pixels(filled("8 8", "nonzero", [[...shape.slice(2), ...shape.slice(0, 2)], hole])), base);
+  // Moved by (2, 1): the same rows and columns, moved.
+  const moved = pixels(filled("8 8", "nonzero", [shape, hole].map((p) => p.map(([x, y]) => [x + 2, y + 1] as [number, number]))));
+  const at = (raw: Buffer, x: number, y: number) => [...raw.subarray(y * 33 + 1 + 4 * x, y * 33 + 5 + 4 * x)];
+  for (let y = 0; y < 6; y++) for (let x = 0; x < 6; x++) assert.deepEqual(at(moved, x + 2, y + 1), at(base, x, y), `${x}, ${y}`);
+  // A shape of a colour that can't be seen, drawn over it: the same bytes.
+  const clear = filled("8 8", "nonzero", [shape, hole]) + "colour none 255 0 0 0\nfill none nonzero\nmove 0 0\nline 8 0\nline 8 8\nend\n";
+  assert.deepEqual(pixels(clear), base);
+});

@@ -123,7 +123,7 @@
 "j0t2772v4lo68080bjfa5m0t53": "The edge from a to b, or none if it is level.",
 "j6mdrbanj60vj770h515j32sm7": "v / 255, rounded to the nearest.",
 "j8el7ch5d330lakokaes75o5k4": "The canvas: the pixels painted, by y times the width plus x, and what each shape did, newest first.",
-"j8lomkfnsonr1me28rddb5pafe": "Where a scanline at y crosses an edge, if it does: an edge holds its top and not its bottom.",
+"j8lomkfnsonr1me28rddb5pafe": "Where a scanline at y crosses an edge, if it does: an edge holds its top and not its bottom. Worked out in steps, multiplied before dividing, so nothing is rounded before the one division (a straight edge split at its middle crosses where it did).",
 "j8ogmrvr0jp03jenan04qo8c39": "`close`: the edge back to where the outline began.",
 "jcipt79bsaq7mtrh8rla23ukd0": "The whole number at or below.",
 "jj6d97uvevpktagd5k2a233m1s": "A path's step outside a fill.",
