@@ -949,6 +949,13 @@ const hasHole = (code: Code, d: Id) => !!code.nodes[d] && subtree(code, d).some(
 function holdType(next: Code): string {
   const d = ui.def, info = typesOf();
   if (!info || doc.signatures?.[d] || held[d] || hasHole(doc.code, d) || !hasHole(next, d)) return "";
+  // Nothing uses it yet: no caller for its type to keep working, so a
+  // definition being written isn't held (I9027: a new function's type was
+  // held when he cleared its match to write a fold, and refused the fold).
+  // A swap's hole stands where a function was, its inputs kept: the
+  // palette offers what keeps the type, used or not (editing-2 swapAndUndo).
+  const swapping = subtree(next, d).some((x) => { const n = next.nodes[x]; return isCall(n) && next.nodes[n.fn]?.kind === "hole"; });
+  if (!swapping && !T.usedOutside(next, d)) return "";
   // An edit to its inputs changes its type on purpose.
   const inputs = (c: Code) => { const n = c.nodes[d], b = n?.kind === "def" && n.body ? c.nodes[n.body] : null; return b?.kind === "lambda" ? b.params.join() : ""; };
   if (inputs(doc.code) !== inputs(next)) return "";
