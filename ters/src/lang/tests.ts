@@ -13,14 +13,14 @@
 
 import type { Code, Id, NodeOf } from "../model.ts";
 import type { Names } from "../presentation.ts";
-import type { Info } from "./infer.ts";
+import { implementationOf, type Info } from "./infer.ts";
 import { discharge } from "./ledger.ts";
 import { bool, makeRunner, runProgram, showerFor, toList, unit, type Data, type Runtime, type Value, type World } from "./run.ts";
-import { ABORT_OP, BOOL, CHECK, CHECK_OP, FALSE, LIST, TRUE, UNIT } from "./std.ts";
+import { ABORT_OP, BOOL, CHECK, CHECK_OP, DIVISION, FALSE, LIST, READING, TRUE, UNIT } from "./std.ts";
 import { Lang } from "./dsl.ts";
 import { CHOICE, instantiate, INT, NUMBER, STRING, type Type } from "./types.ts";
 import { parseValue } from "./values.ts";
-import { fractionCase } from "./prelude-ids.ts";
+import { fractionCase, RATIONAL_TYPE_ID } from "./prelude-ids.ts";
 import { withNodes } from "../model.ts";
 
 export const TEST_HANDLES = discharge("a test run by ters test", [CHECK, CHOICE],
@@ -32,7 +32,7 @@ export function smallValues(t: Type, code: Code, depth = 3, exact?: (v: number) 
   // A law for any type is tried at Int, as QuickCheck and SmallCheck
   // default a type variable to one type. A number a written decimal is
   // among (`exact`) is an exact fraction where nothing settles it (L299),
-  // so there it is tried at fractions: markov-page's weather, 0.9 · sunny
+  // and so is a whole one that is divided (L299r, exactWhenOpen), so there it is tried at fractions: markov-page's weather, 0.9 · sunny
   // + 0.5 · rainy over any number, was given Ints, and its fractions'
   // multiply met a plain 0.
   if (t.t === "var") {
@@ -278,11 +278,22 @@ export function testInputs(code: Code, info: Info, names: Names, d: Id, saved: R
   // function sweeps the functions, not each one's inputs (T7e14c).
   const per = given && ways.some((w) => w.fns.size) ? Math.min(FN_CASES, Math.max(1, Math.floor((CASES - inputs.length) / ways.length))) : CASES - inputs.length;
   for (const w of ways) {
-    const smalls = t.params.map((p, i) => w.fns.has(i) ? [w.fns.get(i)!] : smallValues(w.s.zonk(p), code, 3, (v) => w.s.decimal.has(v)));
+    const smalls = t.params.map((p, i) => w.fns.has(i) ? [w.fns.get(i)!] : smallValues(w.s.zonk(p), code, 3, (v) => exactWhenOpen(w.s, info, v)));
     if (smalls.every((x) => x)) inputs.push(...bySize(smalls as Value[][], per));
   }
   return inputs;
 }
+
+// Whether a number type left open is made an exact fraction, as arith.ts
+// makes it (its `otherwise`): one a written decimal or a read text is
+// among, or a whole literal that is divided. rain-page's bright,
+// first(s · s / (1 − s · s), 127), was given the Int 0, and its fractions'
+// multiply met it (I9053).
+const exactWhenOpen = (s: Info["subst"], info: Info, v: number): boolean => {
+  const needs = s.needs.get(v);
+  return (s.decimal.has(v) || !!needs?.has(READING) || (s.whole.has(v) && !s.fractional.has(v) && !!needs?.has(DIVISION)))
+    && !s.numbers.has(v) && [...(needs?.keys() ?? [])].every((i) => !!implementationOf(info, i, { t: "con", id: RATIONAL_TYPE_ID, args: [] }));
+};
 
 // Each test as a definition of its own that handles its Check (T7e2), for
 // a way of running the program that has no test runner around it

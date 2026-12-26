@@ -39,7 +39,6 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
-| I9053 | inverse-law.test.ts, rain-page: `inverse undoes` crashes with "Cannot read properties of undefined (reading 'kind')". Reproduce: `cd ters && SWEEP_AT=3606 node --test --test-name-pattern=rain-page test/inverse-law.test.ts`. The same at e2b88b6 (this morning's main), so older than today; the slice rotates with SWEEP_AT, so most runs skip it. Red on Check main 122ff2a6 (run 51995990350, shard 5). | Check main | 2026-12-26 |
 | I9054 | resolve-once.test.ts takes 409 s alone at 122ff2a6 (SWEEP_AT=3606), against its 480 s limit; stopped at 480 s on Check main 122ff2a6 shard 1. nightly-times.json still says 160 s (measured 11-12). Find what grew, then make it faster or split it; don't raise the limit. | Check main | 2026-12-26 |
 | I9055 | choices.test.ts stopped at its 720 s limit on Check main 122ff2a6 (shard 2); it took 676 s on 08d92841. Time it locally, then make it faster or split it. | Check main | 2026-12-26 |
 | I9056 | shapes.test.ts stopped at 628 s on Check main 122ff2a6 (shard 9). Time it locally, then make it faster or split it. | Check main | 2026-12-26 |
