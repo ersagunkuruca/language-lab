@@ -355,6 +355,29 @@ test("an upgrade moves a use along the lineage it was taken from, once, though i
   assert.equal(previousVersion(store, h1, a), null);
 });
 
+// Names are kept by version, so H1 (A's first, B's second) has one: "B".
+// A program moving along A from H1 was told "the author renamed B → A".
+test("an upgrade reads the names a lineage had, not the name its shared version has now (I9042)", () => {
+  const { k, a, b, set, step } = twoAdds();
+  set(1, 2);
+  const v1 = step(null);
+  const h1 = v1.module.lineages![a][0];
+  set(3, 1);
+  const m = step(v1.module).module;
+  assert.deepEqual(m.named, { [a]: ["A", "A"], [b]: ["B", "B"] });
+  const { own } = callerOf(m, h1);
+  const asA = upgradeOwn(own, [m], {}, new Set(), Object.fromEntries(nodeIds(own.nodes).map((id) => [id, a])));
+  assert.equal(asA.moved.length, 1);
+  assert.deepEqual(upgradeNames(asA.moved, [m], {}).renamed, []);
+  // A rename the author made is still said.
+  k.names[a] = "A plus";
+  set(4, 1);
+  const r = step(m).module;
+  assert.deepEqual(r.named![a], ["A", "A", "A plus"]);
+  const again = upgradeOwn(asA.own, [r], {}, new Set(), asA.follows);
+  assert.deepEqual(upgradeNames(again.moved, [r], {}).renamed, [{ from: "A", to: "A plus" }]);
+});
+
 // upgrade(upgrade(P, M), M) = upgrade(P, M) along edits where lineages
 // meet, for a program following each lineage: it ends on that lineage's
 // newest, whatever the other has.
