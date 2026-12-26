@@ -79,3 +79,13 @@ test("plotter: rules, see-through colours and shapes past the edges", () => {
   assert.equal(twice("evenodd").out[1], "line 3: ink, evenodd, 4 edges, 0 pixels");
   assert.equal(twice("evenodd").out[2], "line 13: ink, nonzero, 2 edges, 2 pixels");
 });
+
+// Zeros in front of digits, in the whole part or the fraction: read whole
+// number reads only the way show writes a number, so the program read
+// "1.0625" as 1 and "01.5" as 0.5, and the hand JS didn't (I9050).
+test("plotter: numbers with zeros in front read as written (I9050)", () => {
+  const at = (x: string) => all(["s", "o"], { s: `size 4 4\ncolour ink 0 0 0 255\nfill ink nonzero\nmove 0 0\nline 4 0\nline 4 4\nline ${x} 3.5\nend\n` });
+  assert.notDeepEqual(at("1.0625").wrote, at("1").wrote);
+  assert.deepEqual(at("01.0625").wrote, at("1.0625").wrote);
+  assert.deepEqual(at("1.06250").wrote, at("1.0625").wrote);
+});

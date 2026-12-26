@@ -162,7 +162,7 @@
 "pt4pt2mrbe3fgh07tude744rpt": "A word of a line, by its place.",
 "pvl85bl40ei1e7mehohce9gaau": "A word of a line as a Fixed.",
 "q6p8hu73tkjtd186bbpdmvhljj": "`rect name x y w h`: a filled rectangle.",
-"q8guf4f5qeobk38hnccuqm7vdq": "Digits as a whole number.",
+"q8guf4f5qeobk38hnccuqm7vdq": "Digits as a whole number, zeros in front too (\"0625\" is 625): read whole number reads only the way show writes a number, so they are read after a 1 that is taken off again.",
 "qf172b8teju6ka37p3opi4thpe": "`line x y`.",
 "qgbeunmr49p7fqib9ll7hjeuuv": "A span inside the canvas, added to the row's.",
 "qraji38b3djf3ra7kh2pnpderf": "A file's lines, numbered from n.",
