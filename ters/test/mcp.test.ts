@@ -444,7 +444,7 @@ test("list patterns, `tuple(a, b) = e`, and steps on lines in a case are read as
   // M6: a tuple's parts named by a step.
   text("define", { name: "parts", kind: "function", params: ["n"] });
   const parts = text("replace", { at: "parts", find: "□", text: "tuple(a, b) = tuple(n, n * 2)\na + b" });
-  assert.match(parts, /tuple\(a#\w+, b#\w+\) = it\n/);
+  assert.match(parts, /\(a#\w+, b#\w+\) = it\n/, "a pair taken apart prints as written (I9028)");
   assert.match(text("eval", { text: "parts(5)" }), /^= 15 :/);
   // Steps on lines of their own inside a case.
   text("define", { name: "doubled first", kind: "function", params: ["xs"] });
