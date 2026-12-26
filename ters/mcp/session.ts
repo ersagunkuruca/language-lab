@@ -737,6 +737,9 @@ export class Session {
       if (!cased) return { ok: false, reason: `${parts[1]}(${parts[2]}) = … isn't read in a body: a step names a function, as in ${parts[1]} = (${parts[2]}) => ${parts[3].split("\n")[0].trim()}; ${parts[1]}(1), or Make a definition makes one beside this` };
     }
     if (parts) return this.fill(code, names, hole, `match ${[parts[3], ...lines.slice(1, next).map((l) => l.trim())].join(" ")}\n  ${parts[1]}(${parts[2]}) →\n${after.split("\n").map((l) => "    " + l).join("\n")}`, def, as);
+    // `(a, b) = e`, a pair taken apart as the view prints it (I9028).
+    const pair = /^\(([^()]*,[^()]*)\)\s*=(?![=>])\s*(\S[\s\S]*)$/u.exec(lines[0].trim());
+    if (pair) return this.fill(code, names, hole, `match ${[pair[2], ...lines.slice(1, next).map((l) => l.trim())].join(" ")}\n  (${pair[1]}) →\n${after.split("\n").map((l) => "    " + l).join("\n")}`, def, as);
     // `if c = 1 then …` isn't a step named `if c` (I1406).
     const step = /^if\s/.test(lines[0].trim()) ? null : /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*=(?![=>])\s*(\S[\s\S]*)$/u.exec(lines[0].trim());
     // A case's lines (`nil → 1`, a match's cases written at its own
