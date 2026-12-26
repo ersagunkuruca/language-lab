@@ -120,3 +120,31 @@ test("Fixed: CORDIC sin and cos, tan, exp, log and square root, evaluated and co
   assert.deepEqual(gaps, {});
   for (const [i, n] of names.entries()) if (defs[n]) assert.deepEqual(plainValue(defs[n]()), got[i], n);
 });
+
+// multiply divide fixed (I9046, fourth outside review): a · b ÷ c with the
+// steps' product kept whole, so only the quotient is rounded, down to a
+// step. The first case is the review's edge crossing: half a pixel times
+// one step over two steps is a quarter pixel, where a · b ÷ c gives 0
+// (half a step rounds to nothing first). No answer when c is 0.
+test("Fixed: multiply divide keeps the product whole, evaluated and compiled", () => {
+  const k = new Lang(LIBRARY.code);
+  const def = (name: string, body: () => Id) => { const d = k.def(name); k.define(d, body()); return d; };
+  const stepsOf = (v: Id) => k.match(v, [{ variant: FIXED_V, names: ["steps"], body: ([s]) => s }]);
+  const F = (s: bigint) => k.call(FIXED_V, k.int(Number(s)));
+  const floorDiv = (n: bigint, d: bigint) => { const q = n / d; return (n % d !== 0n && (n < 0n) !== (d < 0n)) ? q - 1n : q; };
+  const cases: [bigint, bigint, bigint][] = [
+    [ONE / 2n, 1n, 2n], [ONE / 2n, 1n, 0n], [3n * ONE, 7n * ONE, 2n * ONE], [-5n, ONE / 3n, 7n], [123456789n, -987654321n, 1000003n],
+    [ONE * 1000n, ONE * 1000n, 3n], [-ONE, -ONE, -ONE / 3n], [1n, 1n, 3n],
+  ];
+  const names = cases.map((_, j) => `case ${j}`);
+  cases.forEach(([a, b, c], j) => def(names[j], () => k.call(SHOW_ANY, k.call(lib("map"), k.call(S.all, k.thunk(() => k.call(lib("multiply divide fixed"), F(a), F(b), F(c)))), k.fn(["r"], (r) => stepsOf(r))))));
+  const code = base(k.code), info = infer(code, baseNames(k.names), undefined, checkOptions);
+  const nm = baseNames(k.names);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const r = makeRunner(code, info, { print: () => {}, names: nm });
+  const got = names.map((n) => r.value(code.defs.find((d) => nm[d] === n)!));
+  assert.deepEqual(got, cases.map(([a, b, c]) => c === 0n ? "[]" : `[${floorDiv(a * b, c)}]`));
+  assert.equal(got[0], `[${ONE / 4n}]`);
+  const { defs } = compiledEach(code, info, nm, names);
+  for (const [i, n] of names.entries()) if (defs[n]) assert.deepEqual(plainValue(defs[n]()), got[i], n);
+});
