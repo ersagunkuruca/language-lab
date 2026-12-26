@@ -44,6 +44,11 @@ function divFix(a, b) {
   if ((n % d !== 0n) && ((n < 0n) !== (d < 0n))) q -= 1n;
   return Number(q);
 }
+function floorDiv(n, d) {
+  let q = n / d;
+  if ((n % d !== 0n) && ((n < 0n) !== (d < 0n))) q -= 1n;
+  return Number(q);
+}
 const half = (x) => Math.floor(x / 2);
 const floorOf = (x) => Math.floor(x / ONE);
 
@@ -173,7 +178,9 @@ function paintAll(sc) {
         xs.length = winds.length = order.length = 0;
         for (const e of es) {
           if (!(sy < e[1]) && sy < e[3]) {
-            xs.push(e[0] + divFix(mulFix(e[2] - e[0], sy - e[1]), e[3] - e[1]));
+            // In steps, multiplied before dividing: nothing rounds before
+            // the one division (I9045).
+            xs.push(e[0] + floorDiv(BigInt(e[2] - e[0]) * BigInt(sy - e[1]), BigInt(e[3] - e[1])));
             winds.push(e[4]); order.push(order.length);
           }
         }
