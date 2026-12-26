@@ -12,7 +12,7 @@ import { checkOnce, infer } from "../src/lang/infer.ts";
 import { resolveArithmetic } from "../src/lang/arith.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { checkOptions, loadProgram } from "../src/lang/load.ts";
-import { showIn } from "../src/lang/types.ts";
+import { shownIn } from "../src/lang/types.ts";
 import { nodeIds } from "../src/model.ts";
 import { seen } from "./resolve-seen.ts";
 
@@ -42,7 +42,10 @@ for (const example of EXAMPLES) test(`${example}: resolving on the library's own
   const run = () => {
     const info = infer(p.code, p.pres.names, undefined, checkOptions);
     const r = resolveArithmetic(p.code, info, p.pres.names);
-    return seen(r.code, p.code, r.names, (id) => { const t = r.info.typeOf.get(id); return t ? showIn(t, p.pres.names, r.info.subst) : ""; });
+    // Made once for the program: showIn works out every row of the check
+    // again at each of its nodes, which was 9/10 of this file (I9054).
+    const show = shownIn(r.info.subst);
+    return seen(r.code, p.code, r.names, (id) => { const t = r.info.typeOf.get(id); return t ? show(t, p.pres.names) : ""; });
   };
   const once = run();
   checkOnce(null);

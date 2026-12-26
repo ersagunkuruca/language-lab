@@ -206,7 +206,9 @@ function deepLoopIn(ir: CoreIR, fi: number): boolean {
             case "if": return x.t;
             case "attempt": return x.t;
             case "released": return x.t;
-            case "new": case "make": return x.t;
+            // A list written out, its items consed (`[n]`, where List is as
+            // written, I9047c).
+            case "new": case "make": case "list": return x.t;
             case "let": return typeOf(x.body);
             case "rt": case "op": return typeOfE(x);
             default: return null;
