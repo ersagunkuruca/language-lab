@@ -154,6 +154,21 @@ test("where any type goes, a new function is offered, and fills", () => {
   assert.ok(!fillings(fixed, infer(fixed), sum.args[1]).some((g) => g.kind === "lambda"));
 });
 
+// Enter on `match xs` takes the first row, and it was a Bool's (I9060).
+test("a name nothing has typed is split as the program's own types first, then a List, and a Bool last", () => {
+  const k = new Lang();
+  const own = k.type("Shape", [], [["round", []], ["square", []]]).def;
+  const f = k.def("f");
+  let hole = "";
+  k.define(f, k.fn(["xs"], () => (hole = k.hole())));
+  const code = base(k.code);
+  const on = (kind: string) => fillings(code, infer(code), hole).filter((g) => g.kind === kind && "on" in g && g.on).map((g) => (g as { type: string }).type);
+  assert.deepEqual(on("match").slice(0, 5), [own, "std.list", "std.optional", "std.tuple2", "std.bool"]);
+  assert.equal(on("fold")[0], "std.list");
+  // With no value named, a Bool still comes first: that match is an if.
+  assert.equal((fillings(code, infer(code), hole).find((g) => g.kind === "match" && !g.on) as { type: string }).type, "std.bool");
+});
+
 // A definition with results has a direction its body decides, which a
 // filling can break: float64 polar with something else for its length
 // gave several answers where Trig's implementation needs one, and every
