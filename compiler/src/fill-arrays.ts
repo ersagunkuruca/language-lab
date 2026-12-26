@@ -30,6 +30,9 @@ const MAP = PRELUDE_DEFS["map"], APPEND = PRELUDE_DEFS["append"];
 // append are the array row's, the range made an array first, and a
 // taker of a list given one through `items of array` (L271c: wav of
 // beside a Sound stored so).
+// Each `filled` this pass has made, by its id: core-js.ts makes the empty
+// array one starts from with room for its items.
+export const FILLED = new Set<Id>();
 const ARRAY_ROW = LIBRARY.reps.find((r) => r.of === LIST && r.name === "array of List");
 // (Or the map from the back, standing in where its function only
 // computes: scalar.ts mapsFromBack, C408.)
@@ -85,6 +88,7 @@ export function fillArrays(code: Code, names: Names): { code: Code; names: Names
   const k = new Lang(code), nodes = copyNodes(code.nodes), gone: Id[] = [];
   const drop = (id: Id) => { dropNode(nodes, id); gone.push(id); };
   const fill = k.def("filled");
+  FILLED.add(fill);
   k.define(fill, k.fn(["array", "at", "count", "f"], (a, i, n, f) =>
     k.if(k.call(INT_OPS.less, i, n), k.call(fill, k.call(ARRAY_OPS.push, a, k.call(f, i)), k.call(INT_OPS.add, i, k.int(1)), n, f), a)));
   // A taker given the array instead: a copy of it whose `array of` its

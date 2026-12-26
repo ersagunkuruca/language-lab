@@ -31,6 +31,7 @@ import { ABORT, CONS, FALSE, NIL, NONE, PAIR_V, SOME, STATE, STATE_OPS, TRUE, UN
 import { INT_OPS } from "../../ters/src/lang/std.ts";
 import { CHOICE, DIVERGE, type Type } from "../../ters/src/lang/types.ts";
 import { envSet } from "./zero-parts.ts";
+import { PRELUDE_DEFS, writtenAs } from "../../ters/src/lang/prelude-ids.ts";
 
 type Names = Record<Id, string>;
 class Left extends Error {}
@@ -164,7 +165,7 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
   // 12-12: each path its own state, from where it chose): the state is a
   // value along the path. get state reads it, put state names the next
   // one; a choice's paths each go on from the state it had there.
-  const WITH_STATE = code.defs.find((d) => names[d] === "with state" && code.nodes[d]?.kind === "def");
+  const WITH_STATE = code.defs.find((d) => writtenAs(d) === PRELUDE_DEFS["with state"] && code.nodes[d]?.kind === "def");
   let state: Id | null = null;
   const statefulCall = (n: Node | undefined): boolean => isCall(n) && nodes[n.fn]?.kind === "ref" && ((nodes[n.fn] as NodeOf<"ref">).target === STATE_OPS.get || (nodes[n.fn] as NodeOf<"ref">).target === STATE_OPS.put);
   type K = (v: Id, sv: Id) => Id;
