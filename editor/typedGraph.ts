@@ -875,9 +875,12 @@ function build(code: Code, pres: Presentation, info: Info | null, defId: Id, hoo
         add.append(s("circle", { cx: 0, cy: portY(i), r: 5 }), s("text", { x: 0, y: portY(i) + 3.5, "text-anchor": "middle" }, "+"));
         g.append(titled(add, "Add an item to this list: click, or drag a value here"));
       });
-      rows.forEach(({ a, add }, i) => add || g.append(empty(a)
-        ? titled(s("circle", { cx: 0, cy: portY(i), r: 5, class: `inp empty${sel(a)}${errs.has(a) ? " err" : ""}`, "data-slot": a, "data-id": a }), `${holeType(a) ? `${holeType(a)}: ` : ""}empty. Click it for the palette, or drag a value onto it`)
-        : titled(s("circle", { cx: 0, cy: portY(i), r: 5, class: "inp", "data-slot": a }), typeOf(a))));
+      // An empty input takes a click a few pixels around it too: drawn
+      // small, it was a few pixels wide when zoomed out (I9022).
+      const hit = (a: Id, i: number, say: string) => titled(s("circle", { cx: 0, cy: portY(i), r: 5, class: "hit", "data-slot": a, "data-id": a }), say);
+      rows.forEach(({ a, add }, i) => add || (empty(a)
+        ? g.append(s("circle", { cx: 0, cy: portY(i), r: 5, class: `inp empty${sel(a)}${errs.has(a) ? " err" : ""}`, "data-slot": a, "data-id": a }), hit(a, i, `${holeType(a) ? `${holeType(a)}: ` : ""}empty. Click it for the palette, or drag a value onto it`))
+        : g.append(titled(s("circle", { cx: 0, cy: portY(i), r: 5, class: "inp", "data-slot": a }), typeOf(a)))));
       if (grows) {
         const add = s("g", { class: "add-inp", "data-add": id });
         add.append(s("circle", { cx: 0, cy: bh - 11, r: 6 }), s("text", { x: 0, y: bh - 7.5, "text-anchor": "middle" }, "+"));
@@ -2129,7 +2132,7 @@ function interact(canvas: Canvas, scene: Scene, hooks: GraphHooks, picked: Set<I
     // Ours (a long press) or the browser's from a touch: a tap will follow.
     if (!e.isTrusted || touching || (e as PointerEvent).pointerType === "touch") menuAt = Date.now();
     const el = e.target as Element;
-    const hole = el.closest(".pill.hole, circle.inp.empty")?.getAttribute("data-slot");
+    const hole = el.closest(".pill.hole, circle.inp.empty, circle.hit")?.getAttribute("data-slot");
     // A let node is its value's name: the same menu as a dot's.
     const src = el.closest("[data-src]")?.getAttribute("data-src") ?? el.closest("rect.letn")?.getAttribute("data-id");
     const fr = el.closest("[data-frame]")?.getAttribute("data-frame");
@@ -2232,7 +2235,7 @@ function interact(canvas: Canvas, scene: Scene, hooks: GraphHooks, picked: Set<I
     // A step done only for its effect has no value to wire: a drag moves it.
     const src = start.closest("[data-src]:not(.silent)")?.getAttribute("data-src");
     const out = start.closest("[data-out]")?.getAttribute("data-out");
-    const slot = start.closest("circle.inp")?.getAttribute("data-slot");
+    const slot = start.closest("circle.inp, circle.hit")?.getAttribute("data-slot");
     const mv = start.closest("[data-move]")?.getAttribute("data-move");
     // Alt-drag moves anything, dots included (a plain drag from a dot wires),
     // and so does a drag from a picked dot: the way to move one by touch.

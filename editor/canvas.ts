@@ -185,7 +185,7 @@ export function infiniteCanvas(key: string, cls: string, start?: () => Element[]
   let view = views.get(key);
   let shown = (_z: number) => {};
   let mapped = () => {};
-  const apply = () => { if (view) { world.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.z})`); shown(view.z); mapped(); } };
+  const apply = () => { if (view) { world.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.z})`); root.style.setProperty("--z", String(view.z)); shown(view.z); mapped(); } };
   const set = (v: View) => { view = v; views.set(key, v); apply(); };
   // Fit: the whole picture, centered both ways. Readable: never smaller than
   // READABLE, and a side that doesn't fit then starts at its top or left

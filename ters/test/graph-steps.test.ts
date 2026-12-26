@@ -230,3 +230,23 @@ test("a frame in a frame is shaded the other way (I9033)", () => {
   assert.ok(frames.some((e) => /\bdeep\b/.test(e.getAttribute("class") ?? "")), "one is shaded deeper");
   assert.ok(frames.some((e) => !/\bdeep\b|\bdef\b/.test(e.getAttribute("class") ?? "")), "the one it's in isn't");
 });
+
+test("an empty input takes a click a few pixels around it (I9022)", () => {
+  // Ersagun 12-22: right-clicking a hole was hit or miss. Zoomed out, an
+  // empty input was drawn 3 pixels across, and a click just beside it
+  // went to the node or the canvas.
+  const p = loadProgram(join(root, "examples", "queens"));
+  const safe = p.named("safe");
+  const abs = subtree(p.code, safe).find((x) => { const n = p.code.nodes[x]; return isCall(n) && p.pres.names[(p.code.nodes[n.fn] as { target?: string }).target ?? ""] === "abs"; })!;
+  const arg = (p.code.nodes[abs] as { args: string[] }).args[0];
+  const open = replace(p.code, arg, () => ({ kind: "hole" }));
+  const svg = typedGraph(open, p.pres, infer(open, p.pres.names), safe, {
+    selected: null, select() {}, open() {}, canUse: () => null, use() {}, clear() {}, addDot() {},
+    canShare: () => () => null, share() {}, at: {}, moved() {}, named: new Set(), folded: new Set(), order: true,
+  } as never).root as unknown as El;
+  const at = (cls: RegExp) => svg.all().filter((e) => e.tagName === "circle" && cls.test(e.getAttribute("class") ?? "") && e.getAttribute("data-slot") === arg);
+  assert.equal(at(/\binp empty\b/).length, 1, "the empty input is drawn");
+  const hit = at(/^hit$/);
+  assert.equal(hit.length, 1, "with a wider target over it");
+  assert.equal(hit[0].getAttribute("data-id"), arg);
+});
