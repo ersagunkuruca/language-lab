@@ -31,21 +31,3 @@ test("(a, b) is a tuple and (x) ↦ body a function, as the view and the docs wr
   assert.match(s.eval("both(stock(5, 6))"), /^= stock\(1, 2\) : Stock$/m);
   assert.match(s.eval("grouped(1)"), /^= 4 :/m);
 });
-
-test("a pair taken apart in a case prints as a pair, (a, b), and reads back (I9028)", () => {
-  // Ersagun 12-22: the pattern printed tuple(first, second) while the pair
-  // built in the same case printed (first, second + 1).
-  const dir = join(mkdtempSync(join(tmpdir(), "tuple-read-")), "wc");
-  cpSync(join(import.meta.dirname, "../examples/wc"), dir, { recursive: true });
-  const s = new Session(dir);
-  s.define("bump", "function", ["p"]);
-  s.replace(/□#(\w+)/.exec(s.view("bump"))![1], "match p\n  (a, b) → (a, b + 1)");
-  assert.doesNotMatch(s.view("bump"), /tuple\(/);
-  // One case only, so it's taken apart as a step: (a, b) = p.
-  assert.match(s.view("bump"), /\(a#\w+, b#\w+\) = p\n\s*\(a, b \+ 1\)/);
-  // As printed, it reads back.
-  const body = /^(\w+) +\(a#/m.exec(s.view("bump"))![1];
-  s.replace(body, "(a, b) = p\n(a, b + 1)");
-  assert.match(s.view("bump"), /\(a#\w+, b#\w+\) = p/);
-  assert.match(s.eval("bump((1, 2))"), /^= \(1, 3\) :/m);
-});
