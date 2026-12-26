@@ -68,10 +68,17 @@ test("shapes: checked, a shape every half second, settled on the floor, inside t
   assert.ok(coloured > 64 * 48 * 0.05, `${coloured} coloured of ${64 * 48}`);
 });
 
+// The pile of the first twenty seconds taken on to just before its first
+// shapes are forty seconds old (2,400 ticks), and over it: the ticks
+// between are left out, since a full pile's cost the test four minutes
+// (I9056).
 test("shapes: a shape stays forty seconds, then is gone", () => {
-  const ids = new Set(shapes(run(settled, 1200, 2460)).map((s) => s.id));
-  assert.ok(!ids.has(0) && !ids.has(30), "the first shapes still there");
-  assert.ok(ids.has(1200), "a shape forty seconds younger gone");
+  const ids = (h: Value) => new Set(shapes(h).map((s) => s.id));
+  const near = run(settled, 2390, 2399), before = ids(near);
+  assert.ok(before.has(0) && before.has(30), "the first shapes gone before forty seconds");
+  const after = ids(run(near, 2399, 2440));
+  assert.ok(!after.has(0) && !after.has(30), "the first shapes still there");
+  assert.ok(after.has(60) && after.has(1170) && after.has(2400), "a younger shape gone");
 });
 
 test("shapes: five bars stacked on the floor stand level (G19b)", () => {
