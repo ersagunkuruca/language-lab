@@ -797,6 +797,17 @@ function copySelected(cut = false) {
   render();
 }
 
+// What a part says, as the blocks write it: a name's own name, or the
+// text of the part's blocks.
+function partText(id: Id | null): string | null {
+  const n = id ? node(id) : null;
+  if (!id || !n) return null;
+  const named = n.kind === "ref" ? pres().names[n.target] : pres().names[id];
+  if (named && (n.kind === "ref" || n.kind === "binder" || n.kind === "def")) return named;
+  const el = document.querySelector<HTMLElement>(`.blocks-wrap [data-id="${CSS.escape(id)}"]`);
+  return el?.innerText.trim() || null;
+}
+
 function pasteIntoSelected() {
   const info = typesOf();
   if (!clip || !info || !ui.selected) return;
@@ -3091,7 +3102,17 @@ document.addEventListener("keydown", (e) => {
   }
   if ((e.metaKey || e.ctrlKey) && !typing) {
     const k = e.key.toLowerCase();
-    if (k === "c" || k === "x") { if (copyable(ui.selected)) { e.preventDefault(); copySelected(k === "x"); } return; }
+    if (k === "c" || k === "x") {
+      // Text picked in the page copies as the text it is (I9026).
+      if (window.getSelection()?.toString().trim()) return;
+      // A part copies as its text too, to paste into the Fill box: a name
+      // alone, as written (I9026: tail′ couldn't be copied from the blocks).
+      const said = k === "c" ? partText(ui.selected) : null;
+      if (said) void window.navigator.clipboard?.writeText(said).catch(() => {});
+      if (copyable(ui.selected)) { e.preventDefault(); copySelected(k === "x"); }
+      else if (said) { e.preventDefault(); ui.note = `Copied ${said}`; render(); }
+      return;
+    }
     if (k === "v" && clip && ui.selected) { e.preventDefault(); return pasteIntoSelected(); }
   }
   // The keyboard reaches the program: Tab and Shift+Tab step through its
