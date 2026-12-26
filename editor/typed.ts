@@ -204,6 +204,15 @@ export function groupBlocks(bs: Blk[], groups: Groups, mark: WeakMap<Blk, Id>): 
 // the edit needs, so the editor can offer to write one (BACKLOG E140).
 export type TEdit = { ok: true; code: Code; names: Names; select?: Id; note: string; choices?: { label: string; edit: TEdit }[] } | { ok: false; reason: string; missing?: Info["errors"][number]["missing"] };
 
+// What "where a is a Number" means, for the ⓘ beside a type that says it
+// (I9030: a count written 1 and + 1 showed as "b is a Number", not Int).
+// null for a type that leaves no number open.
+export function numberTip(type: string): string | null {
+  const m = /(?:where |, and )(\w+(?:, \w+)*) (?:is a Number|are Numbers)\b/.exec(type);
+  if (!m) return null;
+  return `${m[1]} can be any kind of number: each use picks one, such as Int or Float64. A whole number that no use picks for is an Int.`;
+}
+
 // Names for messages: the library's and the presentation's, under the
 // program's own (which are what edits change and store).
 let display: Names = {};

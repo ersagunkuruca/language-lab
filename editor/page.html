@@ -298,7 +298,7 @@ body.resizing { user-select: none; }
 .type-args:not(:empty) { display: flex; flex-wrap: wrap; gap: 4px; padding-left: 6px; border-left: 2px solid var(--line); }
 .sub-head { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-weight: 600; color: var(--fg); }
 .sub-head .slink { font-weight: 600; }
-.sub-head .tip { border: 0; background: none; padding: 0; color: var(--muted); font-size: 12px; cursor: help; }
+.sub-head .tip, .typeline .tip { border: 0; background: none; padding: 0; color: var(--muted); font-size: 12px; cursor: help; }
 .field-head { display: flex; align-items: baseline; gap: 6px; }
 .file-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .run-files textarea { font: 12px var(--font-code); white-space: pre; overflow: auto; resize: vertical; }
@@ -322,7 +322,7 @@ body.resizing { user-select: none; }
 .field-head .arg-names { font: 11px var(--font-code); color: var(--faint); }
 .field-head .link { margin-left: auto; background: none; border: 0; padding: 0; font: inherit; color: var(--accent, inherit); text-decoration: underline; cursor: pointer; }
 .field-head .file-tag, .sub-head .file-tag { margin-left: auto; font: 400 11px var(--font-code); color: var(--muted); }
-.sub-head .tip-note { flex: 1 1 100%; margin: 2px 0 0; font-weight: 400; color: var(--muted); font-size: 13px; }
+.sub-head .tip-note, .typeline + .tip-note { flex: 1 1 100%; margin: 2px 0 0; font-weight: 400; color: var(--muted); font-size: 13px; }
 input, textarea { width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; background: var(--canvas); color: var(--fg); font-size: 13px; }
 textarea { resize: vertical; }
 /* A comment reads as prose, as tall as its text (E288). */
