@@ -217,3 +217,12 @@ test("where a definition's result is open, only what its callers can use is offe
   // What a whole check would refuse (true, a Bool) isn't offered.
   assert.ok(!offered.some((o) => "target" in o && o.target === "std.bool.true"));
 });
+
+test("a type with an open number says what the number can be (I9030)", async () => {
+  const { numberTip } = await import("../../editor/typed.ts");
+  // Run lengths' count, as Ersagun met it on 12-22: written 1 and + 1.
+  assert.match(numberTip("List (a, b) where a has =, and b is a Number")!, /^b can be any kind of number: .* is an Int\.$/);
+  assert.match(numberTip("(a, b) -> a where a, b are Numbers")!, /^a, b can be /);
+  assert.equal(numberTip("List Int"), null);
+  assert.equal(numberTip("(a) -> Text where a has Show"), null);
+});

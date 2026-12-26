@@ -35,7 +35,7 @@ import * as T from "./typed.ts";
 import { typedGraph, type GraphView, type MenuTarget } from "./typedGraph.ts";
 import { builtinName, builtinOf, definitionOf } from "./define.ts";
 import { follow, type Pos } from "./canvas.ts";
-import { edit, fileTag, gesturesTip, growing, h, head, type Kid } from "./dom.ts";
+import { edit, fileTag, gesturesTip, growing, h, head, tip, type Kid } from "./dom.ts";
 import { guide } from "./guide.ts";
 import { navigatorPanel } from "./navigator.ts";
 import { runPanel } from "./runPanel.ts";
@@ -1464,7 +1464,10 @@ function typedInspector(namer: Namer, p: Presentation, info: T.Info): HTMLElemen
   const ops = isCall(upn) ? implementationOps(doc.code, upn.fn) : null;
   const at = ops ? /^(\S+) (.+)$/.exec(T.typeOf(info, up!.parent, names) ?? "") : null;
   if (ops && at && up?.index !== undefined) out.append(h("div", { class: "typeline", title: `What ${at[1]}'s ${names[ops[up.index]] ?? "operation"} does for a ${at[2]}: write it as a function, or pick one that fits` }, h("span", {}, "for"), h("code", {}, `${names[ops[up.index]] ?? "operation"} at ${at[2]}`)));
-  else if (t) out.append(h("div", { class: "typeline" }, h("span", {}, "type"), h("code", {}, t)));
+  else if (t) {
+    const why = T.numberTip(t), [b, note] = why ? tip(why) : [null, null];
+    out.append(h("div", { class: "typeline" }, h("span", {}, "type"), h("code", {}, t), b), ...(note ? [note] : []));
+  }
   // Which of a shared name's meanings a call took (E223).
   const took = T.tookType(doc.code, info, names, id);
   if (took) out.append(h("div", { class: "typeline", title: "Several things have this name: this is the one the types picked" }, h("span", {}, "calls"), h("code", {}, took)));
