@@ -49,7 +49,15 @@ export interface Module {
   // whole life (SHARING.md §1, L110). Old versions stay in the module, so
   // a program that uses one keeps running; only the newest is offered.
   // What replaces what is read from here (`replacing`), never written.
+  // A version can be in many lineages: content addressing gives two
+  // definitions that come to the same code one id, so B's next version can
+  // be A's last. So a lineage is never found from a version alone.
   lineages?: Record<Id, Id[]>;
+  // The lineages it offers, in order; exports are each one's newest. Kept
+  // because two lineages can share their newest version, so the exports
+  // alone don't say which lineages they stand for. Read as the lineages
+  // whose newest is exported when a module has none.
+  offers?: Id[];
   // A store's only (L114a): each lineage's author's public key, pinned the
   // first time the program took it, so a log rewritten under another key
   // is refused (cli/logs.ts).
@@ -186,26 +194,39 @@ export function addVersions(kept: Versions, code: Code, defs: Id[]): Versions {
 // keeps every old version (published code is never deleted) and offers
 // only each lineage's newest. Publishing what didn't change changes nothing.
 // `basePins`: the pins of library definitions it uses, which travel with it.
-export function publishVersion(prev: Module | null, title: string, code: Code, names: Names, defs: Id[], base: Code, basePins: Pins = {}, comments: Comments = {}, held: readonly string[] = []): Result<{ module: Module; added: Id[] }> {
+export interface Added { lineage: Id; version: Id }
+export function publishVersion(prev: Module | null, title: string, code: Code, names: Names, defs: Id[], base: Code, basePins: Pins = {}, comments: Comments = {}, held: readonly string[] = []): Result<{ module: Module; added: Added[] }> {
   const all = prev ? merge(code, prev.code) : code;
   const p = publish(all, names, defs, merge(base, ...(prev ? [prev.code] : [])), true);
   if (!p.ok) return p;
   const lineages: Record<Id, Id[]> = Object.fromEntries(Object.entries(prev?.lineages ?? {}).map(([l, vs]) => [l, [...vs]]));
-  const added: Id[] = [];
+  const added: Added[] = [];
   for (const [draft, id] of p.rename) {
     if (!isPublished(id) || id.includes(":") || code.nodes[draft]?.kind !== "def") continue;
     // A version published again after a newer one (an edit undone) is the
     // newest again.
     const vs = (lineages[draft] ??= []);
-    if (vs.at(-1) !== id) { if (vs.includes(id)) vs.splice(vs.indexOf(id), 1); vs.push(id); if (!added.includes(id)) added.push(id); }
+    if (vs.at(-1) !== id) { if (vs.includes(id)) vs.splice(vs.indexOf(id), 1); vs.push(id); added.push({ lineage: draft, version: id }); }
   }
-  const newestOf = (d: Id) => { const l = lineageOf(lineages, d); return l ? lineages[l].at(-1)! : d; };
-  const offered = [...new Set([...defs.map((d) => p.rename.get(d) ?? d), ...(prev?.exports ?? [])].map(newestOf))];
+  // Each lineage offered, by the draft it is, never by its version: a
+  // version can be another lineage's too (an older one of A's that B now
+  // has), and found from it B would be offered as A.
+  const offers = [...new Set([...defs.filter((d) => lineages[d]), ...offeredBy(prev)])];
+  const offered = [...new Set([...offers.map((l) => lineages[l].at(-1)!), ...defs.filter((d) => !lineages[d]).map((d) => p.rename.get(d) ?? d)])];
   const kept = [...new Set([...(prev?.code.defs ?? []), ...p.published])];
   const pins = { ...basePins, ...(prev?.pins ?? {}), ...p.pins };
   const m = makeModule(title, p.code, layer<Names>(prev?.names ?? {}, p.names), offered, pins, { ...(prev?.comments ?? {}), ...renameKeys(comments, p.rename) }, kept);
   const decisions = heldDecisions(prev?.decisions ?? [], held, p.rename, m.code);
-  return { ok: true, module: { ...m, std: { ...(prev?.std ?? {}), ...m.std }, lineages, ...(decisions.length ? { decisions } : {}) }, added };
+  return { ok: true, module: { ...m, std: { ...(prev?.std ?? {}), ...m.std }, lineages, offers, ...(decisions.length ? { decisions } : {}) }, added };
+}
+
+// The lineages a module offers: as it says, or, from before it said, those
+// whose newest it exports.
+export function offeredBy(m: Module | null): Id[] {
+  if (!m) return [];
+  if (m.offers) return m.offers;
+  const ls = m.lineages ?? {};
+  return Object.keys(ls).filter((l) => m.exports.includes(ls[l].at(-1)!));
 }
 
 // A held line's subject: the id it is about (a type's, a call's).
