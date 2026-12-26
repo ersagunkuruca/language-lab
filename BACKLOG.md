@@ -40,7 +40,6 @@ New items land here until the next triage gives them a lane and a priority.
 | id | item | source | added |
 |---|---|---|---|
 | I9055 | choices.test.ts stopped at its 720 s limit on Check main 122ff2a6 (shard 2); it took 676 s on 08d92841. Time it locally, then make it faster or split it. | Check main | 2026-12-26 |
-| I9056 | shapes.test.ts stopped at 628 s on Check main 122ff2a6 (shard 9). Time it locally, then make it faster or split it. | Check main | 2026-12-26 |
 | I9057 | branches-wasm.test.ts stopped at 480 s on Check main 122ff2a6 (shard 4) and on 8193f744; 342 s locally on 12-26. Its limit comes from its last run's seconds, so a fast slice sets a low limit for a slow one: check limitFor against the file's full time, then split if it is still near. | Check main | 2026-12-26 |
 | I9058 | inverse-law.test.ts, lights-page: `lifted` of a room doesn't undo; f(z) isn't f(x) for any z found. Reproduce: `cd ters && SWEEP=all node --test --test-name-pattern=lights-page test/inverse-law.test.ts`. Older than I9053's fix, on slices of the examples Check main hasn't reached lately. | Found by the whole sweep run for I9053 | 2026-12-26 |
 | I9059 | inverse-law.test.ts, mnist-page: `decimal log` at 3 doesn't undo (before I9053's fix the same test stopped at "the answer is too big for a Float64"). Reproduce: `cd ters && SWEEP=all node --test --test-name-pattern=mnist-page test/inverse-law.test.ts`. | Found by the whole sweep run for I9053 | 2026-12-26 |
