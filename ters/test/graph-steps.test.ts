@@ -222,3 +222,11 @@ test("a wire carrying a tuple is one thick wire with nothing written on it (I903
   assert.ok(svg.all().some((e) => /\bbundle\b/.test(e.getAttribute("class") ?? "")), "a tuple's wire is drawn thick");
   assert.ok(!svg.all().some((e) => /\bbundle-l\b|\bstrand\b/.test(e.getAttribute("class") ?? "") || e.getAttribute("data-fan")));
 });
+
+test("a frame in a frame is shaded the other way (I9033)", () => {
+  // Ersagun 12-22: frames inside frames couldn't be told apart; no borders.
+  const { svg } = draw("chapters", "main");
+  const frames = svg.all().filter((e) => e.tagName === "rect" && e.getAttribute("data-frame"));
+  assert.ok(frames.some((e) => /\bdeep\b/.test(e.getAttribute("class") ?? "")), "one is shaded deeper");
+  assert.ok(frames.some((e) => !/\bdeep\b|\bdef\b/.test(e.getAttribute("class") ?? "")), "the one it's in isn't");
+});
