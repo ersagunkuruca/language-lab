@@ -686,6 +686,11 @@ html.scrubbing, html.scrubbing * { cursor: ew-resize !important; user-select: no
 .ctx-item { display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--fg); font: 13px var(--font-ui); cursor: pointer; }
 .ctx-item:hover:not([aria-disabled]), .ctx-item:focus-visible { background: var(--tone); }
 .ctx-item[aria-disabled] { color: var(--muted); cursor: default; }
+/* What Clear, Delete or Remove would do, while pointed at (I9048): what
+   goes fades, and what stays, loose, is ringed. */
+.goes:not(:has(.stays)), .goes:has(.stays) > :not(.stays, :has(.stays)) { opacity: 0.25; }
+.tgraph .stays { stroke: var(--hot); stroke-width: 2.5px; }
+.stays:not(.tgraph *) { outline: 2px solid var(--hot); outline-offset: 1px; border-radius: 4px; }
 .answers-l li.at { font-weight: 600; }
 .answers-l li.at::marker { content: "▶ "; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

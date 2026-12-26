@@ -157,3 +157,18 @@ test("a loose part may be a function: a lambda at its top that isn't its inputs 
   assert.deepEqual(n.params, ["name"]);
   assert.deepEqual(infer(w.code, baseNames(names)).errors.map((e) => e.message), []);
 });
+
+test("what Delete and Clear would do is told apart before either is done (I9048)", async () => {
+  const T = await import("../../editor/typed.ts");
+  const { outcome } = await import("../../editor/preview.ts");
+  const { code, names } = greet();
+  const info = infer(code, baseNames(names)), was = { code, def: "greet" };
+  // The outer ++ alone goes; "Hi " and name ++ "!" would lie loose.
+  const one = outcome(was, "outer", T.deleteOne(code, names, info, "greet", {}, {}, "outer"));
+  assert.ok(one.gone.includes("outer"));
+  for (const x of ["hi", "inner", "bang"]) assert.ok(one.kept.includes(x) && !one.gone.includes(x), `${x} is kept`);
+  // Clear takes all of it.
+  const all = outcome(was, "outer", T.toHole(code, names, info, "outer"));
+  for (const x of ["outer", "hi", "inner", "bang"]) assert.ok(all.gone.includes(x), `${x} goes`);
+  assert.deepEqual(all.kept, []);
+});
