@@ -3,6 +3,7 @@
 // views"; "weird decisions for the last action").
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { root } from "../src/io.ts";
 import type { Id, NodeOf } from "../src/model.ts";
@@ -278,4 +279,23 @@ test("parts laid over one another are counted, for the Tidy button (I9021)", asy
   const spot = { x: 2000, y: 2000 };
   const after = graphOverlaps(p.code, p.pres, info, safe, hooks({ [a]: spot, [b]: spot }));
   assert.ok(after > before, `two nodes put in one place are counted: ${before} -> ${after}`);
+});
+
+test("a value's chip is hidden until its wire or port is pointed at (I9035)", () => {
+  // Ersagun 12-26: every value along the edges at once read as part of the
+  // program. He chose to see one only on hovering its edge.
+  const p = loadProgram(join(root, "examples", "queens"));
+  const safe = p.named("safe");
+  const values = new Map(subtree(p.code, safe).filter((x) => isCall(p.code.nodes[x])).map((x) => [x, `value of ${x}`]));
+  const svg = typedGraph(p.code, p.pres, infer(p.code, p.pres.names), safe, {
+    selected: null, select() {}, open() {}, canUse: () => null, use() {}, clear() {}, addDot() {},
+    canShare: () => () => null, share() {}, at: {}, moved() {}, named: new Set(), folded: new Set(), order: true, values,
+  } as never).root as unknown as El;
+  const chips = svg.all().filter((e) => (e.getAttribute("class") ?? "").split(" ").includes("val"));
+  assert.ok(chips.length > 0, "there are chips");
+  assert.ok(chips.every((c) => !c.classList.contains("on")), "none shows at rest");
+  const from = new Set(svg.all().map((e) => e.getAttribute("data-from")).filter(Boolean));
+  assert.ok(chips.filter((c) => from.has(c.getAttribute("data-at"))).length >= chips.length - 1, "each but the result's is found from its wire");
+  const page = readFileSync(join(root, "..", "editor", "page.html"), "utf8");
+  assert.match(page, /\.tgraph \.val \{ display: none;/);
 });

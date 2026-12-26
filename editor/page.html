@@ -655,7 +655,7 @@ html.scrubbing, html.scrubbing * { cursor: ew-resize !important; user-select: no
 .tgraph .tw.bundle { stroke-width: 4.2; stroke-linecap: butt; }
 .tgraph .tw.use.bundle { stroke-width: 4.2; }
 .tgraph .tw.use.lit { stroke: var(--accent); stroke-width: 2.6; }
-.tgraph .use-hit, .tgraph .edge-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; }
+.tgraph .use-hit, .tgraph .edge-hit { fill: none; stroke: transparent; stroke-width: max(10px, calc(10px / var(--z, 1))); pointer-events: stroke; }
 .tgraph .use-hit { stroke-width: 6; }
 .tgraph .use-hit { cursor: pointer; }
 .tgraph .edge-hit, .tgraph .tw[data-edge] { cursor: copy; }
@@ -669,9 +669,12 @@ html.scrubbing, html.scrubbing * { cursor: ew-resize !important; user-select: no
 .tgraph .add-inp text { font: 600 11px var(--font-ui); fill: var(--muted); pointer-events: none; }
 .tgraph .add-inp:hover circle { stroke: var(--accent); stroke-dasharray: none; }
 .tgraph .portl { fill: var(--faint); font-size: 11px; pointer-events: none; }
+.tgraph .val { display: none; pointer-events: none; }
+.tgraph .val.on { display: inline; }
+.tgraph .val > g { transform: scale(max(1, calc(1 / var(--z, 1)))); }
 .tgraph .val rect { fill: var(--panel); }
 .tgraph .val text { fill: var(--accent); font: 500 10.5px var(--font-code); }
-.tgraph .val-more { fill: var(--accent); }
+.tgraph .val .val-kind { fill: var(--muted); }
 /* A wire's stretch under a node it doesn't connect to (a tunnel). */
 .tgraph .tunnel { fill: none; stroke: var(--wire); stroke-width: 1.4; stroke-dasharray: 3 3; opacity: .6; pointer-events: none; }
 .tgraph .tunnel.use { stroke: var(--dot); }
