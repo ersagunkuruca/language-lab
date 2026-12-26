@@ -57,11 +57,15 @@ jobs:
   # only the fast set ran (T13, ters/test/slow.json). The big sweeps check
   # one eighth of their cases, a different eighth each run (test/helpers.ts
   # sweep, TESTING.md T3).
-  # In six parallel shares of the test files, balanced by how long each
+  # In nine parallel shares of the test files, balanced by how long each
   # took (ters/test/nightly-times.json), as the Nightly is (I208): in one
   # job, a change that reached most files ran past the 20-minute timeout,
   # and 94 of 100 runs to 11-13 were cancelled so (T15). Each run is
-  # green only when all six are.
+  # green only when all nine are. Six held about 26,000 s of files at four
+  # at a time, and a change reaching nearly every file (the library,
+  # modules.ts) needs about 28,000 s: five of six were cut off at 20
+  # minutes on 2026-12-26 (P14). Standard runners on a public repository
+  # cost nothing; a change reaching few files gives each share little.
   check:
     needs: base
     runs-on: ubuntu-latest
@@ -69,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,11 +92,11 @@ jobs:
       # the map (ters/test/test-map.ts, T16).
       # WebGPU on the CPU (G29f2), for c-gpu.test.ts when this share runs it.
       - name: WebGPU on the CPU
-        run: if node ters/test/affected.ts ${{ needs.base.outputs.base }} HEAD --since-map --shard ${{ matrix.shard }}/6 --list --why | grep -q c-gpu.test; then sh ters/test/wgpu-cpu.sh >> "$GITHUB_ENV"; fi
+        run: if node ters/test/affected.ts ${{ needs.base.outputs.base }} HEAD --since-map --shard ${{ matrix.shard }}/9 --list --why | grep -q c-gpu.test; then sh ters/test/wgpu-cpu.sh >> "$GITHUB_ENV"; fi
       - name: Share ${{ matrix.shard }} of the tests the change reaches
         env:
           SWEEP_AT: ${{ github.run_number }}
-        run: node ters/test/affected.ts ${{ needs.base.outputs.base }} HEAD --since-map --shard ${{ matrix.shard }}/6 --record map-part.json --bisect
+        run: node ters/test/affected.ts ${{ needs.base.outputs.base }} HEAD --since-map --shard ${{ matrix.shard }}/9 --record map-part.json --bisect
       - if: always()
         uses: actions/upload-artifact@v4
         with:
