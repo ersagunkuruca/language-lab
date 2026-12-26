@@ -97,7 +97,9 @@ for (const ex of sweep(examples)) {
       return t?.t === "fn" && t.params.length === 1 && !t.eff.effs.some((e) => e !== CHOICE) && !info.divergent.has(d);
     });
     const lawOf = (d: Id) => close.get(givesType(d) ?? "") ?? exact;
-    const results = [exact, ...close.values()].flatMap((l) => runTests(code, info, names, [l, ...fns.filter((d) => lawOf(d) === l)]).filter((r) => r.def === l));
+    // In one run, so a value the program defines is worked out once (I9060).
+    const laws = [exact, ...close.values()];
+    const results = runTests(code, info, names, [...laws, ...fns], {}, {}, undefined, (l, f) => lawOf(f) === l).filter((r) => laws.includes(r.def));
     const failures = results.flatMap((r) => [...(r.error ? [`${r.name}: ${r.error}`] : []), ...r.failures.map((f) => `${r.name}(${f.inputs.join(", ")}): ${f.what.join("; ")}`)]);
     assert.deepEqual(failures, []);
   });

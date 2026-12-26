@@ -1942,8 +1942,14 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
         if (!defs.has(target)) {
           // Definition values are pure (the checker sees to it), so exactly
           // one result.
+          // A value known to end is worked out under no `with fuel`: it
+          // spends none, and what may fail runs directly only without one.
+          // First asked for inside a fuel, glider-page's land took twice as
+          // long (I9060). One that may not end is still the fuel's to stop.
+          const around = ambient, was = directFuel;
+          if (!info.divergent.has(target)) { ambient = null; directFuel = null; }
           rt.valuing?.(target, true);
-          try { for (const v of run((m) => m.eval(t.body!, null))) { defs.set(target, v); if (typeof v === "function") defOf.set(v, target); break; } } finally { rt.valuing?.(target, false); }
+          try { for (const v of run((m) => m.eval(t.body!, null))) { defs.set(target, v); if (typeof v === "function") defOf.set(v, target); break; } } finally { rt.valuing?.(target, false); ambient = around; directFuel = was; }
           // A library definition with a host way runs it (library/hosts.ts).
           const jet = rt.libraryHosts === false ? undefined : pureHosts[target], self = defs.get(target);
           if (jet && typeof self === "function") { const j = jet(self as Fn); defs.set(target, j); defOf.set(j, target); pureJets.add(j); }
