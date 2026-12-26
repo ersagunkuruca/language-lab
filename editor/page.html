@@ -609,6 +609,8 @@ pre.out { max-height: 260px; overflow: auto; margin: 8px 0 0; }
 .tgraph .pill.hole { fill: var(--hot-soft); stroke: var(--hot); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .tgraph circle.inp.empty { fill: var(--canvas); stroke: var(--hot); stroke-width: 1.8; }
 .tgraph circle.inp.empty.sel { stroke-width: 3; }
+/* At least 9 screen pixels around, at any zoom (--z, set by the canvas). */
+.tgraph circle.hit { fill: transparent; stroke: none; pointer-events: all; r: max(5px, calc(9px / var(--z, 1))); }
 .tgraph .pl { fill: var(--fg); pointer-events: none; }
 .tgraph .dia { fill: var(--muted); stroke: var(--muted); cursor: pointer; }
 .tgraph .inp { fill: var(--canvas); stroke: var(--wire); stroke-width: 1.8; cursor: crosshair; }
