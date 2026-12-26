@@ -319,6 +319,29 @@ test("a search whose first choice has one item runs its second choice's items on
   }
 });
 
+// A search of many pairs is cut into some 64 runs, not one a pair, each of
+// which made both lists again (I9071): n items at the first choice, about m
+// at the second (a list, one more of them for an odd x), some of them
+// answers, whose order is the evaluator's whichever choice is cut.
+function pairs(n: number, m: number, by: Id) {
+  return built(/lab_par_search_0\(/, false, (k) => k.let("big", k.call(INT_OPS.mul, k.int(1n << 40n), k.int(1n << 40n)), (big) =>
+    k.call(S.print, k.call(SHOW_ANY, searchBy(k, by, k.thunk(() =>
+      k.let("x", k.call(S.oneOf, k.call(INT_OPS.range, k.int(n))), (x) =>
+        k.let("w", k.call(INT_OPS.mul, work(k, x, big), k.int(0)), (w) =>
+          k.let("y", k.call(S.oneOf, k.call(lib("reverse"), k.call(INT_OPS.range, k.call(INT_OPS.add, k.int(m), k.call(INT_OPS.bitAnd, x, k.int(1)))))), (y) =>
+            k.if(k.call(S.equal, k.call(INT_OPS.bitAnd, k.call(INT_OPS.add, k.call(INT_OPS.mul, x, k.int(7)), k.call(INT_OPS.mul, y, k.int(3))), k.int(31)), k.int(30)),
+              k.call(INT_OPS.add, k.call(INT_OPS.add, k.call(INT_OPS.mul, x, k.int(1000)), y), w), k.call(S.fail)))))))))));
+}
+test("a search of many pairs is cut into groups of them, its answers in order (I9071)", { skip }, () => {
+  for (const [n, m] of [[1, 300], [5, 100], [70, 9], [300, 1]]) for (const by of [S.count, S.all, S.first]) {
+    const want: number[] = [];
+    for (let x = 0; x < n; x++) for (let y = m + (x & 1) - 1; y >= 0; y--) if (((x * 7 + y * 3) & 31) === 30) want.push(x * 1000 + y);
+    const p = pairs(n, m, by), said = by === S.count ? `${want.length}\n` : by === S.all ? `[${want.join(", ")}]\n` : `${want[0] ?? -1}\n`;
+    assert.equal(p.evaluator, said, `${n} by ${m}`);
+    for (const workers of ["3", "0"]) assert.equal(p.run(workers).out, said, `${n} by ${m}, ${workers} workers`);
+  }
+});
+
 // collatz natively (C42d): `walks of`'s fold, a record of the steps added
 // and the most kept, runs its items on threads and gives what the
 // evaluator prints.
