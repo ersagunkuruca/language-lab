@@ -15,7 +15,7 @@ import { FRAME_OPS, FRAME_V } from "../src/lang/std.ts";
 import { NUMBER } from "../src/lang/types.ts";
 import { evaluatorCall } from "../src/lang/html.ts";
 import { cssColour, outlineOf, pickedAt, pickedOf, rasterize, type Image } from "../src/lang/raster.ts";
-import { renderFrame, type Shown } from "../src/lang/frame-render.ts";
+import { renderFrame, fits, type Shown } from "../src/lang/frame-render.ts";
 import { merge, type Id } from "../src/model.ts";
 import { deadline, OutOfSteps } from "../src/lang/over.ts";
 
@@ -333,6 +333,37 @@ test("a CPU frame that runs out of time is drawn next smaller and scaled up", ()
   assert.throws(() => renderFrame(canvas, f, outOfTime), (e: Error & { again?: boolean }) => /out of time/.test(e.message) && e.again === true);
   renderFrame(canvas, f, evaluatorCall);
   assert.deepEqual(drawn, ["small 4×3 255", "scaled to 8×6"]);
+});
+
+// I9002: where frames have a time, a canvas's first ones are small and grow
+// while the next size fits, not whole and halved by running out of the time.
+test("whether a CPU frame of more pixels fits the page's time", () => {
+  assert.ok(fits(1000, 100, 4, () => assert.fail("not asked")));
+  assert.ok(!fits(1000, 340, 4, () => 1), "Lights and panes stays at an eighth");
+  assert.ok(fits(1000, 200, 4, () => 180), "one whose corners are most of it grows");
+});
+test("a canvas's CPU frames grow to its size within the page's time", async () => {
+  const { frame } = program((k, t) => {
+    const main = k.def("main");
+    k.define(main, k.thunk(() => k.call(FRAME_V.frame, k.list(t.pass("#000", false,
+      k.call(FRAME_OPS.draw, t.square(), k.list(k.unitValue), k.fn(["_", "c"], (_, c) => k.call(FRAME_V.placed, t.point(t.cx(c), t.cy(c), k.lit(0.5)), k.lit(0))), k.fn(["_"], () => t.colour(k.lit(1), k.lit(1), k.lit(1)))))))));
+    return { main };
+  });
+  const f = frame(), drawn: number[] = [];
+  const context = { createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }), putImageData: (img: { width: number }) => drawn.push(img.width), drawImage: () => {} };
+  const canvas = { width: 80, height: 40, getContext: () => context, ownerDocument: { createElement: () => ({ getContext: () => context }) } } as unknown as Parameters<typeof renderFrame>[0];
+  // A tenth of a ms a pixel, 0.3 s whole, and 20 ms once, the first time.
+  let clock = 0, cold = 20;
+  const now = performance.now;
+  performance.now = () => clock;
+  const slow: typeof evaluatorCall = (fn, ...args) => { clock += 0.1 + cold; cold = 0; return evaluatorCall(fn, ...args); };
+  try {
+    await new Promise<void>((done) => {
+      const draw = () => { renderFrame(canvas, f, slow, draw, 1000); if (drawn.at(-1) === 80) done(); };
+      draw();
+    });
+  } finally { performance.now = now; }
+  assert.deepEqual(drawn, [10, 20, 40, 80]);
 });
 
 // I9001: compiled fragments spend no steps, so the page's deadline is asked

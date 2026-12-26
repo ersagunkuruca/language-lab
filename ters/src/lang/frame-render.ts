@@ -4,7 +4,7 @@
 
 import { fromList, META, type Data, type Value } from "./run-values.ts";
 import type { El, Mount } from "./html.ts";
-import { instanceOf, outlineOf, pickedAt, pickedOf, rasterize, type Picked } from "./raster.ts";
+import { instanceOf, outlineOf, pickedAt, pickedOf, rasterize, type Image, type Picked } from "./raster.ts";
 import { GpuFrames, sitedOf } from "./gpu-frame.ts";
 import { drawnOnGpu } from "./gpu-device.ts";
 import { FRAME_V } from "./std-ids.ts";
@@ -17,8 +17,26 @@ import { FRAME_V } from "./std-ids.ts";
 // covers on each side. A frame that runs out of its time (the editor's
 // second) is drawn next at half the size and scaled up (I400: Lights and
 // panes took 1.6 to 2.1 s a frame without WebGPU and never drew; the cost
-// goes with the pixels).
-const rendering = new WeakMap<El, { gpu: GpuFrames | null | "opening"; latest: Value | null; scale: number }>();
+// goes with the pixels). Where there is such a time, a canvas's frames on
+// the CPU start small and grow while the next size fits (`fits`, I9002:
+// started whole, Lights and panes ran out of its second three times over).
+interface Rendering {
+  gpu: GpuFrames | null | "opening"; latest: Value | null; scale: number;
+  // How many frames have said the next size wouldn't fit; settled after
+  // three, since the first ones are slow for being first.
+  noes: number; settled: boolean; retried: boolean;
+}
+const rendering = new WeakMap<El, Rendering>();
+const SMALLEST = 8;
+// Whether a frame `times` as many pixels as one that took `ms` fits: in half
+// of the page's time, since the view is read in it too and one frame isn't
+// like the next. `corners`: what a frame takes at any size, asked only when
+// it matters.
+export function fits(within: number, ms: number, times: number, corners: () => number): boolean {
+  if (ms * times <= within / 2) return true;
+  const c = Math.min(ms, corners());
+  return c + (ms - c) * times <= within / 2;
+}
 // Every draw with a site (a copy pass has none to have).
 const listed = (v: Value): Value[] => (Array.isArray(v) ? v : fromList(v));
 // A Float32 that compiled code holds as its number (C373) is its own field.
@@ -42,11 +60,11 @@ const vertexNode = (d: Data): string | undefined => {
   const meta = typeof f === "function" ? (f as unknown as Record<symbol, { lambda?: string } | undefined>)[META] : undefined;
   return site?.vertex ?? meta?.lambda;
 };
-export function renderFrame(e: El, v: Value | null, call: Mount["call"], redraw?: () => void): void {
+export function renderFrame(e: El, v: Value | null, call: Mount["call"], redraw?: () => void, within?: number): void {
   if (v === null) return;
   let r = rendering.get(e);
   if (!r) {
-    r = { gpu: null, latest: null, scale: 1 };
+    r = { gpu: null, latest: null, scale: 1, noes: 0, settled: false, retried: false };
     rendering.set(e, r);
     if ((globalThis.navigator as Navigator | undefined)?.gpu && allSited(v)) {
       const state = r;
@@ -58,7 +76,7 @@ export function renderFrame(e: El, v: Value | null, call: Mount["call"], redraw?
         // Drawn again by the page, within its time, where it can be: a
         // frame then drawn on the CPU (no adapter) is one the page's time
         // stops (I9001).
-        if (state.latest !== null) { if (redraw) redraw(); else renderFrame(e, state.latest, call); }
+        if (state.latest !== null) { if (redraw) redraw(); else renderFrame(e, state.latest, call, undefined, within); }
       });
     }
   }
@@ -83,14 +101,37 @@ export function renderFrame(e: El, v: Value | null, call: Mount["call"], redraw?
   // Smaller needs somewhere to draw it first, to scale up from.
   const doc = (e as unknown as { ownerDocument?: { createElement?: (t: string) => unknown } }).ownerDocument;
   const small = c.drawImage && doc?.createElement ? () => doc.createElement!("canvas") as HTMLCanvasElement : null;
-  const s = small ? r.scale : 1, sw = Math.max(1, Math.round(w / s)), sh = Math.max(1, Math.round(h / s));
-  let img: ReturnType<typeof rasterize>;
-  try { img = rasterize(v, sw, sh, call); } catch (err) {
-    // Out of its time, it says it can be drawn again smaller (html.ts watch).
-    if (small && r.scale < 8 && err && typeof err === "object") { r.scale *= 2; (err as { again?: boolean }).again = true; }
+  const at = (s: number) => rasterize(v, Math.max(1, Math.round(w / s)), Math.max(1, Math.round(h / s)), call);
+  const timed = (s: number) => { const t = performance.now(), img = at(s); return { img, ms: performance.now() - t }; };
+  const sizing = !!small && !!within && !r.settled;
+  if (sizing && !r.noes && r.scale === 1) r.scale = SMALLEST;
+  let img: Image;
+  try {
+    if (!sizing) img = at(small ? r.scale : 1);
+    else {
+      const f = timed(r.scale);
+      img = f.img;
+      if (r.scale === SMALLEST && f.ms * SMALLEST ** 2 <= within / 2) { r.scale = 1; r.settled = true; img = at(1); }
+      else {
+        if (fits(within, f.ms, 4, () => timed(Infinity).ms)) { r.scale /= 2; r.noes = 1; } else r.noes++;
+        r.settled = r.scale === 1 || r.noes > 3;
+        // Again at the size found, or to ask once more, when the page has
+        // had the thread; it moves on its own only if the page moves.
+        if (redraw && (!r.settled || r.scale === 1)) setTimeout(redraw, 0);
+      }
+    }
+  } catch (err) {
+    // Out of its time, it says it can be drawn again smaller (html.ts
+    // watch), or once more at the smallest: the first time, what the page
+    // works out once (its constants) may have taken the time.
+    if (small && err && typeof err === "object") {
+      if (r.scale < SMALLEST) { r.scale *= 2; r.settled = true; (err as { again?: boolean }).again = true; }
+      else if (sizing && !r.retried) { r.retried = true; (err as { again?: boolean }).again = true; }
+    }
     throw err;
   }
-  if (s === 1) {
+  const sw = img.width, sh = img.height;
+  if (sw === w && sh === h) {
     const out = c.createImageData(w, h);
     out.data.set(img.rgba);
     c.putImageData(out, 0, 0);
