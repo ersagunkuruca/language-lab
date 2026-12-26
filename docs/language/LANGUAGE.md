@@ -767,8 +767,8 @@ the row around it, so a call under a handler (in a `part`, inside
 keeps one type, as in ML (Wright's value restriction): it is worked out
 once, so all its uses see the same value. Types
 are inferred from the tree and never stored, the same way names and layout
-are never stored in `code.json`. Writing them down as annotations could be
-added later as a hint layer, keyed by node like everything else.
+are never stored in `code.json`. There are no type annotations to write
+(decided by Ersagun, 2026-12-26).
 
 Because variables are binder ids, there are no shadowing or name-resolution
 rules in the checker. The one scope error left is a *reference that sits
