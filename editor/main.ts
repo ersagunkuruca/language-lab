@@ -709,7 +709,7 @@ function upgrades(): string[] {
   const ms = fileModules(doc);
   if (!ms.length) return [];
   const r = upgradeFile(ownCode(), doc, doc.names.short, () => null);
-  return r.moved.map((m) => `${pres().names[m.from] ?? m.from} (version ${versionOf(ms, m.from)} to ${versionOf(ms, m.to)})`);
+  return r.moved.map((m) => `${pres().names[m.from] ?? m.from} (version ${versionOf(ms, m.from, m.lineage)} to ${versionOf(ms, m.to, m.lineage)})`);
 }
 const ownCode = (): Code => { const c = prog(), b = baseOf(doc); return { nodes: Object.fromEntries(nodeEntries(c.nodes).filter(([id]) => !b.nodes[id])), defs: c.defs.filter((d) => !b.nodes[d]) }; };
 
@@ -737,7 +737,7 @@ function upgradeModules() {
       : "error" in says ? (says.error === "stopped" ? "you stopped it" : says.error)
       : failed.length ? `${failed.map((x) => x.name).join(", ")} fail${failed.length === 1 ? "s" : ""} after it` : null;
     if (wrong) { ui.note = `Not upgraded: ${wrong}. Nothing changed.`; ui.refused = true; ui.touched = []; return render(); }
-    const said = r.moved.map((m) => `${pres().names[m.to] ?? m.to} to version ${versionOf(ms, m.to)} (${m.uses} use${m.uses === 1 ? "" : "s"})`).join(", ");
+    const said = r.moved.map((m) => `${pres().names[m.to] ?? m.to} to version ${versionOf(ms, m.to, m.lineage)} (${m.uses} use${m.uses === 1 ? "" : "s"})`).join(", ");
     const kept = r.refused.map((x) => ` ${pres().names[x.from] ?? x.from} stays: ${T.sentence(x.reason)}`).join("");
     const renamed = r.renamed.length ? ` Its author renamed ${r.renamed.map((x) => `${x.from} to ${x.to}`).join(", ")}; your names are kept.` : "";
     commit({ code, names: { ...doc.names, short: r.names }, store: r.store }, nodeIds(r.own.nodes),

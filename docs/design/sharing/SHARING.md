@@ -64,11 +64,16 @@ Two ids, two jobs:
 Built (L110, 2026-11-05): `ters publish <program> <name…>` publishes into a
 module file whose `lineages` list each lineage's versions, oldest first;
 the old versions stay and only the newest is offered; `replacing(module)`
-reads what replaces what. A version can be in many lineages (B's next version can be
-A's last: the same code is one hash), so a lineage is never found from a
-version alone: the module says which lineages it `offers`, and publishing
-logs each new version under its draft (I9040). A program's ref is the exact version (its `@`
-id), and its lineage is found from the module.
+reads what replaces what.
+
+A version can be in many lineages: B's next version can be A's last, the
+same code being one hash. So a lineage is never found from a version
+alone. The module says which lineages it `offers`, and publishing logs
+each new version under its draft (I9040). A program's ref is the exact
+version (its `@` id), and the lineage each use follows is kept in the
+program's store (`follows`, by the node's id). A use not said there
+follows the only lineage its version is in; one in more is kept, with
+why, and never guessed (I9041).
 
 Publishing keeps the draft id as the lineage id instead of replacing it.
 Publishing again from the same lineage makes a new version that replaces
