@@ -142,6 +142,22 @@ test("a function over any number that divides is tried at fractions", () => {
   assert.deepEqual([r.cases, r.failures], [6, []]);
 });
 
+// Every test runs on one runner, so a value they share is worked out once:
+// glider-page's land takes over a minute, and each law made its own (I9070).
+test("a value two tests read is worked out once", () => {
+  const k = new Lang(LIBRARY.code);
+  const land = k.def("land"), one = k.def("is itself"), two = k.def("is 100");
+  k.define(land, k.call(INT_OPS.add, k.int(40), k.int(60)));
+  k.define(one, k.fn(["n"], (n) => k.call(CHECK_OP, k.equal(k.x(land), k.call(INT_OPS.add, k.x(land), k.call(INT_OPS.sub, n, n))), k.lit("itself"))));
+  k.define(two, k.fn(["n"], (n) => k.call(CHECK_OP, k.equal(k.call(INT_OPS.add, k.x(land), k.call(INT_OPS.sub, n, n)), k.int(100)), k.lit("100"))));
+  const code = base(k.code), names = { ...baseNames(), ...k.names }, info = infer(code, names);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  let made = 0;
+  const results = runTests(code, info, names, [one, two], {}, { valuing: (d, on) => { if (d === land && on) made++; } });
+  assert.deepEqual(results.map((r) => [r.error, r.failures]), [[undefined, []], [undefined, []]]);
+  assert.equal(made, 1);
+});
+
 // A main's accepted answer (T7e15): run in its recorded world, its
 // arguments, input and files given, and compared line by line with what
 // it printed, wrote as errors, left in files and exited with.

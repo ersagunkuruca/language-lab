@@ -189,7 +189,7 @@ export const mainCall = (m: MainAnswer) => `main(${m.arguments.map((a) => JSON.s
 // `mains`: the program main's accepted answers run in, when it isn't this
 // one: `ters test` gives the program as `ters run` runs it, after the
 // chooser (T7e15e), so main's answers say what `ters run` does.
-export function runTests(code: Code, info: Info, names: Names, defs: Id[], saved: Record<Id, Saved[]> = {}, rt: Partial<Runtime> = {}, mains?: { code: Code; info: Info }): TestResult[] {
+export function runTests(code: Code, info: Info, names: Names, defs: Id[], saved: Record<Id, Saved[]> = {}, rt: Partial<Runtime> = {}, mains?: { code: Code; info: Info }, fits?: (test: Id, f: Id) => boolean): TestResult[] {
   const tests = new Set(testsIn(info, defs));
   const shower = showerFor(code, info, names);
   const show = (v: Value) => shower(v);
@@ -197,12 +197,17 @@ export function runTests(code: Code, info: Info, names: Names, defs: Id[], saved
     const vs = texts.map((x) => parseValue(x, code, names));
     return vs.every((v) => "value" in v) ? vs.map((v) => (v as { value: Value }).value) : null;
   };
+  // One runner for every test, so a value the program defines is worked out
+  // once for them all: glider-page's land takes over a minute, and each law
+  // made its own (I9070). A test that stopped on an error leaves its runner
+  // mid-run, so the next has a new one.
+  let failed: string[] = [], runner: ReturnType<typeof makeRunner> | undefined;
   return defs.filter((d) => tests.has(d) || (saved[d] ?? []).some((x) => x.answer !== undefined || x.main)).map((d) => {
     const t = info.typeOf.get(d) as Type & { t: "fn" };
     const name = names[d] ?? d;
     const failures: Failure[] = [];
-    let failed: string[] = [];
-    const r = makeRunner(code, info, { print: () => {}, ...rt, names, check: (holds, what) => { if (!holds) failed.push(what); } });
+    failed = [];
+    const r = (runner ??= makeRunner(code, info, { print: () => {}, ...rt, names, check: (holds, what) => { if (!holds) failed.push(what); } }));
     let cases = 0;
     try {
       // Accepted answers first.
@@ -230,7 +235,7 @@ export function runTests(code: Code, info: Info, names: Names, defs: Id[], saved
         // (T7e14a), shown by its name.
         const named = new Map<Value, string>();
         const fn = (c: Id) => { const v = r.value(c); named.set(v, names[c] ?? c); return v; };
-        for (const args of testInputs(code, info, names, d, saved, { functions: defs, fn })) {
+        for (const args of testInputs(code, info, names, d, saved, { functions: fits ? defs.filter((f) => fits(d, f)) : defs, fn })) {
           cases++;
           failed = [];
           let paths = 0;
@@ -239,6 +244,7 @@ export function runTests(code: Code, info: Info, names: Names, defs: Id[], saved
         }
       }
     } catch (e) {
+      runner = undefined;
       return { def: d, name, cases, failures, error: (e as Error).message };
     }
     return { def: d, name, cases, failures };
