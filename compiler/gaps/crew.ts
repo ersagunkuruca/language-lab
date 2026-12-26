@@ -34,20 +34,21 @@ const world = (files: Record<string, string>, err: string[]): World => ({
 // The program with its types stored the way `ters run` and `ters compile`
 // choose: on JavaScript a Map is a hash table changed in place where it
 // has one holder (C63b), else a tree. `asDefined` keeps maps and sets as
-// the sorted lists they are defined as.
-export function program(asDefined = false) {
+// the sorted lists they are defined as; `held` holds types as
+// bench-regret.ts says.
+export function program(asDefined = false, held?: ReadonlyMap<string, string>) {
   const p = loadProgram(folder);
   const info = infer(p.code, p.pres.names, undefined, p.options);
   if (info.errors.length) throw new Error(`crew has errors: ${info.errors.map((e) => e.message).join("; ")}`);
   const own = p.own.defs;
   const main = own.find((d) => p.pres.names[d] === "main")!;
-  const plain = { title: "crew", code: p.code, own, names: p.pres.names, info, reps: representationsIn(p.code, info, p.pres.names, own), options: p.options };
+  const plain = { title: "crew", code: p.code, own, names: p.pres.names, info, reps: representationsIn(p.code, info, p.pres.names, own), options: p.options, ...(held ? { held } : {}) };
   const r = asDefined ? plain : represented(plain, main, true);
   return { code: r.code, info: r.info, names: r.names, main };
 }
 
-export async function ways(): Promise<Record<Name, Way>> {
-  const p = program();
+export async function ways(held?: ReadonlyMap<string, string>): Promise<Record<Name, Way>> {
+  const p = program(false, held);
   const rt: { print: (s: string) => void; world?: World } = { print: () => {} };
   const fromCore = coreMain(lowerCore(p.code, p.info, p.names, [p.main]), "main", rt);
   return {
