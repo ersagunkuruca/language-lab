@@ -148,11 +148,14 @@ export function readRecording(top: string, coverage: string, reads: string): Pic
 // The longest a file may run while recorded: the slowest pass in about
 // 6.5 minutes (resolve-once.test), and a share has 20.
 export const LIMIT_SECONDS = 480;
-// A file that took long before may take twice its last time, up to 12
-// minutes: a stop is for a file that hangs, and a loaded runner made two
+// A file that took long before may take three times its last time, up to
+// 12 minutes: a stop is for a file that hangs, and a loaded runner made two
 // sound ones (c-threads, 293 s the run before; core-js) pass 480 s on 11-23.
+// Three, not two: branches-wasm took 236 s to over 720 s on runners of one day,
+// so after its fastest run twice that stopped it four runs on end, and a
+// stopped run doesn't always reach the map to raise it (I9057).
 export const LONGEST_SECONDS = 720;
-export const limitFor = (lastSeconds?: number): number => Math.min(LONGEST_SECONDS, Math.max(LIMIT_SECONDS, Math.ceil(2 * (lastSeconds ?? 0))));
+export const limitFor = (lastSeconds?: number): number => Math.min(LONGEST_SECONDS, Math.max(LIMIT_SECONDS, Math.ceil(3 * (lastSeconds ?? 0))));
 // With every sweep in full, twice the file's last full run, with no cap of
 // 12 minutes: core-js.test sweeps every example, 24 minutes on a runner
 // (nightly-times.json), and is stopped only when it takes twice that. A
