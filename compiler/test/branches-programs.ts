@@ -1,6 +1,7 @@
-// The programs of branches-wasm.test.ts and branches-wasm-2.test.ts
-// (C412), run on the evaluator, JavaScript, WebAssembly under Node's WASI
-// and C: two files, each under the time a test file may take.
+// The programs of branches-wasm.test.ts, branches-wasm-2.test.ts and
+// branches-wasm-3.test.ts (C412), run on the evaluator, JavaScript,
+// WebAssembly under Node's WASI and C: three files, each under the time a
+// test file may take.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
