@@ -1126,8 +1126,9 @@ function refusal(first: TEdit & { ok: false }, why: string[], shared: string[]):
   // type lacks or an effect nothing handles, is the one meant; the readings
   // that clash on a type aren't said beside it (I1605: whole part of a type
   // with no Rounding also said "whole part needs Float64 here").
-  const typed = counted.filter(([, p]) => p.other !== undefined && /\bhas no .+: give it one\b|\bperforms .+, which nothing here handles$/.test(p.other));
-  const fits = typed.length ? typed : counted;
+  // Any other reason (units that don't agree) still is.
+  const meant = counted.some(([, p]) => /\bhas no .+: give it one\b|\bperforms .+, which nothing here handles$/.test(p.other ?? ""));
+  const fits = meant ? counted.filter(([, p]) => p.other !== undefined) : counted;
   const counts = [...places].filter(([key]) => count(key));
   const kinds = (fits.length && !(counts.length === 1 && counts[0][1].n * 2 > why.length) ? fits : [...places]).sort((a, b) => b[1].n - a[1].n).map(([key, p]) => p.other ?? `${key.split("\u0000")[0]} needs ${p.wants.join(" or ")} here, got ${p.got}`);
   if (kinds.length < 2) return { ...first, reason: kinds[0] };
