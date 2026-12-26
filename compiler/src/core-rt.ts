@@ -476,7 +476,7 @@ function rtFn(name: string, builtin?: BuiltinOf, tables?: TableSpec[], rand?: Re
     };
   }
   // WebAssembly's handler stack (wasm.ts STACK), for compiled JavaScript
-  // under TERS_ONE_SCHEDULER (effects step 4c1): the scheduler lowered
+  // (effects step 4c1): the scheduler lowered
   // for WebAssembly (scalar.ts `branching`, `simulating`) runs on these,
   // each as wasm.ts's does. A frame is an effect and its cases; one whose
   // case is running is busy, and those taken are kept, last on top; past
@@ -1309,7 +1309,7 @@ function worldFn(op: string, rt: Runtime, timers: Timers, handlers: Frame[]): (.
     case "startTimer": return (ms) => timers.start(clock(), ms as number);
     // A map or a search on a page's workers (core-branches.ts).
     case "mapAway": case "searchAway": return branched().world(op)!;
-    // The world's sleep, as WebAssembly's scheduler waits (TERS_ONE_SCHEDULER).
+    // The world's sleep, as WebAssembly's scheduler waits.
     case "sleep": return (ms) => { sleep(ms as number); return unit; };
     case "wait": return (ms, k) => { try { sleep(ms as number); } catch (e) { paused(e, () => RUNTIME.ap(k as never, unit)); } return RUNTIME.tailAp(k, unit); };
     case "await": return (t, k) => awaited(t as Data, k);

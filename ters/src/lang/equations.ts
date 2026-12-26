@@ -227,7 +227,6 @@ export function builtinRelation(op: string, labels?: string[]): Relation {
   return define({ name: op, ports: [...args, outName], eqs: [{ lhs: v(outName), rhs: call(op, ...args.map((a) => v(a))) }] });
 }
 
-export const isPredicate = (code: Code, fn: Id) => { try { return relationFor(code, fn).predicate; } catch { return false; } };
 
 // Display label for one port: the names table first, then sensible defaults.
 export function portLabel(code: Code, names: Names, fn: Id | null, key: string): string {
