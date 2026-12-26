@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { call } from "../../ters/mcp/server.ts";
@@ -74,7 +74,8 @@ export const programs: [string, string, [string, string[], string][]?][] = [
   ["[done(\"a\"), refused(\"big\"), done(\"c\")]\n", "print(show(simulated(1.0, () => together([() => br(1.0, \"a\"), () => br(3.0, \"b\"), () => br(2.0, \"c\")]))))", [["br", ["d", "s"], "attempt(() => { t = start timer(d); await(t); if d > 2.0 then abort(\"big\") else s })"]]],
 ];
 
-export function runAll(some: typeof programs) {
+// `named`: what the program's own names become before it runs (I9015).
+export function runAll(some: typeof programs, named: (names: Record<string, string>) => Record<string, string> = (n) => n) {
   for (const [want, text, defs = []] of some) {
     const dir = join(mkdtempSync(join(tmpdir(), "branches-wasm-")), "p");
     mkdirSync(dir);
@@ -96,6 +97,8 @@ export function runAll(some: typeof programs) {
     ask("replace", { at: "slow", find: "□", text: "{ t = start timer(ms); await(t); ms }" });
     ask("define", { name: "main", kind: "function", params: [] });
     ask("replace", { at: "main", find: "□", text });
+    const at = join(dir, "names.default.json");
+    writeFileSync(at, JSON.stringify(named(JSON.parse(readFileSync(at, "utf8")))));
     const ev = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env });
     assert.equal(ev.stdout, want, ev.stderr);
     const js = join(dir, "..", "p.mjs");
