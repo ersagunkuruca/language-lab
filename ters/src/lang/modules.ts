@@ -674,12 +674,12 @@ export function upgradeOwn(own: Code, modules: Module[], names: Names = {}, brok
   for (const [from, at] of sites) {
     const say = (l: Id) => names[l] ?? layer<Names>({}, ...modules.map((m) => m.names))[byLine[l].at(-1)!] ?? l;
     if (at.has(null)) {
-      refused.push({ from, to: from, reason: `it is a version of ${lineagesOf(byLine, from).map(say).join(" and ")}, and which of them it was taken from isn't known` });
+      refused.push({ from, to: from, reason: `it is a version of ${lineagesOf(byLine, from).map(say).sort().join(" and ")}, and which of them it was taken from isn't known` });
       continue;
     }
     const ls = [...at.keys()] as Id[];
     if (ls.length > 1) {
-      refused.push({ from, to: from, reason: `the program uses it as both ${ls.map(say).join(" and ")}, and an upgrade moves every use of a version together` });
+      refused.push({ from, to: from, reason: `the program uses it as both ${ls.map(say).sort().join(" and ")}, and an upgrade moves every use of a version together` });
       continue;
     }
     const vs = byLine[ls[0]];
