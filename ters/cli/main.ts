@@ -36,7 +36,7 @@ function holeSaid(code: Code, names: Names, at: Id): string {
 import { CheckCache } from "../src/lang/check-cache.ts";
 import { decidedStore, groupStore } from "../src/lang/library-store.ts";
 import { LIBRARY } from "../src/lang/library.ts";
-import { addToStore, followed, lineagesOf, pointsAt, previousVersion, publishVersion, sameLines, upgrade, upgradeNames, upgradeOwn, verify, withModulesHeld, type Module } from "../src/lang/modules.ts";
+import { addToStore, followed, lineagesOf, linesOf, pointsAt, previousVersion, publishVersion, sameLines, upgrade, upgradeNames, upgradeOwn, verify, withModulesHeld, type Module } from "../src/lang/modules.ts";
 import { base, baseNames, loadProgram, optionsWith, programModules, programStore } from "../src/lang/load.ts";
 import { Aborted, equal, mainProblem, pageProblem, runMain, runProgram, showerFor, valueMain, type Value, type World } from "../src/lang/run.ts";
 import { Cells } from "../src/lang/cells.ts";
@@ -1272,7 +1272,7 @@ switch (command) {
     for (let i = rest.indexOf("--follow"); i >= 0; i = rest.indexOf("--follow", i + 1)) {
       const [use, line] = (rest[i + 1] ?? "").split("=").map((x) => x.trim());
       if (!use || !line) fail("--follow takes what the program calls a use and the lineage it follows, as name=lineage");
-      const all: Record<string, string[]> = Object.assign({}, ...modules.map((m) => m.lineages ?? {}));
+      const all = linesOf(modules);
       const lineName = (l: string) => modules.map((m) => m.named?.[l]?.at(-1) || m.names[all[l].at(-1)!]).find(Boolean) ?? l;
       const v = [...usedNow].find((d) => p.names[d] === use && lineagesOf(all, d).length) ?? fail(`${p.title} uses nothing named ${use} from its modules`);
       const ls = lineagesOf(all, v), l = ls.find((x) => lineName(x) === line) ?? fail(`${use} is a version of ${ls.map(lineName).sort().join(" and ")}, not of ${line}`);
@@ -1324,7 +1324,7 @@ switch (command) {
     if (JSON.stringify(nn.names) !== JSON.stringify(ownNames)) writeFileSync(namesFile, printSaved(nn.names));
     if (up && nn.renamed.length) console.log(`names  the author renamed ${nn.renamed.map((x) => `${x.from} → ${x.to}`).join(", ")}: ${take ? "taken" : "your names kept (--take-names takes theirs)"}`);
     for (const m of r.moved) {
-      const ls: Record<string, string[]> = Object.assign({}, ...modules.map((x) => x.lineages ?? {}));
+      const ls = linesOf(modules);
       const l = m.lineage ?? followed(ls, m.to);
       const n = l ? ls[l].indexOf(m.to) + 1 : 0;
       console.log(`moved  ${nn.names[m.to] ?? p.names[m.to] ?? m.to} to version ${n} (${m.uses} use${m.uses === 1 ? "" : "s"})`);

@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I9020 | Closed, decided against: a type picker on a new input. The language has nowhere to keep one input's type, and Ersagun (2026-12-26): "Let's not add explicit typing at all." Types stay inferred; LANGUAGE.md no longer says annotations could come later. | (this PR) |
+| I9052 | A program with a store never moved to a version newer than the ones it had: upgrade read each lineage from the last list it was given, the store's, which holds only the versions the program has had. A lineage's lists are put together now (`linesOf`), in `ters upgrade`, the editor's Upgrade and what they say. Came with I9041 (#4477), whose tests upgraded without the store. | (this PR) |
+| I9020 | Closed, decided against: a type picker on a new input. The language has nowhere to keep one input's type, and Ersagun (2026-12-26): "Let's not add explicit typing at all." Types stay inferred; LANGUAGE.md no longer says annotations could come later. | #4505 |
 | I9030 | A count written `1` and `+ 1` showed its type as `b where b is a Number`, where Ersagun expected Int. The type is right: the function works for any number, and a whole number nothing picks for is an Int. The Selected panel's type has an ⓘ now that says so. No language change. | #4503 |
 | I9035 | After Show values, every edge in the graph carried its value at once, which Ersagun found confusing beside the program's own text. A value shows now only while its wire or port is pointed at (his pick of three, 2026-12-26), at a readable size however far out the graph is zoomed. On a phone the first tap on a wire shows the value, and the next one puts a dot there. | #4501 |
 | I9051 | The graph's and the text's right-click menu wrote an explanation under every item. Items are one line now, and what each does, or why it can't, is its tooltip. A greyed item pressed says why in the status line, so a phone can ask too. (Ersagun 2026-12-26) | #4500 |

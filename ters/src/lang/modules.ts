@@ -269,6 +269,20 @@ export function withModulesHeld(own: readonly string[], modules: readonly Module
 export const lineagesOf = (lineages: Record<Id, Id[]>, version: Id): Id[] =>
   Object.keys(lineages).filter((l) => lineages[l].includes(version));
 
+// Every lineage the modules and a program's store have, each with all its
+// versions, oldest first. The store holds only the versions the program
+// has had, so its list never takes the place of the module's longer one
+// (I9052): the longest is the one kept, and a version only a shorter list
+// has (a module whose history starts later) comes before it.
+export function linesOf(modules: Module[]): Record<Id, Id[]> {
+  const out: Record<Id, Id[]> = {};
+  for (const m of modules) for (const [l, vs] of Object.entries(m.lineages ?? {})) {
+    const [long, short] = !out[l] || vs.length > out[l].length ? [vs, out[l] ?? []] : [out[l], vs];
+    out[l] = [...short.filter((v) => !long.includes(v)), ...long];
+  }
+  return out;
+}
+
 // The lineage a use of `version` follows: the one said, or the only one
 // it is in. Null when it is in more and none is said: never guessed, since
 // a program on A's old version and one on B's newest point at the same.
@@ -636,7 +650,7 @@ export interface Moved { from: Id; to: Id; uses: number; lineage?: Id }
 export function upgradeOwn(own: Code, modules: Module[], names: Names = {}, broken: ReadonlySet<Id> = new Set(), follows: Record<Id, Id> = {}): { own: Code; moved: Moved[]; refused: { from: Id; to: Id; reason: string }[]; follows: Record<Id, Id> } {
   const ownIds = new Set(nodeIds(own.nodes));
   const pins: Pins = Object.assign({}, ...modules.map((m) => m.pins));
-  const byLine: Record<Id, Id[]> = Object.assign({}, ...modules.map((m) => m.lineages ?? {}));
+  const byLine = linesOf(modules);
   const lines = Object.values(byLine);
   let work = merge(...modules.map((m) => m.code), own);
   const moved: Moved[] = [], refused: { from: Id; to: Id; reason: string }[] = [];
