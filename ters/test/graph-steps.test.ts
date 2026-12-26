@@ -257,3 +257,25 @@ test("a fold's answer for the rest says on hover what it holds (I9029)", () => {
   const hints = svg.all().filter((e) => e.tagName === "title" && /^tail′: what this fold gives for tail\b/.test(e.textContent));
   assert.equal(hints.length, 2, "on the port and on its name");
 });
+
+test("parts laid over one another are counted, for the Tidy button (I9021)", async () => {
+  // Ersagun 12-22: after a few edits, frames and nodes lay over one another,
+  // and Tidy everything, which spaces them out, was only in a menu.
+  const { graphOverlaps } = await import("../../editor/typedGraph.ts");
+  const p = loadProgram(join(root, "examples", "queens"));
+  const safe = p.named("safe");
+  const hooks = (at: Record<string, { x: number; y: number }>) => ({
+    selected: null, select() {}, open() {}, canUse: () => null, use() {}, clear() {}, addDot() {},
+    canShare: () => () => null, share() {}, at, moved() {}, named: new Set(), folded: new Set(), order: true,
+  }) as never;
+  const info = infer(p.code, p.pres.names);
+  const before = graphOverlaps(p.code, p.pres, info, safe, hooks({}));
+  const g = typedGraph(p.code, p.pres, info, safe, hooks({}));
+  const svg = g.root as unknown as El;
+  const nodes = [...new Set(svg.all().map((e) => e.getAttribute("data-move")).filter((m): m is string => !!m && !!g.posOf(m)))];
+  assert.ok(nodes.length >= 2);
+  const [a, b] = nodes;
+  const spot = { x: 2000, y: 2000 };
+  const after = graphOverlaps(p.code, p.pres, info, safe, hooks({ [a]: spot, [b]: spot }));
+  assert.ok(after > before, `two nodes put in one place are counted: ${before} -> ${after}`);
+});
