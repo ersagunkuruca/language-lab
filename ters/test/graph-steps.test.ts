@@ -27,6 +27,8 @@ class El {
   replaceChildren(...els: El[]) { this.children = []; this.append(...els); }
   addEventListener() {}
   get firstChild() { return this.children[0] ?? null; }
+  get lastElementChild(): El | null { return this.children.at(-1) ?? null; }
+  get classList() { return { add: (c: string) => this.setAttribute("class", `${this.getAttribute("class") ?? ""} ${c}`.trim()), contains: (c: string) => (this.getAttribute("class") ?? "").split(" ").includes(c) }; }
   all(): El[] { return [this, ...this.children.flatMap((c) => c.all())]; }
 }
 (globalThis as unknown as { document: unknown }).document = { createElementNS: (_: string, tag: string) => new El(tag), createElement: (tag: string) => new El(tag), documentElement: { classList: { contains: () => false, toggle() {}, add() {} } } };
@@ -211,4 +213,12 @@ test("a node resized by hand keeps its width when it has a comment (I9031)", () 
   const wide = width();
   assert.ok(wide > 150, `the comment widens it: ${wide}`);
   assert.ok(width({ [abs]: { w: 60, h: 30 } }) < 100, "resized, it's as narrow as it was made");
+});
+
+test("a wire carrying a tuple is one thick wire with nothing written on it (I9034)", () => {
+  // Ersagun 12-22: the label over it ("a, a where a is a Number") and the
+  // click that split it into strands are gone; the thick wire stays.
+  const { svg } = draw("conjugate", "main");
+  assert.ok(svg.all().some((e) => /\bbundle\b/.test(e.getAttribute("class") ?? "")), "a tuple's wire is drawn thick");
+  assert.ok(!svg.all().some((e) => /\bbundle-l\b|\bstrand\b/.test(e.getAttribute("class") ?? "") || e.getAttribute("data-fan")));
 });

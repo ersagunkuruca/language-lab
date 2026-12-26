@@ -42,7 +42,7 @@ import { CHOICE, DIVERGE, showIn, showType, type Type } from "../ters/src/lang/t
 import { holeWithUnit, withUnits } from "../ters/src/lang/unit-types.ts";
 import { connectDrag, follow, infiniteCanvas, moveDrag, s, svgPoint, type Canvas, type Pos } from "./canvas.ts";
 import { litLabel, sigType, typeOf as shownType } from "./typed.ts";
-import { partPort, resultPorts, tuplePlace } from "../ters/src/lang/results.ts";
+import { partPort, tuplePlace } from "../ters/src/lang/results.ts";
 import { answerKeys } from "../ters/src/lang/ports.ts";
 import { arrange, crossingsOf, curve, curvePoints, frameBoxes, hopPath, overlaps, placeLabels, route, tidy, tunnels, type Box, type TFrame, type TNode, type TWire } from "./graphLayout.ts";
 import { planSolve } from "../ters/src/lang/solve.ts";
@@ -114,10 +114,6 @@ export interface GraphHooks {
   // Each call with effects numbered in the order it runs (E265). A view.
   order?: boolean;
   fold?: (frame: Id) => void;
-  // Tuple wires drawn fanned out, one strand per part, by the value they
-  // carry (E167c); and turning one between bundled and fanned. A view.
-  fanned?: Set<Id>;
-  fan?: (value: Id) => void;
   // The + under a list's or a + b + c's inputs: one more, at the end.
   addItem?: (row: Id) => void;
   // A value (a binding, or a node's output) dropped on a row's +.
@@ -395,10 +391,10 @@ interface Item {
 }
 // note and top: its own comment, the top row of its box (I381, as an item's).
 interface Frame { id: Id; parent: Id | null; title: string; cls: string; note?: string; top?: number; wiresIn?: true; binders: Id[]; labels: string[]; results?: Id[]; resultLabels?: string[]; out: End | null; pad: [number, number, number, number]; minH: number; minW: number }
-// parts: a wire carrying a tuple is drawn bundled, one thick wire with its
-// parts listed on it (E167b, PORTS-2026-11-01.md §5): their names when the
-// function that gave it named its results, else their types.
-interface Wire { from: End; to: End; cls: string; edge?: Id; use?: { dot: Id; ref: Id }; flow: boolean; parts?: string[]; value?: Id }
+// tuple: a wire carrying a tuple is drawn bundled, one thick wire (E167b,
+// PORTS-2026-11-01.md §5). Its parts aren't written on it, and it doesn't
+// fan out (I9034, Ersagun 2026-12-22: "Let's get rid of it").
+interface Wire { from: End; to: End; cls: string; edge?: Id; use?: { dot: Id; ref: Id }; flow: boolean; tuple?: true }
 interface Scene {
   items: Map<Id, Item>;
   frames: Map<Id, Frame>;
@@ -1385,10 +1381,7 @@ function build(code: Code, pres: Presentation, info: Info | null, defId: Id, hoo
     const v = w.use?.ref ?? w.edge, t = v && info?.typeOf.get(v);
     const z = t ? info!.subst.zonk(t) : null;
     if (z?.t !== "con" || !/^std\.tuple\d$/.test(z.id)) continue;
-    const ports = resultPorts(code, v!);
-    const rs = ports?.length === z.args.length ? ports.map((r) => names[r]) : null;
-    w.parts = rs && rs.every(Boolean) ? rs : z.args.map((a) => showIn(a, names, info!.subst));
-    w.value = v;
+    w.tuple = true;
   }
   // What lights up with the selection: a binding and all its uses.
   const lit = new Set<Id>();
@@ -1716,7 +1709,6 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
   // background.
   const open = [...scene.frames.keys()].map((k) => boxes.get(k)!);
   const touches = (q: Pos, b: Box) => q.x >= b.x - 2 && q.x <= b.x + b.w + 2 && q.y >= b.y - 2 && q.y <= b.y + b.h + 2;
-  const bundles: { at: Pos; text: string; lifted: boolean; value?: Id; fanned?: boolean }[] = [];
   for (const w of all) {
     const a = point(w.from), b = point(w.to);
     const ends = new Set([endItem(w.from), endItem(w.to)]);
@@ -1728,28 +1720,13 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
     const d = hops.length || bent ? hopPath(pts, hops) : curve(a.x, a.y, b.x, b.y);
     drawn.push({ pts });
     const wireG = wireL(lifted(w.from) && lifted(w.to));
-    // Fanned out: a strand per part, apart where it leaves, together where
-    // it arrives, each named where it leaves (E167c).
-    if (w.parts && w.value && hooks.fanned?.has(w.value)) {
-      w.parts.forEach((part, i) => {
-        const dy = (i - (w.parts!.length - 1) / 2) * 9;
-        wireG.append(s("path", { d: curve(a.x + 10, a.y + dy, b.x, b.y), class: `tw strand${w.use ? " use" : ""}`, ...(w.edge ? { "data-edge": w.edge } : {}) }));
-        wireG.append(s("path", { d: `M${a.x.toFixed(1)},${a.y.toFixed(1)} L${(a.x + 10).toFixed(1)},${(a.y + dy).toFixed(1)}`, class: "tw strand" }));
-        bundles.push({ at: { x: a.x + 30, y: a.y + dy + 3 }, text: part, lifted: lifted(w.from) && lifted(w.to), value: w.value!, fanned: true });
-      });
-      continue;
-    }
     if (w.use) {
       const on = hooks.selected === w.use.dot || hooks.selected === w.use.ref;
       wireG.append(s("path", { d, class: "use-hit", "data-id": w.use.ref }), s("path", { d, class: `tw use${on ? " lit" : ""}` }));
     } else if (w.edge) {
       wireG.append(s("path", { d, class: "edge-hit", "data-edge": w.edge }), s("path", { d, class: `tw ${w.cls}`, "data-edge": w.edge }));
     } else wireG.append(s("path", { d, class: `tw ${w.cls}` }));
-    if (w.parts) {
-      wireG.lastElementChild!.classList.add("bundle");
-      const m = pts[Math.floor(pts.length / 2)];
-      if (m) bundles.push({ at: m, text: w.parts.join(", "), lifted: lifted(w.from) && lifted(w.to), value: w.value });
-    }
+    if (w.tuple) wireG.lastElementChild!.classList.add("bundle");
     // Under a node: the hidden stretch, drawn faintly over it.
     for (const run of tunnels(pts, others)) {
       marks.append(s("path", { d: `M${run.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" L")}`, class: `tunnel${w.use ? " use" : ""}` }));
@@ -1790,13 +1767,6 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
       const p = point({ frame: f.id, port: i, right: true });
       nameL(within(f.id)).append(s("text", { x: p.x - 9, y: p.y - 6, class: "portl halo", "text-anchor": "end" }, f.resultLabels![i]));
     });
-  }
-  // A bundled wire's parts, on it.
-  // Clicked, it fans out, or bundles again.
-  for (const b of bundles) {
-    const t = s("text", { x: b.at.x, y: b.at.y - 6, class: `portl halo bundle-l${hooks.fan && b.value ? " fan-t" : ""}`, "text-anchor": b.fanned ? "start" : "middle", ...(hooks.fan && b.value ? { "data-fan": b.value } : {}) }, b.text);
-    if (hooks.fan && b.value) t.append(s("title", {}, b.fanned ? "Bundle into one wire" : "Fan out: a wire per part"));
-    nameL(b.lifted).append(t);
   }
 
   // The definition's result.
@@ -2085,8 +2055,6 @@ function interact(canvas: Canvas, scene: Scene, hooks: GraphHooks, picked: Set<I
     if (Date.now() - menuAt < 800) return;
     const folding = (e.target as Element).closest("[data-fold]")?.getAttribute("data-fold");
     if (folding) return hooks.fold?.(folding);
-    const fanning = (e.target as Element).closest("[data-fan]")?.getAttribute("data-fan");
-    if (fanning) return hooks.fan?.(fanning);
     const choosing = (e.target as Element).closest("[data-choice]")?.getAttribute("data-choice");
     if (choosing) return hooks.choice?.(choosing);
     const edge = (e.target as Element).closest("[data-edge]");

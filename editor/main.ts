@@ -113,9 +113,6 @@ interface Layout {
   // Matches drawn as the nested tree they are, not as rows of patterns
   // (PATTERNS.md). A view.
   tree?: Id[];
-  // Tuple wires drawn fanned out, a strand per part (E167c), by the value
-  // they carry. A view.
-  fanned?: Id[];
   // Definitions whose calls with effects are numbered in the order they
   // run (E265). A view.
   order?: Id[];
@@ -2194,12 +2191,6 @@ function graphHooks(info: T.Info) {
     groups: doc.layout.groups,
     tree: new Set(doc.layout.tree ?? []),
     order: (doc.layout.order ?? []).includes(ui.def),
-    fanned: new Set(doc.layout.fanned ?? []),
-    fan: (v: Id) => {
-      const now = doc.layout.fanned ?? [], on = now.includes(v);
-      commit({ layout: { ...doc.layout, fanned: on ? now.filter((x) => x !== v) : [...now, v] } }, ["layout.json"],
-        on ? "Bundled into one wire. Only the layout changed." : "Fanned out, a wire per part. Only the layout changed.");
-    },
     menu: (target: MenuTarget, at: Pos, world: Pos) => { ui.menu = { target, x: at.x, y: at.y, world }; ui.query = ""; render(); document.getElementById("m-query")?.focus(); },
     reorder: (item: Id, onto: Id) => {
       const a = T.rowOfItem(doc.code, item), b = T.rowOfItem(doc.code, onto);
