@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,24 +35,38 @@ test("publishing and upgrading where two lineages share a version, through the C
       return p;
     };
     const onB = program("on-b", "B"), onA = program("on-a", "A");
+    // Each says what it follows as the use is written (I9049). One without a
+    // store, as a program saved before that, is to say it itself.
+    const oldA = join(dir, "old-a");
+    cpSync(onA, oldA, { recursive: true });
+    rmSync(join(oldA, "store.json"));
     s.replace("A", "x + 3", "x + 1"); s.replace("B", "x + 1", "x + 2"); s.save();
     ok("publish", lib, "A", "B", "-o", mod, "--key", key);
     assert.equal(ok("publish", lib, "A", "B", "-o", mod, "--key", key), "nothing changed since the last publish");
     const m = JSON.parse(readFileSync(mod, "utf8")) as Module;
     assert.equal(m.exports.length, 2);
-    for (const p of [onB, onA]) ok("fetch", p, mod);
+    for (const p of [onB, onA, oldA]) ok("fetch", p, mod);
     // On B: to B's second, which is A's first, and no further.
     ok("upgrade", onB);
     assert.equal(ok("run", onB), "6");
     assert.equal(ok("upgrade", onB), "nothing to upgrade");
     assert.equal(ok("run", onB), "6");
+    // On A: to A's second, though A's first is B's now too.
+    ok("upgrade", onA);
+    assert.equal(ok("run", onA), "8");
+    // A new version after it has a store reaches it too (I9052).
+    s.replace("A", "x + 4", "x + 3"); s.save();
+    ok("publish", lib, "A", "B", "-o", mod, "--key", key);
+    ok("fetch", onA, mod);
+    ok("upgrade", onA);
+    assert.equal(ok("run", onA), "9");
     // On A's first, which is now B's second too: kept, and how to say which.
-    const kept = run("upgrade", onA);
+    const kept = run("upgrade", oldA);
     assert.equal(kept.status, 1);
     assert.match(kept.stdout, /it is a version of A and B, and which of them it was taken from isn't known \(say which with --follow \S+=<lineage>\)/);
     const use = /--follow (\S+)=/.exec(kept.stdout)![1];
-    ok("upgrade", onA, "--follow", `${use}=A`);
-    assert.equal(ok("run", onA), "8");
-    assert.equal(ok("upgrade", onA), "nothing to upgrade");
+    ok("upgrade", oldA, "--follow", `${use}=A`);
+    assert.equal(ok("run", oldA), "8");
+    assert.equal(ok("upgrade", oldA), "nothing to upgrade");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

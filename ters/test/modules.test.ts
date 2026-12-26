@@ -13,7 +13,7 @@ import { Lang } from "../src/lang/dsl.ts";
 import { fillings, infer } from "../src/lang/infer.ts";
 import { CORE, HTML_MODULE, LIBRARY, PRELUDE } from "../src/lang/library.ts";
 import { base, baseNames, checkOptions, loadProgram } from "../src/lang/load.ts";
-import { addToStore, addVersions, pointsAt, adopt, makeModule, previousVersion, lineagesOf, followed, linesOf, orderFreeHash, publishVersion, shapeOf, replacing, upgradeNames, upgradeOwn, publish, sameAs, sameLines, sameUpToOrder, upgrade, verify, type Module } from "../src/lang/modules.ts";
+import { addToStore, addVersions, pointsAt, adopt, makeModule, previousVersion, lineagesOf, followed, followsTaken, storeTaken, linesOf, orderFreeHash, publishVersion, shapeOf, replacing, upgradeNames, upgradeOwn, publish, sameAs, sameLines, sameUpToOrder, upgrade, verify, type Module } from "../src/lang/modules.ts";
 import { buildPrelude } from "../src/lang/prelude-source.ts";
 import { printSaved } from "../src/saved.ts";
 import { library as listHelpers } from "../src/lang/programs.ts";
@@ -421,6 +421,34 @@ test("a program with a store of the versions it has had still moves to newer one
   assert.deepEqual(linesOf([m, store]), { [a]: m.lineages![a], [b]: m.lineages![b] });
   // A module whose history starts later than the program's: its versions last.
   assert.deepEqual(linesOf([{ ...m, lineages: { [a]: ["v2", "v3", "v4"] } }, { ...store, lineages: { [a]: ["v1", "v2"] } }]), { [a]: ["v1", "v2", "v3", "v4"] });
+});
+
+test("a use says which lineage it follows when it is written, and only when that is known (I9049)", () => {
+  const { a, b, set, step } = twoAdds();
+  set(1, 2);
+  const m1 = step(null).module;
+  const none: Code = { nodes: {}, defs: [] };
+  const caller = (m: Module, v: Id) => { const { own } = callerOf(m, v); return { own, at: nodeIds(own.nodes).find((id) => pointsAt(own.nodes[id]).includes(v))! }; };
+  // Its version is A's alone: A.
+  const first = caller(m1, m1.lineages![a][0]);
+  assert.deepEqual(followsTaken(first.own, none, [m1]), { [first.at]: a });
+  assert.equal(followsTaken(first.own, none, [m1], { [first.at]: a }), null);
+  // B's next is A's first: offered under B's name, so a new use of it is B's.
+  set(3, 1);
+  const m = step(m1).module, both = m.lineages![b][1];
+  assert.equal(m.names[both], "B");
+  const use = caller(m, both);
+  assert.deepEqual(followsTaken(use.own, none, [m]), { [use.at]: b });
+  // One that was there and never said stays unsaid.
+  assert.equal(followsTaken(use.own, use.own, [m]), null);
+  // A second use beside one that follows A follows A as well, and beside one
+  // that never said, nothing.
+  const more = caller(m, both), two: Code = { nodes: { ...use.own.nodes, ...more.own.nodes }, defs: [...use.own.defs, ...more.own.defs] };
+  assert.notEqual(more.at, use.at);
+  assert.deepEqual(followsTaken(two, use.own, [m], { [use.at]: a }), { [use.at]: a, [more.at]: a });
+  assert.equal(followsTaken(two, use.own, [m]), null);
+  // The store keeps it.
+  assert.deepEqual(storeTaken(null, [m], use.own, none, () => use.own)!.follows, { [use.at]: b });
 });
 
 test("a published definition that is changed no longer matches its name", () => {

@@ -292,6 +292,35 @@ export function followed(lineages: Record<Id, Id[]>, version: Id, said?: Id): Id
   return ls.length === 1 ? ls[0] : null;
 }
 
+// What each of the program's uses follows, said when it is taken (I9049):
+// later its version may be another lineage's too, and then nothing tells.
+// A use of a version that is two lineages' already follows what the uses
+// of it the program had follow, else the lineage that has the name the
+// version is offered under. `code` and `before` are the program as it is
+// and as it was; null when there is nothing new to keep.
+export function followsTaken(code: Code, before: Code, modules: Module[], follows: Record<Id, Id> = {}): Record<Id, Id> | null {
+  const byLine = linesOf(modules);
+  const theirs = new Set(modules.flatMap((m) => nodeIds(m.code.nodes)));
+  const versions = new Set(Object.values(byLine).flat());
+  const usesIn = (c: Code) => nodeValues(c.nodes).filter((n) => !theirs.has(n.id)).flatMap((n) => [...new Set(pointsAt(n))].filter((v) => versions.has(v) && !modules.some((m) => isTypeDef(m.code, v))).map((v) => [n.id, v] as const));
+  const had = new Map<Id, Id[]>();
+  for (const [id, v] of usesIn(before)) had.set(v, [...(had.get(v) ?? []), id]);
+  const taken = (id: Id, v: Id): Id | null => {
+    const at = had.get(v);
+    if (at?.includes(id)) return null;
+    if (at) { const ls = new Set(at.map((x) => followed(byLine, v, follows[x]))); return ls.size === 1 ? [...ls][0] : null; }
+    const shown = layer<Names>({}, ...modules.map((m) => m.names))[v];
+    const ls = lineagesOf(byLine, v).filter((l) => modules.some((m) => { const i = m.lineages?.[l]?.indexOf(v) ?? -1; return i >= 0 && m.named?.[l]?.[i] === shown; }));
+    return ls.length === 1 ? ls[0] : null;
+  };
+  const now: Record<Id, Id> = {};
+  for (const [id, v] of usesIn(code)) {
+    const l = followed(byLine, v, follows[id]) ?? taken(id, v);
+    if (l && l !== follows[id]) now[id] = l;
+  }
+  return Object.keys(now).length ? { ...follows, ...now } : null;
+}
+
 // What replaces what, read from the lineages: each version and the one
 // before it in its lineage, newest first (`upgrade` moves a program along
 // it when the pins allow).
@@ -777,6 +806,15 @@ export function addToStore(store: Module | null, own: Code, modules: Module[], f
     ...(store?.authors ? { authors: store.authors } : {}),
     ...(Object.keys(follows).length ? { follows: Object.fromEntries(Object.entries(follows).filter(([id]) => own.nodes[id])) } : {}),
   };
+}
+
+// The store with what the program's new uses follow said (I9049), or the
+// same store when there's nothing new. `modules` are the program's, its
+// store last; `own` gives its own code, asked only when needed.
+export function storeTaken(store: Module | null, modules: Module[], code: Code, before: Code, own: () => Code): Module | null {
+  if (!modules.length || code === before) return store;
+  const follows = followsTaken(code, before, modules, store?.follows);
+  return follows ? addToStore(store, own(), modules, follows) : store;
 }
 
 // The version before `current` that the store kept, in the lineage it
