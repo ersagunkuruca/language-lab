@@ -7203,8 +7203,46 @@ clear. Maps as sorted lists are the slowest way wherever they can be
 held, by 10x to 1,800x (plotter's scanline maps). The gap is bigger
 than the regret everywhere: on these programs better code for a way
 buys more than a better choice of way, except plotter, where both
-matter. Not measured: the chooser's predicted cost beside each time
-(I9047b).
+matter. The chooser's own estimate beside each time is next.
+
+**What the chooser reckons, beside what it takes (I9047b).** The bench
+prints, for each way, the cost the chooser compares: its jobs' counts at
+each order, a job in a loop one order up, the highest order first. For
+List, on main of 2026-12-26:
+
+```
+program   size    List way            reckoned                    time
+plotter   256x32  tree of List        2 n² + 7 n log n + 2 n    1983 ms   <- picked
+                  array of List       3 n² + 9 n                 850 ms
+                  List as written     8 n² + 3 n                1026 ms
+crew      1000    array of List       2 n² + 5 n                  99 ms   <- picked
+                  tree of List        2 n² + 2 n log n + 2 n     209 ms
+                  List as written     3 n² + 3 n                 103 ms
+typeset   300     tree of List        2 n² + 7 n log n + 2 n     960 ms
+                  array of List       3 n² + 8 n                 617 ms
+                  List as written     8 n² + 3 n                 349 ms
+bazaar    50000   List as written     7 n² + 3 n                 330 ms   (trees reckoned least, but can't be had)
+```
+
+- **Plotter's tree is one append.** Two of the n² are in every way (a map
+  and a fold in a loop). The array's third is `append` in a loop, and the
+  only append counted so is `block`'s: `append([final, low, high, low,
+  high], bytes)`, five bytes put before each block of the PNG. The
+  chooser weighs it as copying a list of n once an item; it copies five
+  items. Without it arrays are reckoned 2 n² + 10 n, less than the tree,
+  and they take under half the time. An append of what a call has just
+  made is already left out so (C234); a list written out isn't.
+- **An order says nothing of how long the lists are.** Lists as written
+  are reckoned at 7 or 8 n² and are the fastest or near it in all four:
+  the lengths, takes and reads by position in a loop are on short lists
+  (a line's words, a shape's edges). A measured run doesn't help: its
+  calls are all weighed at the longest list seen (48,416 bytes for
+  plotter at 128x24, whose 3,232 appends then look like 156 million
+  steps), so it picks the tree too. Sizes by job, not by type, are what
+  C414's cost model needs first.
+- **typeset's pick is better than its estimate**: the tree reckoned least
+  for the whole program is the slowest way, but the chooser then splits
+  off the parts that want arrays, and gets 443 ms.
 
 **PL2. In JavaScript an Int past 2²⁸ is a BigInt, so every Fixed is.** A
 Fixed is an Int of steps of 2⁻³², so any coordinate of a pixel or more is
