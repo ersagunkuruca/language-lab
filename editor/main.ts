@@ -1178,7 +1178,9 @@ function removeSelected() {
   const n = node(id);
   // A picked wire from a dot is cut as a drag off its input cuts it.
   if (n.kind === "ref" && T.isDot(doc.code, ui.def, n.target)) return cutWire(info, id);
-  if (["lit", "ref", "call", "lambda", "match", "fold"].includes(n.kind) || isUse(n) || doc.loose?.[id]) void applyT(T.deleteOne(doc.code, doc.names.short, info, ui.def, doc.loose ?? {}, doc.home ?? {}, id));
+  // A loose part left as an empty input goes too (I9023: nothing happened).
+  const looseHole = n.kind === "hole" && Object.keys(doc.loose ?? {}).some((d) => { const b = node(d) as NodeOf<"def">; const l = b?.body ? node(b.body) : null; return b?.body === id || l?.kind === "lambda" && (l as NodeOf<"lambda">).body === id; });
+  if (["lit", "ref", "call", "lambda", "match", "fold"].includes(n.kind) || isUse(n) || doc.loose?.[id] || looseHole) void applyT(T.deleteOne(doc.code, doc.names.short, info, ui.def, doc.loose ?? {}, doc.home ?? {}, id));
 }
 
 // ---------------------------------------------------------------- run backwards
