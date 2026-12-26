@@ -21,13 +21,13 @@ import type { Comments, Names, Presentation, Style } from "../src/presentation.t
 import { root } from "../src/io.ts";
 import { infer, type Info } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
-import { sameLines } from "../src/lang/modules.ts";
-import { base, baseNames, optionsWith, programModules } from "../src/lang/load.ts";
+import { sameLines, storeTaken } from "../src/lang/modules.ts";
+import { base, baseNames, optionsWith, programModules, programStore } from "../src/lang/load.ts";
 import type { Module } from "../src/lang/modules.ts";
 import { pinsOf, type Pins } from "../src/lang/signatures.ts";
 import { blocksOf, pieceText, type Blk, type Piece } from "../src/lang/render.ts";
 import { STRING, showIn, showType } from "../src/lang/types.ts";
-import { fromFile, own, toFile, type ProgramFile } from "../src/files.ts";
+import { fileModules, fromFile, own, toFile, type ProgramFile } from "../src/files.ts";
 import { Cells } from "../src/lang/cells.ts";
 import { evaluatorCall, htmlText } from "../src/lang/html.ts";
 import { equal, mainProblem, pageProblem, runProgram, runMain, showerFor, withSteps, OutOfSteps, type World } from "../src/lang/run.ts";
@@ -85,6 +85,10 @@ export class Session {
   // is under the program's as the library's is, their names under its
   // names and their pins under its pins, and none of it is saved with it.
   modules: Module[] = [];
+  // Its store (SHARING.md §4b), which says what each use follows (I9049),
+  // and the code as it was last saved.
+  private store: Module | null = null;
+  private saved: Code;
   // The library and the modules: what isn't the program's own.
   under: Code = LIBRARY.code;
   private short = new Map<Id, string>();
@@ -95,6 +99,7 @@ export class Session {
     if (statSync(this.path).isDirectory()) {
       this.title = basename(this.path);
       this.modules = programModules(this.path);
+      this.store = programStore(this.path);
       const mine = read<Code>(join(this.path, "code.json"), { nodes: {}, defs: [] });
       if (this.modules.length) this.under = base(merge(...this.modules.map((m) => m.code)));
       this.code = base(this.modules.length ? merge(...this.modules.map((m) => m.code), mine) : mine);
@@ -110,7 +115,9 @@ export class Session {
       this.names = r.file.names;
       this.comments = r.file.comments ?? {};
       this.pins = r.file.signatures ?? {};
+      this.store = r.file.store ?? null;
     }
+    this.saved = this.code;
     this.recheck();
   }
 
@@ -141,6 +148,10 @@ export class Session {
   save() {
     const mine = own(this.code, this.under);
     if (this.file) {
+      const mods = fileModules(this.file);
+      const store = storeTaken(this.store, mods, this.code, this.saved, () => own(this.code, merge(LIBRARY.code, ...mods.map((m) => m.code))));
+      if (store && store !== this.store) { this.store = store; this.file = { ...this.file, store }; }
+      this.saved = this.code;
       writeFileSync(this.path, toFile({ ...this.file, code: this.code, names: this.names, comments: this.comments, signatures: this.pins }, LIBRARY.code));
       return;
     }
@@ -149,6 +160,10 @@ export class Session {
     writeFileSync(join(this.path, "names.default.json"), json(this.names));
     if (Object.keys(this.comments).length || existsSync(join(this.path, "comments.json"))) writeFileSync(join(this.path, "comments.json"), json(this.comments));
     if (Object.keys(this.pins).length || existsSync(join(this.path, "signatures.json"))) writeFileSync(join(this.path, "signatures.json"), json(this.pins));
+    const store = storeTaken(this.store, [...this.modules, ...(this.store ? [this.store] : [])], this.code, this.saved, () => mine);
+    if (store && store !== this.store) writeFileSync(join(this.path, "store.json"), json(store));
+    this.store = store;
+    this.saved = this.code;
   }
 
   id(id: Id): string { return this.short.get(id) ?? id; }

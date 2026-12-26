@@ -57,8 +57,8 @@ import { whereRuns } from "./whereRuns.ts";
 import { choiceMarks, choicesOf, choicesPanel } from "./choicesPanel.ts";
 import { answersView, lawPanel, profileView, stuckView, valueView } from "./runViews.ts";
 import type { LogEntry } from "../ters/src/lang/worldlog.ts";
-import { fileModules, fromFile, toFile, upgradeFile, versionOf } from "../ters/src/files.ts";
-import type { Module } from "../ters/src/lang/modules.ts";
+import { fileModules, fromFile, own as ownOf, toFile, upgradeFile, versionOf } from "../ters/src/files.ts";
+import { storeTaken, type Module } from "../ters/src/lang/modules.ts";
 import { flattened, matchRows, sameEverywhere } from "../ters/src/lang/patterns.ts";
 import { showPin, type Pins } from "../ters/src/lang/signatures.ts";
 import { holeWithUnit } from "../ters/src/lang/unit-types.ts";
@@ -535,7 +535,13 @@ function commit(next: Partial<Doc>, touched: string[], note: string) {
   // A program with a choice of how a type is stored (two representations
   // or more) is told when an edit changes the choice.
   const stored = next.code && next.code !== doc.code ? storedNow(true) : null;
+  const before = doc.code, ms = fileModules(doc);
   doc = { ...doc, ...next, edited: true };
+  // Which of its modules' lineages each new use follows (I9049).
+  if (ms.length && next.code && !next.store) {
+    const store = storeTaken(doc.store ?? null, ms, doc.code, before, () => ownOf(doc.code, baseOf(doc)));
+    if (store && store !== doc.store) doc = { ...doc, store };
+  }
   ui.touched = touched;
   ui.note = note;
   if (stored && (stored.stored.size || stored.ways.size)) { const changed = storageChanges(stored); if (changed) ui.note = `${note} ${changed}`; }
