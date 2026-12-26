@@ -37,10 +37,10 @@
 // read).
 
 import { kids, isArray, mapLocals, type CoreIR, type LType, type SExpr, type SFunc } from "./scalar.ts";
+import { isLocal } from "./sexpr.ts";
 
 const ARRAY_OP = /^array\.(\w+)\.a\d+$/;
 const opOf = (e: SExpr): string | null => (e.k === "rt" ? ARRAY_OP.exec(e.fn)?.[1] ?? null : null);
-const isLocal = (e: SExpr | undefined, i: number) => e?.k === "local" && e.i === i;
 
 export interface ItemTakes {
   // Folds moving an array's items out (moves below): `fn:param`, and the

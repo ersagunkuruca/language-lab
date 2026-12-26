@@ -24,6 +24,7 @@ import type { Info } from "../../ters/src/lang/infer.ts";
 import { holders, type Holders } from "./holders.ts";
 import { distinctTakes } from "./item-takes.ts";
 import { kids, mapKids, type CoreIR, type LType, type RType, type SExpr, type SFunc } from "./scalar.ts";
+import { found } from "./sexpr.ts";
 
 const isD = (t: LType | undefined, d: RType) => typeof t === "object" && t !== null && "variant" in t && t.key === d.key;
 
@@ -69,7 +70,6 @@ function splitCalls(ir: CoreIR, split: Map<SExpr, number[]>): void {
   }
 }
 
-const found = (e: SExpr, p: (e: SExpr) => boolean): boolean => p(e) || kids(e).some((k) => found(k, p));
 
 // The local whose fields a `make` of d is made from, when all of those of
 // its type are one local's (and there is one).

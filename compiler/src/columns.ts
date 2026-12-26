@@ -29,6 +29,7 @@
 
 import { isFloat32, kids, mapKids, type AType, type CoreIR, type DType, type LType, type RType, type SExpr, type SFunc } from "./scalar.ts";
 import { gpuMaps } from "./gpu-maps.ts";
+import { found, size } from "./sexpr.ts";
 
 type Local = Extract<SExpr, { k: "local" }>;
 const loc = (i: number): Local => ({ k: "local", i });
@@ -106,7 +107,6 @@ function renamed(e: SExpr, m: (i: number) => number): SExpr {
 // fields, records made and arithmetic, reading no capture.
 const PLAIN = new Set(["num", "int", "text", "bool", "local", "op", "let", "make", "get", "call"]);
 const plain = (e: SExpr): boolean => PLAIN.has(e.k) && kids(e).every(plain);
-const size = (e: SExpr): number => 1 + kids(e).reduce((n, k) => n + size(k), 0);
 // One read of an array's item, after lets of locals (the prelude's `item
 // read`).
 const oneRead = (e: SExpr): boolean => (e.k === "let" && e.value.k === "local" ? oneRead(e.body) : e.k === "rt" && /^array\.(at|get)\.a\d+$/.test(e.fn) && e.args.every((x) => x.k === "local"));
@@ -129,7 +129,6 @@ function inlined(ir: CoreIR, f: SFunc, self: number, wanted: (e: Extract<SExpr, 
     if (!changed) return;
   }
 }
-const found = (e: SExpr, p: (e: SExpr) => boolean): boolean => p(e) || kids(e).some((k) => found(k, p));
 
 // A record's leaf fields, each by its path of field positions: a field
 // holding a record (not one changed in place) is its own leaves.
