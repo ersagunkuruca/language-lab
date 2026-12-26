@@ -1113,6 +1113,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
 // (effects' Ask) needs no handler at run time (C137c17).
 import { reachedImplementing } from "../../ters/src/lang/reached.ts";
 import { passesAgain } from "./ir-again.ts";
+import { splitDeep } from "./split-deep.ts";
 
 // The library's `length` and `item at` (every version it keeps), by id: on a
 // list over one array (the runtime's ItemsList) they read it in place (C321).
@@ -1142,6 +1143,8 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
   // sort's lowering 451 to about 200 ms, wc's about 500 to 120).
   // A solve a relation's direction answers is that direction (directions.ts,
   // POLAR.md), as the checker reads it: the same nodes, its types (C177).
+  // One nested hundreds of levels deep, cut into several first (I9011).
+  ({ code, info, names } = splitDeep(code, info, names));
   const given = info;
   // An edit of a number takes the last answer with the new value put in
   // (literals-again.ts): these steps read numbers only through the check.

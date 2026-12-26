@@ -1201,8 +1201,9 @@ function zeroPartsIn(ir0: CoreIR, roots: number[], algebras: Map<Id, Algebra>): 
   // Calls to a copy that is another now go there, and copies nothing
   // calls are dropped, the rest numbered again after the program's own.
   const used = new Set<number>(), seen = new Set<number>();
-  const visit = (n: number) => { if (seen.has(n)) return; seen.add(n); const walk = (e: SExpr) => { if (e.k === "call" || e.k === "closure") { const m = at(e.fn); if (m >= funcs.length) used.add(m); visit(m); } kids(e).forEach(walk); }; walk(out[n].body); };
-  for (let n = 0; n < funcs.length; n++) visit(n);
+  const left = funcs.map((_, n) => n);
+  const walk = (e: SExpr) => { if (e.k === "call" || e.k === "closure") { const m = at(e.fn); if (m >= funcs.length) used.add(m); left.push(m); } kids(e).forEach(walk); };
+  for (const n of left) if (!seen.has(n)) { seen.add(n); walk(out[n].body); }
   const place = new Map<number, number>();
   const kept = [...used].sort((a, b) => a - b);
   kept.forEach((n, j) => place.set(n, funcs.length + j));

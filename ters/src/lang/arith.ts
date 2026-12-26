@@ -626,6 +626,8 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
 
   // Resolve every use under `root`, at these types.
   const resolve = (root: Id, env: Env) => {
+    // Each node with the one it is under, the next to walk at the end.
+    const left: [id: Id, parent: Id | null][] = [[root, null]];
     const walk = (id: Id, parent: Id | null) => {
       // The one + − · −x < at a type with an implementation of its own
       // (Arithmetic, Ordered): that implementation's operation.
@@ -680,7 +682,7 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
         return;
       }
       if (isCall(n) && !isUse(n) && n.args.length === 1 && nodes[n.fn]?.kind === "ref" && (nodes[n.fn] as NodeOf<"ref">).target === S.unitParts && unitParts(id, n, env)) {
-        if (nodes[id].kind === "call" && nodes[(nodes[id] as Call).fn]?.kind === "lambda") walk((nodes[id] as Call).args[0], id);
+        if (nodes[id].kind === "call" && nodes[(nodes[id] as Call).fn]?.kind === "lambda") left.push([(nodes[id] as Call).args[0], id]);
         return;
       }
       if (plainNumber(n)) { numberLiteral(n as NodeOf<"lit">, env); return; }
@@ -696,9 +698,9 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
         case "fold": kids.push(n.scrutinee, ...n.arms); break;
         case "arm": kids.push(n.body); break;
       }
-      for (const k of kids) walk(k, id);
+      for (let i = kids.length - 1; i >= 0; i--) left.push([kids[i], id]);
     };
-    walk(root, null);
+    while (left.length) walk(...left.pop()!);
   };
 
   const intLit = (v: bigint): NodeData => ({ kind: "lit", value: v >= -9007199254740991n && v <= 9007199254740991n ? Number(v) : String(v), of: INT });
