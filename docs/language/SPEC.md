@@ -84,7 +84,10 @@ undecidable in general, so the hash promises less, and exactly this
 **Until Ters's first release these lists, and the ids they give, may
 still change** (Ersagun, 2026-12-20). The hash was corrected twice on
 2026-12-20 (I9010, I9016), so a module published before then can fail
-verify, which then says to publish it again. At the first release the
+verify, which then says to publish it to a new module file (`ters
+publish -o`): that starts its history again, since publishing into the
+old file keeps the old versions and fails the same way (I9043). At the
+first release the
 recipe is frozen: after that a change to these lists is a change of every
 published id and goes with a new hash recipe (`RECIPE`, SHARING.md §3).
 

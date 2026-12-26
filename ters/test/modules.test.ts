@@ -386,6 +386,9 @@ test("a published definition that is changed no longer matches its name", () => 
   const tampered: Module = structuredClone(PRELUDE);
   tampered.code.nodes[lit] = { ...tampered.code.nodes[lit], value: 1 } as never;
   assert.match(verify(tampered, CORE)!, /sum was changed after it was published/);
+  // Publishing into the same file keeps the old versions, so the way out is
+  // a new file (I9043).
+  assert.match(verify(tampered, CORE)!, /Publish it to a new module file \(ters publish -o\), which starts its history again/);
   const stray: Module = structuredClone(PRELUDE);
   stray.code.nodes["@zzz"] = { id: "@zzz", kind: "hole" };
   assert.match(verify(stray, CORE)!, /belongs to no definition/);
