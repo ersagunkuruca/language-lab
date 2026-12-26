@@ -11,6 +11,7 @@ import { flattened, matchRows } from "../ters/src/lang/patterns.ts";
 import * as Top from "../ters/src/lang/toplevel.ts";
 import * as T from "./typed.ts";
 import { h } from "./dom.ts";
+import { previewed } from "./preview.ts";
 import { inlinable, type InlineView } from "./inline.ts";
 import { newLoose } from "./drafts.ts";
 import type { Shape } from "../ters/src/lang/render.ts";
@@ -104,6 +105,7 @@ export function graphMenu(host: GraphMenuHost) {
       }
       return b;
     };
+    const before = () => ({ code: doc().code, def: ui.def, loose: doc().loose });
     const why = (f: () => { ok: boolean; reason?: string }) => () => { const r = f(); return r.ok ? undefined : r.reason; };
     const rows: (HTMLElement | null)[] = [];
     const names = typedPres().names;
@@ -149,7 +151,7 @@ export function graphMenu(host: GraphMenuHost) {
         rows.push(item(`Add an ${w} after this…`, "row-after", "A new hole just after it, to fill"),
           item("Move earlier", "row-earlier", "Swap it with the one before", T.whyNotMove(inRow.row, inRow.at, inRow.at - 1)),
           item("Move later", "row-later", "Swap it with the one after", T.whyNotMove(inRow.row, inRow.at, inRow.at + 1)),
-          item(`Take it out of the ${inRow.row.kind === "list" ? "list" : "call"}`, "row-out", "The rest close up"));
+          previewed(item(`Take it out of the ${inRow.row.kind === "list" ? "list" : "call"}`, "row-out", "The rest close up"), before, id, () => T.removeItem(doc().code, doc().names.short, info, inRow.row, inRow.at)));
       }
       if (own) rows.push(item(`Add ${own.kind === "list" ? "an item" : "an input"} at the end…`, "row-end", "A new hole at the end, to fill"));
       if (doc().code.nodes[id] && doc().code.nodes[id].kind !== "hole" && !doc().code.defs.includes(id)) rows.push(item("Replace with…", "replace", "Pick what goes here instead, from the palette"));
@@ -157,8 +159,8 @@ export function graphMenu(host: GraphMenuHost) {
       // text it reads as wrapping (Ersagun 2026-10-28).
       if (wrappable(id)) rows.push(inGraph ? item("Insert after…", "wrap", "Pick a call from the palette: this node's value goes into one of its inputs, and its result goes on to wherever this node's value went")
         : item("Wrap in…", "wrap", "Put it inside a call or a function from the palette: it becomes one of its inputs"));
-      if (doc().code.nodes[id] && doc().code.nodes[id].kind !== "hole") rows.push(item("Clear", "clear", "A hole of the same type stays in its place"));
-      if (doc().code.nodes[id] && doc().code.nodes[id].kind !== "hole") rows.push(item("Delete", "delete", "Only this node: a hole stays in its place, and what's wired into it is kept, loose"));
+      if (doc().code.nodes[id] && doc().code.nodes[id].kind !== "hole") rows.push(previewed(item("Clear", "clear", "A hole of the same type stays in its place"), before, id, () => T.toHole(doc().code, doc().names.short, info, id)));
+      if (doc().code.nodes[id] && doc().code.nodes[id].kind !== "hole") rows.push(previewed(item("Delete", "delete", "Only this node: a hole stays in its place, and what's wired into it is kept, loose"), before, id, () => T.deleteOne(doc().code, doc().names.short, info, ui.def, doc().loose ?? {}, doc().home ?? {}, id)));
       const n = doc().code.nodes[id];
       if (isCall(n) && doc().code.nodes[n.fn].kind !== "lambda") rows.push(item("Swap function…", "swap", "Keep its inputs and pick another function that takes them"));
       // Turn a call around (E168): an input swaps sides with the result.

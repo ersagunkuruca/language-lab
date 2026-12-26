@@ -13,7 +13,7 @@ import { Lang } from "../src/lang/dsl.ts";
 import { fillings, infer } from "../src/lang/infer.ts";
 import { CORE, HTML_MODULE, LIBRARY, PRELUDE } from "../src/lang/library.ts";
 import { base, baseNames, checkOptions, loadProgram } from "../src/lang/load.ts";
-import { addToStore, addVersions, pointsAt, adopt, makeModule, previousVersion, lineagesOf, followed, orderFreeHash, publishVersion, shapeOf, replacing, upgradeNames, upgradeOwn, publish, sameAs, sameLines, sameUpToOrder, upgrade, verify, type Module } from "../src/lang/modules.ts";
+import { addToStore, addVersions, pointsAt, adopt, makeModule, previousVersion, lineagesOf, followed, linesOf, orderFreeHash, publishVersion, shapeOf, replacing, upgradeNames, upgradeOwn, publish, sameAs, sameLines, sameUpToOrder, upgrade, verify, type Module } from "../src/lang/modules.ts";
 import { buildPrelude } from "../src/lang/prelude-source.ts";
 import { printSaved } from "../src/saved.ts";
 import { library as listHelpers } from "../src/lang/programs.ts";
@@ -401,6 +401,26 @@ test("upgrading twice is upgrading once, and ends on the followed lineage's newe
       at = { ...at, [l]: { own: once.own, follows: once.follows } };
     }
   }
+});
+
+test("a program with a store of the versions it has had still moves to newer ones (I9052)", () => {
+  const { a, b, set, step } = twoAdds();
+  set(1, 2);
+  let m = step(null).module;
+  let { own } = callerOf(m, m.lineages![a][0]);
+  // The store is read after the modules, as load.ts and files.ts give them.
+  let store = addToStore(null, own, [m]);
+  for (const x of [3, 4, 5]) {
+    set(x, 2);
+    m = step(m).module;
+    const up = upgradeOwn(own, [m, store], {}, new Set(), store.follows);
+    assert.deepEqual(up.moved.map((y) => [y.to, y.lineage]), [[m.lineages![a].at(-1), a]]);
+    store = addToStore(addToStore(store, own, [m, store], up.follows), up.own, [m, store], up.follows);
+    own = up.own;
+  }
+  assert.deepEqual(linesOf([m, store]), { [a]: m.lineages![a], [b]: m.lineages![b] });
+  // A module whose history starts later than the program's: its versions last.
+  assert.deepEqual(linesOf([{ ...m, lineages: { [a]: ["v2", "v3", "v4"] } }, { ...store, lineages: { [a]: ["v1", "v2"] } }]), { [a]: ["v1", "v2", "v3", "v4"] });
 });
 
 test("a published definition that is changed no longer matches its name", () => {
