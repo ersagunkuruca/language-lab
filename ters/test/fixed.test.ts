@@ -11,7 +11,7 @@ import { infer } from "../src/lang/infer.ts";
 import { makeRunner } from "../src/lang/run.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { LIBRARY, FIXED_V, FIXED_TYPE } from "../src/lang/library.ts";
-import { ARITH, INT_OPS, PAIR_V, S, SHOW_ANY, TRIG_OPS } from "../src/lang/std.ts";
+import { ARITH, INT_OPS, PAIR_V, ROUNDING_OPS, S, SHOW_ANY, TRIG_OPS } from "../src/lang/std.ts";
 import {  } from "../src/lang/types.ts";
 import type { Id } from "../src/model.ts";
 import { compiledEach, plainValue } from "../../compiler/src/core-js.ts";
@@ -147,4 +147,41 @@ test("Fixed: multiply divide keeps the product whole, evaluated and compiled", (
   assert.equal(got[0], `[${ONE / 4n}]`);
   const { defs } = compiledEach(code, info, nm, names);
   for (const [i, n] of names.entries()) if (defs[n]) assert.deepEqual(plainValue(defs[n]()), got[i], n);
+});
+
+// Rounding at Fixed (I1603, GAPS round 30 PL5: whole part and floor
+// refused one), exactly in its steps, and a literal read as a Fixed where
+// one is needed, to the nearest step (I1604), as a sixteenth is here.
+test("Fixed: floor, whole part, show decimals and mod, evaluated and compiled", () => {
+  const k = new Lang(LIBRARY.code);
+  const F = (v: number) => k.call(ARITH.add, k.call(FIXED_V, k.int(0)), k.lit(v));
+  const show = (x: Id) => k.call(SHOW_ANY, x), listed = (x: () => Id) => show(k.call(S.all, k.thunk(x)));
+  const R = ROUNDING_OPS;
+  const cases: [string, () => Id, string][] = [
+    ["whole", () => listed(() => k.call(R.wholePart, F(7.75))), "[7]"],
+    ["whole below 0", () => listed(() => k.call(R.wholePart, F(-0.5))), "[-1]"],
+    ["floor", () => show(k.call(R.floor, F(2.7))), "2"],
+    ["floor below 0", () => show(k.call(R.floor, F(-0.5))), "-1"],
+    ["floor of a whole", () => show(k.call(R.floor, F(-3))), "-3"],
+    ["mod", () => listed(() => k.call(R.mod, F(7.5), F(2))), "[1.5]"],
+    ["mod below 0", () => listed(() => k.call(R.mod, F(-7.5), F(2))), "[0.5]"],
+    ["mod by less than 0", () => listed(() => k.call(R.mod, F(7.5), F(-2))), "[-0.5]"],
+    ["mod by 0", () => listed(() => k.call(R.mod, F(7.5), F(0))), "[]"],
+    ["decimals", () => k.call(R.showDecimals, F(2.5), k.int(3)), "2.500"],
+    ["decimals, a half", () => k.call(R.showDecimals, F(-0.125), k.int(2)), "-0.13"],
+    ["decimals, no -0", () => k.call(R.showDecimals, F(-0.0004), k.int(3)), "0.000"],
+    ["up from 2.25", () => show(k.call(lib("ceiling"), F(2.25))), "3"],
+    ["to the nearest", () => show(k.call(lib("round"), F(-2.5))), "-3"],
+    ["a sixteenth", () => k.match(F(0.0625), [{ variant: FIXED_V, names: ["steps"], body: ([s]) => show(s) }]), String(ONE / 16n)],
+  ];
+  for (const [name, body] of cases) { const d = k.def(name); k.define(d, body()); }
+  const names = cases.map(([n]) => n), nm = baseNames(k.names);
+  const code = base(k.code), info = infer(code, nm, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const r = makeRunner(code, info, { print: () => {}, names: nm });
+  const got = names.map((n) => r.value(code.defs.find((d) => nm[d] === n)!));
+  assert.deepEqual(got, cases.map(([, , want]) => want));
+  const { defs, gaps } = compiledEach(code, info, nm, names);
+  assert.deepEqual(gaps, {});
+  for (const [i, n] of names.entries()) assert.deepEqual(plainValue(defs[n]()), got[i], n);
 });

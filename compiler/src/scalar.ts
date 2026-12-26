@@ -5117,12 +5117,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       body: { k: "let", i: v, value, body: { k: "let", i: kl, value: kv, body: { k: "if", cond: { k: "rt", fn: `hhas:${BRANCHES}`, args: [], host: { t: "i32", partial: false } }, then: park, else: sleep, t: "i32" } } } } } };
   }
   const tk2 = new Set<DType>();
+  // A function made once here and found again by its name: never one of the
+  // program's own, which may be named anything (I9061).
+  function helperAt(name: string): number { return funcs.findIndex((x) => x.name === name && !!x.inner && !x.multi); }
   // A fetch awaited in a branch (or outside every one): ready, its text
   // to the rest; else parked 5 ms and asked again, as the runtime's own
   // await polls (core-rt.ts `awaited`).
   function fetchAwait(tt: DType, r: LType, def: Id): number {
     const kt = kOf(r), name = `fetch await.${tt.key}.${typeof r === "string" ? r : r.key}`;
-    const had = funcs.findIndex((x) => x.name === name);
+    const had = helperAt(name);
     if (had >= 0) return had;
     const g = simFn(name, def, [tt, kt], "i32"), L = (i: number): SExpr => ({ k: "local", i });
     const at = g.locals.push("f64") - 1, pt = branchPark();
@@ -5150,7 +5153,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   }
   // The queue with a rest put in at its moment, after those at the same.
   function branchInsert(def: Id): number {
-    const had = funcs.findIndex((x) => x.name === "branch insert");
+    const had = helperAt("branch insert");
     if (had >= 0) return had;
     const q = branchQueue(), th = branchThunk();
     const i = funcs.push({ def, name: "branch insert", params: [q, "f64", th], result: q, locals: [q, "f64", th], body: { k: "num", v: 0 }, spends: false, budgeted: false, inner: true }) - 1;
@@ -5245,7 +5248,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       }) };
     }
     // run(queue's box): the soonest parked rest, till none.
-    const rn = funcs.find((x) => x.name === "branches run") ? funcs.findIndex((x) => x.name === "branches run") : (() => {
+    const rn = helperAt("branches run") >= 0 ? helperAt("branches run") : (() => {
       // On JavaScript, also what goes on once the queue is empty (after,
       // given true), which a page's wait leaves to it (I850).
       const r = fn("branches run", opts.host ? [qb, th] : [qb], "i32"), s = r.locals.push(q) - 1, more = opts.host ? [L(1)] : [];
@@ -5360,7 +5363,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   }
   // The boxes with one more at the end.
   function branchAppend(bl: DType, box: RType, def: Id): number {
-    const name = `branch append.${bl.key}`, had = funcs.findIndex((x) => x.name === name);
+    const name = `branch append.${bl.key}`, had = helperAt(name);
     if (had >= 0) return had;
     const i = funcs.push({ def, name, params: [bl, box], result: bl, locals: [bl, box], body: { k: "num", v: 0 }, spends: false, budgeted: false, inner: true }) - 1;
     const g = funcs[i], s = g.locals.push(bl) - 1, L = (j: number): SExpr => ({ k: "local", i: j });
@@ -5369,7 +5372,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   }
   // How many actions.
   function branchCount(lt: DType, def: Id): number {
-    const name = `branch count.${lt.key}`, had = funcs.findIndex((x) => x.name === name);
+    const name = `branch count.${lt.key}`, had = helperAt(name);
     if (had >= 0) return had;
     const cons = lt.cases.findIndex((c) => c.variant === CONS), next = 1 - lt.cases[cons].fields.findIndex((x) => !isData(x.t) || x.t.key !== lt.key);
     const i = funcs.push({ def, name, params: [lt], result: "int", locals: [lt], body: { k: "num", v: 0 }, spends: false, budgeted: false, inner: true }) - 1;
@@ -5485,7 +5488,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     return { k: "let", i: m, value: simMod(sOp("abs", sOp("floor", seed)), g), body: { k: "make", t: w, args: [sNum(0), simNext(simNext(simNext(st, g), g), g), sNum(0), { k: "zero", t: simTypes().k }, sInt(0), { k: "zero", t: "i32" }] } };
   }
   function simFn(name: string, def: Id, params: LType[], result: LType): SFunc & { i: number } {
-    const had = funcs.findIndex((x) => x.name === name);
+    const had = helperAt(name);
     if (had >= 0) return Object.assign(funcs[had], { i: had });
     const h: SFunc = { def, name, params, result, locals: [...params], body: { k: "num", v: 0 }, spends: false, budgeted: false, inner: true, partial: true };
     return Object.assign(h, { i: funcs.push(h) - 1 });
@@ -5497,7 +5500,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // first, picked by the schedule's draw among them (as `pick at`), the
   // clock moved to then and the schedule on to its next.
   function simWorldFn(def: Id): number {
-    const done = funcs.findIndex((x) => x.name === "sim world");
+    const done = helperAt("sim world");
     if (done >= 0) return done;
     const { t, l, w } = simTypes();
     const world = simFn("sim world", def, [t], "int"), ready = simFn("sim ready", def, [t], "f64"), least = simFn("sim least", def, [l, "f64"], "f64");
@@ -5552,7 +5555,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // A ticket of the program's as the simulated world's: a timer's moment
   // from the clock now.
   function simOf(tt: DType, def: Id): number {
-    const name = `sim of.${tt.key}`, had = funcs.findIndex((x) => x.name === name);
+    const name = `sim of.${tt.key}`, had = helperAt(name);
     if (had >= 0) return had;
     const { t, l } = simTypes(), g = simFn(name, def, [tt, "f64"], t), s = g.locals.push(tt) - 1;
     g.body = { k: "case", scrut: sL(0), s, t: tt, result: t, arms: tt.cases.map((c, ci): SExpr => {
