@@ -460,7 +460,7 @@ export function looped(code: Code, entry: Id, reps: Representation[], opaque: It
 // list a call has just made (`length(keep(…))`, chapters' `words`), or a
 // let has just bound to one (`length(chapters)`), takes no more steps than
 // making it took, which the jobs inside that call count: its order is the
-// making's. So it isn't weighed once per item of a loop it is in (only
+// making's. So is a list written out, item by item. So it isn't weighed once per item of a loop it is in (only
 // over the list it was given), and where every use is so, it isn't a job
 // to choose by. A list read from elsewhere (a field, a parameter, a job's
 // answer such as `rest`) isn't one just made. The refs, by node id.
@@ -479,6 +479,9 @@ function freshUses(code: Code, defs: Id[], reps: Representation[]): Set<Id> {
     // `take(bits, 8)`: at most 8 items, in 8 steps as written (pack's
     // `packed`, a byte at a time, C234).
     if (g?.kind === "ref" && g.target === PRELUDE_DEFS.take && code.nodes[a.args[1]]?.kind === "lit") return true;
+    // `[final, low, high]`: as many items as are written (plotter's `block`
+    // puts five bytes before each block's, I9047c).
+    if (g?.kind === "ref" && g.target === S.listOf) return true;
     return g?.kind === "ref" && code.nodes[g.target]?.kind === "def" && !costed.has(g.target) && !implemented.has(g.target);
   };
   const bound = new Set<Id>(), out = new Set<Id>();
