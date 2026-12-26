@@ -250,3 +250,10 @@ test("an empty input takes a click a few pixels around it (I9022)", () => {
   assert.equal(hit.length, 1, "with a wider target over it");
   assert.equal(hit[0].getAttribute("data-id"), arg);
 });
+
+test("a fold's answer for the rest says on hover what it holds (I9029)", () => {
+  // Ersagun 12-22: tail′ gave no idea where the list he was building came from.
+  const { svg } = draw("sort", "insert");
+  const hints = svg.all().filter((e) => e.tagName === "title" && /^tail′: what this fold gives for tail\b/.test(e.textContent));
+  assert.equal(hints.length, 2, "on the port and on its name");
+});
