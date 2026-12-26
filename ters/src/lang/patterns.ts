@@ -163,9 +163,6 @@ export function patternWith<T>(p: Pat, name: (id: Id) => T, con: (id: Id) => T, 
     while ("con" in end && end.con === CONS) { items.push(end.args[0]); end = end.args[1]; }
     const ends = "con" in end && end.con === NIL;
     if (items.length && (ends || items.length > 1)) return [punct("["), ...commas([...items.map(parts), ...(ends ? [] : [[punct(".."), ...parts(end)]])]), punct("]")];
-    // A tuple's case reads as a tuple is written, (first, second), not
-    // tuple(first, second) (I9028: the pair built in the same case read so).
-    if (/^std\.tuple\d\.tuple$/.test(q.con) && q.args.length >= 2) return [punct("("), ...commas(q.args.map(parts)), punct(")")];
     return [con(q.con), ...(q.args.length ? [punct("("), ...commas(q.args.map(parts)), punct(")")] : [])];
   };
   return parts(p);
