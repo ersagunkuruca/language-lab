@@ -5,7 +5,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { folder, document, ways, program } from "../gaps/marks.ts";
@@ -89,4 +90,41 @@ test("marks: ters run on Node's default stack", () => {
   assert.equal(r.status, 0, r.stderr.slice(-2000));
   const want = all(["notes.md"], { "notes.md": sample });
   assert.deepEqual(r.stdout.trimEnd().split("\n"), want.out.join("\n").split("\n"));
+});
+
+// A map whose function takes the rest (items html over inline text,
+// whose lookups a case changing with state's state answers) isn't shared
+// out to C's threads, which call it with its item alone: cc refused the
+// call (GAPS round 29 MK3, I1402).
+test("marks: compiles as a native program", () => {
+  const cli = join(import.meta.dirname, "../../ters/cli/ters.ts");
+  const out = join(mkdtempSync(join(tmpdir(), "marks-native-")), "marks");
+  const r = spawnSync(process.execPath, [cli, "native", folder, "-o", out], { encoding: "utf8", env: { ...process.env, TERS_NO_KEPT_OUTPUT: "1" } });
+  if (r.status !== 0 && /no C compiler|cc: not found/.test(r.stderr)) return;
+  assert.equal(r.status, 0, r.stderr.slice(-2000));
+});
+
+// As a WASI command and a native program, the sample prints what the
+// evaluator prints, warnings and exit code too: WebAssembly trapped before
+// printing anything and C aborted, its stages pipes inside a pipe (GAPS
+// round 29 MK4, I1403).
+test("marks: the sample on WebAssembly and C", () => {
+  const cli = join(import.meta.dirname, "../../ters/cli/ters.ts"), env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
+  const dir = mkdtempSync(join(tmpdir(), "marks-targets-"));
+  const want = all(["notes.md"], { "notes.md": sample });
+  const lines = (s: string) => s.trimEnd().split("\n");
+  const wasm = join(dir, "marks.wasm"), w = spawnSync(process.execPath, [cli, "wasi", folder, "-o", wasm], { encoding: "utf8", env });
+  assert.equal(w.status, 0, w.stderr.slice(-2000));
+  const run = `import { WASI } from "node:wasi"; import { readFileSync } from "node:fs"; import { wasiImports } from ${JSON.stringify(join(import.meta.dirname, "../src/wasi-imports.ts"))}; const w = new WASI({ version: "preview1", args: ["marks", "notes.md"], preopens: { ".": "." }, returnOnExit: true }); process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(process.argv[1])), wasiImports(w)));`;
+  const rw = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", run, wasm], { encoding: "utf8", cwd: folder });
+  assert.deepEqual(lines(rw.stdout), lines(want.out.join("\n")), `WASI: ${rw.stderr.slice(-2000)}`);
+  const nat = join(dir, "marks"), c = spawnSync(process.execPath, [cli, "native", folder, "-o", nat], { encoding: "utf8", env });
+  if (c.status !== 0 && /no C compiler|cc: not found/.test(c.stderr)) return;
+  assert.equal(c.status, 0, c.stderr.slice(-2000));
+  const rc = spawnSync(nat, ["notes.md"], { encoding: "utf8", cwd: folder });
+  assert.deepEqual(lines(rc.stdout), lines(want.out.join("\n")), `native: ${rc.stderr.slice(-2000)}`);
+  for (const [how, r] of [["WASI", rw], ["native", rc]] as const) {
+    assert.deepEqual(r.stderr.split("\n").filter((l) => l.startsWith("marks: ")), want.err, how);
+    assert.equal(r.status, want.code, how);
+  }
 });

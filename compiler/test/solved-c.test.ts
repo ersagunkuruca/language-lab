@@ -21,6 +21,7 @@ import { lowerScalar } from "../src/scalar.ts";
 import { build, skip } from "./c-harness.ts";
 import { parseSaved } from "../../ters/src/saved.ts";
 import { wasiImports } from "../src/wasi-imports.ts";
+import { seeded } from "../../ters/test/helpers.ts";
 
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 
@@ -42,8 +43,7 @@ function program() {
 }
 
 function values(): number[] {
-  let seed = 7;
-  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const rnd = seeded(7).next;
   const vs: number[] = [];
   for (let i = 0; i < 400; i++) {
     const e = Math.floor(rnd() * 44) - 11;

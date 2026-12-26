@@ -146,7 +146,7 @@ export function palette(host: PaletteHost) {
   const labels = new WeakMap<T.Filling, { key: Names; l: [string, string, string] }>();
   let finding: { info: T.Info; hole: Id } | null = null;
   function fillPalette(hole: Id, info: T.Info, names: Names, field = "f-query"): HTMLElement {
-    const q = ui.query.trim().toLowerCase();
+    let q = ui.query.trim().toLowerCase();
     // Most often wanted first; a function passed along uncalled last, since
     // at a hole of any type it would otherwise come before calling it.
     // Where a call's function goes (Change the function…), functions are
@@ -203,6 +203,9 @@ export function palette(host: PaletteHost) {
       if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(go, 0)); else setTimeout(go, 0);
     }
     const all = (later ? [] : fillingsAt(info, hole)).map((f) => ({ f, l: label(f) })).sort((a, b) => order.indexOf(a.l[2]) - order.indexOf(b.l[2]) || often(b.f) - often(a.f) || reach(a.f) - reach(b.f));
+    // A name the editor made with a prime, a fold's tail′ (toplevel.ts),
+    // found by the ' a keyboard has (I9024).
+    if (q.includes("'") && !all.some((x) => x.l.some((s) => s.toLowerCase().includes(q)))) q = q.replace(/'/g, "′");
     // Of two meanings of one name in a group, the Int one first: positions
     // and counts are Ints, so `range` for a list's indices is range at Int.
     const base = (x: (typeof all)[number]) => (x.f.kind === "call" || x.f.kind === "ref" ? `${x.l[2]}\n${x.l[0].split("(")[0]}` : null);

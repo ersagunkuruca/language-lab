@@ -538,6 +538,15 @@ export function buildNumbers(pre: Module): Module {
       { variant: CONS, names: ["step", "steps"], results: [null, "closer"], body: (_, [, g]) => k.let("next", z.down(z.add(g!, quot(nn, g!)), 1), (nx) =>
         k.if(z.less(nx, g!), nx, g!)) },
     ]))))))));
+  // a · b ÷ c at Fixed with the product kept whole (I9046, from the fourth
+  // outside review): the steps' product a·b is an Int of any size, so
+  // nothing is rounded until the one quotient, rounded down to a step.
+  // a · b then ÷ c rounds the product to a step first, which loses it
+  // when it is under one step (an edge's crossing in compiler/gaps/
+  // plotter). No answer when c is 0.
+  const mulDivX = k.def("multiply divide fixed");
+  k.define(mulDivX, k.fn(["a", "b", "c"], (a, b, c) => fx(a, (sa) => fx(b, (sb) => fx(c, (sc) =>
+    F(k.call(INT_OPS.quotient, z.mul(sa, sb), sc)), "c steps"), "b steps"), "a steps")));
   // asin and acos at Fixed (L97c3): the angle of (√(1 − s²), s) and of
   // (c, √(1 − c²)) by CORDIC's vectoring, with Fixed's own exact square
   // root, so asin(1) is π/2 to the step. Outside [−1, 1] the square root
@@ -961,7 +970,7 @@ export function buildNumbers(pre: Module): Module {
   impls.push(...float32Impls);
   const float32Helpers = [addG, subG, mulG, divG, powerG, lessG, negG, nearestG, float32Literal, readG, laidOut, shortestG, showG, sinG, cosG, tanG, expG, logG, polarG, unpolarG];
 
-  const offered = [RT.def, embedIR, embedRF, fraction, whole, toNum, ratAlg, ratReal, algRat, TC.def, embedC, asC, unitI, conjC, modulus, angle, polar, expC, csqrt, clog, cpow, casin, cacos, complexTable, T.def, embedD, asD, slopeAt, dualTable, ...mats.map((m) => m.def), MX.def, LU.def, matrixOfRows, rowsOf, rowCount, columnCount, matrixEntry, transposed, identityMatrix, matrixScaled, matrixSum, matrixProduct, matrixTimesVector, solved, factored, solvedWith, determinant, inverted, leastSquares, FX.def, asFixed, fixedF, sqrtX, asF64, F32.def, asG, gF, sqrtG, NT.def, natural, integer, addN, mulN, IT.def];
+  const offered = [RT.def, embedIR, embedRF, fraction, whole, toNum, ratAlg, ratReal, algRat, TC.def, embedC, asC, unitI, conjC, modulus, angle, polar, expC, csqrt, clog, cpow, casin, cacos, complexTable, T.def, embedD, asD, slopeAt, dualTable, ...mats.map((m) => m.def), MX.def, LU.def, matrixOfRows, rowsOf, rowCount, columnCount, matrixEntry, transposed, identityMatrix, matrixScaled, matrixSum, matrixProduct, matrixTimesVector, solved, factored, solvedWith, determinant, inverted, leastSquares, FX.def, asFixed, fixedF, sqrtX, mulDivX, asF64, F32.def, asG, gF, sqrtG, NT.def, natural, integer, addN, mulN, IT.def];
   const laws = [lawFromPolar, lawPolar];
   const helpers = [addF, subF, mulF, negF, lessF, divF, floorF, wholeF, decimalsF, modF, decimalsI, modI, readF, readI, powerF, showF, showDecimal, rationalLiteral, addC, subC, mulC, negC, divC, showC, addD, subD, mulD, negD, divD, sinD, cosD, tanD, expD, logD, unpolarD, showD, ...matTables, addParts, subParts, negParts, ...matProducts, listDot, eliminated, backSubstituted, determinantOf, addX, subX, mulX, lessX, negX, divX, showX, zeroI, succI, matchI, foldI, naturalI, integerI, ...natReps, fractionDigits, showSteps, cordic, sinCos, sinX, cosX, tanX, expX, bits, logX, vector, unpolarX, asinX, acosX, polarX, fixedLiteral, natLiteral, natLiteralI, intFrom, intMinus, ...float32Helpers];
   const comments: Record<Id, string> = {
@@ -1060,6 +1069,7 @@ export function buildNumbers(pre: Module): Module {
     [showX]: "A Fixed as text: the shortest decimal that reads back to the same steps, so 0.1 shows as 0.1 and every step shows differently. Not offered: the one show shows every number; kept so programs saved before still open.",
     [divX]: "a ÷ b for Fixed, rounded down to a step; no answer when b is 0. Not offered: the one divide works on every number but Int; kept so programs saved before still open.",
     [sqrtX]: "√x for Fixed, rounded down to a step, the same bits on every machine; no answer below 0.",
+    [mulDivX]: "a · b ÷ c for Fixed with nothing rounded but the end: the product is kept whole and the quotient rounded down to a step, where a · b ÷ c rounds a · b first and loses a product under one step. No answer when c is 0.",
     [NT.def]: "A natural number, 0, 1, 2 and on: zero, or succ(n), one more than a natural number n. A program matches and folds on it as written; the compiler stores it as an Int, where succ adds one and a fold is a loop, unless a program's own representation is cheaper for what it does.",
     [IT.def]: "An Int as data: from(n) is the natural number n, and minus one minus(n) is −1 − n, so every Int is one of the two, once. A match on an Int with these cases splits it by sign and gives a Nat: match d with from(k) → k steps up, minus one minus(k) → succ(k) steps down. A value of it is an Int.",
     [natural]: "The Int i as a natural number: succ applied i times to zero, and zero for an i below 0.",

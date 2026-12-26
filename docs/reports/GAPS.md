@@ -9,7 +9,7 @@ gap below gets its evidence, a fix and a rank.
 
 The programs are original, written for this purpose.
 
-**Rounds so far (2026-12-17):** 1 calc, 2 Countdown and chapters, 3
+**Rounds so far (2026-12-24):** 1 calc, 2 Countdown and chapters, 3
 ledger, 4 the guitar pedal, 5 routes, 6 notebook, 7 sheet (written in the
 editor), 8 board (a page, written in the editor), 9 machine (an assembler
 and interpreter, on every target), 10 clinic (a simulation, written in
@@ -21,8 +21,9 @@ scan (regular expressions made automata), 20 strings, 21 mini, 22 mnist,
 23 bazaar, 24 typeset, 25 larder (exact fractions, and lines read by
 running their printers backwards), 26 rebuild (an incremental build as
 Cells formulas), 27 quorum (a replicated store in a simulated world), 28
-distances (Levenshtein against SIMD, bit-vectors and a GPU) and 29 marks
-(Markdown to HTML through pipes and handlers). Each round's gaps are
+distances (Levenshtein against SIMD, bit-vectors and a GPU), 29 marks
+(Markdown to HTML through pipes and handlers) and 30 plotter (filled
+outlines on Fixed numbers written as a PNG). Each round's gaps are
 below, as written then. The gaps still open are rows in BACKLOG.md, lane
 C (C30, C31, C59, C63, C64, C70 to C73, C85 to C88, C91 to C96), and the next round's
 program is chosen when the weekly round is due.
@@ -7067,3 +7068,217 @@ say. (c) `if … else { … }; more` as a step is refused: the `if` went into
 a definition of its own (`nav`). (d) `length` of an Optional is refused
 (right: an Optional isn't a collection; `has key` matches instead). (a)
 to (c) are I1406.
+
+## Round 30: plotter, filled outlines on Fixed numbers written as a PNG (2026-12-24)
+
+`compiler/gaps/plotter` reads a scene of filled outlines (lines,
+quadratic curves, circles, rectangles; the nonzero and even-odd rules;
+colours with opacity), paints it with coverage from four scanlines a row,
+and writes the canvas as a PNG through `write bytes`: a zlib stream of
+stored deflate blocks, its Adler-32 and each chunk's CRC-32.
+
+It is the first round on Fixed numbers (every coordinate, crossing and
+share of a pixel is a Fixed, so the image has the same bits on every
+target), on Word32 (the CRC-32 table and its steps), on Bytes and on
+writing a binary file through the Files effect. **107 definitions** (12
+types, 95 functions and values).
+
+It was written through the MCP (`gaps-round30/drive.ts` and
+`gaps-round30/plotter.txt` in the project's files), one `define` and one
+`replace` each; three things had to be written another way (PL5).
+
+Files:
+- `compiler/gaps/plotter/`: the program, its README (credits) and
+  `scene.txt`, a hill, a sun, a window with a hole by the even-odd rule
+  and a ribbon.
+- `compiler/gaps/plotter.ideal.js`: by hand, Fixed steps held in plain
+  JS numbers (exact under 2⁵³ steps) with BigInt only for a product or a
+  quotient, a Float64Array for a row's coverage, a Uint8Array canvas and
+  the PNG written into one buffer.
+- `compiler/gaps/plotter.ts`: the evaluator, the core IR's module and the
+  hand JavaScript in one process, each writing into memory, and `scene`,
+  made-up scenes with every kind of shape, see-through colours and
+  corners on quarters of a pixel, some past the canvas.
+- `compiler/test/plotter.test.ts`: the three print the same and write the
+  same bytes; the PNG inflates and its pixels are what source over gives.
+- `compiler/gaps/bench-plotter.ts`: the table below.
+
+**Correctness.** No gaps. The evaluator, the core IR's module, `ters
+native` and `ters wasi` print the same and write the same PNG to the byte
+as the hand JavaScript on the sample, on 40 made-up scenes (evaluator and
+core in process) and on 8 more as processes (native and WASI), and exit
+the same way on usage and scene errors. The PNGs read back (the test
+inflates the sample's, which checks the Adler-32, and its chunks'
+CRC-32s match Python's zlib).
+
+### Results
+
+```
+width x shapes   evaluator        core (JS)          hand JS
+   32 x 8        598.6 ms 164x     16.7 ms   4.6x      3.7 ms
+  128 x 24                        221.6 ms  15.8x     14.0 ms
+  512 x 64                       4255.0 ms  26.9x    158.0 ms
+```
+
+`node compiler/gaps/bench-plotter.ts` on main of 2026-12-24 (58e11204),
+median of 3 after a warm-up, in process. As processes, start-up included:
+
+```
+                 hand JS   ters compile   ters native   ters wasi
+128 x 24 (96 rows)  0.07 s      0.34 s        0.12 s       0.33 s
+512 x 64 (384 rows) 0.23 s      3.58 s        2.04 s       4.90 s
+```
+
+The core module's profile on 512 x 64 (`node --cpu-prof`, 4.7 s): the
+library's list trees 33% (`list tree balance` 12%, `without first` 5%,
+`map` 4%, `onto` 3%, …), the collector 12%, Int arithmetic on BigInts
+(int.ts `big`, `norm`, `mul`, `shiftDown`) 10%, `paint row` 10%, `covered`
+6%, hash tables (table.ts and `table update at`) 8%, `crc over` 3%.
+Native under callgrind on 128 x 24: the list tree functions are 58% of
+the instructions, `lab_new` 11%.
+
+### The gaps, ranked
+
+**PL1. Every List is a balanced tree.** The chooser keeps one
+representation per type, and gives every List of the program `tree of
+List` (`represented()`'s picks: "List as tree of List", "Map as hash
+table"). plotter's positional uses are few (`take` and `drop` in `stored`,
+`item at` on a line's words); the rest of its lists are built by `cons`,
+`append` and `flatten` and walked once by a match: the 786,816 bytes of
+the scanlines on 512 x 64, the edges every scanline maps over, the
+crossings it sorts. Each cons is a rebalance and each match a `without
+first`: 33% of the JavaScript profile and 58% of native's instructions.
+The hand code has typed arrays. The fix: choose per list, not per type,
+as the chooser's split already does for programs with Bytes (C188, C192)
+and for Maps' key types (C358): the byte lists as arrays written front to
+back, the edges and crossings as plain lists or arrays, a tree only where
+a list is cut by position more than it is walked. Measure first which use
+picked the tree. (I1600)
+
+**PL1, measured: the chooser's regret.** With every way of storing a
+List held in turn (`compiler/gaps/bench-regret.ts`, Maps as hash tables
+throughout, each checked to write the hand JS's bytes), the chooser's
+pick against the fastest (regret), and the fastest against the hand JS
+(gap), on main of 2026-12-26, median of 5:
+
+```
+width x shapes   chosen   array of List   List as written   tree of List   hand JS   regret   gap
+   32 x 8        52.7 ms      19.0 ms          16.1 ms          32.9 ms       5.8 ms   3.27x   2.78x
+  128 x 24      299.7 ms     161.3 ms         145.6 ms         303.6 ms      22.7 ms   2.06x   6.41x
+  256 x 32     1043.0 ms     504.6 ms         622.1 ms         964.8 ms      72.5 ms   2.07x   6.96x
+```
+
+The chooser's pick is the tree, and it leaves about 2x: the compiler can
+already make the faster program and doesn't pick it. Plain lists and
+arrays are close, each fastest at some size, which fits PL1: the lists
+want different ways, and one way for all of them is a compromise. Regret
+and gap are different work: the first is choosing, the second is the
+code each way makes. The fourth outside review (2026-12-26) proposed the
+measure and found the same, 2.15x at 256 x 32. (I9047: the other gaps
+programs next, with the chooser's predicted cost beside each time.)
+
+**PL1 across four programs.** The same measure on crew, typeset and
+bazaar too, with each List way and each Map way held alone and in
+pairs (the rest as the chooser picks), median of 3 after a warm-up, on
+main of 2026-12-26 (`node compiler/gaps/bench-regret.ts <program> <sizes>`).
+Only ways that print and write what the hand JS does count; ways a
+program can't be stored in are skipped (typeset has no Map; bazaar's
+lists cross where they can't be converted, and its maps have more than
+one holder).
+
+```
+program   size     chosen     fastest held                        fastest    hand JS   regret   gap
+plotter   128x24    485 ms    List as written, Maps hash tables    222 ms     30 ms    2.18x   7.39x
+plotter   256x32   1792 ms    List as written                      964 ms     92 ms    1.86x  10.51x
+crew      1000      170 ms    List as written, Maps hash tables    135 ms     31 ms    1.26x   4.32x
+typeset   300       494 ms    List as written, Maps sorted lists   456 ms     89 ms    1.08x   5.10x
+bazaar    50000     416 ms    List as written, Maps trees          371 ms    132 ms    1.12x   2.81x
+```
+
+Plotter is where the chooser loses: it picks trees of List and plain
+lists are about twice as fast. Elsewhere the pick is within 10-25% of
+the best, which runs of these sizes move by about as much (typeset 100
+was 168 ms and 209 ms chosen in two runs), so only plotter's regret is
+clear. Maps as sorted lists are the slowest way wherever they can be
+held, by 10x to 1,800x (plotter's scanline maps). The gap is bigger
+than the regret everywhere: on these programs better code for a way
+buys more than a better choice of way, except plotter, where both
+matter. The chooser's own estimate beside each time is next.
+
+**What the chooser reckons, beside what it takes (I9047b).** The bench
+prints, for each way, the cost the chooser compares: its jobs' counts at
+each order, a job in a loop one order up, the highest order first. For
+List, on main of 2026-12-26:
+
+```
+program   size    List way            reckoned                    time
+plotter   256x32  tree of List        2 n² + 7 n log n + 2 n    1983 ms   <- picked
+                  array of List       3 n² + 9 n                 850 ms
+                  List as written     8 n² + 3 n                1026 ms
+crew      1000    array of List       2 n² + 5 n                  99 ms   <- picked
+                  tree of List        2 n² + 2 n log n + 2 n     209 ms
+                  List as written     3 n² + 3 n                 103 ms
+typeset   300     tree of List        2 n² + 7 n log n + 2 n     960 ms
+                  array of List       3 n² + 8 n                 617 ms
+                  List as written     8 n² + 3 n                 349 ms
+bazaar    50000   List as written     7 n² + 3 n                 330 ms   (trees reckoned least, but can't be had)
+```
+
+- **Plotter's tree is one append.** Two of the n² are in every way (a map
+  and a fold in a loop). The array's third is `append` in a loop, and the
+  only append counted so is `block`'s: `append([final, low, high, low,
+  high], bytes)`, five bytes put before each block of the PNG. The
+  chooser weighs it as copying a list of n once an item; it copies five
+  items. Without it arrays are reckoned 2 n² + 10 n, less than the tree,
+  and they take under half the time. An append of what a call has just
+  made is already left out so (C234); a list written out isn't.
+- **An order says nothing of how long the lists are.** Lists as written
+  are reckoned at 7 or 8 n² and are the fastest or near it in all four:
+  the lengths, takes and reads by position in a loop are on short lists
+  (a line's words, a shape's edges). A measured run doesn't help: its
+  calls are all weighed at the longest list seen (48,416 bytes for
+  plotter at 128x24, whose 3,232 appends then look like 156 million
+  steps), so it picks the tree too. Sizes by job, not by type, are what
+  C414's cost model needs first.
+- **typeset's pick is better than its estimate**: the tree reckoned least
+  for the whole program is the slowest way, but the chooser then splits
+  off the parts that want arrays, and gets 443 ms.
+
+**PL2. In JavaScript an Int past 2²⁸ is a BigInt, so every Fixed is.** A
+Fixed is an Int of steps of 2⁻³², so any coordinate of a pixel or more is
+over 2³² steps, and int.ts' `small` (|x| < 2²⁸) sends each +, −, <, · and
+shift through BigInt: 10% of the profile in int.ts, and much of the
+collector's 12% in BigInts made and dropped. The hand code keeps steps in
+doubles, exact while under 2⁵³, and needs BigInt only for a product or a
+quotient (up to 2⁸⁸). The fix: small Ints up to 2⁵³ in JavaScript (add,
+subtract, compare and shifts are exact there; multiply checks that the
+product stays under 2⁵³), or Fixed's own lowering with a double for its
+steps and a 128-bit product, as C has. (I1601)
+
+**PL3. Maps keyed by a dense range of Ints are hash tables.** The canvas
+is `Map Int Paint` keyed by y · width + x, and each row's coverage `Map
+Int Fixed` keyed by x; every pixel painted is an `update at` and a `put`
+in a table, and every row's coverage is read back with `entries of`: 8%
+of the profile. The hand code has a Float64Array of the row and a
+Uint8Array of the canvas. The fix: a Map with Int keys that int ranges
+(int-ranges.ts) bound to 0 up to n, built by `put` and `update at` and
+read by `value at` and `entries of`, as an array with a mark for each key
+held. (I1602)
+
+**PL4. Native is 9x the hand JavaScript and WebAssembly 21x.** On 512 x 64
+native takes 2.04 s and WASI 4.90 s, against 0.23 s. Native has the same
+trees (PL1) with a `lab_new` for each node. No row of its own: measure
+again after PL1.
+
+**PL5. Writing it.** (a) Fixed has no Rounding, so `whole part` and
+`floor` refuse a Fixed; and the refusal blamed another operation
+("multiply needs Float64 or Int or Float32 or Algebraic or Rational here,
+got Fixed"). Written `shifted down(x.steps, 32)`. (b) A Fixed can't be
+written as a literal: a sixteenth is `fixed(268435456)`, √2/2
+`fixed(3037000499)`. A literal where a Fixed is needed could be read as
+the Fixed at or below it, rounded once, as a Float32 literal is. (c) A
+constant built by a map whose function counts an Int down (`crc steps(c,
+k - 1)`) is refused as Diverge, by design, but the message also offered
+`map needs (Float64) -> a` (range read as Float64's); the eight steps were
+written out. (a)'s Rounding is I1603, (b) I1604, and the two messages
+I1605.

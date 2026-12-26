@@ -85,7 +85,7 @@ export const boxedCompares = (e: SExpr): SExpr => {
 type MType = LType | "i64" | "mag" | "raw";
 // A record's parts given back in registers (call-parts.ts).
 const PARTS = /^parts\.(out|in)\b/;
-const LIST_TEXT = "std.list<type.string<>>", OPTION_TEXT = "std.optional<type.string<>>", OPTION_INT = "std.optional<type.int<>>", LIST_INT = "std.list<type.int<>>", BYTES_T = "std.bytes<>", FILE_INFO_T = "std.file info<>", FILE_KIND_T = "std.file kind<>", LOCALE_T = "std.locale<>";
+const LIST_TEXT = "std.list<type.string<>>", OPTION_TEXT = "std.optional<type.string<>>", OPTION_INT = "std.optional<type.int<>>", LIST_INT = "std.list<type.int<>>", BYTES_T = "std.bytes<>", FILE_INFO_T = "std.file info<>", FILE_KIND_T = "std.file kind<>", LOCALE_T = "std.locale<>", OPTION_BYTES = "std.optional<std.bytes<>>";
 const HOST: Partial<Record<Op, { name: string; params: number }>> = {
   sin: { name: "sin", params: 1 }, cos: { name: "cos", params: 1 }, tan: { name: "tan", params: 1 },
   exp: { name: "exp", params: 1 }, log: { name: "log", params: 1 }, pow: { name: "pow", params: 2 }, atan2: { name: "atan2", params: 2 },
@@ -669,14 +669,21 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
       return { ...f, name, uses: i64 ? f.uses.filter((x) => x !== "int.of") : f.uses, body: i64 ? f.body.replace("i64.load\n      call $int.of", "i64.load") : f.body, types: { Info: info, Instant: info.fields[2].t, Kind: kind } };
     }
     if (name === "bytes.list" || /^array\.ofBytes\.a\d+$/.test(name)) return bytesRt(name);
-    if (/^wasi\.((read|write)Bytes|offerFile|askForFile)(\.raw)?$/.test(name)) { const b = lowered.records.find((r) => r.key === BYTES_T); if (!b) throw new Error(`${name}: the module has no Bytes`); return { ...runtime(name), name, types: { Bytes: b } }; }
+    // A bake's bytes (G16c): the module's Bytes and its Optional Bytes;
+    // its words read the Bytes, below.
+    if (/^wasi\.bakedBytes(\.raw)?$/.test(name)) {
+      const b = lowered.records.find((r) => r.key === BYTES_T), o = lowered.data.find((d) => d.key === OPTION_BYTES);
+      if (!b || !o) throw new Error(`${name}: the module has no Bytes or no Optional Bytes`);
+      return { ...runtime(name), name, types: { Bytes: b, Opt: o } };
+    }
+    if (/^wasi\.((read|write)Bytes|offerFile|askForFile|baked(Word|Int32|Float32|Float64))(\.raw|\.i64)?$/.test(name)) { const b = lowered.records.find((r) => r.key === BYTES_T); if (!b) throw new Error(`${name}: the module has no Bytes`); return { ...runtime(name), name, types: { Bytes: b } }; }
     const f = runtime(name);
     return f.array !== undefined && byteArray(lowered.arrays[f.array]) ? byteSlots(f) : f;
   };
   const need = (name: string) => {
     if (rtNames.includes(name)) return;
     if (name.startsWith("wasi_")) { if (!wasiImports.includes(name)) wasiImports.push(name); return; }
-    if (/^(Text(List|Option)|Int(List|Option)|Bytes)\./.test(name)) return;
+    if (/^(Text(List|Option)|Int(List|Option)|Bytes(Option)?)\./.test(name)) return;
     rtNames.push(name);
     // (A fold's stack's use nothing, and its types are laid out below.)
     if (!FSTACK.test(name)) rt(name).uses.forEach(need);
@@ -1188,7 +1195,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
   // (TextList.cons, TextOption.some), whatever else the module has; for
   // the files `with open file` keeps (L213c9), Option Int and Bytes, whose
   // List Int it reads too (IntList.case, IntList.cons.head …).
-  for (const [key, as] of [[LIST_TEXT, "TextList"], [OPTION_TEXT, "TextOption"], [OPTION_INT, "IntOption"], [LIST_INT, "IntList"]] as const) {
+  for (const [key, as] of [[LIST_TEXT, "TextList"], [OPTION_TEXT, "TextOption"], [OPTION_INT, "IntOption"], [LIST_INT, "IntList"], [OPTION_BYTES, "BytesOption"]] as const) {
     const d = datas.find((x) => x.key === key);
     if (!d) continue;
     const b = baseIndex.get(d.key)!;

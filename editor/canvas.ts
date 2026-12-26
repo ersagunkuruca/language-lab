@@ -154,6 +154,7 @@ export interface Canvas {
   zoom: () => number;       // screen pixels per world unit
   fit: () => void;
   reveal: (els: Element[]) => void;
+  tools?: HTMLElement;     // the Fit / zoom pill, for a drawing's own buttons
   // Where what's drawn will be, known before it's in the DOM: a graph drawn
   // a part a frame is fitted from it first, so each part is laid out once,
   // at the scale it's shown (E319k: the fit's zoom laid out every label
@@ -185,7 +186,7 @@ export function infiniteCanvas(key: string, cls: string, start?: () => Element[]
   let view = views.get(key);
   let shown = (_z: number) => {};
   let mapped = () => {};
-  const apply = () => { if (view) { world.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.z})`); shown(view.z); mapped(); } };
+  const apply = () => { if (view) { world.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.z})`); root.style.setProperty("--z", String(view.z)); shown(view.z); mapped(); } };
   const set = (v: View) => { view = v; views.set(key, v); apply(); };
   // Fit: the whole picture, centered both ways. Readable: never smaller than
   // READABLE, and a side that doesn't fit then starts at its top or left
@@ -408,5 +409,6 @@ export function infiniteCanvas(key: string, cls: string, start?: () => Element[]
   });
   map.setAttribute("display", "none");
   el.append(root, tools, map);
+  canvas.tools = tools;
   return canvas;
 }

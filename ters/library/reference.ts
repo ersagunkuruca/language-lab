@@ -46,7 +46,7 @@ export const SECTIONS: Section[] = [
       ...prelude("Rational", "fraction", "as fraction"), ratioAsFloat,
       ...prelude("Complex", "as complex", "i", "complex conjugate", "modulus", "angle of", "from polar", "complex exp", "complex sqrt", "complex log", "complex power", "complex asin", "complex acos", "table product", "complex table", "clifford table", "clifford algebra", "clifford product", "clifford reverse", "clifford versor inverse", "clifford sandwich", "clifford reflect", "clifford project", "clifford exp", "clifford outer", "clifford inner", "clifford grade", "clifford dual", "clifford undual", "clifford regressive", "clifford part", "clifford with part"), ...t("tableEntry"), ...t("algebra"),
       ...prelude("Mat2", "Mat3", "Mat4", "matrix table"),
-      ...prelude("Fixed", "as fixed"), fixedAsFloat, ...prelude("square root fixed"),
+      ...prelude("Fixed", "as fixed"), fixedAsFloat, ...prelude("square root fixed", "multiply divide fixed"),
       ...prelude("Float32", "as float32"), float32AsFloat, ...prelude("square root float32"),
       ...t("word8", "word16", "word32", "word64"), ...prelude("as word8", "as word16", "as word32", "as word64"), ...t("bits"), ...["bits and", "bits or", "bits xor", "shifted up", "shifted down"].map((op) => `std.bits.bits.${op}`), ...b("int.bitAnd", "int.bitOr", "int.bitXor"),
       ...t("extended"), ...prelude("extended less", "extended add", "extended negate", "extended subtract", "extended multiply", "minimum", "maximum"),

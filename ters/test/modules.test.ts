@@ -13,7 +13,7 @@ import { Lang } from "../src/lang/dsl.ts";
 import { fillings, infer } from "../src/lang/infer.ts";
 import { CORE, HTML_MODULE, LIBRARY, PRELUDE } from "../src/lang/library.ts";
 import { base, baseNames, checkOptions, loadProgram } from "../src/lang/load.ts";
-import { addToStore, addVersions, adopt, previousVersion, lineageOf, orderFreeHash, publishVersion, shapeOf, replacing, upgradeNames, upgradeOwn, publish, sameAs, sameLines, sameUpToOrder, upgrade, verify, type Module } from "../src/lang/modules.ts";
+import { addToStore, addVersions, pointsAt, adopt, makeModule, previousVersion, lineagesOf, followed, followsTaken, storeTaken, linesOf, orderFreeHash, publishVersion, shapeOf, replacing, upgradeNames, upgradeOwn, publish, sameAs, sameLines, sameUpToOrder, upgrade, verify, type Module } from "../src/lang/modules.ts";
 import { buildPrelude } from "../src/lang/prelude-source.ts";
 import { printSaved } from "../src/saved.ts";
 import { library as listHelpers } from "../src/lang/programs.ts";
@@ -23,6 +23,7 @@ import { runMain } from "../src/lang/run.ts";
 import { NUMBER } from "../src/lang/types.ts";
 import { ARITH, CONS, INT_OPS, NIL, S, SHOW_ANY } from "../src/lang/std.ts";
 import { root } from "../src/io.ts";
+import { seeded } from "./helpers.ts";
 
 const prelude = (name: string) => PRELUDE.exports.find((d) => PRELUDE.names[d] === name) ?? PRELUDE.code.defs.find((d) => PRELUDE.names[d] === name)!;
 
@@ -51,6 +52,147 @@ test("a recursive group hashes the same whichever member is asked first, or writ
   assert.equal(hashDef(x.code, x.odd), oy);
   assert.notEqual(ex, oy);
 });
+
+// A recursive group given by spec: member i is
+// `n < 1 ? base[i] : calls[i][0](n - 1) + calls[i][1](n - 1)`, its members
+// written in the order `written`, so their ids and places differ.
+// The builtins a group uses, all the code its hash reads (CORE is large:
+// the exhaustive test below builds 35,000 groups).
+const GROUP_OPS: Code = { defs: [], nodes: Object.fromEntries([INT_OPS.less, INT_OPS.add, INT_OPS.sub].map((id) => [id, CORE.nodes[id]])) };
+function group(spec: { base: number[]; calls: [number, number][] }, written: number[], name = (i: number) => `m${i}`, under: Code = CORE) {
+  const k = new Lang();
+  const defs: Id[] = [];
+  for (const i of written) defs[i] = k.def(name(i));
+  for (const i of written) {
+    const [a, b] = spec.calls[i];
+    k.define(defs[i], k.fn(["n"], (n) => k.if(k.call(INT_OPS.less, n, k.int(1)), k.int(spec.base[i]),
+      k.call(INT_OPS.add, k.call(defs[a], k.call(INT_OPS.sub, n, k.int(1))), k.call(defs[b], k.call(INT_OPS.sub, n, k.int(1)))))));
+  }
+  return { code: merge(under, k.code), defs, k };
+}
+
+// The outside review of 12-20 found members that tie before references are
+// followed (f and g below) and yet differ, hashed by whichever was reached
+// first: f's hash changed with the member asked about.
+test("a recursive group's members that tie at first hash the same whichever member is asked first (canonical labelling)", () => {
+  const spec = { base: [1, 1, 2], calls: [[0, 2], [1, 0], [1, 2]] as [number, number][] };
+  const seen = new Set<string>();
+  for (const written of [[0, 1, 2], [2, 1, 0], [1, 2, 0]]) {
+    const { code, defs } = group(spec, written);
+    for (const start of defs) {
+      const h = hashes(code, [start]);
+      seen.add(defs.map((d) => h.get(d)).join(" "));
+    }
+  }
+  assert.equal(seen.size, 1);
+  const [f, g, h] = [...seen][0].split(" ");
+  assert.ok(f !== g && g !== h && f !== h);
+});
+
+// The third outside review (12-20) published f1 and f2, each calling the
+// other twice, under one name: they hashed alike, publishing merged them
+// into one f calling itself, and verify then hashed that f differently and
+// called the module changed. Members that unfold the same are one
+// definition, hashed as that one.
+test("members that call each other the same way are one definition, and publishing them verifies", () => {
+  const { k, defs } = group({ base: [1, 1], calls: [[1, 1], [0, 0]] }, [0, 1], () => "f");
+  const r = publishVersion(null, "twins", base(k.code), baseNames(k.names), defs, LIBRARY.code, LIBRARY.pins);
+  assert.ok(r.ok, !r.ok ? r.reason : "");
+  // One version, in each draft's lineage (I9040): both are offered as it.
+  assert.deepEqual(r.added.map((x) => x.lineage), defs);
+  assert.equal(new Set(r.added.map((x) => x.version)).size, 1);
+  assert.deepEqual(r.module.exports, [r.added[0].version]);
+  assert.equal(r.module.code.defs.length, 1);
+  assert.equal(verify(r.module, LIBRARY.code, true), null);
+  // Unfolding the same, whatever the group's size: one member calling
+  // itself, two calling each other, three in a ring.
+  const one = group({ base: [1], calls: [[0, 0]] }, [0]);
+  const h = hashDef(one.code, one.defs[0]);
+  for (const spec of [{ base: [1, 1], calls: [[1, 1], [0, 0]] }, { base: [1, 1, 1], calls: [[1, 1], [2, 2], [0, 0]] }, { base: [1, 1], calls: [[0, 1], [1, 0]] }] as { base: number[]; calls: [number, number][] }[]) {
+    const g = group(spec, spec.base.map((_, i) => spec.base.length - 1 - i));
+    for (const d of g.defs) assert.equal(hashDef(g.code, d), h, JSON.stringify(spec));
+  }
+});
+
+// Every group of two and three members (each member's base 1 or 2, and
+// which members its two calls go to: 2^n n^(2n) groups, 64 and 5,832), in
+// every order of writing: each member's hash is the same, and publishing
+// the group gives a module that verifies (members alike share a name, so
+// they merge rather than being refused).
+const perms = (xs: number[]): number[][] => xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p]));
+function* allGroups(n: number) {
+  for (let b = 0; b < 2 ** n; b++) for (let c = 0; c < n ** (2 * n); c++) {
+    const calls: [number, number][] = [];
+    for (let i = 0, x = c; i < n; i++, x = Math.floor(x / (n * n))) calls.push([x % n, Math.floor(x / n) % n]);
+    yield { base: Array.from({ length: n }, (_, i) => 1 + ((b >> i) & 1)), calls };
+  }
+}
+test("every group of two or three members hashes the same in every order of writing", () => {
+  type Spec = { base: number[]; calls: [number, number][] };
+  for (const n of [2, 3]) {
+    // Each group is built once, written in member order and asked about
+    // member 0 first. Renumbering its members is another group in the list,
+    // written in another order and asked from another member: each member
+    // must hash as its renumbered self does.
+    const seen = new Map<string, string[]>();
+    const specs = [...allGroups(n)];
+    for (const spec of specs) {
+      const { code, defs } = group(spec, defs0(n), undefined, GROUP_OPS);
+      const h = hashes(code, [defs[0]]);
+      for (const d of defs) if (!h.has(d)) hashes(code, [d], h);
+      seen.set(JSON.stringify(spec), defs.map((d) => h.get(d)!));
+    }
+    for (const spec of specs) for (const p of perms(defs0(n))) {
+      const moved: Spec = { base: [], calls: [] };
+      spec.base.forEach((b, i) => { moved.base[p[i]] = b; moved.calls[p[i]] = [p[spec.calls[i][0]], p[spec.calls[i][1]]]; });
+      const a = seen.get(JSON.stringify(spec))!, b = seen.get(JSON.stringify(moved))!;
+      for (let i = 0; i < n; i++) assert.equal(b[p[i]], a[i], `${JSON.stringify(spec)} as ${JSON.stringify(moved)}`);
+    }
+  }
+});
+
+// What publishing gives verifies (the third review's invariant), for every
+// group of two members and every tenth of three (all of them take half a
+// minute), all named alike so that members alike merge rather than being
+// refused.
+test("publishing any small recursive group gives a module that verifies", () => {
+  for (const [n, every] of [[2, 1], [3, 10]]) for (const [i, spec] of [...allGroups(n)].entries()) {
+    if (i % every) continue;
+    const { code, k, defs } = group(spec, defs0(n), () => "m");
+    const p = publish(code, k.names, defs, CORE);
+    assert.ok(p.ok, `${JSON.stringify(spec)}: ${!p.ok && p.reason}`);
+    const m = makeModule("g", p.code, p.names, [...new Set(p.published)], p.pins);
+    assert.equal(verify(m, CORE), null, JSON.stringify(spec));
+  }
+});
+
+// Property: random groups, with few bases so that ties (and members alike
+// in every way) are common, hash alike however they are written: any order
+// of definitions, so other ids, any member asked first.
+test("random recursive groups hash the same in any order of writing and asking", () => {
+  const rand = seeded(7).int;
+  const shuffle = (xs: number[]) => { for (let i = xs.length - 1; i > 0; i--) { const j = rand(i + 1); [xs[i], xs[j]] = [xs[j], xs[i]]; } return xs; };
+  // The generator is checked too: an LCG stepped in Float64 gave 199 groups
+  // of two members out of 200, and 6 different groups (I9017).
+  const sizes = [0, 0, 0, 0, 0, 0], specs = new Set<string>();
+  for (let round = 0; round < 200; round++) {
+    const size = 2 + rand(4);
+    const spec = { base: Array.from({ length: size }, () => 1 + rand(2)), calls: Array.from({ length: size }, () => [rand(size), rand(size)] as [number, number]) };
+    sizes[size]++;
+    specs.add(JSON.stringify(spec));
+    const results = new Set<string>();
+    for (let t = 0; t < 6; t++) {
+      const { code, defs } = group(spec, shuffle([...defs0(size)]));
+      const h = hashes(code, [defs[rand(size)]]);
+      for (const d of defs) if (!h.has(d)) hashes(code, [d], h);
+      results.add(defs.map((d) => h.get(d)).join(" "));
+    }
+    assert.equal(results.size, 1, JSON.stringify(spec));
+  }
+  for (const n of [2, 3, 4, 5]) assert.ok(sizes[n] > 30, `groups of ${n}: ${sizes[n]}`);
+  assert.ok(specs.size > 150, `${specs.size} different groups`);
+});
+const defs0 = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 test("the prelude is what it says it is, and publishing it again gives the same bytes", () => {
   assert.equal(verify(PRELUDE, CORE, true), null);
@@ -99,10 +241,10 @@ test("publishing a draft again after an edit adds a version to its lineage, keep
   k.define(area, k.fn(["r"], (r) => k.call(B.mul, k.call(B.mul, r, r), k.lit(3.14159))));
   const p2 = publishVersion(p1.module, "shapes", base(k.code), baseNames(k.names), [area], LIBRARY.code, LIBRARY.pins);
   assert.ok(p2.ok);
-  const m = p2.module, v2 = p2.added[0];
+  const m = p2.module, v2 = p2.added[0].version;
   assert.notEqual(v2, v1);
   assert.deepEqual(m.lineages, { [area]: [v1, v2] });
-  assert.equal(lineageOf(m.lineages!, v1), area);
+  assert.deepEqual(lineagesOf(m.lineages!, v1), [area]);
   assert.deepEqual(m.exports, [v2]);
   assert.ok(m.code.defs.includes(v1), "the old version stays");
   assert.deepEqual(replacing(m), { [v2]: v1 });
@@ -117,12 +259,207 @@ test("publishing a draft again after an edit adds a version to its lineage, keep
   assert.ok(up.ok && up.uses === 1);
 });
 
+// Fourth outside review (2026-12-26, I9040): a version can be in two
+// lineages. B's second version is A's first (both are `x + 1`), and
+// found from its version B was taken for A: publishing the same again
+// dropped B from the exports, and the log put B's version under A.
+const twoAdds = () => {
+  const k = new Lang(LIBRARY.code);
+  const a = k.def("A"), b = k.def("B");
+  const set = (x: number, y: number) => { k.define(a, k.fn(["x"], (v) => k.call(B.add, v, k.lit(x)))); k.define(b, k.fn(["x"], (v) => k.call(B.add, v, k.lit(y)))); };
+  const step = (prev: Module | null) => { const r = publishVersion(prev, "adds", base(k.code), baseNames(k.names), [a, b], LIBRARY.code, LIBRARY.pins); assert.ok(r.ok); return r; };
+  return { k, a, b, set, step };
+};
+
+test("a version two lineages share is each one's: publishing again offers both and adds nothing (I9040)", () => {
+  const { a, b, set, step } = twoAdds();
+  set(1, 2);
+  const v1 = step(null);
+  const [h1, h2] = [v1.module.lineages![a][0], v1.module.lineages![b][0]];
+  set(3, 1);
+  const v2 = step(v1.module);
+  const h3 = v2.module.lineages![a][1];
+  assert.deepEqual(v2.module.lineages, { [a]: [h1, h3], [b]: [h2, h1] });
+  assert.deepEqual(v2.added, [{ lineage: a, version: h3 }, { lineage: b, version: h1 }]);
+  assert.deepEqual(new Set(v2.module.exports), new Set([h3, h1]));
+  assert.deepEqual(v2.module.offers, [a, b]);
+  const again = step(v2.module);
+  assert.deepEqual(again.added, []);
+  assert.deepEqual(again.module, v2.module);
+  // A module saved before `offers` reads its lineages from its exports.
+  const { offers: _, ...old } = v2.module;
+  assert.deepEqual(step(old).module.exports, v2.module.exports);
+});
+
+// publish(publish(M, P), P) = publish(M, P), along edits that make the
+// lineages meet: B takes A's old body, the two swap, both go back. (Never
+// the same at once: publish refuses two definitions of one content.) A
+// publish takes about a second, so the steps are few and chosen.
+test("publishing the same program twice is publishing it once, whatever versions the lineages share (I9040)", () => {
+  const { a, b, set, step } = twoAdds();
+  let m: Module | null = null;
+  for (const [x, y] of [[1, 2], [3, 1], [1, 3], [2, 1], [1, 2]]) {
+    set(x, y);
+    const r = step(m), again = step(r.module);
+    assert.deepEqual(again.added, []);
+    assert.deepEqual(again.module, r.module);
+    m = r.module;
+    const ls = m.lineages!;
+    // Each lineage's newest is offered, and is its draft as it is now.
+    assert.deepEqual(new Set(m.exports), new Set([ls[a].at(-1), ls[b].at(-1)]));
+    assert.equal(m.names[ls[b].at(-1)!], "B");
+  }
+  assert.ok(m!.lineages![a].some((v) => m!.lineages![b].includes(v)));
+});
+
+// A program on one of the adds: `main` calls the version `v` with 5, and
+// what it gives is read from which version it calls now.
+const callerOf = (m: Module, v: Id) => {
+  const u = new Lang(merge(LIBRARY.code, m.code));
+  const main = u.def("main");
+  u.define(main, u.thunk(() => u.call(v, u.lit(5))));
+  const own: Code = { nodes: Object.fromEntries(nodeEntries(u.code.nodes).filter(([id]) => !LIBRARY.code.nodes[id] && !m.code.nodes[id])), defs: [main] };
+  return { own, called: (o: Code) => [...new Set(nodeValues(o.nodes).flatMap(pointsAt).filter((d) => m.code.defs.includes(d) || /^@/.test(d) && !LIBRARY.code.nodes[d]))] };
+};
+
+test("an upgrade moves a use along the lineage it was taken from, once, though its version is another lineage's too (I9041)", () => {
+  const { a, b, set, step } = twoAdds();
+  set(1, 2);
+  const v1 = step(null);
+  const [h1, h2] = [v1.module.lineages![a][0], v1.module.lineages![b][0]];
+  set(3, 1);
+  const m = step(v1.module).module;
+  const h3 = m.lineages![a][1];
+  // On B's first: to B's second, which is A's first, and no further.
+  const { own, called } = callerOf(m, h2);
+  const up1 = upgradeOwn(own, [m]);
+  assert.deepEqual(up1.moved.map((x) => [x.from, x.to, x.lineage]), [[h2, h1, b]]);
+  assert.deepEqual(called(up1.own), [h1]);
+  const up2 = upgradeOwn(up1.own, [m], {}, new Set(), up1.follows);
+  assert.deepEqual(up2.moved, []);
+  assert.deepEqual(up2.refused, []);
+  // What it follows is kept in the store, and read from there.
+  const store = addToStore(addToStore(null, own, [m]), up1.own, [m], up1.follows);
+  assert.deepEqual(Object.values(store.follows!), [b]);
+  assert.deepEqual(upgradeOwn(up1.own, [m], {}, new Set(), store.follows).moved, []);
+  // Not said, a version both lineages have is never guessed: kept, with why.
+  assert.equal(followed(m.lineages!, h1), null);
+  const unsaid = upgradeOwn(up1.own, [m], { [a]: "A", [b]: "B" });
+  assert.deepEqual(unsaid.moved, []);
+  assert.match(unsaid.refused[0].reason, /it is a version of A and B, and which of them it was taken from isn't known/);
+  // A program that says it follows A moves on to A's newest.
+  const asA = Object.fromEntries(Object.keys(up1.follows).map((id) => [id, a]));
+  assert.deepEqual(upgradeOwn(up1.own, [m], {}, new Set(), asA).moved.map((x) => [x.from, x.to]), [[h1, h3]]);
+  // Going back: B's version before, not A's.
+  assert.equal(previousVersion(store, h1, b), h2);
+  assert.equal(previousVersion(store, h1, a), null);
+});
+
+// Names are kept by version, so H1 (A's first, B's second) has one: "B".
+// A program moving along A from H1 was told "the author renamed B → A".
+test("an upgrade reads the names a lineage had, not the name its shared version has now (I9042)", () => {
+  const { k, a, b, set, step } = twoAdds();
+  set(1, 2);
+  const v1 = step(null);
+  const h1 = v1.module.lineages![a][0];
+  set(3, 1);
+  const m = step(v1.module).module;
+  assert.deepEqual(m.named, { [a]: ["A", "A"], [b]: ["B", "B"] });
+  const { own } = callerOf(m, h1);
+  const asA = upgradeOwn(own, [m], {}, new Set(), Object.fromEntries(nodeIds(own.nodes).map((id) => [id, a])));
+  assert.equal(asA.moved.length, 1);
+  assert.deepEqual(upgradeNames(asA.moved, [m], {}).renamed, []);
+  // A rename the author made is still said.
+  k.names[a] = "A plus";
+  set(4, 1);
+  const r = step(m).module;
+  assert.deepEqual(r.named![a], ["A", "A", "A plus"]);
+  const again = upgradeOwn(asA.own, [r], {}, new Set(), asA.follows);
+  assert.deepEqual(upgradeNames(again.moved, [r], {}).renamed, [{ from: "A", to: "A plus" }]);
+});
+
+// upgrade(upgrade(P, M), M) = upgrade(P, M) along edits where lineages
+// meet, for a program following each lineage: it ends on that lineage's
+// newest, whatever the other has.
+test("upgrading twice is upgrading once, and ends on the followed lineage's newest (I9041)", () => {
+  const { a, b, set, step } = twoAdds();
+  set(1, 2);
+  let m = step(null).module;
+  const follow = { [a]: callerOf(m, m.lineages![a][0]), [b]: callerOf(m, m.lineages![b][0]) };
+  // Each says what it follows the first time it upgrades, with nothing to move.
+  const start = (l: Id) => { const r = upgradeOwn(follow[l].own, [m]); assert.deepEqual(r.moved, []); return { own: r.own, follows: r.follows }; };
+  let at: Record<Id, { own: Code; follows: Record<Id, Id> }> = { [a]: start(a), [b]: start(b) };
+  for (const [x, y] of [[3, 1], [1, 3], [2, 1], [1, 2]]) {
+    set(x, y);
+    m = step(m).module;
+    for (const l of [a, b]) {
+      const once = upgradeOwn(at[l].own, [m], {}, new Set(), at[l].follows);
+      const twice = upgradeOwn(once.own, [m], {}, new Set(), once.follows);
+      assert.deepEqual(twice.moved, [], `${x}, ${y}: following ${l === a ? "A" : "B"}`);
+      assert.deepEqual(twice.own, once.own);
+      assert.deepEqual(follow[l].called(once.own), [m.lineages![l].at(-1)]);
+      at = { ...at, [l]: { own: once.own, follows: once.follows } };
+    }
+  }
+});
+
+test("a program with a store of the versions it has had still moves to newer ones (I9052)", () => {
+  const { a, b, set, step } = twoAdds();
+  set(1, 2);
+  let m = step(null).module;
+  let { own } = callerOf(m, m.lineages![a][0]);
+  // The store is read after the modules, as load.ts and files.ts give them.
+  let store = addToStore(null, own, [m]);
+  for (const x of [3, 4, 5]) {
+    set(x, 2);
+    m = step(m).module;
+    const up = upgradeOwn(own, [m, store], {}, new Set(), store.follows);
+    assert.deepEqual(up.moved.map((y) => [y.to, y.lineage]), [[m.lineages![a].at(-1), a]]);
+    store = addToStore(addToStore(store, own, [m, store], up.follows), up.own, [m, store], up.follows);
+    own = up.own;
+  }
+  assert.deepEqual(linesOf([m, store]), { [a]: m.lineages![a], [b]: m.lineages![b] });
+  // A module whose history starts later than the program's: its versions last.
+  assert.deepEqual(linesOf([{ ...m, lineages: { [a]: ["v2", "v3", "v4"] } }, { ...store, lineages: { [a]: ["v1", "v2"] } }]), { [a]: ["v1", "v2", "v3", "v4"] });
+});
+
+test("a use says which lineage it follows when it is written, and only when that is known (I9049)", () => {
+  const { a, b, set, step } = twoAdds();
+  set(1, 2);
+  const m1 = step(null).module;
+  const none: Code = { nodes: {}, defs: [] };
+  const caller = (m: Module, v: Id) => { const { own } = callerOf(m, v); return { own, at: nodeIds(own.nodes).find((id) => pointsAt(own.nodes[id]).includes(v))! }; };
+  // Its version is A's alone: A.
+  const first = caller(m1, m1.lineages![a][0]);
+  assert.deepEqual(followsTaken(first.own, none, [m1]), { [first.at]: a });
+  assert.equal(followsTaken(first.own, none, [m1], { [first.at]: a }), null);
+  // B's next is A's first: offered under B's name, so a new use of it is B's.
+  set(3, 1);
+  const m = step(m1).module, both = m.lineages![b][1];
+  assert.equal(m.names[both], "B");
+  const use = caller(m, both);
+  assert.deepEqual(followsTaken(use.own, none, [m]), { [use.at]: b });
+  // One that was there and never said stays unsaid.
+  assert.equal(followsTaken(use.own, use.own, [m]), null);
+  // A second use beside one that follows A follows A as well, and beside one
+  // that never said, nothing.
+  const more = caller(m, both), two: Code = { nodes: { ...use.own.nodes, ...more.own.nodes }, defs: [...use.own.defs, ...more.own.defs] };
+  assert.notEqual(more.at, use.at);
+  assert.deepEqual(followsTaken(two, use.own, [m], { [use.at]: a }), { [use.at]: a, [more.at]: a });
+  assert.equal(followsTaken(two, use.own, [m]), null);
+  // The store keeps it.
+  assert.deepEqual(storeTaken(null, [m], use.own, none, () => use.own)!.follows, { [use.at]: b });
+});
+
 test("a published definition that is changed no longer matches its name", () => {
   const map = prelude("map");
   const lit = subtree(PRELUDE.code, prelude("sum")).find((id) => PRELUDE.code.nodes[id].kind === "lit")!;
   const tampered: Module = structuredClone(PRELUDE);
   tampered.code.nodes[lit] = { ...tampered.code.nodes[lit], value: 1 } as never;
   assert.match(verify(tampered, CORE)!, /sum was changed after it was published/);
+  // Publishing into the same file keeps the old versions, so the way out is
+  // a new file (I9043).
+  assert.match(verify(tampered, CORE)!, /Publish it to a new module file \(ters publish -o\), which starts its history again/);
   const stray: Module = structuredClone(PRELUDE);
   stray.code.nodes["@zzz"] = { id: "@zzz", kind: "hole" };
   assert.match(verify(stray, CORE)!, /belongs to no definition/);

@@ -168,18 +168,19 @@ export type Upgraded =
   | { ok: false; reason: string; moved: Moved[]; refused: { from: Id; to: Id; reason: string }[] };
 export function upgradeFile(own: Code, f: { modules?: Module[]; store?: Module }, names: Names, check: (own: Code) => string | null): Upgraded {
   const modules = fileModules(f);
-  const r = upgradeOwn(own, modules, names);
+  const r = upgradeOwn(own, modules, names, new Set(), f.store?.follows ?? {});
   if (!r.moved.length) return { ok: false, reason: r.refused.length ? "no newer version can take its place" : "nothing to upgrade", moved: [], refused: r.refused };
   const wrong = check(r.own);
   if (wrong) return { ok: false, reason: wrong, moved: r.moved, refused: r.refused };
-  const store = addToStore(addToStore(f.store ?? null, own, modules), r.own, modules);
+  const store = addToStore(addToStore(f.store ?? null, own, modules, r.follows), r.own, modules, r.follows);
   const nn = upgradeNames(r.moved, modules, names);
   return { ok: true, own: r.own, moved: r.moved, refused: r.refused, store, names: nn.names, renamed: nn.renamed };
 }
 
-// Which version of its lineage a module definition is, counted from 1.
-export function versionOf(modules: Module[], d: Id): number {
-  for (const m of modules) for (const vs of Object.values(m.lineages ?? {})) if (vs.includes(d)) return vs.indexOf(d) + 1;
+// Which version of its lineage a module definition is, counted from 1:
+// of `lineage` when given (a version can be in two, I9041).
+export function versionOf(modules: Module[], d: Id, lineage?: Id): number {
+  for (const m of modules) for (const [l, vs] of Object.entries(m.lineages ?? {})) if ((!lineage || l === lineage) && vs.includes(d)) return vs.indexOf(d) + 1;
   return 0;
 }
 

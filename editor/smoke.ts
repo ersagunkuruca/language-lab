@@ -434,40 +434,52 @@ async function stepOrder() {
   // A dot's let is numbered as a step too (graph one drawing, 11-14).
   else if (before < 4 || (await count()) < before) errors.push(`${where}: Run backwards' main numbers ${before} steps, and ${await count()} with a dot on a wire`);
   await p.locator('button[data-act="undo"]').first().click();
-  // count's action taken off its input lies loose where it was, and wires
-  // back in by its frame's end (I286).
+  // read numbers' action taken off first's input lies loose where it was,
+  // and wires back in by its frame's end (I286; on Eight queens'
+  // count(queens(8)) before #4414 took that program out of the editor).
   const W = ".p-graph svg.canvas > g.world";
   const at = (sel: string) => p.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
   const drag = async (a: { x: number; y: number }, b: { x: number; y: number }) => { await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 5 }); await p.mouse.move(b.x, b.y, { steps: 5 }); await p.mouse.up(); };
-  const countIn = `${W} g:has(> text:text-is('count')) circle.inp`;
-  const ci = await at(countIn);
+  const firstIn = `${W} g:has(> text:text-is('first')) circle.inp`;
+  const body = () => p.locator(".p-text .body").innerText();
+  const whole = await body();
+  const wired = (l: string) => l === whole;
+  const ci = await at(firstIn);
   await drag(ci, { x: ci.x - 60, y: ci.y + 260 });
   const end = await at(`${W} .ports circle.outp[data-out]`).catch(() => null);
-  if (!end || Math.hypot(end.x - ci.x, end.y - ci.y) > 200) errors.push(`${where}: count's action, taken off, isn't where it was: ${JSON.stringify(end)} from ${JSON.stringify(ci)}`);
+  if (!end || Math.hypot(end.x - ci.x, end.y - ci.y) > 200) errors.push(`${where}: read numbers' action, taken off, isn't where it was: ${JSON.stringify(end)} from ${JSON.stringify(ci)}`);
   else {
-    await drag(end, await at(countIn));
-    const line = (await p.locator(".p-text .body").innerText()).split("\n").find((l) => l.includes("solutions for 8"));
-    if (!line?.includes("count(queens(8))")) errors.push(`${where}: count's action doesn't wire back in by its frame's end: ${await p.locator(".status[role=status]").innerText()}`);
+    await drag(end, await at(firstIn));
+    if (!wired(await body())) errors.push(`${where}: read numbers' action doesn't wire back in by its frame's end: ${await p.locator(".status[role=status]").innerText()}`);
   }
   // The wire from a dot, picked and deleted with Backspace, is cut as the
-  // drag cuts it: the dot goes, and the action wires back in (I287).
-  await p.locator(`${W} [data-edge="${await p.locator(countIn).first().getAttribute("data-slot")}"]`).first().click({ force: true });
-  await p.locator(`${W} path.use-hit[data-id="${await p.locator(countIn).first().getAttribute("data-slot")}"]`).first().click({ force: true });
+  // drag cuts it: the dot goes, and the action wires back in (I287). A click
+  // on first's wire puts the dot on it first.
+  await p.locator(`${W} [data-edge="${await p.locator(firstIn).first().getAttribute("data-slot")}"]`).first().click({ force: true });
+  // Clicked where the wire itself is on top: the middle of its box, or a
+  // point along it, can be under a node.
+  const useAt = await p.locator(`${W} path.use-hit[data-id="${await p.locator(firstIn).first().getAttribute("data-slot")}"]`).first().evaluate((e) => {
+    const path = e as SVGPathElement, m = path.getScreenCTM()!;
+    for (let t = 0.05; t < 1; t += 0.05) {
+      const q = path.getPointAtLength(path.getTotalLength() * t), x = q.x * m.a + q.y * m.c + m.e, y = q.x * m.b + q.y * m.d + m.f;
+      if (document.elementFromPoint(x, y) === path) return { x, y };
+    }
+    return { x: 0, y: 0 };
+  });
+  await p.mouse.click(useAt.x, useAt.y);
   await p.keyboard.press("Backspace");
   const cut = (await p.locator(".p-text .body").innerText()).split("\n");
   if (cut.some((l) => l.includes("‹•"))) errors.push(`${where}: Backspace on the wire from a dot left the dot: ${await p.locator(".status[role=status]").innerText()}`);
   else {
-    await drag(await at(`${W} .ports circle.outp[data-out]`), await at(countIn));
-    const line = (await p.locator(".p-text .body").innerText()).split("\n").find((l) => l.includes("solutions for 8"));
-    if (!line?.includes("count(queens(8))")) errors.push(`${where}: after Backspace on the wire, count's action doesn't wire back in: ${await p.locator(".status[role=status]").innerText()}`);
+    await drag(await at(`${W} .ports circle.outp[data-out]`), await at(firstIn));
+    if (!wired(await body())) errors.push(`${where}: after Backspace on the wire, read numbers' action doesn't wire back in: ${await p.locator(".status[role=status]").innerText()}`);
   }
   // A wire goes either way: from the empty input onto the loose action's
   // frame end wires it in too (I288).
-  const ci2 = await at(countIn);
+  const ci2 = await at(firstIn);
   await drag(ci2, { x: ci2.x - 60, y: ci2.y + 260 });
-  await drag(await at(countIn), await at(`${W} .ports circle.outp[data-out]`));
-  const back = (await p.locator(".p-text .body").innerText()).split("\n").find((l) => l.includes("solutions for 8"));
-  if (!back?.includes("count(queens(8))")) errors.push(`${where}: a drag from count's empty input onto the action's frame end doesn't wire it: ${await p.locator(".status[role=status]").innerText()}`);
+  await drag(await at(firstIn), await at(`${W} .ports circle.outp[data-out]`));
+  if (!wired(await body())) errors.push(`${where}: a drag from first's empty input onto the action's frame end doesn't wire it: ${await p.locator(".status[role=status]").innerText()}`);
   await p.locator('[data-set="program"]', { hasText: /physics/ }).first().click();
   await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
   // A step goes before a step as a plain step, with no name (QA8 M1).
@@ -572,7 +584,7 @@ async function groupPicked() {
   // With nothing picked, Group and Make function take the node
   // right-clicked (Ersagun 2026-10-27, BACKLOG E154).
   await muls.nth(0).click({ button: "right" });
-  for (const act of ["picked-fn", "group-picked"]) if (!(await p.locator(`.ctx-menu [data-menu="${act}"]:not([disabled])`, { hasText: "This node" }).count())) errors.push(`${where}: with nothing picked, a node's menu has no ${act} for it`);
+  for (const act of ["picked-fn", "group-picked"]) if (!(await p.locator(`.ctx-menu [data-menu="${act}"]:not([aria-disabled])[title*="This node"]`).count())) errors.push(`${where}: with nothing picked, a node's menu has no ${act} for it`);
   await p.keyboard.press("Escape");
   await muls.nth(0).click({ modifiers: ["Shift"] });
   await muls.nth(1).click({ modifiers: ["Shift"] });
@@ -596,7 +608,7 @@ async function groupPicked() {
   if (!(await p.locator(".p-graph rect.rg.group:not(.folded)").count())) errors.push(`${where}: unfolded, there's no group frame`);
   // A node inside the group offers it too: the frame's edge is hard to hit.
   await muls.first().click({ button: "right" });
-  if (!(await p.locator('.ctx-menu [data-menu="picked-fn"]', { hasText: "The group it's in" }).count())) errors.push(`${where}: a node in a group has no Make function`);
+  if (!(await p.locator('.ctx-menu [data-menu="picked-fn"][title*="The group it\'s in"]').count())) errors.push(`${where}: a node in a group has no Make function`);
   await p.keyboard.press("Escape");
   await p.locator(".p-graph rect.rg.group").first().click({ button: "right", position: { x: 6, y: 6 } });
   // A group's menu offers to make it a function (BACKLOG E146).

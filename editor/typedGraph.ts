@@ -42,7 +42,7 @@ import { CHOICE, DIVERGE, showIn, showType, type Type } from "../ters/src/lang/t
 import { holeWithUnit, withUnits } from "../ters/src/lang/unit-types.ts";
 import { connectDrag, follow, infiniteCanvas, moveDrag, s, svgPoint, type Canvas, type Pos } from "./canvas.ts";
 import { litLabel, sigType, typeOf as shownType } from "./typed.ts";
-import { partPort, resultPorts, tuplePlace } from "../ters/src/lang/results.ts";
+import { partPort, tuplePlace } from "../ters/src/lang/results.ts";
 import { answerKeys } from "../ters/src/lang/ports.ts";
 import { arrange, crossingsOf, curve, curvePoints, frameBoxes, hopPath, overlaps, placeLabels, route, tidy, tunnels, type Box, type TFrame, type TNode, type TWire } from "./graphLayout.ts";
 import { planSolve } from "../ters/src/lang/solve.ts";
@@ -114,10 +114,6 @@ export interface GraphHooks {
   // Each call with effects numbered in the order it runs (E265). A view.
   order?: boolean;
   fold?: (frame: Id) => void;
-  // Tuple wires drawn fanned out, one strand per part, by the value they
-  // carry (E167c); and turning one between bundled and fanned. A view.
-  fanned?: Set<Id>;
-  fan?: (value: Id) => void;
   // The + under a list's or a + b + c's inputs: one more, at the end.
   addItem?: (row: Id) => void;
   // A value (a binding, or a node's output) dropped on a row's +.
@@ -347,6 +343,22 @@ export function typedGraph(code: Code, pres: Presentation, info: Info | null, de
     return true;
   };
   interact(canvas, scene, hooks, picked, draw, preview);
+  // Tidy beside Fit, lit while parts lie over one another (I9021: Tidy
+  // everything was only in the canvas's menu, and wasn't found).
+  const tools = canvas.tools;
+  if (tools) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn tidy"; b.textContent = "Tidy";
+    b.title = "Lay it all out afresh, nothing over anything";
+    b.addEventListener("click", () => tidyAll(null));
+    tools.prepend(b);
+    // Worked out after the drawing, off the first paint.
+    setTimeout(() => {
+      const n = overlapCount(shown(hooks.at), hooks.at);
+      b.className = n ? "btn tidy on" : "btn tidy";
+      if (n) b.title = `${n === 1 ? "Two parts lie" : `Parts lie`} over one another: lay it all out afresh`;
+    }, 0);
+  }
   return {
     ...canvas,
     picked: () => [...picked],
@@ -356,15 +368,16 @@ export function typedGraph(code: Code, pres: Presentation, info: Info | null, de
     frameOf: (id) => scene.items.get(id)?.frame ?? (scene.frames.has(id) ? scene.frames.get(id)!.parent : undefined),
     posOf: (id) => { const it = scene.items.get(id); return it ? hooks.at[id] ?? { x: it.auto.x, y: it.auto.y } : undefined; },
     expand: (ids) => [...expand(scene, ids)],
-    tidy: (only) => {
-      const moved = only?.length === 1 && scene.frames.has(only[0]) ? arrangeInside(scene, hooks.at, hooks.folded, only[0])
-        : only ? unfoldMoves(scene, hooks.at, tidyScene(shown(hooks.at), hooks.at, expand(scene, only)))
-        : changed(scene, hooks.at, arrangeAll(scene, hooks.folded));
-      const n = Object.keys(moved).length;
-      const frame = only?.length === 1 && scene.frames.has(only[0]);
-      hooks.moved(moved, n ? `Tidied ${frame ? "what's inside" : only ? "those nodes" : "the graph"}: ${n} moved. Only the layout changed.` : only && !frame ? "Already tidy: nothing overlaps." : "Already tidy: laying it out again moves nothing.");
-    },
+    tidy: (only) => tidyAll(only),
   };
+  function tidyAll(only: Id[] | null) {
+    const moved = only?.length === 1 && scene.frames.has(only[0]) ? arrangeInside(scene, hooks.at, hooks.folded, only[0])
+      : only ? unfoldMoves(scene, hooks.at, tidyScene(shown(hooks.at), hooks.at, expand(scene, only)))
+      : changed(scene, hooks.at, arrangeAll(scene, hooks.folded));
+    const n = Object.keys(moved).length;
+    const frame = only?.length === 1 && scene.frames.has(only[0]);
+    hooks.moved(moved, n ? `Tidied ${frame ? "what's inside" : only ? "those nodes" : "the graph"}: ${n} moved. Only the layout changed.` : only && !frame ? "Already tidy: nothing overlaps." : "Already tidy: laying it out again moves nothing.");
+  }
 }
 
 // ---------------------------------------------------------------- the scene
@@ -394,11 +407,11 @@ interface Item {
   own?: { w: number; h: number }; // its own size, when it can be resized
 }
 // note and top: its own comment, the top row of its box (I381, as an item's).
-interface Frame { id: Id; parent: Id | null; title: string; cls: string; note?: string; top?: number; wiresIn?: true; binders: Id[]; labels: string[]; results?: Id[]; resultLabels?: string[]; out: End | null; pad: [number, number, number, number]; minH: number; minW: number }
-// parts: a wire carrying a tuple is drawn bundled, one thick wire with its
-// parts listed on it (E167b, PORTS-2026-11-01.md §5): their names when the
-// function that gave it named its results, else their types.
-interface Wire { from: End; to: End; cls: string; edge?: Id; use?: { dot: Id; ref: Id }; flow: boolean; parts?: string[]; value?: Id }
+interface Frame { id: Id; parent: Id | null; title: string; cls: string; note?: string; hints?: Map<Id, string>; top?: number; wiresIn?: true; binders: Id[]; labels: string[]; results?: Id[]; resultLabels?: string[]; out: End | null; pad: [number, number, number, number]; minH: number; minW: number }
+// tuple: a wire carrying a tuple is drawn bundled, one thick wire (E167b,
+// PORTS-2026-11-01.md §5). Its parts aren't written on it, and it doesn't
+// fan out (I9034, Ersagun 2026-12-22: "Let's get rid of it").
+interface Wire { from: End; to: End; cls: string; edge?: Id; use?: { dot: Id; ref: Id }; flow: boolean; tuple?: true }
 interface Scene {
   items: Map<Id, Item>;
   frames: Map<Id, Frame>;
@@ -544,8 +557,10 @@ function build(code: Code, pres: Presentation, info: Info | null, defId: Id, hoo
   };
   // How wide a node is for its comment's row to say its first line, up
   // to a cap past which it's cut (I382: a value's or a get's 30 px said "n…").
+  // A node resized by hand keeps the width given it, its comment cut to
+  // fit (I9031: a comment widened it, and it couldn't be made narrower).
   const noteW = (key: Id): number => {
-    const c = key !== defId ? pres.comments[key] : undefined;
+    const c = key !== defId && !hooks.sizes?.[key] ? pres.comments[key] : undefined;
     return c ? Math.min(NOTEMAX, tw(resolveRefs(c, (r) => pres.names[r] ?? r).split("\n")[0], NOTEPX) + 16) : 0;
   };
   const item = (key: Id, w: number, h: number, draw: (g: SVGGElement) => void, extra: Partial<Item> = {}): Sub => {
@@ -766,6 +781,15 @@ function build(code: Code, pres: Presentation, info: Info | null, defId: Id, hoo
       out.push(n.args[0]);
     }
   };
+  // The nil a list made of cons cells ends in, drawn as its last input so
+  // another list can take its place (I9025: cons((head, 1), nil) was drawn
+  // as a list of one, with no place for the rest that was to come). A
+  // `list of` call has none: its items are all it has.
+  const listEnd = (id: Id): Id | null => {
+    let at = id;
+    for (let n = node(at); isCall(n) && node(n.fn)?.kind === "ref" && (node(n.fn) as NodeOf<"ref">).target === CONS; n = node(at)) at = n.args[1];
+    return at === id ? null : at;
+  };
 
   // Arguments stacked in a column left of a box, each wired into its input.
   // `box` is drawn at (bx, by); portY gives each input's height on it.
@@ -812,7 +836,8 @@ function build(code: Code, pres: Presentation, info: Info | null, defId: Id, hoo
     const label = list ? "list" : at ? `${at[1]} at ${at[2]}` : port ? `.${port}` : f.kind === "ref" ? (nota?.glyph?.trim() || `${field ? "." : ""}${name(f.target)}`) : "apply";
     // a ++ b ++ c is one ++ node with three inputs, as the text writes it;
     // an inner ++ with a dot on it stays its own node.
-    const inputs = list ?? chainOperands(code, id, (a) => !!dotOf(a)) ?? (f.kind === "ref" ? n.args : [n.fn, ...n.args]);
+    const end = list ? listEnd(id) : null;
+    const inputs = (list && (end ? [...list, end] : list)) ?? chainOperands(code, id, (a) => !!dotOf(a)) ?? (f.kind === "ref" ? n.args : [n.fn, ...n.args]);
     // An input with nothing in it is drawn as an empty port, not a node
     // (NODE-EDITOR.md "Loose parts", rule 3): click it for the palette.
     const empty = (a: Id) => node(a)?.kind === "hole";
@@ -867,9 +892,12 @@ function build(code: Code, pres: Presentation, info: Info | null, defId: Id, hoo
         add.append(s("circle", { cx: 0, cy: portY(i), r: 5 }), s("text", { x: 0, y: portY(i) + 3.5, "text-anchor": "middle" }, "+"));
         g.append(titled(add, "Add an item to this list: click, or drag a value here"));
       });
-      rows.forEach(({ a, add }, i) => add || g.append(empty(a)
-        ? titled(s("circle", { cx: 0, cy: portY(i), r: 5, class: `inp empty${sel(a)}${errs.has(a) ? " err" : ""}`, "data-slot": a, "data-id": a }), `${holeType(a) ? `${holeType(a)}: ` : ""}empty. Click it for the palette, or drag a value onto it`)
-        : titled(s("circle", { cx: 0, cy: portY(i), r: 5, class: "inp", "data-slot": a }), typeOf(a))));
+      // An empty input takes a click a few pixels around it too: drawn
+      // small, it was a few pixels wide when zoomed out (I9022).
+      const hit = (a: Id, i: number, say: string) => titled(s("circle", { cx: 0, cy: portY(i), r: 5, class: "hit", "data-slot": a, "data-id": a }), say);
+      rows.forEach(({ a, add }, i) => add || (empty(a)
+        ? g.append(s("circle", { cx: 0, cy: portY(i), r: 5, class: `inp empty${sel(a)}${errs.has(a) ? " err" : ""}`, "data-slot": a, "data-id": a }), hit(a, i, `${holeType(a) ? `${holeType(a)}: ` : ""}empty. Click it for the palette, or drag a value onto it`))
+        : g.append(titled(s("circle", { cx: 0, cy: portY(i), r: 5, class: "inp", "data-slot": a }), typeOf(a)))));
       if (grows) {
         const add = s("g", { class: "add-inp", "data-add": id });
         add.append(s("circle", { cx: 0, cy: bh - 11, r: 6 }), s("text", { x: 0, y: bh - 7.5, "text-anchor": "middle" }, "+"));
@@ -1243,6 +1271,10 @@ function build(code: Code, pres: Presentation, info: Info | null, defId: Id, hoo
       const op = handles ? node(arm.variant) : null;
       const later = op?.kind === "variant" && op.later && arm.binds.length === op.fields.length + 1;
       addCase(arm.id, params, lam ? lam.body : arm.body, later ? paramsTitle(arm.binds.slice(0, -1).map(name), name(arm.binds.at(-1)!)) : paramsTitle(params.map(name)));
+      // A fold's answer for a field, on hover, says what it holds (I9029:
+      // where the list he was building came from, and whether reversed).
+      const fr = n.kind === "fold" ? frames.get(arm.id) : undefined;
+      if (fr) arm.results.forEach((r, i) => { if (r) (fr.hints ??= new Map()).set(r, `${name(r)}: what this fold gives for ${name(arm.binds[i])}, worked out before this case runs`); });
     }
     if (n.kind === "match" && n.otherwise) { labels.push("otherwise"); addCase(n.otherwise, [], n.otherwise, ""); }
     const lw = Math.max(0, ...labels.map((l) => tw(l, 6.6)));
@@ -1373,10 +1405,7 @@ function build(code: Code, pres: Presentation, info: Info | null, defId: Id, hoo
     const v = w.use?.ref ?? w.edge, t = v && info?.typeOf.get(v);
     const z = t ? info!.subst.zonk(t) : null;
     if (z?.t !== "con" || !/^std\.tuple\d$/.test(z.id)) continue;
-    const ports = resultPorts(code, v!);
-    const rs = ports?.length === z.args.length ? ports.map((r) => names[r]) : null;
-    w.parts = rs && rs.every(Boolean) ? rs : z.args.map((a) => showIn(a, names, info!.subst));
-    w.value = v;
+    w.tuple = true;
   }
   // What lights up with the selection: a binding and all its uses.
   const lit = new Set<Id>();
@@ -1617,6 +1646,25 @@ function unfoldMoves(scene: Scene, at: Record<Id, Pos>, moved: Record<Id, Pos>, 
 const HEADH = 20;
 // Where a frame's ports start: below its title, and its comment's row.
 const headOf = (f: { top?: number } | undefined) => HEADH + (f?.top ?? 0);
+// How many pairs of boxes lie partly over one another: nodes, and frames
+// that neither holds the other. Edits move nothing, so a frame that grew
+// can lie over its neighbours until Tidy (I9021).
+// The same for a definition's graph as first laid out, with places given.
+export const graphOverlaps = (code: Code, pres: Presentation, info: Info | null, defId: Id, hooks: GraphHooks): number => overlapCount(build(code, pres, info, defId, hooks), hooks.at);
+function overlapCount(scene: Scene, at: Record<Id, Pos>): number {
+  const { pos, boxes } = placeAll(scene, at);
+  // A node never holds a node; a frame holds what lies wholly inside it.
+  const rs = [...[...scene.items.values()].map((it) => ({ ...pos.get(it.key)!, w: wide(it), h: tall(it), frame: false })), ...[...boxes.values()].map((b) => ({ ...b, frame: true }))];
+  const inside = (a: Box, b: Box) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.w <= b.x + b.w + 1 && a.y + a.h <= b.y + b.h + 1;
+  const meet = (a: Box, b: Box) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
+  let n = 0;
+  for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
+    const a = rs[i], b = rs[j];
+    if (meet(a, b) && !(b.frame && inside(a, b)) && !(a.frame && inside(b, a))) n++;
+  }
+  return n;
+}
+
 interface Placed { pos: Map<Id, Pos>; boxes: Map<Id, Box>; point: (e: End) => Pos }
 function placeAll(scene: Scene, at: Record<Id, Pos>): Placed {
   const pos = new Map<Id, Pos>();
@@ -1636,6 +1684,9 @@ function placeAll(scene: Scene, at: Record<Id, Pos>): Placed {
   };
   return { pos, boxes: fb, point };
 }
+
+// A port by where it is: what a wire leaves from and its value's chip share.
+const atKey = (p: Pos) => `${Math.round(p.x)},${Math.round(p.y)}`;
 
 function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Set<Id>): SVGElement[] {
   const { pos, boxes, point } = placeAll(scene, at);
@@ -1661,7 +1712,10 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
   for (const f of [...scene.frames.values()].sort((a, b) => depth(a.parent) - depth(b.parent))) {
     const frameG = frameL(within(f.id)), portG = portL(within(f.id));
     const b = boxes.get(f.id)!;
-    const r = s("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 9, class: `rg ${f.cls}${sel(f.id)}${picked.has(f.id) ? " picked" : ""}`, "data-id": f.id, "data-frame": f.id });
+    // A frame in a frame is shaded the other way from the one it's in, so
+    // each reads apart without a border (I9033, Ersagun 2026-12-22).
+    const deep = depth(f.id) > 1 && depth(f.id) % 2 === 1 ? " deep" : "";
+    const r = s("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 9, class: `rg ${f.cls}${deep}${sel(f.id)}${picked.has(f.id) ? " picked" : ""}`, "data-id": f.id, "data-frame": f.id });
     if (f.id !== scene.defId) r.setAttribute("data-move", f.id);
     const t = f.top ?? 0;
     frameG.append(r, s("text", { x: b.x + 10, y: b.y + t + 14, class: "rt" }, f.title));
@@ -1675,7 +1729,10 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
     if (ch) frameG.append(choiceMark(f.id, b.x + b.w - (f.id !== scene.defId && hooks.fold ? 46 : 24), b.y + t + 5, ch));
     const port = (right: boolean) => (bd: Id, i: number) => {
       const p = point({ frame: f.id, port: i, right });
-      portG.append(s("circle", { cx: p.x, cy: p.y, r: 6, class: `src${right ? " res" : ""}${sel(bd)}${scene.lit.has(bd) ? " lit" : ""}`, "data-src": bd, "data-id": bd }));
+      const c = s("circle", { cx: p.x, cy: p.y, r: 6, class: `src${right ? " res" : ""}${sel(bd)}${scene.lit.has(bd) ? " lit" : ""}`, "data-src": bd, "data-id": bd });
+      const hint = f.hints?.get(bd);
+      if (hint) c.append(s("title", {}, hint));
+      portG.append(c);
     };
     f.binders.forEach(port(false));
     f.results?.forEach(port(true));
@@ -1704,7 +1761,6 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
   // background.
   const open = [...scene.frames.keys()].map((k) => boxes.get(k)!);
   const touches = (q: Pos, b: Box) => q.x >= b.x - 2 && q.x <= b.x + b.w + 2 && q.y >= b.y - 2 && q.y <= b.y + b.h + 2;
-  const bundles: { at: Pos; text: string; lifted: boolean; value?: Id; fanned?: boolean }[] = [];
   for (const w of all) {
     const a = point(w.from), b = point(w.to);
     const ends = new Set([endItem(w.from), endItem(w.to)]);
@@ -1716,28 +1772,15 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
     const d = hops.length || bent ? hopPath(pts, hops) : curve(a.x, a.y, b.x, b.y);
     drawn.push({ pts });
     const wireG = wireL(lifted(w.from) && lifted(w.to));
-    // Fanned out: a strand per part, apart where it leaves, together where
-    // it arrives, each named where it leaves (E167c).
-    if (w.parts && w.value && hooks.fanned?.has(w.value)) {
-      w.parts.forEach((part, i) => {
-        const dy = (i - (w.parts!.length - 1) / 2) * 9;
-        wireG.append(s("path", { d: curve(a.x + 10, a.y + dy, b.x, b.y), class: `tw strand${w.use ? " use" : ""}`, ...(w.edge ? { "data-edge": w.edge } : {}) }));
-        wireG.append(s("path", { d: `M${a.x.toFixed(1)},${a.y.toFixed(1)} L${(a.x + 10).toFixed(1)},${(a.y + dy).toFixed(1)}`, class: "tw strand" }));
-        bundles.push({ at: { x: a.x + 30, y: a.y + dy + 3 }, text: part, lifted: lifted(w.from) && lifted(w.to), value: w.value!, fanned: true });
-      });
-      continue;
-    }
     if (w.use) {
       const on = hooks.selected === w.use.dot || hooks.selected === w.use.ref;
       wireG.append(s("path", { d, class: "use-hit", "data-id": w.use.ref }), s("path", { d, class: `tw use${on ? " lit" : ""}` }));
     } else if (w.edge) {
       wireG.append(s("path", { d, class: "edge-hit", "data-edge": w.edge }), s("path", { d, class: `tw ${w.cls}`, "data-edge": w.edge }));
     } else wireG.append(s("path", { d, class: `tw ${w.cls}` }));
-    if (w.parts) {
-      wireG.lastElementChild!.classList.add("bundle");
-      const m = pts[Math.floor(pts.length / 2)];
-      if (m) bundles.push({ at: m, text: w.parts.join(", "), lifted: lifted(w.from) && lifted(w.to), value: w.value });
-    }
+    if (w.tuple) wireG.lastElementChild!.classList.add("bundle");
+    // Which value went along it (I9035).
+    if (hooks.values) for (const el of [...wireG.children].slice(w.use || w.edge ? -2 : -1)) el.setAttribute("data-from", atKey(a));
     // Under a node: the hidden stretch, drawn faintly over it.
     for (const run of tunnels(pts, others)) {
       marks.append(s("path", { d: `M${run.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" L")}`, class: `tunnel${w.use ? " use" : ""}` }));
@@ -1772,36 +1815,32 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
   for (const f of scene.frames.values()) {
     f.binders.forEach((bd, i) => {
       const p = point({ frame: f.id, port: i });
-      nameL(within(f.id)).append(s("text", { x: p.x + 9, y: p.y - 6, class: "portl halo" }, f.labels[i]));
+      const t = s("text", { x: p.x + 9, y: p.y - 6, class: "portl halo" }, f.labels[i]);
+      const hint = f.hints?.get(bd);
+      if (hint) t.append(s("title", {}, hint));
+      nameL(within(f.id)).append(t);
     });
     f.results?.forEach((bd, i) => {
       const p = point({ frame: f.id, port: i, right: true });
       nameL(within(f.id)).append(s("text", { x: p.x - 9, y: p.y - 6, class: "portl halo", "text-anchor": "end" }, f.resultLabels![i]));
     });
   }
-  // A bundled wire's parts, on it.
-  // Clicked, it fans out, or bundles again.
-  for (const b of bundles) {
-    const t = s("text", { x: b.at.x, y: b.at.y - 6, class: `portl halo bundle-l${hooks.fan && b.value ? " fan-t" : ""}`, "text-anchor": b.fanned ? "start" : "middle", ...(hooks.fan && b.value ? { "data-fan": b.value } : {}) }, b.text);
-    if (hooks.fan && b.value) t.append(s("title", {}, b.fanned ? "Bundle into one wire" : "Fan out: a wire per part"));
-    nameL(b.lifted).append(t);
-  }
 
   // The definition's result.
   const out = s("g");
   if (scene.result) { const r = point(scene.result); out.append(s("text", { x: r.x + 8, y: r.y + 4, class: "portl halo" }, "frameOut" in scene.result && scene.frames.get(scene.result.frameOut)?.results?.length ? "holds" : "result")); }
 
-  // Values: chips near the output they label, placed where they cover no
-  // node and no other chip. With no room, a chip shrinks to a dot; hover it.
+  // Values: a chip by the output it came from, shown while its wire or port
+  // is pointed at (I9035: all at once, they read as part of the program).
   const vals = s("g", { class: "vals" });
   if (hooks.values) {
-    const want: { text: string; full: string; at: Pos; w: number; h: number; left?: boolean }[] = [];
+    const want: { text: string; kind?: string; at: Pos; w: number; h: number; left?: boolean }[] = [];
     const add = (id: Id, at: Pos, left = false) => {
       const v = hooks.values!.get(id);
       if (v === undefined) return;
-      const text = v.length > 24 ? `${v.slice(0, 23)}…` : v;
+      const text = v.length > 60 ? `${v.slice(0, 59)}…` : v;
       const kind = hooks.kinds?.get(id);
-      want.push({ text, full: kind ? `${v}\n${kind}` : v, at, w: tw(text, 6.4) + 8, h: 15, left });
+      want.push({ text, kind, at, w: Math.max(tw(text, 6.4), kind ? tw(kind, 6.4) : 0) + 8, h: kind ? 28 : 15, left });
     };
     for (const it of scene.items.values()) if (it.value && it.out) { const p = pos.get(it.key)!; add(it.value, { x: p.x + it.out.x, y: p.y + (it.top ?? 0) + it.out.y }); }
     for (const f of scene.frames.values()) f.binders.forEach((bd, i) => add(bd, point({ frame: f.id, port: i }), true));
@@ -1817,17 +1856,17 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
     }
     if (scene.result) { const r = point(scene.result); obstacles.push({ x: r.x + 6, y: r.y - 8, w: 50, h: 16 }); }
     for (const it of scene.items.values()) if (it.label) { const p = pos.get(it.key)!; obstacles.push({ ...it.label, x: p.x + it.label.x, y: p.y + (it.top ?? 0) + it.label.y }); }
-    const spots = placeLabels(want, obstacles);
-    want.forEach((v, i) => {
-      const sp = spots[i];
-      if (sp) {
-        const g = s("g", { class: "val", transform: `translate(${sp.x},${sp.y})` });
-        g.append(s("rect", { width: v.w, height: v.h, rx: 4 }), s("text", { x: 4, y: 11 }, v.text), s("title", {}, v.full));
-        vals.append(g);
-      } else vals.append(s("circle", { cx: v.at.x + 5, cy: v.at.y - 7, r: 3, class: "val-more" }, ), s("title", {}, v.full));
-    });
-    // A title can't hang off a circle that's a sibling: put it inside.
-    for (const c of vals.querySelectorAll("circle.val-more")) { const t = c.nextElementSibling; if (t?.tagName === "title") c.append(t); }
+    for (const v of want) {
+      // Only one shows at a time, so each is placed as if alone. Drawn from
+      // the port outwards, it can grow to stay readable zoomed out (page.html).
+      const sp = placeLabels([v], obstacles)[0] ?? { x: v.at.x + 6, y: v.at.y - v.h - 3 };
+      const g = s("g", { class: "val", "data-at": atKey(v.at), transform: `translate(${v.at.x},${v.at.y})` }), chip = s("g", {});
+      const x = sp.x - v.at.x, y = sp.y - v.at.y;
+      chip.append(s("rect", { x, y, width: v.w, height: v.h, rx: 4 }), s("text", { x: x + 4, y: y + 11 }, v.text));
+      if (v.kind) chip.append(s("text", { x: x + 4, y: y + 24, class: "val-kind" }, v.kind));
+      g.append(chip);
+      vals.append(g);
+    }
   }
   // A multiple selection's frame, with a corner to drag at each end (E171).
   const spread = s("g", { class: "spread" });
@@ -2069,12 +2108,32 @@ function interact(canvas: Canvas, scene: Scene, hooks: GraphHooks, picked: Set<I
   // A click on empty space deselects; a press that panned doesn't.
   let down = { x: 0, y: 0 };
   root.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
+  // The value that went along the wire, or out of the port, pointed at. A
+  // finger has no hover: its first tap on a wire shows the value, and a tap
+  // on a wire whose value shows puts a dot there, as a click does.
+  let tapped = false;
+  const showValue = (e: PointerEvent) => {
+    const from = (e.target as Element).closest?.("[data-from]")?.getAttribute("data-from");
+    const w = from ? null : world(canvas, e);
+    let shown = false, fresh = false;
+    for (const v of canvas.world.querySelectorAll(".val")) {
+      const key = v.getAttribute("data-at")!, [x, y] = key.split(",").map(Number);
+      const on = !shown && (from ? key === from : Math.hypot(w!.x - x, w!.y - y) <= 8);
+      if (on) { shown = true; fresh = !v.classList.contains("on"); }
+      v.classList.toggle("on", on);
+    }
+    return fresh;
+  };
+  if (hooks.values) {
+    root.addEventListener("pointerdown", (e) => { tapped = e.pointerType === "touch" && showValue(e); });
+    root.addEventListener("pointermove", (e) => { if (e.pointerType !== "touch" && !e.buttons) showValue(e); });
+    root.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") for (const v of canvas.world.querySelectorAll(".val.on")) v.classList.remove("on"); });
+  }
   root.addEventListener("click", (e) => {
     if (Date.now() - menuAt < 800) return;
+    if (tapped && (e.target as Element).closest("[data-from]")) { tapped = false; return; }
     const folding = (e.target as Element).closest("[data-fold]")?.getAttribute("data-fold");
     if (folding) return hooks.fold?.(folding);
-    const fanning = (e.target as Element).closest("[data-fan]")?.getAttribute("data-fan");
-    if (fanning) return hooks.fan?.(fanning);
     const choosing = (e.target as Element).closest("[data-choice]")?.getAttribute("data-choice");
     if (choosing) return hooks.choice?.(choosing);
     const edge = (e.target as Element).closest("[data-edge]");
@@ -2146,7 +2205,7 @@ function interact(canvas: Canvas, scene: Scene, hooks: GraphHooks, picked: Set<I
     // Ours (a long press) or the browser's from a touch: a tap will follow.
     if (!e.isTrusted || touching || (e as PointerEvent).pointerType === "touch") menuAt = Date.now();
     const el = e.target as Element;
-    const hole = el.closest(".pill.hole, circle.inp.empty")?.getAttribute("data-slot");
+    const hole = el.closest(".pill.hole, circle.inp.empty, circle.hit")?.getAttribute("data-slot");
     // A let node is its value's name: the same menu as a dot's.
     const src = el.closest("[data-src]")?.getAttribute("data-src") ?? el.closest("rect.letn")?.getAttribute("data-id");
     const fr = el.closest("[data-frame]")?.getAttribute("data-frame");
@@ -2249,7 +2308,7 @@ function interact(canvas: Canvas, scene: Scene, hooks: GraphHooks, picked: Set<I
     // A step done only for its effect has no value to wire: a drag moves it.
     const src = start.closest("[data-src]:not(.silent)")?.getAttribute("data-src");
     const out = start.closest("[data-out]")?.getAttribute("data-out");
-    const slot = start.closest("circle.inp")?.getAttribute("data-slot");
+    const slot = start.closest("circle.inp, circle.hit")?.getAttribute("data-slot");
     const mv = start.closest("[data-move]")?.getAttribute("data-move");
     // Alt-drag moves anything, dots included (a plain drag from a dot wires),
     // and so does a drag from a picked dot: the way to move one by touch.

@@ -11,6 +11,7 @@ import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { CASES, LIBRARY } from "../src/lang/library.ts";
 import { makeRunner, type Value } from "../src/lang/run.ts";
 import { LOCALE_V } from "../src/lang/std.ts";
+import { seeded } from "./helpers.ts";
 
 const cases = (name: string) => CASES.exports.find((d) => LIBRARY.names[d] === name)!;
 
@@ -39,8 +40,7 @@ test("the cases module's uppercase and lowercase are the host's", () => {
     if (down !== t.toLocaleLowerCase(tag)) wrong.push(`${tag} lower ${JSON.stringify(t.slice(0, 20))}: ${JSON.stringify(String(down).slice(0, 40))}`);
   }
   // Random Greek, accented and not, in NFC: the diaeresis and the lone ή.
-  let seed = 3;
-  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  const rnd = seeded(3).int;
   const pool = [..."αεηιουωάέήίόύώϊϋΐΰἀἁἄἅᾶῆῖῦῶᾳῃῳᾴὰὲὴὶὸὺὼΆΈΉΊΌΎΏΪΫ ΑΒΓκλμ-'"];
   for (let i = 0; i < 300; i++) {
     const t = Array.from({ length: 1 + rnd(6) }, () => pool[rnd(pool.length)]).join("");
@@ -89,8 +89,7 @@ test("the cases module's collated orders text as the host's root order does", ()
   const texts = [...WORDS.flatMap((w) => w.split(" ")), "", "a", "A", "á", "ae", "æ", "Æ", "ss", "ß", "ﬁ", "fi", "½", "1/2", "o", "ø", "ǫ", "й", "и", "آ", "ا", "각", "가", "갂", "ㄱ", "😀", "10", "9", "a-b", "ab", "a b", "Zebra", "zebra", "Ελλάδα", "Москва", "東京", "ไทย", "कि"].map((t) => t.normalize("NFC"));
   // And random text: letters with accents, Greek, Cyrillic, Hangul, marks.
   const pool = [..."aeiosAEIOSßæøØ1-. ÀÉÎÕÜāăąǽαβγΑΒΓάἀйиЙИабв각가ㄱ\u0300\u0301\u0316\u0327\u0308"];
-  let seed = 11;
-  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  const rnd = seeded(11).int;
   for (let i = 0; i < 300; i++) texts.push(Array.from({ length: 1 + rnd(4) }, () => pool[rnd(pool.length)]).join("").normalize("NFC"));
   const wrong: string[] = [];
   for (let i = 0; i < texts.length; i++) for (const j of [i + 1, i + 7, i + 23]) {
@@ -116,8 +115,7 @@ test("the cases module's collated orders text as the host does in Turkish, Spani
   const wrong: string[] = [];
   for (const [tag, own] of [["tr", "çğıİöşüÇĞÖŞÜ"], ["es", "ñÑáé"], ["cs", "čďěňřšťůžČŘŠŽ"], ["sl", "čćđšžČŠŽ"], ["pl", "ąćęłńóśźżŁŻ"], ["hu", "áéíóöőúüűÖŐÜŰ"], ["ru", "абвгдеёжзийклмнопрстуфхцчшщъыьэюяЁЯ"], ["uk", "абвгґдеєжзиіїйклмнопрстуфхцчшщьюяІЇҐ"], ["sv", "åäöüűǖøæÅÄÖ"], ["fi", "åäöšžüÅÄÖ"], ["hy", "աբգդեզէըթժիլխծկհձղճմյնշոչպջռսվտրցւփքօֆԱԲ"], ["ka", "აბგდევზთიკლმნოპჟრსტუფქღყშჩცძწჭხჯჰ"]]) {
     const host = new Intl.Collator(tag, { usage: "sort" }), pool = [..."abcghinostuyzAIZ -" + own];
-    let seed = 5;
-    const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    const rnd = seeded(5).int;
     const texts = Array.from({ length: 80 }, () => Array.from({ length: 1 + rnd(4) }, () => pool[rnd(pool.length)]).join("").normalize("NFC"));
     for (let i = 0; i < texts.length; i++) for (const j of [i + 1, i + 5, i + 17]) {
       const x = texts[i], y = texts[j % texts.length];
@@ -145,8 +143,7 @@ test("a text's collation key orders as collated does", () => {
   };
   const cmp = (a: number[], b: number[]) => { for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return Math.sign(a[i] - b[i]); return Math.sign(a.length - b.length); };
   const pool = [..."aeiosAEIOSßæøçğıİöşüÇĞ1-. ÀÉÎÕÜāαβάйиЙ각가̧̀́̈"];
-  let seed = 3;
-  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  const rnd = seeded(3).int;
   const texts = ["", "a", "A", "á", "ab", "a b", "ss", "ß", ...Array.from({ length: 120 }, () => Array.from({ length: 1 + rnd(4) }, () => pool[rnd(pool.length)]).join("").normalize("NFC"))];
   const wrong: string[] = [];
   for (const tag of ["und", "tr"]) {

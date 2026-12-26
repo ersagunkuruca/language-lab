@@ -86,9 +86,12 @@ async function swapAndUndo() {
   const distance = async () => (await p.locator(".p-text").innerText()).split("\n").find((l) => l.startsWith("distance("))?.replace(/^distance\(drift, drop, speed\) = /, "").trim();
   await p.locator(".p-graph g:has(> text:text-is('+')) > rect.cn").first().click({ button: "right" });
   // Each item says what it does, and a greyed one says why (BACKLOG E88).
-  const greyed = await p.locator(".ctx-menu .ctx-item:disabled").count(), why = await p.locator(".ctx-menu .ctx-item:disabled .ctx-why.cant").count();
+  // in its tooltip: the item itself is one line (I9051).
+  const greyed = await p.locator(".ctx-menu .ctx-item[aria-disabled]").count(), why = await p.locator('.ctx-menu .ctx-item[aria-disabled][title^="Can\'t: "]').count();
   if (greyed !== why) errors.push(`${where}: ${greyed - why} greyed menu items don't say why`);
-  if (!(await p.locator('.ctx-menu [data-menu="pick"] .ctx-why').count())) errors.push(`${where}: Pick doesn't say what it does`);
+  if (!(await p.locator('.ctx-menu [data-menu="pick"][title]').count())) errors.push(`${where}: Pick doesn't say what it does`);
+  const tall = await p.locator(".ctx-menu .ctx-item").evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height > 34 || e.children.length).map((e) => e.textContent));
+  if (tall.length) errors.push(`${where}: menu items of more than one line: ${tall.join(" | ")}`);
   await p.locator('[data-menu="swap"]').click();
   // A generic function says what its a stands for (BACKLOG E71), once (E72).
   const subtracts = await p.locator(".ctx-menu .palette .opt", { hasText: /^subtract/ }).allInnerTexts();

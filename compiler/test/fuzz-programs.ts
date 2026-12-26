@@ -9,13 +9,7 @@ import { ABORT_OP, ARRAY_OPS, CONS, LIST, FALSE, FIRST, INT_OPS, NIL, PAIR_V, RA
 import { INT, NUMBER, STRING } from "../../ters/src/lang/types.ts";
 import { B } from "../../ters/src/prelude.ts";
 import type { Id } from "../../ters/src/model.ts";
-
-// mulberry32: a small seeded generator, the same numbers on every machine.
-function random(seed: number) {
-  let a = seed >>> 0;
-  const next = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  return { next, int: (n: number) => Math.floor(next() * n), pick: <T>(xs: T[]): T => xs[Math.floor(next() * xs.length)] };
-}
+import { seeded } from "../../ters/test/helpers.ts";
 
 // Float64, Int, Bool, List Int, Text, a data type of three cases (Shape),
 // a record (Box), List Float64 and List Shape (C119), and a tuple
@@ -26,7 +20,7 @@ type Ty = "F" | "I" | "B" | "L" | "T" | "D" | "R" | "P" | "Q" | "U" | "A" | "X" 
 type Scope = Record<Ty, Id[]>;
 
 export function program(seed: number, count: number, inputs: bigint[][] = []) {
-  const k = new Lang(LIBRARY.code), r = random(seed);
+  const k = new Lang(LIBRARY.code), r = seeded(seed);
   // A library definition by name; one renamed or moved into the builtins
   // (uppercase now takes a locale) is an error here, not an undefined id
   // at the seeds that reach it (seed 10 did, found by T18f).

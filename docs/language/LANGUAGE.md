@@ -767,8 +767,8 @@ the row around it, so a call under a handler (in a `part`, inside
 keeps one type, as in ML (Wright's value restriction): it is worked out
 once, so all its uses see the same value. Types
 are inferred from the tree and never stored, the same way names and layout
-are never stored in `code.json`. Writing them down as annotations could be
-added later as a hint layer, keyed by node like everything else.
+are never stored in `code.json`. There are no type annotations to write
+(decided by Ersagun, 2026-12-26).
 
 Because variables are binder ids, there are no shadowing or name-resolution
 rules in the checker. The one scope error left is a *reference that sits
@@ -1035,6 +1035,21 @@ handler is a match, an operation is a case, performing is calling. The
 match's value is the computation's value when it finishes normally. Each
 case runs *outside* its handler (deep handlers), so a `Log` case that logs
 reaches the next handler out, and in the end the runtime.
+
+One handler answers one effect: its cases are the operations of one
+effect, and a case for another's (`warn` beside `ask`) is refused as "warn
+is not an operation of Ask". The other effect's operations pass through to
+a handler further out, so two effects are answered by two handlers, one
+inside the other:
+
+```
+match (match work()
+       | ask(question) → 30)
+| warn(line) → unit
+```
+
+This is by design, as in Koka (where a handler is for one effect): it lets
+the checker say which one effect a handler removes from the row.
 
 A handler may also say what its normal finish gives, in the match's
 `otherwise` slot, as a function of the computation's value. That lets the
@@ -1926,8 +1941,16 @@ according to which member was asked about first, so the same group could
 get two hashes. It is now hashed as a unit the way Unison does it: each
 member is hashed with references inside the group left anonymous, the
 members are sorted by that, then the group is hashed with those references
-numbered by the sorted order. `is even` and `is odd` get the same hashes
-whichever is written or asked about first (tested). FNV-64 became SHA-256,
+numbered by the sorted order. Members can tie in that sort and still
+differ, so tied members are split by following their calls (colour
+refinement, the first step of nauty's canonical labelling). Members still
+tied after that unfold to the same infinite tree, so they are one
+definition and the group is hashed with them merged, as a DFA is
+minimised: f and g calling each other the same way hash as one f calling
+itself, which is what publishing them leaves. `is even` and `is odd`, and
+every group of two or three members, get the same hashes whichever is
+written or asked about first, and publish to a module that verifies
+(tested). FNV-64 became SHA-256,
 written out from FIPS 180-4 in `src/sha256.ts` so it runs synchronously in
 the browser.
 

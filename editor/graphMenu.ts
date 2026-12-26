@@ -11,6 +11,7 @@ import { flattened, matchRows } from "../ters/src/lang/patterns.ts";
 import * as Top from "../ters/src/lang/toplevel.ts";
 import * as T from "./typed.ts";
 import { h } from "./dom.ts";
+import { previewed } from "./preview.ts";
 import { inlinable, type InlineView } from "./inline.ts";
 import { newLoose } from "./drafts.ts";
 import type { Shape } from "../ters/src/lang/render.ts";
@@ -70,8 +71,9 @@ export function graphMenu(host: GraphMenuHost) {
     const { kind, id } = m.target;
     const picked = graph()?.picked() ?? [];
     const inGraph = !m.blocks;
-    // What an item does, or why it can't, is written under it: a tooltip
-    // never shows on a greyed item, nor on a phone.
+    // One line each: what an item does, or why it can't, is its tooltip
+    // (Ersagun 2026-12-26). A greyed item is aria-disabled, not disabled,
+    // so pressing it, on a phone too, can say why in the status line.
     // `disabled` can be a check to run when the item is pointed at: an edit
     // tried against the whole program takes a few hundred milliseconds, and
     // a menu asks several (Ersagun 2026-11-01: the menu was slow). Until it
@@ -80,8 +82,9 @@ export function graphMenu(host: GraphMenuHost) {
     const gen = ++menuGen;
     const item = (label: string, act: string, hint = "", disabled?: string | (() => string | undefined)) => {
       const now = typeof disabled === "function" ? undefined : disabled;
-      const why = now || hint ? h("span", { class: `ctx-why${now ? " cant" : ""}` }, now ? `Can't: ${now}` : hint) : null;
-      const b = h("button", { class: "ctx-item", type: "button", role: "menuitem", "data-menu": act, "data-target": id, disabled: !!now }, label, why) as HTMLButtonElement;
+      const b = h("button", { class: "ctx-item", type: "button", role: "menuitem", "data-menu": act, "data-target": id, title: hint || undefined }, label) as HTMLButtonElement;
+      const refuse = (r: string) => { b.setAttribute("aria-disabled", "true"); b.title = `Can't: ${r}`; };
+      if (now) refuse(now);
       if (typeof disabled === "function") {
         let done = false;
         const check = () => {
@@ -90,9 +93,7 @@ export function graphMenu(host: GraphMenuHost) {
           // A check that throws can't do it either (BACKLOG I123).
           let r: string | undefined;
           try { r = disabled(); } catch (e) { r = (e as Error).message; }
-          if (!r) return;
-          b.disabled = true;
-          if (why) { why.className = "ctx-why cant"; why.textContent = `Can't: ${r}`; } else b.append(h("span", { class: "ctx-why cant" }, `Can't: ${r}`));
+          if (r) refuse(r);
         };
         // Checked when pointed at or reached by the keyboard, not all at
         // once: each tries the edit on the whole program, a few hundred
@@ -104,6 +105,7 @@ export function graphMenu(host: GraphMenuHost) {
       }
       return b;
     };
+    const before = () => ({ code: doc().code, def: ui.def, loose: doc().loose });
     const why = (f: () => { ok: boolean; reason?: string }) => () => { const r = f(); return r.ok ? undefined : r.reason; };
     const rows: (HTMLElement | null)[] = [];
     const names = typedPres().names;
@@ -149,7 +151,7 @@ export function graphMenu(host: GraphMenuHost) {
         rows.push(item(`Add an ${w} after this…`, "row-after", "A new hole just after it, to fill"),
           item("Move earlier", "row-earlier", "Swap it with the one before", T.whyNotMove(inRow.row, inRow.at, inRow.at - 1)),
           item("Move later", "row-later", "Swap it with the one after", T.whyNotMove(inRow.row, inRow.at, inRow.at + 1)),
-          item(`Take it out of the ${inRow.row.kind === "list" ? "list" : "call"}`, "row-out", "The rest close up"));
+          previewed(item(`Take it out of the ${inRow.row.kind === "list" ? "list" : "call"}`, "row-out", "The rest close up"), before, id, () => T.removeItem(doc().code, doc().names.short, info, inRow.row, inRow.at)));
       }
       if (own) rows.push(item(`Add ${own.kind === "list" ? "an item" : "an input"} at the end…`, "row-end", "A new hole at the end, to fill"));
       if (doc().code.nodes[id] && doc().code.nodes[id].kind !== "hole" && !doc().code.defs.includes(id)) rows.push(item("Replace with…", "replace", "Pick what goes here instead, from the palette"));
@@ -157,8 +159,8 @@ export function graphMenu(host: GraphMenuHost) {
       // text it reads as wrapping (Ersagun 2026-10-28).
       if (wrappable(id)) rows.push(inGraph ? item("Insert after…", "wrap", "Pick a call from the palette: this node's value goes into one of its inputs, and its result goes on to wherever this node's value went")
         : item("Wrap in…", "wrap", "Put it inside a call or a function from the palette: it becomes one of its inputs"));
-      if (doc().code.nodes[id] && doc().code.nodes[id].kind !== "hole") rows.push(item("Clear", "clear", "A hole of the same type stays in its place"));
-      if (doc().code.nodes[id] && doc().code.nodes[id].kind !== "hole") rows.push(item("Delete", "delete", "Only this node: a hole stays in its place, and what's wired into it is kept, loose"));
+      if (doc().code.nodes[id] && doc().code.nodes[id].kind !== "hole") rows.push(previewed(item("Clear", "clear", "A hole of the same type stays in its place"), before, id, () => T.toHole(doc().code, doc().names.short, info, id)));
+      if (doc().code.nodes[id] && doc().code.nodes[id].kind !== "hole") rows.push(previewed(item("Delete", "delete", "Only this node: a hole stays in its place, and what's wired into it is kept, loose"), before, id, () => T.deleteOne(doc().code, doc().names.short, info, ui.def, doc().loose ?? {}, doc().home ?? {}, id)));
       const n = doc().code.nodes[id];
       if (isCall(n) && doc().code.nodes[n.fn].kind !== "lambda") rows.push(item("Swap function…", "swap", "Keep its inputs and pick another function that takes them"));
       // Turn a call around (E168): an input swaps sides with the result.
@@ -240,7 +242,7 @@ export function graphMenu(host: GraphMenuHost) {
       rows.splice(0, rows.length, ...first, h("div", { class: "ctx-sep" }), ...rows.filter((r) => !first.includes(r)));
     }
     // Kept on the screen: at most as tall as its CSS lets it be (440px, then it scrolls).
-    const tall = kind === "hole" ? 420 : Math.min(440, 16 + rows.length * 58);
+    const tall = kind === "hole" ? 420 : Math.min(440, 16 + rows.length * 30);
     const left = Math.max(8, Math.min(m.x + 10, window.innerWidth - 330)), top = Math.max(8, Math.min(m.y + 10, window.innerHeight - tall - 8));
     return h("div", { class: "ctx-menu", role: "menu", style: `left:${left}px;top:${top}px` }, ...rows);
   }

@@ -36,7 +36,7 @@ function holeSaid(code: Code, names: Names, at: Id): string {
 import { CheckCache } from "../src/lang/check-cache.ts";
 import { decidedStore, groupStore } from "../src/lang/library-store.ts";
 import { LIBRARY } from "../src/lang/library.ts";
-import { addToStore, lineageOf, pointsAt, previousVersion, publishVersion, sameLines, upgrade, upgradeNames, upgradeOwn, verify, withModulesHeld, type Module } from "../src/lang/modules.ts";
+import { addToStore, followed, lineagesOf, linesOf, pointsAt, previousVersion, publishVersion, sameLines, upgrade, upgradeNames, upgradeOwn, verify, withModulesHeld, type Module } from "../src/lang/modules.ts";
 import { base, baseNames, loadProgram, optionsWith, programModules, programStore } from "../src/lang/load.ts";
 import { Aborted, equal, mainProblem, pageProblem, runMain, runProgram, showerFor, valueMain, type Value, type World } from "../src/lang/run.ts";
 import { Cells } from "../src/lang/cells.ts";
@@ -182,6 +182,8 @@ usage:
                                         modules in its modules folder, where each new pin is at least as
                                         general as the old, and keep it only if its tests still pass (§2);
                                         its names stay its own unless --take-names takes the author's (§5)
+    [--follow use=lineage]              each use of a version two lineages share follows the one named, as
+                                        the module names it (kept in its store; I9049)
   ters render <program> in.wav [-o out.wav] [--block n] [--compiled]
                                         play the sound main makes over a WAV file, n samples a block (default 128);
                                         without one, --seconds s [--rate r] plays it over s seconds of silence
@@ -366,7 +368,7 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
   const lowerQ = (q: typeof q1) => {
     const handled = new Set(nodesOfKindIn(q.code.nodes, "arm").flatMap((n) => (n.kind === "arm" ? [n.variant] : [])));
     const hosted = new Set(ownOperations(q.code).flatMap((op) => (handled.has(op) ? [] : effectOfOperation(q.code, op) ?? [])));
-    return lowerScalar(q.code, q.info, q.names, [root], { data: true, dataKeys: true, releases: true, handlers: true, hosted, threads: !wasm, cells: true, closureArgs: true, ...(wasm ? {} : { draws: true as const, baked: true as const }) });
+    return lowerScalar(q.code, q.info, q.names, [root], { data: true, dataKeys: true, releases: true, handlers: true, hosted, threads: !wasm, cells: true, closureArgs: true, baked: true, ...(wasm ? {} : { draws: true as const }) });
   };
   // Handlers whose cases answer in place, passed as values (evidence.ts);
   // where the target then refuses main (simulated's world on WebAssembly,
@@ -971,10 +973,19 @@ switch (command) {
     // ters native lowers it.
     const o = rest.indexOf("-o");
     const out = o >= 0 ? rest[o + 1] ?? fail("-o needs a file") : `${basename(resolve(path)).replace(/\.json$/, "")}.wasm`;
+    // The answers it reads back baked (G16c, BAKING.md), as build-web and
+    // the desktop apps bake them: each file in baked/ beside the module,
+    // which it reads from the folder it is given (--dir .).
+    let baked: Record<string, Uint8Array> = {}, from: Program = p;
+    try {
+      const b = await bakedHere(p, main);
+      if (Object.keys(b.files).length) { baked = b.files; from = { ...p, code: b.code, info: b.info }; }
+    } catch (e) { fail((e as Error).message.replace(/^(ters|lab): /, "")); }
+    for (const [file, x] of Object.entries(baked)) { mkdirSync(join(dirname(out), dirname(file)), { recursive: true }); writeFileSync(join(dirname(out), file), x); }
     let bytes: Uint8Array;
     if (keptOut?.bytes) bytes = keptOut.bytes;
     else {
-      const { lowered, root } = nativeLowered(main, true);
+      const { lowered, root } = nativeLowered(main, true, false, from);
       if (!lowered.funcs.some((f) => f.def === root && !f.inner)) fail(`main isn't in WebAssembly: ${lowered.refused.get(root as never) ?? "it isn't lowered"}`);
       let m: ReturnType<typeof emitWasm>;
       try { m = emitWasm(lowered, { wasi: true, main: root }); } catch (e) { fail((e as Error).message); }
@@ -984,7 +995,7 @@ switch (command) {
       if (outputKeyed) keepOutput(outputKeyed, { bytes });
     }
     writeFileSync(out, bytes);
-    process.stderr.write(`ters: wrote ${out}; run it with: wasmtime -W gc=y,function-references=y,tail-call=y --dir . ${out} [arguments…]\n`);
+    process.stderr.write(`ters: wrote ${out}${Object.keys(baked).length ? ` and ${Object.keys(baked).join(", ")} beside it` : ""}; run it with: wasmtime -W gc=y,function-references=y,tail-call=y --dir . ${out} [arguments…]\n`);
     break;
   }
   case "build-web": {
@@ -1228,16 +1239,13 @@ switch (command) {
     if (r.added.length) {
       const key = signingKey(keyFile);
       let log = readLogFile(out);
-      for (const v of r.added) {
-        const l = lineageOf(lineages, v)!, i = lineages[l].indexOf(v);
+      for (const { lineage: l, version: v } of r.added) {
+        const i = lineages[l].indexOf(v);
         log = append(log, key, { kind: "current", lineage: l, version: v, ...(i > 0 ? { was: lineages[l][i - 1] } : {}) });
       }
       writeFileSync(logFile(out), JSON.stringify(log, null, 2) + "\n");
     }
-    for (const v of r.added) {
-      const l = lineageOf(lineages, v)!;
-      console.log(`${r.module.names[v] ?? v}: version ${lineages[l].indexOf(v) + 1}, ${v}`);
-    }
+    for (const { lineage: l, version: v } of r.added) console.log(`${p.names[l] ?? r.module.names[v] ?? v}: version ${lineages[l].indexOf(v) + 1}, ${v}`);
     if (!r.added.length) console.log("nothing changed since the last publish");
     break;
   }
@@ -1257,20 +1265,42 @@ switch (command) {
     const logs = moduleLogs(path, store0);
     const usedNow = new Set(nodeValues(own.nodes).flatMap(pointsAt));
     for (const [v, why] of Object.entries(logs.broken)) if (usedNow.has(v)) console.log(`warn   ${p.names[v] ?? v} (${v}) is marked broken by its author: ${why}`);
-    if (up) r = upgradeOwn(own, modules, p.names, new Set(Object.keys(logs.broken)));
+    let follows = store0?.follows ?? {};
+    // --follow use=lineage (I9049): which lineage the program's uses of a
+    // version two lineages share follow, said by the program's name for the
+    // use and the module's name for the lineage, kept in the store.
+    for (let i = rest.indexOf("--follow"); i >= 0; i = rest.indexOf("--follow", i + 1)) {
+      const [use, line] = (rest[i + 1] ?? "").split("=").map((x) => x.trim());
+      if (!use || !line) fail("--follow takes what the program calls a use and the lineage it follows, as name=lineage");
+      const all = linesOf(modules);
+      const lineName = (l: string) => modules.map((m) => m.named?.[l]?.at(-1) || m.names[all[l].at(-1)!]).find(Boolean) ?? l;
+      const v = [...usedNow].find((d) => p.names[d] === use && lineagesOf(all, d).length) ?? fail(`${p.title} uses nothing named ${use} from its modules`);
+      const ls = lineagesOf(all, v), l = ls.find((x) => lineName(x) === line) ?? fail(`${use} is a version of ${ls.map(lineName).sort().join(" and ")}, not of ${line}`);
+      follows = { ...follows, ...Object.fromEntries(nodeValues(own.nodes).filter((n) => pointsAt(n).includes(v)).map((n) => [n.id, l])) };
+    }
+    if (up) { r = upgradeOwn(own, modules, p.names, new Set(Object.keys(logs.broken)), follows); follows = r.follows; }
     else {
       const name = rest.find((a) => !a.startsWith("--")) ?? fail("downgrade needs the name of what to move back");
       const used = new Set(nodeValues(own.nodes).flatMap(pointsAt));
-      const current = [...used].find((d) => p.names[d] === name && store0 && lineageOf(store0.lineages ?? {}, d)) ?? fail(`${p.title} uses nothing named ${name} that its store has versions of`);
-      const back = previousVersion(store0!, current) ?? fail(`the store has no version of ${name} before this one`);
+      const current = [...used].find((d) => p.names[d] === name && store0 && lineagesOf(store0.lineages ?? {}, d).length) ?? fail(`${p.title} uses nothing named ${name} that its store has versions of`);
+      // Along the lineage its uses follow (I9041).
+      const said = new Set(nodeValues(own.nodes).filter((n) => pointsAt(n).includes(current)).map((n) => follows[n.id]).filter(Boolean));
+      const back = previousVersion(store0!, current, said.size === 1 ? [...said][0] : undefined) ?? fail(`the store has no version of ${name} before this one${said.size > 1 ? " that all its uses follow" : ""}`);
       const pins = Object.assign({}, ...modules.map((m) => m.pins));
       const u = upgrade(merge(...modules.map((m) => m.code), own), current, back, pins, p.names);
       if (!u.ok) fail(`${name} can't go back: ${u.reason}`);
       const ids = new Set(nodeIds(own.nodes));
-      r = { own: { nodes: Object.fromEntries(nodeEntries(u.code.nodes).filter(([id]) => ids.has(id))), defs: own.defs }, moved: [{ from: current, to: back, uses: u.uses }], refused: [] };
+      r = { own: { nodes: Object.fromEntries(nodeEntries(u.code.nodes).filter(([id]) => ids.has(id))), defs: own.defs }, moved: [{ from: current, to: back, uses: u.uses }], refused: [], follows };
     }
-    for (const x of r.refused) console.log(`kept   ${p.names[x.from] ?? x.from}: the newest version can't take its place, ${x.reason}`);
-    if (!r.moved.length) { if (!r.refused.length) console.log("nothing to upgrade"); process.exitCode = r.refused.length ? 1 : 0; break; }
+    for (const x of r.refused) console.log(x.from === x.to ? `kept   ${p.names[x.from] ?? x.from}: ${x.reason}${/isn't known/.test(x.reason) ? ` (say which with --follow ${p.names[x.from] ?? x.from}=<lineage>)` : ""}` : `kept   ${p.names[x.from] ?? x.from}: the newest version can't take its place, ${x.reason}`);
+    if (!r.moved.length) {
+      // What its uses follow is kept even when nothing moved (I9041), so a
+      // version a lineage shares later is still known as the one it took.
+      if (up && JSON.stringify(follows) !== JSON.stringify(store0?.follows ?? {})) writeFileSync(join(path, "store.json"), printSaved(addToStore(store0, own, modules, follows)));
+      if (!r.refused.length) console.log("nothing to upgrade");
+      process.exitCode = r.refused.length ? 1 : 0;
+      break;
+    }
     const code = base(merge(...modules.map((m) => m.code), r.own));
     const info = infer(code, p.names, undefined, p.options as Options);
     if (info.errors.length) fail(`after the ${command}, ${info.errors.length} error${info.errors.length === 1 ? "" : "s"}:\n${info.errors.map((e) => `  ${p.names[e.id] ?? e.id}: ${e.message}`).join("\n")}\nnothing written`);
@@ -1280,7 +1310,7 @@ switch (command) {
     if (failed.length) fail(`after the ${command}, ${failed.map((t) => t.name).join(", ")} fail${failed.length === 1 ? "s" : ""} (ters test says how); nothing written`);
     writeFileSync(join(path, "code.json"), printSaved(r.own));
     // Both versions into the store (SHARING.md §4b, L115).
-    const stored = addToStore(addToStore(store0, own, modules), r.own, modules);
+    const stored = addToStore(addToStore(store0, own, modules, follows), r.own, modules, follows);
     // The authors' keys pinned the first time the program took a lineage.
     const authors = { ...logs.authors, ...(store0?.authors ?? {}) };
     writeFileSync(join(path, "store.json"), printSaved(Object.keys(authors).length ? { ...stored, authors } : stored));
@@ -1294,8 +1324,9 @@ switch (command) {
     if (JSON.stringify(nn.names) !== JSON.stringify(ownNames)) writeFileSync(namesFile, printSaved(nn.names));
     if (up && nn.renamed.length) console.log(`names  the author renamed ${nn.renamed.map((x) => `${x.from} → ${x.to}`).join(", ")}: ${take ? "taken" : "your names kept (--take-names takes theirs)"}`);
     for (const m of r.moved) {
-      const l = modules.map((x) => x.lineages ?? {}).find((ls) => lineageOf(ls, m.to));
-      const n = l ? l[lineageOf(l, m.to)!].indexOf(m.to) + 1 : 0;
+      const ls = linesOf(modules);
+      const l = m.lineage ?? followed(ls, m.to);
+      const n = l ? ls[l].indexOf(m.to) + 1 : 0;
       console.log(`moved  ${nn.names[m.to] ?? p.names[m.to] ?? m.to} to version ${n} (${m.uses} use${m.uses === 1 ? "" : "s"})`);
     }
     break;

@@ -316,7 +316,12 @@ if (recordTo) {
   const parts = readMap(recordTo);
   // The last runs, to carry each test's streak on (schedule.ts).
   const before = map ?? loadMap();
-  const todo = [...fast];
+  // Longest first (as the shares are dealt): in the order chosen, a share
+  // of Check main started its 626 s file a third of the way in and ran
+  // past the 20-minute job limit with four of its files still waiting;
+  // longest first, the same files on four at a time fit in 1,006 s of
+  // its 1,320 s (run 51978029901, 2026-12-26).
+  const todo = [...fast].sort((a, b) => secondsOf(b) - secondsOf(a) || a.localeCompare(b));
   let failedFiles = 0;
   console.log(`recording ${todo.length} test files into ${recordTo}`);
   const one = async (): Promise<void> => {

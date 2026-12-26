@@ -21,13 +21,13 @@ import type { Comments, Names, Presentation, Style } from "../src/presentation.t
 import { root } from "../src/io.ts";
 import { infer, type Info } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
-import { sameLines } from "../src/lang/modules.ts";
-import { base, baseNames, optionsWith, programModules } from "../src/lang/load.ts";
+import { sameLines, storeTaken } from "../src/lang/modules.ts";
+import { base, baseNames, optionsWith, programModules, programStore } from "../src/lang/load.ts";
 import type { Module } from "../src/lang/modules.ts";
 import { pinsOf, type Pins } from "../src/lang/signatures.ts";
 import { blocksOf, pieceText, type Blk, type Piece } from "../src/lang/render.ts";
 import { STRING, showIn, showType } from "../src/lang/types.ts";
-import { fromFile, own, toFile, type ProgramFile } from "../src/files.ts";
+import { fileModules, fromFile, own, toFile, type ProgramFile } from "../src/files.ts";
 import { Cells } from "../src/lang/cells.ts";
 import { evaluatorCall, htmlText } from "../src/lang/html.ts";
 import { equal, mainProblem, pageProblem, runProgram, runMain, showerFor, withSteps, OutOfSteps, type World } from "../src/lang/run.ts";
@@ -85,6 +85,10 @@ export class Session {
   // is under the program's as the library's is, their names under its
   // names and their pins under its pins, and none of it is saved with it.
   modules: Module[] = [];
+  // Its store (SHARING.md §4b), which says what each use follows (I9049),
+  // and the code as it was last saved.
+  private store: Module | null = null;
+  private saved: Code;
   // The library and the modules: what isn't the program's own.
   under: Code = LIBRARY.code;
   private short = new Map<Id, string>();
@@ -95,6 +99,7 @@ export class Session {
     if (statSync(this.path).isDirectory()) {
       this.title = basename(this.path);
       this.modules = programModules(this.path);
+      this.store = programStore(this.path);
       const mine = read<Code>(join(this.path, "code.json"), { nodes: {}, defs: [] });
       if (this.modules.length) this.under = base(merge(...this.modules.map((m) => m.code)));
       this.code = base(this.modules.length ? merge(...this.modules.map((m) => m.code), mine) : mine);
@@ -110,7 +115,9 @@ export class Session {
       this.names = r.file.names;
       this.comments = r.file.comments ?? {};
       this.pins = r.file.signatures ?? {};
+      this.store = r.file.store ?? null;
     }
+    this.saved = this.code;
     this.recheck();
   }
 
@@ -141,6 +148,10 @@ export class Session {
   save() {
     const mine = own(this.code, this.under);
     if (this.file) {
+      const mods = fileModules(this.file);
+      const store = storeTaken(this.store, mods, this.code, this.saved, () => own(this.code, merge(LIBRARY.code, ...mods.map((m) => m.code))));
+      if (store && store !== this.store) { this.store = store; this.file = { ...this.file, store }; }
+      this.saved = this.code;
       writeFileSync(this.path, toFile({ ...this.file, code: this.code, names: this.names, comments: this.comments, signatures: this.pins }, LIBRARY.code));
       return;
     }
@@ -149,6 +160,10 @@ export class Session {
     writeFileSync(join(this.path, "names.default.json"), json(this.names));
     if (Object.keys(this.comments).length || existsSync(join(this.path, "comments.json"))) writeFileSync(join(this.path, "comments.json"), json(this.comments));
     if (Object.keys(this.pins).length || existsSync(join(this.path, "signatures.json"))) writeFileSync(join(this.path, "signatures.json"), json(this.pins));
+    const store = storeTaken(this.store, [...this.modules, ...(this.store ? [this.store] : [])], this.code, this.saved, () => mine);
+    if (store && store !== this.store) writeFileSync(join(this.path, "store.json"), json(store));
+    this.store = store;
+    this.saved = this.code;
   }
 
   id(id: Id): string { return this.short.get(id) ?? id; }
@@ -414,7 +429,7 @@ export class Session {
   private reading: string | null = null;
 
   private fillIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
-    text = stepsInBrackets(applyIn(T.tablesIn(text)));
+    text = stepsInBrackets(lambdaSteps(applyIn(T.tablesIn(text))));
     // A record taken apart by a step written before `;`, `reading(called,
     // place) = nearest step(…); □`, is the step on a line of its own
     // (I343: it was read as a value, "nothing is named place here"); so is
@@ -424,6 +439,10 @@ export class Session {
     const head = semi > 0 ? text.slice(0, semi) : "";
     const apart = /^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*\([^()]*\)\s*=(?![=>])/u.test(head);
     const step = /^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*=(?![=>])/u.test(head);
+    // An if done as a step, `if c then a else { … }; more`, ends at its
+    // `;`: each step a line of its own (I1406: refused).
+    const parts = semi > 0 && !text.includes("\n") && !/^\s*(?:match|fold|handle)\s/.test(text) && nestedMatches(text).length === 0 ? topLevel(text, ";") : [];
+    if (parts.slice(0, -1).some((p) => /^if\s/.test(p) && / then /.test(p) && / else /.test(p))) return this.fillIn(code, names, hole, parts.join("\n"), def, as);
     // So is one on the same line as a match, in brackets or after it,
     // `x = 2; show(x + (match xs; nil → 0; …))` or `x = 2; match [x]; nil →
     // 0; …` (I1128: read around the match as `((nested…`, "“((nested” isn't
@@ -628,7 +647,8 @@ export class Session {
     let depth = 0, inText = false;
     for (let i = 0; i < body.length; i++) {
       const c = body[i];
-      if (c === '"') inText = !inText;
+      if (inText && c === "\\") i++;
+      else if (c === '"') inText = !inText;
       else if (!inText && "([{".includes(c)) depth++;
       else if (!inText && ")]}".includes(c)) depth--;
     }
@@ -732,7 +752,11 @@ export class Session {
       if (!cased) return { ok: false, reason: `${parts[1]}(${parts[2]}) = … isn't read in a body: a step names a function, as in ${parts[1]} = (${parts[2]}) => ${parts[3].split("\n")[0].trim()}; ${parts[1]}(1), or Make a definition makes one beside this` };
     }
     if (parts) return this.fill(code, names, hole, `match ${[parts[3], ...lines.slice(1, next).map((l) => l.trim())].join(" ")}\n  ${parts[1]}(${parts[2]}) →\n${after.split("\n").map((l) => "    " + l).join("\n")}`, def, as);
-    const step = /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*=(?![=>])\s*(\S[\s\S]*)$/u.exec(lines[0].trim());
+    // `(a, b) = e`, a pair taken apart as the view prints it (I9028).
+    const pair = /^\(([^()]*,[^()]*)\)\s*=(?![=>])\s*(\S[\s\S]*)$/u.exec(lines[0].trim());
+    if (pair) return this.fill(code, names, hole, `match ${[pair[2], ...lines.slice(1, next).map((l) => l.trim())].join(" ")}\n  (${pair[1]}) →\n${after.split("\n").map((l) => "    " + l).join("\n")}`, def, as);
+    // `if c = 1 then …` isn't a step named `if c` (I1406).
+    const step = /^if\s/.test(lines[0].trim()) ? null : /^([\p{L}_][\p{L}\p{N}_' ]*?)\s*=(?![=>])\s*(\S[\s\S]*)$/u.exec(lines[0].trim());
     // A case's lines (`nil → 1`, a match's cases written at its own
     // indent) are the match's to read, not steps.
     // An arrow inside brackets, `q = (handle f(); ask(q) → 1)`, is the
@@ -794,8 +818,23 @@ export class Session {
   //     cons(head, tail) with total → head + total
   // Every case of the type is written (a fold has no otherwise); a
   // recursive field with no name after `with` isn't folded there.
+  // A fold carrying values along, as the view prints one (render.ts
+  // fromFold): `fold xs from a = 0` or `fold n from (a = 0, b = 1)`, each
+  // case given them by name. Read as the fold to a function of them,
+  // applied to the starting values (I1254).
   private foldIn(code: Code, names: Names, hole: Id, text: string, def: Id, as?: string): { ok: true; code: Code; names: Names } | { ok: false; reason: string } {
-    const { head, cases } = casesOf(text, "fold");
+    const { head: foldHead, cases } = casesOf(text, "fold");
+    let head = foldHead, carried: { name: string; init: string }[] = [];
+    for (const at of [...foldHead.matchAll(/\s+from\s+/g)].map((m) => m.index!)) {
+      if (bracketDepth(foldHead.slice(0, at)) !== 0) continue;
+      const rest = foldHead.slice(at).replace(/^\s+from\s+/, "").trim();
+      const inner = /^\((.*)\)$/s.exec(rest)?.[1] ?? rest;
+      const parts = topLevel(inner, ",").map((p) => /^([^=()]+?)\s*=(?!=)\s*([\s\S]+)$/.exec(p.trim()));
+      if (!parts.length || parts.some((p) => !p)) continue;
+      head = foldHead.slice(0, at).trim();
+      carried = parts.map((p) => ({ name: norm(p![1]), init: p![2].trim() }));
+      break;
+    }
     const all = this.namesOver(names);
     const read = cases.map((c) => /^(.+?)\s*(?:\(([^)]*)\))?\s*(?:with\s+([^→]+?))?\s*(?:→|->)[ \t]*([\s\S]*)$/.exec(c.trim()));
     const bad = read.findIndex((k) => !k);
@@ -831,9 +870,15 @@ export class Session {
       const results = recursive.map((rec) => { if (!rec || r >= folded.length) return null; const b = add({ kind: "binder" }); out[b] = folded[r++]; return b; });
       const at = add({ kind: "hole" });
       fills.push([at, dedent(k[4])]);
-      arms.push(add({ kind: "arm", variant, binds, results, body: at }));
+      // Carrying values: the case is a function of them, by name.
+      const body = carried.length ? add({ kind: "lambda", params: carried.map((c) => { const b = add({ kind: "binder" }); out[b] = c.name; return b; }), body: at }) : at;
+      arms.push(add({ kind: "arm", variant, binds, results, body }));
     }
-    nodes[hole] = { id: hole, kind: "fold", scrutinee, arms } as NodeOf<"fold">;
+    if (carried.length) {
+      const fold = add({ kind: "fold", scrutinee, arms });
+      const starts = carried.map((c) => { const s = add({ kind: "hole" }); fills.push([s, c.init]); return s; });
+      nodes[hole] = { id: hole, kind: "call", fn: fold, args: starts } as NodeOf<"call">;
+    } else nodes[hole] = { id: hole, kind: "fold", scrutinee, arms } as NodeOf<"fold">;
     let cur: { ok: true; code: Code; names: Names } | { ok: false; reason: string } = { ok: true, code: { nodes, defs: code.defs }, names: out };
     for (const [h, t] of fills) {
       if (!cur.ok) return cur;
@@ -1625,8 +1670,8 @@ function topLevel(text: string, sep: string): string[] {
   let depth = 0, from = 0, quoted = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === '"') quoted = !quoted;
-    else if (quoted) continue;
+    if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; continue; }
+    if (c === '"') quoted = true;
     else if ("([{".includes(c)) depth++;
     else if (")]}".includes(c)) depth--;
     else if (c === sep && !depth) { out.push(text.slice(from, i).trim()); from = i + 1; }
@@ -1644,6 +1689,41 @@ function topLevel(text: string, sep: string): string[] {
 function nameFirst(t: string, name: string): boolean {
   const words = t.trimStart().replace(/[ \t]+/g, " ");
   return words.startsWith(name) && !/^[\p{L}\p{N}_']/u.test(words.slice(name.length));
+}
+// A function whose body on its line is steps, `(left) => cell = left +
+// h; cons(cell, go(cell))`, is the function of them all, as if the body
+// were in brackets (I1254: `cell = …` was read as an equality). The body
+// runs to the bracket around the function, or a `,` there; one that
+// starts the text runs to its line's end.
+function lambdaSteps(t: string): string {
+  const out: [number, number][] = [];
+  const opens: number[] = [];
+  let quoted = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; continue; }
+    if (c === '"') { quoted = true; continue; }
+    if ("([{".includes(c)) { opens.push(i); continue; }
+    if (")]}".includes(c)) { opens.pop(); continue; }
+    if (c !== "=" || t[i + 1] !== ">") continue;
+    const from = i + 2;
+    if (!/^\s*[\p{L}_][\p{L}\p{N}_' ]*?\s*=(?![=>])/u.test(t.slice(from))) continue;
+    if (!opens.length && !/^\s*(?:\([^()]*\)|[\p{L}_][\p{L}\p{N}_']*)\s*$/u.test(t.slice(0, i))) continue;
+    let depth = 0, q = false, end = t.length, semi = -1;
+    for (let j = from; j < t.length; j++) {
+      const d = t[j];
+      if (q) { if (d === "\\") j++; else if (d === '"') q = false; continue; }
+      if (d === '"') q = true;
+      else if ("([{".includes(d)) depth++;
+      else if (")]}".includes(d)) { if (!depth) { end = j; break; } depth--; }
+      else if (!depth && (d === "," && opens.length || d === "\n")) { end = j; break; }
+      else if (!depth && d === ";" && semi < 0) semi = j;
+    }
+    if (semi > 0) out.push([from, end]);
+  }
+  let r = t;
+  for (const [a, b] of out.reverse()) r = `${r.slice(0, a)} (${r.slice(a, b).trim()})${r.slice(b)}`;
+  return r;
 }
 function firstSemicolon(t: string): number {
   let depth = 0, quoted = false;
@@ -2145,7 +2225,10 @@ function dedent(text: string): string {
   const [first, ...more] = text.split("\n");
   const lines = more.filter((l) => l.trim());
   const least = Math.min(...lines.map((l) => l.length - l.trimStart().length));
-  return [first.trim(), ...lines.map((l) => l.slice(least))].filter((l, i) => i > 0 || l).join("\n").trim();
+  // Under a first line ending in `=>`, the lines stay deeper than it:
+  // they are its function's body (I1254).
+  const under = /=>\s*$/.test(first) ? "  " : "";
+  return [first.trim(), ...lines.map((l) => under + l.slice(least))].filter((l, i) => i > 0 || l).join("\n").trim();
 }
 
 const norm = (s: string) => s.replace(/#[0-9a-v]{3,}\b/g, "").replace(/[‹›]/g, "").replace(/·/g, "*").replace(/−/g, "-").replace(/≤/g, "<=").replace(/≥/g, ">=").replace(/\s+/g, " ").trim();

@@ -19,6 +19,7 @@ import { CONS, IO, NIL, NONE, S, SOME } from "../../ters/src/lang/std.ts";
 import { lowerScalar } from "../src/scalar.ts";
 import { emitC } from "../src/c.ts";
 import { compile, skip } from "./c-harness.ts";
+import { seeded } from "../../ters/test/helpers.ts";
 
 // main: a line, then the rest of the input, then a file, then the folder's names.
 function program() {
@@ -45,8 +46,7 @@ function corpus(): string {
   for (let c = 1; c < 0x110000; c++) { if (c === 0xd800) c = 0xe000; if (c !== 10 && c !== 13) all.push(String.fromCodePoint(c)); }
   const marks = [0x301, 0x300, 0x308, 0x304, 0x323, 0x327, 0x328, 0x31b, 0x342, 0x345, 0x334, 0x5b0, 0x93c, 0x94d, 0x3099, 0x309a, 0x1d165, 0x1d16e, 0x5c4, 0x0b57, 0x0bbe, 0x0cd5, 0x102e];
   const bases = [0x41, 0x61, 0x45, 0x65, 0x4f, 0x6f, 0x55, 0x75, 0x3b1, 0x3c9, 0x928, 0x304b, 0x1d158, 0x5d0, 0xb47, 0xbc6, 0xcc6, 0x1025, 0xfc, 0x1e63, 0x17f];
-  let seed = 5;
-  const next = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31);
+  const random = seeded(5), next = () => Math.floor(random.next() * 2 ** 31);
   const mixed: string[] = [];
   for (let i = 0; i < 4000; i++) {
     let s = String.fromCodePoint(bases[next() % bases.length]);

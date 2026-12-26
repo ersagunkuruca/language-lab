@@ -35,7 +35,8 @@ import * as T from "./typed.ts";
 import { typedGraph, type GraphView, type MenuTarget } from "./typedGraph.ts";
 import { builtinName, builtinOf, definitionOf } from "./define.ts";
 import { follow, type Pos } from "./canvas.ts";
-import { edit, fileTag, gesturesTip, growing, h, head, type Kid } from "./dom.ts";
+import { previewed } from "./preview.ts";
+import { edit, fileTag, gesturesTip, growing, h, head, tip, type Kid } from "./dom.ts";
 import { guide } from "./guide.ts";
 import { navigatorPanel } from "./navigator.ts";
 import { runPanel } from "./runPanel.ts";
@@ -56,8 +57,8 @@ import { whereRuns } from "./whereRuns.ts";
 import { choiceMarks, choicesOf, choicesPanel } from "./choicesPanel.ts";
 import { answersView, lawPanel, profileView, stuckView, valueView } from "./runViews.ts";
 import type { LogEntry } from "../ters/src/lang/worldlog.ts";
-import { fileModules, fromFile, toFile, upgradeFile, versionOf } from "../ters/src/files.ts";
-import type { Module } from "../ters/src/lang/modules.ts";
+import { fileModules, fromFile, own as ownOf, toFile, upgradeFile, versionOf } from "../ters/src/files.ts";
+import { storeTaken, type Module } from "../ters/src/lang/modules.ts";
 import { flattened, matchRows, sameEverywhere } from "../ters/src/lang/patterns.ts";
 import { showPin, type Pins } from "../ters/src/lang/signatures.ts";
 import { holeWithUnit } from "../ters/src/lang/unit-types.ts";
@@ -113,9 +114,6 @@ interface Layout {
   // Matches drawn as the nested tree they are, not as rows of patterns
   // (PATTERNS.md). A view.
   tree?: Id[];
-  // Tuple wires drawn fanned out, a strand per part (E167c), by the value
-  // they carry. A view.
-  fanned?: Id[];
   // Definitions whose calls with effects are numbered in the order they
   // run (E265). A view.
   order?: Id[];
@@ -537,7 +535,13 @@ function commit(next: Partial<Doc>, touched: string[], note: string) {
   // A program with a choice of how a type is stored (two representations
   // or more) is told when an edit changes the choice.
   const stored = next.code && next.code !== doc.code ? storedNow(true) : null;
+  const before = doc.code, ms = fileModules(doc);
   doc = { ...doc, ...next, edited: true };
+  // Which of its modules' lineages each new use follows (I9049).
+  if (ms.length && next.code && !next.store) {
+    const store = storeTaken(doc.store ?? null, ms, doc.code, before, () => ownOf(doc.code, baseOf(doc)));
+    if (store && store !== doc.store) doc = { ...doc, store };
+  }
   ui.touched = touched;
   ui.note = note;
   if (stored && (stored.stored.size || stored.ways.size)) { const changed = storageChanges(stored); if (changed) ui.note = `${note} ${changed}`; }
@@ -709,7 +713,7 @@ function upgrades(): string[] {
   const ms = fileModules(doc);
   if (!ms.length) return [];
   const r = upgradeFile(ownCode(), doc, doc.names.short, () => null);
-  return r.moved.map((m) => `${pres().names[m.from] ?? m.from} (version ${versionOf(ms, m.from)} to ${versionOf(ms, m.to)})`);
+  return r.moved.map((m) => `${pres().names[m.from] ?? m.from} (version ${versionOf(ms, m.from, m.lineage)} to ${versionOf(ms, m.to, m.lineage)})`);
 }
 const ownCode = (): Code => { const c = prog(), b = baseOf(doc); return { nodes: Object.fromEntries(nodeEntries(c.nodes).filter(([id]) => !b.nodes[id])), defs: c.defs.filter((d) => !b.nodes[d]) }; };
 
@@ -737,7 +741,7 @@ function upgradeModules() {
       : "error" in says ? (says.error === "stopped" ? "you stopped it" : says.error)
       : failed.length ? `${failed.map((x) => x.name).join(", ")} fail${failed.length === 1 ? "s" : ""} after it` : null;
     if (wrong) { ui.note = `Not upgraded: ${wrong}. Nothing changed.`; ui.refused = true; ui.touched = []; return render(); }
-    const said = r.moved.map((m) => `${pres().names[m.to] ?? m.to} to version ${versionOf(ms, m.to)} (${m.uses} use${m.uses === 1 ? "" : "s"})`).join(", ");
+    const said = r.moved.map((m) => `${pres().names[m.to] ?? m.to} to version ${versionOf(ms, m.to, m.lineage)} (${m.uses} use${m.uses === 1 ? "" : "s"})`).join(", ");
     const kept = r.refused.map((x) => ` ${pres().names[x.from] ?? x.from} stays: ${T.sentence(x.reason)}`).join("");
     const renamed = r.renamed.length ? ` Its author renamed ${r.renamed.map((x) => `${x.from} to ${x.to}`).join(", ")}; your names are kept.` : "";
     commit({ code, names: { ...doc.names, short: r.names }, store: r.store }, nodeIds(r.own.nodes),
@@ -798,6 +802,17 @@ function copySelected(cut = false) {
   ui.touched = [];
   ui.note = "Copied · paste it into a hole (Ctrl+V)";
   render();
+}
+
+// What a part says, as the blocks write it: a name's own name, or the
+// text of the part's blocks.
+function partText(id: Id | null): string | null {
+  const n = id ? node(id) : null;
+  if (!id || !n) return null;
+  const named = n.kind === "ref" ? pres().names[n.target] : pres().names[id];
+  if (named && (n.kind === "ref" || n.kind === "binder" || n.kind === "def")) return named;
+  const el = document.querySelector<HTMLElement>(`.blocks-wrap [data-id="${CSS.escape(id)}"]`);
+  return el?.innerText.trim() || null;
 }
 
 function pasteIntoSelected() {
@@ -941,6 +956,13 @@ const hasHole = (code: Code, d: Id) => !!code.nodes[d] && subtree(code, d).some(
 function holdType(next: Code): string {
   const d = ui.def, info = typesOf();
   if (!info || doc.signatures?.[d] || held[d] || hasHole(doc.code, d) || !hasHole(next, d)) return "";
+  // Nothing uses it yet: no caller for its type to keep working, so a
+  // definition being written isn't held (I9027: a new function's type was
+  // held when he cleared its match to write a fold, and refused the fold).
+  // A swap's hole stands where a function was, its inputs kept: the
+  // palette offers what keeps the type, used or not (editing-2 swapAndUndo).
+  const swapping = subtree(next, d).some((x) => { const n = next.nodes[x]; return isCall(n) && next.nodes[n.fn]?.kind === "hole"; });
+  if (!swapping && !T.usedOutside(next, d)) return "";
   // An edit to its inputs changes its type on purpose.
   const inputs = (c: Code) => { const n = c.nodes[d], b = n?.kind === "def" && n.body ? c.nodes[n.body] : null; return b?.kind === "lambda" ? b.params.join() : ""; };
   if (inputs(doc.code) !== inputs(next)) return "";
@@ -1170,7 +1192,9 @@ function removeSelected() {
   const n = node(id);
   // A picked wire from a dot is cut as a drag off its input cuts it.
   if (n.kind === "ref" && T.isDot(doc.code, ui.def, n.target)) return cutWire(info, id);
-  if (["lit", "ref", "call", "lambda", "match", "fold"].includes(n.kind) || isUse(n) || doc.loose?.[id]) void applyT(T.deleteOne(doc.code, doc.names.short, info, ui.def, doc.loose ?? {}, doc.home ?? {}, id));
+  // A loose part left as an empty input goes too (I9023: nothing happened).
+  const looseHole = n.kind === "hole" && Object.keys(doc.loose ?? {}).some((d) => { const b = node(d) as NodeOf<"def">; const l = b?.body ? node(b.body) : null; return b?.body === id || l?.kind === "lambda" && (l as NodeOf<"lambda">).body === id; });
+  if (["lit", "ref", "call", "lambda", "match", "fold"].includes(n.kind) || isUse(n) || doc.loose?.[id] || looseHole) void applyT(T.deleteOne(doc.code, doc.names.short, info, ui.def, doc.loose ?? {}, doc.home ?? {}, id));
 }
 
 // ---------------------------------------------------------------- run backwards
@@ -1414,12 +1438,15 @@ function typedInspector(namer: Namer, p: Presentation, info: T.Info): HTMLElemen
   // Its comment first, in one box as tall as its text (E288), saved in
   // comments.json.
   {
-    const ta = growing(h("textarea", { id: "f-comment", placeholder: "Comment", "aria-label": "Comment" }) as HTMLTextAreaElement);
+    // Built for this node (data-for): a redraw for another node neither
+    // puts the last one's text back in it nor gives it the keyboard
+    // (I9032: the box kept the last node's comment and cursor).
+    const ta = growing(h("textarea", { id: "f-comment", placeholder: "Comment", "aria-label": "Comment", "data-for": id }) as HTMLTextAreaElement);
     // References show as {name}; on the way back a {name} that is one of them,
     // or that only one node carries, becomes that node's id again.
     const raw = doc.comments[id] ?? "";
     const refs = [...raw.matchAll(new RegExp(`\\{(${ID_PATTERN})\\}`, "g"))].map((m) => m[1]);
-    ta.value = resolveRefs(raw, (ref) => `{${names[ref] ?? ref}}`);
+    ta.value = ta.defaultValue = resolveRefs(raw, (ref) => `{${names[ref] ?? ref}}`);
     ta.addEventListener("change", () => {
       const back = ta.value.replace(/\{([^{}]+)\}/g, (whole, nm: string) => {
         const mine = refs.find((r) => names[r] === nm);
@@ -1444,7 +1471,10 @@ function typedInspector(namer: Namer, p: Presentation, info: T.Info): HTMLElemen
   const ops = isCall(upn) ? implementationOps(doc.code, upn.fn) : null;
   const at = ops ? /^(\S+) (.+)$/.exec(T.typeOf(info, up!.parent, names) ?? "") : null;
   if (ops && at && up?.index !== undefined) out.append(h("div", { class: "typeline", title: `What ${at[1]}'s ${names[ops[up.index]] ?? "operation"} does for a ${at[2]}: write it as a function, or pick one that fits` }, h("span", {}, "for"), h("code", {}, `${names[ops[up.index]] ?? "operation"} at ${at[2]}`)));
-  else if (t) out.append(h("div", { class: "typeline" }, h("span", {}, "type"), h("code", {}, t)));
+  else if (t) {
+    const why = T.numberTip(t), [b, note] = why ? tip(why) : [null, null];
+    out.append(h("div", { class: "typeline" }, h("span", {}, "type"), h("code", {}, t), b), ...(note ? [note] : []));
+  }
   // Which of a shared name's meanings a call took (E223).
   const took = T.tookType(doc.code, info, names, id);
   if (took) out.append(h("div", { class: "typeline", title: "Several things have this name: this is the one the types picked" }, h("span", {}, "calls"), h("code", {}, took)));
@@ -1604,7 +1634,7 @@ function typedInspector(namer: Namer, p: Presentation, info: T.Info): HTMLElemen
       h("button", { class: "btn", type: "button", "data-act": "copy", title: "Ctrl+C; Ctrl+X cuts" }, "Copy"),
       h("button", { class: "btn", type: "button", "data-act": "t-replace", title: "Pick what goes here instead, from the palette" }, "Replace with…"),
       wrappable(id) ? h("button", { class: "btn", type: "button", "data-act": "t-wrap", title: "Put it inside a call or a function from the palette: it becomes one of its inputs" }, "Wrap in…") : null,
-      h("button", { class: "btn danger", type: "button", "data-act": "t-clear", title: "Leave a hole in its place" }, "Clear"),
+      previewed(h("button", { class: "btn danger", type: "button", "data-act": "t-clear", title: "Leave a hole in its place" }, "Clear"), () => ({ code: doc.code, def: ui.def, loose: doc.loose }), id, () => T.toHole(doc.code, doc.names.short, info, id)),
       isCall(n) && doc.code.nodes[n.fn].kind !== "lambda" ? h("button", { class: "btn", type: "button", "data-act": "t-swap", title: "Keep its inputs and pick another function that takes them" }, "Swap function…") : null,
       splittable.length || guessed.length ? h("button", { class: `btn${ui.mode === "split" ? " on" : ""}`, type: "button", "data-act": "split" }, "Split by cases…") : null));
     // A step of an action (print this, then that): its place in the order.
@@ -2194,12 +2224,6 @@ function graphHooks(info: T.Info) {
     groups: doc.layout.groups,
     tree: new Set(doc.layout.tree ?? []),
     order: (doc.layout.order ?? []).includes(ui.def),
-    fanned: new Set(doc.layout.fanned ?? []),
-    fan: (v: Id) => {
-      const now = doc.layout.fanned ?? [], on = now.includes(v);
-      commit({ layout: { ...doc.layout, fanned: on ? now.filter((x) => x !== v) : [...now, v] } }, ["layout.json"],
-        on ? "Bundled into one wire. Only the layout changed." : "Fanned out, a wire per part. Only the layout changed.");
-    },
     menu: (target: MenuTarget, at: Pos, world: Pos) => { ui.menu = { target, x: at.x, y: at.y, world }; ui.query = ""; render(); document.getElementById("m-query")?.focus(); },
     reorder: (item: Id, onto: Id) => {
       const a = T.rowOfItem(doc.code, item), b = T.rowOfItem(doc.code, onto);
@@ -2301,7 +2325,7 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
   const ex = givenOf(ui.def);
   const tr = traced(info);
   if ((action || value) && !needs.length) box.append(h("div", { class: "acts" },
-    h("button", { class: "btn", type: "button", "data-act": "t-values", title: "Run it and show what every node made, printing left out" }, ex ? "Update values" : "Show values"),
+    h("button", { class: "btn", type: "button", "data-act": "t-values", title: "Run it, then point at a wire or a port to see its value. Printing is left out" }, ex ? "Update values" : "Show values"),
     ex ? h("button", { class: "btn", type: "button", "data-act": "t-novalues" }, "Hide values") : null));
   else if (z?.t === "fn" && !EMBED) box.append(h("p", { class: "hint", title: ex ? "The graph shows what every node makes of these values, kept in examples.json, not in the code" : "The graph shows what every node makes of these values. Change one to keep values of your own, in examples.json, not in the code" }, ex ? "Values · examples.json" : "Values · starting ones"));
   // A step at a time (E232d), once there are values to step through.
@@ -2337,7 +2361,7 @@ const { page, pageSection, pictureSection, savePage, saveLog, forgetCompiled, pa
 
 // An action's values come from running it, so they're asked for.
 function showValues() {
-  commit({ examples: { ...(doc.examples ?? {}), [ui.def]: [] } }, ["examples.json"], "Values on the wires: each node shows what it made. Printing is left out.");
+  commit({ examples: { ...(doc.examples ?? {}), [ui.def]: [] } }, ["examples.json"], "Point at a wire or a port to see its value. Printing is left out.");
 }
 
 function hideValues() {
@@ -2861,17 +2885,18 @@ function keepPlaces(): () => void {
   // something else changed it) isn't touched. The palette's search keeps
   // its own text (ui.query).
   const typed = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("#app input[id][type=text], #app textarea[id]")]
-    .filter((e) => e.value !== e.defaultValue).map((e) => [e.id, e.value, e.defaultValue] as const);
+    .filter((e) => e.value !== e.defaultValue).map((e) => [e.id, e.value, e.defaultValue, e.dataset.for] as const);
+  const focusedFor = (document.activeElement as HTMLElement | null)?.dataset?.for;
   // A button that had the keyboard keeps it across the redraw, or hands it
   // to the one standing in for it: Run becomes Stop and back (E231c).
   const act = (document.activeElement as HTMLElement | null)?.dataset?.act;
   return () => {
-    for (const [id, value, was] of typed) {
+    for (const [id, value, was, of] of typed) {
       const e = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
-      if (e && "defaultValue" in e && e.defaultValue === was && e.value === was) e.value = value;
+      if (e && "defaultValue" in e && e.defaultValue === was && e.value === was && e.dataset.for === of) e.value = value;
     }
     SCROLLERS.forEach((q, k) => document.querySelectorAll(q).forEach((g, i) => { if (scroll[k][i]) [g.scrollLeft, g.scrollTop] = scroll[k][i]; }));
-    if (focused) document.getElementById(focused)?.focus();
+    if (focused) { const e = document.getElementById(focused); if (e?.dataset.for === focusedFor) e?.focus(); }
     else if (act) {
       const q = (a: string) => document.querySelector<HTMLElement>(`[data-act="${a}"]`);
       (q(act) ?? q(FOCUS_NEXT[act] ?? ""))?.focus({ preventScroll: true });
@@ -2887,6 +2912,8 @@ document.addEventListener("pointerdown", (e) => {
 document.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
   const mi = t.closest<HTMLElement>("[data-menu]");
+  // A greyed item says why it can't, as its tooltip does.
+  if (mi?.getAttribute("aria-disabled")) { ui.menu = null; ui.note = mi.title; ui.refused = true; return render(); }
   if (mi) return menuAction(mi.dataset.menu!, mi.dataset.target || undefined);
   // A group's title in the blocks folds it, there and in the graph.
   const fold = t.closest<HTMLElement>(".blocks-wrap [data-fold]");
@@ -2910,8 +2937,10 @@ document.addEventListener("click", (e) => {
     return;
   }
   const def = t.closest<HTMLElement>("[data-def]");
-  // Drawn once, with the pane picked (the open drew it twice, I192).
-  if (def) { openDef(def.dataset.def!, false); ui.back = []; ui.pane = "graph"; return render(); }
+  // Drawn once, with the pane picked (the open drew it twice, I192). The
+  // definition picked is selected, its panel on the right, as a click on
+  // its name in the blocks does (I9019: the panel showed its first hole).
+  if (def) { openDef(def.dataset.def!, false); ui.selected = def.dataset.def!; ui.back = []; ui.pane = "graph"; return render(); }
   const tb = t.closest<HTMLElement>("[data-tab]");
   if (tb) { if (tb.dataset.tab !== ui.def) { openDef(tb.dataset.tab!, false); ui.back = []; render(); } return; }
   const close = t.closest<HTMLElement>("[data-close-tab]");
@@ -3053,7 +3082,7 @@ document.addEventListener("contextmenu", (e) => {
     ui.menu = { target: { kind: "space" }, x: e.clientX, y: e.clientY, world: { x: 0, y: 0 }, blocks: true };
     ui.query = "";
     render();
-    document.querySelector<HTMLElement>(".ctx-menu .ctx-item:not(:disabled)")?.focus();
+    document.querySelector<HTMLElement>(".ctx-menu .ctx-item:not([aria-disabled])")?.focus();
     return;
   }
   if (!id) return;
@@ -3064,7 +3093,7 @@ document.addEventListener("contextmenu", (e) => {
   ui.query = "";
   render();
   if (blocksKind(id) === "hole") document.getElementById("m-query")?.focus();
-  else document.querySelector<HTMLElement>(".ctx-menu .ctx-item:not(:disabled)")?.focus();
+  else document.querySelector<HTMLElement>(".ctx-menu .ctx-item:not([aria-disabled])")?.focus();
 });
 
 document.addEventListener("dblclick", (e) => {
@@ -3078,7 +3107,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && cancelPick()) return toProgram();
   if (e.key === "Escape" && ui.menu) { ui.menu = null; render(); return toProgram(); }
   if (ui.menu && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-    const items = [...document.querySelectorAll<HTMLElement>(".ctx-menu .ctx-item:not(:disabled)")];
+    const items = [...document.querySelectorAll<HTMLElement>(".ctx-menu .ctx-item:not([aria-disabled])")];
     if (items.length) {
       e.preventDefault();
       const at = items.indexOf(document.activeElement as HTMLElement);
@@ -3100,7 +3129,17 @@ document.addEventListener("keydown", (e) => {
   }
   if ((e.metaKey || e.ctrlKey) && !typing) {
     const k = e.key.toLowerCase();
-    if (k === "c" || k === "x") { if (copyable(ui.selected)) { e.preventDefault(); copySelected(k === "x"); } return; }
+    if (k === "c" || k === "x") {
+      // Text picked in the page copies as the text it is (I9026).
+      if (window.getSelection()?.toString().trim()) return;
+      // A part copies as its text too, to paste into the Fill box: a name
+      // alone, as written (I9026: tail′ couldn't be copied from the blocks).
+      const said = k === "c" ? partText(ui.selected) : null;
+      if (said) void window.navigator.clipboard?.writeText(said).catch(() => {});
+      if (copyable(ui.selected)) { e.preventDefault(); copySelected(k === "x"); }
+      else if (said) { e.preventDefault(); ui.note = `Copied ${said}`; render(); }
+      return;
+    }
     if (k === "v" && clip && ui.selected) { e.preventDefault(); return pasteIntoSelected(); }
   }
   // The keyboard reaches the program: Tab and Shift+Tab step through its

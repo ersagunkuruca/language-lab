@@ -10,7 +10,7 @@ import { infer } from "../src/lang/infer.ts";
 import { base, baseNames } from "../src/lang/load.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { bool } from "../src/lang/run.ts";
-import { CHECK_OP, INT_OPS, LIST, S } from "../src/lang/std.ts";
+import { ARITH, CHECK_OP, DIVIDE, INT_OPS, LIST, S } from "../src/lang/std.ts";
 import { bySize, runTests, savedFrom, smallValues, testsIn } from "../src/lang/tests.ts";
 import { INT, NUMBER } from "../src/lang/types.ts";
 import type { Id } from "../src/model.ts";
@@ -125,6 +125,21 @@ test("a law over any function takes its other inputs at each function's own type
   // add one runs on Ints and always changes them; reversed on lists, and
   // the empty list and a one-item list come back the same.
   assert.deepEqual(r.failures.slice(0, 2).map((f) => f.inputs), [["reversed", "[]"], ["reversed", "[0]"]]);
+});
+
+// A whole literal that is divided is an exact fraction where nothing
+// settles it (L299r), so the function's inputs are fractions too: given
+// the Int 0, its fractions' multiply met a plain number (I9053).
+test("a function over any number that divides is tried at fractions", () => {
+  const k = new Lang(LIBRARY.code);
+  const def = (name: string, params: string[], body: (...xs: Id[]) => Id) => { const d = k.def(name); k.define(d, k.fn(params, body)); return d; };
+  const bright = def("bright", ["s"], (s) => k.call(S.first, k.thunk(() => k.call(DIVIDE, k.call(ARITH.mul, s, s), k.call(ARITH.sub, k.lit(1), k.call(ARITH.mul, s, s)))), k.thunk(() => k.lit(127))));
+  const same = def("same again", ["f", "x"], (f, x) => k.call(CHECK_OP, k.equal(k.call(f, x), k.call(f, x)), k.lit("f(x) is f(x)")));
+  const code = base(k.code), names = { ...baseNames(), ...k.names }, info = infer(code, names);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const r = runTests(code, info, names, [bright, same]).find((x) => x.def === same)!;
+  assert.equal(r.error, undefined);
+  assert.deepEqual([r.cases, r.failures], [6, []]);
 });
 
 // A main's accepted answer (T7e15): run in its recorded world, its

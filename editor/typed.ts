@@ -6,7 +6,7 @@
 // checked by re-inferring the whole program and refused if it adds an error.
 
 import type { Code, Id, Node, NodeData, NodeOf } from "../ters/src/model.ts";
-import { nodesOfKindIn, children, collect, derived, derivedFrom, freshId, layerOf, onLayer, parentAt, parentLookup, parentOf, portsOf, scanningOnLayer, refTargets, replace, subtree, swapIn, copyNodes, dropNode, nodeIds, nodeValues, withNodes } from "../ters/src/model.ts";
+import { nodesOfKindIn, children, collect, derived, derivedFrom, freshId, layerOf, onLayer, parentAt, parentLookup, parentOf, portsOf, scanningOnLayer, refTargets, replace, subtree, swapIn, copyNodes, dropNode, nodeEntries, nodeIds, nodeValues, withNodes } from "../ters/src/model.ts";
 import type { Names, Notation, Presentation } from "../ters/src/presentation.ts";
 import blocksStyle from "../ters/styles/blocks.json" with { type: "json" };
 import { fillings, fillingsInPieces, fillingSubst, implementationKey, implementationOf, infer as check, inferEdited, type Filling, type Info, type Options } from "../ters/src/lang/infer.ts";
@@ -60,6 +60,13 @@ function sigSubst(info: Info) {
   if (!c) sigTypes.set(info, (c = { s: info.subst.clone(), types: new Map() }));
   return c.s;
 }
+// Whether anything outside a definition uses it: a call from another
+// definition, or a reference to it. Its own recursive calls don't count.
+export function usedOutside(code: Code, d: Id): boolean {
+  const own = new Set(subtree(code, d));
+  return nodeValues(code.nodes).some((n) => n.kind === "ref" && n.target === d && !own.has(n.id));
+}
+
 export function sigType(info: Info, target: Id): Type | undefined {
   const sig = SIGS[target];
   if (!sig) return undefined;
@@ -196,6 +203,15 @@ export function groupBlocks(bs: Blk[], groups: Groups, mark: WeakMap<Blk, Id>): 
 // missing: refused because a type has no implementation of an interface
 // the edit needs, so the editor can offer to write one (BACKLOG E140).
 export type TEdit = { ok: true; code: Code; names: Names; select?: Id; note: string; choices?: { label: string; edit: TEdit }[] } | { ok: false; reason: string; missing?: Info["errors"][number]["missing"] };
+
+// What "where a is a Number" means, for the ⓘ beside a type that says it
+// (I9030: a count written 1 and + 1 showed as "b is a Number", not Int).
+// null for a type that leaves no number open.
+export function numberTip(type: string): string | null {
+  const m = /(?:where |, and )(\w+(?:, \w+)*) (?:is a Number|are Numbers)\b/.exec(type);
+  if (!m) return null;
+  return `${m[1]} can be any kind of number: each use picks one, such as Int or Float64. A whole number that no use picks for is an Int.`;
+}
 
 // Names for messages: the library's and the presentation's, under the
 // program's own (which are what edits change and store).
@@ -647,6 +663,7 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   const scope = new Map<string, Id>();
   for (const d of code.defs) if (all[d]) scope.set(all[d], d);
   for (const b of defId ? scopeAt(code, defId, hole) : []) if (all[b]) scope.set(all[b], b);
+  text = primed(text, scope);
   const r0 = typedOut(text, code, all, scope);
   if ("error" in r0) return { ok: false, reason: readError(text, fieldsTold(code, all, info, scope, text, r0.error), code, all, scope) };
   const r = unlisted(info, r0);
@@ -817,7 +834,7 @@ function pairCalls(text: string): [number, string, string, string, number][] {
     let close = -1;
     for (let i = open; i < text.length && close < 0; i++) {
       const c = text[i];
-      if (c === '"' && text[i - 1] !== "\\") inText = !inText;
+      if (c === '"' && !escapedAt(text, i)) inText = !inText;
       if (inText) continue;
       if ("([{".includes(c)) depth++;
       else if (")]}".includes(c)) { depth--; if (depth === 0) close = i; }
@@ -1836,7 +1853,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     let depth = 0, quoted = false;
     for (let i = t.length - 1; i > 0; i--) {
       const c = t[i];
-      if (c === '"' && t[i - 1] !== "\\") quoted = !quoted;
+      if (c === '"' && !escapedAt(t, i)) quoted = !quoted;
       if (quoted) continue;
       if (")]".includes(c)) depth++;
       else if ("([".includes(c)) depth--;
@@ -1867,7 +1884,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     let depth = 0, quoted = false;
     for (let i = 0; i < t.length; i++) {
       const c = t[i];
-      if (c === '"' && t[i - 1] !== "\\") quoted = !quoted;
+      if (c === '"' && !escapedAt(t, i)) quoted = !quoted;
       if (quoted) continue;
       if ("([".includes(c)) depth++;
       else if (")]".includes(c)) depth--;
@@ -2283,7 +2300,7 @@ function solveOf(t: string, steps: string[] | undefined): SolveText | null {
   let depth = 0, quoted = false, close = -1;
   for (let i = open; i < head.length && close < 0; i++) {
     const c = head[i];
-    if (c === '"' && head[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(head, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([{".includes(c)) depth++;
     else if (")]}".includes(c) && --depth === 0) close = i;
@@ -2515,7 +2532,7 @@ function ifParts(text: string): [string, string, string] | undefined {
   let depth = 0, quoted = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === '"' && text[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(text, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([".includes(c)) depth++;
     else if (")]".includes(c)) depth--;
@@ -2546,7 +2563,7 @@ function closing(text: string, from: number): number {
   let depth = 0, quoted = false;
   for (let i = from; i < text.length; i++) {
     const c = text[i];
-    if (c === '"' && text[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(text, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([".includes(c)) depth++;
     else if (")]".includes(c) && --depth === 0) return i;
@@ -2560,7 +2577,7 @@ function openingOf(text: string, to: number): number {
   let quoted = false;
   for (let i = 0; i <= to; i++) {
     const c = text[i];
-    if (c === '"' && text[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(text, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([".includes(c)) open.push(i);
     else if (")]".includes(c)) { const at = open.pop(); if (at === undefined) return -1; if (i === to) return at; }
@@ -2574,7 +2591,7 @@ function lastDot(text: string): number {
   let depth = 0, quoted = false, at = -1;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === '"' && text[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(text, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([".includes(c)) depth++;
     else if (")]".includes(c)) depth--;
@@ -2658,7 +2675,7 @@ export function callInputs(text: string, name: string): string[] | null {
   let depth = 0, quoted = false;
   for (let i = open; i < text.length; i++) {
     const c = text[i];
-    if (c === '"' && text[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(text, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([".includes(c)) depth++;
     else if (")]".includes(c) && --depth === 0) return topLevel(text.slice(open + 1, i))?.map((x) => x.trim()) ?? null;
@@ -2800,7 +2817,7 @@ function topLevel(text: string, by = ","): string[] | undefined {
   let depth = 0, quoted = false, from = 0;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === '"' && text[i - 1] !== "\\") quoted = !quoted;
+    if (c === '"' && !escapedAt(text, i)) quoted = !quoted;
     if (quoted) continue;
     if ("([{".includes(c)) depth++;
     else if (")]}".includes(c) && --depth < 0) return undefined;
@@ -3102,6 +3119,23 @@ export function deleteOne(code: Code, names: Names, info: Info, def: Id, of: Rec
   const lb = of[at] ? code.nodes[at] as NodeOf<"def"> : null;
   const root = lb?.body ? (code.nodes[lb.body].kind === "lambda" ? (code.nodes[lb.body] as NodeOf<"lambda">).body : lb.body) : null;
   // A part that is itself a function is its root too (I286).
+  // The top node of a loose part, deleted, goes alone, as any node does:
+  // what's wired into it lies loose, each a part of its own (I9023:
+  // Delete on one loose node threw its whole tree away).
+  const kids = lb && id === root && id !== lb.body ? inputsOf(code, id).filter((r) => code.nodes[r] && code.nodes[r].kind !== "hole") : [];
+  if (kids.length) {
+    let c = code, o = of, hm = home;
+    for (const r of kids) { const x = setLoose(c, o, hm, of[at], r, scopeAt(c, at, r)); c = x.code; o = x.of; hm = x.home; }
+    const keep = new Set(kids.flatMap((r) => subtree(c, r)));
+    const gone = new Set(subtree(c, at).filter((x) => !keep.has(x)));
+    const { [at]: _, ...rest } = o;
+    // A new part's input for one of the old part's own inputs stands for
+    // what that one stood for.
+    const back = Object.fromEntries(Object.entries(hm).filter(([p]) => !gone.has(p)).map(([p, v]) => [p, gone.has(v) ? hm[v] ?? v : v]));
+    const left = { nodes: Object.fromEntries(nodeEntries(c.nodes).filter(([x]) => !gone.has(x))), defs: c.defs.filter((x) => x !== at) };
+    return { ok: true, code: left, names, of: rest, home: back, note: `Deleted it. What was wired into it lies loose, ${kids.length === 1 ? "a part" : "each a part"} of its own.` };
+  }
+  if (code.nodes[id]?.kind === "hole" && !(lb && id === root)) return { ok: false, reason: "it's an empty input: nothing to delete" };
   if (lb && (id === at || id === root || id === lb.body)) {
     const r = dropLoose(code, of, home, at);
     return { ok: true, code: r.code, names, of: r.of, home: r.home, note: "Threw the loose part away. Undo brings it back." };
@@ -4552,4 +4586,46 @@ export function definitionFrom(code: Code, names: Names, info: Info, defId: Id, 
   if (!r.ok || !r.fn) return r.ok ? { ok: false, reason: "it didn't make a function" } : r;
   // makeFunction's fn is the function it made.
   return liftToDefinition(r.code, r.names, check(r.code, { ...display, ...r.names }), defId, r.fn);
+}
+
+// A quote at i is inside a text when an odd number of backslashes come
+// before it: `"\\"` is a backslash, its second quote the text's end
+// (I1406: the quote after `\\` was taken for an escaped one).
+function escapedAt(t: string, i: number): boolean {
+  let k = i - 1;
+  while (k >= 0 && t[k] === "\\") k--;
+  return (i - 1 - k) % 2 === 1;
+}
+
+// A name the editor made with a prime, a fold's tail′ (toplevel.ts) or a
+// derivative's f′, typed with the ' a keyboard has: tail' is tail′ where
+// only tail′ is named (I9024: renamed to taill to get on). Outside texts.
+// A name written as it is named is that name first: the longest name at a
+// place wins, and a prime is read for ' only where no name is spelled so
+// (I9044: with tail′ named too, my tail' was read as my tail′). A ' that
+// stands for more than one primed name is left as typed.
+function primed(text: string, scope: Map<string, Id>): string {
+  if (!text.includes("'")) return text;
+  const meant = [...scope.keys()].filter((n) => n.includes("′") && !scope.has(n.replace(/′/g, "'")));
+  if (!meant.length) return text;
+  const typed = new Map<string, string | null>();
+  for (const n of meant) { const t = n.replace(/′/g, "'"); typed.set(t, typed.has(t) ? null : n); }
+  // Names as written that could take in a ' or the word before one.
+  const exact = [...scope.keys()].filter((n) => n.includes("'") || n.includes(" "));
+  const nameChar = /[\p{L}\p{N}_'′]/u;
+  const ends = (i: number, a: string) => text.startsWith(a, i) && !nameChar.test(text[i + a.length] ?? " ");
+  let out = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { out += c; if (c === "\\") out += text[++i] ?? ""; else if (c === '"') quoted = false; continue; }
+    if (c === '"') { quoted = true; out += c; continue; }
+    if (c !== "'" && !(/[\p{L}_]/u.test(c) && (i === 0 || !nameChar.test(text[i - 1])))) { out += c; continue; }
+    const asIs = exact.filter((a) => ends(i, a)).sort((a, b) => b.length - a.length)[0] ?? "";
+    const alt = [...typed.keys()].filter((a) => a.length > asIs.length && ends(i, a)).sort((a, b) => b.length - a.length)[0];
+    const to = alt !== undefined ? typed.get(alt) : null;
+    if (alt !== undefined && to) { out += to; i += alt.length - 1; }
+    else if (asIs) { out += asIs; i += asIs.length - 1; }
+    else out += c;
+  }
+  return out;
 }

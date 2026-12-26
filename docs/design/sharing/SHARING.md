@@ -64,8 +64,18 @@ Two ids, two jobs:
 Built (L110, 2026-11-05): `ters publish <program> <name…>` publishes into a
 module file whose `lineages` list each lineage's versions, oldest first;
 the old versions stay and only the newest is offered; `replacing(module)`
-reads what replaces what. A program's ref is the exact version (its `@`
-id), and its lineage is found from the module.
+reads what replaces what.
+
+A version can be in many lineages: B's next version can be A's last, the
+same code being one hash. So a lineage is never found from a version
+alone. The module says which lineages it `offers`, and publishing logs
+each new version under its draft (I9040). A program's ref is the exact
+version (its `@` id), and the lineage each use follows is kept in the
+program's store (`follows`, by the node's id). A use not said there
+follows the only lineage its version is in; one in more is kept, with
+why, and never guessed (I9041). Names are kept by version too, so a module also keeps
+each lineage's name at each of its versions (`named`), and an upgrade
+reads renames from there (I9042).
 
 Publishing keeps the draft id as the lineage id instead of replacing it.
 Publishing again from the same lineage makes a new version that replaces
@@ -146,6 +156,14 @@ code changed. Today's recipe is written as no letter (every id so far was
 made by it); the next will be a letter w to z, outside base32's
 alphabet. The table from old hashes to new already exists for content
 changes: `ters/library/moved.json` (L184).
+
+Until the first release the recipe may still change without a letter
+(Ersagun, 2026-12-20, after the hash was corrected for ties and for
+members that unfold alike: I9010, I9016). Nothing outside the repository
+publishes modules yet, and no stored module's id moved. A module published
+before a correction can fail verify; verify then says it may have been
+hashed by an earlier, pre-release rule and to publish it again. From the
+first release on, the rule above holds.
 
 And: **published code is never deleted.** An author can mark a version
 broken (§4); programs that use it keep running and get a warning.

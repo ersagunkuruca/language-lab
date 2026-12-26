@@ -18,6 +18,7 @@
 // is left out, as a shader's `discard` leaves one out.
 
 import { fromList, type Data, type Value } from "./run-values.ts";
+import { deadline, OutOfSteps } from "./over.ts";
 import { NoValue } from "./cells.ts";
 import { FRAME_V, TRUE } from "./std-ids.ts";
 import { withTextures, type Texture } from "./frame-textures.ts";
@@ -254,7 +255,12 @@ function triangle(a: Placed, b: Placed, c: Placed, width: number, height: number
   }
   const n = a.leaves.length;
   const leaves = new Array<number>(n);
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+  for (let y = y0; y <= y1; y++) {
+  // A page's deadline, a row at a time: compiled fragments spend no steps,
+  // so a frame too big for its time ran to its end (I9001: Lights and
+  // panes without WebGPU, 7.7 s a frame, twice before I400's smaller size).
+  if (!pick && deadline.over?.()) throw new OutOfSteps();
+  for (let x = x0; x <= x1; x++) {
     const px = x + 0.5, py = y + 0.5;
     // How much of each corner is at the pixel's centre.
     const wa = ((B.x - px) * (C.y - py) - (B.y - py) * (C.x - px)) / area;
@@ -276,5 +282,6 @@ function triangle(a: Placed, b: Placed, c: Placed, width: number, height: number
     for (let i = 0; i < 3; i++) colour[at * 4 + i] = alpha * (k[i] ?? 0) + (1 - alpha) * colour[at * 4 + i];
     colour[at * 4 + 3] = alpha + (1 - alpha) * colour[at * 4 + 3];
     if (depth && k.length < 4) depth[at] = z;
+  }
   }
 }

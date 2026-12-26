@@ -17,6 +17,7 @@ import { showType } from "../src/lang/types.ts";
 import { evaluatorCall, mountHtml } from "../src/lang/html.ts";
 import { fakeDoc, FakeEl, FakeText } from "./fakedom.ts";
 import { B } from "../src/prelude.ts";
+import { seeded } from "./helpers.ts";
 
 // ---------------------------------------------------------------- the handler alone
 
@@ -367,8 +368,7 @@ test("each finds its old rows by item and by a key equal items share, as a walk 
     });
     return { at, taken: old.map((_, i) => !rest.some((r) => r.i === i)) };
   };
-  let seed = 7;
-  const rand = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const rand = seeded(7).int;
   const card = (k: number): Value => ({ tag: "card", fields: [`Card ${k % 9}`, k % 3, { tag: "tags", fields: [k % 2 ? "a" : "b"] }, k % 5 === 0 ? -0 : 0, k % 11 === 0 ? NaN : 1] } as unknown as Value);
   const pool = Array.from({ length: 40 }, (_, k) => card(k));
   const values: Value[] = [...pool, "x", "y", 1, 0, -0, NaN, 2n as unknown as Value, { tag: "std.list.nil", fields: [] } as unknown as Value];

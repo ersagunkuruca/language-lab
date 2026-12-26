@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import saved from "../library/nfc.json" with { type: "json" };
 import { nfcBy, type SavedNfc } from "../src/lang/nfc-tables.ts";
+import { seeded } from "./helpers.ts";
 
 const t = saved as SavedNfc;
 const version = (v: string) => v.split(".").map(Number).reduce((a, x) => a * 1000 + x, 0);
@@ -28,8 +29,7 @@ test("NFC by the tables is the host's", { skip: sameHost ? false : `the host's U
     check(s); check(s.normalize("NFD")); check("a" + s + "́"); check(s + "̖́ͅ");
   }
   const pool = [...new Set([...t.decompositions.flatMap(([c, d]) => [c, ...d]), ...t.classes.map(([c]) => c), 0x1100, 0x1161, 0x11a8, 0xac00, 0xac01, 0x61, 0x20])];
-  let seed = 1;
-  const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  const rnd = seeded(1).int;
   for (let i = 0; i < 100000; i++) check(String.fromCodePoint(...Array.from({ length: 1 + rnd(6) }, () => pool[rnd(pool.length)])));
   assert.deepEqual(wrong, []);
 });
