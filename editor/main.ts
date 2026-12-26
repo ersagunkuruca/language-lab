@@ -1424,12 +1424,15 @@ function typedInspector(namer: Namer, p: Presentation, info: T.Info): HTMLElemen
   // Its comment first, in one box as tall as its text (E288), saved in
   // comments.json.
   {
-    const ta = growing(h("textarea", { id: "f-comment", placeholder: "Comment", "aria-label": "Comment" }) as HTMLTextAreaElement);
+    // Built for this node (data-for): a redraw for another node neither
+    // puts the last one's text back in it nor gives it the keyboard
+    // (I9032: the box kept the last node's comment and cursor).
+    const ta = growing(h("textarea", { id: "f-comment", placeholder: "Comment", "aria-label": "Comment", "data-for": id }) as HTMLTextAreaElement);
     // References show as {name}; on the way back a {name} that is one of them,
     // or that only one node carries, becomes that node's id again.
     const raw = doc.comments[id] ?? "";
     const refs = [...raw.matchAll(new RegExp(`\\{(${ID_PATTERN})\\}`, "g"))].map((m) => m[1]);
-    ta.value = resolveRefs(raw, (ref) => `{${names[ref] ?? ref}}`);
+    ta.value = ta.defaultValue = resolveRefs(raw, (ref) => `{${names[ref] ?? ref}}`);
     ta.addEventListener("change", () => {
       const back = ta.value.replace(/\{([^{}]+)\}/g, (whole, nm: string) => {
         const mine = refs.find((r) => names[r] === nm);
@@ -2865,17 +2868,18 @@ function keepPlaces(): () => void {
   // something else changed it) isn't touched. The palette's search keeps
   // its own text (ui.query).
   const typed = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("#app input[id][type=text], #app textarea[id]")]
-    .filter((e) => e.value !== e.defaultValue).map((e) => [e.id, e.value, e.defaultValue] as const);
+    .filter((e) => e.value !== e.defaultValue).map((e) => [e.id, e.value, e.defaultValue, e.dataset.for] as const);
+  const focusedFor = (document.activeElement as HTMLElement | null)?.dataset?.for;
   // A button that had the keyboard keeps it across the redraw, or hands it
   // to the one standing in for it: Run becomes Stop and back (E231c).
   const act = (document.activeElement as HTMLElement | null)?.dataset?.act;
   return () => {
-    for (const [id, value, was] of typed) {
+    for (const [id, value, was, of] of typed) {
       const e = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
-      if (e && "defaultValue" in e && e.defaultValue === was && e.value === was) e.value = value;
+      if (e && "defaultValue" in e && e.defaultValue === was && e.value === was && e.dataset.for === of) e.value = value;
     }
     SCROLLERS.forEach((q, k) => document.querySelectorAll(q).forEach((g, i) => { if (scroll[k][i]) [g.scrollLeft, g.scrollTop] = scroll[k][i]; }));
-    if (focused) document.getElementById(focused)?.focus();
+    if (focused) { const e = document.getElementById(focused); if (e?.dataset.for === focusedFor) e?.focus(); }
     else if (act) {
       const q = (a: string) => document.querySelector<HTMLElement>(`[data-act="${a}"]`);
       (q(act) ?? q(FOCUS_NEXT[act] ?? ""))?.focus({ preventScroll: true });
