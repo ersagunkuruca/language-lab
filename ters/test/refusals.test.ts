@@ -1,11 +1,12 @@
 // Refusals of a call to a name several definitions share (I230,
 // OUTSIDER-WRITE-2026-11-13 §2.4): the version whose input count fits says
-// what doesn't fit in it, and the others' counts aren't said (I342); MCP
+// what doesn't fit in it, and the others' counts aren't said (I342), nor
+// clashes on a type beside a missing implementation or an effect (I1605); MCP
 // `defs` lists each version with its id.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync } from "node:fs";
+import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Session } from "../mcp/session.ts";
@@ -38,4 +39,28 @@ test("defs lists each library version of a shared name with its id", () => {
   assert.equal(lines.length, 2);
   for (const l of lines) assert.match(l, /^\S+ {2}for each : /);
   assert.notEqual(lines[0].split(" ")[0], lines[1].split(" ")[0]);
+});
+
+// An empty program: a function `name` with these inputs, its body typed.
+const typed = () => {
+  const dir = mkdtempSync(join(tmpdir(), "refusals-typed-"));
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ defs: [], nodes: {} }));
+  writeFileSync(join(dir, "names.default.json"), "{}");
+  const s = new Session(dir);
+  return (name: string, params: string[], text: string) => {
+    s.define(name, params.length ? "function" : "value", params);
+    try { s.replace(/□#(\w+)/.exec(s.view(name))![1], text); } catch (e) { return (e as Error).message; }
+    return "";
+  };
+};
+
+test("a reading refused only for a missing implementation or an effect is said alone (I1605)", () => {
+  const fill = typed();
+  // Bool has no Rounding: Float64's own whole part isn't said beside it.
+  assert.equal(fill("a", ["x"], "whole part(true)"), "Bool has no Rounding: give it one, a definition of type Rounding Bool");
+  // Counting a Number down may never end (Diverge), which a value can't do.
+  assert.equal(fill("steps", ["b", "k"], "if k = 0 then b else steps(b + 1, k - 1)"), "");
+  assert.equal(fill("table", [], "map(range(256), (b) => steps(as word32(b), 8))"), "map performs Diverge, which nothing here handles");
+  // Readings that all clash on a type are still said.
+  assert.match(fill("c", ["x"], "show(1 < true)"), /^nothing fits/);
 });

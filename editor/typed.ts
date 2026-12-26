@@ -1121,7 +1121,13 @@ function refusal(first: TEdit & { ok: false }, why: string[], shared: string[]):
   // r)` was said only as `<` taken as Text's comes before, one reading in
   // four, where the other three said item at takes 3 inputs, given 2);
   // several counts are several versions (a tuple of 3, of 4, …).
-  const fits = [...places].filter(([key]) => !count(key));
+  const counted = [...places].filter(([key]) => !count(key));
+  // A reading whose types all fit, refused only for an implementation the
+  // type lacks or an effect nothing handles, is the one meant; the readings
+  // that clash on a type aren't said beside it (I1605: whole part of a type
+  // with no Rounding also said "whole part needs Float64 here").
+  const typed = counted.filter(([, p]) => p.other !== undefined && /\bhas no .+: give it one\b|\bperforms .+, which nothing here handles$/.test(p.other));
+  const fits = typed.length ? typed : counted;
   const counts = [...places].filter(([key]) => count(key));
   const kinds = (fits.length && !(counts.length === 1 && counts[0][1].n * 2 > why.length) ? fits : [...places]).sort((a, b) => b[1].n - a[1].n).map(([key, p]) => p.other ?? `${key.split("\u0000")[0]} needs ${p.wants.join(" or ")} here, got ${p.got}`);
   if (kinds.length < 2) return { ...first, reason: kinds[0] };
