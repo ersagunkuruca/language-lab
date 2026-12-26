@@ -19,7 +19,7 @@ test("a program with a List chosen as an array stays on the library's layer", ()
   writeFileSync(join(dir, "names.default.json"), "{}\n");
   call("open", { path: dir });
   call("define", { name: "main", kind: "value" });
-  assert.ok(!call("replace", { at: "main", find: "□", text: "length([1, 2])" }).error);
+  assert.ok(!call("replace", { at: "main", find: "□", text: "item at([1, 2], 1, 0)" }).error);
   call("save", {});
   const p = loadProgram(dir), names = p.pres.names, main = p.code.defs.find((d) => names[d] === "main")!;
   const lib = checkedForRun(p.code, names, main);

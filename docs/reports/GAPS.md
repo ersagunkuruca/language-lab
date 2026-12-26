@@ -7231,7 +7231,8 @@ bazaar    50000   List as written     7 n² + 3 n                 330 ms   (tree
   chooser weighs it as copying a list of n once an item; it copies five
   items. Without it arrays are reckoned 2 n² + 10 n, less than the tree,
   and they take under half the time. An append of what a call has just
-  made is already left out so (C234); a list written out isn't.
+  made is already left out so (C234); a list written out wasn't, and
+  since I9047c is.
 - **An order says nothing of how long the lists are.** Lists as written
   are reckoned at 7 or 8 n² and are the fastest or near it in all four:
   the lengths, takes and reads by position in a loop are on short lists
@@ -7243,6 +7244,18 @@ bazaar    50000   List as written     7 n² + 3 n                 330 ms   (tree
 - **typeset's pick is better than its estimate**: the tree reckoned least
   for the whole program is the slowest way, but the chooser then splits
   off the parts that want arrays, and gets 443 ms.
+
+With a list written out left out too (I9047c), plotter's lists are arrays:
+
+```
+plotter   chosen before   chosen after   best held   regret after
+128x24       446 ms          257 ms        183 ms        1.40x
+256x32      1680 ms          741 ms        741 ms        1.00x
+```
+
+The estimates and picks of the other three don't change. At 128x24 the
+same way (arrays, hash tables) held took 212 ms, so part of the 1.40x is
+the noise of a run. Each kind of list its own way is still I1600.
 
 **PL2. In JavaScript an Int past 2²⁸ is a BigInt, so every Fixed is.** A
 Fixed is an Int of steps of 2⁻³², so any coordinate of a pixel or more is

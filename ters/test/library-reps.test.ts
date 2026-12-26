@@ -698,6 +698,30 @@ test("length of a list just made isn't a job the chooser weighs", async () => {
   assert.equal(c.rep.name, "List as written");
 });
 
+// I9047c: nor is an append's first list written out item by item, as many
+// items as are written (plotter's `block` puts five bytes before each block
+// of bytes: weighed as a list of n copied n times, that one append made
+// every list of the program a tree, twice as slow as arrays). One given to
+// the function still is.
+test("an append of a list written out isn't a job the chooser weighs in a loop, one of a list given is (I9047c)", async () => {
+  const { choose } = await import("../src/lang/represent.ts");
+  const appended = (written: boolean) => {
+    const k = new Lang(LIBRARY.code);
+    const block = k.def("block"), blocks = k.def("blocks"), main = k.def("main");
+    k.define(block, k.fn(["head", "xs"], (head, xs) => k.call(L("append"), written ? k.list(k.int(1), k.int(2)) : head, xs)));
+    k.define(blocks, k.fn(["xs"], (xs) => k.call(L("map"), xs, k.fn(["i"], (i) => k.call(L("item at"), k.call(block, xs, xs), i, k.int(-1))))));
+    k.define(main, k.thunk(() => k.call(S.print, k.call(SHOW_ANY, k.call(blocks, k.call(INT_OPS.range, k.int(5)))))));
+    const code = base(k.code), info = infer(code, baseNames(k.names), undefined, checkOptions);
+    assert.deepEqual(info.errors.map((e) => e.message), []);
+    return choose(code, main, LIBRARY.reps.filter((r) => r.of === LIST));
+  };
+  const a = appended(true), b = appended(false);
+  assert.ok(!a.jobs.includes(L("append")), String(a.jobs));
+  assert.equal(a.rep.name, "array of List");
+  assert.ok(b.jobs.includes(L("append")), String(b.jobs));
+  assert.equal(b.rep.name, "tree of List");
+});
+
 // I106: a cons onto a match's rest copies the array (the rest is a view
 // the list it came from still sees), so a program that pops and pushes
 // keeps cons cells, even though it also reads by position.
