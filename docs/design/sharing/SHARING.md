@@ -73,7 +73,9 @@ each new version under its draft (I9040). A program's ref is the exact
 version (its `@` id), and the lineage each use follows is kept in the
 program's store (`follows`, by the node's id). A use not said there
 follows the only lineage its version is in; one in more is kept, with
-why, and never guessed (I9041).
+why, and never guessed (I9041). Names are kept by version too, so a module also keeps
+each lineage's name at each of its versions (`named`), and an upgrade
+reads renames from there (I9042).
 
 Publishing keeps the draft id as the lineage id instead of replacing it.
 Publishing again from the same lineage makes a new version that replaces

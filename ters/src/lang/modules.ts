@@ -53,6 +53,10 @@ export interface Module {
   // definitions that come to the same code one id, so B's next version can
   // be A's last. So a lineage is never found from a version alone.
   lineages?: Record<Id, Id[]>;
+  // The name each lineage had at each of its versions, beside `lineages`
+  // (I9042): names are kept by version, and a version two lineages share
+  // has one, so the name a lineage had there is read from here.
+  named?: Record<Id, string[]>;
   // The lineages it offers, in order; exports are each one's newest. Kept
   // because two lineages can share their newest version, so the exports
   // alone don't say which lineages they stand for. Read as the lineages
@@ -207,12 +211,18 @@ export function publishVersion(prev: Module | null, title: string, code: Code, n
   if (!p.ok) return p;
   const lineages: Record<Id, Id[]> = Object.fromEntries(Object.entries(prev?.lineages ?? {}).map(([l, vs]) => [l, [...vs]]));
   const added: Added[] = [];
+  const named: Record<Id, string[]> = Object.fromEntries(Object.entries(prev?.lineages ?? {}).map(([l, vs]) => [l, vs.map((v, i) => prev?.named?.[l]?.[i] ?? prev?.names[v] ?? "")]));
   for (const [draft, id] of p.rename) {
     if (!isPublished(id) || id.includes(":") || code.nodes[draft]?.kind !== "def") continue;
     // A version published again after a newer one (an edit undone) is the
     // newest again.
-    const vs = (lineages[draft] ??= []);
-    if (vs.at(-1) !== id) { if (vs.includes(id)) vs.splice(vs.indexOf(id), 1); vs.push(id); added.push({ lineage: draft, version: id }); }
+    const vs = (lineages[draft] ??= []), ns = (named[draft] ??= []);
+    if (vs.at(-1) !== id) {
+      if (vs.includes(id)) ns.splice(vs.indexOf(id), 1), vs.splice(vs.indexOf(id), 1);
+      vs.push(id); ns.push(""); added.push({ lineage: draft, version: id });
+    }
+    // Its name now, at its newest: a rename alone adds no version.
+    ns[ns.length - 1] = names[draft] ?? "";
   }
   // Each lineage offered, by the draft it is, never by its version: a
   // version can be another lineage's too (an older one of A's that B now
@@ -223,7 +233,7 @@ export function publishVersion(prev: Module | null, title: string, code: Code, n
   const pins = { ...basePins, ...(prev?.pins ?? {}), ...p.pins };
   const m = makeModule(title, p.code, layer<Names>(prev?.names ?? {}, p.names), offered, pins, { ...(prev?.comments ?? {}), ...renameKeys(comments, p.rename) }, kept);
   const decisions = heldDecisions(prev?.decisions ?? [], held, p.rename, m.code);
-  return { ok: true, module: { ...m, std: { ...(prev?.std ?? {}), ...m.std }, lineages, offers, ...(decisions.length ? { decisions } : {}) }, added };
+  return { ok: true, module: { ...m, std: { ...(prev?.std ?? {}), ...m.std }, lineages, named, offers, ...(decisions.length ? { decisions } : {}) }, added };
 }
 
 // The lineages a module offers: as it says, or, from before it said, those
@@ -696,11 +706,16 @@ export function upgradeNames(moved: Moved[], modules: Module[], own: Names, take
   const params = (d: Id) => { const n = code.nodes[d]; const b = n?.kind === "def" && n.body ? code.nodes[n.body] : undefined; return b?.kind === "lambda" ? b.params : []; };
   const names: Names = { ...own };
   const renamed: { from: string; to: string }[] = [];
-  for (const { from, to } of moved) {
+  // A lineage's name at a version (I9042), else the version's own.
+  const nameIn = (l: Id | undefined, v: Id) => {
+    for (const m of modules) { const i = l ? m.lineages?.[l]?.indexOf(v) ?? -1 : -1; const n = i >= 0 ? m.named?.[l!]?.[i] : undefined; if (n) return n; }
+    return theirs[v];
+  };
+  for (const { from, to, lineage } of moved) {
     const pa = params(from), pb = params(to);
     for (const [a, b] of [[from, to] as const, ...pa.map((p, i) => [p, pb[i]] as const).filter(([, q]) => q)]) {
       if (own[a] !== undefined) { names[b] = own[a]; continue; }
-      const was = theirs[a], now = theirs[b];
+      const was = a === from ? nameIn(lineage, a) : theirs[a], now = a === from ? nameIn(lineage, b) : theirs[b];
       if (was === undefined || was === now) continue;
       renamed.push({ from: was, to: now ?? b });
       if (!take) names[b] = was;
