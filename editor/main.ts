@@ -2315,7 +2315,7 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
   const ex = givenOf(ui.def);
   const tr = traced(info);
   if ((action || value) && !needs.length) box.append(h("div", { class: "acts" },
-    h("button", { class: "btn", type: "button", "data-act": "t-values", title: "Run it and show what every node made, printing left out" }, ex ? "Update values" : "Show values"),
+    h("button", { class: "btn", type: "button", "data-act": "t-values", title: "Run it, then point at a wire or a port to see its value. Printing is left out" }, ex ? "Update values" : "Show values"),
     ex ? h("button", { class: "btn", type: "button", "data-act": "t-novalues" }, "Hide values") : null));
   else if (z?.t === "fn" && !EMBED) box.append(h("p", { class: "hint", title: ex ? "The graph shows what every node makes of these values, kept in examples.json, not in the code" : "The graph shows what every node makes of these values. Change one to keep values of your own, in examples.json, not in the code" }, ex ? "Values · examples.json" : "Values · starting ones"));
   // A step at a time (E232d), once there are values to step through.
@@ -2351,7 +2351,7 @@ const { page, pageSection, pictureSection, savePage, saveLog, forgetCompiled, pa
 
 // An action's values come from running it, so they're asked for.
 function showValues() {
-  commit({ examples: { ...(doc.examples ?? {}), [ui.def]: [] } }, ["examples.json"], "Values on the wires: each node shows what it made. Printing is left out.");
+  commit({ examples: { ...(doc.examples ?? {}), [ui.def]: [] } }, ["examples.json"], "Point at a wire or a port to see its value. Printing is left out.");
 }
 
 function hideValues() {

@@ -1685,6 +1685,9 @@ function placeAll(scene: Scene, at: Record<Id, Pos>): Placed {
   return { pos, boxes: fb, point };
 }
 
+// A port by where it is: what a wire leaves from and its value's chip share.
+const atKey = (p: Pos) => `${Math.round(p.x)},${Math.round(p.y)}`;
+
 function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Set<Id>): SVGElement[] {
   const { pos, boxes, point } = placeAll(scene, at);
   const depth = (f: Id | null): number => (f ? 1 + depth(scene.frames.get(f)!.parent) : 0);
@@ -1776,6 +1779,8 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
       wireG.append(s("path", { d, class: "edge-hit", "data-edge": w.edge }), s("path", { d, class: `tw ${w.cls}`, "data-edge": w.edge }));
     } else wireG.append(s("path", { d, class: `tw ${w.cls}` }));
     if (w.tuple) wireG.lastElementChild!.classList.add("bundle");
+    // Which value went along it (I9035).
+    if (hooks.values) for (const el of [...wireG.children].slice(w.use || w.edge ? -2 : -1)) el.setAttribute("data-from", atKey(a));
     // Under a node: the hidden stretch, drawn faintly over it.
     for (const run of tunnels(pts, others)) {
       marks.append(s("path", { d: `M${run.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" L")}`, class: `tunnel${w.use ? " use" : ""}` }));
@@ -1825,17 +1830,17 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
   const out = s("g");
   if (scene.result) { const r = point(scene.result); out.append(s("text", { x: r.x + 8, y: r.y + 4, class: "portl halo" }, "frameOut" in scene.result && scene.frames.get(scene.result.frameOut)?.results?.length ? "holds" : "result")); }
 
-  // Values: chips near the output they label, placed where they cover no
-  // node and no other chip. With no room, a chip shrinks to a dot; hover it.
+  // Values: a chip by the output it came from, shown while its wire or port
+  // is pointed at (I9035: all at once, they read as part of the program).
   const vals = s("g", { class: "vals" });
   if (hooks.values) {
-    const want: { text: string; full: string; at: Pos; w: number; h: number; left?: boolean }[] = [];
+    const want: { text: string; kind?: string; at: Pos; w: number; h: number; left?: boolean }[] = [];
     const add = (id: Id, at: Pos, left = false) => {
       const v = hooks.values!.get(id);
       if (v === undefined) return;
-      const text = v.length > 24 ? `${v.slice(0, 23)}…` : v;
+      const text = v.length > 60 ? `${v.slice(0, 59)}…` : v;
       const kind = hooks.kinds?.get(id);
-      want.push({ text, full: kind ? `${v}\n${kind}` : v, at, w: tw(text, 6.4) + 8, h: 15, left });
+      want.push({ text, kind, at, w: Math.max(tw(text, 6.4), kind ? tw(kind, 6.4) : 0) + 8, h: kind ? 28 : 15, left });
     };
     for (const it of scene.items.values()) if (it.value && it.out) { const p = pos.get(it.key)!; add(it.value, { x: p.x + it.out.x, y: p.y + (it.top ?? 0) + it.out.y }); }
     for (const f of scene.frames.values()) f.binders.forEach((bd, i) => add(bd, point({ frame: f.id, port: i }), true));
@@ -1851,17 +1856,17 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
     }
     if (scene.result) { const r = point(scene.result); obstacles.push({ x: r.x + 6, y: r.y - 8, w: 50, h: 16 }); }
     for (const it of scene.items.values()) if (it.label) { const p = pos.get(it.key)!; obstacles.push({ ...it.label, x: p.x + it.label.x, y: p.y + (it.top ?? 0) + it.label.y }); }
-    const spots = placeLabels(want, obstacles);
-    want.forEach((v, i) => {
-      const sp = spots[i];
-      if (sp) {
-        const g = s("g", { class: "val", transform: `translate(${sp.x},${sp.y})` });
-        g.append(s("rect", { width: v.w, height: v.h, rx: 4 }), s("text", { x: 4, y: 11 }, v.text), s("title", {}, v.full));
-        vals.append(g);
-      } else vals.append(s("circle", { cx: v.at.x + 5, cy: v.at.y - 7, r: 3, class: "val-more" }, ), s("title", {}, v.full));
-    });
-    // A title can't hang off a circle that's a sibling: put it inside.
-    for (const c of vals.querySelectorAll("circle.val-more")) { const t = c.nextElementSibling; if (t?.tagName === "title") c.append(t); }
+    for (const v of want) {
+      // Only one shows at a time, so each is placed as if alone. Drawn from
+      // the port outwards, it can grow to stay readable zoomed out (page.html).
+      const sp = placeLabels([v], obstacles)[0] ?? { x: v.at.x + 6, y: v.at.y - v.h - 3 };
+      const g = s("g", { class: "val", "data-at": atKey(v.at), transform: `translate(${v.at.x},${v.at.y})` }), chip = s("g", {});
+      const x = sp.x - v.at.x, y = sp.y - v.at.y;
+      chip.append(s("rect", { x, y, width: v.w, height: v.h, rx: 4 }), s("text", { x: x + 4, y: y + 11 }, v.text));
+      if (v.kind) chip.append(s("text", { x: x + 4, y: y + 24, class: "val-kind" }, v.kind));
+      g.append(chip);
+      vals.append(g);
+    }
   }
   // A multiple selection's frame, with a corner to drag at each end (E171).
   const spread = s("g", { class: "spread" });
@@ -2103,8 +2108,30 @@ function interact(canvas: Canvas, scene: Scene, hooks: GraphHooks, picked: Set<I
   // A click on empty space deselects; a press that panned doesn't.
   let down = { x: 0, y: 0 };
   root.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
+  // The value that went along the wire, or out of the port, pointed at. A
+  // finger has no hover: its first tap on a wire shows the value, and a tap
+  // on a wire whose value shows puts a dot there, as a click does.
+  let tapped = false;
+  const showValue = (e: PointerEvent) => {
+    const from = (e.target as Element).closest?.("[data-from]")?.getAttribute("data-from");
+    const w = from ? null : world(canvas, e);
+    let shown = false, fresh = false;
+    for (const v of canvas.world.querySelectorAll(".val")) {
+      const key = v.getAttribute("data-at")!, [x, y] = key.split(",").map(Number);
+      const on = !shown && (from ? key === from : Math.hypot(w!.x - x, w!.y - y) <= 8);
+      if (on) { shown = true; fresh = !v.classList.contains("on"); }
+      v.classList.toggle("on", on);
+    }
+    return fresh;
+  };
+  if (hooks.values) {
+    root.addEventListener("pointerdown", (e) => { tapped = e.pointerType === "touch" && showValue(e); });
+    root.addEventListener("pointermove", (e) => { if (e.pointerType !== "touch" && !e.buttons) showValue(e); });
+    root.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") for (const v of canvas.world.querySelectorAll(".val.on")) v.classList.remove("on"); });
+  }
   root.addEventListener("click", (e) => {
     if (Date.now() - menuAt < 800) return;
+    if (tapped && (e.target as Element).closest("[data-from]")) { tapped = false; return; }
     const folding = (e.target as Element).closest("[data-fold]")?.getAttribute("data-fold");
     if (folding) return hooks.fold?.(folding);
     const choosing = (e.target as Element).closest("[data-choice]")?.getAttribute("data-choice");
