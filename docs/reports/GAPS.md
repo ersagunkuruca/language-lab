@@ -7177,6 +7177,35 @@ code each way makes. The fourth outside review (2026-12-26) proposed the
 measure and found the same, 2.15x at 256 x 32. (I9047: the other gaps
 programs next, with the chooser's predicted cost beside each time.)
 
+**PL1 across four programs.** The same measure on crew, typeset and
+bazaar too, with each List way and each Map way held alone and in
+pairs (the rest as the chooser picks), median of 3 after a warm-up, on
+main of 2026-12-26 (`node compiler/gaps/bench-regret.ts <program> <sizes>`).
+Only ways that print and write what the hand JS does count; ways a
+program can't be stored in are skipped (typeset has no Map; bazaar's
+lists cross where they can't be converted, and its maps have more than
+one holder).
+
+```
+program   size     chosen     fastest held                        fastest    hand JS   regret   gap
+plotter   128x24    485 ms    List as written, Maps hash tables    222 ms     30 ms    2.18x   7.39x
+plotter   256x32   1792 ms    List as written                      964 ms     92 ms    1.86x  10.51x
+crew      1000      170 ms    List as written, Maps hash tables    135 ms     31 ms    1.26x   4.32x
+typeset   300       494 ms    List as written, Maps sorted lists   456 ms     89 ms    1.08x   5.10x
+bazaar    50000     416 ms    List as written, Maps trees          371 ms    132 ms    1.12x   2.81x
+```
+
+Plotter is where the chooser loses: it picks trees of List and plain
+lists are about twice as fast. Elsewhere the pick is within 10-25% of
+the best, which runs of these sizes move by about as much (typeset 100
+was 168 ms and 209 ms chosen in two runs), so only plotter's regret is
+clear. Maps as sorted lists are the slowest way wherever they can be
+held, by 10x to 1,800x (plotter's scanline maps). The gap is bigger
+than the regret everywhere: on these programs better code for a way
+buys more than a better choice of way, except plotter, where both
+matter. Not measured: the chooser's predicted cost beside each time
+(I9047b).
+
 **PL2. In JavaScript an Int past 2²⁸ is a BigInt, so every Fixed is.** A
 Fixed is an Int of steps of 2⁻³², so any coordinate of a pixel or more is
 over 2³² steps, and int.ts' `small` (|x| < 2²⁸) sends each +, −, <, · and
