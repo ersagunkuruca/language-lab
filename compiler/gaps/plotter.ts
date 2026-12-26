@@ -36,20 +36,21 @@ const world = (files: Record<string, string>, err: string[], wrote: Record<strin
 });
 
 // The program with its types stored the way `ters run` and `ters compile`
-// choose (ters/cli/represented.ts).
-export function program() {
+// choose (ters/cli/represented.ts), or as `held` holds them (by type id,
+// a row's name: bench-regret.ts).
+export function program(held?: ReadonlyMap<string, string>) {
   const p = loadProgram(folder);
   const info = infer(p.code, p.pres.names, undefined, p.options);
   if (info.errors.length) throw new Error(`plotter has errors: ${info.errors.map((e) => e.message).join("; ")}`);
   const own = p.own.defs;
   const main = own.find((d) => p.pres.names[d] === "main")!;
-  const plain = { title: "plotter", code: p.code, own, names: p.pres.names, info, reps: representationsIn(p.code, info, p.pres.names, own), options: p.options };
+  const plain = { title: "plotter", code: p.code, own, names: p.pres.names, info, reps: representationsIn(p.code, info, p.pres.names, own), options: p.options, ...(held ? { held } : {}) };
   const r = represented(plain, main, true);
   return { code: r.code, info: r.info, names: r.names, main };
 }
 
-export async function ways(): Promise<Record<Name, Way>> {
-  const p = program();
+export async function ways(held?: ReadonlyMap<string, string>): Promise<Record<Name, Way>> {
+  const p = program(held);
   const rt: { print: (s: string) => void; world?: World } = { print: () => {} };
   const fromCore = coreMain(lowerCore(p.code, p.info, p.names, [p.main]), "main", rt);
   return {

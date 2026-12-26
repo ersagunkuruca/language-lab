@@ -7155,6 +7155,28 @@ back, the edges and crossings as plain lists or arrays, a tree only where
 a list is cut by position more than it is walked. Measure first which use
 picked the tree. (I1600)
 
+**PL1, measured: the chooser's regret.** With every way of storing a
+List held in turn (`compiler/gaps/bench-regret.ts`, Maps as hash tables
+throughout, each checked to write the hand JS's bytes), the chooser's
+pick against the fastest (regret), and the fastest against the hand JS
+(gap), on main of 2026-12-26, median of 5:
+
+```
+width x shapes   chosen   array of List   List as written   tree of List   hand JS   regret   gap
+   32 x 8        52.7 ms      19.0 ms          16.1 ms          32.9 ms       5.8 ms   3.27x   2.78x
+  128 x 24      299.7 ms     161.3 ms         145.6 ms         303.6 ms      22.7 ms   2.06x   6.41x
+  256 x 32     1043.0 ms     504.6 ms         622.1 ms         964.8 ms      72.5 ms   2.07x   6.96x
+```
+
+The chooser's pick is the tree, and it leaves about 2x: the compiler can
+already make the faster program and doesn't pick it. Plain lists and
+arrays are close, each fastest at some size, which fits PL1: the lists
+want different ways, and one way for all of them is a compromise. Regret
+and gap are different work: the first is choosing, the second is the
+code each way makes. The fourth outside review (2026-12-26) proposed the
+measure and found the same, 2.15x at 256 x 32. (I9047: the other gaps
+programs next, with the chooser's predicted cost beside each time.)
+
 **PL2. In JavaScript an Int past 2²⁸ is a BigInt, so every Fixed is.** A
 Fixed is an Int of steps of 2⁻³², so any coordinate of a pixel or more is
 over 2³² steps, and int.ts' `small` (|x| < 2²⁸) sends each +, −, <, · and
