@@ -302,7 +302,7 @@ export function verify(m: Module, base: Code, checkPins = false): string | null 
   for (const d of m.code.defs) {
     // Before the first release the hash may still be corrected under the
     // same recipe (SPEC §1.3), so an old module can fail here unchanged.
-    if (`@${memo.get(d)}` !== d) return `${m.names[d] ?? d} was changed after it was published, or was published before a correction to the hash (ids may change until Ters's first release): its content hashes to @${memo.get(d)}, so publish it again`;
+    if (`@${memo.get(d)}` !== d) return `${m.names[d] ?? d} was changed after it was published, or was published before a correction to the hash (ids may change until Ters's first release): its content hashes to @${memo.get(d)}. Publish it to a new module file (ters publish -o), which starts its history again: this file keeps the old versions, so publishing into it fails the same way`;
     for (const [i, id] of idsUnder(code, d).entries()) {
       if (id !== (i === 0 ? d : `${d}:${i}`)) return `node ${id} is out of place in ${m.names[d] ?? d}`;
       seen.add(id);
