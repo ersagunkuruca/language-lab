@@ -343,6 +343,22 @@ export function typedGraph(code: Code, pres: Presentation, info: Info | null, de
     return true;
   };
   interact(canvas, scene, hooks, picked, draw, preview);
+  // Tidy beside Fit, lit while parts lie over one another (I9021: Tidy
+  // everything was only in the canvas's menu, and wasn't found).
+  const tools = canvas.tools;
+  if (tools) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn tidy"; b.textContent = "Tidy";
+    b.title = "Lay it all out afresh, nothing over anything";
+    b.addEventListener("click", () => tidyAll(null));
+    tools.prepend(b);
+    // Worked out after the drawing, off the first paint.
+    setTimeout(() => {
+      const n = overlapCount(shown(hooks.at), hooks.at);
+      b.className = n ? "btn tidy on" : "btn tidy";
+      if (n) b.title = `${n === 1 ? "Two parts lie" : `Parts lie`} over one another: lay it all out afresh`;
+    }, 0);
+  }
   return {
     ...canvas,
     picked: () => [...picked],
@@ -352,15 +368,16 @@ export function typedGraph(code: Code, pres: Presentation, info: Info | null, de
     frameOf: (id) => scene.items.get(id)?.frame ?? (scene.frames.has(id) ? scene.frames.get(id)!.parent : undefined),
     posOf: (id) => { const it = scene.items.get(id); return it ? hooks.at[id] ?? { x: it.auto.x, y: it.auto.y } : undefined; },
     expand: (ids) => [...expand(scene, ids)],
-    tidy: (only) => {
-      const moved = only?.length === 1 && scene.frames.has(only[0]) ? arrangeInside(scene, hooks.at, hooks.folded, only[0])
-        : only ? unfoldMoves(scene, hooks.at, tidyScene(shown(hooks.at), hooks.at, expand(scene, only)))
-        : changed(scene, hooks.at, arrangeAll(scene, hooks.folded));
-      const n = Object.keys(moved).length;
-      const frame = only?.length === 1 && scene.frames.has(only[0]);
-      hooks.moved(moved, n ? `Tidied ${frame ? "what's inside" : only ? "those nodes" : "the graph"}: ${n} moved. Only the layout changed.` : only && !frame ? "Already tidy: nothing overlaps." : "Already tidy: laying it out again moves nothing.");
-    },
+    tidy: (only) => tidyAll(only),
   };
+  function tidyAll(only: Id[] | null) {
+    const moved = only?.length === 1 && scene.frames.has(only[0]) ? arrangeInside(scene, hooks.at, hooks.folded, only[0])
+      : only ? unfoldMoves(scene, hooks.at, tidyScene(shown(hooks.at), hooks.at, expand(scene, only)))
+      : changed(scene, hooks.at, arrangeAll(scene, hooks.folded));
+    const n = Object.keys(moved).length;
+    const frame = only?.length === 1 && scene.frames.has(only[0]);
+    hooks.moved(moved, n ? `Tidied ${frame ? "what's inside" : only ? "those nodes" : "the graph"}: ${n} moved. Only the layout changed.` : only && !frame ? "Already tidy: nothing overlaps." : "Already tidy: laying it out again moves nothing.");
+  }
 }
 
 // ---------------------------------------------------------------- the scene
@@ -1629,6 +1646,25 @@ function unfoldMoves(scene: Scene, at: Record<Id, Pos>, moved: Record<Id, Pos>, 
 const HEADH = 20;
 // Where a frame's ports start: below its title, and its comment's row.
 const headOf = (f: { top?: number } | undefined) => HEADH + (f?.top ?? 0);
+// How many pairs of boxes lie partly over one another: nodes, and frames
+// that neither holds the other. Edits move nothing, so a frame that grew
+// can lie over its neighbours until Tidy (I9021).
+// The same for a definition's graph as first laid out, with places given.
+export const graphOverlaps = (code: Code, pres: Presentation, info: Info | null, defId: Id, hooks: GraphHooks): number => overlapCount(build(code, pres, info, defId, hooks), hooks.at);
+function overlapCount(scene: Scene, at: Record<Id, Pos>): number {
+  const { pos, boxes } = placeAll(scene, at);
+  // A node never holds a node; a frame holds what lies wholly inside it.
+  const rs = [...[...scene.items.values()].map((it) => ({ ...pos.get(it.key)!, w: wide(it), h: tall(it), frame: false })), ...[...boxes.values()].map((b) => ({ ...b, frame: true }))];
+  const inside = (a: Box, b: Box) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.w <= b.x + b.w + 1 && a.y + a.h <= b.y + b.h + 1;
+  const meet = (a: Box, b: Box) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
+  let n = 0;
+  for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
+    const a = rs[i], b = rs[j];
+    if (meet(a, b) && !(b.frame && inside(a, b)) && !(a.frame && inside(b, a))) n++;
+  }
+  return n;
+}
+
 interface Placed { pos: Map<Id, Pos>; boxes: Map<Id, Box>; point: (e: End) => Pos }
 function placeAll(scene: Scene, at: Record<Id, Pos>): Placed {
   const pos = new Map<Id, Pos>();
