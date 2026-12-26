@@ -62,6 +62,12 @@ export interface Module {
   // first time the program took it, so a log rewritten under another key
   // is refused (cli/logs.ts).
   authors?: Record<Id, string>;
+  // A store's only (I9041): the lineage each of the program's own nodes
+  // follows where it uses a module's version, by the node's id. A version
+  // can be in two lineages (B's next can be A's last), so which one a use
+  // was taken from can't be found from the version; it is said here, as
+  // SHARING.md §2 has a ref hold its lineage.
+  follows?: Record<Id, Id>;
   // Ways to store a type, in its definitions (represent.ts): the trees
   // module's rows for Map and Set.
   representations?: Representation[];
@@ -247,9 +253,20 @@ export function withModulesHeld(own: readonly string[], modules: readonly Module
   return [...own, ...modules.flatMap((m) => m.decisions ?? []).filter((l) => !mine.has(heldSubject(l)))];
 }
 
-// The lineage a version belongs to, or null.
-export const lineageOf = (lineages: Record<Id, Id[]>, version: Id): Id | null =>
-  Object.keys(lineages).find((l) => lineages[l].includes(version)) ?? null;
+// Every lineage a version is in: often one, but content addressing can
+// put one version in many (B's next is A's last when their code is the
+// same), so which a use follows is the program's to say (`follows`).
+export const lineagesOf = (lineages: Record<Id, Id[]>, version: Id): Id[] =>
+  Object.keys(lineages).filter((l) => lineages[l].includes(version));
+
+// The lineage a use of `version` follows: the one said, or the only one
+// it is in. Null when it is in more and none is said: never guessed, since
+// a program on A's old version and one on B's newest point at the same.
+export function followed(lineages: Record<Id, Id[]>, version: Id, said?: Id): Id | null {
+  if (said && lineages[said]?.includes(version)) return said;
+  const ls = lineagesOf(lineages, version);
+  return ls.length === 1 ? ls[0] : null;
+}
 
 // What replaces what, read from the lineages: each version and the one
 // before it in its lineage, newest first (`upgrade` moves a program along
@@ -601,11 +618,16 @@ export function upgrade(code: Code, from: Id, to: Id, pins: Pins, names: Names =
 // definition it uses (SHARING.md §2, L111), along each lineage. A version
 // whose pin is narrower than the one the program uses stays, with why.
 // The program's own nodes only come back; the caller checks and tests it.
-export interface Moved { from: Id; to: Id; uses: number }
-export function upgradeOwn(own: Code, modules: Module[], names: Names = {}, broken: ReadonlySet<Id> = new Set()): { own: Code; moved: Moved[]; refused: { from: Id; to: Id; reason: string }[] } {
+// Each use moves along the lineage it follows (`follows`, the store's,
+// else `followed`), at most once a run: a version two lineages share is
+// moved along the one it was taken from, never along both, so upgrading
+// again changes nothing (I9041). Returns what each use follows now.
+export interface Moved { from: Id; to: Id; uses: number; lineage?: Id }
+export function upgradeOwn(own: Code, modules: Module[], names: Names = {}, broken: ReadonlySet<Id> = new Set(), follows: Record<Id, Id> = {}): { own: Code; moved: Moved[]; refused: { from: Id; to: Id; reason: string }[]; follows: Record<Id, Id> } {
   const ownIds = new Set(nodeIds(own.nodes));
   const pins: Pins = Object.assign({}, ...modules.map((m) => m.pins));
-  const lines = modules.flatMap((m) => Object.values(m.lineages ?? {}));
+  const byLine: Record<Id, Id[]> = Object.assign({}, ...modules.map((m) => m.lineages ?? {}));
+  const lines = Object.values(byLine);
   let work = merge(...modules.map((m) => m.code), own);
   const moved: Moved[] = [], refused: { from: Id; to: Id; reason: string }[] = [];
   const uses = (code: Code) => new Set(nodeValues(code.nodes).filter((n) => ownIds.has(n.id)).flatMap(pointsAt));
@@ -625,20 +647,41 @@ export function upgradeOwn(own: Code, modules: Module[], names: Names = {}, brok
     if (!r.ok) { refused.push({ from, to, reason: r.reason }); continue; }
     work = r.code; types.set(from, to); moved.push({ from, to, uses: r.uses });
   }
-  for (const vs of lines.filter((vs) => !isTypeDef(work, vs[0]))) {
-    const used = uses(work);
-    for (const from of vs.slice(0, -1)) {
-      if (!used.has(from)) continue;
-      // The newest that fits, else the next older one.
-      // A version its author's log marks broken isn't moved to (L114a).
-      for (const to of vs.slice(vs.indexOf(from) + 1).reverse().filter((v) => !broken.has(v))) {
-        const r = upgrade(work, from, to, pins, names, types);
-        if (r.ok) { work = r.code; moved.push({ from, to, uses: r.uses }); break; }
-        if (to === vs.filter((v) => !broken.has(v)).at(-1)) refused.push({ from, to, reason: r.reason });
-      }
+  // Which lineage each of the program's uses follows, read before anything
+  // moves, so a moved use isn't taken along another lineage after.
+  const now: Record<Id, Id> = {};
+  const sites = new Map<Id, Map<Id | null, Id[]>>();
+  for (const n of nodeValues(work.nodes)) {
+    if (!ownIds.has(n.id)) continue;
+    for (const v of new Set(pointsAt(n))) {
+      if (!lineagesOf(byLine, v).length || isTypeDef(work, v)) continue;
+      const l = followed(byLine, v, follows[n.id]);
+      if (l) now[n.id] = l;
+      const at = sites.get(v) ?? sites.set(v, new Map()).get(v)!;
+      at.set(l, [...(at.get(l) ?? []), n.id]);
     }
   }
-  return { own: { nodes: Object.fromEntries(nodeEntries(work.nodes).filter(([id]) => ownIds.has(id))), defs: own.defs }, moved, refused };
+  for (const [from, at] of sites) {
+    const say = (l: Id) => names[l] ?? layer<Names>({}, ...modules.map((m) => m.names))[byLine[l].at(-1)!] ?? l;
+    if (at.has(null)) {
+      refused.push({ from, to: from, reason: `it is a version of ${lineagesOf(byLine, from).map(say).join(" and ")}, and which of them it was taken from isn't known` });
+      continue;
+    }
+    const ls = [...at.keys()] as Id[];
+    if (ls.length > 1) {
+      refused.push({ from, to: from, reason: `the program uses it as both ${ls.map(say).join(" and ")}, and an upgrade moves every use of a version together` });
+      continue;
+    }
+    const vs = byLine[ls[0]];
+    // The newest that fits, else the next older one.
+    // A version its author's log marks broken isn't moved to (L114a).
+    for (const to of vs.slice(vs.indexOf(from) + 1).reverse().filter((v) => !broken.has(v))) {
+      const r = upgrade(work, from, to, pins, names, types);
+      if (r.ok) { work = r.code; moved.push({ from, to, uses: r.uses, lineage: ls[0] }); break; }
+      if (to === vs.filter((v) => !broken.has(v)).at(-1)) refused.push({ from, to, reason: r.reason });
+    }
+  }
+  return { own: { nodes: Object.fromEntries(nodeEntries(work.nodes).filter(([id]) => ownIds.has(id))), defs: own.defs }, moved, refused, follows: { ...follows, ...now } };
 }
 
 // The names a program shows after an upgrade (SHARING.md §5, L112). Names
@@ -676,7 +719,7 @@ export function upgradeNames(moved: Moved[], modules: Module[], own: Names, take
 // had. Content addressing shares what two versions have in common. Nothing
 // is offered from it; the program's modules offer.
 export const STORE = "store";
-export function addToStore(store: Module | null, own: Code, modules: Module[]): Module {
+export function addToStore(store: Module | null, own: Code, modules: Module[], follows: Record<Id, Id> = store?.follows ?? {}): Module {
   const from = [...modules, ...(store ? [store] : [])];
   const code = merge(...from.map((m) => m.code), own);
   const inModules = (d: Id) => from.some((m) => m.code.nodes[d]);
@@ -703,12 +746,14 @@ export function addToStore(store: Module | null, own: Code, modules: Module[]): 
     std: { ...(store?.std ?? {}), ...baseVersions(code, defs) },
     lineages,
     ...(store?.authors ? { authors: store.authors } : {}),
+    ...(Object.keys(follows).length ? { follows: Object.fromEntries(Object.entries(follows).filter(([id]) => own.nodes[id])) } : {}),
   };
 }
 
-// The version before `current` that the store kept, in its lineage.
-export function previousVersion(store: Module, current: Id): Id | null {
-  const l = lineageOf(store.lineages ?? {}, current);
+// The version before `current` that the store kept, in the lineage it
+// follows (`lineage`, else the only one it can be).
+export function previousVersion(store: Module, current: Id, lineage?: Id): Id | null {
+  const l = followed(store.lineages ?? {}, current, lineage);
   if (!l) return null;
   const vs = store.lineages![l];
   const i = vs.indexOf(current);
@@ -732,8 +777,8 @@ export function migrationsIn(modules: Module[], code: Code): { from: Id; to: Id;
     const t = m.pins[d]?.type;
     if (t?.t !== "fn" || t.params.length !== 1 || t.params[0].t !== "con" || t.ret.t !== "con") continue;
     const from = t.params[0].id, to = t.ret.id;
-    const l = lineageOf(m.lineages ?? {}, from);
-    if (from !== to && l && l === lineageOf(m.lineages ?? {}, to) && isTypeDef(code, from)) out.push({ from, to, by: d });
+    const ls = m.lineages ?? {};
+    if (from !== to && lineagesOf(ls, from).some((l) => ls[l].includes(to)) && isTypeDef(code, from)) out.push({ from, to, by: d });
   }
   return out;
 }

@@ -13,7 +13,7 @@ import { Lang } from "../src/lang/dsl.ts";
 import { fillings, infer } from "../src/lang/infer.ts";
 import { CORE, HTML_MODULE, LIBRARY, PRELUDE } from "../src/lang/library.ts";
 import { base, baseNames, checkOptions, loadProgram } from "../src/lang/load.ts";
-import { addToStore, addVersions, adopt, makeModule, previousVersion, lineageOf, orderFreeHash, publishVersion, shapeOf, replacing, upgradeNames, upgradeOwn, publish, sameAs, sameLines, sameUpToOrder, upgrade, verify, type Module } from "../src/lang/modules.ts";
+import { addToStore, addVersions, pointsAt, adopt, makeModule, previousVersion, lineagesOf, followed, orderFreeHash, publishVersion, shapeOf, replacing, upgradeNames, upgradeOwn, publish, sameAs, sameLines, sameUpToOrder, upgrade, verify, type Module } from "../src/lang/modules.ts";
 import { buildPrelude } from "../src/lang/prelude-source.ts";
 import { printSaved } from "../src/saved.ts";
 import { library as listHelpers } from "../src/lang/programs.ts";
@@ -244,7 +244,7 @@ test("publishing a draft again after an edit adds a version to its lineage, keep
   const m = p2.module, v2 = p2.added[0].version;
   assert.notEqual(v2, v1);
   assert.deepEqual(m.lineages, { [area]: [v1, v2] });
-  assert.equal(lineageOf(m.lineages!, v1), area);
+  assert.deepEqual(lineagesOf(m.lineages!, v1), [area]);
   assert.deepEqual(m.exports, [v2]);
   assert.ok(m.code.defs.includes(v1), "the old version stays");
   assert.deepEqual(replacing(m), { [v2]: v1 });
@@ -310,6 +310,74 @@ test("publishing the same program twice is publishing it once, whatever versions
     assert.equal(m.names[ls[b].at(-1)!], "B");
   }
   assert.ok(m!.lineages![a].some((v) => m!.lineages![b].includes(v)));
+});
+
+// A program on one of the adds: `main` calls the version `v` with 5, and
+// what it gives is read from which version it calls now.
+const callerOf = (m: Module, v: Id) => {
+  const u = new Lang(merge(LIBRARY.code, m.code));
+  const main = u.def("main");
+  u.define(main, u.thunk(() => u.call(v, u.lit(5))));
+  const own: Code = { nodes: Object.fromEntries(nodeEntries(u.code.nodes).filter(([id]) => !LIBRARY.code.nodes[id] && !m.code.nodes[id])), defs: [main] };
+  return { own, called: (o: Code) => [...new Set(nodeValues(o.nodes).flatMap(pointsAt).filter((d) => m.code.defs.includes(d) || /^@/.test(d) && !LIBRARY.code.nodes[d]))] };
+};
+
+test("an upgrade moves a use along the lineage it was taken from, once, though its version is another lineage's too (I9041)", () => {
+  const { a, b, set, step } = twoAdds();
+  set(1, 2);
+  const v1 = step(null);
+  const [h1, h2] = [v1.module.lineages![a][0], v1.module.lineages![b][0]];
+  set(3, 1);
+  const m = step(v1.module).module;
+  const h3 = m.lineages![a][1];
+  // On B's first: to B's second, which is A's first, and no further.
+  const { own, called } = callerOf(m, h2);
+  const up1 = upgradeOwn(own, [m]);
+  assert.deepEqual(up1.moved.map((x) => [x.from, x.to, x.lineage]), [[h2, h1, b]]);
+  assert.deepEqual(called(up1.own), [h1]);
+  const up2 = upgradeOwn(up1.own, [m], {}, new Set(), up1.follows);
+  assert.deepEqual(up2.moved, []);
+  assert.deepEqual(up2.refused, []);
+  // What it follows is kept in the store, and read from there.
+  const store = addToStore(addToStore(null, own, [m]), up1.own, [m], up1.follows);
+  assert.deepEqual(Object.values(store.follows!), [b]);
+  assert.deepEqual(upgradeOwn(up1.own, [m], {}, new Set(), store.follows).moved, []);
+  // Not said, a version both lineages have is never guessed: kept, with why.
+  assert.equal(followed(m.lineages!, h1), null);
+  const unsaid = upgradeOwn(up1.own, [m], { [a]: "A", [b]: "B" });
+  assert.deepEqual(unsaid.moved, []);
+  assert.match(unsaid.refused[0].reason, /it is a version of A and B, and which of them it was taken from isn't known/);
+  // A program that says it follows A moves on to A's newest.
+  const asA = Object.fromEntries(Object.keys(up1.follows).map((id) => [id, a]));
+  assert.deepEqual(upgradeOwn(up1.own, [m], {}, new Set(), asA).moved.map((x) => [x.from, x.to]), [[h1, h3]]);
+  // Going back: B's version before, not A's.
+  assert.equal(previousVersion(store, h1, b), h2);
+  assert.equal(previousVersion(store, h1, a), null);
+});
+
+// upgrade(upgrade(P, M), M) = upgrade(P, M) along edits where lineages
+// meet, for a program following each lineage: it ends on that lineage's
+// newest, whatever the other has.
+test("upgrading twice is upgrading once, and ends on the followed lineage's newest (I9041)", () => {
+  const { a, b, set, step } = twoAdds();
+  set(1, 2);
+  let m = step(null).module;
+  const follow = { [a]: callerOf(m, m.lineages![a][0]), [b]: callerOf(m, m.lineages![b][0]) };
+  // Each says what it follows the first time it upgrades, with nothing to move.
+  const start = (l: Id) => { const r = upgradeOwn(follow[l].own, [m]); assert.deepEqual(r.moved, []); return { own: r.own, follows: r.follows }; };
+  let at: Record<Id, { own: Code; follows: Record<Id, Id> }> = { [a]: start(a), [b]: start(b) };
+  for (const [x, y] of [[3, 1], [1, 3], [2, 1], [1, 2]]) {
+    set(x, y);
+    m = step(m).module;
+    for (const l of [a, b]) {
+      const once = upgradeOwn(at[l].own, [m], {}, new Set(), at[l].follows);
+      const twice = upgradeOwn(once.own, [m], {}, new Set(), once.follows);
+      assert.deepEqual(twice.moved, [], `${x}, ${y}: following ${l === a ? "A" : "B"}`);
+      assert.deepEqual(twice.own, once.own);
+      assert.deepEqual(follow[l].called(once.own), [m.lineages![l].at(-1)]);
+      at = { ...at, [l]: { own: once.own, follows: once.follows } };
+    }
+  }
 });
 
 test("a published definition that is changed no longer matches its name", () => {

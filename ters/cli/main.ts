@@ -36,7 +36,7 @@ function holeSaid(code: Code, names: Names, at: Id): string {
 import { CheckCache } from "../src/lang/check-cache.ts";
 import { decidedStore, groupStore } from "../src/lang/library-store.ts";
 import { LIBRARY } from "../src/lang/library.ts";
-import { addToStore, lineageOf, pointsAt, previousVersion, publishVersion, sameLines, upgrade, upgradeNames, upgradeOwn, verify, withModulesHeld, type Module } from "../src/lang/modules.ts";
+import { addToStore, followed, lineagesOf, pointsAt, previousVersion, publishVersion, sameLines, upgrade, upgradeNames, upgradeOwn, verify, withModulesHeld, type Module } from "../src/lang/modules.ts";
 import { base, baseNames, loadProgram, optionsWith, programModules, programStore } from "../src/lang/load.ts";
 import { Aborted, equal, mainProblem, pageProblem, runMain, runProgram, showerFor, valueMain, type Value, type World } from "../src/lang/run.ts";
 import { Cells } from "../src/lang/cells.ts";
@@ -1263,20 +1263,30 @@ switch (command) {
     const logs = moduleLogs(path, store0);
     const usedNow = new Set(nodeValues(own.nodes).flatMap(pointsAt));
     for (const [v, why] of Object.entries(logs.broken)) if (usedNow.has(v)) console.log(`warn   ${p.names[v] ?? v} (${v}) is marked broken by its author: ${why}`);
-    if (up) r = upgradeOwn(own, modules, p.names, new Set(Object.keys(logs.broken)));
+    let follows = store0?.follows ?? {};
+    if (up) { r = upgradeOwn(own, modules, p.names, new Set(Object.keys(logs.broken)), follows); follows = r.follows; }
     else {
       const name = rest.find((a) => !a.startsWith("--")) ?? fail("downgrade needs the name of what to move back");
       const used = new Set(nodeValues(own.nodes).flatMap(pointsAt));
-      const current = [...used].find((d) => p.names[d] === name && store0 && lineageOf(store0.lineages ?? {}, d)) ?? fail(`${p.title} uses nothing named ${name} that its store has versions of`);
-      const back = previousVersion(store0!, current) ?? fail(`the store has no version of ${name} before this one`);
+      const current = [...used].find((d) => p.names[d] === name && store0 && lineagesOf(store0.lineages ?? {}, d).length) ?? fail(`${p.title} uses nothing named ${name} that its store has versions of`);
+      // Along the lineage its uses follow (I9041).
+      const said = new Set(nodeValues(own.nodes).filter((n) => pointsAt(n).includes(current)).map((n) => follows[n.id]).filter(Boolean));
+      const back = previousVersion(store0!, current, said.size === 1 ? [...said][0] : undefined) ?? fail(`the store has no version of ${name} before this one${said.size > 1 ? " that all its uses follow" : ""}`);
       const pins = Object.assign({}, ...modules.map((m) => m.pins));
       const u = upgrade(merge(...modules.map((m) => m.code), own), current, back, pins, p.names);
       if (!u.ok) fail(`${name} can't go back: ${u.reason}`);
       const ids = new Set(nodeIds(own.nodes));
-      r = { own: { nodes: Object.fromEntries(nodeEntries(u.code.nodes).filter(([id]) => ids.has(id))), defs: own.defs }, moved: [{ from: current, to: back, uses: u.uses }], refused: [] };
+      r = { own: { nodes: Object.fromEntries(nodeEntries(u.code.nodes).filter(([id]) => ids.has(id))), defs: own.defs }, moved: [{ from: current, to: back, uses: u.uses }], refused: [], follows };
     }
     for (const x of r.refused) console.log(`kept   ${p.names[x.from] ?? x.from}: the newest version can't take its place, ${x.reason}`);
-    if (!r.moved.length) { if (!r.refused.length) console.log("nothing to upgrade"); process.exitCode = r.refused.length ? 1 : 0; break; }
+    if (!r.moved.length) {
+      // What its uses follow is kept even when nothing moved (I9041), so a
+      // version a lineage shares later is still known as the one it took.
+      if (up && JSON.stringify(follows) !== JSON.stringify(store0?.follows ?? {})) writeFileSync(join(path, "store.json"), printSaved(addToStore(store0, own, modules, follows)));
+      if (!r.refused.length) console.log("nothing to upgrade");
+      process.exitCode = r.refused.length ? 1 : 0;
+      break;
+    }
     const code = base(merge(...modules.map((m) => m.code), r.own));
     const info = infer(code, p.names, undefined, p.options as Options);
     if (info.errors.length) fail(`after the ${command}, ${info.errors.length} error${info.errors.length === 1 ? "" : "s"}:\n${info.errors.map((e) => `  ${p.names[e.id] ?? e.id}: ${e.message}`).join("\n")}\nnothing written`);
@@ -1286,7 +1296,7 @@ switch (command) {
     if (failed.length) fail(`after the ${command}, ${failed.map((t) => t.name).join(", ")} fail${failed.length === 1 ? "s" : ""} (ters test says how); nothing written`);
     writeFileSync(join(path, "code.json"), printSaved(r.own));
     // Both versions into the store (SHARING.md §4b, L115).
-    const stored = addToStore(addToStore(store0, own, modules), r.own, modules);
+    const stored = addToStore(addToStore(store0, own, modules, follows), r.own, modules, follows);
     // The authors' keys pinned the first time the program took a lineage.
     const authors = { ...logs.authors, ...(store0?.authors ?? {}) };
     writeFileSync(join(path, "store.json"), printSaved(Object.keys(authors).length ? { ...stored, authors } : stored));
@@ -1300,8 +1310,9 @@ switch (command) {
     if (JSON.stringify(nn.names) !== JSON.stringify(ownNames)) writeFileSync(namesFile, printSaved(nn.names));
     if (up && nn.renamed.length) console.log(`names  the author renamed ${nn.renamed.map((x) => `${x.from} → ${x.to}`).join(", ")}: ${take ? "taken" : "your names kept (--take-names takes theirs)"}`);
     for (const m of r.moved) {
-      const l = modules.map((x) => x.lineages ?? {}).find((ls) => lineageOf(ls, m.to));
-      const n = l ? l[lineageOf(l, m.to)!].indexOf(m.to) + 1 : 0;
+      const ls: Record<string, string[]> = Object.assign({}, ...modules.map((x) => x.lineages ?? {}));
+      const l = m.lineage ?? followed(ls, m.to);
+      const n = l ? ls[l].indexOf(m.to) + 1 : 0;
       console.log(`moved  ${nn.names[m.to] ?? p.names[m.to] ?? m.to} to version ${n} (${m.uses} use${m.uses === 1 ? "" : "s"})`);
     }
     break;
