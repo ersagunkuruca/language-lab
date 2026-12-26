@@ -17,7 +17,7 @@
   "ters/test/palette.test.ts": 175.4,
   "compiler/test/c-page.test.ts": 169.8,
   "ters/test/mcp.test.ts": 161.5,
-  "ters/test/resolve-once.test.ts": 160.4,
+  "ters/test/resolve-once.test.ts": 36,
   "compiler/test/lab-wasi.test.ts": 157.7,
   "ters/test/check-once.test.ts": 156.9,
   "compiler/test/branches.test.ts": 141.5,

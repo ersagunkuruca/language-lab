@@ -9,7 +9,7 @@ import { checkOnce, infer, inferEdited } from "../src/lang/infer.ts";
 import { resolveArithmetic } from "../src/lang/arith.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { checkOptions, loadProgram } from "../src/lang/load.ts";
-import { showIn } from "../src/lang/types.ts";
+import { shownIn } from "../src/lang/types.ts";
 import type { Node } from "../src/model.ts";
 import { copyNodes, derivedFrom, nodeIds, withNodes } from "../src/model.ts";
 import { defOf, seen } from "./resolve-seen.ts";
@@ -29,7 +29,10 @@ for (const example of ["numbers", "calc", "greenhouse-page"]) test(`${example}: 
     assert.ok(edited, "checked over the check before");
     [code, info] = [next, edited];
   }
-  const show = (r: ReturnType<typeof resolveArithmetic>) => seen(r.code, code, r.names, (id) => { const t = r.info.typeOf.get(id); return t ? showIn(t, names, r.info.subst) : ""; });
+  const show = (r: ReturnType<typeof resolveArithmetic>) => {
+    const type = shownIn(r.info.subst);
+    return seen(r.code, code, r.names, (id) => { const t = r.info.typeOf.get(id); return t ? type(t, names) : ""; });
+  };
   const onLibrary = show(resolveArithmetic(code, info, names));
   checkOnce(null);
   try {
