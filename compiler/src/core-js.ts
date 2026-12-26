@@ -44,6 +44,7 @@ import { ownedTables } from "./owned-tables.ts";
 import { envSet, zeroParts } from "./zero-parts.ts";
 import { ARITH, ARRAY_OPS, BYTES_V, FALSE, FIRST, HTML_V, PAIR_V, S, SECOND, TRUE } from "../../ters/src/lang/std.ts";
 import { FLOAT32_V, LIBRARY } from "../../ters/src/lang/library.ts";
+import { FILLED } from "./fill-arrays.ts";
 import { STD_IMPL, STD_MANY } from "../../ters/src/lang/std-impl.ts";
 import { toList, type Runtime } from "../../ters/src/lang/run.ts";
 import { fusedProgram } from "./handlers.ts";
@@ -170,7 +171,6 @@ const LITERAL = /^(?:\(?-?(?:[\d.]+(?:e[+-]?\d+)?n?|Infinity|NaN)\)?|true|false|
 const THROWS = /\bR\.(?!FAIL\b|stop\(|step\(|mod\(|remk\(|remv\(|quov\()|\brt\d+\(|\bw\d+\(|\btry\b|\bthrow\b|\byield\b/;
 
 // `only`: the functions printed (reachedFuncs), the rest left out.
-const FILLED = /^filled(·|$)/;
 // Whether the bracket x opens with is the one it ends with (text in
 // quotes skipped): `(yield [f, [a]])`, not `(yield [f, [a]]) + (yield [g, [b]])`.
 function closesLast(x: string): boolean {
@@ -585,7 +585,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // starts from an empty array with room for that many (C303).
     function filledFrom(e: Extract<SExpr, { k: "call" }>, xs: string[], out: string[], d: string): string[] {
       const [a0, a1] = e.args;
-      if (!FILLED.test(ir.funcs[e.fn].name) || xs.length < 3 || a0?.k !== "rt" || !/^array\.empty\.a\d+$/.test(a0.fn) || !((a1?.k === "num" || a1?.k === "int") && Number(a1.v) === 0)) return xs;
+      if (!FILLED.has(ir.funcs[e.fn].def) || xs.length < 3 || a0?.k !== "rt" || !/^array\.empty\.a\d+$/.test(a0.fn) || !((a1?.k === "num" || a1?.k === "int") && Number(a1.v) === 0)) return xs;
       const n = named(xs[2], out, d);
       return [`R.emptyFor(${n})`, xs[1], n, ...xs.slice(3)];
     }
