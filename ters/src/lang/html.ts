@@ -504,7 +504,7 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
           let kicks = 0;
           const node = watch(e, "render", () => {
             cells.read(kick);
-            render(e, viewOf(m.call, a.fields[0]), m.call, () => { if (!node.disposed) cells.write(kick, ++kicks); });
+            render(e, viewOf(m.call, a.fields[0]), m.call, () => { if (!node.disposed) cells.write(kick, ++kicks); }, m.within);
           }, (byTime) => late(e, "render", byTime));
         } else if (a.tag === HTML_V.listeningWhile) {
           // Read by the listen beside it.
@@ -539,7 +539,7 @@ const TYPED = new Set(["input", "textarea", "select"]);
 // What renders a frame on a canvas (frame-render.ts), given by a page that
 // renders one (page.ts, and a compiled page's script: core-js.ts
 // corePageScript), so a page that renders none carries none of it.
-type Render = (e: El, v: Value | null, call: Mount["call"], redraw?: () => void) => void;
+type Render = (e: El, v: Value | null, call: Mount["call"], redraw?: () => void, within?: number) => void;
 let RENDER: Render | undefined;
 export const useRender = (f: Render): void => { RENDER = f; };
 

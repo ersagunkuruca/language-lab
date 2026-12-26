@@ -199,7 +199,7 @@ export function runTests(code: Code, info: Info, names: Names, defs: Id[], saved
   };
   // One runner for every test, so a value the program defines is worked out
   // once for them all: glider-page's land takes over a minute, and each law
-  // made its own (I9060). A test that stopped on an error leaves its runner
+  // made its own (I9070). A test that stopped on an error leaves its runner
   // mid-run, so the next has a new one.
   let failed: string[] = [], runner: ReturnType<typeof makeRunner> | undefined;
   return defs.filter((d) => tests.has(d) || (saved[d] ?? []).some((x) => x.answer !== undefined || x.main)).map((d) => {

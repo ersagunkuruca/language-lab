@@ -3923,6 +3923,13 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
   // the rest (Unit, Html, Event…) would only crowd the palette.
   const STD_SPLIT = ["std.bool", "std.list", "std.tuple2", "std.optional"];
   const splittable = dataTypes.filter((t) => !t.startsWith("std.") || STD_SPLIT.includes(t));
+  // A name nothing has typed, split as what it most likely is: one of the
+  // program's own types, then a List, an Optional, a pair or a Bool, which
+  // a name rarely is before something says so (I9060: Enter on `match xs`
+  // in a new function made xs a Bool), then the types modules publish.
+  const LIKELY = ["std.list", "std.optional", "std.tuple2", "std.bool"];
+  const chance = (t: Id) => (LIKELY.includes(t) ? LIKELY.indexOf(t) : t.startsWith("@") ? LIKELY.length : -1);
+  const likely = [...splittable].sort((a, b) => chance(a) - chance(b));
   for (const b of h.scope) {
     const bt = subst.resolve(b.type);
     if (bt.t === "con" && dataTypes.includes(bt.id)) {
@@ -3952,7 +3959,7 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
       // Nothing says what it is yet (a new input, say): splitting it by the
       // cases of a type is what says so. Checked like any filling that pins
       // a variable down.
-      for (const type of splittable) {
+      for (const type of likely) {
         const td = code.nodes[(code.nodes[type] as NodeOf<"def">).body!] as NodeOf<"typedef">;
         const s = subst.trial(true);
         try { s.unify(bt, { t: "con", id: type, args: td.params.map(() => s.fresh()) }); } catch (e) { if (e instanceof TypeError) continue; throw e; }

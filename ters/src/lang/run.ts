@@ -1945,7 +1945,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
           // A value known to end is worked out under no `with fuel`: it
           // spends none, and what may fail runs directly only without one.
           // First asked for inside a fuel, glider-page's land took twice as
-          // long (I9060). One that may not end is still the fuel's to stop.
+          // long (I9070). One that may not end is still the fuel's to stop.
           const around = ambient, was = directFuel;
           if (!info.divergent.has(target)) { ambient = null; directFuel = null; }
           rt.valuing?.(target, true);

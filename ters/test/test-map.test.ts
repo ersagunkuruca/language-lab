@@ -86,13 +86,15 @@ test("a file that never ends is stopped, with what it started, and fails", async
   }
 });
 
-// A file is stopped at 480 s, or at twice its last time up to 12 minutes:
-// a sound file near 480 s passed it on a loaded runner (11-23).
-test("a file's time limit is 480 s, or twice its last time up to 720 s", () => {
+// A file is stopped at 480 s, or at three times its last time up to 12
+// minutes: a sound file near 480 s passed it on a loaded runner (11-23),
+// and one's times differ 2.8 times between runners (I9057).
+test("a file's time limit is 480 s, or three times its last time up to 720 s", () => {
   assert.equal(limitFor(undefined), 480);
   assert.equal(limitFor(30), 480);
-  assert.equal(limitFor(293.3), 587);
-  assert.equal(limitFor(480), 720);
+  assert.equal(limitFor(200), 600);
+  assert.equal(limitFor(236), 708);
+  assert.equal(limitFor(293.3), 720);
 });
 
 // With every sweep in full (I368): twice the file's last full run, up to

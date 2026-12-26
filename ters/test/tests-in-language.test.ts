@@ -143,7 +143,7 @@ test("a function over any number that divides is tried at fractions", () => {
 });
 
 // Every test runs on one runner, so a value they share is worked out once:
-// glider-page's land takes over a minute, and each law made its own (I9060).
+// glider-page's land takes over a minute, and each law made its own (I9070).
 test("a value two tests read is worked out once", () => {
   const k = new Lang(LIBRARY.code);
   const land = k.def("land"), one = k.def("is itself"), two = k.def("is 100");
