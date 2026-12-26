@@ -679,12 +679,10 @@ html.scrubbing, html.scrubbing * { cursor: ew-resize !important; user-select: no
 .tgraph .rg.picked { stroke: var(--accent); stroke-width: 2; }
 .tgraph .marquee { fill: var(--accent); fill-opacity: .08; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
 .tgraph .lit > .pill, .tgraph .lit > .cn, .tgraph .src.lit { stroke: var(--accent); stroke-width: 2; }
-.ctx-menu { position: fixed; z-index: 50; width: 310px; max-height: 440px; overflow: auto; padding: 6px; background: var(--panel); border: 0; border-radius: 14px; box-shadow: var(--float); }
-.ctx-item { display: block; width: 100%; text-align: left; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--fg); font: 13px var(--font-ui); cursor: pointer; }
-.ctx-item:hover:not(:disabled), .ctx-item:focus-visible { background: var(--tone); }
-.ctx-item:disabled { color: var(--muted); cursor: default; }
-.ctx-why { display: block; margin-top: 1px; font-size: 11.5px; line-height: 1.35; color: var(--muted); }
-.ctx-why.cant { font-style: italic; }
+.ctx-menu { position: fixed; z-index: 50; min-width: 190px; max-width: 310px; max-height: 440px; overflow: auto; padding: 6px; background: var(--panel); border: 0; border-radius: 14px; box-shadow: var(--float); }
+.ctx-item { display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--fg); font: 13px var(--font-ui); cursor: pointer; }
+.ctx-item:hover:not([aria-disabled]), .ctx-item:focus-visible { background: var(--tone); }
+.ctx-item[aria-disabled] { color: var(--muted); cursor: default; }
 .answers-l li.at { font-weight: 600; }
 .answers-l li.at::marker { content: "▶ "; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

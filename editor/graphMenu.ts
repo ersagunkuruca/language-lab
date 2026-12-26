@@ -70,8 +70,9 @@ export function graphMenu(host: GraphMenuHost) {
     const { kind, id } = m.target;
     const picked = graph()?.picked() ?? [];
     const inGraph = !m.blocks;
-    // What an item does, or why it can't, is written under it: a tooltip
-    // never shows on a greyed item, nor on a phone.
+    // One line each: what an item does, or why it can't, is its tooltip
+    // (Ersagun 2026-12-26). A greyed item is aria-disabled, not disabled,
+    // so pressing it, on a phone too, can say why in the status line.
     // `disabled` can be a check to run when the item is pointed at: an edit
     // tried against the whole program takes a few hundred milliseconds, and
     // a menu asks several (Ersagun 2026-11-01: the menu was slow). Until it
@@ -80,8 +81,9 @@ export function graphMenu(host: GraphMenuHost) {
     const gen = ++menuGen;
     const item = (label: string, act: string, hint = "", disabled?: string | (() => string | undefined)) => {
       const now = typeof disabled === "function" ? undefined : disabled;
-      const why = now || hint ? h("span", { class: `ctx-why${now ? " cant" : ""}` }, now ? `Can't: ${now}` : hint) : null;
-      const b = h("button", { class: "ctx-item", type: "button", role: "menuitem", "data-menu": act, "data-target": id, disabled: !!now }, label, why) as HTMLButtonElement;
+      const b = h("button", { class: "ctx-item", type: "button", role: "menuitem", "data-menu": act, "data-target": id, title: hint || undefined }, label) as HTMLButtonElement;
+      const refuse = (r: string) => { b.setAttribute("aria-disabled", "true"); b.title = `Can't: ${r}`; };
+      if (now) refuse(now);
       if (typeof disabled === "function") {
         let done = false;
         const check = () => {
@@ -90,9 +92,7 @@ export function graphMenu(host: GraphMenuHost) {
           // A check that throws can't do it either (BACKLOG I123).
           let r: string | undefined;
           try { r = disabled(); } catch (e) { r = (e as Error).message; }
-          if (!r) return;
-          b.disabled = true;
-          if (why) { why.className = "ctx-why cant"; why.textContent = `Can't: ${r}`; } else b.append(h("span", { class: "ctx-why cant" }, `Can't: ${r}`));
+          if (r) refuse(r);
         };
         // Checked when pointed at or reached by the keyboard, not all at
         // once: each tries the edit on the whole program, a few hundred
@@ -240,7 +240,7 @@ export function graphMenu(host: GraphMenuHost) {
       rows.splice(0, rows.length, ...first, h("div", { class: "ctx-sep" }), ...rows.filter((r) => !first.includes(r)));
     }
     // Kept on the screen: at most as tall as its CSS lets it be (440px, then it scrolls).
-    const tall = kind === "hole" ? 420 : Math.min(440, 16 + rows.length * 58);
+    const tall = kind === "hole" ? 420 : Math.min(440, 16 + rows.length * 30);
     const left = Math.max(8, Math.min(m.x + 10, window.innerWidth - 330)), top = Math.max(8, Math.min(m.y + 10, window.innerHeight - tall - 8));
     return h("div", { class: "ctx-menu", role: "menu", style: `left:${left}px;top:${top}px` }, ...rows);
   }

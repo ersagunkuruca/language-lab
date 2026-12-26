@@ -2902,6 +2902,8 @@ document.addEventListener("pointerdown", (e) => {
 document.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
   const mi = t.closest<HTMLElement>("[data-menu]");
+  // A greyed item says why it can't, as its tooltip does.
+  if (mi?.getAttribute("aria-disabled")) { ui.menu = null; ui.note = mi.title; ui.refused = true; return render(); }
   if (mi) return menuAction(mi.dataset.menu!, mi.dataset.target || undefined);
   // A group's title in the blocks folds it, there and in the graph.
   const fold = t.closest<HTMLElement>(".blocks-wrap [data-fold]");
@@ -3070,7 +3072,7 @@ document.addEventListener("contextmenu", (e) => {
     ui.menu = { target: { kind: "space" }, x: e.clientX, y: e.clientY, world: { x: 0, y: 0 }, blocks: true };
     ui.query = "";
     render();
-    document.querySelector<HTMLElement>(".ctx-menu .ctx-item:not(:disabled)")?.focus();
+    document.querySelector<HTMLElement>(".ctx-menu .ctx-item:not([aria-disabled])")?.focus();
     return;
   }
   if (!id) return;
@@ -3081,7 +3083,7 @@ document.addEventListener("contextmenu", (e) => {
   ui.query = "";
   render();
   if (blocksKind(id) === "hole") document.getElementById("m-query")?.focus();
-  else document.querySelector<HTMLElement>(".ctx-menu .ctx-item:not(:disabled)")?.focus();
+  else document.querySelector<HTMLElement>(".ctx-menu .ctx-item:not([aria-disabled])")?.focus();
 });
 
 document.addEventListener("dblclick", (e) => {
@@ -3095,7 +3097,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && cancelPick()) return toProgram();
   if (e.key === "Escape" && ui.menu) { ui.menu = null; render(); return toProgram(); }
   if (ui.menu && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-    const items = [...document.querySelectorAll<HTMLElement>(".ctx-menu .ctx-item:not(:disabled)")];
+    const items = [...document.querySelectorAll<HTMLElement>(".ctx-menu .ctx-item:not([aria-disabled])")];
     if (items.length) {
       e.preventDefault();
       const at = items.indexOf(document.activeElement as HTMLElement);
