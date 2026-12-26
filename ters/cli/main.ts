@@ -1237,16 +1237,13 @@ switch (command) {
     if (r.added.length) {
       const key = signingKey(keyFile);
       let log = readLogFile(out);
-      for (const v of r.added) {
-        const l = lineageOf(lineages, v)!, i = lineages[l].indexOf(v);
+      for (const { lineage: l, version: v } of r.added) {
+        const i = lineages[l].indexOf(v);
         log = append(log, key, { kind: "current", lineage: l, version: v, ...(i > 0 ? { was: lineages[l][i - 1] } : {}) });
       }
       writeFileSync(logFile(out), JSON.stringify(log, null, 2) + "\n");
     }
-    for (const v of r.added) {
-      const l = lineageOf(lineages, v)!;
-      console.log(`${r.module.names[v] ?? v}: version ${lineages[l].indexOf(v) + 1}, ${v}`);
-    }
+    for (const { lineage: l, version: v } of r.added) console.log(`${p.names[l] ?? r.module.names[v] ?? v}: version ${lineages[l].indexOf(v) + 1}, ${v}`);
     if (!r.added.length) console.log("nothing changed since the last publish");
     break;
   }

@@ -98,7 +98,10 @@ test("members that call each other the same way are one definition, and publishi
   const { k, defs } = group({ base: [1, 1], calls: [[1, 1], [0, 0]] }, [0, 1], () => "f");
   const r = publishVersion(null, "twins", base(k.code), baseNames(k.names), defs, LIBRARY.code, LIBRARY.pins);
   assert.ok(r.ok, !r.ok ? r.reason : "");
-  assert.equal(r.added.length, 1);
+  // One version, in each draft's lineage (I9040): both are offered as it.
+  assert.deepEqual(r.added.map((x) => x.lineage), defs);
+  assert.equal(new Set(r.added.map((x) => x.version)).size, 1);
+  assert.deepEqual(r.module.exports, [r.added[0].version]);
   assert.equal(r.module.code.defs.length, 1);
   assert.equal(verify(r.module, LIBRARY.code, true), null);
   // Unfolding the same, whatever the group's size: one member calling
@@ -238,7 +241,7 @@ test("publishing a draft again after an edit adds a version to its lineage, keep
   k.define(area, k.fn(["r"], (r) => k.call(B.mul, k.call(B.mul, r, r), k.lit(3.14159))));
   const p2 = publishVersion(p1.module, "shapes", base(k.code), baseNames(k.names), [area], LIBRARY.code, LIBRARY.pins);
   assert.ok(p2.ok);
-  const m = p2.module, v2 = p2.added[0];
+  const m = p2.module, v2 = p2.added[0].version;
   assert.notEqual(v2, v1);
   assert.deepEqual(m.lineages, { [area]: [v1, v2] });
   assert.equal(lineageOf(m.lineages!, v1), area);
@@ -254,6 +257,59 @@ test("publishing a draft again after an edit adds a version to its lineage, keep
   const code = merge(LIBRARY.code, m.code, u.code);
   const up = upgrade(code, v1, replacing(m)[v2] === v1 ? v2 : v1, m.pins);
   assert.ok(up.ok && up.uses === 1);
+});
+
+// Fourth outside review (2026-12-26, I9040): a version can be in two
+// lineages. B's second version is A's first (both are `x + 1`), and
+// found from its version B was taken for A: publishing the same again
+// dropped B from the exports, and the log put B's version under A.
+const twoAdds = () => {
+  const k = new Lang(LIBRARY.code);
+  const a = k.def("A"), b = k.def("B");
+  const set = (x: number, y: number) => { k.define(a, k.fn(["x"], (v) => k.call(B.add, v, k.lit(x)))); k.define(b, k.fn(["x"], (v) => k.call(B.add, v, k.lit(y)))); };
+  const step = (prev: Module | null) => { const r = publishVersion(prev, "adds", base(k.code), baseNames(k.names), [a, b], LIBRARY.code, LIBRARY.pins); assert.ok(r.ok); return r; };
+  return { k, a, b, set, step };
+};
+
+test("a version two lineages share is each one's: publishing again offers both and adds nothing (I9040)", () => {
+  const { a, b, set, step } = twoAdds();
+  set(1, 2);
+  const v1 = step(null);
+  const [h1, h2] = [v1.module.lineages![a][0], v1.module.lineages![b][0]];
+  set(3, 1);
+  const v2 = step(v1.module);
+  const h3 = v2.module.lineages![a][1];
+  assert.deepEqual(v2.module.lineages, { [a]: [h1, h3], [b]: [h2, h1] });
+  assert.deepEqual(v2.added, [{ lineage: a, version: h3 }, { lineage: b, version: h1 }]);
+  assert.deepEqual(new Set(v2.module.exports), new Set([h3, h1]));
+  assert.deepEqual(v2.module.offers, [a, b]);
+  const again = step(v2.module);
+  assert.deepEqual(again.added, []);
+  assert.deepEqual(again.module, v2.module);
+  // A module saved before `offers` reads its lineages from its exports.
+  const { offers: _, ...old } = v2.module;
+  assert.deepEqual(step(old).module.exports, v2.module.exports);
+});
+
+// publish(publish(M, P), P) = publish(M, P), along edits that make the
+// lineages meet: B takes A's old body, the two swap, both go back. (Never
+// the same at once: publish refuses two definitions of one content.) A
+// publish takes about a second, so the steps are few and chosen.
+test("publishing the same program twice is publishing it once, whatever versions the lineages share (I9040)", () => {
+  const { a, b, set, step } = twoAdds();
+  let m: Module | null = null;
+  for (const [x, y] of [[1, 2], [3, 1], [1, 3], [2, 1], [1, 2]]) {
+    set(x, y);
+    const r = step(m), again = step(r.module);
+    assert.deepEqual(again.added, []);
+    assert.deepEqual(again.module, r.module);
+    m = r.module;
+    const ls = m.lineages!;
+    // Each lineage's newest is offered, and is its draft as it is now.
+    assert.deepEqual(new Set(m.exports), new Set([ls[a].at(-1), ls[b].at(-1)]));
+    assert.equal(m.names[ls[b].at(-1)!], "B");
+  }
+  assert.ok(m!.lineages![a].some((v) => m!.lineages![b].includes(v)));
 });
 
 test("a published definition that is changed no longer matches its name", () => {
