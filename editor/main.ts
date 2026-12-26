@@ -35,6 +35,7 @@ import * as T from "./typed.ts";
 import { typedGraph, type GraphView, type MenuTarget } from "./typedGraph.ts";
 import { builtinName, builtinOf, definitionOf } from "./define.ts";
 import { follow, type Pos } from "./canvas.ts";
+import { previewed } from "./preview.ts";
 import { edit, fileTag, gesturesTip, growing, h, head, tip, type Kid } from "./dom.ts";
 import { guide } from "./guide.ts";
 import { navigatorPanel } from "./navigator.ts";
@@ -1627,7 +1628,7 @@ function typedInspector(namer: Namer, p: Presentation, info: T.Info): HTMLElemen
       h("button", { class: "btn", type: "button", "data-act": "copy", title: "Ctrl+C; Ctrl+X cuts" }, "Copy"),
       h("button", { class: "btn", type: "button", "data-act": "t-replace", title: "Pick what goes here instead, from the palette" }, "Replace with…"),
       wrappable(id) ? h("button", { class: "btn", type: "button", "data-act": "t-wrap", title: "Put it inside a call or a function from the palette: it becomes one of its inputs" }, "Wrap in…") : null,
-      h("button", { class: "btn danger", type: "button", "data-act": "t-clear", title: "Leave a hole in its place" }, "Clear"),
+      previewed(h("button", { class: "btn danger", type: "button", "data-act": "t-clear", title: "Leave a hole in its place" }, "Clear"), () => ({ code: doc.code, def: ui.def, loose: doc.loose }), id, () => T.toHole(doc.code, doc.names.short, info, id)),
       isCall(n) && doc.code.nodes[n.fn].kind !== "lambda" ? h("button", { class: "btn", type: "button", "data-act": "t-swap", title: "Keep its inputs and pick another function that takes them" }, "Swap function…") : null,
       splittable.length || guessed.length ? h("button", { class: `btn${ui.mode === "split" ? " on" : ""}`, type: "button", "data-act": "split" }, "Split by cases…") : null));
     // A step of an action (print this, then that): its place in the order.

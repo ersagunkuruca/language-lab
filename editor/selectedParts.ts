@@ -11,6 +11,7 @@ import { LIBRARY } from "../ters/src/lang/library.ts";
 import { sameAs, type Same } from "../ters/src/lang/modules.ts";
 import * as T from "./typed.ts";
 import { edit, h, head } from "./dom.ts";
+import { previewed } from "./preview.ts";
 import type { Doc, UI } from "./main.ts";
 
 // Does the program's own code give any node a unit? The library's don't
@@ -63,7 +64,7 @@ export function selectedParts(host: SelectedHost) {
         edit("Add after", `A new ${word(row)} just after this`, { ok: true }, () => go(T.addItem(doc().code, doc().names.short, info, row, at + 1), true)),
         edit("Earlier", "Swap it with the one before", T.whyNotMove(row, at, at - 1) ? cant(T.whyNotMove(row, at, at - 1)!) : { ok: true }, () => go(T.moveItem(doc().code, doc().names.short, info, row, at, -1))),
         edit("Later", "Swap it with the one after", T.whyNotMove(row, at, at + 1) ? cant(T.whyNotMove(row, at, at + 1)!) : { ok: true }, () => go(T.moveItem(doc().code, doc().names.short, info, row, at, 1))),
-        edit("Remove", `Remove this ${word(row)}; the rest close up`, { ok: true }, () => go(T.removeItem(doc().code, doc().names.short, info, row, at)), "btn danger")));
+        previewed(edit("Remove", `Remove this ${word(row)}; the rest close up`, { ok: true }, () => go(T.removeItem(doc().code, doc().names.short, info, row, at)), "btn danger"), () => ({ code: doc().code, def: ui.def, loose: doc().loose }), id, () => T.removeItem(doc().code, doc().names.short, info, row, at))));
     }
     if (own) {
       if (!inRow) box.append(head(own.kind === "list" ? `List of ${own.items.length}` : `${own.items.length} inputs · ${of(own)}`, { file: "code" }));
