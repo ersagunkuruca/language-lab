@@ -7,6 +7,8 @@
 // position (a drag, a drop, a click at a point) stays in the browser check.
 
 import { readFileSync } from "node:fs";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
 import { Window } from "happy-dom";
 import { corePageRuntime, coreWorkletRuntime } from "../cli/web.ts";
@@ -27,6 +29,8 @@ const bundle = await build({
 // back, not made again (T14: about 5 s of each page). Only what checkStore
 // asks of IndexedDB: one store, put, and a cursor over it.
 const keptChecks = new Map<string, unknown>();
+// What is kept so far: the page writes them when it is idle, one every 200 ms.
+export const checksKept = () => [...keptChecks.keys()];
 const later = (f: () => void) => void setTimeout(f, 0);
 const indexedDB = {
   open() {
@@ -60,6 +64,13 @@ const indexedDB = {
 const js = bundle.outputFiles[0].text;
 // The page without its script and the web fonts, which happy-dom would fetch.
 const html = readFileSync(editor + "page.html", "utf8").replace("<script>/*SCRIPT*/</script>", "").replace(/<link[^>]*fonts\.googleapis[^>]*>/g, "");
+
+// A closed page is garbage, but Node leaves it until its heap is nearly
+// full: draws.test.ts, 48 pages, grew to 7.4 GB and slowed as it did, on a
+// runner with 16 GB and four files at once. Collected as each page closes,
+// it stays under 2 GB.
+setFlagsFromString("--expose-gc");
+const collect = runInNewContext("gc") as () => void;
 
 type El = HTMLElement;
 type Text = string | RegExp;
@@ -267,7 +278,7 @@ export function openEditor(saved?: string, kept: Record<string, string> = {}) {
     evaluate: <T,>(f: (arg?: never) => T, arg?: unknown) => inPage(f)(arg),
     locator: (selector: string, o: { hasText?: Text } = {}) => new Locator(selector, o.hasText),
     texts: (selector: string) => [...doc.querySelectorAll(selector)].map((e) => e.textContent ?? ""),
-    close: async () => { await window.happyDOM.abort(); await window.happyDOM.close(); },
+    close: async () => { await window.happyDOM.abort(); await window.happyDOM.close(); await sleep(0); collect(); },
   };
 }
 export type EditorPage = ReturnType<typeof openEditor>;

@@ -18,6 +18,7 @@ import { infer } from "../../ters/src/lang/infer.ts";
 import { B } from "../../ters/src/prelude.ts";
 import type { Id } from "../../ters/src/model.ts";
 import { coreModule, lowerCore } from "../src/core-js.ts";
+import { piece, planOf } from "../src/branches-rt.ts";
 
 const here = import.meta.dirname, ters = join(here, "../../ters/cli/ters.ts");
 const run = (args: string[], env: Record<string, string>, cwd?: string, timed = false): Promise<[string, string, number]> =>
@@ -303,6 +304,39 @@ test("a search whose first choice has one item with answers shares out its secon
   assert.deepEqual([side[0], side[2]], [want, 0]);
   assert.match(side[1], /branches on workers: [1-9]\d*\n/, slowStart);
   assert.deepEqual(alone, [want, "", 0]);
+});
+
+// The pieces of a search of n items by about m (one more for an odd one)
+// are every pair once, in order, and never more than PAIRS: a piece a pair
+// made both lists again each time, minutes for 2,000 by 2,000 (I9071).
+test("a search's pieces are its pairs in order, a bounded number of them (I9071)", () => {
+  for (const n of [1, 2, 5, 16, 17, 63, 64, 65, 400]) for (const m of [1, 2, 16, 17, 257, 400]) {
+    if (n * m === 1) continue;
+    const plan = planOf(n, m), got = ["0,0"], want: string[] = [], size = (i: number) => m + (i & 1);
+    for (let u = 0; u < plan.n; u++) {
+      const [a, b, c, d] = piece(u, plan);
+      for (let i = a; i < Math.min(b, n); i++) for (let j = c; j < Math.min(d, size(i)); j++) got.push(`${i},${j}`);
+    }
+    for (let i = 0; i < n; i++) for (let j = 0; j < size(i); j++) want.push(`${i},${j}`);
+    assert.deepEqual(got, want, `${n} by ${m}`);
+    assert.ok(plan.n < 256, `${n} by ${m}: ${plan.n} pieces`);
+  }
+});
+test("a search of 40 by 40 pairs gives its answers in order on workers and alone (I9071)", async () => {
+  const file = module(mkdtempSync(join(tmpdir(), "branches-")), (k) => {
+    const main = k.def("main");
+    k.define(main, k.thunk(() => k.call(S.print, k.call(SHOW_ANY, k.call(S.all, k.thunk(() =>
+      k.let("x", k.call(S.oneOf, k.call(INT_OPS.range, k.int(40))), (x) =>
+        k.let("w", k.call(B.mul, work(k, 300000, 1), k.lit(0)), (w) =>
+          k.let("y", k.call(S.oneOf, k.call(lib("reverse"), k.call(INT_OPS.range, k.int(40)))), (y) =>
+            k.if(k.call(S.equal, k.call(INT_OPS.bitAnd, k.call(INT_OPS.add, k.call(INT_OPS.mul, x, k.int(7)), y), k.int(31)), k.int(30)),
+              k.call(B.add, k.call(INT_OPS.toNumber, k.call(INT_OPS.add, k.call(INT_OPS.mul, x, k.int(100)), y)), w), k.call(S.fail)))))))))));
+    return main;
+  }, false);
+  assert.match(readFileSync(file, "utf8"), /R\.rt\("all\.search"/);
+  const want: number[] = [];
+  for (let x = 0; x < 40; x++) for (let y = 39; y >= 0; y--) if (((x * 7 + y) & 31) === 30) want.push(x * 100 + y);
+  for (const workers of ["3", "0"]) assert.deepEqual((await run([file], { TERS_WORKERS: workers })).slice(0, 1), [`[${want.join(", ")}]\n`], `${workers} workers`);
 });
 
 // A search met before the split choice keeps its own choices whole, and

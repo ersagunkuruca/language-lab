@@ -291,7 +291,7 @@ static inline int lab__i64_subv(int64_t a, int64_t b, int64_t *r) { *r = a - b; 
 static inline int lab__i64_mulv(int64_t a, int64_t b, int64_t *r) { return __builtin_mul_overflow(a, b, r) || *r < lab__min || *r > lab__max; }`;
 // A range's items as one int64 (C207p, range-choices.ts): the next in the
 // low 31 bits, the end in the 31 above, the range's length as `range`
-// takes it (2^31 items or more, tens of gigabytes as a list, out of memory). Split (C43): only the item a thread's run keeps, counting how
+// takes it (2^31 items or more, tens of gigabytes as a list, out of memory). Split (C43): only the items a thread's run keeps, counting how
 // many there were, as lab_split_N does for a list.
 const i64RangeC = (split: boolean) => `static inline int64_t lab__i64_range(double x) {
   double m = x != x || x <= 0 ? 0 : floor(x);
@@ -299,12 +299,36 @@ const i64RangeC = (split: boolean) => `static inline int64_t lab__i64_range(doub
   return (int64_t)m << 31;
 }${split ? `
 static int64_t lab__i64_range_split(double x) {
-  int64_t n = lab__i64_range(x) >> 31, j = lab__split;
+  int64_t n = lab__i64_range(x) >> 31, j = lab__split, hi = lab__split_hi;
   if (j < 0) return n << 31;
-  lab__split = lab__split2; lab__split2 = -1;
+  lab__split = lab__split2; lab__split_hi = lab__split2_hi; lab__split2 = -1;
   if (lab__seen < 0) lab__seen = n; else lab__seen2 = n;
-  return j < n ? ((j + 1) << 31) | j : 0;
+  return j < n ? ((hi < n ? hi : n) << 31) | j : 0;
 }` : ""}`;
+// The runs a search is cut into past its first (items 0 and 0), for n
+// items at its first choice and m at its second, where a run for each pair
+// would be too many, each making both lists again (I9071): as compiled
+// JavaScript's planOf and piece (branches-rt.ts). How many, and with room
+// for them, each run's items: the first choice's from ji to before ih, the
+// second's from jj to before jh.
+const planC = `#define LAB_PAIRS 256
+#define LAB_GROUPS 64
+static int64_t lab__plan(int64_t n, int64_t m, int64_t *ji, int64_t *ih, int64_t *jj, int64_t *jh) {
+  int64_t u = 0, i, j, step;
+#define LAB_RUN(a, b, c, d) { if (ji) { ji[u] = a; ih[u] = b; jj[u] = c; jh[u] = d; } u++; }
+  if (n < LAB_GROUPS) {
+    int64_t ways = (LAB_GROUPS + n - 1) / n;
+    step = (m + ways - 1) / ways;
+    for (i = 0; i < n; i++) for (j = 0; j < m; j += step)
+      if (i || j || step > 1) LAB_RUN(i, i + 1, i || j ? j : 1, j + step >= m ? INT64_MAX : j + step)
+    return u;
+  }
+  step = (n + LAB_GROUPS - 1) / LAB_GROUPS;
+  if (m > 1) LAB_RUN(0, 1, 1, INT64_MAX)
+  for (i = 1; i < n; i += step) LAB_RUN(i, i + step, 0, INT64_MAX)
+  return u;
+#undef LAB_RUN
+}`;
 // std's Table's runtime functions, one copy per table type (C63h).
 const TABLE_FN = /^table\.(\w+)\.t(\d+)(?:\.e(\d+))?$/;
 const LIST_TEXT = "std.list<type.string<>>", OPTION_TEXT = "std.optional<type.string<>>", OPTION_INT = "std.optional<type.int<>>", LIST_INT = "std.list<type.int<>>", BYTES_T = "std.bytes<>", FILE_INFO_T = "std.file info<>", FILE_KIND_T = "std.file kind<>", LOCALE_T = "std.locale<>", OPTION_BYTES = "std.optional<std.bytes<>>";
@@ -4557,24 +4581,32 @@ static ${R} lab_both_${gi}(${params}) {
   // all pass and any pass (C202b) likewise from the first item, the
   // answer the first test that decides (fails for all, passes for any),
   // or one that fails before it the failure.
-  // The split a thread's search takes the item of at its first choice (-1:
-  // all of them), and how many that choice had, then each list type's
-  // split: the list of that one item, or none past the last.
+  // The split a thread's search takes the items of at its first choice
+  // (from lab__split, or -1 for all, to before lab__split_hi), and how many
+  // that choice had, then each list type's split: the list of those items,
+  // or none past the last.
   function splitC(TL: string): string {
     // A count, an all or (C43i) a first splits by its first two choices (C43 deeper
-    // splits): lab__split2 the item kept at the second, taken up once the
+    // splits): lab__split2 the items kept at the second, taken up once the
     // first is split, and lab__seen2 how many that one had.
-    return [`static ${TL}int64_t lab__split = -1, lab__seen = -1, lab__split2 = -1, lab__seen2 = -1;
+    return [`static ${TL}int64_t lab__split = -1, lab__seen = -1, lab__split2 = -1, lab__seen2 = -1, lab__split_hi = 0, lab__split2_hi = 0;
+${planC}
 static double lab_split_hold(void) { double j = (double)lab__split; lab__split = -1; return j; }
 static double lab_split_give(double j) { lab__split = (int64_t)j; return 0; }`, ...[...splitLists.values()].map(({ n, t }) => {
       const c = t.cases.findIndex((x) => x.fields.length > 0), nil = `(&${cname(t, 1 - c)})`, C = cname(t, c);
       const ri = t.cases[c].fields.findIndex((x) => x.t === t), hi = 1 - ri, h = t.cases[c].fields[hi].t;
       return `static lab_cell *lab_split_${n}(lab_cell *l) {
   if (lab__split < 0) return l;
-  int64_t j = lab__split, m = 0;
-  lab_cell *got = ${nil}, *p;
-  lab__split = lab__split2; lab__split2 = -1;
-  for (p = l; p->tag == ${c}; p = ((${C} *)p)->f${ri}) if (m++ == j) { got = lab_new(sizeof(${C}), ${tnum.get(t.key)}, ${c}); ((${C} *)got)->f${hi} = ${dup(h, `((${C} *)p)->f${hi}`)}; ((${C} *)got)->f${ri} = ${nil}; }
+  int64_t j = lab__split, to = lab__split_hi, m = 0;
+  lab_cell *got = ${nil}, *last = 0, *p;
+  lab__split = lab__split2; lab__split_hi = lab__split2_hi; lab__split2 = -1;
+  for (p = l; p->tag == ${c}; p = ((${C} *)p)->f${ri}, m++) {
+    if (m < j || m >= to) continue;
+    lab_cell *x = lab_new(sizeof(${C}), ${tnum.get(t.key)}, ${c});
+    ((${C} *)x)->f${hi} = ${dup(h, `((${C} *)p)->f${hi}`)}; ((${C} *)x)->f${ri} = ${nil};
+    if (last) ((${C} *)last)->f${ri} = x; else got = x;
+    last = x;
+  }
   if (lab__seen < 0) lab__seen = m; else lab__seen2 = m;
   lab_drop(l);
   return got;
@@ -4611,10 +4643,10 @@ static double lab_split_give(double j) { lab__split = (int64_t)j; return 0; }`, 
     } else joined = "  for (r = seq[0], k = 1; k < m; k++) r = lab_int_add(r, seq[k]);";
     // The runs: the first choice's item ji, and the second's jj (-1: all
     // of them), each its answer and how many its second choice had.
-    return `${join}typedef struct { lab_cell *f; ${T} *out; char *bad; int64_t *ji, *jj, *seen; int64_t next, lo; } ${J};
+    return `${join}typedef struct { lab_cell *f; ${T} *out; char *bad; int64_t *ji, *jj, *ih, *jh, *seen; int64_t next, lo; } ${J};
 static void lab_par_cone_${n}(${J} *j, int64_t k) {
   lab_cell *f = lab_dup(j->f);
-  lab__split = j->ji[k]; lab__split2 = j->jj[k]; lab__seen = -1; lab__seen2 = -1;
+  lab__split = j->ji[k]; lab__split_hi = j->ih[k]; lab__split2 = j->jj[k]; lab__split2_hi = j->jh[k]; lab__seen = -1; lab__seen2 = -1;
   j->out[k] = ${call("f")};
   j->seen[k] = lab__seen2;
   lab__split = -1; lab__split2 = -1;
@@ -4634,14 +4666,14 @@ static void lab_par_cwork_${n}(void *p) {
   lab_stop_at = was;` : ""}
 }
 static ${J} lab_par_cjobs_${n}(lab_cell *f, int64_t m) {
-  ${J} j = { f, malloc((size_t)(m ? m : 1) * sizeof(${T})), malloc((size_t)(m ? m : 1)), malloc((size_t)(m ? m : 1) * 8), malloc((size_t)(m ? m : 1) * 8), malloc((size_t)(m ? m : 1) * 8), 0, 0 };
-  if (!j.out || !j.bad || !j.ji || !j.jj || !j.seen) lab_oom();
+  ${J} j = { f, malloc((size_t)(m ? m : 1) * sizeof(${T})), malloc((size_t)(m ? m : 1)), malloc((size_t)(m ? m : 1) * 8), malloc((size_t)(m ? m : 1) * 8), malloc((size_t)(m ? m : 1) * 8), malloc((size_t)(m ? m : 1) * 8), malloc((size_t)(m ? m : 1) * 8), 0, 0 };
+  if (!j.out || !j.bad || !j.ji || !j.jj || !j.ih || !j.jh || !j.seen) lab_oom();
   memset(j.bad, 1, (size_t)m);
   return j;
 }
 static void lab_par_cfree_${n}(${J} *j, int all) {
   if (all) for (int64_t k = 0; k < j->next; k++) if (!j->bad[k]) ${drop1("j->out[k]")}
-  free(j->out); free(j->bad); free(j->ji); free(j->jj); free(j->seen);
+  free(j->out); free(j->bad); free(j->ji); free(j->jj); free(j->ih); free(j->jh); free(j->seen);
 }
 // Runs m jobs: here in turn till the search has taken a millisecond, then
 // the rest on the threads (par 1; -1 when what it holds can't be shared),
@@ -4681,16 +4713,16 @@ static ${T} lab_par_search_${n}(lab_cell *f) {
   size_t mk = lab_mk_n;
   // A search inside a piece of another (a first in an all's body) leaves
   // that one's split and counts as they were, its own pieces' too (I829).
-  int64_t was = lab__split, was2 = lab__split2, outer = lab__seen, outer2 = lab__seen2;
+  int64_t was = lab__split, was2 = lab__split2, wasH = lab__split_hi, was2H = lab__split2_hi, outer = lab__seen, outer2 = lab__seen2;
   lab_cell *h = lab_dup(f);
   ${T} r = lab_par_search_in_${n}(f);
-  lab__split = was; lab__split2 = was2; lab__seen = outer; lab__seen2 = outer2;
+  lab__split = was; lab__split2 = was2; lab__split_hi = wasH; lab__split2_hi = was2H; lab__seen = outer; lab__seen2 = outer2;
   lab_unshare(mk);
   lab_drop(h);
   return r;
 }
 static ${T} lab_par_search_in_${n}(lab_cell *f) {
-  int64_t was = lab__split, was2 = lab__split2, outer = lab__seen, outer2 = lab__seen2, n1, m0, k, i, m, b;
+  int64_t was = lab__split, was2 = lab__split2, wasH = lab__split_hi, was2H = lab__split2_hi, outer = lab__seen, outer2 = lab__seen2, n1, m0, k, i, m, b;
   int par = 0, always = lab_par_always;
   lab_par_always = 0;
   struct timespec t0;
@@ -4699,21 +4731,38 @@ static ${T} lab_par_search_in_${n}(lab_cell *f) {
   ${T} *seq;
   clock_gettime(CLOCK_MONOTONIC, &t0);
   if (always) t0.tv_sec -= 3600;
-  lab__split = 0; lab__split2 = 0; lab__seen = -1; lab__seen2 = -1;
+  lab__split = 0; lab__split_hi = 1; lab__split2 = 0; lab__split2_hi = 1; lab__seen = -1; lab__seen2 = -1;
   r = ${call("g")};
   n1 = lab__seen; m0 = lab__seen2;
-  lab__split = was; lab__split2 = was2; lab__seen = outer; lab__seen2 = outer2;
+  lab__split = was; lab__split2 = was2; lab__split_hi = wasH; lab__split2_hi = was2H; lab__seen = outer; lab__seen2 = outer2;
   if (lab_st) { lab_drop(f); return ${zero(t)}; }
   if (n1 < 1) n1 = 1;
   if (m0 < 1) m0 = 1;
   if (n1 == 1 && m0 == 1) { lab_drop(f); return r; }
-  ${J} a = lab_par_cjobs_${n}(f, n1 - 1), c;
-  for (k = 0; k < n1 - 1; k++) { a.ji[k] = k + 1; a.jj[k] = 0; }
+  ${J} a, c;
+  // Many of them: some at a time (lab__plan), in one round.
+  if (n1 * m0 > LAB_PAIRS) {
+    m = lab__plan(n1, m0, 0, 0, 0, 0);
+    a = lab_par_cjobs_${n}(f, m);
+    lab__plan(n1, m0, a.ji, a.ih, a.jj, a.jh);
+    if (lab_par_crun_${n}(&a, m, &par, &t0)) { lab_par_cfree_${n}(&a, 1); goto again; }
+    seq = malloc((size_t)(m + 1) * sizeof(${T}));
+    if (!seq) lab_oom();
+    for (seq[0] = r, k = 0; k < m; k++) seq[k + 1] = a.out[k];
+    m++;
+${joined}
+    free(seq);
+    lab_par_cfree_${n}(&a, 0);
+    lab_drop(f);
+    return r;
+  }
+  a = lab_par_cjobs_${n}(f, n1 - 1);
+  for (k = 0; k < n1 - 1; k++) { a.ji[k] = k + 1; a.jj[k] = 0; a.ih[k] = k + 2; a.jh[k] = 1; }
   if (lab_par_crun_${n}(&a, n1 - 1, &par, &t0)) { lab_par_cfree_${n}(&a, 1); goto again; }
   // Each second choice's other items, by first item, in order.
   for (m = m0 - 1, k = 0; k < n1 - 1; k++) m += a.seen[k] > 1 ? a.seen[k] - 1 : 0;
   c = lab_par_cjobs_${n}(f, m);
-  for (i = 0, b = 0; i < n1; i++) for (k = 1; k < (i ? a.seen[i - 1] : m0); k++) { c.ji[b] = i; c.jj[b] = k; b++; }
+  for (i = 0, b = 0; i < n1; i++) for (k = 1; k < (i ? a.seen[i - 1] : m0); k++) { c.ji[b] = i; c.jj[b] = k; c.ih[b] = i + 1; c.jh[b] = k + 1; b++; }
   if (lab_par_crun_${n}(&c, m, &par, &t0)) { lab_par_cfree_${n}(&a, 1); lab_par_cfree_${n}(&c, 1); goto again; }
   seq = malloc((size_t)(n1 + m) * sizeof(${T}));
   if (!seq) lab_oom();
@@ -4730,7 +4779,7 @@ again:
   ${drop1("r")}
   lab__split = -1; lab__split2 = -1;
   r = ${call("f")};
-  lab__split = was; lab__split2 = was2; lab__seen = outer; lab__seen2 = outer2;
+  lab__split = was; lab__split2 = was2; lab__split_hi = wasH; lab__split2_hi = was2H; lab__seen = outer; lab__seen2 = outer2;
   return r;
 }`;
   }
@@ -4750,10 +4799,10 @@ again:
   function firstSearchC(p: { n: number; tf: FType }, stops: boolean, fuelled: boolean): string {
     const { n, tf } = p, J = `lab_par_fjob_${n}`, call = (f: string) => `((${fname.get(tf.key)})((lab_closure *)${f})->code)(${f})`;
     const t = tf.result, T = ty(t);
-    return `typedef struct { lab_cell *f; ${T} *out; char *bad; int64_t *ji, *jj, *seen; int64_t next, stop, n; } ${J};
+    return `typedef struct { lab_cell *f; ${T} *out; char *bad; int64_t *ji, *jj, *ih, *jh, *seen; int64_t next, stop, n; } ${J};
 static void lab_par_fone_${n}(${J} *j, int64_t k) {
   lab_cell *f = lab_dup(j->f);
-  lab__split = j->ji[k]; lab__split2 = j->jj[k]; lab__seen = -1; lab__seen2 = -1;
+  lab__split = j->ji[k]; lab__split_hi = j->ih[k]; lab__split2 = j->jj[k]; lab__split2_hi = j->jh[k]; lab__seen = -1; lab__seen2 = -1;
   j->out[k] = ${call("f")};
   j->seen[k] = lab__seen2;
   lab__split = -1; lab__split2 = -1;
@@ -4780,15 +4829,15 @@ static void lab_par_fwork_${n}(void *p) {
 }
 static ${J} lab_par_fjobs_${n}(lab_cell *f, int64_t m) {
   int64_t z = m ? m : 1;
-  ${J} j = { f, malloc((size_t)z * sizeof(${T})), malloc((size_t)z), malloc((size_t)z * 8), malloc((size_t)z * 8), malloc((size_t)z * 8), 0, m, m };
-  if (!j.out || !j.bad || !j.ji || !j.jj || !j.seen) lab_oom();
+  ${J} j = { f, malloc((size_t)z * sizeof(${T})), malloc((size_t)z), malloc((size_t)z * 8), malloc((size_t)z * 8), malloc((size_t)z * 8), malloc((size_t)z * 8), malloc((size_t)z * 8), 0, m, m };
+  if (!j.out || !j.bad || !j.ji || !j.jj || !j.ih || !j.jh || !j.seen) lab_oom();
   memset(j.bad, 1, (size_t)z);
   return j;
 }
 // Its answers but the one at keep (-1: none) given back, and the job freed.
 static void lab_par_ffree_${n}(${J} *j, int64_t keep) {
   ${counted(t) ? `for (int64_t m = 0; m < j->n; m++) if (m != keep && !j->bad[m]) ${drop(t, "j->out[m]")}
-  ` : ""}free(j->out); free(j->bad); free(j->ji); free(j->jj); free(j->seen);
+  ` : ""}free(j->out); free(j->bad); free(j->ji); free(j->jj); free(j->ih); free(j->jh); free(j->seen);
 }
 // The jobs run here in order till the search has taken a millisecond,
 // then the rest on the threads (par 1; -1 when what it holds can't be
@@ -4829,16 +4878,16 @@ static ${T} lab_par_search_${n}(lab_cell *f) {
   size_t mk = lab_mk_n;
   // A search inside a piece of another (a first in an all's body) leaves
   // that one's split and counts as they were, its own pieces' too (I829).
-  int64_t was = lab__split, was2 = lab__split2, outer = lab__seen, outer2 = lab__seen2;
+  int64_t was = lab__split, was2 = lab__split2, wasH = lab__split_hi, was2H = lab__split2_hi, outer = lab__seen, outer2 = lab__seen2;
   lab_cell *h = lab_dup(f);
   ${T} r = lab_par_search_in_${n}(f);
-  lab__split = was; lab__split2 = was2; lab__seen = outer; lab__seen2 = outer2;
+  lab__split = was; lab__split2 = was2; lab__split_hi = wasH; lab__split2_hi = was2H; lab__seen = outer; lab__seen2 = outer2;
   lab_unshare(mk);
   lab_drop(h);
   return r;
 }
 static ${T} lab_par_search_in_${n}(lab_cell *f) {
-  int64_t was = lab__split, was2 = lab__split2, outer = lab__seen, outer2 = lab__seen2, n1, m0, k, i, m, b, ka, kc;
+  int64_t was = lab__split, was2 = lab__split2, wasH = lab__split_hi, was2H = lab__split2_hi, outer = lab__seen, outer2 = lab__seen2, n1, m0, k, i, m, b, ka, kc;
   int par = 0, always = lab_par_always;
   lab_par_always = 0;
   struct timespec t0;
@@ -4846,25 +4895,38 @@ static ${T} lab_par_search_in_${n}(lab_cell *f) {
   ${T} r;
   clock_gettime(CLOCK_MONOTONIC, &t0);
   if (always) t0.tv_sec -= 3600;
-  lab__split = 0; lab__split2 = 0; lab__seen = -1; lab__seen2 = -1;
+  lab__split = 0; lab__split_hi = 1; lab__split2 = 0; lab__split2_hi = 1; lab__seen = -1; lab__seen2 = -1;
   r = ${call("g")};
   n1 = lab__seen; m0 = lab__seen2;
-  lab__split = was; lab__split2 = was2; lab__seen = outer; lab__seen2 = outer2;
+  lab__split = was; lab__split2 = was2; lab__split_hi = wasH; lab__split2_hi = was2H; lab__seen = outer; lab__seen2 = outer2;
   if (n1 < 1) n1 = 1;
   if (m0 < 1) m0 = 1;
   if (lab_st != 1 || (n1 == 1 && m0 == 1)) { lab_drop(f); return r; }
   lab_st = 0;
   // The first item's second choice's others, then the first choice's others.
-  ${J} a = lab_par_fjobs_${n}(f, m0 - 1 + n1 - 1), c;
+  ${J} a, c;
+  // Many of them: some at a time (lab__plan), in one round.
+  if (n1 * m0 > LAB_PAIRS) {
+    a = lab_par_fjobs_${n}(f, lab__plan(n1, m0, 0, 0, 0, 0));
+    lab__plan(n1, m0, a.ji, a.ih, a.jj, a.jh);
+    ka = lab_par_frun_${n}(&a, &par, &t0);
+    r = ka >= 0 ? a.out[ka] : ${zero(t)};
+    lab_par_ffree_${n}(&a, ka >= 0 ? ka : -1);
+    lab_drop(f);
+    if (ka == -1) lab_st = 1;
+    return r;
+  }
+  a = lab_par_fjobs_${n}(f, m0 - 1 + n1 - 1);
   for (b = 0, k = 1; k < m0; k++) { a.ji[b] = 0; a.jj[b] = k; b++; }
   for (i = 1; i < n1; i++) { a.ji[b] = i; a.jj[b] = 0; b++; }
+  for (k = 0; k < b; k++) { a.ih[k] = a.ji[k] + 1; a.jh[k] = a.jj[k] + 1; }
   ka = lab_par_frun_${n}(&a, &par, &t0);
   if (ka == -2) { lab_par_ffree_${n}(&a, -1); lab_drop(f); return ${zero(t)}; }
   // Under each first item before the answer's, its second choice's others.
   i = ka < 0 ? n1 : a.ji[ka];
   for (m = 0, k = 1; k < i; k++) m += a.seen[m0 - 2 + k] > 1 ? a.seen[m0 - 2 + k] - 1 : 0;
   c = lab_par_fjobs_${n}(f, m);
-  for (b = 0, k = 1; k < i; k++) for (int64_t q = 1; q < a.seen[m0 - 2 + k]; q++) { c.ji[b] = k; c.jj[b] = q; b++; }
+  for (b = 0, k = 1; k < i; k++) for (int64_t q = 1; q < a.seen[m0 - 2 + k]; q++) { c.ji[b] = k; c.jj[b] = q; c.ih[b] = k + 1; c.jh[b] = q + 1; b++; }
   kc = lab_par_frun_${n}(&c, &par, &t0);
   if (kc == -2) { lab_par_ffree_${n}(&a, -1); lab_par_ffree_${n}(&c, -1); lab_drop(f); return ${zero(t)}; }
   if (kc >= 0) { r = c.out[kc]; lab_par_ffree_${n}(&a, -1); lab_par_ffree_${n}(&c, kc); lab_drop(f); return r; }

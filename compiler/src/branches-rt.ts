@@ -365,13 +365,13 @@ export function branchWorker(): boolean {
   return true;
 }
 // What a job sends, and what comes back for each unit.
-interface Job { job: number; units: number; base: number; claims: Int32Array; branches?: unknown[]; f?: unknown; items?: unknown[] | { $n: Float64Array }; size?: number; keep?: boolean; fold?: FoldHow; join?: unknown; until?: "all" | "any" | "first"; search?: unknown; how?: How; ways?: number; calls?: unknown[][] }
+interface Job { job: number; units: number; base: number; claims: Int32Array; branches?: unknown[]; f?: unknown; items?: unknown[] | { $n: Float64Array }; size?: number; keep?: boolean; fold?: FoldHow; join?: unknown; until?: "all" | "any" | "first"; search?: unknown; how?: How; plan?: Plan; calls?: unknown[][] }
 interface Answer { job: number; i: number; v?: unknown; abort?: unknown; esc?: number; again?: true }
 const dec = (x: unknown) => decode(x, mod!.fns, mod!.closure);
 function unitsOf(m: Job): (i: number) => unknown {
   if (m.branches) return (i) => (dec(m.branches![i]) as Fn)();
   if (m.calls) return (i) => { const [f, ...xs] = m.calls![i].map(dec); return (f as Fn)(...xs); };
-  if (m.search) { const c = dec(m.search); return (i) => answers(c, piece(i + 1, m.ways ?? 1), m.how!); }
+  if (m.search) { const c = dec(m.search); return (i) => answers(c, piece(i, m.plan!), m.how!); }
   const f = dec(m.f) as Fn, items = itemsFrom(m.items!);
   return m.until ? (i) => deciding(items(i * m.size!, (i + 1) * m.size!), f, m.until === "any", () => stopped(m.claims, i - m.base)) : m.fold ? (i) => together(items(i * m.size!, (i + 1) * m.size!), f, m.fold!, m.join === undefined ? undefined : dec(m.join) as Fn) : (i) => run(items(i * m.size!, (i + 1) * m.size!), f, m.keep);
 }
@@ -879,10 +879,34 @@ function answers(search: unknown, p: Piece, how: How): unknown {
   [split, splitHi, split2, split2Hi] = p ?? [-1, -1, -1, -1];
   try { const v = runs[how](search); return how === "count" ? v : arrayOf(v as unknown[]); } finally { [split, splitHi, split2, split2Hi] = held; }
 }
-// Piece p of a search whose second choice is split m ways: the first
-// choice's item p / m, and the second's p mod m, the last of them taking
-// every item from there on.
-const piece = (p: number, m: number): Piece => { const i = Math.floor(p / m), j = p % m; return [i, i + 1, j, j === m - 1 ? Infinity : j + 1]; };
+// The first piece: the first choice's first item, and the second's.
+const FIRST: Piece = [0, 1, 0, 1];
+// The pieces after it, for k items at the first choice and m at the
+// second: one for each pair while the pairs are few (PAIRS); else some
+// GROUPS of them, each `a` items of the first choice, or one of its items
+// and `b` of the second's. Each piece makes both lists again, so a piece a
+// pair took k * m * (k + m) steps: 2,000 items by 2,000 ran for minutes (I9071).
+interface Plan { m: number; a: number; b: number; n: number }
+const PAIRS = 256, GROUPS = 64;
+export function planOf(k: number, m: number): Plan {
+  if (k * m <= PAIRS) return { m, a: 1, b: 1, n: k * m - 1 };
+  if (k < GROUPS) {
+    const b = Math.ceil(m / Math.ceil(GROUPS / k));
+    return { m, a: 1, b, n: k * Math.ceil(m / b) - (b > 1 ? 0 : 1) };
+  }
+  const a = Math.ceil(k / GROUPS);
+  return { m, a, b: Infinity, n: (m > 1 ? 1 : 0) + Math.ceil((k - 1) / a) };
+}
+// Piece u of them, in the answers' order. The last items of a second
+// choice go to its last piece, as it may have more than the first had.
+export function piece(u: number, { m, a, b }: Plan): [number, number, number, number] {
+  if (b === Infinity) {
+    if (m > 1 && u-- === 0) return [0, 1, 1, Infinity];
+    return [1 + u * a, 1 + (u + 1) * a, 0, Infinity];
+  }
+  const ways = Math.ceil(m / b), p = b > 1 ? u : u + 1, i = Math.floor(p / ways), j = p % ways;
+  return [i, i + 1, i === 0 && j === 0 ? 1 : j * b, j === ways - 1 ? Infinity : (j + 1) * b];
+}
 // count's number, all's answers or first's (one or none), as an array.
 export function searchPure(search: unknown, site: number, how: How, always?: boolean): unknown {
   // A search inside a piece of another (a first in an all's body) leaves
@@ -896,13 +920,12 @@ function searchPieces(search: unknown, site: number, how: How, always?: boolean)
   const outer = [seen, seen2];
   let first: unknown, k: number, m: number;
   seen = -1; seen2 = -1;
-  try { first = answers(search, piece(0, 2), how); k = seen; m = seen2; } finally { [seen, seen2] = outer; }
-  // The second choice split as many ways as it had items in the first
-  // piece; with one or none, that piece already had all of them.
+  try { first = answers(search, FIRST, how); k = seen; m = seen2; } finally { [seen, seen2] = outer; }
+  // With one item or none at the second, that piece already had all of them.
   m = Math.max(1, m);
   if (k <= 1 && m <= 1 || (how === "first" && decides(first))) return out(first);
-  const n = Math.max(1, k) * m - 1, t0 = performance.now(), send = () => { const g = encode(search, names!); return g === NO ? NO : { search: g, how, ways: m, ...(how === "first" ? { until: "first" as const } : {}) }; };
-  const rest = how === "first" ? sharedUntil(n, (i) => answers(search, piece(i + 1, m), how), send, (search as Closure).code, always) : shared(n, (i) => answers(search, piece(i + 1, m), how), send, (search as Closure).code, always);
+  const plan = planOf(Math.max(1, k), m), n = plan.n, t0 = performance.now(), send = () => { const g = encode(search, names!); return g === NO ? NO : { search: g, how, plan, ...(how === "first" ? { until: "first" as const } : {}) }; };
+  const rest = how === "first" ? sharedUntil(n, (i) => answers(search, piece(i, plan), how), send, (search as Closure).code, always) : shared(n, (i) => answers(search, piece(i, plan), how), send, (search as Closure).code, always);
   perItem[site] = (performance.now() - t0) / n;
   if (how === "first") { const found = rest[rest.length - 1]; if (found instanceof Thrown) throw found.e; return found instanceof ArrayView && decides(found) ? itemsOf(found) : []; }
   return how === "all" ? [first, ...rest].flatMap((a) => itemsOf(a)) : rest.reduce((a: number, b) => a + (b as number), first as number);
@@ -952,7 +975,7 @@ export function pageWorker(): boolean {
   };
   return true;
 }
-interface WebJob { job: number; f: unknown; join?: unknown; runs: [number, unknown][]; how: AwayHow | How; ways?: number; steps: number | null }
+interface WebJob { job: number; f: unknown; join?: unknown; runs: [number, unknown][]; how: AwayHow | How; plan?: Plan; steps: number | null }
 // A run's answer, with the steps it spent under a page's budget; `out`: it ran out.
 type WebAnswer = Answer & { used?: number; out?: true };
 let webHeld: number | undefined;
@@ -973,7 +996,7 @@ const isFold = (how: AwayHow): how is FoldHow => how !== "map" && how !== "keep"
 // A run of the job's items here: a map's or keep's items, or a fold's Int.
 const unitOf = (items: unknown[], f: Fn, how: AwayHow, join?: Fn): unknown => (isFold(how) ? together(items, f, how, join) : run(items, f, how === "keep"));
 // A run of a job sent to a worker: a map's items, or a search's piece.
-const webUnit = (m: WebJob, f: unknown, x: unknown): unknown => (m.how === "count" || m.how === "all" || m.how === "first" ? answers(f, piece(x as number, m.ways!), m.how) : unitOf((x as unknown[]).map(dec), f as Fn, m.how, m.join === undefined ? undefined : dec(m.join) as Fn));
+const webUnit = (m: WebJob, f: unknown, x: unknown): unknown => (m.how === "count" || m.how === "all" || m.how === "first" ? answers(f, piece(x as number, m.plan!), m.how) : unitOf((x as unknown[]).map(dec), f as Fn, m.how, m.join === undefined ? undefined : dec(m.join) as Fn));
 // The map of xs by f, given to k: on the page's workers where there are
 // any and the map is worth them, else here and at once.
 // A record of Ints's fold (how "with", C42g) is put together by join.
@@ -1490,16 +1513,16 @@ export function searchAway(search: unknown, fuel: unknown, site: number, how: Ho
   let first: unknown, kk: number, m: number;
   const u0 = { n: 0 };
   seen = -1; seen2 = -1;
-  try { first = left === null ? answers(search, piece(0, 2), how) : counted(left, () => answers(search, piece(0, 2), how), u0); kk = seen; m = seen2; }
+  try { first = left === null ? answers(search, FIRST, how) : counted(left, () => answers(search, FIRST, how), u0); kk = seen; m = seen2; }
   catch (e) { if (e instanceof OutOfSteps) return again(); throw e; }
   finally { [seen, seen2] = outer; }
   m = Math.max(1, m);
   // With one item or none at each, that piece was the whole search.
   if (left !== null) setStepsLeft(left - u0.n);
   if (kk <= 1 && m <= 1 || (how === "first" && decides(first))) return out(first);
-  const n = Math.max(1, kk) * m - 1;
+  const plan = planOf(Math.max(1, kk), m), n = plan.n;
   // A first's answer: the first piece's in order that has one (C61 c′5).
-  return awayRuns(w.workers, n, { f: g, how, ways: m }, (i) => i + 1, (i) => answers(search, piece(i + 1, m), how), (rest) => {
+  return awayRuns(w.workers, n, { f: g, how, plan }, (i) => i, (i) => answers(search, piece(i, plan), how), (rest) => {
     perItem[site] = (performance.now() - t0) / n;
     if (how === "first") { const found = rest[rest.length - 1]; return out(found !== undefined && decides(found) ? found : arrayOf([])); }
     return out(how === "all" ? arrayOf([first, ...rest].flatMap((a) => itemsOf(a))) : rest.reduce((a: number, b) => a + (b as number), first as number));
@@ -1511,7 +1534,7 @@ export function searchAway(search: unknown, fuel: unknown, site: number, how: Ho
 // order, or `over` where, in order, they ran out of the steps they had.
 // With `decided`, the job ends at the first run, in order, that decides
 // it: the runs after it, as in turn, spend nothing and can't abort.
-function awayRuns(helpers: Worker[], n: number, kind: Pick<WebJob, "f" | "join" | "how" | "ways">, data: (i: number) => unknown, unit: (i: number) => unknown, done: (values: unknown[]) => unknown, over: () => unknown, decided?: (v: unknown) => boolean): unknown {
+function awayRuns(helpers: Worker[], n: number, kind: Pick<WebJob, "f" | "join" | "how" | "plan">, data: (i: number) => unknown, unit: (i: number) => unknown, done: (values: unknown[]) => unknown, over: () => unknown, decided?: (v: unknown) => boolean): unknown {
   const id = ++job;
   // Run i to the helper i mod (workers + 1), the last of them this thread:
   // the costly runs of a picture (its middle rows) spread over all.
