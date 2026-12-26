@@ -584,7 +584,7 @@ async function groupPicked() {
   // With nothing picked, Group and Make function take the node
   // right-clicked (Ersagun 2026-10-27, BACKLOG E154).
   await muls.nth(0).click({ button: "right" });
-  for (const act of ["picked-fn", "group-picked"]) if (!(await p.locator(`.ctx-menu [data-menu="${act}"]:not([disabled])`, { hasText: "This node" }).count())) errors.push(`${where}: with nothing picked, a node's menu has no ${act} for it`);
+  for (const act of ["picked-fn", "group-picked"]) if (!(await p.locator(`.ctx-menu [data-menu="${act}"]:not([aria-disabled])[title*="This node"]`).count())) errors.push(`${where}: with nothing picked, a node's menu has no ${act} for it`);
   await p.keyboard.press("Escape");
   await muls.nth(0).click({ modifiers: ["Shift"] });
   await muls.nth(1).click({ modifiers: ["Shift"] });
@@ -608,7 +608,7 @@ async function groupPicked() {
   if (!(await p.locator(".p-graph rect.rg.group:not(.folded)").count())) errors.push(`${where}: unfolded, there's no group frame`);
   // A node inside the group offers it too: the frame's edge is hard to hit.
   await muls.first().click({ button: "right" });
-  if (!(await p.locator('.ctx-menu [data-menu="picked-fn"]', { hasText: "The group it's in" }).count())) errors.push(`${where}: a node in a group has no Make function`);
+  if (!(await p.locator('.ctx-menu [data-menu="picked-fn"][title*="The group it\'s in"]').count())) errors.push(`${where}: a node in a group has no Make function`);
   await p.keyboard.press("Escape");
   await p.locator(".p-graph rect.rg.group").first().click({ button: "right", position: { x: 6, y: 6 } });
   // A group's menu offers to make it a function (BACKLOG E146).

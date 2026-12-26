@@ -101,7 +101,7 @@ export function selection(host: SelectionHost) {
     ui.menu = { target: { kind, id }, x: r.left, y: r.bottom, world: { x: 0, y: 0 }, blocks };
     ui.query = "";
     render();
-    const items = [...document.querySelectorAll<HTMLElement>(".ctx-menu .ctx-item:not(:disabled)")];
+    const items = [...document.querySelectorAll<HTMLElement>(".ctx-menu .ctx-item:not([aria-disabled])")];
     (items.find((b) => b.dataset.menu === focus) ?? items[0])?.focus();
   }
 
