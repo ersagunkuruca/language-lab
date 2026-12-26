@@ -182,6 +182,8 @@ usage:
                                         modules in its modules folder, where each new pin is at least as
                                         general as the old, and keep it only if its tests still pass (§2);
                                         its names stay its own unless --take-names takes the author's (§5)
+    [--follow use=lineage]              each use of a version two lineages share follows the one named, as
+                                        the module names it (kept in its store; I9049)
   ters render <program> in.wav [-o out.wav] [--block n] [--compiled]
                                         play the sound main makes over a WAV file, n samples a block (default 128);
                                         without one, --seconds s [--rate r] plays it over s seconds of silence
@@ -1264,6 +1266,18 @@ switch (command) {
     const usedNow = new Set(nodeValues(own.nodes).flatMap(pointsAt));
     for (const [v, why] of Object.entries(logs.broken)) if (usedNow.has(v)) console.log(`warn   ${p.names[v] ?? v} (${v}) is marked broken by its author: ${why}`);
     let follows = store0?.follows ?? {};
+    // --follow use=lineage (I9049): which lineage the program's uses of a
+    // version two lineages share follow, said by the program's name for the
+    // use and the module's name for the lineage, kept in the store.
+    for (let i = rest.indexOf("--follow"); i >= 0; i = rest.indexOf("--follow", i + 1)) {
+      const [use, line] = (rest[i + 1] ?? "").split("=").map((x) => x.trim());
+      if (!use || !line) fail("--follow takes what the program calls a use and the lineage it follows, as name=lineage");
+      const all: Record<string, string[]> = Object.assign({}, ...modules.map((m) => m.lineages ?? {}));
+      const lineName = (l: string) => modules.map((m) => m.named?.[l]?.at(-1) || m.names[all[l].at(-1)!]).find(Boolean) ?? l;
+      const v = [...usedNow].find((d) => p.names[d] === use && lineagesOf(all, d).length) ?? fail(`${p.title} uses nothing named ${use} from its modules`);
+      const ls = lineagesOf(all, v), l = ls.find((x) => lineName(x) === line) ?? fail(`${use} is a version of ${ls.map(lineName).sort().join(" and ")}, not of ${line}`);
+      follows = { ...follows, ...Object.fromEntries(nodeValues(own.nodes).filter((n) => pointsAt(n).includes(v)).map((n) => [n.id, l])) };
+    }
     if (up) { r = upgradeOwn(own, modules, p.names, new Set(Object.keys(logs.broken)), follows); follows = r.follows; }
     else {
       const name = rest.find((a) => !a.startsWith("--")) ?? fail("downgrade needs the name of what to move back");
@@ -1278,7 +1292,7 @@ switch (command) {
       const ids = new Set(nodeIds(own.nodes));
       r = { own: { nodes: Object.fromEntries(nodeEntries(u.code.nodes).filter(([id]) => ids.has(id))), defs: own.defs }, moved: [{ from: current, to: back, uses: u.uses }], refused: [], follows };
     }
-    for (const x of r.refused) console.log(`kept   ${p.names[x.from] ?? x.from}: the newest version can't take its place, ${x.reason}`);
+    for (const x of r.refused) console.log(x.from === x.to ? `kept   ${p.names[x.from] ?? x.from}: ${x.reason}${/isn't known/.test(x.reason) ? ` (say which with --follow ${p.names[x.from] ?? x.from}=<lineage>)` : ""}` : `kept   ${p.names[x.from] ?? x.from}: the newest version can't take its place, ${x.reason}`);
     if (!r.moved.length) {
       // What its uses follow is kept even when nothing moved (I9041), so a
       // version a lineage shares later is still known as the one it took.
