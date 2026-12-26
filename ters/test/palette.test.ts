@@ -121,6 +121,22 @@ test("at a hole in a held definition, the palette offers only what keeps its typ
   assert.deepEqual(bad.map((f) => JSON.stringify(f)), []);
 });
 
+// The editor holds a type only for a definition something uses (I9027:
+// a new function's type was held while he rewrote its body, with no caller
+// to keep working, and the hold refused his fold).
+test("a definition is held only when something outside it uses it", async () => {
+  const { usedOutside } = await import("../../editor/typed.ts");
+  const p = loadProgram(join(import.meta.dirname, "../examples/dice"));
+  const named = (n: string) => Object.keys(p.pres.names).find((d) => p.pres.names[d] === n)!;
+  assert.ok(usedOutside(p.code, named("a hundred rolls")), "main calls it");
+  assert.ok(!usedOutside(p.code, named("main")), "nothing calls main");
+  // main calling itself still has no caller; another definition calling it is one.
+  const main = named("main"), die = named("die");
+  const refIn = (d: string) => subtree(p.code, d).find((x) => p.code.nodes[x].kind === "ref" && x !== d)!;
+  assert.ok(!usedOutside(replace(p.code, refIn(main), () => ({ kind: "ref", target: main })), main), "its own calls don't count");
+  assert.ok(usedOutside(replace(p.code, refIn(die), () => ({ kind: "ref", target: main })), main));
+});
+
 // A new value's type is open, so a function written in place fits there
 // too: a local helper can be started at a let (BACKLOG E128).
 test("where any type goes, a new function is offered, and fills", () => {

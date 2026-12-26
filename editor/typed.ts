@@ -60,6 +60,13 @@ function sigSubst(info: Info) {
   if (!c) sigTypes.set(info, (c = { s: info.subst.clone(), types: new Map() }));
   return c.s;
 }
+// Whether anything outside a definition uses it: a call from another
+// definition, or a reference to it. Its own recursive calls don't count.
+export function usedOutside(code: Code, d: Id): boolean {
+  const own = new Set(subtree(code, d));
+  return nodeValues(code.nodes).some((n) => n.kind === "ref" && n.target === d && !own.has(n.id));
+}
+
 export function sigType(info: Info, target: Id): Type | undefined {
   const sig = SIGS[target];
   if (!sig) return undefined;
