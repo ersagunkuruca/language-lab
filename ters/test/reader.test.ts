@@ -831,3 +831,33 @@ test("a name with a prime is typed with '", () => {
   if (!typed.ok || !written.ok) return;
   assert.equal(renderLet(typed.code, { ...p.pres, names: typed.names }, insert), renderLet(written.code, { ...p.pres, names: written.names }, insert));
 });
+
+test("a name typed as it is named is that name, before ' is read as a prime (I9044)", async () => {
+  // The fourth outside review (2026-12-26): with tail′, my tail' and my
+  // tail′ all named, `my tail' + 1` was read as my tail′ + 1.
+  const { Session } = await import("../mcp/session.ts");
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "primed-")), "wc");
+  cpSync(join(root, "examples", "wc"), dir, { recursive: true });
+  const s = new Session(dir);
+  for (const [name, v] of [["tail′", "1"], ["my tail'", "2"], ["my tail′", "3"], ["Bob's tail'", "5"], ["probe", "0"]] as const) {
+    s.define(name, "value");
+    s.replace(/□#(\w+)/.exec(s.view(name))![1], v);
+  }
+  const p = loadProgram(dir);
+  const names = p.pres.names, probe = p.named("probe");
+  const body = (p.code.nodes[probe] as NodeOf<"def">).body!;
+  const open = replace(p.code, body, () => ({ kind: "hole" }));
+  const info = infer(open, names);
+  const read = (text: string) => {
+    const r = fillValue(open, names, info, body, text, probe);
+    assert.ok(r.ok, !r.ok ? r.reason : "");
+    if (!r.ok) return "";
+    return renderLet(r.code, { ...p.pres, names: r.names }, probe);
+  };
+  assert.match(read("my tail' + 1"), /‹my tail'› \+ 1/);
+  assert.match(read("my tail′ + 1"), /‹my tail′› \+ 1/);
+  assert.match(read("tail' + 1"), /= ‹tail′› \+ 1/, "a ' alone still finds tail′");
+  assert.match(read("Bob's tail' + 1"), /‹Bob's tail'› \+ 1/);
+});

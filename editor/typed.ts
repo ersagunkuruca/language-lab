@@ -4567,19 +4567,32 @@ function escapedAt(t: string, i: number): boolean {
 // A name the editor made with a prime, a fold's tail′ (toplevel.ts) or a
 // derivative's f′, typed with the ' a keyboard has: tail' is tail′ where
 // only tail′ is named (I9024: renamed to taill to get on). Outside texts.
+// A name written as it is named is that name first: the longest name at a
+// place wins, and a prime is read for ' only where no name is spelled so
+// (I9044: with tail′ named too, my tail' was read as my tail′). A ' that
+// stands for more than one primed name is left as typed.
 function primed(text: string, scope: Map<string, Id>): string {
   if (!text.includes("'")) return text;
   const meant = [...scope.keys()].filter((n) => n.includes("′") && !scope.has(n.replace(/′/g, "'")));
   if (!meant.length) return text;
+  const typed = new Map<string, string | null>();
+  for (const n of meant) { const t = n.replace(/′/g, "'"); typed.set(t, typed.has(t) ? null : n); }
+  // Names as written that could take in a ' or the word before one.
+  const exact = [...scope.keys()].filter((n) => n.includes("'") || n.includes(" "));
+  const nameChar = /[\p{L}\p{N}_'′]/u;
+  const ends = (i: number, a: string) => text.startsWith(a, i) && !nameChar.test(text[i + a.length] ?? " ");
   let out = "", quoted = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quoted) { out += c; if (c === "\\") out += text[++i] ?? ""; else if (c === '"') quoted = false; continue; }
     if (c === '"') { quoted = true; out += c; continue; }
-    const hit = c === "'" || /[\p{L}_]/u.test(c) && (i === 0 || !/[\p{L}\p{N}_'′]/u.test(text[i - 1]))
-      ? meant.map((n) => n.replace(/′/g, "'")).filter((a) => text.startsWith(a, i) && !/[\p{L}\p{N}_'′]/u.test(text[i + a.length] ?? " ")).sort((a, b) => b.length - a.length)[0]
-      : undefined;
-    if (hit) { out += hit.replace(/'/g, "′"); i += hit.length - 1; } else out += c;
+    if (c !== "'" && !(/[\p{L}_]/u.test(c) && (i === 0 || !nameChar.test(text[i - 1])))) { out += c; continue; }
+    const asIs = exact.filter((a) => ends(i, a)).sort((a, b) => b.length - a.length)[0] ?? "";
+    const alt = [...typed.keys()].filter((a) => a.length > asIs.length && ends(i, a)).sort((a, b) => b.length - a.length)[0];
+    const to = alt !== undefined ? typed.get(alt) : null;
+    if (alt !== undefined && to) { out += to; i += alt.length - 1; }
+    else if (asIs) { out += asIs; i += asIs.length - 1; }
+    else out += c;
   }
   return out;
 }
