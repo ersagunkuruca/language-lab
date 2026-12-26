@@ -116,6 +116,7 @@ There are six kinds of number. Int is a whole number of any size. Float64 is a f
 - **as fixed** : `(Int) -> Fixed` (numbers module). A whole number as a Fixed, exactly.
 - **as float64** : `(Fixed) -> Float64` (numbers module). A Fixed as the nearest Float64, for drawing or printing. Past 2⁵³ steps (about 2 million) it drops the last bits; the Fixed keeps them.
 - **square root fixed** : `(Fixed) -[Choice]-> Fixed` (numbers module). √x for Fixed, rounded down to a step, the same bits on every machine; no answer below 0.
+- **multiply divide fixed** : `(Fixed, Fixed, Fixed) -[Choice]-> Fixed` (numbers module). a · b ÷ c for Fixed with nothing rounded but the end: the product is kept whole and the quotient rounded down to a step, where a · b ÷ c rounds a · b first and loses a product under one step. No answer when c is 0.
 - **Float32** (type) (numbers module). A 32-bit float (IEEE 754 binary32), what a GPU computes in. The same + − · ÷ < work on it, each step rounded to the nearest Float32, so a Float32 program gives the same answer on the CPU, compiled and on a GPU. A literal is rounded once from its digits. Make one from a Float64 with as float32; its case is private, which keeps every value a Float32.
 - **as float32** : `(Float64) -> Float32` (numbers module). The Float32 nearest a Float64 (ties to even). Past 3.4 · 10³⁸ it overflows, an Abort.
 - **as float64** : `(Float32) -> Float64` (numbers module). A Float32 as the Float64 it is, exactly.
