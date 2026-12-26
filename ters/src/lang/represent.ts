@@ -579,7 +579,9 @@ export const matchJob = (code: Code, n: NodeOf<"match"> | NodeOf<"fold">, t: Id)
 
 export interface Choice {
   rep: Representation;
-  table: { rep: string; costs: Record<string, string> }[];
+  // `cost`: all its jobs added up, those in a loop one order up, which the
+  // pick compares.
+  table: { rep: string; costs: Record<string, string>; cost: Cost }[];
   jobs: string[];
 }
 
@@ -648,7 +650,7 @@ export function choose(code: Code, entry: Id, reps: Representation[], prefer?: (
     if (measured && (can || (d && !Number.isNaN(d)))) return can || d;
     return compare(x.jobs, y.jobs) || compare(x.space, y.space) || Number(!!prefer?.(b)) - Number(!!prefer?.(a)) || Number(b === spec) - Number(a === spec);
   })[0];
-  return { rep: best, jobs, table: reps.map((r) => ({ rep: r.name, costs: costs(r) })) };
+  return { rep: best, jobs, table: reps.map((r) => ({ rep: r.name, costs: costs(r), cost: score(r).jobs })) };
 }
 
 // A job does what it replaces and nothing more: its effects are the ones
