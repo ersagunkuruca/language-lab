@@ -374,6 +374,23 @@ test("a first inside an all's path leaves the all's split as it was (I829)", asy
   }
 });
 
+// A first that keeps the split (pick recurses, so it isn't shared itself)
+// in what another first takes a remainder of: printing the outer one asked
+// whether keeping the split may fail, and no runtime function was found for
+// it (I9086, seed 1227007).
+test("a first that keeps the split, inside another first's remainder, compiles (I9086)", async () => {
+  const file = module(mkdtempSync(join(tmpdir(), "branches-")), (k) => {
+    const main = k.def("main"), pick = k.def("pick");
+    k.define(pick, k.fn(["n"], (n) => k.if(k.call(INT_OPS.less, n, k.int(3)), k.call(pick, n), k.call(S.oneOf, k.list(k.int(3), k.int(4), k.int(5))))));
+    k.define(main, k.thunk(() => k.call(S.print, k.call(SHOW_ANY, k.call(S.all, k.thunk(() =>
+      k.let("x", k.call(S.oneOf, k.call(INT_OPS.range, k.int(4))), (x) =>
+        k.call(S.first, k.thunk(() => k.call(INT_OPS.remainder, k.int(17), k.call(INT_OPS.mul, x, k.call(S.first, k.thunk(() => k.call(pick, k.int(5))), k.thunk(() => k.int(0)))))), k.thunk(() => k.int(-1))))))))));
+    return main;
+  }, false);
+  assert.match(readFileSync(file, "utf8"), /R\.rt\("split\.hold"/);
+  for (const workers of ["3", "0"]) assert.deepEqual((await run([file], { TERS_WORKERS: workers })).slice(0, 1), ["[-1, 2, 5, 8]\n"], `${workers} workers`);
+});
+
 // first of a search split by its first choice: the answer under the
 // first item that has one, in order, wherever each ran (C43).
 test("a first split by its first choice gives the answer under the first item with one, wherever each ran (C43)", async () => {
