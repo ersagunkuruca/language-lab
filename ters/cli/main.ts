@@ -376,7 +376,7 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
   // Searches whose paths act made plain first (searches.ts), so their
   // handlers are passed as values too.
   const q2 = withSearches(q1.code, q1.info, q1.names, [root]);
-  let q = process.env.TERS_NO_EVIDENCE ? q2 : withEvidence(q2.code, q2.info, q2.names, [root]);
+  let q = withEvidence(q2.code, q2.info, q2.names, [root]);
   let lowered = lowerQ(q);
   if (q.code !== q1.code && !lowered.funcs.some((g) => g.def === root && !g.inner)) {
     q = q1;
