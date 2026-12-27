@@ -6,16 +6,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { replace, subtree, type NodeOf, isCall, type Call, nodeValues } from "../src/model.ts";
-import { fillings, infer } from "../src/lang/infer.ts";
+import { dependencies, replace, subtree, type Code, type Id, type NodeOf, isCall, type Call, nodeValues } from "../src/model.ts";
+import { fillings, infer, type Filling } from "../src/lang/infer.ts";
 import { checkOptions, loadProgram } from "../src/lang/load.ts";
 import { pinsOf } from "../src/lang/signatures.ts";
 import { showType, type Type } from "../src/lang/types.ts";
 import { fillHole } from "../src/lang/refactor.ts";
-import { capped, sweep } from "./helpers.ts";
+import { capped, inSweep, sweep } from "./helpers.ts";
 import { Lang } from "../src/lang/dsl.ts";
 import { base } from "../src/lang/load.ts";
 import { B } from "../src/prelude.ts";
+
+// A definition and those that use it, on up: all that an edit in it can
+// change the check of.
+function usersOf(code: Code, def: Id): Set<Id> {
+  const uses = new Map(code.defs.map((d) => [d, dependencies(code, d)]));
+  const out = new Set([def]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const d of code.defs) if (!out.has(d) && [...uses.get(d)!].some((x) => out.has(x))) { out.add(d); grew = true; }
+  }
+  return out;
+}
 
 for (const name of ["calculus", "backwards", "queens"]) {
   test(`every filling the palette offers in ${name} type-checks`, async () => {
@@ -183,8 +195,18 @@ test("in a definition with results, only fillings that keep its direction are of
   const info = infer(code);
   const offered = fillings(code, info, hole);
   assert.ok(offered.some((f) => f.kind === "ref" && f.target === lam.params[0]), "the length itself is offered");
-  const bad = offered.filter((f) => infer(fillHole(code, {}, hole, f).code).errors.length > info.errors.length);
-  assert.deepEqual(bad.map((f) => JSON.stringify(f).slice(0, 80)), []);
+  // Each offer is checked in the definitions it can change, polar's and those
+  // that use it: 2 of the library's thousand and more. A whole check of each
+  // of the 264 took 340 s (I9078); a slice of them is checked whole too, all
+  // of them nightly.
+  const affected = usersOf(code, polar);
+  const refuses = (f: Filling, whole = false) => infer(fillHole(code, {}, hole, f).code, {}, whole ? undefined : { from: info, only: affected }).errors.length > info.errors.length;
+  assert.deepEqual(offered.filter((f) => refuses(f)).map((f) => JSON.stringify(f).slice(0, 80)), []);
+  assert.deepEqual(offered.filter((f, i) => inSweep(i) && refuses(f, true)).map((f) => JSON.stringify(f).slice(0, 80)), [], "a whole check");
+  // Both checks refuse what isn't offered: cos for the length.
+  const cos: Filling = { kind: "ref", target: Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "cos")!, type: null as never };
+  assert.ok(!offered.some((f) => f.kind === "ref" && f.target === cos.target));
+  assert.ok(refuses(cos) && refuses(cos, true));
 });
 
 // Where a record's type is wanted and one of its type is in scope, the
