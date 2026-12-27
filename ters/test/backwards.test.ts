@@ -800,7 +800,7 @@ test("an Int's remainder run backwards lists the nearest answers", () => {
   const c = program((k) => {
     const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(S.fuel, k.int(200), k.thunk(() => k.call(inverse, f, y))))));
     const by = (n: number) => k.fn(["x"], (x) => k.call(INT_OPS.remainder, x, k.int(n)));
-    k.define(k.def("thirds"), all(by(3), k.int(1)));
+    k.define(k.def("sevenths"), all(by(3), k.int(1)));
     k.define(k.def("negative"), all(by(-3), k.int(-1)));
     k.define(k.def("too big"), all(by(3), k.int(5)));
     k.define(k.def("wrong sign"), all(by(3), k.int(-1)));
@@ -808,10 +808,10 @@ test("an Int's remainder run backwards lists the nearest answers", () => {
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
   const r = makeRunner(c.code, c.info, { print: () => {} });
   const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]) as number[];
-  assert.deepEqual(run("thirds").slice(0, 6), [1, -2, 4, -5, 7, -8]);
+  assert.deepEqual(run("sevenths").slice(0, 6), [1, -2, 4, -5, 7, -8]);
   // Past the 64 rounds it once stopped at.
-  assert.equal(run("thirds").length, 200);
-  assert.ok(run("thirds").map(Number).includes(250));
+  assert.equal(run("sevenths").length, 200);
+  assert.ok(run("sevenths").map(Number).includes(250));
   assert.deepEqual(run("negative").slice(0, 4), [-1, 2, -4, 5]);
   assert.deepEqual(run("too big"), []);
   assert.deepEqual(run("wrong sign"), []);
@@ -915,7 +915,7 @@ test("an Int's quotient run backwards lists what divides to it", () => {
   const c = program((k) => {
     const all = (f: Id, y: Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, f, y))));
     const by = (n: number) => k.fn(["x"], (x) => k.call(INT_OPS.quotient, x, k.int(n)));
-    k.define(k.def("thirds"), all(by(3), k.int(2)));
+    k.define(k.def("sevenths"), all(by(3), k.int(2)));
     k.define(k.def("below"), all(by(3), k.int(-1)));
     k.define(k.def("around"), all(by(5), k.int(0)));
     k.define(k.def("negative"), all(by(-3), k.int(2)));
@@ -924,7 +924,7 @@ test("an Int's quotient run backwards lists what divides to it", () => {
   assert.deepEqual(c.info.errors.map((e) => e.message), []);
   const r = makeRunner(c.code, c.info, { print: () => {} });
   const run = (n: string) => fromList([...r.call(r.value(c.named(n)))][0]);
-  assert.deepEqual(run("thirds"), [6, 7, 8]);
+  assert.deepEqual(run("sevenths"), [6, 7, 8]);
   assert.deepEqual(run("below"), [-1, -2, -3]);
   assert.deepEqual(run("around"), [0, 1, 2, 3, 4]);
   assert.deepEqual(run("negative"), [-6, -7, -8]);
@@ -2910,4 +2910,32 @@ test("a pair with both parts unknown is taken apart by reading them", () => {
   assert.deepEqual(run("point"), [[7, 3]]);
   assert.deepEqual(run("circle").sort((p, q) => p[0] - q[0]), [[-3, -4], [4, 3]]);
   assert.deepEqual(run("none"), []);
+});
+
+// L424b: fractions' equations were solved only where they came to one
+// polynomial of one unknown, so two straight lines that cross gave nothing
+// where Float64 gave the point.
+test("fractions' equations are eliminated between, exactly", () => {
+  const inverse = Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === "inverse" && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    const q = (v: number) => k.lit(v);
+    const [add, sub, mul] = [ARITH.add, ARITH.sub, ARITH.mul].map((op) => (a: Id, b: Id) => k.call(op, a, b));
+    const both = (a: Id, b: Id) => k.call(S.and, a, b), same = (a: Id, b: Id) => k.call(S.equal, a, b);
+    const all = (n: number, f: (...xs: Id[]) => Id) => k.thunk(() => k.call(S.all, k.thunk(() => k.call(inverse, k.fn(["p"], (p) => f(...Array.from({ length: n }, (_, i) => k.call(tuplePart(n, i), p)))), k.x(TRUE)))));
+    k.define(k.def("point"), all(2, (x, y) => both(same(add(x, y), q(10.5)), same(x, mul(q(2), y)))));
+    k.define(k.def("sevenths"), all(2, (x, y) => both(same(add(x, mul(q(3), y)), q(4.5)), same(sub(x, mul(q(0.5), y)), q(0.5)))));
+    k.define(k.def("three"), all(3, (x, y, z) => both(same(add(add(x, y), z), q(1.5)), both(same(x, y), same(y, mul(q(2), z))))));
+    k.define(k.def("circle"), all(2, (x, y) => both(same(add(mul(x, x), mul(y, y)), q(6.25)), same(y, sub(x, q(0.5))))));
+    k.define(k.def("none"), all(2, (x, y) => both(same(add(x, y), q(10.5)), same(add(x, y), q(11.5)))));
+    k.define(k.def("line"), all(2, (x, y) => same(add(x, y), q(10.5))));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const run = (n: string) => (fromList([...r.call(r.value(c.named(n)))][0]) as Data[]).map((p) => p.fields.map((f) => (f as Data).fields.map(Number).join("/")));
+  assert.deepEqual(run("point"), [["7/1", "7/2"]]);
+  assert.deepEqual(run("sevenths"), [["15/14", "8/7"]]);
+  assert.deepEqual(run("three"), [["3/5", "3/5", "3/10"]]);
+  assert.deepEqual(run("circle").sort(), [["-3/2", "-2/1"], ["2/1", "3/2"]]);
+  assert.deepEqual(run("none"), []);
+  assert.deepEqual(run("line"), []); // never pinned down, so skipped
 });

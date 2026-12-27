@@ -910,7 +910,10 @@ function solveSome(s: State): Stream | undefined {
   for (const fractions of [false, true]) {
     const exact = s.eqs.filter((e) => e.exact && !!e.ratio === fractions);
     if (!exact.length) continue;
-    const found = exactRoots(exact);
+    // One polynomial of one unknown, or else what eliminating between the
+    // equations that are straight lines leaves (L424b). Those only pin some
+    // unknowns down, so the equations stay for the rest.
+    const single = exactRoots(exact), straight = single ? null : eliminated(exact), found = single ?? straight;
     if (!found) continue;
     // Each real root is an answer, the closest to 0 first and of r and −r
     // r first, as a Float64's and an Int's come (x · x = 4 is 2, then −2);
@@ -920,7 +923,7 @@ function solveSome(s: State): Stream | undefined {
     const zero = Alg.fraction(0n, 1n), sized = found.roots.map((r) => ({ r, size: Alg.compare(r, zero) < 0 ? Alg.negate(r) : r, under: Alg.compare(r, zero) < 0 }));
     const inOrder = sized.sort((p, q) => Alg.compare(p.size, q.size) || +p.under - +q.under).map((p) => p.r);
     const roots = fractions ? inOrder.flatMap((r) => { const f = Alg.asFraction(r); return f ? [dataT(ratioTag!, [norm(f[0]), norm(f[1])])] : []; }) : inOrder.map((r) => fromValue(ofAlg(r)));
-    return disj(...roots.map((r) => eq(new LVar(+found.x.slice(1)), r)))({ ...s, eqs: s.eqs.filter((e) => !exact.includes(e)) });
+    return disj(...roots.map((r) => eq(new LVar(+found.x.slice(1)), r)))({ ...s, eqs: straight ? s.eqs : s.eqs.filter((e) => !exact.includes(e)) });
   }
   if (s.eqs.every((e) => e.exact)) return undefined;
   // An Int's equations that are one polynomial of one unknown (L311): its
@@ -1119,6 +1122,56 @@ function exactRoots(eqs: Eq[], floats = false): { x: string; roots: Algebraic[] 
   if (!p || x === null) return null;
   const den = p.reduce((m, [, d]) => (m * d) / gcdBig(m, d), 1n);
   return { x, roots: realRoots(p.map(([n, d]) => (n * den) / d)) };
+}
+
+// Exact equations of several unknowns, eliminated between (Gauss-Jordan,
+// over fractions), as CLP(Q) does its straight ones (Holzbaur's clpqr):
+// x + y = 10 and x = 2 · y give y = 10/3. What isn't straight waits, then
+// has the straight ones put into it: x² + y² = 25 and y = x − 1 is one
+// polynomial of x. Null when that pins nothing down.
+function eliminated(eqs: Eq[]): { x: string; roots: Algebraic[] } | null {
+  type Row = Map<string, Frac>; // "" is the constant; the row is 0
+  const one: Frac = [1n, 1n], times = (a: Frac, b: Frac) => lowest(a[0] * b[0], a[1] * b[1]);
+  const plus = (a: Row, b: Row, by: Frac): Row => {
+    const out = new Map(a);
+    for (const [x, c] of b) {
+      const d = times(c, by), o = out.get(x) ?? [0n, 1n], sum = lowest(o[0] * d[1] + d[0] * o[1], o[1] * d[1]);
+      if (sum[0] === 0n) out.delete(x); else out.set(x, sum);
+    }
+    return out;
+  };
+  const scaled = (a: Row, by: Frac) => plus(new Map(), a, by);
+  const constant = (a: Row): Frac | null => (a.size === 0 ? [0n, 1n] : a.size === 1 && a.has("") ? a.get("")! : null);
+  const rowOf = (e: Expr): Row | null => {
+    if (e.k === "num") { const f = e.at ? Alg.asFraction(e.at) : Number.isInteger(e.v) ? [BigInt(e.v!), 1n] as Frac : null; return f && scaled(new Map([["", f]]), one); }
+    if (e.k === "var") return new Map([[e.name!, one]]);
+    const [a, b] = e.args!.map(rowOf);
+    if (!a || (e.args!.length > 1 && !b)) return null;
+    if (e.f === "neg") return scaled(a, [-1n, 1n]);
+    if (e.f === "add" || e.f === "sub") return plus(a, b!, e.f === "add" ? one : [-1n, 1n]);
+    const p = constant(a), q = b ? constant(b) : null;
+    if (e.f === "mul") return q ? scaled(a, q) : p ? scaled(b!, p) : null;
+    return e.f === "div" && q && q[0] !== 0n ? scaled(a, lowest(q[1], q[0])) : null;
+  };
+  const rows: { x: string; row: Row }[] = [], bent: Eq[] = [];
+  for (const e of eqs) {
+    const l = rowOf(e.lhs), r = rowOf(e.rhs);
+    if (!l || !r) { bent.push(e); continue; }
+    let row = plus(l, r, [-1n, 1n]);
+    for (const p of rows) { const c = row.get(p.x); if (c) row = plus(row, p.row, [-c[0], c[1]]); }
+    const x = [...row.keys()].find((k) => k !== "");
+    if (x === undefined) { if (row.size) return { x: [...varsOf(e.lhs), ...varsOf(e.rhs)][0], roots: [] }; continue; }
+    const c = row.get(x)!;
+    row = scaled(row, lowest(c[1], c[0]));
+    for (const p of rows) { const c = p.row.get(x); if (c) p.row = plus(p.row, row, [-c[0], c[1]]); }
+    rows.push({ x, row });
+  }
+  for (const { x, row } of rows) if ([...row.keys()].every((k) => k === x || k === "")) { const c = row.get("") ?? [0n, 1n]; return { x, roots: [Alg.fraction(-c[0], c[1])] }; }
+  if (!rows.length || !bent.length) return null;
+  const num = (f: Frac): Expr => ({ k: "num", v: Number(f[0]) / Number(f[1]), at: Alg.fraction(f[0], f[1]) });
+  const put = new Map(rows.map(({ x, row }) => [x, [...row].filter(([k]) => k !== x).map(([k, c]): Expr => (k === "" ? num([-c[0], c[1]]) : ecall("mul", num([-c[0], c[1]]), { k: "var", name: k }) as Expr)).reduce<Expr>((a, b) => ecall("add", a, b) as Expr, num([0n, 1n]))]));
+  const into = (e: Expr): Expr => (e.k === "var" ? put.get(e.name!) ?? e : e.k === "call" ? { ...e, args: e.args!.map(into) } : e);
+  return exactRoots(bent.map((e) => ({ ...e, lhs: into(e.lhs), rhs: into(e.rhs) })));
 }
 const gcdBig = (a: bigint, b: bigint): bigint => (b === 0n ? (a < 0n ? -a : a) : gcdBig(b, a % b));
 
