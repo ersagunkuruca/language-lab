@@ -159,7 +159,7 @@ export const TARGETS: Record<Id, Target> = {
   [CELL_OPS.insertAt]: { js: op(([c, p, i, v]) => `$path.insert(${c}, ${p}, ${i}, ${v})`), scalar: CELLS },
   [CELL_OPS.removeAt]: { js: op(([c, p, i]) => `$path.remove(${c}, ${p}, ${i})`), scalar: CELLS },
   [CELL_OPS.moveAt]: { js: op(([c, p, a, b]) => `$path.move(${c}, ${p}, ${a}, ${b})`), scalar: CELLS },
-  // Int: a number while it's small (under 2^28), a BigInt beyond (int.ts), so
+  // Int: a number while it's small (under 2^48), a BigInt beyond (int.ts), so
   // comparisons are plain JS ones.
   // Algebraic numbers (EXACT-REALS.md): std.ts's implementation, exact,
   // on BigInt polynomials.

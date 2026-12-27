@@ -131,7 +131,7 @@ export const keptArraysOf = (ir: CoreIR): ((fi: number) => Map<number, number>) 
 };
 
 // A loop's positions and counts as plain numbers (C303): an Int is a
-// JavaScript number while small and a BigInt past 2^28 (int.ts), so each
+// JavaScript number while small and a BigInt past 2^48 (int.ts), so each
 // `+` checks its answer, and V8 then can't keep the loop's Ints as
 // machine integers (mnist's `dot`: its two positions and its count, 0.9
 // of its 1.6 s with the arrays read in place). An input of a loop counts

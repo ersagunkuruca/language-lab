@@ -91,6 +91,13 @@ BigInts, with no wholeness test: 10^12 and 10^12 + 1 are different Ints
 and equal Float64s. The cost is BigInt arithmetic for Ints between 2^28 and
 2^53.
 
+*The bound is 2^48 now (2026-12-26).* `equal` has been exact since L197, so
+what kept Ints under 2^28 was only the solver, which still takes near
+numbers for one. It compares two whole numbers under the bound exactly, and
+under 2^48 no Float64 is a whole number out by rounding (I1601). Plotter,
+whose Fixed coordinates are Ints of 2^32 a pixel, draws in about 30% less
+time.
+
 *Order is not equality (2026-10-26).* Maps, sets and `sort` came after
 this trade, and they need a real order, which a tolerance can't give
 (REVIEW-2026-10-26.md §1.1). So `compare` orders Float64s exactly, with NaN

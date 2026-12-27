@@ -76,7 +76,7 @@ export function buildSoundFiles(pre: Module): Module {
           k.let("e", k.if(k.call(S.less, a, pow(table, g)), i.sub(g, n(1)), k.if(k.call(S.less, a, pow(table, i.add(g, n(1)))), g, i.add(g, n(1)))), (e) =>
             i.add(sign, i.add(i.mul(i.add(e, n(127)), n(2 ** 23)), wholeOf(f.mul(f.sub(f.div(a, pow(table, e)), k.lit(1)), k.lit(2 ** 23))))))))))));
   // 32 bits as the Float32 they are, given as their high and low 16: no
-  // whole number past 2^23 made (an Int past 2^28 is a BigInt in JS).
+  // whole number past 2^23 made (an Int past 2^48 is a BigInt in JS).
   const float32 = def("float of bits", ["high", "low", "powers"], (hi, lo, table) => k.let("e", i.and(i.down(hi, n(7)), n(255)), (e) => k.let("m", i.add(i.mul(i.and(hi, n(127)), n(65536)), lo), (m) =>
     k.let("size", k.if(k.equal(e, n(0)), f.mul(i.float(m), pow(table, n(-149))), f.mul(i.float(i.add(m, n(2 ** 23))), pow(table, i.sub(e, n(150))))), (v) =>
       k.if(k.equal(i.down(hi, n(15)), n(1)), k.call(B.neg, v), v)))));

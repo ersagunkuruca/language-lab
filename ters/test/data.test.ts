@@ -208,18 +208,17 @@ test("show prints any plain value: lists, cases with the program's names, text, 
   void m2;
 });
 
-// REVIEW-2026-10-26.md §1.2 (L80): an Int is a JS number only below 2^28
-// and a BigInt beyond, one spelling each, so `equal` can be near on every
-// JS number and still exact on Ints.
-test("an Int past 2^28 is a BigInt, and equal is exact on Ints and Float64s alike (L197)", () => {
-  assert.equal(Int.norm(2n ** 28n - 1n), 2 ** 28 - 1);
-  assert.equal(Int.norm(2n ** 28n), 2n ** 28n);
-  assert.equal(Int.norm(-(2n ** 28n) + 1n), -(2 ** 28) + 1);
-  assert.equal(Int.add(2 ** 28 - 1, 1), 2n ** 28n);
-  assert.equal(Int.sub(2n ** 28n, 1), 2 ** 28 - 1);
-  assert.equal(Int.mul(2 ** 14, 2 ** 14), 2n ** 28n);
-  assert.equal(Int.intLit(1e12), 10n ** 12n);
-  assert.ok(Int.isInt(5) && Int.isInt(2n ** 30n) && !Int.isInt(2 ** 30) && !Int.isInt(5n));
+// REVIEW-2026-10-26.md §1.2 (L80): an Int is a JS number only below a bound
+// (2^48 since I1601) and a BigInt beyond, one spelling each.
+test("an Int past 2^48 is a BigInt, and equal is exact on Ints and Float64s alike (L197)", () => {
+  assert.equal(Int.norm(2n ** 48n - 1n), 2 ** 48 - 1);
+  assert.equal(Int.norm(2n ** 48n), 2n ** 48n);
+  assert.equal(Int.norm(-(2n ** 48n) + 1n), -(2 ** 48) + 1);
+  assert.equal(Int.add(2 ** 48 - 1, 1), 2n ** 48n);
+  assert.equal(Int.sub(2n ** 48n, 1), 2 ** 48 - 1);
+  assert.equal(Int.mul(2 ** 24, 2 ** 24), 2n ** 48n);
+  assert.equal(Int.intLit(1e15), 10n ** 15n);
+  assert.ok(Int.isInt(5) && Int.isInt(2n ** 50n) && !Int.isInt(2 ** 50) && !Int.isInt(5n));
   const p = program((k) => lines(k, ...[
     k.equal(k.int(1000000000000), k.int(1000000000001)), k.equal(k.int(268435455), k.int(268435456)),
     k.equal(k.at(NUMBER, 1e12), k.at(NUMBER, 1e12 + 1)), k.equal(k.call(B.mul, k.call(B.sqrt, k.lit(1e17)), k.call(B.sqrt, k.lit(1e17))), k.lit(1e17)),
