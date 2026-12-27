@@ -234,8 +234,7 @@ where it was performed. With it on, the whole compiler suite passed
 there is left to the targets: queens has a fold on its path, and
 divisors and collatz are pure. Pure searches stay with the targets on
 purpose. Transforming them lost the native thread search (divisors 25 →
-32 ms, collatz 41 → 85 ms). So the pass is on by default (I840,
-TERS_NO_SEARCHES turns it off). What it leaves, the whole program as
+32 ms, collatz 41 → 85 ms). So the pass is on by default (I840). What it leaves, the whole program as
 written when one search is: paths that wait or perform later effects,
 folds, relations and handlers on a path, and builtins given choosing
 functions.
