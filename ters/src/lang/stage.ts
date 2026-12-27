@@ -45,7 +45,6 @@ import { keepingWhole } from "./check-cache.ts";
 import { recordVariant } from "./derive.ts";
 import { valueMasks, type Algebra } from "./grades.ts";
 import { readLit } from "./literals-again.ts";
-import { STAGED_FROM } from "./prelude-ids.ts";
 
 class Stop extends Error {}
 const stop = (): never => { throw new Stop(); };
@@ -487,7 +486,6 @@ export function specialiseCalls(code: Code, info: Info, names: Names, calls: Id[
       copies.set(key, copy);
       holdersOf.set(copy, newHolders);
       const holders = [...fixed.values()].map((h) => outNames[h] ?? "").filter((x) => x);
-      STAGED_FROM.set(copy, f.target);
       outNames[copy] = `${names[f.target] ?? "it"} at ${holders.join(", ")}`;
       // The body, with refs to the fixed parameters made refs to the data.
       // The parameters left are copied with the body.
