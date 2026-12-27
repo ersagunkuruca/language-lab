@@ -163,6 +163,9 @@ const OWN: Record<string, (...xs: never[]) => unknown> = {
   // The first item, read in place (C196: an array's match reads it once
   // an item), not a list of its answers.
   "array.first": (a: Parameters<typeof arrayView>[0]) => { const v = arrayView(a); if (v.n === 0) throw FAIL; return v.buf.items[v.start]; },
+  // A character's code, not a list of its answers (mini reads its programs
+  // with one a character).
+  "text.code": (t: string) => { if (t.length === 1) return t.charCodeAt(0); const c = t.codePointAt(0); if (c === undefined || c <= 0xffff || t.length !== 2) throw FAIL; return c; },
   // An array of a written list, from its items (core-js.ts writtenArrays):
   // as `array of` makes it, a byte a slot where 16 or more are bytes.
   // `array of range(n)` of Ints with no list between (C228).
