@@ -98,6 +98,8 @@ import { HeldMap, HeldSet, originalOf, typedOriginalOf, PRELUDE_DEFS, RULED_KEYE
 
 const ZIPPED = PRELUDE_DEFS["zipped"];
 const WITH_STATE = PRELUDE_DEFS["with state"];
+// The library's Map of Int stored as a tree (map-tree.ts).
+const MAP_TREE = LIBRARY.reps.find((r) => r.of === MAP && r.name === "weight-balanced tree")!.type;
 const STATE = "std.state" as Id;
 const BAKED_BYTES = PRELUDE_DEFS["baked bytes"];
 // A bake's words, read directly by compiled JavaScript (G16b3b): its
@@ -111,7 +113,7 @@ import { discharge } from "../../ters/src/lang/ledger.ts";
 import { scalarOp, TARGETS } from "./builtins.ts";
 import { FRAME_OPS, TARGET, WORLD_OPS as OP_OF_BUILTIN, writtenItems } from "../../ters/src/lang/std.ts";
 import { PARTIAL as GUARDED } from "../../ters/src/lang/signs.ts";
-import { STATE_OPS, UNIT, AUDIO_BLOCK, AWAIT, AWAIT_OP, START_TIMER_OP, TICKET_V, TIME, WAIT, WAIT_OP, HANDLER_ROW, LIST, PAGE_HANDLER, PAGE_VIEW, SIGS, SOUND_ROW, VIEW_ROW } from "../../ters/src/lang/std.ts";
+import { STATE_OPS, UNIT, AUDIO_BLOCK, AWAIT, AWAIT_OP, START_TIMER_OP, TICKET_V, TIME, WAIT, WAIT_OP, HANDLER_ROW, LIST, MAP, PAGE_HANDLER, PAGE_VIEW, SIGS, SOUND_ROW, VIEW_ROW } from "../../ters/src/lang/std.ts";
 import { STD_IMPL, STD_MANY } from "../../ters/src/lang/std-impl.ts";
 // Cells' operations JavaScript from the core IR takes from the evaluator
 // (run.ts cellOps), `path` aside: it looks inside its function.
@@ -6076,9 +6078,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // A Map of Int values stored as a tree (map-tree.ts): tip, or bin of
   // size, key, value, left and right.
   function treeOfInts(t: LType): t is DType {
-    if (!isData(t) || t.cases.length !== 2) return false;
+    if (!isData(t) || t.cases.length !== 2 || originalOf(t.def) !== MAP_TREE) return false;
     const bin = t.cases.find((c) => c.fields.length === 5);
-    return !!bin && t.cases.some((c) => !c.fields.length) && bin.fields.map((x) => x.name).join() === "size,key,value,left,right" && bin.fields[2].t === "int" && bin.fields[3].t === t && bin.fields[4].t === t;
+    return !!bin && bin.fields[2].t === "int" && bin.fields[3].t === t && bin.fields[4].t === t;
   }
   // Two counts in trees put together (C42h): each of b's entries, in
   // order, put into a by the fold's own update at (found in its run's
