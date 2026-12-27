@@ -559,11 +559,17 @@ at all. `space text(s)` says what is left, `(a, b) where a + b = 10`,
 and `free directions(s)` in how many ways a value can still move: 1 for
 this line, 0 for a point, no answer where that isn't known exactly (both
 are a `Choice`, one answer for each separate part, and the evaluator's
-only so far). A space is not a number: `s + 1` is a type error until a value is
+only so far). `nearest in(s, (1.0, 2.0))` is the value in the space
+nearest to the one given, (4.5, 5.5) on this line: what is left when a
+point is dragged and the conditions still hold. It takes a record of
+Float64s and runs in the evaluator so far. It goes to the nearest point
+around there, so a curve that bends back may have a nearer one further
+round, and it gives no answer when a condition such as `y < 3` rules that
+point out. A space is not a number: `s + 1` is a type error until a value is
 taken out, and so is `=` between two, since whether two conditions let
 the same values through can't be decided. WebAssembly and C can't solve
 one yet. Oz's computation spaces are the prior art.
-(`test/spaces.test.ts`, BACKLOG L424c.)
+(`test/spaces.test.ts`, `test/nearest.test.ts`, BACKLOG L424.)
 
 ### Matrices
 

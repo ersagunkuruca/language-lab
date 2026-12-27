@@ -32,7 +32,7 @@ import { arrayGradientLambda, expandArrayGradients, gradientOver } from "./pullb
 import { fieldShapes, shapeOf, spread, type Shape } from "./nested.ts";
 import { resolveArithmetic } from "./arith.ts";
 import { worldTimers } from "./timers.ts";
-import { leftOpen, relate, satisfiable, toValue, type Reading } from "./relate.ts";
+import { leftOpen, nearest, relate, satisfiable, toValue, type Reading } from "./relate.ts";
 import { planSolve, solutions } from "./solve.ts";
 import { oneAnswer } from "./modes.ts";
 import { computedForward } from "./directions.ts";
@@ -589,6 +589,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
     [S.leftOpen]: function* (f) {
       for (const w of leftOpen(code, f, wrote ? {} : { info, names: rt.names })) yield { tag: PAIR_V, fields: [w.text, w.free === null ? { tag: NONE, fields: [] } : { tag: SOME, fields: [w.free] }] };
     },
+    [S.nearest]: function* (f, to) { const v = nearest(code, f, to, wrote ? {} : { info, names: rt.names }); if (v !== null) yield v; },
     [S.exists]: (f) => one(bool(satisfiable(code, f, wrote ? {} : { info, names: rt.names }))),
     // Answered by this run's host (supports.ts, L234), from the function's
     // type: a command folds it before the run, the editor asks here.
