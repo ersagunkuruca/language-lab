@@ -617,8 +617,9 @@ export function readError(text: string, error: string, code: Code, names: Names,
   // I1102: x.upper() ++ "a" said "++ needs a value after it": a text is
   // a value, so these two read the text with each string as "".
   const valued = text.replace(/"(?:[^"\\]|\\.)*"/g, '""');
-  const stepped = /([\p{L}_][\p{L}\p{N}_']*)\s*(\+\+|--)\s*(?=[),\];]|$)/u.exec(valued);
-  if (stepped) return `${stepped[1]}${stepped[2]} isn't Ters: a name is given once: the next value is a new step, as in y = ${stepped[1]} ${stepped[2][0]} 1`;
+  // xs ++, with a space, is a join not finished yet (I9084).
+  const stepped = /([\p{L}_][\p{L}\p{N}_']*)(\+\+|\s*--)\s*(?=[),\];]|$)/u.exec(valued);
+  if (stepped) return `${stepped[1]}${stepped[2].trim()} isn't Ters: a name is given once: the next value is a new step, as in y = ${stepped[1]} ${stepped[2].trim()[0]} 1`;
   const dangling = /(\+\+|=>|->|↦|>=|<=|!=|[+\-*/^<>=≤≥≠·−]|\band|\bor)\s*(?=[),\]]|$)/.exec(valued);
   if (dangling) return `${dangling[1]} needs a value after it`;
   // The reader's position is in the whole text only when the whole text
@@ -3027,6 +3028,13 @@ export function nextHole(code: Code, defId: Id, id: Id): Id | undefined {
   const at = order.indexOf(id);
   return holes.find((h) => order.indexOf(h) > at) ?? holes[0];
 }
+
+// Text typed into a hole that stops at an operator, an expression not
+// finished yet: n +, (x) =>. A row that only mentions it isn't what's
+// meant (I9084: Enter after n + filled in change(□, □), whose description
+// has n + 1 in it). A type is searched by its arrow, so -> isn't one.
+export const unfinished = (q: string): boolean =>
+  !q.includes("->") && /[\p{L}\p{N})\]"′']\s*(?:=>|↦|[+\-−*\/·×÷^<>=≤≥≠])+\s*$/u.test(q);
 
 // An expression, which a hole can stand for. The blocks also draw parts
 // that aren't one: a case of a match, a definition's own name (I9080: a

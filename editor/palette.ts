@@ -263,7 +263,8 @@ export function palette(host: PaletteHost) {
       const w = r === 2 && !x.l[0].toLowerCase().split(/[^\p{L}\p{N}]+/u).some((v) => v.startsWith(q)) ? also(x.l) : undefined;
       return w ? [x.l[0], `elsewhere called ${w} · ${x.l[1]}`, x.l[2]] : r === 5 ? [x.l[0], note(x.f).split(/(?<=\.)\s/)[0], x.l[2]] : x.l;
     };
-    const shown = !q ? all : all.filter((x) => symbol(x.l) || also(x.l) || x.l.some((s) => s.toLowerCase().includes(q)) || inNote(x.f)).map((x) => { const r = rank(x); return { ...x, l: found(x, r), r }; }).sort((a, b) => a.r - b.r);
+    const half = T.unfinished(q);
+    const shown = !q ? all : all.filter((x) => symbol(x.l) || also(x.l) || x.l.some((s) => s.toLowerCase().includes(q)) || inNote(x.f)).map((x) => { const r = rank(x); return { ...x, l: found(x, r), r }; }).filter((x) => x.r < 3 || !half).sort((a, b) => a.r - b.r);
     // Unsearched, the first 40 (the rest are a search away); searched, all.
     const cap = q ? shown.length : 40;
     const input = h("input", { id: field, type: "search", value: ui.query, autocomplete: "off", spellcheck: "false", "aria-label": "Search what fits this hole", "aria-controls": `${field}-list`, placeholder: later ? "Working out what fits here…" : `${all.length} things fit here. Search…` }) as HTMLInputElement;
