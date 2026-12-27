@@ -5572,6 +5572,21 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     }
     return world.i;
   }
+  // When a parked ticket is ready: a list's is its soonest, which is known
+  // since every ticket here is a moment. NaN where a list in it is empty,
+  // which the world's answer says at the await, or a moment is NaN.
+  function simMomentFn(def: Id): number {
+    const done = helperAt("sim moment");
+    if (done >= 0) return done;
+    const { t, l } = simTypes(), moment = simFn("sim moment", def, [t], "f64"), least = simFn("sim moment least", def, [l, "f64"], "f64");
+    const s = moment.locals.push(t) - 1, s2 = moment.locals.push(l) - 1;
+    moment.body = { k: "case", scrut: sL(0), s, t, result: "f64", arms: [sField(sL(s), t, 0, 0), { k: "case", scrut: sField(sL(s), t, 1, 0), s: s2, t: l, result: "f64", arms: [
+      sNum(NaN), sCall(least, [sField(sL(s2), l, 1, 1), sCall(moment, [sField(sL(s2), l, 1, 0)])])] }] };
+    const s3 = least.locals.push(l) - 1, r = least.locals.push("f64") - 1, on = (m: SExpr): SExpr => sCall(least, [sField(sL(s3), l, 1, 1), m], true);
+    least.body = { k: "case", scrut: sL(0), s: s3, t: l, result: "f64", arms: [sL(1), { k: "let", i: r, value: sCall(moment, [sField(sL(s3), l, 1, 0)]),
+      body: sIf(sOp("less", sL(r), sL(1)), on(sL(r)), sIf(sOp("less", sL(1), sL(r)), on(sL(1)), sIf(sOp("equal", sL(r), sL(1)), on(sL(1)), sNum(NaN), "f64"), "f64"), "f64") }] };
+    return moment.i;
+  }
   // A ticket awaited in the simulated world, its answer given to kc: in a
   // branch of a together there, the branch parks on it (the frame's
   // case); outside every one, the world answers.
@@ -5625,8 +5640,8 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // together or race in the simulated world. Each action has a slot:
   // its state (0 running, 1 waiting, 2 done), the ticket it waits on and
   // the rest of it, given the ticket's answer, and its value; and the
-  // moment of the ticket, NaN for a list of them (read by the in-place
-  // step without the ticket's cell, 4c3b).
+  // moment of the ticket, a list's its soonest (read by the in-place step
+  // without the ticket's cell, 4c3b).
   function simBranches(list: SExpr, lt: DType, race: boolean, t: LType, k: Cont, g: SFunc, tail = false): SExpr {
     const { t: T, l: TL, k: kt, park } = simTypes();
     const cons = lt.cases.findIndex((c) => c.variant === CONS), head = lt.cases[cons].fields.findIndex((x) => !isData(x.t) || x.t.key !== lt.key);
@@ -5686,11 +5701,14 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // settle(slots' box, running's box, where the answer goes, det, pb).
     if (settle.body.k === "num") {
       const W = settle.locals.push(TL) - 1;
-      const picked = madeClosure(kt, [sL(0), sL(1), sL(2), sL(3), sL(4)], [sb, cb, kr, det, pb], `${settle.name}.picked`, g.def, ["int"], "i32", true, (cap, h) => {
-        const sv = h.locals.push(slot) - 1;
-        const resumed = madeClosure(kt, [sL(sv), cap(0), cap(1), cap(2), cap(3), cap(4)], [slot, sb, cb, kr, det, pb], `${settle.name}.resumed`, g.def, ["int"], "i32", true, (c2, h2) => sSet(c2(2), cb, 0, c2(0), sSet(c2(0), slot, 0, sNum(0),
+      // The branch of slot sv, given its ticket's answer, then the rest of
+      // the together's steps.
+      const resumedOf = (sv: SExpr, caps: SExpr[], name: string): SExpr => madeClosure(kt, [sv, ...caps], [slot, sb, cb, kr, det, pb], `${settle.name}.${name}`, g.def, ["int"], "i32", true, (c2, h2) => sSet(c2(2), cb, 0, c2(0), sSet(c2(0), slot, 0, sNum(0),
           { k: "let", i: h2.locals.push("i32") - 1, value: { k: "apply", fn: sGet(c2(0), slot, 2), t: kt, args: [sL(1)], tail: false, tmp: h2.locals.push(kt) - 1 },
             body: sIf(kept(), sSet(c2(4), det, 0, sYes, sYes), sCall(settle, [c2(1), c2(2), c2(3), c2(4), c2(5)], true), "i32") })));
+      const picked = madeClosure(kt, [sL(0), sL(1), sL(2), sL(3), sL(4)], [sb, cb, kr, det, pb], `${settle.name}.picked`, g.def, ["int"], "i32", true, (cap, h) => {
+        const sv = h.locals.push(slot) - 1;
+        const resumed = resumedOf(sL(sv), [0, 1, 2, 3, 4].map(cap), "resumed");
         return { k: "let", i: sv, value: sCall(nth, [sGet(cap(0), sb, 0), sL(1)]), body: simAwait(sGet(sL(sv), slot, 1), resumed, h, true) };
       });
       const answer = (v: SExpr): SExpr => ({ k: "apply", fn: sL(2), t: kr, args: [v], tail: true, tmp: settle.locals.push(kr) - 1 });
@@ -5716,7 +5734,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       const waits = (s2: number): SExpr => state(s2, 1);
       // scan(slots, soonest so far, box of how many then): the soonest
       // waiting moment, how many wait on it counted in the box; NaN where
-      // one waits on a list of tickets (the world's answer then).
+      // one waits on no known moment (the world's answer then).
       const nb = boxOf("f64"), scan = simFn(`sim scan.${ak}`, g.def, [sl, "f64", nb], "f64");
       if (scan.body.k === "num") {
         // The next slots let to a local first: each round goes on with a
@@ -5734,14 +5752,18 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           sIf(sOp("or", sOp("less", sL(2), sNum(1)), sOp("equal", sL(3), sNum(1))), one(s2, 0), on(sOp("sub", sL(2), sNum(1)), sOp("sub", sL(3), sNum(1))), slot), on(sL(2), sL(3)), slot), on(sL(2), sL(3)), slot) }] };
       }
       const { w } = simTypes(), wl = settle.locals.push(w) - 1, m = settle.locals.push("f64") - 1, nl = settle.locals.push(nb) - 1, sch = settle.locals.push("f64") - 1, sv = settle.locals.push(slot) - 1, slots = (): SExpr => sGet(sL(0), sb, 0);
-      const resume: SExpr = sSet(sL(1), cb, 0, sL(sv), sSet(sL(sv), slot, 0, sNum(0), { k: "let", i: settle.locals.push("i32") - 1, value: { k: "apply", fn: sGet(sL(sv), slot, 2), t: kt, args: [sInt(0)], tail: false, tmp: settle.locals.push(kt) - 1 },
+      // One that waits on a list of tickets awaits it now, as one picked
+      // by the world does (picked above): a second draw picks inside it.
+      const again = resumedOf(sL(sv), [0, 1, 2, 3, 4].map(sL), "now"), tk = settle.locals.push(T) - 1;
+      const alone: SExpr = sSet(sL(1), cb, 0, sL(sv), sSet(sL(sv), slot, 0, sNum(0), { k: "let", i: settle.locals.push("i32") - 1, value: { k: "apply", fn: sGet(sL(sv), slot, 2), t: kt, args: [sInt(0)], tail: false, tmp: settle.locals.push(kt) - 1 },
         body: sIf(kept(), sSet(sL(3), det, 0, sYes, sYes), sCall(settle, [sL(0), sL(1), sL(2), sL(3), sL(4)], true), "i32") }));
+      const resume = (): SExpr => ({ k: "case", scrut: sGet(sL(sv), slot, 1), s: tk, t: T, result: "i32", arms: [alone, simAwait(sL(tk), again, settle, true)] });
       const nt = (): SExpr => sGet(sL(nl), nb, 0);
       const inPlace: SExpr = { k: "let", i: sch, value: sGet(sL(wl), w, 1),
         body: { k: "let", i: sv, value: sCall(pickAt, [slots(), sL(m), sOp("mul", sOp("mul", sL(sch), sNum(1 / M31)), nt()), nt()]),
-          body: sIf(sOp("less", sL(m), sGet(sL(wl), w, 0)), sSet(sL(wl), w, 1, simNext(sL(sch), settle), resume), sSet(sL(wl), w, 0, sL(m), sSet(sL(wl), w, 1, simNext(sL(sch), settle), resume)), "i32") } };
+          body: sIf(sOp("less", sL(m), sGet(sL(wl), w, 0)), sSet(sL(wl), w, 1, simNext(sL(sch), settle), resume()), sSet(sL(wl), w, 0, sL(m), sSet(sL(wl), w, 1, simNext(sL(sch), settle), resume())), "i32") } };
       // In place when the scan finds a moment (none waiting gives
-      // infinity, a list NaN: the world's answer then, as listed).
+      // infinity, none known NaN: the world's answer then, as listed).
       const step: SExpr = { k: "let", i: wl, value: simWorld(), body: { k: "let", i: nl, value: { k: "make", t: nb, args: [sNum(0)] },
         body: { k: "let", i: m, value: sIf(sRt(`hat:${SIMBR}`, [sGet(sL(wl), w, 5)]), sNum(NaN), sCall(scan, [slots(), sNum(Infinity), sL(nl)]), "f64"), body: sIf(sOp("less", sL(m), sNum(Infinity)), inPlace, listed, "i32") } } };
       if (!race) settle.body = step;
@@ -5766,7 +5788,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           body: { k: "released", body: catching(h2, sL(d), { k: "apply", fn: c2(0), t: kt, args: [sL(1)], tail: false, tmp: h2.locals.push(kt) - 1 }), release: sRt(`hcut:${SIMBR}`, [sL(d)]), t: "i32", st: h2.locals.push("i32") - 1 } } };
       });
       return { k: "let", i: seg, value: sRt(`hfrom:${SIMBR}`, [cap(1)], "host"), body: { k: "let", i: sv, value: sGet(cap(0), cb, 0),
-        body: sSet(sL(sv), slot, 1, sL(1), sSet(sL(sv), slot, 4, { k: "case", scrut: sL(1), s: h.locals.push(T) - 1, t: T, result: "f64", arms: [sField(sL(h.locals.length - 1), T, 0, 0), sNum(NaN)] }, sSet(sL(sv), slot, 2, rest, sSet(sL(sv), slot, 0, sNum(1), goOn(cap(2), cap(0), cap(3), cap(4), cap(5)))))) } };
+        body: sSet(sL(sv), slot, 1, sL(1), sSet(sL(sv), slot, 4, { k: "case", scrut: sL(1), s: h.locals.push(T) - 1, t: T, result: "f64", arms: [sField(sL(h.locals.length - 1), T, 0, 0), sCall({ i: simMomentFn(g.def) }, [sL(1)])] }, sSet(sL(sv), slot, 2, rest, sSet(sL(sv), slot, 0, sNum(1), goOn(cap(2), cap(0), cap(3), cap(4), cap(5)))))) } };
     });
     const begun: SExpr = { k: "let", i: g.locals.push("i32") - 1, value: sRt(`hpush:${SIMBR}`, [parks]),
       body: { k: "released", body: sCall(start, [sL(li), sL(sbi), sL(cbi), sL(deti), sL(pbi), sL(kri)]), release: sRt(`hpop:${SIMBR}`), t: "i32", st: g.locals.push("i32") - 1 } };
