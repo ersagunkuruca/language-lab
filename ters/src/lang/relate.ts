@@ -59,7 +59,7 @@ import { children, dependencies, nodeIds, nodesOver, ownerOfTypeParts, subtree, 
 import { derivativeLambda, gradientLambda } from "./derive.ts";
 import { fieldShapes, look, type TypeEnv } from "./nested.ts";
 import { B, impl } from "../prelude.ts";
-import { bool, close, DEF_VALUE, fromList, makeRunner, resolvedAlready, resolvedFor, resolvedKnown, META, equal as valueEqual, showValue, caseName, compareValues, variantOrder, ORDER_VALUES, type Data, type Value } from "./run.ts";
+import { bool, close, DEF_VALUE, fromList, makeRunner, resolvedAlready, resolvedFor, resolvedKnown, META, equal as valueEqual, showValue, caseName, compareValues, variantOrder, ORDER_VALUES, type Data, type Shared, type Value } from "./run.ts";
 import { NUMERIC, relationFor } from "./equations.ts";
 import { analyzer, type Choice, type Exec, type Fn, type Mode, type Plan } from "./modes.ts";
 import { seededGenerator } from "./random.ts";
@@ -1295,6 +1295,10 @@ export interface Options {
   // How compare orders a value of a type with an Ordered implementation
   // (L204g), the evaluator's own.
   ordered?: (x: Data, y: Data) => number | undefined;
+  // Definitions' values already made, for the evaluator that known calls
+  // are run with (run.ts Shared); read when the program's first search
+  // makes that evaluator.
+  shared?: Shared;
 }
 
 // One analyzer per program, brought up to date as nodes are added.
@@ -2255,6 +2259,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           // where the grammar's definitions are (I443).
           names: opts.names ?? LIBRARY.names,
           print: () => {},
+          shared: opts.shared,
           entered: () => { if (!valuing && ++entries % 100 === 0 && !prep.spend!()) throw new OutOfSteps(); },
           valuing: (d, on) => { if (!info.divergent.has(d)) valuing += on ? 1 : -1; },
         });
