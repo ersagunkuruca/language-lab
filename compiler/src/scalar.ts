@@ -8293,10 +8293,14 @@ function checked(f: SFunc, r: Extract<SExpr, { k: "op" }>, none: boolean | "flag
     }
     case "sqrt": { const v = lit(a); return v !== null && v >= 0 ? r : held(f, a, (l) => guard(op("less", l, num(0)), overflowFirst(l, stop(SQRT)), op("sqrt", l))); }
     case "log": return held(f, a, (l) => guard(op("or", op("less", l, num(0)), op("equal", l, num(0))), overflowFirst(l, stop(LOG)), op("log", l)));
+    // A power too big is carried to where it is used, as a product is; one of
+    // an overflow that would come back finite (∞^−1) stops here, as on the
+    // evaluator (finiteFloat).
     case "pow": return held(f, a, (la) => held(f, b, (lb) => held(f, op("pow", la, lb), (p) =>
       guard(op("not", op("and", isFinite(p), op("and", isFinite(la), isFinite(lb)))),
         iff(op("and", op("equal", la, num(0)), op("less", lb, num(0))), stop(POW0),
-          iff(op("and", op("less", la, num(0)), op("and", isFinite(lb), op("not", op("equal", op("floor", lb), lb)))), stop(POWNEG), stop(OVERFLOW))),
+          iff(op("and", op("less", la, num(0)), op("and", isFinite(lb), op("not", op("equal", op("floor", lb), lb)))), stop(POWNEG),
+            iff(isFinite(p), stop(OVERFLOW), p))),
         p))));
     // −0 is 0, as on the evaluator: atan2(−0, −1) is π.
     case "atan2": return { ...r, args: r.args.map((x) => (lit(x) !== null ? num(lit(x)! + 0) : op("add", fin(f, x), num(0)))) };
