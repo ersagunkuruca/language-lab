@@ -72,6 +72,10 @@ function disagreements(ex: string): { checked: string[]; problems: string[] } {
   const own = JSON.parse(readFileSync(join(dir, "code.json"), "utf8")).defs as Id[];
   const checked: string[] = [], problems: string[] = [];
   let n = 0;
+  // One runner for the program's functions, so a value several of them read
+  // is worked out once (glider-page's `land` takes over a minute, I9073). A
+  // failed run may leave it part way, so the next call starts a fresh one.
+  let runner: ReturnType<typeof makeRunner> | undefined;
   for (const def of own) {
     const t = info.typeOf.get(def);
     if (!t || t.t !== "fn" || !t.params.length) continue;
@@ -86,8 +90,10 @@ function disagreements(ex: string): { checked: string[]; problems: string[] } {
     const name = p.pres.names[def];
     checked.push(name);
     const params = get(p.code, get(p.code, def, "def").body!, "lambda").params;
-    const r = makeRunner(p.code, info, { print: () => {} });
-    const forward = (args: Value[]) => take(r.call(r.value(def), ...args), 50);
+    const forward = (args: Value[]) => {
+      const r = (runner ??= makeRunner(p.code, info, { print: () => {} }));
+      try { return take(r.call(r.value(def), ...args), 50); } catch (e) { runner = undefined; throw e; }
+    };
     for (const args of spread(product(inputs as Value[][]), 6)) {
       if (!inSweep(n++)) continue;
       const at = `${name}(${args.map(key).join(", ")})`;
