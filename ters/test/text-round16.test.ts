@@ -451,6 +451,7 @@ test("a chain of method calls, :=, a trailing comma and a + in front are told Te
 test("x++, xs!!0, an if with braces, \"a\".len and Math.PI are told Ters's", () => {
   const { fill } = session();
   assert.equal(fill("a", ["x"], "show(x++)"), "refused: x++ isn't Ters: a name is given once: the next value is a new step, as in y = x + 1");
+  assert.match(fill("a2", ["xs"], "xs ++"), /\+\+ needs a value after it/);
   assert.equal(fill("b", ["xs"], "show(xs!!0)"), "refused: !! isn't Ters: the item at a position is item at(xs, 0, stand-in)");
   assert.equal(fill("c", ["x"], "if (x > 1) { 1 } else { 2 }"), "refused: an if with braces isn't read: a choice of two is if c then a else b, as in if x > 1 then 1 else 2");
   assert.equal(fill("d", ["x"], "show(\"a\".len)"), "refused: there's no field named len: Ters's is length(\"a\")");
