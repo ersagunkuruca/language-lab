@@ -38,10 +38,10 @@ const before = (file: string): Record<string, string> => {
   const old = JSON.parse(readFileSync(join(here, file), "utf8")) as { code: { defs: string[] }; names: Record<string, string> };
   return Object.fromEntries(old.code.defs.map((d) => [old.names[d] ?? d, d]));
 };
-const oldIds = { ...before("prelude.json"), ...before("vectors.json"), ...before("html.json"), ...before("steady.json"), ...before("cases.json"), ...before("numbers.json"), ...before("signals.json"), ...before("tunings.json"), ...before("sounds.json") };
+const oldIds = { ...before("prelude.json"), ...before("vectors.json"), ...before("html.json"), ...before("steady.json"), ...before("cases.json"), ...before("numbers.json"), ...before("signals.json"), ...before("tunings.json"), ...before("sounds.json"), ...before("spaces.json") };
 
 const built = buildModules();
-const [m, v, h, st, cs, nu, sg, tu, so] = ["prelude", "vectors", "html", "steady", "cases", "numbers", "signals", "tunings", "sounds"].map((k) => built.find((b) => b.name === k)!.module);
+const [m, v, h, st, cs, nu, sg, tu, so, sp] = ["prelude", "vectors", "html", "steady", "cases", "numbers", "signals", "tunings", "sounds", "spaces"].map((k) => built.find((b) => b.name === k)!.module);
 for (const b of built) {
   save(join(here, `${b.name}.json`), b.module);
   console.log(b.line);
@@ -59,10 +59,10 @@ if (check) {
 // programs in this repository are moved onto the new ids below; nothing
 // reads an old id after (L184's moved.json was retired 2026-11-24).
 const newIds: Record<string, string> = {};
-for (const mod of [m, v, h, st, cs, nu, sg, tu, so]) for (const d of mod.code.defs) newIds[mod.names[d] ?? d] = d;
+for (const mod of [m, v, h, st, cs, nu, sg, tu, so, sp]) for (const d of mod.code.defs) newIds[mod.names[d] ?? d] = d;
 // One still built is kept: two may share a name (as float64 is Rational's,
 // Fixed's and Float32's), and a new one of that name moves nothing.
-const still = new Set([m, v, h, st, cs, nu, sg, tu, so].flatMap((mod) => mod.code.defs));
+const still = new Set([m, v, h, st, cs, nu, sg, tu, so, sp].flatMap((mod) => mod.code.defs));
 const moved = Object.entries(oldIds).flatMap(([name, old]) => (newIds[name] && newIds[name] !== old && !still.has(old) ? [[old, newIds[name]] as const] : []));
 // Every version each std definition has had (SHARING.md §3, L109): a
 // change to a declaration adds one and keeps the old.

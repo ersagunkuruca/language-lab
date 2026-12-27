@@ -543,6 +543,24 @@ they were added: the Map's key is the priority and a count of what came
 before, so it is a `Map` and is stored as one (the trees above), with no
 heap of its own to check. (`test/queues.test.ts`, BACKLOG L177.)
 
+### Spaces
+
+```
+Space a = space(holds: (a) -> Bool)
+```
+
+A `Space` holds what is only partly known. `space where((x, y) => x + y =
+10)` is every pair on that line, with none picked. `narrowed(s, holds)`
+adds a condition, and all the conditions are solved together: the line
+narrowed by `x - y = 4` is the one pair (7, 3). `value in(s)` gives the
+values (a `Choice`), passing over any that aren't pinned down, so the
+line by itself gives none; `is empty space(s)` tells a line from nothing
+at all. A space is not a number: `s + 1` is a type error until a value is
+taken out, and so is `=` between two, since whether two conditions let
+the same values through can't be decided. WebAssembly and C can't solve
+one yet. Oz's computation spaces are the prior art.
+(`test/spaces.test.ts`, BACKLOG L424c.)
+
 ### Matrices
 
 ```
