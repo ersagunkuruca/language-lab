@@ -184,3 +184,27 @@ test("items taken out of an array and put back are written in place, both where 
   assert.match(js, /if \(\(!\(\w+ === \w+\)\)\) \{/);
   assert.equal(js.match(/\.constructor === K/g)?.length, 3);
 });
+
+test("records of several types are each written in place, not only the first type's", () => {
+  // Each has one field changed; the first type's is also kept whole, so
+  // nothing of its may be written.
+  const k = new Lang(LIBRARY.code), main = k.def("main"), shown: Id[] = [];
+  for (const [name, n] of [["Kept", 2], ["Second", 3], ["Third", 4]] as const) {
+    const fs = Array.from({ length: n }, (_, i) => `f${i}`);
+    const t = k.type(name, [], [[name, fs.map((f): [string, () => Id] => [f, () => k.tref(INT)])]]);
+    const get = (p: Id, i: number) => k.call(t.f[`${name}.f${i}`], p);
+    const moved = k.def(`moved ${name}`), twice = (p: Id) => k.call(moved, k.call(moved, p));
+    k.define(moved, k.fn(["p"], (p) => k.call(t.v[name], k.call(INT_OPS.add, get(p, 0), get(p, 1)), ...fs.slice(1).map((_, i) => get(p, i + 1)))));
+    shown.push(k.let("p", k.call(t.v[name], ...fs.map((_, i) => k.int(i + 1))), (p) => k.call(S.print, k.call(SHOW_ANY, name === "Kept" ? k.list(k.call(moved, p), p) : twice(p)))));
+  }
+  k.define(main, k.thunk(() => k.seq(...shown)));
+  const code = base(k.code), names = baseNames(k.names), info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const evaluator: string[] = [], compiled: string[] = [];
+  runProgram(code, info, main, [], { print: (s) => evaluator.push(s), names });
+  runCoreMain(lowerCore(code, info, names, [main]), "main", [], { print: (s) => compiled.push(s) });
+  assert.deepEqual(compiled, evaluator);
+  const lowered = lowerScalar(code, info, names, [main], { data: true });
+  ownedRecords(lowered, code, info, names, main);
+  assert.deepEqual(lowered.records.filter((d) => d.owned).map((d) => d.name).sort(), ["Second", "Third"]);
+});
