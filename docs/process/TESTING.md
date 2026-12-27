@@ -266,7 +266,8 @@ about 30 s for what only a browser can show.
 
 ### T9. Every definition drawn in Node
 
-`test/draws.test.ts` bundles editor/main.ts as the page is built and runs
+`test/draws-programs.ts` (run by `draws.test.ts` and `draws-2.test.ts`,
+every other program in each) bundles editor/main.ts as the page is built and runs
 it on happy-dom's document in Node (no layout, no canvas, a Run worker that
 never answers). It opens each example from the picker, a fresh page each,
 and shows the first definition, `main` and an eighth of the rest, with

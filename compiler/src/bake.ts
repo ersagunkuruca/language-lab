@@ -23,6 +23,7 @@
 // case where every input is known.
 
 import type { Code, Id, Node, NodeOf } from "../../ters/src/model.ts";
+import { ownFlag } from "./rests.ts";
 import { children, dependenciesOfAll, fieldWayOf, freshId, isCall, isUse, subtree, subtreeKept, type Call, copyNodes, nodeIds } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
@@ -65,7 +66,7 @@ export function bakeCalls(code: Code, info: Info, names: Names): { code: Code; b
   // Can only give its value, and takes no function (hoist.ts plainCall).
   const plain = (call: Call): boolean => {
     const f = nodes[call.fn];
-    if (f?.kind !== "ref") return false;
+    if (f?.kind !== "ref" || ownFlag(f.target)) return false;
     const target = nodes[f.target];
     if (target?.kind === "variant") return !operations.has(f.target);
     // An interface's operation: what its type says at the call (the

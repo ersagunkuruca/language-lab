@@ -1,5 +1,5 @@
 // Rests kept as values (effects step 4b, EFFECTS-ONE-FORM-2026-12-11.md):
-// an effect whose cases take the rest and keep it, call it twice, or call
+// an effect whose cases take the rest and keep it, or call
 // it before doing more (a generator's `item :: rest(unit)`, a scheduler's
 // `parked(rest)`) becomes plain code, as handlers answering in place did in
 // step 1 (evidence.ts) and searches in step 2 (searches.ts). The code a
@@ -12,9 +12,10 @@
 // whose type says it may perform the effect takes the cases and a k after
 // its own inputs, a copy of a definition so (`x rested`) where it is called.
 //
-// So a rest is a closure: kept in data, called later, called twice, as the
+// So a rest is a closure: kept in data or called later, as the
 // evaluator runs it; no target needs a handler stack, a fiber or a copy of
-// the stack for it.
+// the stack for it. A rest runs once: one the case keeps is given a flag,
+// and running it again stops the program (`once` below, I9036).
 //
 // An effect any of whose handlers or performs the pass can't take is left
 // as it was, to each target's own (scalar.ts handleOps, fibers on C): a
@@ -31,16 +32,32 @@
 // Prior art: Plotkin and Pretnar's handlers in CPS (Hillerström, Lindley,
 // Atkey and Sivaramakrishnan, "Continuation passing style for effect
 // handlers", FSCD 2017): a handler's cases and finish passed down as
-// functions, a perform a call of its case with the rest.
+// functions, a perform a call of its case with the rest. The flag of a
+// rest that runs once is as OCaml 5's continuations have it, which raise
+// Continuation_already_resumed (Sivaramakrishnan et al., PLDI 2021).
 
-import { freshId, isCall, copyNodes, mapIds, dependenciesOfAll, subtree, type Code, type Id, type Node, type NodeOf } from "../../ters/src/model.ts";
+import { children, freshId, isCall, copyNodes, mapIds, dependenciesOfAll, subtree, type Code, type Id, type Node, type NodeOf } from "../../ters/src/model.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { laterOps } from "../../ters/src/lang/later-ops.ts";
-import { RELEASE_V, SIGS } from "../../ters/src/lang/std.ts";
+import { BOOL, FALSE, RELEASE_V, S, SIGS, TRUE } from "../../ters/src/lang/std.ts";
 import { BUILTIN_EFFECTS, Subst, type Type } from "../../ters/src/lang/types.ts";
 import { envSet } from "./zero-parts.ts";
 
 type Names = Record<Id, string>;
+
+// A rest kept as a value runs once (`once` below): whether it has run is a
+// flag the program makes with the case, `rest flag()`, and `rest used(flag)`
+// says whether it was set, and sets it. They are the compiler's own, not the
+// library's: only the code made here has them, and SIGS doesn't list them
+// (a hole's palette goes through what it lists). A flag's maker looks like a
+// plain call and isn't one (each call is another flag), so hoist.ts and
+// bake.ts ask ownFlag. Lowered in scalar.ts, to a record of one part.
+export const REST_FLAG = "builtin.rest flag", REST_USED = "builtin.rest used", REST_FLAG_T = "builtin.rest flag type";
+const own = (id: Id, value: (typeof SIGS)[Id]) => { Object.defineProperty(SIGS, id, { value }); };
+own(REST_FLAG, (s) => ({ t: "fn", params: [], ret: { t: "con", id: REST_FLAG_T, args: [] }, eff: s.freshRow() }));
+own(REST_USED, (s) => ({ t: "fn", params: [{ t: "con", id: REST_FLAG_T, args: [] }], ret: { t: "con", id: BOOL, args: [] }, eff: s.freshRow() }));
+export const ownFlag = (target: Id) => target === REST_FLAG || target === REST_USED;
+
 class Left extends Error {}
 const debug = () => envSet("TERS_RESTS_DEBUG");
 
@@ -115,16 +132,6 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
         if (!ops.every((v) => vs.includes(v))) throw new Left("a handler of only some of its operations");
         if (!vs.every((v) => ops.includes(v))) throw new Left("a handler of it and of another effect");
         if (n.otherwise && code.nodes[n.otherwise]?.kind !== "lambda") throw new Left("a finish that isn't a function written there");
-        // A case's rest only ever called there: passed on, nothing would
-        // stop it being resumed twice (later.test's "resumed a second
-        // time", which the targets' own paths catch when it happens).
-        for (const a of n.arms) {
-          const arm = code.nodes[a] as NodeOf<"arm">;
-          const rest = arm.binds.length === (code.nodes[arm.variant] as NodeOf<"variant">).fields.length + 1 ? arm.binds[arm.binds.length - 1] : null;
-          if (!rest || !arm.body) continue;
-          const inside = subtree(code, arm.body), called = new Set(inside.flatMap((y) => { const c = code.nodes[y]; return c?.kind === "call" ? [c.fn] : []; }));
-          if (inside.some((y) => { const r = code.nodes[y]; return r?.kind === "ref" && r.target === rest && !called.has(y); })) throw new Left("a case that passes its rest on");
-        }
       }
       if (n.kind === "ref" && code.nodes[n.target]?.kind === "builtin") {
         const sig = SIGS[n.target]?.(new Subst());
@@ -178,6 +185,47 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
     return call(ref(helpers.get(cases.length)!), [body, ...cases]);
   };
 
+  // A rest the case keeps (in data, given to a function, or in a function
+  // made there), which nothing in the program shows is run only once: made
+  // to stop the program when it is run again, as the evaluator does.
+  //   once(rest, flag) = (answer) => rest(if rest used(flag) then stop with "…" else answer)
+  // Called on the way of the case itself, the checker has seen to it.
+  const onces = new Map<Id, Id>();
+  const once = (op: Id): Id => {
+    if (!onces.has(op)) {
+      for (const [id, name] of [[REST_FLAG, "rest flag"], [REST_USED, "rest used"]]) if (!nodes[id]) { nodes[id] = { id, kind: "builtin", op: name } as Node; newNames[id] = name; }
+      const d = freshId(), rest = binder("rest"), flag = binder("flag"), x = binder("answer");
+      const why = freshId(), yes = freshId(), no = freshId(), pick = freshId();
+      nodes[why] = { id: why, kind: "lit", value: `the rest of ${names[op] ?? "the operation"} was resumed a second time: a rest runs once` } as Node;
+      nodes[yes] = { id: yes, kind: "arm", variant: TRUE, binds: [], results: [], body: call(ref(S.stop), [why]) } as Node;
+      nodes[no] = { id: no, kind: "arm", variant: FALSE, binds: [], results: [], body: ref(x) } as Node;
+      nodes[pick] = { id: pick, kind: "match", scrutinee: call(ref(REST_USED), [ref(flag)]), arms: [yes, no], otherwise: null } as Node;
+      nodes[d] = { id: d, kind: "def", body: lambda([rest, flag], lambda([x], call(ref(rest), [pick]))) } as Node;
+      defs.push(d);
+      newNames[d] = `${names[op] ?? "operation"} rest once`;
+      onces.set(op, d);
+    }
+    return onces.get(op)!;
+  };
+  // Whether the case keeps its rest: names it other than to call it, or
+  // calls it in a function made there (not a let), a fold's case or a case
+  // of another handler, each of which may run many times.
+  const keepsRest = (body: Id, rest: Id): boolean => {
+    const walk = (id: Id, many: boolean): boolean => {
+      const n = code.nodes[id];
+      if (!n) return false;
+      if (n.kind === "ref") return n.target === rest;
+      if (isCall(n)) {
+        const f = code.nodes[n.fn];
+        if (f?.kind === "ref" && f.target === rest ? many : f?.kind === "lambda" ? walk(f.body, many) : walk(n.fn, many)) return true;
+        return n.args.some((a) => walk(a, many));
+      }
+      if (n.kind === "match" && !n.arms.some((a) => opArm(a))) return walk(n.scrutinee, many) || n.arms.some((a) => walk((code.nodes[a] as NodeOf<"arm">).body, many)) || (n.otherwise !== null && walk(n.otherwise, many));
+      return children(n).some((x) => walk(x, true));
+    };
+    return walk(body, false);
+  };
+
   // Does a call of fn perform it by itself? Only a definition whose own
   // row has it, a function value whose type's row has it, or the
   // operation. A definition given a function that performs it, its own row
@@ -195,6 +243,13 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
     const t = nodes[f.target];
     if (t?.kind === "variant") return false;
     if (t?.kind === "binder") return true;
+    // A record's part read, or an interface's operation: the row at the
+    // call is the caller's, so only a function it is given can perform it.
+    if (t?.kind === "field") {
+      const z = s.resolve(at!);
+      if (z.t === "fn" && z.params.some(rowHasE)) throw new Left("an interface's operation given a function that performs it");
+      return false;
+    }
     const declared = t?.kind === "builtin" ? SIGS[f.target]?.(new Subst()) : t?.kind === "def" ? info.schemes.get(f.target)?.type : undefined;
     if (!declared) throw new Left(`a ${t?.kind} that performs it`);
     const sub = t?.kind === "builtin" ? new Subst() : s;
@@ -306,7 +361,11 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
       // A case that doesn't name the rest answers the operation at once:
       // the rest given its value.
       if (a.binds.length === op.fields.length) { const r = binder("rest"); return lambda([...a.binds, r], call(ref(r), [plain(a.body, orig)])); }
-      return lambda(a.binds, plain(a.body, orig));
+      const rest = a.binds[a.binds.length - 1];
+      if (!keepsRest(orig.get(a.body) ?? a.body, orig.get(rest) ?? rest)) return lambda(a.binds, plain(a.body, orig));
+      // The case's own name for it is the one that runs once.
+      const given = binder("rest"), body = plain(a.body, orig);
+      return lambda([...a.binds.slice(0, -1), given], let_("flag", call(ref(REST_FLAG), []), (flag) => call(lambda([rest], body), [call(ref(once(ops[j])), [ref(given), ref(flag)])])));
     });
     let finish: Id | null = null;
     if (n.otherwise) {

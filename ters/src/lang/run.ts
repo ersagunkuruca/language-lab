@@ -280,6 +280,9 @@ export interface Runtime {
   // first time it is asked for (a constant: mnist-page's digits, made from
   // 74 KB of text once and kept).
   valuing?: (def: Id, on: boolean) => void;
+  // Definitions' values already made, shared with other runs of the same
+  // program (Shared, below).
+  shared?: Shared;
   // Check's handler when the program has none (`ters test`, tests.ts):
   // each expect, whether it held, and what it says.
   check?: (holds: boolean, what: string) => void;
@@ -294,6 +297,25 @@ export interface Runtime {
   // call node listed, by the job it is, and what it gave now and then.
   measure?: Measure;
 }
+// Values made once for several runs of one program, by their definition's
+// node as resolved (relate adds nodes to the program and keeps these): only
+// of definitions known to end, and only data, as a function belongs to the
+// run that made it. relate takes it too, for the evaluator it runs known
+// calls with. agreement.test.ts gives one to both (glider-page's `land`
+// takes over a minute to make).
+export type Shared = Map<NodeOf<"def">, Value>;
+// Whether a value is data all through, with no function in it. With a stack
+// of its own, as a long list is (I357).
+const onlyData = (v: Value): boolean => {
+  for (const todo: unknown[] = [v]; todo.length; ) {
+    const x = todo.pop();
+    if (typeof x === "function") return false;
+    if (typeof x !== "object" || x === null) continue;
+    if (!("tag" in x) || !Array.isArray((x as Data).fields)) return false;
+    for (const f of (x as Data).fields) todo.push(f);
+  }
+  return true;
+};
 // A run's measurements: the calls to count, by node, each the job it
 // counts as; `gave` told what a call was given and gave at its 1st, 2nd,
 // 4th, … call and every 4096th after.
@@ -1940,6 +1962,8 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
     switch (t.kind) {
       case "def": {
         if (!defs.has(target)) {
+          const kept = rt.shared?.get(t);
+          if (kept !== undefined) { defs.set(target, kept); return kept; }
           // Definition values are pure (the checker sees to it), so exactly
           // one result.
           // A value known to end is worked out under no `with fuel`: it
@@ -1953,6 +1977,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
           // A library definition with a host way runs it (library/hosts.ts).
           const jet = rt.libraryHosts === false ? undefined : pureHosts[target], self = defs.get(target);
           if (jet && typeof self === "function") { const j = jet(self as Fn); defs.set(target, j); defOf.set(j, target); pureJets.add(j); }
+          if (rt.shared && self !== undefined && !info.divergent.has(target) && onlyData(self)) rt.shared.set(t, self);
         }
         return defs.get(target)!;
       }

@@ -26,6 +26,7 @@ import type { Names } from "../../ters/src/presentation.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { OverMap, OverSet, Subst, type Row, type Type } from "../../ters/src/lang/types.ts";
 import { SIGS } from "../../ters/src/lang/std.ts";
+import { ownFlag } from "./rests.ts";
 import { envSet } from "./zero-parts.ts";
 
 export function hoistInvariants(code: Code, info: Info, names: Names): { code: Code; info: Info; names: Names; hoisted: number } {
@@ -40,6 +41,7 @@ export function hoistInvariants(code: Code, info: Info, names: Names): { code: C
     const f = nodes[call.fn];
     if (f?.kind !== "ref") return false;
     const target = nodes[f.target];
+    if (ownFlag(f.target)) return false;
     if (target?.kind === "variant" || target?.kind === "field") return !defsOnly;
     let own: Type | undefined;
     if (target?.kind === "builtin" && !defsOnly) own = SIGS[f.target]?.(new Subst());
