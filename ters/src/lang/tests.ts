@@ -23,7 +23,7 @@ import { parseValue } from "./values.ts";
 import { fractionCase, RATIONAL_TYPE_ID } from "./prelude-ids.ts";
 import { withNodes } from "../model.ts";
 
-export const TEST_HANDLES = discharge("a test run by ters test", [CHECK, CHOICE],
+discharge("a test run by ters test", [CHECK, CHOICE],
   "the test runner handles Check, collecting every expect that failed, and runs each path a search takes");
 
 // Small values of a type, smallest first; null when there are none to

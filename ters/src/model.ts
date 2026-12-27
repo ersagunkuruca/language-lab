@@ -371,7 +371,6 @@ export function nodeValues(nodes: Record<Id, Node>): Node[] {
 export const nodeEntries = (nodes: Record<Id, Node>): [Id, Node][] => (nodesUnder(nodes) ? nodeIds(nodes).map((id) => [id, nodes[id]]) : Object.entries(nodes));
 // A plain object of the nodes a version holds, for comparing or sending.
 export const plainNodes = (nodes: Record<Id, Node>): Record<Id, Node> => (nodesUnder(nodes) ? Object.fromEntries(nodeEntries(nodes)) : nodes);
-export const nodeCount = (nodes: Record<Id, Node>): number => (nodesUnder(nodes) ? nodeIds(nodes).length : Object.keys(nodes).length);
 // A copy to change: over the same nodes, its own copied.
 export const copyNodes = (nodes: Record<Id, Node>): Record<Id, Node> => {
   const under = nodesUnder(nodes);
