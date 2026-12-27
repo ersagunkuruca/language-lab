@@ -9,6 +9,7 @@ import { Lang } from "../src/lang/dsl.ts";
 import { infer } from "../src/lang/infer.ts";
 import { checkOptions } from "../src/lang/load.ts";
 import { LIBRARY } from "../src/lang/library.ts";
+import { analyzer } from "../src/lang/modes.ts";
 import { fromList, type Data } from "../src/lang/run.ts";
 import { ARITH, INT_OPS, S, TRUE } from "../src/lang/std.ts";
 import { tuplePart } from "../src/lang/std-values.ts";
@@ -90,6 +91,19 @@ test("a space says what is left of it and how free it is", () => {
     says("text like an unknown", ['("_7", a)'], [1]);
     says("nothing", [], []);
   }
+});
+
+// Asking goes through the ways the condition can be true, which may have no
+// end: the modes said it always ended (I9090).
+test("what is left of a space, or nearest in it, isn't promised to end", () => {
+  const k = new Lang(LIBRARY.code), d = k.def("asked"), e = k.def("nearest one"), condition = k.fn(["x"], (x) => k.call(S.equal, x, k.lit(1.5)));
+  k.define(d, k.fn(["holds"], (f) => k.call(S.all, k.thunk(() => k.call(S.leftOpen, f)))));
+  k.define(e, k.fn(["holds", "to"], (f, to) => k.call(S.all, k.thunk(() => k.call(S.nearest, f, to)))));
+  k.define(k.def("used"), k.thunk(() => k.call(d, condition)));
+  const code = merge(LIBRARY.code, k.code), names = { ...LIBRARY.names, ...k.names }, info = infer(code, names, undefined, checkOptions), modes = analyzer(code, names, { typeOf: info.typeOf });
+  assert.deepEqual(info.errors.map((x) => x.message), []);
+  assert.equal(modes.ofMode(d, ["0"]).ends, false);
+  assert.equal(modes.ofMode(e, ["0", "1"]).ends, false);
 });
 
 // Decided by Ersagun 2026-12-27: whether two conditions let the same values

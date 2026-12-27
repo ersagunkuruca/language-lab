@@ -1027,12 +1027,12 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
       case S.seeded: return sided(text, sides, call, [forwardOf(1)]);
       case S.whileWaiting: return sided(text, sides, call, [forwardOf(0)]);
       case S.fuel: return sided(text, sides, call, [{ needs: ins, gives: [o], answers: MANY }]);
-      // It looks inside a condition, which has to be known (L424d).
-      case S.leftOpen: case S.nearest: return sided(text, sides, call, [{ needs: ins, gives: [o], answers: MANY }]);
-      case S.exists: {
+      // Each goes through the ways a condition can be true, so it ends when
+      // the condition run backwards does (left open and nearest, L424).
+      case S.leftOpen: case S.nearest: case S.exists: {
         const f = fnArg(0);
         const v = f ? mode(f, new Set(["out"]), new Map()) : null;
-        return sided(text, sides, call, [{ needs: [0], gives: [o], answers: MANY, ends: v?.ends ?? false, why: v?.loops[0] ?? "for some of a function only known when it runs" }]);
+        return sided(text, sides, call, [{ needs: ins, gives: [o], answers: MANY, ends: v?.ends ?? false, why: v?.loops[0] ?? `${id === S.exists ? "for some" : id === S.nearest ? "nearest" : "left open"} of a function only known when it runs` }]);
       }
     }
     if (id === INT_OPS.add || id === INT_OPS.sub || id === INT_OPS.neg) {
