@@ -2584,6 +2584,18 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           try { return existsSolve(n, env, f); } catch (e) { if (!(e instanceof Refused)) throw e; }
           return { k: "rt", fn: "exists", args: [expr(n.args[0], env, f, false)], host: { t: "i32", partial: false } };
         }
+        // What a condition leaves open, and its value nearest to one given
+        // (L424g), the same way: a list of answers made as it is read, and
+        // one answer or none.
+        if (opts.host && target === S.leftOpen && n.args.length === 1) {
+          const t = stype(zonk(id)); if (!t) throw new Refused(`asks what is left open as ${whyNot(zonk(id))}`);
+          const i = f.locals.push("host") - 1;
+          return { k: "let", i, value: { k: "choose", list: { k: "rt", fn: "leftOpen", args: [expr(n.args[0], env, f, false)], host: { t: ANSWERS, partial: false } }, t: ANSWERS }, body: { k: "rt", fn: "pick:0", args: [{ k: "local", i }], host: { t, partial: false } } };
+        }
+        if (opts.host && target === S.nearest && n.args.length === 2) {
+          const t = stype(zonk(id)); if (!t) throw new Refused(`asks for the nearest ${whyNot(zonk(id))}`);
+          return { k: "rt", fn: "nearest", args: n.args.map((a) => expr(a, env, f, false)), host: { t, partial: true } };
+        }
         if (!opts.host && opts.data && target === S.exists && n.args.length === 1) return existsSolve(n, env, f);
         // derivative(f) and gradient(f) of a function value, for JavaScript
         // from the core IR (C137c20): the evaluator's, which looks inside

@@ -5095,6 +5095,8 @@ export function* leftOpen(code: Code, f: unknown, opts: Options = {}): Generator
     yield { text: what + (said.length ? ` where ${said.join(" and ")}` : ""), free: rank === null ? null : new Set([...shownVars, ...inEqs]).size - rank };
   }
 }
+// One of them as the pair the builtin gives.
+export const leftOpenValue = (w: { text: string; free: number | null }): Value => ({ tag: PAIR_V, fields: [w.text, w.free === null ? { tag: NONE, fields: [] } : { tag: SOME, fields: [w.free] }] });
 // The value nearest to `to` that makes f true (L424e, std.ts nearest), all
 // its parts Float64s. Each way f can be true leaves equations between its
 // unknowns; nearest.ts finds the point on them, and the condition is asked
