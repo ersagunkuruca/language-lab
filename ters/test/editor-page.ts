@@ -102,6 +102,13 @@ export function openEditor(saved?: string, kept: Record<string, string> = {}) {
   proto.scrollIntoView = proto.scrollIntoViewIfNeeded = () => {};
   const svg = window as unknown as Record<string, { prototype: object } | undefined>;
   Object.defineProperty((svg.SVGGraphicsElement ?? svg.SVGElement)!.prototype, "transform", { configurable: true, get: () => ({ baseVal: { consolidate: () => null } }) });
+  // A field built with its value has the cursor at the start, as in a
+  // browser (happy-dom has it at the end, which hid I9003).
+  const input = (window as unknown as { HTMLInputElement: { prototype: HTMLInputElement } }).HTMLInputElement.prototype, setAttribute = input.setAttribute;
+  input.setAttribute = function (name, value) {
+    setAttribute.call(this, name, value);
+    if (name === "value" && this.selectionStart !== null) this.setSelectionRange(0, 0);
+  };
   window.localStorage.clear();
   if (saved) window.localStorage.setItem("projectional-editor-v5", saved);
   for (const [k, v] of Object.entries(kept)) window.localStorage.setItem(k, v);
@@ -261,14 +268,21 @@ export function openEditor(saved?: string, kept: Record<string, string> = {}) {
       fire(at, "keyup", { key: KEYS[key] ?? key, ...mods });
       await settle();
     },
-    // Into the focused field, a character at a time.
-    async type(text: string) {
-      const at = doc.activeElement as HTMLInputElement | null;
+    // Into the field that has the keyboard at each key, where its cursor
+    // is, as a browser does: a redraw can build the field again between two.
+    async type(text: string, o: { delay?: number } = {}) {
       for (const ch of text) {
+        const at = doc.activeElement as HTMLInputElement | null;
         if (!at) break;
         fire(at, "keydown", { key: ch });
-        if ("value" in at) { at.value += ch; fire(at, "input"); }
+        if ("value" in at) {
+          const from = at.selectionStart ?? at.value.length, to = at.selectionEnd ?? from;
+          at.value = at.value.slice(0, from) + ch + at.value.slice(to);
+          if (at.selectionStart !== null) at.setSelectionRange(from + 1, from + 1);
+          fire(at, "input");
+        }
         fire(at, "keyup", { key: ch });
+        if (o.delay) await sleep(o.delay);
       }
       await settle();
     },
