@@ -599,7 +599,7 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
     const re = (r: Record<string, Id>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [key(k), v]));
     // The field has no `out`, the definition has: a condition that holds.
     // Not said, it is one more port the use finds, and with no body it is
-    // given with the rest: polar(x = 3, y = 4) was (5, 0.927, true) (I9072).
+    // given with the rest: polar(x = 3, y = 4) was (5, 0.927, true) (I9074).
     const held: Record<string, Id> = own?.condition && !isBound(n) && !("out" in n.given) ? { out: add({ kind: "ref", target: TRUE }, { t: "con", id: BOOL, args: [] }) } : {};
     nodes[id] = isBound(n) ? { ...n, given: re(n.given), binds: re(n.binds) } : { ...n, given: { ...re(n.given), ...held } };
     nodes[n.fn] = { id: n.fn, kind: "ref", target };

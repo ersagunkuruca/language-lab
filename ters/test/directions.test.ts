@@ -112,8 +112,8 @@ test("a direction keeps the law: each answer it gives holds for the relation (SP
 // The same with Trig's own fields, given as a value with no binders (L211):
 // the field has no `out` port, the definition it stands for has one, and
 // the evaluator gave its `true` as a third part, (5, 0.927, true), where
-// the type and compiled code have two (I9072).
-test("polar run for its length and angle gives those two, evaluated and compiled (I9072)", () => {
+// the type and compiled code have two (I9074).
+test("polar run for its length and angle gives those two, evaluated and compiled (I9074)", () => {
   for (const [field, want] of [[TRIG_POLAR, "(5, 0.927295218)"], [TRIG_UNPOLAR, "(3, 4)"]] as const) {
     const k = new Lang(), main = k.def("main");
     const given: Record<string, Id> = field === TRIG_POLAR ? { 2: k.lit(3), 3: k.lit(4) } : { 2: k.lit(5), 3: k.call(B.atan2, k.lit(4), k.lit(3)) };
