@@ -70,6 +70,7 @@ import { FLOAT32_VARIANT, fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
 import { ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, INSTANT_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V, TUPLES } from "./std.ts";
 import { sortedBy, type ArrayValue } from "./array-view.ts";
+import { nearestPoint } from "./nearest.ts";
 import { ofAlg, toAlg, tupleVariant } from "./std-values.ts";
 import * as Alg from "./algebraic.ts";
 import { realRoots, type Algebraic } from "./algebraic.ts";
@@ -4659,7 +4660,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (id === S.supports) throw new NotInvertible(`${stdNames[id] ?? id} asks about the platform the program runs on, answered before it runs: it relates no values`);
     if (CELL_IDS.has(id)) throw new NotInvertible(`${stdNames[id] ?? id} works on cells, the runtime's state, which only runs forward`);
     if (id === S.valueAndGradient) throw new NotInvertible(`${stdNames[id] ?? id} is f(p) with gradient(f)(p): write those two, which a search runs`);
-    if (id === S.leftOpen) throw new NotInvertible(`${stdNames[id] ?? id} asks what a whole search leaves, so it runs forward only, outside of one`);
+    if (id === S.leftOpen || id === S.nearest) throw new NotInvertible(`${stdNames[id] ?? id} asks what a whole search leaves, so it runs forward only, outside of one`);
     throw new NotInvertible(`${id} has no backwards reading`);
   }
 
@@ -5093,6 +5094,50 @@ export function* leftOpen(code: Code, f: unknown, opts: Options = {}): Generator
     const rank = waiting.length ? null : rankOf(left);
     yield { text: what + (said.length ? ` where ${said.join(" and ")}` : ""), free: rank === null ? null : new Set([...shownVars, ...inEqs]).size - rank };
   }
+}
+// The value nearest to `to` that makes f true (L424e, std.ts nearest), all
+// its parts Float64s. Each way f can be true leaves equations between its
+// unknowns; nearest.ts finds the point on them, and the condition is asked
+// once more of it, so what isn't an equation (y < 3) holds too or this way
+// gives nothing. The nearest of every way's.
+export function nearest(code: Code, f: unknown, to: Value, opts: Options = {}): Value | null {
+  opts = budgeted(opts);
+  const it = interpreter(code, opts), target = fromValue(to);
+  const [[x], s] = freshVars({ sub: new Sub(), eqs: [], waits: [], next: 0, spend: opts.spend, work: opts.work }, 1);
+  let best: { value: Value; off: number } | null = null;
+  for (const st of pull(it.apply(fromValue(f), [x], boolT(true))(s))) {
+    // What each unknown should be near: a pair (a, a) wants its a near both.
+    const wants: Record<string, number[]> = {}, whole: [LVar, Term][] = [];
+    const meet = (v: Term, t: Term): boolean => {
+      v = walk(v, st);
+      if (typeof t === "number") { if (v instanceof LVar) (wants[`?${v.n}`] ??= []).push(t); return v instanceof LVar || typeof v === "number"; }
+      if (v instanceof LVar) { whole.push([v, t]); return true; }
+      return isData(v) && isData(t) && v.tag === t.tag && v.fields.every((y, i) => meet(y, (t as DataT).fields[i]));
+    };
+    if (!meet(x, target)) continue;
+    const left = tidy(everyEq(st), { value: deep(x, st) }), open = Object.fromEntries(Object.entries(wants).map(([k, ts]) => [k, { at: ts.reduce((a, b) => a + b, 0) / ts.length, weight: ts.length }]));
+    const names = [...new Set([...Object.keys(open), ...left.flatMap((e) => [...varsOf(e.lhs), ...varsOf(e.rhs)])])];
+    const point = left.length ? nearestPoint(left.map((e) => [e.lhs, e.rhs]), names, open) : Object.fromEntries(Object.entries(open).map(([k, w]) => [k, w.at]));
+    if (!point) continue;
+    const put = conj(...whole.map(([v, t]) => eq(v, t)), ...Object.keys(open).map((k) => eq(new LVar(+k.slice(1)), point[k])));
+    // The solver says whether every condition holds there. The value is made
+    // of the point itself: given one unknown, the solver works out the next
+    // to fewer digits.
+    const filled = (v: Term, u: State): Term => {
+      const w = walk(v, st);
+      if (w instanceof LVar) return point[`?${w.n}`] ?? deep(w, u);
+      return isData(w) ? { ...w, fields: w.fields.map((y) => filled(y, u)) } as Term : w;
+    };
+    for (const u of pull(put(st))) {
+      const value = everyEq(u).length || everyWait(u).length ? undefined : toValue(filled(x, u));
+      if (value === undefined) continue;
+      const apart = (a: Value, b: Value): number => (typeof a === "number" ? (a - (b as number)) ** 2 : (a as Data).fields.reduce<number>((n, y, i) => n + apart(y, (b as Data).fields[i]), 0));
+      const off = apart(value, to);
+      if (!best || off < best.off) best = { value, off };
+      break;
+    }
+  }
+  return best && best.value;
 }
 // A tuple as it is written: (a, b).
 const WRITTEN: Names = { ...stdNames, ...Object.fromEntries(TUPLES.map((_, i) => [tupleVariant(i + 2), ""])) };

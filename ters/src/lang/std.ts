@@ -432,6 +432,9 @@ export const S = {
   // the program's names, which mean nothing: I9015), and how many of them can
   // still be chosen freely, where that is known exactly.
   leftOpen: builtin("leftOpen", "left open", (s) => { const a = s.fresh(); return fn([fn([a], bool, s.freshRow([]))], { t: "con", id: PAIR, args: [str, optional(int)] }, s.freshRow([CHOICE, DIVERGE])); }),
+  // The value nearest to one given that makes a condition true (L424e), for
+  // the spaces module: a record of Float64s, whose distance is its parts'.
+  nearest: builtin("nearest", "nearest where", (s) => { const a = s.fresh(true, true); return fn([fn([a], bool, s.freshRow()), a], a, s.freshRow([CHOICE, DIVERGE])); }),
   exists: builtin("exists", "for some", (s) => { const a = s.fresh(), e = s.freshRow(); return fn([fn([a], bool, e)], bool, e); }),
   fail: builtin("fail", "fail", (s) => fn([], s.fresh(), s.freshRow([CHOICE]))),
   // Whether every effect the function would perform is answered where the

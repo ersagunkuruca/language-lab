@@ -54,7 +54,10 @@ export function buildSpaces(pre: Module): Module {
   const free = k.def("free directions");
   k.define(free, k.fn(["space"], (s) => holds(s, (f) => k.match(k.call(S.leftOpen, f), [{ variant: PAIR_V, names: ["text", "free"], body: ([, n]) => k.call(S.valueOf, n) }]))));
 
-  const offered = [T.def, where, narrowed, value, empty, shown, free];
+  const nearest = k.def("nearest in");
+  k.define(nearest, k.fn(["space", "to"], (s, to) => holds(s, (f) => k.call(S.nearest, f, to))));
+
+  const offered = [T.def, where, narrowed, value, empty, shown, free, nearest];
   const comments: Record<Id, string> = {
     [T.def]: "What is only partly known: the values a condition lets through, such as the pairs with x + y = 10. Make one with space where. Arithmetic and = don't work on a space: take a value out first.",
     [where]: "The values the condition holds for: space where((x, y) => x + y = 10) is a line of pairs.",
@@ -62,6 +65,7 @@ export function buildSpaces(pre: Module): Module {
     [value]: "Each value in the space, as a search. A value that isn't pinned down is passed over: a line of pairs gives none until it is narrowed.",
     [empty]: "True when nothing can be in the space. False when something is, or when what is left is still open: a line of pairs isn't empty, though none of its values is pinned down.",
     [shown]: "What is left of the space, one text for each separate part of it: (a, b) where a + b = 10 for a line, (7, 3) for a point. The unknowns are lettered in order.",
+    [nearest]: "The value in the space nearest to the one given, a record of Float64s: what is left when a point is dragged and the conditions still hold. Exact for lines and planes (to a Float64); on a curve it is the nearest around there. No answer when it finds nothing in the space, or when a condition such as y < 3 rules out the point the equations give.",
     [free]: "In how many directions a value can still move, for each separate part of the space: 1 for a line, 0 for a point. No answer where it isn't known exactly, which takes linear equations and nothing else.",
   };
   const p = publish(merge(prelude, std, pre.code, k.code), k.names, offered, merge(prelude, std, pre.code));
