@@ -427,6 +427,11 @@ export const S = {
   // counting as constraints of their own, so they don't make a direction
   // look determined when it isn't.
   hence: builtin("hence", "hence", pure([bool, bool], bool)),
+  // What a condition leaves open (L424d), for the spaces module: each way it
+  // holds as text, with its unknowns lettered in the order they come (not by
+  // the program's names, which mean nothing: I9015), and how many of them can
+  // still be chosen freely, where that is known exactly.
+  leftOpen: builtin("leftOpen", "left open", (s) => { const a = s.fresh(); return fn([fn([a], bool, s.freshRow([]))], { t: "con", id: PAIR, args: [str, optional(int)] }, s.freshRow([CHOICE, DIVERGE])); }),
   exists: builtin("exists", "for some", (s) => { const a = s.fresh(), e = s.freshRow(); return fn([fn([a], bool, e)], bool, e); }),
   fail: builtin("fail", "fail", (s) => fn([], s.fresh(), s.freshRow([CHOICE]))),
   // Whether every effect the function would perform is answered where the

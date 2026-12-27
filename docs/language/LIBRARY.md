@@ -622,6 +622,7 @@ A computation with the Choice effect may have no answer, one, or several, like a
 - **with fuel** : `(Float64, () -[Diverge, e]-> a) -[Choice, e]-> a`. Runs something that might not finish, allowing it n steps; if it hasn't finished by then, there's no answer. That turns Diverge into Choice.
 - **hence** : `(Bool, Bool) -> Bool`. a hence b is a and b, read as "b follows from a": the solver uses b to find answers but doesn't count it as a separate condition.
 - **for some** : `((a) -[e]-> Bool) -[e]-> Bool`. Whether some value makes the function true: the solver looks for one. Used in relations, where a value has no name outside.
+- **left open** : `((a) -> Bool) -[Choice, Diverge]-> (Text, Optional Int)`. What a condition leaves open, for each way it can hold: as text, and how many of its unknowns can still be chosen freely (none when that isn't known exactly). space text and free directions are made of it.
 - **inverse** : `((a) -[e]-> b, b) -[Choice, Diverge, e]-> a`. The x that f takes to y: f run backwards, for any function value f. Several answers are a Choice, as with solve; a function that acts (prints, writes a cell) is refused when it's run.
 - **conjugate** : `((a) -[Choice, Diverge, e]-> b, (b) -[Choice, Diverge, e]-> b) -> (a) -[Choice, Diverge, e]-> a`. g done in f's space: f, then g, then f run backwards (f⁻¹ ∘ g ∘ f). An edit in linear light, a turn about a point, a filter on one band of a signal.
 
@@ -633,7 +634,9 @@ A space holds the values a condition lets through, without picking one: space wh
 - **space where** : `((a) -> Bool) -> Space a` (spaces module). The values the condition holds for: space where((x, y) => x + y = 10) is a line of pairs.
 - **narrowed** : `(Space a, (a) -> Bool) -> Space a` (spaces module). The values of the space that the condition holds for too. The two are solved together: x + y = 10 narrowed by x - y = 4 is the one pair (7, 3).
 - **value in** : `(Space a) -[Choice, Diverge]-> a` (spaces module). Each value in the space, as a search. A value that isn't pinned down is passed over: a line of pairs gives none until it is narrowed.
-- **is empty space** : `(Space a) -> Bool` (spaces module). Whether nothing is in the space. A line of pairs isn't empty, though none of its values is pinned down.
+- **is empty space** : `(Space a) -> Bool` (spaces module). True when nothing can be in the space. False when something is, or when what is left is still open: a line of pairs isn't empty, though none of its values is pinned down.
+- **space text** : `(Space a) -[Choice, Diverge]-> Text` (spaces module). What is left of the space, one text for each separate part of it: (a, b) where a + b = 10 for a line, (7, 3) for a point. The unknowns are lettered in order.
+- **free directions** : `(Space a) -[Choice, Diverge]-> Int` (spaces module). In how many directions a value can still move, for each separate part of the space: 1 for a line, 0 for a point. No answer where it isn't known exactly, which takes linear equations and nothing else.
 
 ## Functions of functions
 

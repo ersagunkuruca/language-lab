@@ -555,7 +555,11 @@ adds a condition, and all the conditions are solved together: the line
 narrowed by `x - y = 4` is the one pair (7, 3). `value in(s)` gives the
 values (a `Choice`), passing over any that aren't pinned down, so the
 line by itself gives none; `is empty space(s)` tells a line from nothing
-at all. A space is not a number: `s + 1` is a type error until a value is
+at all. `space text(s)` says what is left, `(a, b) where a + b = 10`,
+and `free directions(s)` in how many ways a value can still move: 1 for
+this line, 0 for a point, no answer where that isn't known exactly (both
+are a `Choice`, one answer for each separate part, and the evaluator's
+only so far). A space is not a number: `s + 1` is a type error until a value is
 taken out, and so is `=` between two, since whether two conditions let
 the same values through can't be decided. WebAssembly and C can't solve
 one yet. Oz's computation spaces are the prior art.
