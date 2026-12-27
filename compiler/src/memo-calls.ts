@@ -128,12 +128,22 @@ function analysed(ir: CoreIR, deep: ReadonlySet<number>): { memo: Set<number>; l
   const coded = new Map<string, Set<number>>();
   const closures = (e: SExpr): void => { if (e.k === "closure") { const s = coded.get(e.t.key) ?? new Set(); coded.set(e.t.key, s.add(e.fn)); } kids(e).forEach(closures); };
   ir.funcs.forEach((f) => closures(f.body));
-  // `lib`: the prelude's own code may set its boxes and split for workers.
+  // Whether anything here runs with a budget (`with fuel`): a search in one
+  // spends from it each time.
+  const budgets = (e: SExpr): boolean => e.k === "budget" || (e.k === "rt" && e.fn.startsWith("fuel.") && e.fn !== "fuel.get") || kids(e).some(budgets);
+  const fuelled = ir.funcs.some((f) => budgets(f.body));
+  // `lib`: the prelude's own code may set its boxes and split for workers,
+  // and a function may take the first answer of a search that only computes
+  // (first.search), the same one each time (C354j: board's search box looks
+  // for each card's words with one). What the search runs takes the rest of
+  // it (`multi`, `cps`), and may split its choice for workers, both of
+  // which end in that search: no function whose answers are kept takes a
+  // rest itself.
   const quietOf = (lib: boolean) => ir.funcs.map((f, i) => {
     // The prelude's own code, its copies at a type or for a closure
     // (keep·at stage.λ.kept) included: a copy's def is the copy's (C354h).
     const own = lib && typedOriginalOf(originalOf(f.def)).startsWith("@");
-    let ok = !f.multi && !f.spends && !f.budgeted;
+    let ok = (lib || !f.multi) && !f.spends && !f.budgeted;
     const walk = (e: SExpr) => {
       if (!ok) return;
       switch (e.k) {
@@ -141,15 +151,21 @@ function analysed(ir: CoreIR, deep: ReadonlySet<number>): { memo: Set<number>; l
         // turn (map.worth, scalar.ts; columns.ts reads it so too).
         case "if": if (e.cond.k === "rt" && e.cond.fn === "map.worth") { walk(e.else); return; } break;
         case "set": if (own) break; ok = false; return;
-        // In the lenient reading an apply is a call of each code its type has.
-        case "apply": { const codes = coded.get(e.t.key); if (!lib || e.cps || !codes) { ok = false; return; } codes.forEach((g) => calls[i].add(g)); break; }
+        // In the lenient reading an apply is a call of each code its type
+        // has. Every closure the program makes has a code, a builtin's too, so
+        // where a type has none, a search's part (`inner`, giving whether to
+        // stop) was given the runtime's own end of it, which takes the answer.
+        case "apply": { const codes = coded.get(e.t.key); if (!lib || !(codes || (f.inner && e.t.result === "i32"))) { ok = false; return; } codes?.forEach((g) => calls[i].add(g)); break; }
         case "world": case "abort": case "handle": case "released": case "choose": case "search": case "budget": ok = false; return;
         // An owned push (holders.ts) grows its array in place. The
         // prelude's own code pushes so onto what it made (map in order,
         // C408), and the list memos keep their inputs and answers as views
         // of their own (keptList), so the lenient reading takes it (C354g).
-        case "rt": if (e.host || (e.own && !own) || !(SAFE_RT(e.fn) || READS.test(e.fn) || BUILDS.test(e.fn) || (own && SPLITS.test(e.fn)))) { ok = false; return; } break;
-        case "call": if (e.cps) { ok = false; return; } calls[i].add(e.fn); break;
+        case "rt":
+          if (lib && e.fn === "fuel.get" && !fuelled) break;
+          if (lib && e.fn === "first.search" && !fuelled && e.args[0].k === "closure") { calls[i].add(e.args[0].fn); break; }
+          if (e.host || (e.own && !own) || !(SAFE_RT(e.fn) || READS.test(e.fn) || BUILDS.test(e.fn) || ((own || (lib && f.multi)) && SPLITS.test(e.fn)))) { ok = false; return; } break;
+        case "call": if (e.cps && !lib) { ok = false; return; } calls[i].add(e.fn); break;
         case "attempt": if (e.spent || e.resumes) { ok = false; return; } break;
         case "make": case "new": if (e.into !== undefined && !(lib && turning(i))) { ok = false; return; } break;
       }

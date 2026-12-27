@@ -25,7 +25,7 @@
 // handler, which is what a deep handler is.
 
 import type { Value } from "./run-values.ts";
-import { ArrayView, arrayOf, itemsIn, replaceIn } from "./array-view.ts";
+import { ArrayView, arrayOf, itemsIn, pushBack, replaceIn } from "./array-view.ts";
 import { CONS, NIL } from "./std-ids.ts";
 import { DirectMap, held, Keyed, PairMap, Table } from "./table.ts";
 import { cellHolds, cellsQuiet } from "./gpu-device.ts";
@@ -392,6 +392,8 @@ function differences(a: Value, b: Value, lists: Lists): Place[] | null {
 // and no more. Null otherwise (not lists, any other change).
 function inserted(a: Value, b: Value, lists: Lists): Edit[] | null {
   const views = lists.views;
+  // A longer view of a's own buffer from the same place: pushes at the end.
+  if (a !== b && isArray(a) && isArray(b) && a.ver === b.ver && a.start === b.start && b.n >= a.n) return Array.from({ length: b.n - a.n }, (_, i) => ({ at: [], kind: "insert", i: a.n + i }));
   if (a !== b && isArray(a) && isArray(b)) return insertedInto(itemsIn(a) as Value[], itemsIn(b) as Value[]);
   if (a === b || !views || !views.isList(a) || !views.isList(b)) return null;
   // Put in at the end, the common case, walked without copying.
@@ -1127,7 +1129,25 @@ export class Cells {
       for (const i of kept) next[i].item = xs[i];
       return { rows: next, gone };
     };
+    // A list held as an array with items pushed on its end since the last
+    // run (a longer view of the same buffer from the same place, C354j): a
+    // row made for each and its value pushed on what was given last, with
+    // no copy of either list. `had` and `gave` are views of each's own on
+    // buffers marked shared, so nothing is written in place under them.
+    let had: ArrayView | null = null, gave: ArrayView | null = null;
+    const own = (v: ArrayView): ArrayView => { v.ver.shared = true; return new ArrayView(v.ver, v.start, v.n); };
+    const pushed = (now: Value): Value | null => {
+      if (!had || !gave || !isArray(now) || now.ver !== had.ver || now.start !== had.start || now.n < had.n) return null;
+      const n = had.n, made: CellNode[] = [];
+      try { for (let i = n; i < now.n; i++) rows.push(row(arrayItem(now, i)!, i, made)); }
+      catch (e) { made.forEach((r) => this.dispose(r)); rows.length = n; cell.edits = null; throw e; }
+      let out = gave;
+      for (let i = n; i < now.n; i++) out = pushBack(out, rows[i].value);
+      had = own(now); gave = own(out);
+      return out as unknown as Value;
+    };
     const cell = this.node(() => {
+      if (had) { const edits = cell.edits, out = pushed(this.readNode(source)); if (out) { cell.edits = []; return out; } cell.edits = edits; }
       const old = [...rows], made: CellNode[] = [];
       const edits = cell.edits;
       cell.edits = [];
@@ -1174,7 +1194,9 @@ export class Cells {
         throw e;
       }
       gone.forEach((r) => { r.spot.i = -1; this.dispose(r.root); });
-      return list.to(rows.map((r) => r.value));
+      const out = list.to(rows.map((r) => r.value)), now = source.value as Value;
+      if (!base && !viewing && isArray(now) && isArray(out)) { had = own(now); gave = own(out); } else had = gave = null;
+      return out;
     }, undefined, label);
     cell.edits = null;
     // Between an edit and the next run, rows' places follow the edits, so

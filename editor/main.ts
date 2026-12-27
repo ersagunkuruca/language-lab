@@ -1952,11 +1952,10 @@ function fnSet(id: Id, picked: Id[]): { members: Id[]; what: string; group?: Id 
   return doc.code.nodes[id] ? { members: [id], what: "This node" } : null;
 }
 
-// A part of the Blocks pane as the nodes a function is made of: the calls
-// written inside it, itself first (E208). A name or a number alone is
-// none: there's nothing to make a function of.
+// A part of the Blocks pane as the nodes a function is made of (E208). A
+// name or a number alone is none: there's nothing to make a function of.
 function partCalls(id: Id): Id[] {
-  return subtree(doc.code, id).filter((x) => isCall(doc.code.nodes[x]));
+  return T.wholePart(doc.code, id);
 }
 
 function ungroup(g: Id) {
