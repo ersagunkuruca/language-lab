@@ -18,7 +18,7 @@ const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", TERS_RESTS_DEBUG: "1" };
 
 const Y: [string, string][] = [["Yield", "yield(item: Int) returns Unit, later"]];
 const gen = ["gen", ["n"], "if n = 0 then 0 else { yield(n); gen(n - 1) }"] as [string, string[], string];
-type Program = { want: string; effects: [string, string][]; defs: [string, string[], string][]; main: string; passed: boolean };
+type Program = { want: string; effects: [string, string][]; defs: [string, string[], string][]; main: string; passed: boolean; stops?: true };
 const programs: Program[] = [
   // A generator: each item before the rest's sum.
   { want: "150\n", effects: Y, defs: [gen], main: "print(show(handle gen(5); yield(item) with rest → item * 10 + rest(unit)))", passed: true },
@@ -37,6 +37,13 @@ const programs: Program[] = [
   { want: "asked\nasked\n[10, 11]\n", effects: [...Y, ["Ask", "ask() returns Int, later"]], defs: [["body", [], "{ yield(ask()); yield(ask() + 1); [] }"], ["inner", [], "handle body(); yield(item) with rest → append([item], rest(unit))"]], main: "print(show(handle inner(); ask() with rest → { print(\"asked\"); rest(10) }))", passed: true },
   // A case that doesn't name the rest answers the operation at once.
   { want: "5\n6\n7\n", effects: [["Ask", "ask() returns Int, later"]], defs: [], main: "print(show(handle { print(show(ask())); print(show(ask() + 1)); 7 }; ask() → 5))", passed: true },
+  // A rest kept in data and resumed after the handler has ended (I9036).
+  { want: "made\n23\n", effects: Y, defs: [["run", ["fs"], "sum(map(fs, (f) => f()))"]], main: "{ kept = (handle { yield(20); [() => 3] }; yield(item) with rest → [() => item + run(rest(unit))]); print(\"made\"); print(show(run(kept))) }", passed: true },
+  // Given to a function that calls it once, and to one that calls it twice.
+  { want: "15\n", effects: Y, defs: [["go", ["f"], "f(unit)"], gen], main: "print(show(handle gen(5); yield(item) with rest → item + go(rest)))", passed: true },
+  { want: "", stops: true, effects: Y, defs: [["again", ["f"], "f(unit) + f(unit)"], gen], main: "print(show(handle gen(1); yield(item) with rest → item + again(rest)))", passed: true },
+  // Called in a function made in the case, which map runs twice.
+  { want: "", stops: true, effects: Y, defs: [gen], main: "print(show(handle gen(1); yield(item) with rest → sum(map([1, 2], (x) => x + rest(unit)))))", passed: true },
 ];
 
 const runWasi = (dir: string, wasm: string) => {
@@ -61,23 +68,30 @@ test("effects whose cases keep the rest run as plain code, each rest a closure, 
     ask("define", { name: "main", kind: "function", params: [] });
     ask("replace", { at: "main", find: "□", text: p.main });
     const ev = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env });
+    const twice = (err: string, how: string) => { if (p.stops) assert.match(err, /resumed a second time/, `${how}: ${p.main}`); };
     assert.equal(ev.stdout, p.want, ev.stderr);
+    twice(ev.stderr, "evaluator");
     const js = join(dir, "..", "p.mjs");
     const cj = spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env });
     assert.equal(cj.status, 0, cj.stderr);
     assert.equal(/rests: (Yield|Ask) passed/.test(cj.stderr), p.passed, `${p.main}\n${cj.stderr}`);
-    assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, p.want, p.main);
+    const jr = spawnSync(process.execPath, [js], { encoding: "utf8" });
+    assert.equal(jr.stdout, p.want, `${p.main}\n${jr.stderr}`);
+    twice(jr.stderr, "JavaScript");
     if (p.passed) assert.doesNotMatch(readFileSync(js, "utf8"), /R\d*\.rt\("handleOps:/, p.main);
     const wasm = join(dir, "..", "p.wasm");
     const made = spawnSync(process.execPath, [lab, "wasi", dir, "-o", wasm], { encoding: "utf8", env });
     assert.equal(made.status, 0, made.stderr);
     const r = runWasi(dir, wasm);
     assert.equal(r.stdout, p.want, `${p.main}\n${r.stderr}`);
+    twice(r.stderr, "WASI");
     const nat = join(dir, "..", "nat");
     const cn = spawnSync(process.execPath, [lab, "native", dir, "-o", nat], { encoding: "utf8", env });
     if (cn.status !== 0 && /no C compiler|cc: not found/.test(cn.stderr)) continue;
     assert.equal(cn.status, 0, cn.stderr);
-    assert.equal(spawnSync(nat, [], { encoding: "utf8" }).stdout, p.want, p.main);
+    const nr = spawnSync(nat, [], { encoding: "utf8" });
+    assert.equal(nr.stdout, p.want, `${p.main}\n${nr.stderr}`);
+    twice(nr.stderr, "C");
     if (p.passed) assert.doesNotMatch(readFileSync(`${nat}.c`, "utf8"), /lab_handlers_push\((?!int e)|lab_fiber/, p.main);
   }
 });

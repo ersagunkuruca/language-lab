@@ -174,7 +174,8 @@ test("resuming the rest twice is refused: by the checker on one path, and when i
   });
   assert.deepEqual(passed.errors, []);
   assert.throws(() => passed.run(), /resumed a second time/);
-  await assert.rejects(passed.compiled(), /resumed a second time/);
+  // Compiled, it ends as any stop does: the reason told, no more printed.
+  assert.deepEqual(await passed.compiled(), ["the rest of ask was resumed a second time: a rest runs once"]);
 });
 
 // C40 step 2c: the inner handler waits on the outer one's operation, so

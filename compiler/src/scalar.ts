@@ -82,6 +82,7 @@ import { inlineLists } from "./inline-lets.ts";
 import { fuseSteps, onlyComputes, REACHES } from "./fuse-steps.ts";
 import { shareFoldItems } from "./fold-items.ts";
 import { finiteChecks } from "./finite-checks.ts";
+import { REST_FLAG, REST_FLAG_T, REST_USED } from "./rests.ts";
 import { envSet } from "./zero-parts.ts";
 import { B } from "../../ters/src/prelude.ts";
 import { DUAL_TYPE, FLOAT32_TYPE, FLOAT32_V, LIBRARY } from "../../ters/src/lang/library.ts";
@@ -1502,6 +1503,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // C163 in the plain profile: JavaScript, WebAssembly and C for pictures).
     if (!opts.data && t.id === INT) return "int32";
     if (opts.data && t.id === STRING) return "text";
+    if (opts.data && t.id === REST_FLAG_T) return boxOf("i32");
     // A cell or a place in one (C137c8): the evaluator's value, opaque here.
     if (opts.host && (t.id === CELL || t.id === PATH_T)) return "host";
     // A cell in C (C199a, NATIVE-APPS.md): a box holding what gives its
@@ -2153,6 +2155,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           return { k: "zero", t, none: true };
         }
         if (!opts.data && (target === S.first || target === S.count) && !isBudget(n)) return flagged(n, id, env, f);
+        // Whether a kept rest has run (rests.ts `once`): a box of its own.
+        if (opts.data && target === REST_FLAG) return { k: "make", t: boxOf("i32"), args: [{ k: "bool", v: false }] };
+        if (opts.data && target === REST_USED) {
+          const t = boxOf("i32"), flag = f.locals.push(t) - 1, was = f.locals.push("i32") - 1;
+          return { k: "let", i: flag, value: args()[0], body: { k: "let", i: was, value: { k: "get", rec: local(flag), t, i: 0 }, body: { k: "set", rec: local(flag), t, i: 0, value: { k: "bool", v: true }, then: local(was) } } };
+        }
         // A stop with a reason (L51c, SPEC §8.4) ends the program, as an
         // overflow does: no handler gets it. The world says why; what it
         // gives is never used, so the call's value is a zero of its type.
