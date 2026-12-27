@@ -1245,6 +1245,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   const passing = !!opts.host || !!opts.handlers;
   let parallel: Set<Id> | undefined, inPlace: Set<Id> | undefined, parallelList: Map<Id, ListJob> | undefined, foldsShared: Set<Id> | undefined, counts: Map<Id, "count" | "all" | "first"> | undefined;
   const countsShared = () => (counts ??= parallelCounts(code, info));
+  // Searches whose closure was made and has one answer or none, each with
+  // its type (attempt).
+  const oneAnswer = new Set<string>();
   // In C (C203), a count's, an all's or a first's search split.
   const splitsC = () => countsShared().size > 0;
   const splitting = new Set<Id>();
@@ -6950,7 +6953,17 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // Not a first of one solve (C195), whose plan takes only the first answer.
     // Only a search with several answers, its closure taking the rest
     // (a search of one answer or none has no choice to split).
-    const searchClosure = (): SExpr | null => { const c = expr(n.args[0], env, f, false); return c.k === "closure" && c.t.several ? c : null; };
+    // One found to have one answer isn't made again where the search around
+    // it is lowered a second time, in place: each level nested made all
+    // those inside it twice (I9087).
+    const ct = stype(zonk(n.args[0])), asked = ct && isFn(ct) ? `${n.id} ${ct.key}` : null;
+    const searchClosure = (): SExpr | null => {
+      if (asked && oneAnswer.has(asked)) return null;
+      const c = expr(n.args[0], env, f, false);
+      if (c.k === "closure" && c.t.several) return c;
+      if (asked) oneAnswer.add(asked);
+      return null;
+    };
     if (opts.host && kind === "first" && dflt && !onMain.js.has(n.id) && countsShared().get(n.id) === "first" && !soleSolve(search) && !soleCall(search)) {
       const c = searchClosure();
       if (c) {
@@ -6984,7 +6997,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const firstC = kind === "first" && !!dflt && (isData(t) || isArray(t) || t === "int" || t === "f64") && !soleSolve(search) && !soleCall(search);
     // Only a search with several answers, as in JavaScript.
     // (Its closure made, as there, to learn that; then left unused.)
-    const severalC = () => { const c = expr(n.args[0], env, f, false); return c.k === "closure" && !!c.t.several; };
+    const severalC = () => searchClosure() !== null;
     if (opts.threads && (kind === "count" ? t === "int" : kind === "all" ? isData(t) : firstC) && !onMain.c.has(n.id) && countsShared().get(n.id) === kind && !splitting.has(n.id) && splitsC() && severalC()) {
       const free = [...new Set(refsIn(n.args[0]))].filter((b) => env.has(b) || inlined.has(b));
       if (!free.some((b) => inlined.has(b))) {
