@@ -105,9 +105,6 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "remove key": "@chhe5ip7c93q4vnmukpr3ui14n",
  "remove item": "@bm180rr26nm2i4rbvv9nfare56",
  "together": "@itjv59ukquomaul72mk3k83l6d",
- "entries of": "@2ucg4r9kivjv90bmpf9s0jmp97",
- "items of": "@i5c1pt4unvtl8ib8rer8neg2lj",
- "clifford exp": "@dsqcritfkvflm6de60bkt262ss",
  "with state": "@go4eqh5o6pvomac0lnut74mvc3",
  "map": "@9902gjnadddgv3jrh6ir29nf4q",
  "flat map": "@h7nla8kekh6mepta8fskumeb6k",
@@ -191,17 +188,6 @@ export const SPLIT_COPIED_FROM = new Map<string, string>();
 // products at Float64"), by the copy's id: a printer that writes one
 // definition by hand at a type (c.ts stridedProductsC) knows it so.
 export const TYPED_COPY_OF = new Map<string, string>();
-// And stage.ts's copies of a definition with some inputs' data put in
-// ("clifford exp at Flat's algebra"), by the copy's id: it takes fewer
-// inputs than its original.
-export const STAGED_FROM = new Map<string, string>();
-// The definition a copy came from, through every kind of copy: what a pass
-// that knows a library definition's rule asks, never its name, which a
-// program's own may share (I9062).
-export const writtenAs = (id: string): string => {
-  for (let n = 0; n < 16; n++) { const up = STAGED_FROM.get(id) ?? TYPED_COPY_OF.get(id) ?? COPIED_FROM.get(id); if (up === undefined) break; id = up; }
-  return id;
-};
 export const typedOriginalOf = (id: string): string => {
   for (let n = 0; n < 16; n++) { const up = TYPED_COPY_OF.get(id) ?? COPIED_FROM.get(id); if (up === undefined) break; id = up; }
   return id;
