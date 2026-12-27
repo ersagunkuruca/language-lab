@@ -1462,26 +1462,23 @@ static lab_cell *lab_handlers_catch(int e, int d) {
 static int lab_handlers_caught(int e) { (void)e; return lab__hcaptured != 0; }
 static int lab_handlers_catches(int e, int v) { (void)e; lab__hcaptured = v + 1; return 0; }
 static int lab_handlers_clear(int e, int d) { (void)e; if (lab__hcaptured && lab__hcaptured - 1 >= d) lab__hcaptured = 0; return 0; }` },
-  // A program's own handlers whose cases keep the rest (C44b): the code
-  // handled runs on a fiber of its own (a stack, ucontext), which a
-  // perform leaves for the handler's driver, taking its frame and those
-  // above it off the stack of frames; the rest puts them back and goes
-  // back in. One-shot, as Koka's and OCaml 5's effect handlers on fibers.
+  // A stack of its own (ucontext) for a page's handler that asks the person
+  // something, left where it asks and gone back into with the answer (c.ts
+  // PARKED_C). The programs' own handlers that keep the rest ran on such
+  // fibers too (C44b), until they became plain code (effects step 4d3d).
   // Android's libc has no ucontext (C199f): there a fiber is started by
   // moving the stack pointer onto its stack (one instruction per
   // processor) and switched with sigsetjmp and siglongjmp. Apple's too
   // (C294): ucontext is deprecated on macOS, and iOS builds with this.
   // Linux's too on x86-64 and ARM64 (C326): glibc's swapcontext sets the
-  // signal mask, a system call each way (crew's scheduler, 60,000 a run:
-  // 350 -> 280 ms); its fortified siglongjmp refuses a jump onto another
-  // stack, so a program with fibers is built without _FORTIFY_SOURCE
-  // (c.ts FIBERS_FIRST).
+  // signal mask, a system call each way; its fortified siglongjmp refuses
+  // a jump onto another stack, so a program with fibers is built without
+  // _FORTIFY_SOURCE (c.ts FIBERS_FIRST).
   // Windows' own fibers there (C296): a stack switched by hand would break
   // its unwinding; each thread becomes a fiber the first time it switches.
-  "fibers": { uses: ["handlers"], c: `#if defined(_WIN32)
+  "fibers": { uses: [], c: `#if defined(_WIN32)
 __declspec(dllimport) void *__stdcall CreateFiberEx(size_t, size_t, unsigned long, void (__stdcall *)(void *), void *);
 __declspec(dllimport) void __stdcall SwitchToFiber(void *);
-__declspec(dllimport) void __stdcall DeleteFiber(void *);
 __declspec(dllimport) void *__stdcall ConvertThreadToFiber(void *);
 typedef void *lab__ctx;
 static __thread void *lab__self;
@@ -1490,8 +1487,6 @@ static void lab__cgo(lab__ctx *to) { lab__self = *to; SwitchToFiber(*to); }
 #define LAB_CSWAP(from, to) do { if (!lab__self) lab__self = ConvertThreadToFiber(0); *(from) = lab__self; lab__cgo(to); } while (0)
 #define LAB_CSET(to) lab__cgo(to)
 #define LAB_CMAKE(c, f, stk, n) (*(c) = CreateFiberEx(0, (n), 1, lab__cstart, (void *)(f)), (void)(stk), *(c) ? (void)0 : lab_oom())
-#define LAB_CSTACK 0
-#define LAB_CFREE(c) DeleteFiber(*(c))
 #elif defined(__ANDROID__) || defined(__APPLE__) || (defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))) || defined(LAB_FIBER_SJLJ)
 #include <setjmp.h>
 typedef struct { sigjmp_buf jb; void (*fn)(void); char *top; } lab__ctx;
@@ -1517,121 +1512,14 @@ static void lab__cgo(lab__ctx *to) {
 #define LAB_CSWAP(from, to) do { if (!sigsetjmp((from)->jb, 0)) lab__cgo(to); } while (0)
 #define LAB_CSET(to) lab__cgo(to)
 #define LAB_CMAKE(c, f, stk, n) ((c)->fn = (f), (c)->top = (char *)(((uintptr_t)(stk) + (n)) & ~(uintptr_t)15))
-#define LAB_CSTACK 1
-#define LAB_CFREE(c) ((void)0)
 #else
 #include <ucontext.h>
 typedef ucontext_t lab__ctx;
 #define LAB_CSWAP(from, to) swapcontext(from, to)
 #define LAB_CSET(to) setcontext(to)
 #define LAB_CMAKE(c, f, stk, n) (getcontext(c), (c)->uc_stack.ss_sp = (stk), (c)->uc_stack.ss_size = (n), (c)->uc_link = 0, makecontext(c, f, 0))
-#define LAB_CSTACK 1
-#define LAB_CFREE(c) ((void)0)
 #endif
-typedef struct lab__frame lab__frame;
-typedef struct { lab__ctx ctx; void *stack; } lab__fiber;
-struct lab__frame { int e, op, noff, hbase, hback, nh; lab__ctx driver; lab__fiber *fiber, *at; void (*entry)(lab__frame *); lab__frame **off; lab_hframe *hs; };
-typedef struct { lab_cell h; void (*code)(void); void *k; } lab__frest; // a rest: its handler's frame
-#define LAB_FIBER_STACK ((size_t)1 << 26)
-#if LAB_CSTACK
-// A fiber's stack (C326b): reserved with mmap, its lowest page a guard,
-// so the memory comes only as it is used, and a stack run past its end
-// stops there instead of writing over what lies below. A finished
-// fiber's stack is kept for the next, a handful of them: a program that
-// starts a fiber a step (a generator in a loop) mapped and unmapped 64
-// MiB each time, 6 to 7 µs a start. Fibers run on one thread, as the
-// frames above.
-#include <sys/mman.h>
-#include <unistd.h>
-#ifndef MAP_ANONYMOUS
-#define MAP_ANONYMOUS MAP_ANON
-#endif
-#ifndef MAP_NORESERVE
-#define MAP_NORESERVE 0
-#endif
-#define LAB_FIBER_KEPT 16
-static void *lab__fkept[LAB_FIBER_KEPT];
-static int lab__fkeptn;
-static void *lab__fstack(void) {
-  if (lab__fkeptn) return lab__fkept[--lab__fkeptn];
-  char *s = mmap(0, LAB_FIBER_STACK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-  if (s == MAP_FAILED || mprotect(s, (size_t)sysconf(_SC_PAGESIZE), PROT_NONE)) lab_oom();
-  return s;
-}
-static void lab__fdone(void *s) {
-  if (lab__fkeptn < LAB_FIBER_KEPT) lab__fkept[lab__fkeptn++] = s;
-  else munmap(s, LAB_FIBER_STACK);
-}
-#else
-#define lab__fstack() ((void *)0)
-#define lab__fdone(s) ((void)(s))
-#endif
-static lab__frame **lab__fs, *lab__fnew;
-static int lab__fn, lab__fcap;
-static lab__fiber *lab__fcur;
-static void lab__fpush(lab__frame *h) {
-  if (lab__fn == lab__fcap) { lab__fcap = lab__fcap ? 2 * lab__fcap : 16; lab__fs = realloc(lab__fs, lab__fcap * sizeof *lab__fs); if (!lab__fs) lab_oom(); }
-  lab__fs[lab__fn++] = h;
-}
-static void lab__fbody(void) {
-  lab__frame *h = lab__fnew;
-  h->entry(h);
-  for (int k = lab__fn; k-- > 0;) if (lab__fs[k] == h) { lab__fn = k; break; }
-  h->op = -1;
-  LAB_CSET(&h->driver);
-}
-static void lab__fstart(lab__frame *h, int e, void (*entry)(lab__frame *)) {
-  lab__fiber *f = calloc(1, sizeof *f);
-  if (!f) lab_oom();
-  f->stack = lab__fstack();
-  LAB_CMAKE(&f->ctx, lab__fbody, f->stack, LAB_FIBER_STACK);
-  h->e = e; h->entry = entry; h->fiber = h->at = f;
-  lab__fnew = h;
-  lab__fpush(h);
-}
-// A fiber given back: one that finished, or a branch race dropped while
-// it waited (I750), whose stack would otherwise stay mapped.
-static void lab__fdrop(lab__frame *h) {
-  if (h->fiber) { LAB_CFREE(&h->fiber->ctx); lab__fdone(h->fiber->stack); free(h->fiber); h->fiber = 0; }
-  free(h->off); h->off = 0; free(h->hs); h->hs = 0;
-}
-// Into the fiber where the handled code is, until it performs one of the
-// frame's operations (its number) or finishes (-1).
-static int lab__fgo(lab__frame *h) {
-  lab__fiber *prev = lab__fcur;
-  lab__fcur = h->at;
-  h->hbase = lab_hn - h->hback; h->hback = 0;
-  LAB_CSWAP(&h->driver, &h->at->ctx);
-  lab__fcur = prev;
-  if (h->op < 0) lab__fdrop(h);
-  return h->op;
-}
-static void lab__fperform(int e, int op) {
-  int k = lab__fn;
-  while (k-- > 0 && lab__fs[k]->e != e) {}
-  if (k < 0) { fflush(stdout); fputs("nothing handles an operation\\n", stderr); exit(3); }
-  lab__frame *h = lab__fs[k];
-  h->noff = lab__fn - k;
-  h->off = realloc(h->off, h->noff * sizeof *h->off);
-  if (!h->off) lab_oom();
-  for (int j = 0; j < h->noff; j++) h->off[j] = lab__fs[k + j];
-  lab__fn = k; h->op = op; h->at = lab__fcur;
-  // The program's own handlers pushed on the fiber (I490) go off with it:
-  // another branch run meanwhile pushes its own.
-  h->nh = lab_hn - h->hbase;
-  h->hs = realloc(h->hs, (h->nh ? h->nh : 1) * sizeof *h->hs);
-  if (!h->hs) lab_oom();
-  memcpy(h->hs, lab_hs + h->hbase, h->nh * sizeof *h->hs);
-  lab_hn = h->hbase;
-  LAB_CSWAP(&lab__fcur->ctx, &h->driver);
-}
-static int lab__fhas(int e) { for (int k = lab__fn; k-- > 0;) if (lab__fs[k]->e == e) return 1; return 0; }
-static void lab__fresume(lab__frame *h) {
-  for (int j = 0; j < h->noff; j++) lab__fpush(h->off[j]);
-  if (lab_hn + h->nh > 4096) { fputs("too many handlers\\n", stderr); exit(3); }
-  memcpy(lab_hs + lab_hn, h->hs, h->nh * sizeof *h->hs);
-  lab_hn += h->nh; h->hback = h->nh; h->nh = 0;
-}` },
+#define LAB_FIBER_STACK ((size_t)1 << 26)` },
   // A line of the program's Log nothing handles (L213a6, a release's):
   // standard error, as Node's world writes it.
   "world.logLine": { uses: [], c: `static void lab_world_logLine(lab_cell *t) { fflush(stdout); fwrite(LAB_TB(t), 1, LAB_TN(t), stderr); fputc('\\n', stderr); lab_drop(t); }` },

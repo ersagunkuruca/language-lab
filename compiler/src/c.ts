@@ -1987,16 +1987,13 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
     const waits = rts.has("world.askPermission") || rts.has("world.offerFile") || rts.has("world.askForFile");
     if (waits) rts.add("fibers");
     const PARKED_C = `#include <string.h>
-static lab__ctx ters_ev_back, ters_ev_at;
-static lab__fiber ters_ev_fiber;
+static lab__ctx ters_ev_back, ters_ev_at, ters_ev_ctx;
+static void *ters_ev_stack;
 // in: on the fiber; asking: parked to ask for what; parked: waiting for
 // the person; said: their answer; ok: whether the handler finished well.
 static int ters_ev_in, ters_ev_asking, ters_ev_parked, ters_ev_said, ters_ev_ok;
 static char *ters_ev_what; static size_t ters_ev_wn;
 static lab_cell *ters_ev_f; static ${ty(E)} ters_ev_e;
-// Handled operations' frames (c-rt.ts fibers) the parked handler had
-// above the page's, put back when it goes on.
-static lab__frame **ters_ev_off; static int ters_ev_noff, ters_ev_base; static lab__fiber *ters_ev_fcur;
 static void ters_ev_body(void) {
   ters_ev_ok = ters_ev_run(ters_ev_f, ters_ev_e);
   ters_ev_asking = 0;
@@ -2009,17 +2006,8 @@ static int ters_ask(const char *what, size_t n) {
   ters_ev_what = malloc(n + 1);
   if (!ters_ev_what) lab_oom();
   memcpy(ters_ev_what, what, n); ters_ev_what[n] = 0; ters_ev_wn = n;
-  ters_ev_noff = lab__fn - ters_ev_base;
-  ters_ev_off = realloc(ters_ev_off, (size_t)(ters_ev_noff + 1) * sizeof *ters_ev_off);
-  if (!ters_ev_off) lab_oom();
-  for (int j = 0; j < ters_ev_noff; j++) ters_ev_off[j] = lab__fs[ters_ev_base + j];
-  lab__fn = ters_ev_base;
-  lab__fiber *cur = lab__fcur;
-  lab__fcur = ters_ev_fcur;
   ters_ev_asking = 1;
   LAB_CSWAP(&ters_ev_at, &ters_ev_back);
-  lab__fcur = cur;
-  for (int j = 0; j < ters_ev_noff; j++) lab__fpush(ters_ev_off[j]);
   return ters_ev_said;
 }
 // fn(arg) on the page's own stack, from the fiber too, which waits for it
@@ -2035,7 +2023,6 @@ static void ters_on_page(void (*fn)(void *), void *arg) {
 // waits for the person. Whether the handler finished well (a wait: 1).
 static int ters_ev_go(lab__ctx *to) {
   for (;;) {
-    ters_ev_fcur = lab__fcur; ters_ev_base = lab__fn;
     ters_ev_in = 1;
     LAB_CSWAP(&ters_ev_back, to);
     while (ters_ev_call) {
@@ -2053,9 +2040,9 @@ static int ters_ev_go(lab__ctx *to) {
   }
 }
 static int ters_ev_start(void) {
-  if (!ters_ev_fiber.stack && !(ters_ev_fiber.stack = malloc(LAB_FIBER_STACK))) lab_oom();
-  LAB_CMAKE(&ters_ev_fiber.ctx, ters_ev_body, ters_ev_fiber.stack, LAB_FIBER_STACK);
-  return ters_ev_go(&ters_ev_fiber.ctx);
+  if (!ters_ev_stack && !(ters_ev_stack = malloc(LAB_FIBER_STACK))) lab_oom();
+  LAB_CMAKE(&ters_ev_ctx, ters_ev_body, ters_ev_stack, LAB_FIBER_STACK);
+  return ters_ev_go(&ters_ev_ctx);
 }
 // The person answered what a parked handler asked: 1 yes, 0 no. It goes
 // on, and the page shows what changed. 0 when the handler stopped.

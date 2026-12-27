@@ -986,9 +986,6 @@ function startWeb(w: Web): Worker[] {
   try { for (let i = 0, n = webSize(); i < n; i++) out.push(new Worker(url)); } catch { /* a page that may not start workers */ }
   return out;
 }
-let pageMaps = 0;
-// For a test: how many runs of a map went to a page's workers.
-export const pageMapsOnWorkers = () => pageMaps;
 // What a job on the page's workers is: a map, a keep, or a fold of the
 // items' Ints (added, or the largest or smallest kept) from z.
 type AwayHow = "map" | "keep" | FoldHow;
@@ -1075,9 +1072,6 @@ interface GpuMap { how: "map" | "keep" | "add" | "max" | "min" | "with"; result:
 const IDENTITY = { add: 0, max: -2147483648, min: 2147483647 } as const;
 let gpuSites: Record<number, GpuMap> = {};
 const gpuPerItem: number[] = [];
-let gpuMapsRun = 0;
-// For a test: how many maps ran on the GPU.
-export const pageMapsOnGpu = () => gpuMapsRun;
 export function pageGpu(sites: Record<number, GpuMap>): void {
   gpuSites = sites;
   // A map whose answers stay on the GPU (G13b) is made for it: its
@@ -1114,14 +1108,10 @@ const pipeOf = (g: Gpu, key: number, code: string): Promise<unknown> => {
 // a kept list's when no cell holds it (gpu-device.ts GpuItems). At most
 // two of a kind wait; another is destroyed.
 const kinds = new WeakMap<GpuBuf, string>();
-let gpuBuffersMade = 0;
-// For a test: how many buffers the maps made.
-export const pageGpuBuffersMade = () => gpuBuffersMade;
 function bufferOf(g: Gpu, site: number, size: number, usage: number): GpuBuf {
   const kind = `${site} ${size} ${usage}`, b = g.spare.get(kind)?.pop();
   if (b) return b;
   const made = g.dev.createBuffer({ size, usage });
-  gpuBuffersMade++;
   kinds.set(made, kind);
   return made;
 }
@@ -1278,7 +1268,6 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
     // A mistake shows after the tick went on: said, and the site's later
     // runs wait again.
     void dev.popErrorScope().then((wrong) => { if (wrong) { now.sure.delete(site); console.error(`the GPU's run of a map went wrong: ${(wrong as { message?: string }).message ?? wrong}`); } });
-    gpuMapsRun++;
     const first = held ? null : items![0];
     return kept(new GpuItems(outs, n, k, async () => readItems(outs, n, k, m.words!.out, first ?? (await held!.items())[0]), (b) => returned(now, b as GpuBuf)));
   }
@@ -1370,7 +1359,6 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
     // No GPU after all: in turn, and never again here.
     if (again) return inTurn(items!);
     if (!ran || (!out && !stayed)) { gpuSites = { ...gpuSites }; delete gpuSites[site]; return inTurn(items ?? []); }
-    gpuMapsRun++;
     let used = 0;
     if (stayed) {
       if (left !== null) { used = total; if (used > left) { setStepsLeft(-1); throw new OutOfSteps(); } setStepsLeft(left - used); }
@@ -1459,7 +1447,6 @@ export function madeOnGpu(site: number, n: unknown, f: Fn, like: unknown, cpu: (
     // written, which says so as the CPU does.
     if (given > 0 || (left !== null && hi * 4294967296 + lo > left)) { returned(g, outs); return null; }
     if (left !== null) setStepsLeft(left - (hi * 4294967296 + lo));
-    gpuMapsRun++;
     const v = new GpuItems(outs, count, k, () => readItems(outs, count, k, m.words!.out, like), (b) => returned(g, b as GpuBuf), cpu);
     // For a test: each list made, read back at once (its buffer is
     // written over once no cell holds it), and made again as written.
@@ -1559,7 +1546,6 @@ function awayRuns(helpers: Worker[], n: number, kind: Pick<WebJob, "f" | "join" 
       used[r.i] = r.used ?? 0;
       if (r.out) out[r.i] = true;
       values[r.i] = r.again ? AGAIN : "abort" in r ? new Thrown(new mod!.Aborted(dec(r.abort), r.esc!)) : dec(r.v);
-      if (!r.again) pageMaps++;
       if (--waiting === 0) ready();
     };
     h.postMessage({ ...kind, job: id, runs: theirs[j], steps: left } satisfies WebJob);
