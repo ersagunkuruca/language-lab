@@ -19,11 +19,11 @@
 
 import type { CoreIR, RType, SExpr, SFunc } from "./scalar.ts";
 import { kids, mapKids, mapLocals } from "./scalar.ts";
+import { reads } from "./sexpr.ts";
 
 type Closure = Extract<SExpr, { k: "closure" }>;
 type Make = Extract<SExpr, { k: "make" }>;
 
-const reads = (e: SExpr, i: number): boolean => (e.k === "local" && e.i === i) || kids(e).some((x) => reads(x, i));
 // Every place e binds a local afresh.
 const bound = (e: SExpr, out: number[] = []): number[] => {
   switch (e.k) {

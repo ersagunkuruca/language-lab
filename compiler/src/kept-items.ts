@@ -23,11 +23,10 @@
 
 import { readValue } from "./ir-again.ts";
 import { kids, mapKids, type CoreIR, type DType, type LType, type SExpr, type SFunc } from "./scalar.ts";
+import { isLocal, reads } from "./sexpr.ts";
 
 const OF = /^array\.of\.a(\d+)$/, ITEMS = /^array\.items\.a(\d+)$/;
 type Call = Extract<SExpr, { k: "call" }>;
-const isLocal = (e: SExpr | undefined, i: number) => e?.k === "local" && e.i === i;
-const reads = (e: SExpr, i: number): boolean => isLocal(e, i) || kids(e).some((x) => reads(x, i));
 
 export function keptItems(ir: CoreIR, opts: { ints?: boolean } = {}): number {
   // The position: a Float64 on JavaScript, an Int on C and WebAssembly

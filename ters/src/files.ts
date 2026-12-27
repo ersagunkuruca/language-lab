@@ -24,7 +24,7 @@ import { isPublished, merge, SHAPE, type Code, type Id, type Node, nodeEntries, 
 import type { Comments, Names } from "./presentation.ts";
 import { LIBRARY } from "./lang/library.ts";
 import { addToStore, MODULE_FORMAT, needs, pointsAt, upgradeNames, upgradeOwn, verify, type Module, type Moved } from "./lang/modules.ts";
-import { conflictMarkersAt, printSaved, readSaved } from "./saved.ts";
+import { conflictMarkersAt, isObj, printSaved, readSaved } from "./saved.ts";
 import type { Pins } from "./lang/signatures.ts";
 import type { Saved } from "./lang/tests.ts";
 import type { Drafts } from "../../editor/drafts.ts";
@@ -74,7 +74,6 @@ export function toFile(p: Omit<ProgramFile, "format" | "version" | "needs">, bas
   return printSaved(file);
 }
 
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const strings = (x: unknown): x is Record<string, string> => isObj(x) && Object.values(x).every((v) => typeof v === "string");
 
 // Parse and check a file against the base it will be merged onto. Returns

@@ -121,7 +121,14 @@ export class Session {
     this.recheck();
   }
 
-  get allNames(): Names { return this.namesOver(this.names); }
+  // Kept while `names` is the same table: an edit gives a new one, and each
+  // name shown asks for this (I9081: made anew each time, the library's
+  // names copied, it was two fifths of mcp.test).
+  get allNames(): Names {
+    if (this.over?.of !== this.names) this.over = { of: this.names, all: this.namesOver(this.names) };
+    return this.over.all;
+  }
+  private over: { of: Names; all: Names } | null = null;
   namesOver(names: Names): Names { return baseNames(...this.modules.map((m) => m.names), names); }
   get own(): Id[] { return this.code.defs.filter((d) => !this.under.nodes[d]); }
   // The pins the check reads: the modules' under the program's own.

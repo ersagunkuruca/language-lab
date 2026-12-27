@@ -15,14 +15,12 @@
 
 import type { Expr } from "./relation.ts";
 import type { DType, LType, SExpr, SFunc } from "./scalar.ts";
+import { iff, let_, op } from "./sexpr.ts";
 
 export interface Tear { tear: string; xs: string[]; residual: { lhs: Expr; rhs: Expr }; inner: unknown[] }
 
 const num = (v: number): SExpr => ({ k: "num", v });
 const local = (i: number): SExpr => ({ k: "local", i });
-const op = (o: string, ...args: SExpr[]): SExpr => ({ k: "op", op: o as never, args });
-const iff = (cond: SExpr, then: SExpr, otherwise: SExpr, t: LType): SExpr => ({ k: "if", cond, then, else: otherwise, t });
-const let_ = (i: number, value: SExpr, body: SExpr): SExpr => ({ k: "let", i, value, body });
 const and = (a: SExpr, b: SExpr) => op("and", a, b);
 const atMost = (a: SExpr, b: SExpr) => op("or", op("less", a, b), op("equal", a, b));
 const finite = (x: SExpr) => op("equal", op("sub", x, x), num(0));

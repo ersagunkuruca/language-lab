@@ -8,13 +8,16 @@ import { root } from "../src/io.ts";
 import { checkOnce, infer, type Info } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { checkOptions, loadProgram } from "../src/lang/load.ts";
-import { showIn } from "../src/lang/types.ts";
+import { shownIn } from "../src/lang/types.ts";
 import { withNodes } from "../src/model.ts";
 
-const seen = (info: Info, names: Record<string, string>) => ({
-  errors: info.errors.map((e) => e.message).sort(),
-  types: [...info.typeOf].map(([id, t]) => `${id} ${showIn(t, names, info.subst)}`).sort(),
-});
+// (Every node typed first, a library body only when its types are read, and
+// then what showing reads of the substitution worked out once, not for each
+// of the ~90,000 types: I9084.)
+const seen = (info: Info, names: Record<string, string>) => {
+  const typed = [...info.typeOf], shown = shownIn(info.subst);
+  return { errors: info.errors.map((e) => e.message).sort(), types: typed.map(([id, t]) => `${id} ${shown(t, names)}`).sort() };
+};
 
 for (const example of ["queens", "physics", "tumble"]) test(`${example}: a check over the kept library is a check from scratch`, () => {
   const p = loadProgram(join(root, "examples", example));

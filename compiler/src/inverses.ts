@@ -15,7 +15,7 @@
 // partial evaluation (Futamura, 1971; Jones, Gomard and Sestoft, 1993).
 
 import type { Bound, Code, Id, Node, NodeOf } from "../../ters/src/model.ts";
-import { dependencies, freshId, isCall, SCHEMA, subtree, copyNodes, dropNode, nodeIds, nodesOfKind, ownerOfTypeParts } from "../../ters/src/model.ts";
+import { dependencies, dependenciesOfAll, freshId, isCall, SCHEMA, subtree, copyNodes, dropNode, nodeIds, nodesOfKind, ownerOfTypeParts, targetsUnder } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
 import { Lang } from "../../ters/src/lang/dsl.ts";
@@ -152,7 +152,7 @@ export function expandInverses(code: Code, names: Names, info?: Info, left?: Set
   const expanded: Id[] = [];
   for (const id of nodeIds(code.nodes)) {
     const c = calls(CONJUGATE, id);
-    if (!c || c.args.length !== 2) continue;
+    if (!c || c.args.length !== 2 || left?.has(id)) continue;
     const fl = out.nodes[c.args[0]], lam = fl?.kind === "lambda" && fl.params.length === 1;
     if (!param(c.args[0]) && !lam) continue;
     const g = out.nodes[c.args[1]];
@@ -346,16 +346,33 @@ export function expandInverses(code: Code, names: Names, info?: Info, left?: Set
   return expanded.length ? { code: out, names: { ...names, ...more }, expanded } : { code, names, expanded };
 }
 
+// The nodes of the library's definitions that ask for an inverse and that
+// the roots don't reach, counting every implementation as reached: those
+// are found by type, and a pass after this one may call them (show's).
+function unreachedInverses(code: Code, info: Info, roots: Id[]): Set<Id> {
+  const from = [...roots, ...(info.implementations?.values() ?? [])];
+  const reached = new Set([...from, ...dependenciesOfAll(code, from)]);
+  return new Set(LIBRARY.code.defs.filter((d) => code.nodes[d] && !reached.has(d) && targetsUnder(code, d).some((t) => t === INVERSE || t === CONJUGATE)).flatMap((d) => subtree(code, d)));
+}
+
 // The program with its inverses expanded, checked again with its own
 // options; as it was where the expansion doesn't check (core-js.ts's
 // lowering, and `ters native` and WebAssembly's, which lower scalar.ts's
 // core IR straight).
-export function withInverses(code: Code, info: Info, names: Names): { code: Code; info: Info; names: Names } {
+// `roots`: what will be lowered. The library's own inverses the roots don't
+// reach (json read's) are left as they are, so a program without one keeps
+// its library as it was checked: expanding them had every check after this
+// one read the whole library again, 4 s of a small program's `ters wasi`
+// (I9083).
+export function withInverses(code: Code, info: Info, names: Names, roots?: Id[]): { code: Code; info: Info; names: Names } {
   // Every expansion starts from an inverse or a conjugate the program
   // names: with none, nothing (one look at its refs, where the expansion
   // read every node three times: machine, 15 ms an edit).
-  if (!nodesOfKind(code, "ref").some((n) => n.target === INVERSE || n.target === CONJUGATE)) return { code, info, names };
-  let inv = expandInverses(code, names, info);
+  const asks = nodesOfKind(code, "ref").filter((n) => n.target === INVERSE || n.target === CONJUGATE);
+  if (!asks.length) return { code, info, names };
+  const far = roots ? unreachedInverses(code, info, roots) : new Set<Id>();
+  if (asks.every((n) => far.has(n.id))) return { code, info, names };
+  let inv = expandInverses(code, names, info, far);
   if (!inv.expanded.length) return { code, info, names };
   let checked = infer(inv.code, inv.names, undefined, info.options);
   // Those the check refuses (a printer whose solve can't run that way:
@@ -363,7 +380,7 @@ export function withInverses(code: Code, info: Info, names: Names): { code: Code
   // the others are kept (larder's product undone, I374).
   const refused = new Set(checked.errors.length > info.errors.length ? checked.errors.flatMap((e) => (e.id && inv.expanded.includes(e.id) ? [e.id] : [])) : []);
   if (refused.size) {
-    inv = expandInverses(code, names, info, refused);
+    inv = expandInverses(code, names, info, new Set([...far, ...refused]));
     if (!inv.expanded.length) return { code, info, names };
     checked = infer(inv.code, inv.names, undefined, info.options);
   }
