@@ -5119,10 +5119,12 @@ export function nearest(code: Code, f: unknown, to: Value, opts: Options = {}): 
     const names = [...new Set([...Object.keys(open), ...left.flatMap((e) => [...varsOf(e.lhs), ...varsOf(e.rhs)])])];
     const point = left.length ? nearestPoint(left.map((e) => [e.lhs, e.rhs]), names, open) : Object.fromEntries(Object.entries(open).map(([k, w]) => [k, w.at]));
     if (!point) continue;
-    const put = conj(...whole.map(([v, t]) => eq(v, t)), ...Object.keys(open).map((k) => eq(new LVar(+k.slice(1)), point[k])));
-    // The solver says whether every condition holds there. The value is made
-    // of the point itself: given one unknown, the solver works out the next
-    // to fewer digits.
+    // All of it at once: given one unknown first, the solver works out the
+    // rest, to fewer digits, and may take another of its answers.
+    const ks = Object.keys(open), all = (fields: Term[]): Term => ({ tag: "point", fields });
+    const put = eq(all([...whole.map(([v]) => v), ...ks.map((k) => new LVar(+k.slice(1)))]), all([...whole.map(([, t]) => t), ...ks.map((k) => point[k])]));
+    // The solver says whether every condition holds there; the value is made
+    // of the point itself.
     const filled = (v: Term, u: State): Term => {
       const w = walk(v, st);
       if (w instanceof LVar) return point[`?${w.n}`] ?? deep(w, u);
