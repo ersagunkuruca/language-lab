@@ -32,7 +32,7 @@ import { arrayGradientLambda, expandArrayGradients, gradientOver } from "./pullb
 import { fieldShapes, shapeOf, spread, type Shape } from "./nested.ts";
 import { resolveArithmetic } from "./arith.ts";
 import { worldTimers } from "./timers.ts";
-import { relate, satisfiable, toValue, type Reading } from "./relate.ts";
+import { leftOpen, relate, satisfiable, toValue, type Reading } from "./relate.ts";
 import { planSolve, solutions } from "./solve.ts";
 import { oneAnswer } from "./modes.ts";
 import { computedForward } from "./directions.ts";
@@ -586,6 +586,9 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
     // With the run's own check, which this copy has until a derivative
     // writes nodes into it (I190: each `for some` checked the whole program
     // again, 1.4 s of the editor's 120 ms run of Numbers' main).
+    [S.leftOpen]: function* (f) {
+      for (const w of leftOpen(code, f, wrote ? {} : { info, names: rt.names })) yield { tag: PAIR_V, fields: [w.text, w.free === null ? { tag: NONE, fields: [] } : { tag: SOME, fields: [w.free] }] };
+    },
     [S.exists]: (f) => one(bool(satisfiable(code, f, wrote ? {} : { info, names: rt.names }))),
     // Answered by this run's host (supports.ts, L234), from the function's
     // type: a command folds it before the run, the editor asks here.

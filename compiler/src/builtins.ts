@@ -107,6 +107,7 @@ export const TARGETS: Record<Id, Target> = {
   [S.whileWaiting]: { js: "impl", scalar: no("waits on what a page fetches: the scalar profile has no cells or fetches") },
   [S.seeded]:{ js: written("`$seeded` with the generator, as a stream when the body chooses"), scalar: no("randomness is a handler the scalar profile has none of") },
   [S.valueOf]: { js: "partial", scalar: CHOOSES },
+  [S.leftOpen]: { js: written("refused so far: the relational interpreter asked what a condition leaves open (BACKLOG L424g)"), scalar: LOOKS },
   [S.exists]: { js: written("`$exists`: the relational interpreter, on the module's node table"), scalar: LOOKS },
   [S.derivative]: { js: written("`$derivative`, or the derivative's code when the function is written in place"), scalar: LOOKS },
   [S.gradient]: { js: written("`$derivative` over the record's fields, as derivative"), scalar: LOOKS },

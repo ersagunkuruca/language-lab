@@ -1027,6 +1027,8 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
       case S.seeded: return sided(text, sides, call, [forwardOf(1)]);
       case S.whileWaiting: return sided(text, sides, call, [forwardOf(0)]);
       case S.fuel: return sided(text, sides, call, [{ needs: ins, gives: [o], answers: MANY }]);
+      // It looks inside a condition, which has to be known (L424d).
+      case S.leftOpen: return sided(text, sides, call, [{ needs: ins, gives: [o], answers: MANY }]);
       case S.exists: {
         const f = fnArg(0);
         const v = f ? mode(f, new Set(["out"]), new Map()) : null;
