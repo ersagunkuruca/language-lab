@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { Lang } from "../src/lang/dsl.ts";
 import { infer } from "../src/lang/infer.ts";
 import { base, baseNames } from "../src/lang/load.ts";
+import { isInt } from "../src/lang/int.ts";
 import { relate } from "../src/lang/relate.ts";
 import { close, runMain, sameNumber } from "../src/lang/run.ts";
 import { S, SHOW_ANY } from "../src/lang/std.ts";
@@ -46,10 +47,11 @@ test("equal says the same directly, through a generic function, inside data, and
   PAIRS.forEach(([a, b], i) => {
     const want = sameNumber(a, b);
     assert.deepEqual(got.slice(3 * i, 3 * i + 3), [want, want, want], `${a} = ${b}: direct, generic, in a list`);
-    // Backwards: one of([b]) asked for a has an answer when a is near b.
+    // Backwards: one of([b]) asked for a has an answer when a is near b,
+    // but two different whole numbers under 2^48 are never near (I1601).
     let steps = 0;
     const answers = [...relate(code, backs[i], { out: a }, { spend: () => ++steps < 1000 })];
-    assert.equal(answers.length > 0, close(a, b), `one of([${b}]) = ${a} backwards`);
+    assert.equal(answers.length > 0, a === b || (close(a, b) && !(isInt(a) && isInt(b))), `one of([${b}]) = ${a} backwards`);
   });
 });
 

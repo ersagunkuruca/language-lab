@@ -1,6 +1,6 @@
 // C359: an Int's sum, difference or product whose range isn't known is
 // written out for the small case in the core IR's JavaScript, and goes to
-// int.ts past 2^28: the answers are the evaluator's, BigInts and -0 too.
+// int.ts past 2^48: the answers are the evaluator's, BigInts and -0 too.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { infer } from "../../ters/src/lang/infer.ts";
@@ -19,9 +19,9 @@ function program() {
   return { code, names, info, defs };
 }
 
-const INPUTS: [number | bigint, number | bigint][] = [[1, 2], [2 ** 27, 2 ** 27], [2 ** 20, 2 ** 20], [-(2 ** 27), -(2 ** 27)], [0, -5], [-3, 0], [2n ** 70n, 1], [1, 2n ** 70n], [2n ** 40n, -(2n ** 40n)], [2 ** 14, 2 ** 14]];
+const INPUTS: [number | bigint, number | bigint][] = [[1, 2], [2 ** 27, 2 ** 27], [2 ** 20, 2 ** 20], [-(2 ** 27), -(2 ** 27)], [0, -5], [-3, 0], [2n ** 70n, 1], [1, 2n ** 70n], [2n ** 40n, -(2n ** 40n)], [2 ** 14, 2 ** 14], [2 ** 24, 2 ** 24], [2 ** 47, 2 ** 47], [2 ** 48 - 1, 1], [-(2 ** 47), 2 ** 47]];
 
-test("an Int's +, - and * of unknown range give the evaluator's answers, past 2^28 too", () => {
+test("an Int's +, - and * of unknown range give the evaluator's answers, past 2^48 too", () => {
   const { code, names, info, defs } = program();
   const fs = compiledDefs(code, info, names, defs.map(([n]) => n));
   const r = makeRunner(code, info, { print: () => {}, names });
@@ -36,5 +36,5 @@ test("an Int's +, - and * of unknown range give the evaluator's answers, past 2^
 test("the small case is written out", () => {
   const { code, names, info, defs } = program();
   const ir = lowerCore(code, info, names, defs.map(([, d]) => d));
-  assert.match(emitCoreJs(ir).js, /typeof l\d+ === "number" && typeof l\d+ === "number" && \(t\d+ = l\d+ \* l\d+\) > -268435456/);
+  assert.match(emitCoreJs(ir).js, /typeof l\d+ === "number" && typeof l\d+ === "number" && \(t\d+ = l\d+ \* l\d+\) > -281474976710656/);
 });

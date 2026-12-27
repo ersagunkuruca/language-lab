@@ -762,7 +762,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           if (counted?.plain.has(e)) return `(${xs[0]} ${e.fn === "int.add" ? "+" : "-"} ${xs[1]})`;
           // An Int's sum, difference or product whose range isn't known
           // (int-ranges.ts): the small case written out, so the engine does
-          // it inline, and int.ts's past 2^28 (C359).
+          // it inline, and int.ts's past 2^48 (C359).
           {
             const op = e.fn === "int.add" ? "+" : e.fn === "int.sub" ? "-" : e.fn === "int.mul" ? "*" : null;
             const lit = (x: string) => /^\(?-?\d+\)?$/.test(x);
@@ -770,7 +770,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
               const t = temp();
               pre.push(`${d}let ${t};`);
               const num = xs.filter((x) => !lit(x)).map((x) => `typeof ${x} === "number" && `).join("");
-              return `(${num}(${t} = ${xs[0]} ${op} ${xs[1]}) > -${2 ** 28} && ${t} < ${2 ** 28} ? ${op === "*" ? `${t} + 0` : t} : ${rtName(e.fn)}(${xs.join(", ")}))`;
+              return `(${num}(${t} = ${xs[0]} ${op} ${xs[1]}) > -${I.SMALL} && ${t} < ${I.SMALL} ? ${op === "*" ? `${t} + 0` : t} : ${rtName(e.fn)}(${xs.join(", ")}))`;
             }
           }
           // The fuel is this module's own (C137c21).

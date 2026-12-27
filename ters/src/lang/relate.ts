@@ -76,7 +76,7 @@ import { realRoots, type Algebraic } from "./algebraic.ts";
 import { lowest, type Q as Frac } from "./poly.ts";
 import { CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, IO, LIST, NIL, NONE, RANDOM_OP, S, SET, SHOW_ANY, CASE_NAME, SIGS, SOME, stdNames, TEXT_OPS, TRUE } from "./std.ts";
 import { STD_IMPL, STD_MANY } from "./std-impl.ts";
-import { add as intAdd, divides, intLit, show as intShow, lowestTerms, mul as intMul, neg as intNeg, norm, ratioParts, squareRoots, sub as intSub, type Int } from "./int.ts";
+import { add as intAdd, divides, intLit, isInt, show as intShow, lowestTerms, mul as intMul, neg as intNeg, norm, ratioParts, squareRoots, sub as intSub, type Int } from "./int.ts";
 import { fieldIndex, fieldPath, setPath } from "./records.ts";
 import { CHOICE, DIVERGE, INT, NUMBER, type Type } from "./types.ts";
 import { around, aroundFraction, resultBounds, within, type Fractions, type Iv } from "./bounds.ts";
@@ -394,9 +394,10 @@ function unify(a: Term, b: Term, s: State): State | null {
   if (b instanceof LVar) return bindVar(s, b, a);
   // Near (run.ts close): the solver checks an answer it computed in floats,
   // so √2 squared is 2 here, though `equal` is exact (L197). An Int is a JS
-  // number only below 2^28, where two different whole numbers are further
-  // apart than `close` allows, and a BigInt beyond: Ints stay exact.
-  if (typeof a === "number" && typeof b === "number") return close(a, b) ? s : null;
+  // number below 2^48 and a BigInt beyond (int.ts), so two whole numbers
+  // there are compared exactly: Ints stay exact, and floats that size aren't
+  // a whole number out by rounding.
+  if (typeof a === "number" && typeof b === "number") return a === b || (close(a, b) && !(isInt(a) && isInt(b))) ? s : null;
   if (typeof a !== "object" || typeof b !== "object") return null;
   if (isData(a) && isData(b)) {
     if (a.tag !== b.tag || a.fields.length !== b.fields.length) return null;

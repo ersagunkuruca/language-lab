@@ -1,5 +1,5 @@
 // Ints known small, worked out as JavaScript numbers (C267, compiled
-// JavaScript): an Int is a JS number while it is small (|x| < 2^28,
+// JavaScript): an Int is a JS number while it is small (|x| < 2^48,
 // int.ts) and a BigInt past it, so each sum and product checks its
 // answer and remainder works on either. Where the program shows both
 // inputs and the answer are small, `+`, `-`, `*` and `%` are enough: the
@@ -208,7 +208,8 @@ export function intRanges(ir: CoreIR, roots: Set<number>): number {
       const x = mapKids(e, go);
       if (x.k === "rt" && e.k === "rt" && /^int\.(add|sub|mul)$/.test(x.fn) && x.args.length === 2 && small(r(e.args[0])) && small(r(e.args[1])) && small(r(e))) { count++; return { ...x, fn: `${x.fn}Small` }; }
       // `first(remainder(a, k), else …)`, a and k small: never none. A
-      // literal k past 2^28 is a BigInt in the JavaScript (I823).
+      // literal k that isn't small stays checked: past int.ts's bound it is a
+      // BigInt in the JavaScript (I823).
       if (x.k === "attempt" && x.body.k === "rt" && x.body.fn === "int.remainder" && x.ok.k === "local" && x.ok.i === x.res && kLit(x.body.args[1]) && small(r(x.body.args[1])) && e.k === "attempt" && e.body.k === "rt" && small(r(e.body.args[0]))) {
         count++;
         return { ...x.body, fn: (r(e.body.args[0]) as Range)[0] >= 0 ? "int.remainderSmallUp" : "int.remainderSmall" };
