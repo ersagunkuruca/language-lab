@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Code, NodeOf } from "../src/model.ts";
+import type { Code, Id, NodeOf } from "../src/model.ts";
 import type { Presentation, Style } from "../src/presentation.ts";
 import blocksStyle from "../styles/blocks.json" with { type: "json" };
 import { Lang } from "../src/lang/dsl.ts";
@@ -15,7 +15,7 @@ import { base, baseNames } from "../src/lang/load.ts";
 import { renderBlocks } from "../src/lang/render.ts";
 import { bool, runMain, type Value } from "../src/lang/run.ts";
 import { relate } from "../src/lang/relate.ts";
-import { SHOW_ANY } from "../src/lang/std.ts";
+import { SHOW_ANY, TRIG_POLAR, TRIG_UNPOLAR } from "../src/lang/std.ts";
 import { showType } from "../src/lang/types.ts";
 import { B } from "../src/prelude.ts";
 import { compiledDefs } from "../../compiler/src/core-js.ts";
@@ -107,4 +107,20 @@ test("a direction keeps the law: each answer it gives holds for the relation (SP
   k.results(wrong, "length", "angle");
   k.direction(wrong, polar);
   assert.match(lawBroken(base(k.code), polar, wrong, { x: 3, y: -4 }, ports) ?? "", /doesn't hold/);
+});
+
+// The same with Trig's own fields, given as a value with no binders (L211):
+// the field has no `out` port, the definition it stands for has one, and
+// the evaluator gave its `true` as a third part, (5, 0.927, true), where
+// the type and compiled code have two (I9074).
+test("polar run for its length and angle gives those two, evaluated and compiled (I9074)", () => {
+  for (const [field, want] of [[TRIG_POLAR, "(5, 0.927295218)"], [TRIG_UNPOLAR, "(3, 4)"]] as const) {
+    const k = new Lang(), main = k.def("main");
+    const given: Record<string, Id> = field === TRIG_POLAR ? { 2: k.lit(3), 3: k.lit(4) } : { 2: k.lit(5), 3: k.call(B.atan2, k.lit(4), k.lit(3)) };
+    k.define(main, k.thunk(() => k.call(SHOW_ANY, k.useOf(field, given))));
+    const code = base(k.code), names = baseNames(k.names), info = infer(code, names);
+    assert.deepEqual(info.errors.map((e) => e.message), []);
+    assert.equal(runMain(code, info, main, { print: () => {}, names }), want);
+    assert.equal(compiledDefs(code, info, names, ["main"]).main(), want);
+  }
 });

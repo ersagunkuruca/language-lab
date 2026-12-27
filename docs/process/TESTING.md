@@ -273,7 +273,9 @@ and shows the first definition, `main` and an eighth of the rest, with
 their values; `SWEEP=all` shows all 240. It fails on anything the page
 throws or logs, a run or values that stop with an error, or a list shown
 as `cons(…)` in the blocks, and does the same for programs saved by an
-older editor. Here: about 65 s per change and 2.5 min for every
+older editor. A page is collected as it closes (left to Node, 48 of them grew
+to 7.4 GB and slowed the run past its limit, I9062), and pages share the
+library's kept checks, as a browser's visits do. Here: about 65 s per change and 2.5 min for every
 definition, where the browser took 6 min for 59. A view made to throw on
 Eight queens' `safe` fails it. `affected.ts` runs it when anything the
 editor imports, or its page, changes.
