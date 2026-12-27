@@ -11,6 +11,7 @@ import { counterProgram, fractionsProgram } from "../src/lang/cells-programs.ts"
 import { infer } from "../src/lang/infer.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { Lang } from "../src/lang/dsl.ts";
+import { ArrayView, arrayOf, itemsIn, pushBack, pushFront, pushOwned, replaceIn, replaceOwned } from "../src/lang/array-view.ts";
 import { equal, makeRunner, runMain, tracks, type Value } from "../src/lang/run.ts";
 import { CELL_OPS, S } from "../src/lang/std.ts";
 import { showType } from "../src/lang/types.ts";
@@ -376,5 +377,51 @@ test("each finds its old rows by item and by a key equal items share, as a walk 
     const pick = () => (rand(3) === 0 ? card(rand(40)) : values[rand(values.length)]);
     const old = Array.from({ length: rand(30) }, pick), items = Array.from({ length: rand(30) }, pick);
     for (const same of [equal, Object.is] as ((a: Value, b: Value) => boolean)[]) assert.deepEqual(matchedRows(old, items, same), walk(old, items, same), `round ${round}`);
+  }
+});
+
+// A list held as an array with items pushed on its end makes a row for
+// each and copies neither list (C354j). Whatever is done to it in between,
+// each gives f of the items it has, keeps the rows of those that stay, and
+// disposes of the others.
+test("each over an array: pushes at its end make only their rows, any other change is matched (C354j)", () => {
+  const lists = { from: (v: Value) => itemsIn(v as unknown as ArrayView) as Value[], to: (xs: Value[]) => arrayOf(xs) as unknown as Value };
+  const items = (v: Value) => itemsIn(v as unknown as ArrayView) as Value[];
+  const rand = seeded(11).int;
+  for (let round = 0; round < 60; round++) {
+    const c = new Cells(equal);
+    let xs = arrayOf(Array.from({ length: rand(5) }, (_, i) => `a${i}`)), n = 0, stop = false;
+    const tick = c.cell(0);
+    // A formula, as a page's view keeps a list, or the cell itself.
+    const src = round % 2 ? c.formula(() => { c.read(tick); return new ArrayView(xs.ver, xs.start, xs.n) as unknown as Value; }) : c.cell(xs as unknown as Value);
+    const rows = c.each(src, (x) => { if (stop && x === "bad") throw new Error("stopped"); return `row ${x as string}`; }, lists);
+    const show = () => { if (round % 2) c.write(tick, ++n); else c.write(src, new ArrayView(xs.ver, xs.start, xs.n) as unknown as Value); };
+    const read = () => items(c.read(rows));
+    assert.deepEqual(read(), itemsIn(xs).map((x) => `row ${x as string}`));
+    for (let step = 0; step < 30; step++) {
+      const x = `s${step}`, was = xs, made = c.rowsMade, what = rand(8);
+      if (what < 3) xs = pushBack(xs, x);
+      else if (what === 3) xs = pushBack(pushBack(xs, x), `${x}'`);
+      else if (what === 4) xs = pushFront(xs, x);
+      else if (what === 5 && xs.n) xs = replaceIn(xs, rand(xs.n), x);
+      else if (what === 6 && xs.n) xs = arrayOf(itemsIn(xs).slice(1));
+      // Another push onto the older view: a buffer of its own.
+      else if (what === 7) { pushBack(xs, "elsewhere"); xs = pushBack(xs, x); }
+      show();
+      const got = c.read(rows) as unknown as ArrayView;
+      assert.deepEqual(itemsIn(got), itemsIn(xs).map((y) => `row ${y as string}`), `round ${round}, step ${step}`);
+      if (what < 3) assert.equal(c.rowsMade - made, xs.n - was.n);
+      // Whoever holds what each gave may write it in place where nobody
+      // else holds it: each's own copy is marked shared.
+      if (what === 0) { replaceOwned(got, 0, "written"); pushOwned(new ArrayView(got.ver, got.start, got.n), "more"); c.write(tick, ++n); }
+    }
+    // A push whose row stops leaves the rows as they were.
+    const before = xs.n;
+    stop = true; xs = pushBack(pushBack(xs, "good"), "bad");
+    assert.throws(() => { show(); c.read(rows); }, /stopped/);
+    // It stays stopped until its list changes, as any formula does.
+    stop = false; xs = pushBack(xs, "after"); show();
+    assert.deepEqual(read(), itemsIn(xs).map((y) => `row ${y as string}`));
+    assert.equal(read().length, before + 3);
   }
 });
