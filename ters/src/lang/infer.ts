@@ -17,6 +17,7 @@ import { PARTIAL, signAnalysis } from "./signs.ts";
 import { B } from "../prelude.ts";
 import type { Bound, Code, Id, Kind, Node, NodeOf, Use } from "../model.ts";
 import { nodesOfKindIn, directionOf, isUse, useTarget, isCall, fieldPorts, portNames, type Call, bindsOf, bodyOf, copyNodes, nodeIds, nodeValues, changedOver, holdsAll } from "../model.ts";
+import { deep } from "../deep.ts";
 import { isPublished, conditionResults, dependencies, derived, layerOf, nodesWhere, nodesOfKind, forgetKinds, parentLookup, offLayer, ownerOfTypeParts, portsOf, scanOnce, scanningOnLayer, subtree, children } from "../model.ts";
 import { liftRelations } from "./results-fn.ts";
 import type { Names } from "../presentation.ts";
@@ -230,6 +231,10 @@ const onLib = (code: Code, lib: Code) => {
 // skeleton's, which the checks over it read through to. Asked for all of a
 // fact (a scan of every node's type), every body is typed.
 const BODY_VARS = 1 << 26, BODY_SPAN = 1 << 15;
+// A walk of an expression (expr below): it asks for the type of a part, in a
+// scope and a row, and is given it.
+type Part = [id: Id, env: Map<Id, Type>, row: Row];
+type Walk<T> = Generator<Part, T, Type>;
 type Got = { [K in "typeOf" | "opAt" | "solveAt" | "reshape" | "copyOf" | "embedded" | "holes"]-?: NonNullable<Info[K]> } & { answered: Set<Id>; spread: Set<Id> };
 class LaterMap<K, V> extends Map<K, V> {
   private base: Map<K, V>;
@@ -508,8 +513,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     if (b === undefined) { let m = producedTypes.get(n.id); if (!m) producedTypes.set(n.id, (m = new Map())); m.set(k, t); return; }
     inner.set(b, t); info.typeOf.set(b, t);
   };
-  function useResult(n: Use, inner: Map<Id, Type>, row: Row): Type {
-    if (n.body !== undefined) return expr(n.body, inner, row);
+  function* useResult(n: Use, inner: Map<Id, Type>, row: Row): Walk<Type> {
+    if (n.body !== undefined) return yield [n.body, inner, row];
     const ks = produced(n), m = producedTypes.get(n.id);
     const parts = ks.map((k) => m?.get(k) ?? s.fresh());
     if (!parts.length) { err(n.id, `this use of ${nm(useTarget(code.nodes, n))} gives every port, so it produces nothing`); return s.fresh(); }
@@ -1064,16 +1069,15 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   };
   const deps = (d: Id): Id[] => {
     const out = new Set<Id>();
-    const walk = (id: Id) => {
-      const n = code.nodes[id];
-      if (!n) return;
+    const body = (code.nodes[d] as NodeOf<"def">).body, left = body ? [body] : [];
+    while (left.length) {
+      const n = code.nodes[left.pop()!];
+      if (!n) continue;
       if (n.kind === "ref" && code.nodes[n.target]?.kind === "def" && !isTypeDef(n.target)) out.add(n.target);
       // a function run backwards is used too: its type gives the ports' types
       if (isUse(n) && code.nodes[useTarget(code.nodes, n)]?.kind === "def") out.add(useTarget(code.nodes, n));
-      for (const c of kids(n)) walk(c);
-    };
-    const body = (code.nodes[d] as NodeOf<"def">).body;
-    if (body) walk(body);
+      left.push(...kids(n).reverse());
+    }
     return [...out];
   };
   // Definitions not rechecked keep their earlier types.
@@ -1537,11 +1541,11 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   // termination like a definition; lift-lets.ts makes it one. The name is
   // in scope in any function a let names, so the palette offers it there
   // before the first call is written.
-  function letValue(n: Call, a: Id, i: number, env: Map<Id, Type>, row: Row): Type {
+  function* letValue(n: Call, a: Id, i: number, env: Map<Id, Type>, row: Row): Walk<Type> {
     const f = code.nodes[n.fn], p = f?.kind === "lambda" && code.nodes[a]?.kind === "lambda" ? f.params[i] : undefined;
-    if (!p) return expr(a, env, row);
+    if (!p) return yield [a, env, row];
     const self = s.fresh();
-    const t = expr(a, new Map(env).set(p, self), row);
+    const t = yield [a, new Map(env).set(p, self), row];
     unifyAt(a, self, t);
     if (!terminates(code, [p], () => code.nodes[a] as NodeOf<"lambda">, settledInt)) {
       const r = s.resolve(t);
@@ -1757,12 +1761,37 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   // enclosing function body: every call adds its effects to it.
   // What a want for an interface is reported at (Subst.site): the
   // expression being checked, put back once its parts have been.
+  //
+  // An expression is walked on a stack of its own, not JavaScript's (I9011):
+  // a part of one is asked for with `yield`, answered with its type, so a
+  // program may nest as deep as memory holds. A sum of 1,300 terms, as a
+  // tool writes one, ran the checker out of stack before.
   function expr(id: Id, env: Map<Id, Type>, row: Row): Type {
-    const was = s.site;
-    s.site = id;
-    try { return exprAt(id, env, row); } finally { s.site = was; }
+    const was = s.site, open: { at: Walk<Type>; id: Id }[] = [];
+    try {
+      for (let ask: Part = [id, env, row]; ;) {
+        s.site = ask[0];
+        let given = leaf(...ask);
+        if (!given) open.push({ at: exprAt(...ask), id: ask[0] });
+        for (;;) {
+          const top = open.at(-1);
+          if (!top) return given!;
+          s.site = top.id;
+          const r = top.at.next(given!);
+          if (!r.done) { ask = r.value; break; }
+          given = r.value;
+          open.pop();
+        }
+      }
+    } finally { s.site = was; }
   }
-  function exprAt(id: Id, env: Map<Id, Type>, row: Row): Type {
+  function* each(ids: Id[], env: Map<Id, Type>, row: Row): Walk<Type[]> {
+    const out: Type[] = [];
+    for (const a of ids) out.push(yield [a, env, row]);
+    return out;
+  }
+  // A part with no parts of its own: typed at once, with no walk opened.
+  function leaf(id: Id, env: Map<Id, Type>, row: Row): Type | null {
     const n = code.nodes[id];
     let t: Type;
     switch (n?.kind) {
@@ -1800,6 +1829,15 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         t = s.fresh();
         info.holes.set(id, { expected: t, scope: [...env].map(([b, bt]) => ({ id: b, type: bt })), row, group: current });
         break;
+      default: return null;
+    }
+    info.typeOf.set(id, t);
+    return t;
+  }
+  function* exprAt(id: Id, env: Map<Id, Type>, row: Row): Walk<Type> {
+    const n = code.nodes[id];
+    let t: Type;
+    switch (n?.kind) {
       case "lambda": {
         const inner = new Map(env);
         for (const p of n.params) lambdaParams.add(p);
@@ -1807,7 +1845,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         n.params.forEach((p, i) => { const c = closingUse(p); if (c) try { s.unify(params[i], c); } catch (e) { if (!(e instanceof TypeError)) throw e; } });
         n.params.forEach((p, i) => { if (knownInt.has(p)) try { s.unify(params[i], { t: "con", id: INT, args: [] }); } catch (e) { if (!(e instanceof TypeError)) throw e; } });
         const bodyRow = s.freshRow();
-        const ret = expr(n.body, inner, bodyRow);
+        const ret = yield [n.body, inner, bodyRow];
         // Named result ports (L128b): the body gives a tuple of that many,
         // each part named by its binder; one result is the value itself.
         if (n.results?.length && !resultsOf.has(id) && !n.results.every((r) => n.params.includes(r))) {
@@ -1838,18 +1876,18 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       }
       case "call": {
         if (isUse(n)) {
-          t = solveType(n, env, row);
+          t = yield* solveType(n, env, row);
           break;
         }
         // An operation given a handler's name first (L213b): that handler
         // answers it, so its row has the effect tagged with the name.
-        const named = namedOperation(n as Call, env, row);
+        const named = handlerNames.size ? yield* namedOperation(n as Call, env, row) : null;
         if (named) { t = named; break; }
         // gradient(f) needs f's type first: which record it's over. In
         // gradient(f)(p), p's type says so too, when f is generic.
         const isGradient = (c: Node | undefined) => isCall(c) && c.args.length === 1 && code.nodes[c.fn]?.kind === "ref" && GRADIENTS.has((code.nodes[c.fn] as NodeOf<"ref">).target);
         const gradient = isGradient(n);
-        const applied = isGradient(code.nodes[n.fn]) ? n.args.map((a) => expr(a, env, row)) : null;
+        const applied = isGradient(code.nodes[n.fn]) ? yield* each(n.args, env, row) : null;
         if (applied?.length === 1) {
           // gradient(f)(3): a number written there is a Float64 here, so
           // which record the slope is over is known now.
@@ -1857,7 +1895,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           if (a.t === "var" && s.arith.has(a.v) && code.nodes[n.args[0]]?.kind === "lit") s.unify(a, num);
           at.set(n.fn, applied[0]);
         }
-        const early = gradient ? n.args.map((a) => expr(a, env, row)) : null;
+        const early = gradient ? yield* each(n.args, env, row) : null;
         // A let's value that is a function, `(name ↦ body)(value)`: worked
         // out before the body, and generic in what nothing around it fixes,
         // as a definition is (BACKLOG L224, Hindley–Milner's let). Only a
@@ -1866,10 +1904,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         const fnLam = code.nodes[n.fn];
         if (fnLam?.kind === "lambda") for (const p of fnLam.params) letBinders.add(p);
         const pre = new Map<number, Type>();
-        if (!early && !applied && fnLam?.kind === "lambda" && fnLam.params.length === n.args.length) n.args.forEach((a, i) => {
-          if (code.nodes[a]?.kind !== "lambda") return;
+        if (!early && !applied && fnLam?.kind === "lambda" && fnLam.params.length === n.args.length) for (const [i, a] of n.args.entries()) {
+          if (code.nodes[a]?.kind !== "lambda") continue;
           letFns.add(fnLam.params[i]);
-          const t = letValue(n, a, i, env, row);
+          const t = yield* letValue(n, a, i, env, row);
           pre.set(i, t);
           const around = { vars: new Set<number>(), rows: new Set<number>() };
           for (const bt of env.values()) freeVars(bt, s, around.vars, around.rows);
@@ -1885,9 +1923,9 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           // the lambda's own row).
           const vars = new Set([...own.vars].filter((v) => !around.vars.has(v)));
           if (vars.size) letSchemes.set(fnLam.params[i], schemeOf(s.zonk(t), { vars, rows: new Set() }));
-        });
+        }
         const subsBefore = s.subs.length;
-        const f0 = smoothDerivative(n) ?? (early && smoothGradient(n, early[0])) ?? listOfType(n) ?? expr(n.fn, env, row);
+        const f0 = smoothDerivative(n) ?? (early && smoothGradient(n, early[0])) ?? listOfType(n) ?? (yield [n.fn, env, row]);
         // A definition with results given all its ports is the condition
         // on them (L128d2), as inside another relation: polar(r, t, x, y).
         const fnNode = code.nodes[n.fn], cd = fnNode?.kind === "ref" ? code.nodes[fnNode.target] : undefined;
@@ -1898,24 +1936,24 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         // says x is one) is checked knowing it (L299v), so a divide in it
         // lifts the Int as it does anywhere (L299t). The other inputs are
         // worked out first and met with the callee's in a trial.
-        const inputs = (): Type[] => {
-          const one = (a: Id, i: number) => pre.get(i) ?? letValue(n, a, i, env, row);
+        let args: Type[] = early ?? applied ?? [];
+        if (!early && !applied) {
           const ft = s.resolve(f), written = n.args.map((a, i) => !pre.has(i) && code.nodes[a]?.kind === "lambda");
-          if (ft.t !== "fn" || ft.params.length !== n.args.length || !written.includes(true) || !written.includes(false)) return n.args.map(one);
-          const out: Type[] = [];
-          n.args.forEach((a, i) => { if (!written[i]) out[i] = one(a, i); });
-          const t = s.trial();
-          try { n.args.forEach((_, i) => { if (!written[i]) t.unify(ft.params[i], out[i]); }); }
-          catch (e) { if (!(e instanceof TypeError)) throw e; n.args.forEach((a, i) => { if (written[i]) out[i] = one(a, i); }); return out; }
-          n.args.forEach((a, i) => {
-            if (!written[i]) return;
-            const want = t.zonk(ft.params[i]), lam = code.nodes[a] as NodeOf<"lambda">;
-            if (want.t === "fn" && want.params.length === lam.params.length) want.params.forEach((q, j) => { if (q.t === "con" && q.id === INT) knownInt.add(lam.params[j]); });
-            out[i] = one(a, i);
-          });
-          return out;
-        };
-        let args = early ?? applied ?? inputs();
+          const out = args;
+          const first = ft.t === "fn" && ft.params.length === n.args.length && written.includes(true) && written.includes(false);
+          for (const [i, a] of n.args.entries()) if (!first || !written[i]) out[i] = pre.get(i) ?? (fnLam?.kind === "lambda" ? yield* letValue(n, a, i, env, row) : yield [a, env, row]);
+          if (first) {
+            let known: Subst | null = s.trial();
+            try { n.args.forEach((_, i) => { if (!written[i]) known!.unify(ft.params[i], out[i]); }); }
+            catch (e) { if (!(e instanceof TypeError)) throw e; known = null; }
+            for (const [i, a] of n.args.entries()) {
+              if (!written[i]) continue;
+              const want = known?.zonk(ft.params[i]), lam = code.nodes[a] as NodeOf<"lambda">;
+              if (want?.t === "fn" && want.params.length === lam.params.length) want.params.forEach((q, j) => { if (q.t === "con" && q.id === INT) knownInt.add(lam.params[j]); });
+              out[i] = yield* letValue(n, a, i, env, row);
+            }
+          }
+        }
         const ret = s.fresh();
         // A search's call does what its function does besides Choice, and
         // the code beside it may do more: its row goes inside this one.
@@ -2193,7 +2231,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       }
       case "match":
       case "fold":
-        t = cases(n, env, row);
+        t = yield* cases(n, env, row);
         break;
       default:
         err(id, `a ${n?.kind ?? "missing node"} is not an expression`);
@@ -2285,7 +2323,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     if (found < count) err(n.args.length ? n.args[0] : n.id, `${callee(n)} is given a function of several inputs where a function of one tuple goes (or the other way round) inside other data, which can't be wrapped here`);
   }
 
-  function solveType(n: Use, env: Map<Id, Type>, row: Row): Type {
+  function* solveType(n: Use, env: Map<Id, Type>, row: Row): Walk<Type> {
     const inner = new Map(env);
     // An interface's field with results (POLAR.md, L97c): the type's own
     // definition answers it, in the direction the field declares, with one
@@ -2298,12 +2336,13 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       const port = (i: number) => portNames(code.nodes, field)?.[i] ?? String(i);
       if (given.length !== ins.length || !ins.every((i) => given.includes(i)) || !Object.keys(bindsOf(n)).every((k) => outs.includes(Number(k))))
         err(n.id, `${nm(useTarget(code.nodes, n))} gives ${outs.map(port).join(", ")} from ${ins.map(port).join(", ")}`);
-      relationalSolve(n, env, row, inner, false, undefined, true);
-      return useResult(n, inner, row);
+      yield* relationalSolve(n, env, row, inner, false, undefined, true);
+      return yield* useResult(n, inner, row);
     }
     // A given that is an Int makes the solve a whole-number one (L38),
     // found from its type, not from how the function is written.
-    const givenTypes = new Map(Object.entries(n.given).map(([k, g]) => [k, expr(g, env, row)] as const));
+    const givenTypes = new Map<string, Type>();
+    for (const [k, g] of Object.entries(n.given)) givenTypes.set(k, yield [g, env, row]);
     if ([...givenTypes.values()].some((t) => { const r = s.resolve(t); return r.t === "con" && r.id === INT; })) solvesInWholeNumbers(code, n.id);
     let p: ReturnType<typeof planSolve> | null = null;
     try { p = planSolve(code, n); } catch (e) {
@@ -2319,8 +2358,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       const v = solveMode(code, n, names);
       // (A hole is a gap the editor already shows; the search runs up to it.)
       if (v?.stuck.length && !v.stuck.includes("a hole")) err(n.id, `${nm(useTarget(code.nodes, n))} can't be run this way: ${v.stuck.find((x) => x.startsWith("nothing gives")) ?? `${v.stuck[0]} never gets what it needs`}`);
-      relationalSolve(n, env, row, inner, v ? !v.ends : true, v?.loops[0], oneAnswer(code, n), givenTypes);
-      return useResult(n, inner, row);
+      yield* relationalSolve(n, env, row, inner, v ? !v.ends : true, v?.loops[0], oneAnswer(code, n), givenTypes);
+      return yield* useResult(n, inner, row);
     }
     // A predicate's out = true is a Bool; every other port is a number.
     const outTrue = (k: string) => !!p?.predicate && k === "out";
@@ -2337,7 +2376,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       if (p.status !== "solved") err(n.id, `${nm(useTarget(code.nodes, n))} needs ${p.needMore} more known port${p.needMore === 1 ? "" : "s"} to be solved this way`);
       else if (!p.unique && !computedForward(code, n)) choice(n.id, row, [CHOICE], `solving ${nm(useTarget(code.nodes, n))} this way may give several answers or none (Choice), which nothing here handles`);
     }
-    return useResult(n, inner, row);
+    return yield* useResult(n, inner, row);
   }
 
   function choice(id: Id, row: Row, effs: Id[], message: string) {
@@ -2350,7 +2389,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   // adds Choice (any number of answers) unless its mode always gives
   // exactly one, Diverge when it may unfold forever, and whatever the
   // function itself does, except printing, which can't be undone.
-  function relationalSolve(n: Use, env: Map<Id, Type>, row: Row, inner: Map<Id, Type>, loops: boolean, why?: string, one = false, givenTypes?: Map<string, Type>) {
+  function* relationalSolve(n: Use, env: Map<Id, Type>, row: Row, inner: Map<Id, Type>, loops: boolean, why?: string, one = false, givenTypes?: Map<string, Type>): Walk<void> {
     const fnT = s.resolve(refType(n.id, useTarget(code.nodes, n), env));
     if (fnT.t !== "fn") { err(n.id, `${nm(useTarget(code.nodes, n))} is not a function`); return; }
     (info.solveAt ??= new Map()).set(n.id, fnT);
@@ -2368,7 +2407,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     const portType = (k: string) => (k === "out" ? ft.ret : keys.includes(k) ? ft.params[keys.indexOf(k)] : null);
     for (const [k, g] of Object.entries(n.given)) {
       const pt = portType(k);
-      const gt = givenTypes?.get(k) ?? expr(g, env, row);
+      const gt = givenTypes?.get(k) ?? (yield [g, env, row]);
       if (pt) unifyAt(g, pt, gt, "a given port"); else err(n.id, `${nm(useTarget(code.nodes, n))} has no port ${k}`);
     }
     for (const [k, b] of answerPorts(n)) {
@@ -2410,7 +2449,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
 
   // `op(name, inputs…)`, where name is a handler's (L213b): the operation's
   // type with its effect tagged with the name. null for any other call.
-  function namedOperation(n: Call, env: Map<Id, Type>, row: Row): Type | null {
+  function* namedOperation(n: Call, env: Map<Id, Type>, row: Row): Walk<Type | null> {
     const f = code.nodes[n.fn], first = code.nodes[n.args[0] ?? ""];
     if (f?.kind !== "ref" || first?.kind !== "ref" || !handlerNames.has(first.target)) return null;
     const op = code.nodes[f.target], effect = handlerNames.get(first.target)!;
@@ -2423,20 +2462,20 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       const eff: Row = { ...r, effs: r.effs.map((e) => (e === effect ? tag : e)), ...(r.args?.[effect] ? { args: { [tag]: r.args[effect] } } : {}) };
       const given = n.args.slice(1);
       if (given.length !== ft.params.length) { err(n.id, `${nm(op.id)} takes the handler's name and ${ft.params.length} input${ft.params.length === 1 ? "" : "s"}, given ${given.length}`); return ft.ret; }
-      given.forEach((a, i) => unifyAt(a, ft.params[i], expr(a, env, row), `${nm(op.id)}'s input`));
+      for (const [i, a] of given.entries()) unifyAt(a, ft.params[i], yield [a, env, row], `${nm(op.id)}'s input`);
       try { s.unifyRow(eff, row); } catch (e) { if (e instanceof EffectError) err(n.id, `this performs ${effName(e)}, which nothing here handles`); else throw e; }
       return ft.ret;
     }
   }
 
-  function cases(n: NodeOf<"match"> | NodeOf<"fold">, env: Map<Id, Type>, row: Row): Type {
+  function* cases(n: NodeOf<"match"> | NodeOf<"fold">, env: Map<Id, Type>, row: Row): Walk<Type> {
     const result = s.fresh();
     const arms = n.arms.map((a) => code.nodes[a] as NodeOf<"arm">);
-    if (arms.some((a) => a.value)) return byValue(n, arms, env, row, result);
+    if (arms.some((a) => a.value)) return yield* byValue(n, arms, env, row, result);
     const def = arms.length ? owner.get(arms[0].variant) : undefined;
-    if (def && isEffect(def)) return handle(n, def, arms, env, row, result);
+    if (def && isEffect(def)) return yield* handle(n, def, arms, env, row, result);
     if (n.kind === "match" && n.name) err(n.name, "only a handler has a name: a match on an effect's operations");
-    const scrut = expr(n.scrutinee, env, row);
+    const scrut = yield [n.scrutinee, env, row];
     if (!def) {
       if (n.kind === "fold" || !n.otherwise) err(n.id, "a case analysis needs at least one case");
     } else {
@@ -2463,14 +2502,14 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             info.typeOf.set(r, rt);
           });
         }
-        unifyAt(arm.body, result, expr(arm.body, inner, row), "this case");
+        unifyAt(arm.body, result, yield [arm.body, inner, row], "this case");
       }
       const missing = td.variants.filter((v) => !seen.has(v));
       const otherwise = n.kind === "match" ? n.otherwise : null;
       if (missing.length && !otherwise) err(n.id, `no case for ${missing.map(nm).join(", ")}`);
       if (!missing.length && otherwise) err(otherwise, "every case is already handled, so this one can never run");
     }
-    if (n.kind === "match" && n.otherwise) unifyAt(n.otherwise, result, expr(n.otherwise, env, row), "the other cases");
+    if (n.kind === "match" && n.otherwise) unifyAt(n.otherwise, result, yield [n.otherwise, env, row], "the other cases");
     return result;
   }
 
@@ -2478,8 +2517,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   // literal of the scrutinee's type, `"add" → …`, and the rest arm is
   // required, since no list of values is every value. literal-match.ts
   // writes it as a chain of equal tests before anything runs.
-  function byValue(n: NodeOf<"match"> | NodeOf<"fold">, arms: NodeOf<"arm">[], env: Map<Id, Type>, row: Row, result: Type): Type {
-    const scrut = expr(n.scrutinee, env, row);
+  function* byValue(n: NodeOf<"match"> | NodeOf<"fold">, arms: NodeOf<"arm">[], env: Map<Id, Type>, row: Row, result: Type): Walk<Type> {
+    const scrut = yield [n.scrutinee, env, row];
     if (n.kind === "fold") err(n.id, "a fold walks a data type's cases; a choice by value is a match");
     const seen = new Set<string>();
     for (const arm of arms) {
@@ -2488,10 +2527,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       const key = JSON.stringify([v.of ?? null, v.value]);
       if (seen.has(key)) err(arm.id, `${typeof v.value === "string" ? JSON.stringify(v.value) : v.value} is handled twice`);
       seen.add(key);
-      unifyAt(arm.value!, scrut, expr(arm.value!, env, row), "the value examined");
-      unifyAt(arm.body, result, expr(arm.body, env, row), "this case");
+      unifyAt(arm.value!, scrut, yield [arm.value!, env, row], "the value examined");
+      unifyAt(arm.body, result, yield [arm.body, env, row], "this case");
     }
-    if (n.kind === "match" && n.otherwise) unifyAt(n.otherwise, result, expr(n.otherwise, env, row), "the other cases");
+    if (n.kind === "match" && n.otherwise) unifyAt(n.otherwise, result, yield [n.otherwise, env, row], "the other cases");
     else if (n.kind === "match") err(n.id, "a choice by value needs a case for every other value");
     return result;
   }
@@ -2510,7 +2549,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   // the computation's.
   // A match on an effect's operations: the computation it handles may do
   // the effect, and the match doesn't (the ledger, ledger.ts).
-  function handle(n: NodeOf<"match"> | NodeOf<"fold">, effect: Id, arms: NodeOf<"arm">[], env: Map<Id, Type>, row: Row, result: Type): Type {
+  function* handle(n: NodeOf<"match"> | NodeOf<"fold">, effect: Id, arms: NodeOf<"arm">[], env: Map<Id, Type>, row: Row, result: Type): Walk<Type> {
     if (n.kind === "fold") err(n.id, `${nm(effect)} is an effect; its operations are handled with a match, not folded`);
     const release = arms.find((a) => a.variant === RELEASE_V);
     if (release) arms = arms.filter((a) => a !== release);
@@ -2526,14 +2565,14 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     const value = done ? s.fresh() : result;
     let inside = env;
     if (name) { inside = new Map(env); inside.set(name, NAME_TYPE); info.typeOf.set(name, NAME_TYPE); }
-    unifyAt(n.scrutinee, value, expr(n.scrutinee, inside, handled), "the handled computation");
+    unifyAt(n.scrutinee, value, yield [n.scrutinee, inside, handled], "the handled computation");
     if (name) escapes.push({ n: n.id, name, tag: handles, types: [value, result] });
     if (done) {
       // (A hole there is a finish not written yet: I917, the text reader
       // fills a handler's cases before its done(v) → ….)
       if (code.nodes[done].kind === "hole") { /* nothing to check yet */ }
       else if (code.nodes[done].kind !== "lambda") err(done, `a handler's normal finish is a function written in place, given the computation's value: done(x) → …`);
-      else unifyAt(done, { t: "fn", params: [value], ret: result, eff: row }, expr(done, env, row), "the normal finish");
+      else unifyAt(done, { t: "fn", params: [value], ret: result, eff: row }, yield [done, env, row], "the normal finish");
     }
     const seen = new Set<Id>();
     for (const arm of arms) {
@@ -2565,17 +2604,17 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         // A case gives one value, so a search can't resume the rest once
         // per answer; and on any one path it resumes the rest at most once.
         const own = s.freshRow();
-        unifyAt(arm.body, result, expr(arm.body, inner, own), "this case");
+        unifyAt(arm.body, result, yield [arm.body, inner, own], "this case");
         if (s.resolveRow(own).effs.includes(CHOICE)) err(arm.body, `this case may give several answers or none, so it could resume the rest of ${nm(arm.variant)} more than once: handle the Choice here (first, optional)`);
         try { s.unifyRow(own, row); } catch (e) { if (e instanceof EffectError) err(arm.body, `this case performs ${effName(e)}, which nothing here handles`); else throw e; }
         const twice = resumedTwice(code, arm.body, rest);
         if (twice) err(twice, `this resumes the rest of ${nm(arm.variant)} a second time: the rest runs once, so resume it on one path only`);
         continue;
       }
-      if (!r) { unifyAt(arm.body, result, expr(arm.body, inner, row), "this case"); continue; }
+      if (!r) { unifyAt(arm.body, result, yield [arm.body, inner, row], "this case"); continue; }
       // An answer is one value: the computation carries on once with it.
       const own = s.freshRow();
-      unifyAt(arm.body, typeExpr(r, opParams), expr(arm.body, inner, own), `the answer to ${nm(arm.variant)}`);
+      unifyAt(arm.body, typeExpr(r, opParams), yield [arm.body, inner, own], `the answer to ${nm(arm.variant)}`);
       if (s.resolveRow(own).effs.includes(CHOICE)) err(arm.body, `the answer to ${nm(arm.variant)} must be one value, and this may give several or none: handle the Choice here (first, optional)`);
       try { s.unifyRow(own, row); } catch (e) { if (e instanceof EffectError) err(arm.body, `this case performs ${effName(e)}, which nothing here handles`); else throw e; }
     }
@@ -2585,7 +2624,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       if (release.binds.length) err(release.id, "a release is given nothing: release → …");
       // What the release itself does, before its row joins the match's.
       const own = s.freshRow();
-      unifyAt(release.body, { t: "con", id: "std.unit", args: [] }, expr(release.body, env, own), "the release");
+      unifyAt(release.body, { t: "con", id: "std.unit", args: [] }, yield [release.body, env, own], "the release");
       // Closing a file the library keeps open (L213c) can't fail or wait
       // either: a release whose Files is only that may close.
       const closes = subtree(code, release.body).some((x) => code.nodes[x]?.kind === "ref" && (code.nodes[x] as NodeOf<"ref">).target === FILE_OPS.close)
@@ -3193,8 +3232,9 @@ function appliesTo(code: Code, c: Id): Applies {
     return undefined;
   };
   const calls = new Map<number, Map<number, boolean>[][]>();
+  type Under = [id: Id, at?: { call: Call; pos: number }];
   const escapes = new Set<number>();
-  const walk = (id: Id, at?: { call: Call; pos: number }) => {
+  const walk = deep(function* ([id, at]: Under): Generator<Under, void, void> {
     const n = code.nodes[id];
     if (!n) return;
     if (n.kind === "ref" && fnParam.has(n.target)) {
@@ -3215,17 +3255,17 @@ function appliesTo(code: Code, c: Id): Applies {
         calls.get(k)!.push(n.args.map((a) => sizeOf(a) ?? new Map()));
       }
       if (f?.kind === "lambda") f.params.forEach((p, i) => { const sz = sizeOf(n.args[i]); if (sz) size.set(p, new Map(sz)); });
-      walk(n.fn, { call: n, pos: -1 });
-      n.args.forEach((a, pos) => walk(a, { call: n, pos }));
+      yield [n.fn, { call: n, pos: -1 }];
+      for (const [pos, a] of n.args.entries()) yield [a, { call: n, pos }];
       return;
     }
     if (n.kind === "match" || n.kind === "fold") {
       const from = sizeOf(n.scrutinee);
       if (from) for (const a of n.arms) for (const b of (code.nodes[a] as NodeOf<"arm">).binds) size.set(b, new Map([...from.keys()].map((i) => [i, true])));
     }
-    kids(n).forEach((x) => walk(x));
-  };
-  walk(lam.body);
+    for (const x of kids(n)) yield [x];
+  });
+  walk([lam.body]);
   for (const [k, cs] of calls) {
     if (escapes.has(k)) continue;
     const byInput = new Map<number, Map<number, boolean>>();
@@ -3262,29 +3302,48 @@ function byPieces(code: Code, group: Id[], lambdaOf: (d: Id) => Node | null, isI
   // field's function makes one more value the same way. Consuming all of
   // it is the consumer's recursion, checked there. A group that also
   // recurs now is checked as before, its lazy calls counted as calls.
-  const mentions = (x: Id) => subtree(code, x).some((y) => { const r = code.nodes[y]; return r?.kind === "ref" && inGroup.has(r.target); });
-  const guarded = (id: Id): boolean => {
+  const mentioning = new Set<Id>();
+  for (const d of group) {
+    const lam = lambdaOf(d);
+    // From the last node back, so a node comes after its parts.
+    if (lam) for (const x of subtree(code, lam.id).reverse()) {
+      const n = code.nodes[x];
+      if (n?.kind === "ref" ? inGroup.has(n.target) : n && children(n).some((c) => mentioning.has(c))) mentioning.add(x);
+    }
+  }
+  const mentions = (x: Id) => mentioning.has(x);
+  const guarded = deep(function* (id: Id): Generator<Id, boolean, boolean> {
     const n = code.nodes[id];
     if (!mentions(id)) return true;
     if (isCall(n)) {
       const f = code.nodes[n.fn];
       if (f?.kind === "ref" && inGroup.has(f.target)) return !n.args.some(mentions);
-      if (f?.kind === "ref" && code.nodes[f.target]?.kind === "variant") return n.args.every((a) => guardedLambda(a) || guarded(a));
+      if (f?.kind === "ref" && code.nodes[f.target]?.kind === "variant") {
+        for (const a of n.args) { const l = code.nodes[a]; if (!(l?.kind === "lambda" && mentions(a) && (yield l.body)) && !(yield a)) return false; }
+        return true;
+      }
       return false;
     }
-    if (n.kind === "match") return !mentions(n.scrutinee) && n.arms.every((a) => guarded((code.nodes[a] as NodeOf<"arm">).body)) && (!n.otherwise || guarded(n.otherwise));
+    if (n.kind === "match") {
+      if (mentions(n.scrutinee)) return false;
+      for (const a of n.arms) if (!(yield (code.nodes[a] as NodeOf<"arm">).body)) return false;
+      return !n.otherwise || (yield n.otherwise);
+    }
     return false;
-  };
+  });
   const guardedLambda = (a: Id): boolean => { const l = code.nodes[a]; return l?.kind === "lambda" && mentions(a) && guarded(l.body); };
   // Every call into the group behind such a field: nothing recurs now.
-  const eager = (id: Id): boolean => {
+  const eager = deep(function* (id: Id): Generator<Id, boolean, boolean> {
     const n = code.nodes[id];
     if (!n || !mentions(id)) return false;
     if (n.kind === "ref") return true;
-    if (isCall(n) && code.nodes[n.fn]?.kind === "ref" && code.nodes[(code.nodes[n.fn] as NodeOf<"ref">).target]?.kind === "variant")
-      return n.args.some((a) => !guardedLambda(a) && eager(a));
-    return kids(n).some(eager);
-  };
+    if (isCall(n) && code.nodes[n.fn]?.kind === "ref" && code.nodes[(code.nodes[n.fn] as NodeOf<"ref">).target]?.kind === "variant") {
+      for (const a of n.args) if (!guardedLambda(a) && (yield a)) return true;
+      return false;
+    }
+    for (const c of kids(n)) if (yield c) return true;
+    return false;
+  });
   if (group.every((d) => { const lam = lambdaOf(d); return lam?.kind === "lambda" && !eager(lam.body); })) return true;
   const graphs: CallGraph[] = [];
   for (const d of group) {
@@ -3310,7 +3369,7 @@ function byPieces(code: Code, group: Id[], lambdaOf: (d: Id) => Node | null, isI
       return undefined;
     };
     let ok = true;
-    const walk = (id: Id) => {
+    const walk = deep(function* (id: Id): Generator<Id, void, void> {
       const n = code.nodes[id];
       if (n.kind === "ref" && inGroup.has(n.target)) ok = false;
       if (isCall(n)) {
@@ -3339,20 +3398,20 @@ function byPieces(code: Code, group: Id[], lambdaOf: (d: Id) => Node | null, isI
               skip.add(k);
             } else if (x?.kind === "lambda") given(uses).forEach((m, j) => { if (x.params[j]) size.set(x.params[j], m); });
           });
-          if (skip.size) { n.args.forEach((a, k) => { if (!skip.has(k)) walk(a); }); return; }
+          if (skip.size) { yield* n.args.filter((_, k) => !skip.has(k)); return; }
         }
         if (f.kind === "ref" && inGroup.has(f.target)) {
           const arcs: Arc[] = [];
           n.args.forEach((a, j) => sizeOf(a)?.forEach((strict, i) => arcs.push([i, j, strict])));
           n.args.forEach((_, j) => { if (counted.has(`${n.id}:${j}`)) arcs.push([j, j, true]); });
           graphs.push({ from: d, to: f.target, arcs });
-          n.args.forEach(walk);
+          yield* n.args;
           return;
         }
         if (f.kind === "lambda") {
           f.params.forEach((p, i) => { const sz = sizeOf(n.args[i]); if (sz) size.set(p, new Map(sz)); });
-          n.args.forEach(walk);
-          walk(f.body);
+          yield* n.args;
+          yield f.body;
           return;
         }
       }
@@ -3374,8 +3433,8 @@ function byPieces(code: Code, group: Id[], lambdaOf: (d: Id) => Node | null, isI
           }
         }
       }
-      kids(n).forEach(walk);
-    };
+      yield* kids(n);
+    });
     walk(lam.body);
     if (!ok) return false;
   }

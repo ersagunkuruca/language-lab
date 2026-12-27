@@ -26,6 +26,7 @@
 // these sizes as it runs on pieces in infer.ts.
 
 import { isCall, isUse, isBound, type Code, type Id, type Node, type NodeOf } from "../model.ts";
+import { deep } from "../deep.ts";
 
 // For each input i of the function being read, whether the value's spine
 // is shorter than input i's (true) or no longer (false). `one`: the value
@@ -118,7 +119,9 @@ const same = (a: Size, b: Size): boolean =>
 // definition being summarized gives (its summary so far); `onCall`: each
 // call to a member of the group being checked, with its arguments' sizes.
 interface Reader { code: Code; n: number; self?: { def: Id; size: Size }; group?: Set<Id>; onCall?: (to: Id, args: Size[]) => void; bad?: boolean }
-function read(r: Reader, id: Id | undefined, env: Map<Id, Size>): Size {
+type Read = [r: Reader, id: Id | undefined, env: Map<Id, Size>];
+const read = (...at: Read) => readAt(at);
+const readAt = deep(function* ([r, id, env]: Read): Generator<Read, Size, Size> {
   const node = id === undefined ? undefined : r.code.nodes[id];
   if (!node) return NONE();
   const { code } = r;
@@ -129,27 +132,30 @@ function read(r: Reader, id: Id | undefined, env: Map<Id, Size>): Size {
     if (v?.kind === "variant" && !v.fields.length) return { le: new Map(), one: true, of: { variant: v.id, fields: [] } };
     return env.get(node.target) ?? NONE();
   }
-  if (node.kind === "lambda") { read(r, node.body, env); return NONE(); }
+  if (node.kind === "lambda") { yield [r, node.body, env]; return NONE(); }
   if (isUse(node)) {
-    Object.values(node.given).forEach((g) => read(r, g, env));
-    if (isBound(node)) read(r, node.body, env);
+    for (const g of Object.values(node.given)) yield [r, g, env];
+    if (isBound(node)) yield [r, node.body, env];
     return NONE();
   }
   if (isCall(node)) {
     const f = code.nodes[node.fn];
     if (f?.kind === "lambda") {
-      const args = node.args.map((a) => read(r, a, env));
+      const args: Size[] = [];
+    for (const a of node.args) args.push(yield [r, a, env]);
       const inner = new Map(env);
       f.params.forEach((p, i) => inner.set(p, args[i] ?? NONE()));
-      return read(r, f.body, inner);
+      return yield [r, f.body, inner];
     }
     if (f?.kind === "ref" && r.group?.has(f.target)) {
-      const args = node.args.map((a) => read(r, a, env));
+      const args: Size[] = [];
+    for (const a of node.args) args.push(yield [r, a, env]);
       r.onCall?.(f.target, args);
       return NONE();
     }
-    const args = node.args.map((a) => read(r, a, env));
-    if (f?.kind !== "ref") { read(r, node.fn, env); return NONE(); }
+    const args: Size[] = [];
+    for (const a of node.args) args.push(yield [r, a, env]);
+    if (f?.kind !== "ref") { yield [r, node.fn, env]; return NONE(); }
     const target = code.nodes[f.target];
     if (target?.kind === "variant") {
       const own = ownOf(code, f.target);
@@ -170,7 +176,7 @@ function read(r: Reader, id: Id | undefined, env: Map<Id, Size>): Size {
     return NONE();
   }
   if (node.kind === "match" || node.kind === "fold") {
-    const from = read(r, node.scrutinee, env);
+    const from = yield [r, node.scrutinee, env];
     let out: Size | null = null;
     const add = (s: Size) => { out = out ? meet(out, s, r.n) : s; };
     for (const a of node.arms) {
@@ -184,13 +190,13 @@ function read(r: Reader, id: Id | undefined, env: Map<Id, Size>): Size {
         if (from.of && from.of.variant === arm.variant) { inner.set(b, from.of.fields[k] ?? NONE()); return; }
         if (own?.[k]) inner.set(b, { le: new Map([...from.le.keys()].map((i) => [i, true])) });
       });
-      add(read(r, arm.body, inner));
+      add(yield [r, arm.body, inner]);
     }
-    if (node.kind === "match" && node.otherwise) add(read(r, node.otherwise, env));
+    if (node.kind === "match" && node.otherwise) add(yield [r, node.otherwise, env]);
     return out ?? NONE();
   }
   return NONE();
-}
+});
 
 // A definition's summary: its result's size in its inputs'. null while it
 // is being worked out (a call back to it from another definition knows

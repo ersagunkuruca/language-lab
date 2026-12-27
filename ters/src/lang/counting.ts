@@ -29,6 +29,7 @@
 
 import type { Code, Id, Node, NodeOf } from "../model.ts";
 import { isCall, isUse, useKids } from "../model.ts";
+import { deep } from "../deep.ts";
 import { ARITH, FALSE, INT_OPS, S, TRUE } from "./std.ts";
 import { INT } from "./types.ts";
 import { PRELUDE_DEFS } from "./prelude-ids.ts";
@@ -76,14 +77,15 @@ export function countedCalls(code: Code, self: Id, lam: NodeOf<"lambda">, isInt?
     const i = inputOf(id);
     return i === undefined ? null : `input ${i}`;
   };
-  const guardsOf = (cond: Id, holds: boolean): Guard[] => {
+  const guardsOf = (cond: Id, holds: boolean) => guards1([cond, holds]);
+  const guards1 = deep(function* ([cond, holds]: [Id, boolean]): Generator<[Id, boolean], Guard[], Guard[]> {
     const n = nodes[cond];
     if (!isCall(n)) return [];
     const f = nodes[n.fn];
     if (f?.kind !== "ref") return [];
-    if (f.target === S.not) return guardsOf(n.args[0], !holds);
+    if (f.target === S.not) return yield [n.args[0], !holds];
     // a and b true: both are; a or b false: neither is.
-    if ((f.target === S.and && holds) || (f.target === S.or && !holds)) return n.args.flatMap((a) => guardsOf(a, holds));
+    if ((f.target === S.and && holds) || (f.target === S.or && !holds)) { const out: Guard[] = []; for (const a of n.args) out.push(...(yield [a, holds])); return out; }
     // ≤, > and ≥ (the library's `at most`, `more than` and `at least`,
     // each a < of its two inputs, maybe swapped, maybe negated): read as
     // that < (C303: `if n ≤ 0 then acc else dot(…, n − 1, …)`).
@@ -99,12 +101,12 @@ export function countedCalls(code: Code, self: Id, lam: NodeOf<"lambda">, isInt?
     if (ilo !== undefined && bh !== null) out.push({ input: ilo, up: true, bound: bh });
     if (ihi !== undefined && bl !== null) out.push({ input: ihi, up: false, bound: bl });
     return out;
-  };
+  });
 
   const calls: SelfCall[] = [];
   const guards: Guard[] = [];
   let other = false; // self used other than called: nothing is counted
-  const walk = (id: Id) => {
+  const walk = deep(function* (id: Id): Generator<Id, void, void> {
     const n = nodes[id];
     if (!n) return;
     if (n.kind === "ref" && n.target === self) { other = true; return; }
@@ -125,24 +127,24 @@ export function countedCalls(code: Code, self: Id, lam: NodeOf<"lambda">, isInt?
         if (g) call.counts.push({ input: j, up, bound: g.bound });
       });
       calls.push(call);
-      n.args.forEach(walk);
+      yield* n.args;
       return;
     }
     if (n.kind === "match") {
-      walk(n.scrutinee);
+      yield n.scrutinee;
       for (const a of n.arms) {
         const arm = nodes[a] as NodeOf<"arm">;
         const holds = arm.variant === TRUE ? true : arm.variant === FALSE ? false : null;
         const gs = holds === null ? [] : guardsOf(n.scrutinee, holds);
         guards.push(...gs);
-        walk(a);
+        yield a;
         guards.splice(guards.length - gs.length, gs.length);
       }
-      if (n.otherwise) walk(n.otherwise);
+      if (n.otherwise) yield n.otherwise;
       return;
     }
-    kids(n).forEach(walk);
-  };
+    yield* kids(n);
+  });
   walk(lam.body);
 
   const out = new Set<string>();

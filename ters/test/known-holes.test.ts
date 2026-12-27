@@ -315,13 +315,13 @@ test("R14 §2 a search past remainder's first 64 rounds of answers finds the nex
 
 // ---------------------------------------------------------------- the fifteenth review (REVIEW-2026-12-14.md)
 
-// The checker types an expression by recursion (infer.ts exprAt -> expr),
-// so a long one overflows the stack: a sum written out 1,000 terms deep,
-// x + 1 + 1 + …, throws RangeError ("Maximum call stack size exceeded")
-// instead of being checked, at about 650 terms. Compiling overflows
-// sooner, at about 330 (compiler known-holes, R15 §3). I1153 was a checker
-// stack overflow of another kind (a loop), found by the Language lane.
-test("R15 §3 a sum 1,000 terms deep is checked", { todo: "infer.ts types an expression by recursion, a frame chain per node" }, () => {
+// The checker typed an expression by recursion, so a long one, as a tool
+// writes it, overflowed the stack: a sum written out 1,000 terms deep,
+// x + 1 + 1 + …, threw RangeError ("Maximum call stack size exceeded")
+// instead of being checked. Fixed (I9011): it keeps a stack of its own;
+// deep-expressions.test.ts goes 10,000 deep in each kind of expression.
+// Compiling still overflows, at about 330 (compiler known-holes, R15 §3).
+test("R15 §3 a sum 1,000 terms deep is checked", () => {
   const k = new Lang();
   const deep = k.def("deep");
   k.define(deep, k.fn(["x"], (x) => { let e = x; for (let i = 0; i < 1000; i++) e = k.call(B.add, e, k.lit(1)); return e; }));

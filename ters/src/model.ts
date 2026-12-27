@@ -622,21 +622,27 @@ export function subtree(code: Code, root: Id): Id[] {
 export const subtreeKept = (code: Code, root: Id): readonly Id[] => subtreeWalk(code.nodes, root).ids;
 function walked(nodes: Record<Id, Node>, root: Id): Id[] {
   const out: Id[] = [];
-  const walk = (id: Id) => {
+  // What is still to walk, the next at the end (I9011: no JavaScript call
+  // per level, so an expression may nest as deep as memory holds).
+  const left: Id[] = [root];
+  while (left.length) {
+    const id = left.pop()!, from = left.length;
     out.push(id);
     const n = nodes[id];
     const slots = CHILD_SLOTS[n.kind];
-    if (!slots) return;
-    if (n.kind === "lambda" && n.results) { for (const c of children(n)) walk(c); return; }
-    const o = n as Record<string, unknown>;
-    for (const a of slots) {
-      const v = o[a];
-      if (typeof v === "string") walk(v);
-      else if (Array.isArray(v)) { for (const x of v) if (typeof x === "string") walk(x); }
-      else if (v && typeof v === "object") for (const k in v) walk((v as Record<string, Id>)[k]);
+    if (!slots) continue;
+    if (n.kind === "lambda" && n.results) left.push(...children(n));
+    else {
+      const o = n as Record<string, unknown>;
+      for (const a of slots) {
+        const v = o[a];
+        if (typeof v === "string") left.push(v);
+        else if (Array.isArray(v)) { for (const x of v) if (typeof x === "string") left.push(x); }
+        else if (v && typeof v === "object") for (const k in v) left.push((v as Record<string, Id>)[k]);
+      }
     }
-  };
-  walk(root);
+    for (let i = from, j = left.length - 1; i < j; i++, j--) { const x = left[i]; left[i] = left[j]; left[j] = x; }
+  }
   return out;
 }
 
