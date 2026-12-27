@@ -69,6 +69,11 @@ test("a program asks a space for its value nearest to one given", () => {
   ask("anything", () => k.call(where, k.fn(["p"], () => same(f(1), f(1)))), 3, 5);
   ask("half line", () => k.call(where, on((x, y) => both(same(plus(x, y), f(10)), k.call(S.less, y, f(3))))), 9, 2);
   ask("past the half line's end", () => k.call(where, on((x, y) => both(same(plus(x, y), f(10)), k.call(S.less, y, f(3))))), 1, 9);
+  // An upper arm of 3 and a forearm of 2, near where it already is (I9089):
+  // given the shoulder's angle first, the solver worked out an elbow bent
+  // the other way, and said there was no answer.
+  const long = (a: Id, b: Id, of: Id) => plus(times(f(3), k.call(of, a)), times(f(2), k.call(of, plus(a, b))));
+  ask("round the shoulder", () => k.call(where, on((a, b) => both(same(long(a, b, B.cos), f(-3.773875029232516)), same(long(a, b, B.sin), f(2.4224498))))), 2.0309108944666, 0.9775380274938);
   ask("elbow down", arm(1, 1), 0.3, 1);
   ask("elbow up", arm(1, 1), 1.5, -1);
   ask("from straight", arm(1, 0), 0, 0);
@@ -86,6 +91,8 @@ test("a program asks a space for its value nearest to one given", () => {
   assert.deepEqual(run("past the half line's end"), []); // its nearest point breaks y < 3
   // To a Float64's last digits, not the twelve the solver works out to.
   is("elbow down", [0, Math.PI / 2]); close(run("elbow down")[0][1], Math.PI / 2, 1e-15, "elbow down");
+  const [[turn, bend]] = run("round the shoulder");
+  close(3 * Math.cos(turn) + 2 * Math.cos(turn + bend), -3.773875029232516, 1e-12, "round, across"); close(3 * Math.sin(turn) + 2 * Math.sin(turn + bend), 2.4224498, 1e-12, "round, up");
   is("elbow up", [Math.PI / 2, -Math.PI / 2]);
   const [[a, b]] = run("from straight");
   close(Math.cos(a) + Math.cos(a + b), 1, 1e-9, "hand x"); close(Math.sin(a) + Math.sin(a + b), 0, 1e-9, "hand y");
