@@ -509,10 +509,11 @@ function meaningOf(line: string): string {
   return [m[1], m[2], job, head.slice(cut + 2), ...rest].join("\u0000");
 }
 
-// Measured (L280d): each type with a pick, how often main's own
-// definitions call its jobs in a run (its constructors and the functions
-// its rows implement), and the largest value of it those calls gave, in
-// items (its cases with parts: a list's cells, a tree's nodes). Written
+// Measured (L280d): each type with a pick, how often its jobs are
+// called in a run (its constructors and the functions its rows implement),
+// by main and what it reaches, but for a job's own insides, how many items those calls were given in all, and
+// the largest value of it they were given or gave, in items (its cases
+// with parts: a list's cells, a tree's nodes). Written
 // by `ters decisions --measure`, kept as written until measured again
 // (CHOICES rule 4: measurements are committed).
 export interface Measuring { measure: Measure; lines: (args: readonly string[], said?: string) => string[] }
@@ -523,11 +524,14 @@ export function measuring(given: Program, main: Id, picks: readonly Pick[]): Mea
   const jobOf = new Map<Id, Id>(), typeOf = new Map<string, Id>();
   const picked = new Set(picks.map((p) => p.of));
   for (const t of picked) for (const j of jobsOf(given, t)) if (!jobOf.has(j)) { jobOf.set(j, t); typeOf.set(`${t} ${j}`, t); }
-  const own = new Set(given.own), calls = new Map<Id, string>();
-  for (const d of [main, ...dependencies(code, main)]) {
-    if (!own.has(d)) continue;
+  // Not only the program's own definitions: a library's that does a job
+  // for it (a queue's next, by a Map's smallest key) counts too, but not
+  // what a job does within itself.
+  const calls = new Map<Id, string>(), reached = new Set<Id>([main]);
+  for (const d of reached) {
     for (const id of subtree(code, d)) {
       const n = code.nodes[id];
+      if (n?.kind === "ref" && code.nodes[n.target]?.kind === "def" && !jobOf.has(n.target)) reached.add(n.target);
       // A match or fold on a picked type: its job (`match`, `fold`).
       if (n?.kind === "match" || n?.kind === "fold") {
         for (const t of picked) { const j = matchJob(code, n, t); if (j) { calls.set(id, `${t} ${j}`); typeOf.set(`${t} ${j}`, t); break; } }
@@ -567,12 +571,27 @@ export function measuring(given: Program, main: Id, picks: readonly Pick[]): Mea
     }
     return n;
   };
-  const measure: Measure = { calls, counts: new Map(), gave: (job, v) => { const t = typeOf.get(job)!, n = sizeOf(t, v); if (n > (largest.get(t) ?? 0)) largest.set(t, n); } };
+  // The items each job was given in all: the first value of the type a
+  // call was given (what its cost is an order of), a call told of standing
+  // for those since the last one told of, and those after the last for as
+  // many a call as the rest.
+  const totals = new Map<string, number>(), told = new Map<string, number>();
+  const measure: Measure = {
+    calls, counts: new Map(),
+    gave: (job, given, back) => {
+      const t = typeOf.get(job)!, of = all.get(t)!, c = measure.counts.get(job)!;
+      const sizes = given.map((v) => sizeOf(t, v)), most = Math.max(sizeOf(t, back), ...sizes);
+      if (most > (largest.get(t) ?? 0)) largest.set(t, most);
+      const i = given.findIndex((v) => { const tag = (v as { tag?: unknown } | null)?.tag; return typeof tag === "string" && of.has(tag); });
+      if (i >= 0) totals.set(job, (totals.get(job) ?? 0) + sizes[i] * (c - (told.get(job) ?? 0)));
+      told.set(job, c);
+    },
+  };
   const lines = (args: readonly string[], said = args.length ? args.join(" ") : "no arguments") => [...new Set(typeOf.values())].flatMap((t) => {
-    const counted = [...measure.counts].filter(([j, c]) => typeOf.get(j) === t && c > 0).map(([j, c]) => [names[j.slice(t.length + 1)] ?? j.slice(t.length + 1), c] as const).sort(([a], [b]) => a.localeCompare(b));
+    const counted = [...measure.counts].filter(([j, c]) => typeOf.get(j) === t && c > 0).map(([j, c]) => [names[j.slice(t.length + 1)] ?? j.slice(t.length + 1), c, totals.has(j) ? Math.round(totals.get(j)! * c / told.get(j)!) : undefined] as const).sort(([a], [b]) => a.localeCompare(b));
     if (!counted.length) return [];
     const most = largest.get(t);
-    return [`${t} measured: ${names[t] ?? t}: ${counted.map(([j, c]) => `${j} ${c} ${c === 1 ? "time" : "times"}`).join(", ")}${most ? `; up to ${most} ${most === 1 ? "item" : "items"}` : ""}; from a run with ${said}`];
+    return [`${t} measured: ${names[t] ?? t}: ${counted.map(([j, c, n]) => `${j} ${c} ${c === 1 ? "time" : "times"}${n !== undefined ? ` on ${n} ${n === 1 ? "item" : "items"}` : ""}`).join(", ")}${most ? `; up to ${most} ${most === 1 ? "item" : "items"}` : ""}; from a run with ${said}`];
   });
   return { measure, lines };
 }
@@ -594,13 +613,14 @@ export function measuredOf(given: Program, lines: readonly string[]): Map<Id, Me
     const m = MEASURE.exec(l);
     if (!m) continue;
     const [, t, calls, size] = m, byName = new Map([...jobsOf(given, t)].map((j) => [names[j] ?? j, j]));
-    const counted = new Map<string, number>();
+    const counted = new Map<string, number>(), items = new Map<string, number>();
     for (const c of calls.split(", ")) {
-      const x = /^(.+) (\d+) times?$/.exec(c), j = x && byName.get(x[1]);
+      const x = /^(.+?) (\d+) times?(?: on (\d+) items?)?$/.exec(c), j = x && byName.get(x[1]);
       if (!x || !j) throw new Error(`a measured entry names a job ${names[t] ?? t} doesn't have: ${l}`);
       counted.set(j, Number(x[2]));
+      if (x[3]) items.set(j, Number(x[3]));
     }
-    out.set(t, { calls: counted, size: size ? Number(size) : 1 });
+    out.set(t, { calls: counted, items, size: size ? Number(size) : 1 });
   }
   return out;
 }

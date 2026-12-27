@@ -256,8 +256,9 @@ test("tally measured with 3000 words: its Map's update at counted, 505 entries a
     cpSync(root + "tally", at, { recursive: true });
     run("decisions", at, "--measure", "3000");
     // Its main's calls too, made in an action (the evaluator's machine),
-    // and its folds over a List.
-    const lines = ["std.list measured: List: fold of items 2 times, map 2 times, take 1 time; up to 3000 items; from a run with 3000", "std.map measured: Map: entries of 1 time, map size 1 time, update at 4500 times, values of 1 time; up to 505 items; from a run with 3000"];
+    // its folds over a List, and what the library does for it; each with
+    // the items it was given in all (C414).
+    const lines = ["std.list measured: List: fold of items 3 times on 5005 items, item at 1 time on 1 item, map 2 times on 4500 items, take 1 time on 505 items; up to 3000 items; from a run with 3000", "std.map measured: Map: entries of 1 time on 505 items, map size 1 time on 505 items, update at 4500 times on 1969840 items, value at 2 times on 1010 items, values of 1 time on 505 items; up to 505 items; from a run with 3000"];
     assert.deepEqual(readFileSync(`${at}.decisions`, "utf8").split("\n").filter((l) => l.includes(" measured: ")), lines);
     run("decisions", at);
     assert.deepEqual(readFileSync(`${at}.decisions`, "utf8").split("\n").filter((l) => l.includes(" measured: ")), lines);
@@ -276,7 +277,7 @@ test("pages measured: flock-page's frames and compass's logged clicks, its List 
     const flock = join(dir, "flock-page");
     cpSync(root + "flock-page", flock, { recursive: true });
     run("decisions", flock, "--measure", "--frames", "4");
-    assert.deepEqual(measured(flock), ["std.list measured: List: append 3616 times, cons 4 times, item at 286 times, length 4 times, map 2406 times, match 586 times; up to 300 items; from a run with 4 frames", "std.set measured: Set: has item 8 times; from a run with 4 frames"]);
+    assert.deepEqual(measured(flock), ["std.list measured: List: append 4840 times on 28908 items, cons 14638 times on 268958 items, fold of items 16 times on 16896 items, item at 286 times on 85800 items, length 4 times on 1200 items, map 2423 times on 30591 items, match 26833 times on 480865 items; up to 3900 items; from a run with 4 frames", "std.set measured: Set: has item 8 times on 0 items; from a run with 4 frames"]);
     assert.match(readFileSync(`${flock}.decisions`, "utf8"), /\nstd\.list representation: List as array of List from /);
     assert.deepEqual(run("check", flock).split("\n").filter((l) => /^(stale|new) /.test(l)), []);
     // compass's buttons, clicked: since G12d its lists are arrays, picked
@@ -290,7 +291,7 @@ test("pages measured: flock-page's frames and compass's logged clicks, its List 
     for (let i = 0; i < 3; i++) buttons[0].fire("click");
     writeFileSync(join(dir, "compass.log.json"), logText(log));
     run("decisions", compass, "--replay", join(dir, "compass.log.json"), "--measure");
-    assert.deepEqual(measured(compass), ["std.list measured: List: append 12 times, cons 217 times, map 2 times, match 90 times; up to 22 items; from a run with the events of its log"]);
+    assert.deepEqual(measured(compass), ["std.list measured: List: append 63 times on 83 items, cons 1393 times on 4366 items, fold of items 522 times on 1100 items, map 2 times on 10 items, match 7964 times on 39229 items; up to 80 items; from a run with the events of its log"]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -315,6 +316,28 @@ test("routes's Set measured as adds and removes, its items read once: stored as 
     const bad = spawnSync(process.execPath, [ters, "check", at], { encoding: "utf8", cwd: dir });
     assert.notEqual(bad.status, 0);
     assert.match(bad.stderr, /a measured entry names a job Set doesn't have/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Weighed at the lengths its calls were given (C414), not at the longest
+// list: plotter's appends are onto lists of 0.4 items on average, though
+// one has 2235, so its List stays arrays (it was trees once measured,
+// twice as slow). Joined that often at that length, trees take far fewer
+// steps, and are picked.
+test("plotter's List measured: arrays where the lists it joins are short, trees where they are as long as its longest", () => {
+  const dir = mkdtempSync(join(tmpdir(), "choices-")), at = join(dir, "plotter"), ters = fileURLToPath(new URL("../cli/ters.ts", import.meta.url));
+  try {
+    cpSync(fileURLToPath(new URL("../../compiler/gaps/plotter", import.meta.url)), at, { recursive: true });
+    const list = (items: string) => {
+      writeFileSync(`${at}.decisions`, `std.list measured: List: append 44353 times${items}, item at 288 times on 1284 items; up to 2235 items; from a run with scene.txt out.png\n`);
+      const r = spawnSync(process.execPath, [ters, "decisions", at], { encoding: "utf8", cwd: dir });
+      assert.equal(r.status, 0, r.stderr);
+      return /^std\.list representation: ([^;]*)/m.exec(readFileSync(`${at}.decisions`, "utf8"))?.[1];
+    };
+    assert.equal(list(" on 1566 items"), "List as array of List");
+    assert.equal(list(" on 99128955 items"), "List as tree of List");
+    // Written before the items were: at the largest.
+    assert.equal(list(""), "List as tree of List");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
