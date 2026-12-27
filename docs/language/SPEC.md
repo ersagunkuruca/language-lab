@@ -466,6 +466,15 @@ a search of its own must keep the order. The order is the reference
 implementation's rather than written out here, and may be stated as a rule
 later; a change to it is a change of meaning, made on this page.
 
+A program that doesn't care about the order says so by what it does with
+the answers (L427): `as set(all(…))`, `count(…)`, `sort(all(…))`, the least
+or the greatest of them, or whether there is one, are the same whatever
+order they were found in. For such a use an engine may search in another
+order, where nothing else could show it: the search has `Choice` alone in
+its row, and nothing in it may stop the program. There is no separate word
+for an unordered search, and none that gives whichever answer is found
+first, since two runs could then differ (§10.1).
+
 7.5. **What can't run backwards** is refused by the checker (printing,
 the world's operations, cells, solving for a function) or waits until
 its inputs are known and then runs forward (`floor`, `mod`, comparisons,

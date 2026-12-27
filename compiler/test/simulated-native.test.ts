@@ -41,6 +41,12 @@ const programs: [string, string][] = [
   ["0\n", "print(show(simulated(1, () => drops(40000, 0))))"],
   // A timer ticket awaited in a branch counts from when it is made,
   // once (I509: the evaluator and JavaScript gave [30, 10]).
+  // Branches that each wait on the first ready of several tickets, tied
+  // inside and with each other, beside ones that wait on one: a draw picks
+  // the branch, another the ticket (I752e).
+  ["d1\na0\nb\nd1\nc1\ne0\n[\"a0\", \"b\", \"c1\", \"d1\", \"e0\"]\nd0\nc1\na0\nb\ne0\nd0\n[\"a0\", \"b\", \"c1\", \"d0\", \"e0\"]\nd1\na1\nb\nd1\nc1\n[\"a1\", \"b\", \"c1\", \"d1\", \"late\"]\nd0\nd0\na0\nc1\nb\n[\"a0\", \"b\", \"c1\", \"d0\", \"late\"]\nd1\na0\nc1\nb\nd1\ne0\n[\"a0\", \"b\", \"c1\", \"d1\", \"e0\"]\nd0\nd0\nc1\nb\na1\n[\"a1\", \"b\", \"c1\", \"d0\", \"late\"]\n", "map([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], (s) => print(show(simulated(s, () => together([() => either(\"a\", 10.0, 10.0), () => slow(\"b\", 10.0), () => either(\"c\", 12.0, 10.0), () => slow(either(\"d\", 5.0, 5.0), 5.0), () => { r = within(10.0, () => either(\"e\", 10.0, 20.0)); first(value of(r), else \"late\") }])))))"],
+  // No ticket at all is never ready: said once every branch has started.
+  ["c\nrefused(\"any of no tickets is never ready\")\n", "print(show(attempt(() => simulated(1, () => together([() => never(\"a\"), () => slow(\"b\", 1.0), () => { print(\"c\"); \"c\" }])))))"],
   ["[10, 5]\n", "print(show(simulated(3, () => together([() => { await(timer(10.0, 1)); now() }, () => { await(timer(5.0, 1)); now() }]))))"],
 ];
 
@@ -58,6 +64,10 @@ test("simulated on C and WebAssembly settles ties by the seed as the evaluator d
     ask("replace", { at: "tick", find: "□", text: "if n = 0 then 0 else { t = start timer(ms); await(t); 1 + tick(n - 1, ms) }" });
     ask("define", { name: "drops", kind: "function", params: ["n", "acc"] });
     ask("replace", { at: "drops", find: "□", text: "if n = 0 then acc else { r = within(1.0, () => { t = start timer(5.0); await(t); 1 }); drops(n - 1, acc + first(value of(r), else 0)) }" });
+    ask("define", { name: "either", kind: "function", params: ["n", "ms", "other ms"] });
+    ask("replace", { at: "either", find: "□", text: "{ t = start timer(ms); u = start timer(other ms); i = await(any of([t, u])); said = n ++ show(i); print(said); said }" });
+    ask("define", { name: "never", kind: "function", params: ["n"] });
+    ask("replace", { at: "never", find: "□", text: "{ t = start timer(1.0); i = await(any of(drop([t], 1))); print(n); n }" });
     ask("define", { name: "main", kind: "function", params: [] });
     ask("replace", { at: "main", find: "□", text });
     const ev = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env });

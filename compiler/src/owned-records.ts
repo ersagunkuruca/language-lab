@@ -40,16 +40,16 @@ export function ownedRecords(ir: CoreIR, code: Code, info: Info, names: Record<I
   // stone b taken out of the stones and stone a still held by them).
   if (h.split.size) { splitCalls(ir, h.split); h = holders(ir, roots); }
   const into = h.into;
-  for (const d of ir.records) {
-    if (d.mutable || !d.fields.length) continue;
-    if (!ir.funcs.some((f) => found(f.body, (e) => e.k === "make" && e.t.key === d.key && rootOf(e, d) !== null))) continue;
-    if (!readable(ir, d)) continue;
-    let here = 0;
-    for (const f of ir.funcs) f.body = inPlace(f, f.body, d, (m) => { if (!into.has(m)) return false; here++; return true; });
-    if (!here) continue;
+  const types = ir.records.filter((d) => !d.mutable && d.fields.length
+    && ir.funcs.some((f) => found(f.body, (e) => e.k === "make" && e.t.key === d.key && rootOf(e, d) !== null)) && readable(ir, d));
+  // Every type's makes in one walk: `into` knows them by node, and a walk
+  // makes the nodes again.
+  const byKey = new Map(types.map((d) => [d.key, d])), wrote = new Set<RType>();
+  for (const f of ir.funcs) f.body = inPlace(f.body, byKey, (m, d) => { if (!into.has(m)) return false; n++; wrote.add(d); return true; });
+  for (const d of types) {
+    if (!wrote.has(d)) continue;
     for (const f of ir.funcs) { copyCaptures(ir, f, d); snapshot(f, d); }
     d.owned = true;
-    n += here;
   }
   return n;
 }
@@ -116,16 +116,17 @@ function copyCaptures(ir: CoreIR, f: SFunc, d: RType): void {
   void ir;
 }
 
-// The `make`s of d in f made from fields of one local, that holders says
-// may be written into it: last in f, or anywhere the local isn't used
+// The `make`s of these types in e made from fields of one local, that
+// holders says may be written into it: last in its function, or anywhere the local isn't used
 // after (C386: the hail's kick of stone b put in place in the replace
 // that puts it back), its fields read where it was named (snapshot).
 type Make = Extract<SExpr, { k: "make" }>;
-function inPlace(f: SFunc, e: SExpr, d: RType, may: (m: Make, y: number) => boolean): SExpr {
-  const x = mapKids(e, (k) => inPlace(f, k, d, may));
-  if (x.k !== "make" || x.t.key !== d.key || e.k !== "make") return x;
+function inPlace(e: SExpr, types: Map<string, RType>, may: (m: Make, d: RType) => boolean): SExpr {
+  const x = mapKids(e, (k) => inPlace(k, types, may));
+  const d = x.k === "make" ? types.get(x.t.key) : undefined;
+  if (!d || x.k !== "make" || e.k !== "make") return x;
   const y = rootOf(x, d);
-  if (y === null || !may(e, y)) return x;
+  if (y === null || !may(e, d)) return x;
   const same = x.args.flatMap((a, i) => (a.k === "get" && a.t.key === d.key && a.i === i ? [i] : []));
   return { ...x, into: y, same };
 }

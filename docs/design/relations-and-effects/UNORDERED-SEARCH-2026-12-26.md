@@ -1,7 +1,9 @@
 # Searches whose order doesn't matter (L427)
 
-Status: design note, nothing built. Asked for by Ersagun on 2026-12-20, after
-an outside review. It ends with the one choice that is his.
+Status: decided. Ersagun chose A on 2026-12-27: no new word, and SPEC §7.4
+says so. No planner until a program needs one; the three steps for it are
+under "Recommendation". Asked for by Ersagun on 2026-12-20, after an outside
+review.
 
 ## The question
 
@@ -143,3 +145,4 @@ Prolog has `setof` beside `findall`. SQL promises no order without
 ## The choice
 
 Should Ters have its own word for a search whose order doesn't matter?
+No (Ersagun, 2026-12-27).
