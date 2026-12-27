@@ -3763,6 +3763,17 @@ export function addDot(code: Code, names: Names, info: Info, defId: Id, slot: Id
   return guardTyped(info, next, names, dot, "Put a dot on that wire. Drag from the dot to any input it can reach to use the same value there; naming it is optional.");
 }
 
+// One part and all it holds, as the group makeFunction takes: everything in
+// it but the variables that come in from around it, which are its inputs
+// (I9083: its calls alone left out a function between two of them, which
+// cut the part to pieces). Nothing when it holds
+// no call to make one of, or is a function already.
+export function wholePart(code: Code, id: Id): Id[] {
+  const all = subtree(code, id), own = new Set(all.filter((x) => code.nodes[x]?.kind === "binder"));
+  if (!isExpression(code, id) || code.nodes[id].kind === "lambda" || !all.some((x) => isCall(code.nodes[x]))) return [];
+  return all.filter((x) => { const n = code.nodes[x]; return !own.has(x) && !(n?.kind === "ref" && code.nodes[n.target]?.kind === "binder" && !own.has(n.target)); });
+}
+
 // A group made into a function, called where it was (BACKLOG E146): the
 // group's nodes become the body of a function named part, defined in the
 // innermost body around them (where it sees what they saw), and called in
@@ -3778,7 +3789,7 @@ export function makeFunction(code: Code, names: Names, info: Info, defId: Id, me
   if (!own.length) return { ok: false, reason: "nothing in the group is part of this definition" };
   // A frame in the group (a function, a match) brings all it holds.
   const region = new Set(own.flatMap((m) => (["lambda", "match", "fold"].includes(code.nodes[m].kind) ? subtree(code, m) : [m])));
-  const parent = (id: Id) => parentOf(code, id)?.parent;
+  const parent = (id: Id) => parentAt(code, id)?.parent;
   // In the order the text reads: a let's value before what follows it.
   const order: Id[] = [];
   const walk = (id: Id) => {
@@ -3795,8 +3806,9 @@ export function makeFunction(code: Code, names: Names, info: Info, defId: Id, me
   // What comes in: each child of the group's nodes that isn't in it.
   // A literal, a called function and a definition's name stay in: they're
   // drawn on the node, not wired to it.
-  const wire = (x: Id) => { const n = code.nodes[x]; return kinds.includes(n?.kind) && n.kind !== "lit" && !(n.kind === "ref" && code.nodes[n.target]?.kind !== "binder") && parentOf(code, x)?.slot !== "fn"; };
+  const wire = (x: Id) => { const n = code.nodes[x]; return kinds.includes(n?.kind) && n.kind !== "lit" && !(n.kind === "ref" && code.nodes[n.target]?.kind !== "binder") && parentAt(code, x)?.slot !== "fn"; };
   const inputs = roots.flatMap((r) => readingOrder(code, r)).filter((x) => !region.has(x) && region.has(parent(x) ?? "") && wire(x));
+  if (inputs.some((x) => { const held = new Set(subtree(code, x)); return roots.some((r) => held.has(r)); })) return { ok: false, reason: "one picked part is inside another through something that isn't picked: pick what's between them too" };
   // Where part goes: the innermost body around every value out.
   const paths = roots.map((r) => bodiesAround(code, defId, r));
   if (paths.some((p) => !p)) return { ok: false, reason: "that isn't inside this definition" };
@@ -3848,7 +3860,7 @@ export function makeFunction(code: Code, names: Names, info: Info, defId: Id, me
     const mk = freshId(), cref = freshId();
     nodes[cref] = { id: cref, kind: "ref", target: tupleVariant(n) };
     nodes[mk] = { id: mk, kind: "call", fn: cref, args: roots };
-    const outNames = roots.map((r, i) => { const at_ = parentOf(code, r); const l = at_ && code.nodes[at_.parent]; const f = isCall(l) && code.nodes[l.fn]?.kind === "lambda" ? (code.nodes[l.fn] as NodeOf<"lambda">).params[at_!.index ?? 0] : undefined; return f && names[f] && names[f] !== "_" ? names[f] : `value ${i + 1}`; });
+    const outNames = roots.map((r, i) => { const at_ = parentAt(code, r); const l = at_ && code.nodes[at_.parent]; const f = isCall(l) && code.nodes[l.fn]?.kind === "lambda" ? (code.nodes[l.fn] as NodeOf<"lambda">).params[at_!.index ?? 0] : undefined; return f && names[f] && names[f] !== "_" ? names[f] : `value ${i + 1}`; });
     const results = roots.map(() => freshId());
     results.forEach((b, i) => { nodes[b] = { id: b, kind: "binder" }; nn[b] = outNames[i]; });
     nodes[lam] = { id: lam, kind: "lambda", params, body: mk, results };
@@ -3865,7 +3877,7 @@ export function makeFunction(code: Code, names: Names, info: Info, defId: Id, me
   } else {
     // The record: Part results, one field per value out, named for where
     // it went (drift, drop) or by its place.
-    const names_ = roots.map((r, i) => { const at_ = parentOf(code, r); const l = at_ && code.nodes[at_.parent]; const f = isCall(l) && code.nodes[l.fn]?.kind === "lambda" ? (code.nodes[l.fn] as NodeOf<"lambda">).params[at_!.index ?? 0] : undefined; return f && names[f] && names[f] !== "_" ? names[f] : `value ${i + 1}`; });
+    const names_ = roots.map((r, i) => { const at_ = parentAt(code, r); const l = at_ && code.nodes[at_.parent]; const f = isCall(l) && code.nodes[l.fn]?.kind === "lambda" ? (code.nodes[l.fn] as NodeOf<"lambda">).params[at_!.index ?? 0] : undefined; return f && names[f] && names[f] !== "_" ? names[f] : `value ${i + 1}`; });
     const { nodes, add } = { nodes: next.nodes, add: (n: NodeData) => { const id = freshId(); nodes[id] = { ...n, id } as Node; return id; } };
     const build = (t: { target: Id; args: unknown[] }): Id => add({ kind: "tref", target: t.target, args: (t.args as { target: Id; args: unknown[] }[]).map(build) });
     fields.forEach((f, i) => { nodes[f] = { id: f, kind: "field", type: build(types[i]!) }; nn[f] = names_[i]; });
@@ -3899,7 +3911,7 @@ export function makeFunction(code: Code, names: Names, info: Info, defId: Id, me
   // in, numbered among such inputs only: (speed, time, in1, in2), not in3
   // and in4 (BACKLOG I131).
   const fills = (x: Id): string | undefined => {
-    const at = parentOf(code, x), c = at && code.nodes[at.parent];
+    const at = parentAt(code, x), c = at && code.nodes[at.parent];
     if (at?.slot !== "args" || !isCall(c)) return undefined;
     const f = code.nodes[c.fn], d = f?.kind === "ref" ? code.nodes[f.target] : undefined;
     const lam = d?.kind === "def" && d.body ? code.nodes[d.body] : undefined;
