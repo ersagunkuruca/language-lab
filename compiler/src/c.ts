@@ -3902,7 +3902,8 @@ int main(int argc, char **argv) {
         for (const w of lines[j]) { count.set(w, count.get(w)! - 1); if (w !== n) work.add(w); }
         // Pure: names, fields, casts and numbers (a small Int's macros too,
         // else LAB_SMALL(…) alone was a statement with no effect, I829).
-        const bare = x.replace(/\b(LAB_SMALL|U?INT64_C)\(/g, "(");
+        // So are C's own functions of a number, which gcc knows (I9088).
+        const bare = x.replace(/\b(LAB_SMALL|U?INT64_C|fabs|sqrt|floor)\(/g, "(");
         if (/^[\w\s().*>{}\-+,]*$/.test(bare) && !/[\w)]\s*\(/.test(bare)) { gone.add(j); lines[j] = []; return; }
         body[j] = call(x) ? `${d}${x};` : `${d}(void)(${x});`;
         lines[j] = words(body[j]);

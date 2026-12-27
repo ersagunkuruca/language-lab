@@ -11,6 +11,11 @@ import { lowerScalar } from "../src/scalar.ts";
 import { emitC } from "../src/c.ts";
 import { emitWasm } from "../src/wasm.ts";
 import { load } from "../src/program.ts";
+import { Lang } from "../../ters/src/lang/dsl.ts";
+import { infer } from "../../ters/src/lang/infer.ts";
+import { base, baseNames, checkOptions } from "../../ters/src/lang/load.ts";
+import { S } from "../../ters/src/lang/std.ts";
+import { B } from "../../ters/src/prelude.ts";
 import { dir, skip } from "./c-harness.ts";
 
 const lowered = (name: string) => {
@@ -44,3 +49,14 @@ for (const name of ["queens", "countdown"]) {
     assert.ok(declared > 20, `${declared} locals`);
   });
 }
+
+// The unread abs of a value with steps of its own was left as a statement,
+// `fabs(t65);`, which gcc -Wall says has no effect (I9088, seed 1227057).
+test("C keeps no abs, root or floor nothing reads", { skip }, () => {
+  const k = new Lang(), d = k.def("unread");
+  const rest = (x: string) => k.call(S.first, k.thunk(() => k.call(S.mod, k.lit(0.1), x)), k.thunk(() => k.lit(10)));
+  k.define(d, k.fn(["x"], (x) => k.let("a", k.call(S.abs, rest(x)), () => k.let("b", k.call(S.floor, rest(x)), () => k.call(B.add, x, k.lit(1))))));
+  const code = base(k.code), names = { ...baseNames(), ...k.names }, info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  assert.doesNotMatch(emitC(lowerScalar(code, info, names, [d], { data: true })).c, /^\s*(fabs|floor|sqrt)\(.*\);$/m);
+});
