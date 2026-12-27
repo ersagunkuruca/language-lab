@@ -7295,3 +7295,33 @@ k - 1)`) is refused as Diverge, by design, but the message also offered
 `map needs (Float64) -> a` (range read as Float64's); the eight steps were
 written out. (a)'s Rounding is I1603, (b) I1604, and the two messages
 I1605.
+
+### PL1 to PL3 again (2026-12-26)
+
+With Ints plain numbers up to 2⁴⁸ in JavaScript (I1601), plotter draws
+256x32 in about 0.8 s, from 1.22 s, on a machine running tests beside it.
+bench-regret.ts then says:
+
+```
+plotter    chosen (arrays)   lists as written   hand JS
+32x8            30 ms             18 ms          5.4 ms
+128x24         235 ms            191 ms           35 ms
+256x32         934 ms            931 ms          105 ms
+```
+
+- **PL1 (I1600), a representation for each list: not built.** At the size
+  where time matters the two ways tie. The functions that make and take
+  apart arrays (`pushFront`, `arrayOf`, `append`, a buffer's read) are
+  about 10% of the profile together, and a split could save only part of
+  that.
+- **PL3 (I1602), dense Int keys: already so.** A compiled table of Int keys
+  is an array with a mark for each key while its keys are close together
+  (table.ts `DirectMap`, C215), and both of plotter's maps are. What its
+  reads, puts and listings take is about 12% of the profile. Int ranges
+  could drop the checks and the version kept for each put, not the reads.
+- **A Fixed held as its Int**, as a Float32 is its number (C373), was tried
+  too: 20% less allocated in `covered`, no difference in time past the
+  noise.
+- What is left is spread out: the collector is about a quarter (closures
+  given to `update at`, a fifth of the bytes; Ints past 2³¹ boxed), and no
+  function is over 7%.
