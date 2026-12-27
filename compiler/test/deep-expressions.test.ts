@@ -43,6 +43,8 @@ function program(): { k: Lang; want: string } {
   def("let bodies", 7, "507.5", (x) => levels(500, k.x(x), (e, i) => k.let(`b${i}`, k.call(B.add, x, k.lit(-6)), (b) => k.call(B.add, b, e))));
   def("functions", 4, "4.5", (x) => levels(1000, k.x(x), (e) => k.call(k.fn([], () => e))));
   def("matches", 3, "502.5", (x) => levels(500, k.lit(2), (e, i) => k.match(k.call(SOME, k.lit(1)), [{ variant: SOME, names: [`v${i}`], body: ([v]) => k.call(B.add, v, e) }, { variant: NONE, names: [], body: () => k.x(x) }])));
+  // Each search was lowered twice, so forty of them would never be done (I9087).
+  def("firsts", 1, "1.5", (x) => levels(40, k.x(x), (e) => k.call(S.first, k.thunk(() => k.call(B.div, e, x)), k.thunk(() => k.lit(3)))));
   // No answer where x is 0, which first takes from the innermost piece out.
   const divided = k.def("divided");
   k.define(divided, k.fn(["x"], (x) => levels(500, k.lit(8), (e) => k.call(B.div, e, x))));
