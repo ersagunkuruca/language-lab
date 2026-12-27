@@ -1,7 +1,8 @@
 # What a direction promises (L426)
 
-Status: design note, nothing built. Asked for by Ersagun on 2026-12-20, after
-an outside review. It ends with the one choice that is his.
+Status: decided and built. Ersagun chose A on 2026-12-27: the rule is in SPEC
+§7.6, and directions.test.ts checks both halves of it. Asked for by Ersagun on
+2026-12-20, after an outside review.
 
 ## The question
 
@@ -94,3 +95,4 @@ table are its `det` and `semidet`, inferred here instead of declared.
 ## The choice
 
 Is the rule enough, or should a direction carry a word for what it promises?
+The rule is enough (Ersagun, 2026-12-27).

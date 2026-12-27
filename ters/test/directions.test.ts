@@ -6,7 +6,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Code, Id, NodeOf } from "../src/model.ts";
+import type { Code, Id, NodeOf, Use } from "../src/model.ts";
+import { copyNodes } from "../src/model.ts";
 import type { Presentation, Style } from "../src/presentation.ts";
 import blocksStyle from "../styles/blocks.json" with { type: "json" };
 import { Lang } from "../src/lang/dsl.ts";
@@ -14,9 +15,11 @@ import { infer } from "../src/lang/infer.ts";
 import { base, baseNames } from "../src/lang/load.ts";
 import { renderBlocks } from "../src/lang/render.ts";
 import { bool, runMain, type Value } from "../src/lang/run.ts";
+import { solveMode } from "../src/lang/modes.ts";
 import { relate } from "../src/lang/relate.ts";
-import { SHOW_ANY, TRIG_POLAR, TRIG_UNPOLAR } from "../src/lang/std.ts";
+import { S, SHOW_ANY, TRIG_POLAR, TRIG_UNPOLAR } from "../src/lang/std.ts";
 import { showType } from "../src/lang/types.ts";
+import { planSolve } from "../src/lang/solve.ts";
 import { B } from "../src/prelude.ts";
 import { compiledDefs } from "../../compiler/src/core-js.ts";
 
@@ -73,6 +76,14 @@ test("a direction has the relation's ports, in order", () => {
 // different first: at (−2, 0.5) the search's first has length −2.06,
 // unpolar's +2.06. The direction's first is the canonical answer in its
 // direction.
+// One that may give several answers, by the plan its uses are typed from,
+// gives every answer the search finds, whatever the order (L426).
+function mayGiveSeveral(code: Code, direction: Id, given: Record<Id, number>): boolean {
+  const k = new Lang(code);
+  const use = k.useOf(direction, { ...Object.fromEntries(Object.entries(given).map(([p, v]) => [p, k.lit(v)])), out: k.true });
+  const all: Code = { nodes: Object.assign(copyNodes(code.nodes), k.code.nodes), defs: code.defs }, n = all.nodes[use] as Use, plan = planSolve(all, n);
+  return plan.mode === "relational" ? !!solveMode(all, n)?.answers.many : plan.many;
+}
 function lawBroken(code: Code, relation: string, direction: string, given: Record<string, number>, ports: string[]): string | null {
   const paramsOf = (d: string) => (code.nodes[(code.nodes[d] as NodeOf<"def">).body!] as NodeOf<"lambda">).params;
   const rel = paramsOf(relation), dir = paramsOf(direction);
@@ -80,7 +91,7 @@ function lawBroken(code: Code, relation: string, direction: string, given: Recor
   const take = <T,>(it: Iterable<T>, n: number) => { const out: T[] = []; for (const x of it) if (out.push(x) >= n) break; return out; };
   const found = ports.filter((n) => !(n in given));
   const read = (ps: string[], a: { values: Record<string, unknown> }) => Object.fromEntries(found.map((n) => [n, a.values[ps[ports.indexOf(n)]] as number]));
-  const mine = take(relate(code, direction, { ...at(dir, given), out: bool(true) } as Record<string, Value>), 4).map((a) => read(dir, a));
+  const mine = take(relate(code, direction, { ...at(dir, given), out: bool(true) } as Record<string, Value>), 16).map((a) => read(dir, a));
   if (!mine.length) return "the direction gave no answer";
   // Holding is read within a tolerance, as the solver checks an answer it
   // found: `equal` is exact (L197), and 5 · cos(atan2(−4, 3)) is
@@ -90,7 +101,9 @@ function lawBroken(code: Code, relation: string, direction: string, given: Recor
   const back = (ps: string[], a: { values: Record<string, unknown> }) => Object.keys(given).every((n) => close(a.values[ps[ports.indexOf(n)]] as number, given[n]));
   for (const m of mine)
     if (!take(relate(code, relation, { ...at(rel, m), out: bool(true) } as Record<string, Value>), 4).some((a) => back(rel, a))) return `${JSON.stringify(m)} doesn't hold for the relation`;
-  return null;
+  if (!mayGiveSeveral(code, direction, at(dir, given))) return null;
+  const missing = take(relate(code, relation, { ...at(rel, given), out: bool(true) } as Record<string, Value>), 16).map((a) => read(rel, a)).find((a) => !mine.some((m) => found.every((n) => close(m[n], a[n]))));
+  return missing ? `it may give several answers, and ${JSON.stringify(missing)} is missing` : null;
 }
 
 test("a direction keeps the law: each answer it gives holds for the relation (SPEC §7.6, L201)", () => {
@@ -107,6 +120,28 @@ test("a direction keeps the law: each answer it gives holds for the relation (SP
   k.results(wrong, "length", "angle");
   k.direction(wrong, polar);
   assert.match(lawBroken(base(k.code), polar, wrong, { x: 3, y: -4 }, ports) ?? "", /doesn't hold/);
+});
+
+// squares(a, b) → x, y is a² and b², so x and y above 0 have four pairs of
+// roots. A direction gives one pair, always the same, or all four: two of
+// them would make `all` leave answers out with nothing to say so (L426).
+test("a direction that may give several answers gives every one (SPEC §7.6, L426)", () => {
+  const ports = ["a", "b", "x", "y"];
+  const law = (answer: (k: Lang, ps: Id[]) => Id) => {
+    const k = new Lang(), squares = k.def("squares"), roots = k.def("roots");
+    k.define(squares, k.fn(ports, (a, b, x, y) => k.and(k.equal(x, k.call(B.mul, a, a)), k.equal(y, k.call(B.mul, b, b)))));
+    k.results(squares, "x", "y");
+    k.define(roots, k.fn(ports, (...ps) => answer(k, ps)));
+    k.results(roots, "a", "b");
+    k.direction(roots, squares);
+    return lawBroken(base(k.code), squares, roots, { x: 4, y: 9 }, ports);
+  };
+  const root = (k: Lang, x: Id) => k.call(B.sqrt, x), neg = (k: Lang, x: Id) => k.call(B.neg, x);
+  const either = (k: Lang, x: Id) => k.call(S.oneOf, k.list(root(k, x), neg(k, root(k, x))));
+  assert.equal(law((k, [a, b, x, y]) => k.and(k.equal(a, root(k, x)), k.equal(b, root(k, y)))), null);
+  // Every one, in another order than the search's.
+  assert.equal(law((k, [a, b, x, y]) => k.and(k.equal(b, either(k, y)), k.equal(a, either(k, x)))), null);
+  assert.match(law((k, [a, b, x, y]) => k.and(k.equal(a, either(k, x)), k.equal(b, root(k, y)))) ?? "", /may give several answers, and .* is missing/);
 });
 
 // The same with Trig's own fields, given as a value with no binders (L211):
