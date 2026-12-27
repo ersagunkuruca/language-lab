@@ -1764,13 +1764,13 @@ export function codeLines(printed: string, written: string): Record<string, [num
 // runs (C137c11): only when it has one.
 // As a string parsed once, which is smaller and quicker to load than
 // the same object written out.
-const solving = (js: string) => /R\.rt\("(solve|exists"|derive:)/.test(js);
+const solving = (js: string) => /R\.rt\("(solve|(?:exists|leftOpen|nearest)"|derive:)/.test(js);
 // Does a printed script call the evaluator's solver? A page that doesn't
 // is given a runtime without it (cli/web.ts, page.ts pageRuntime).
 export const scriptSolves = solving;
 // The runtime calls that look inside a function given them, by name: the
 // evaluator's solver, and `set` and `path` taking a field's function.
-const LOOKS_INSIDE = /^(solve:|solveOne:|solveAll:|exists$|derive:|host:builtin\.set\b|host:builtin\.cells\.path\b)/;
+const LOOKS_INSIDE = /^(solve:|solveOne:|solveAll:|(?:exists|leftOpen|nearest)$|derive:|host:builtin\.set\b|host:builtin\.cells\.path\b)/;
 // Whether the program runs the evaluator's solver (a solve, `for some`, a
 // derivative): far slower than compile.ts's plans for now, so a sound
 // isn't played this way (C137d7).
@@ -1782,7 +1782,7 @@ export const usesSolver = (ir: CoreIR): boolean => solving(emitCoreJs(ir).js);
 // 34 blocks a second of the 375 it needs), so it stays on compile.ts
 // (C137d7, C137d9).
 export const solvesSlowly = (ir: CoreIR): boolean =>
-  [...emitCoreJs(ir).js.matchAll(/R\.rt\("(?:(solve|solveOne|solveAll):([^"]*)"|exists"|derive:)/g)].some((m) => !m[1] || !writtenOut(ir.code, JSON.parse(`"${m[2]}"`)));
+  [...emitCoreJs(ir).js.matchAll(/R\.rt\("(?:(solve|solveOne|solveAll):([^"]*)"|(?:exists|leftOpen|nearest)"|derive:)/g)].some((m) => !m[1] || !writtenOut(ir.code, JSON.parse(`"${m[2]}"`)));
 const codeFor = (ir: CoreIR, js: string) => (solving(js) ? `JSON.parse(${JSON.stringify(JSON.stringify(solverCode(ir, js)))})` : "undefined");
 // The nodes the evaluator's solver reads (C167c): those a solve's use
 // reaches, through any id a node holds, and those of the lambdas a printed

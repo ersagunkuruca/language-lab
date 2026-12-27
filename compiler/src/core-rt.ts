@@ -572,7 +572,7 @@ function rtFn(name: string, builtin?: BuiltinOf, tables?: TableSpec[], rand?: Re
       try { return off[0][Number(op)](...xs); } finally { handlers.push(...off); }
     };
   }
-  if (/^(derive|solve|solveOne|solveAll):|^exists$/.test(name)) {
+  if (/^(derive|solve|solveOne|solveAll):|^(exists|leftOpen|nearest)$/.test(name)) {
     // The evaluator's solver (core-solve.ts), which a printed program
     // takes in only when it solves: it carries the library.
     if (!SOLVER) return () => { throw new Unsupported(`${name} without core-solve.ts`); };
@@ -581,6 +581,8 @@ function rtFn(name: string, builtin?: BuiltinOf, tables?: TableSpec[], rand?: Re
     if (name.startsWith("solveAll:")) return SOLVER.solve(name.slice(9), code, true, spend);
     // One answer or none (C184): the first of them, or no answer here.
     if (name.startsWith("solveOne:")) { const all = SOLVER.solve(name.slice(9), code, true, spend); return (...xs) => { const l = all(...xs) as Data; if (l.tag === NIL) throw FAIL; return l.fields[0]; }; }
+    if (name === "leftOpen") return (f) => { if (!code) throw new Unsupported("left open without the program"); return SOLVER!.leftOpen(code, f); };
+    if (name === "nearest") return (f, to) => { if (!code) throw new Unsupported("nearest without the program"); const v = SOLVER!.nearest(code, f, to); if (v === null) throw FAIL; return v; };
     return (f) => { if (!code) throw new Unsupported("for some without the program"); return SOLVER!.exists(code, f); };
   }
   // A Bool and a Float32 the solver answers, as compiled code holds them
@@ -698,6 +700,9 @@ export type Solver = {
   derive: (id: Id, code?: Code, info?: Info, rt?: Runtime) => (...xs: unknown[]) => unknown;
   solve: (id: Id, code?: Code, all?: boolean, spend?: () => boolean) => (...xs: unknown[]) => unknown;
   exists: (code: Code, f: unknown) => unknown;
+  // Each answer in a list of one, as a solve's binds are (pick:0).
+  leftOpen: (code: Code, f: unknown) => unknown;
+  nearest: (code: Code, f: unknown, to: unknown) => unknown;
 };
 let SOLVER: Solver | undefined;
 export const useSolver = (s: Solver) => { SOLVER = s; };

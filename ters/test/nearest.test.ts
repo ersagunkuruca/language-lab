@@ -5,16 +5,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { call, num, v } from "../../invertible/src/expr.js";
-import { merge, type Id } from "../src/model.ts";
+import type { Id } from "../src/model.ts";
 import { Lang } from "../src/lang/dsl.ts";
-import { infer } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
-import { checkOptions } from "../src/lang/load.ts";
 import { nearestPoint } from "../src/lang/nearest.ts";
-import { fromList, runMain, type Data } from "../src/lang/run.ts";
+import { fromList, type Data } from "../src/lang/run.ts";
 import { S, TUPLES } from "../src/lang/std.ts";
 import { tuplePart } from "../src/lang/std-values.ts";
 import { B } from "../src/prelude.ts";
+import { bothWays } from "./both-ways.ts";
 import { lib } from "./library-call.ts";
 import { seeded } from "./helpers.ts";
 
@@ -78,23 +77,23 @@ test("a program asks a space for its value nearest to one given", () => {
   ask("elbow up", arm(1, 1), 1.5, -1);
   ask("from straight", arm(1, 0), 0, 0);
   ask("out of reach", arm(3, 1), 0.3, 1);
-  const code = merge(LIBRARY.code, k.code), names = { ...LIBRARY.names, ...k.names }, info = infer(code, names, undefined, checkOptions);
-  assert.deepEqual(info.errors.map((e) => e.message), []);
-  const run = (n: string) => (fromList(runMain(code, info, defs[n], { print: () => {}, names })) as Data[]).map((p) => p.fields as number[]);
-  const is = (n: string, want: [number, number]) => { const got = run(n); assert.equal(got.length, 1, n); want.forEach((w, i) => close(got[0][i], w, 1e-9, n)); };
-  is("line", [4.5, 5.5]);
-  is("circle", [3, 4]);
-  is("two points", [-3, -4]);
-  is("same", [4, 4]);
-  is("anything", [3, 5]);
-  is("half line", [8.5, 1.5]);
-  assert.deepEqual(run("past the half line's end"), []); // its nearest point breaks y < 3
-  // To a Float64's last digits, not the twelve the solver works out to.
-  is("elbow down", [0, Math.PI / 2]); close(run("elbow down")[0][1], Math.PI / 2, 1e-15, "elbow down");
-  const [[turn, bend]] = run("round the shoulder");
-  close(3 * Math.cos(turn) + 2 * Math.cos(turn + bend), -3.773875029232516, 1e-12, "round, across"); close(3 * Math.sin(turn) + 2 * Math.sin(turn + bend), 2.4224498, 1e-12, "round, up");
-  is("elbow up", [Math.PI / 2, -Math.PI / 2]);
-  const [[a, b]] = run("from straight");
-  close(Math.cos(a) + Math.cos(a + b), 1, 1e-9, "hand x"); close(Math.sin(a) + Math.sin(a + b), 0, 1e-9, "hand y");
-  assert.deepEqual(run("out of reach"), []);
+  for (const [way, call] of bothWays(k, defs)) {
+    const run = (n: string) => (fromList(call(n)) as Data[]).map((p) => p.fields as number[]);
+    const is = (n: string, want: [number, number]) => { const got = run(n); assert.equal(got.length, 1, `${way}: ${n}`); want.forEach((w, i) => close(got[0][i], w, 1e-9, `${way}: ${n}`)); };
+    is("line", [4.5, 5.5]);
+    is("circle", [3, 4]);
+    is("two points", [-3, -4]);
+    is("same", [4, 4]);
+    is("anything", [3, 5]);
+    is("half line", [8.5, 1.5]);
+    assert.deepEqual(run("past the half line's end"), []); // its nearest point breaks y < 3
+    // To a Float64's last digits, not the twelve the solver works out to.
+    is("elbow down", [0, Math.PI / 2]); close(run("elbow down")[0][1], Math.PI / 2, 1e-15, "elbow down");
+    const [[turn, bend]] = run("round the shoulder");
+    close(3 * Math.cos(turn) + 2 * Math.cos(turn + bend), -3.773875029232516, 1e-12, "round, across"); close(3 * Math.sin(turn) + 2 * Math.sin(turn + bend), 2.4224498, 1e-12, "round, up");
+    is("elbow up", [Math.PI / 2, -Math.PI / 2]);
+    const [[a, b]] = run("from straight");
+    close(Math.cos(a) + Math.cos(a + b), 1, 1e-9, "hand x"); close(Math.sin(a) + Math.sin(a + b), 0, 1e-9, "hand y");
+    assert.deepEqual(run("out of reach"), []);
+  }
 });
