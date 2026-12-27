@@ -29,6 +29,19 @@ function onLibrary(): Info {
 // A body's first node inside its definition.
 const inside = (d: Id) => subtree(lib, d).find((id) => id !== d)!;
 
+// What a refusal says of a definition's input made a tuple (I911) was looked
+// for in the library's calls too, which typed every body: 6 s for any check
+// that found an error, `ters compile` of a small program among them.
+test("a program with an error doesn't type the library's bodies (I9077)", () => {
+  const k = new Lang(lib);
+  const main = k.def("main");
+  k.define(main, k.thunk(() => k.call(S.print, k.lit(1))));
+  forgetLibraryChecks();
+  const info = infer(base(k.code), baseNames(k.names), undefined, checkOptions);
+  assert.ok(info.errors.length > 0);
+  assert.ok(info.layer && !bodiesTyped(info.layer));
+});
+
 test("each library body typed alone has the types the whole check gives it", () => {
   const whole = infer(lib, names, undefined, checkOptions);
   const info = onLibrary(), layer = info.layer!;
