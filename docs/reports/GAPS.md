@@ -6534,6 +6534,11 @@ parked tickets in a heap by ready time, and `together` and `race`
 register their branches there rather than rebuilding an `any of` each
 step, drawing for ties only among the tickets at the front, as the
 prelude's does now. (I752)
+*Closed 12-27 (I752e).* What was left grew with clients times replicas:
+one branch waiting on several tickets made the compiled scheduler weigh
+every branch's tickets at each step. Each branch's soonest moment is now
+kept when it parks. 100x100 on compiled JavaScript 7.1 s to 0.86 s, 9.7x
+the ideal; native 0.34 s, WebAssembly 0.43 s.
 
 **Q4. `ters wasi` doesn't build quorum: an internal error escapes.**
 `NeedsSeveral: closures of fn()>std.unit<>! give several answers`, from
