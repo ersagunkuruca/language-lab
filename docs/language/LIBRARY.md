@@ -625,6 +625,16 @@ A computation with the Choice effect may have no answer, one, or several, like a
 - **inverse** : `((a) -[e]-> b, b) -[Choice, Diverge, e]-> a`. The x that f takes to y: f run backwards, for any function value f. Several answers are a Choice, as with solve; a function that acts (prints, writes a cell) is refused when it's run.
 - **conjugate** : `((a) -[Choice, Diverge, e]-> b, (b) -[Choice, Diverge, e]-> b) -> (a) -[Choice, Diverge, e]-> a`. g done in f's space: f, then g, then f run backwards (f⁻¹ ∘ g ∘ f). An edit in linear light, a turn about a point, a filter on one band of a signal.
 
+## Spaces: what is only partly known
+
+A space holds the values a condition lets through, without picking one: space where((x, y) => x + y = 10) is a line of pairs. Narrow it, ask whether anything is left, and take its values out as a search. Each condition is solved with the ones before it, so two lines that cross are the one point.
+
+- **Space** (type) (spaces module). What is only partly known: the values a condition lets through, such as the pairs with x + y = 10. Make one with space where. Arithmetic and = don't work on a space: take a value out first.
+- **space where** : `((a) -> Bool) -> Space a` (spaces module). The values the condition holds for: space where((x, y) => x + y = 10) is a line of pairs.
+- **narrowed** : `(Space a, (a) -> Bool) -> Space a` (spaces module). The values of the space that the condition holds for too. The two are solved together: x + y = 10 narrowed by x - y = 4 is the one pair (7, 3).
+- **value in** : `(Space a) -[Choice, Diverge]-> a` (spaces module). Each value in the space, as a search. A value that isn't pinned down is passed over: a line of pairs gives none until it is narrowed.
+- **is empty space** : `(Space a) -> Bool` (spaces module). Whether nothing is in the space. A line of pairs isn't empty, though none of its values is pinned down.
+
 ## Functions of functions
 
 A function takes all its inputs at once, as f(a, b). curry makes one that takes them one at a time, for when that is wanted, and partially gives a function its first input ahead of the rest.

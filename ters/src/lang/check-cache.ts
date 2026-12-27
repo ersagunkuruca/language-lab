@@ -267,7 +267,7 @@ export class CheckCache {
     // definitions, which library-reps.ts makes with new ids each run, are
     // insiders, and naming them all here missed every group of a rewrite
     // in every later run (I264).
-    const insiders = opts.insiders ? new Set(opts.insiders) : null;
+    const insiders = opts.insiders ? new Set(opts.insiders) : null, library = new Set(opts.library ?? []);
     const globalText = JSON.stringify([
       named === layer ? layerId(layer) : ["over", layerId(named)], idsText(opts.hidden), !!insiders, idsText(opts.library),
       a.typeDefs.filter((d) => !under.types.has(d)).map((d) => defText(code, d)),
@@ -295,6 +295,7 @@ export class CheckCache {
       // A group known to end (infer.ts Options `ends`) is checked apart.
       const ended = ends.size && group.every((d) => ends.has(d)) ? ["ends"] : [];
       if (insiders && group.every((d) => insiders.has(d))) ended.push("insiders");
+      else if (insiders && group.every((d) => insiders.has(d) || library.has(d))) ended.push("library");
       // On disk the group's ids too: a kept result names its nodes by id.
       return { key: JSON.stringify([global, texts, pins, seen, ...ended]), stored: onDisk ? () => JSON.stringify([globalOnDisk(), group, texts.map(spelled), pins, seen, ...ended]) : null };
     };

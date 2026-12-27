@@ -12,6 +12,7 @@ import numbers0 from "../../library/numbers.json" with { type: "json" };
 import signals0 from "../../library/signals.json" with { type: "json" };
 import tunings0 from "../../library/tunings.json" with { type: "json" };
 import sounds0 from "../../library/sounds.json" with { type: "json" };
+import spaces0 from "../../library/spaces.json" with { type: "json" };
 import { readSaved } from "../saved.ts";
 import { merge, type Code, type Id, nodeEntries, nodeIds } from "../model.ts";
 import { fillLater } from "./ports.ts";
@@ -65,7 +66,10 @@ export const SIGNALS = readSaved(signals0) as unknown as Module;
 export const TUNINGS = readSaved(tunings0) as unknown as Module;
 // A sound as a WAV file and back (sound-files-source.ts, L271b).
 export const SOUNDS = readSaved(sounds0) as unknown as Module;
-export const MODULES: Module[] = [PRELUDE, VECTORS, HTML_MODULE, TREES, STEADY, CASES, NUMBERS, SIGNALS, TUNINGS, SOUNDS];
+// What is only partly known, held as a value (spaces-source.ts, L424c).
+export const SPACES = readSaved(spaces0) as unknown as Module;
+SMART[nodeIds(SPACES.code.nodes).find((d) => SPACES.code.nodes[d].kind === "variant")!] = "space where";
+export const MODULES: Module[] = [PRELUDE, VECTORS, HTML_MODULE, TREES, STEADY, CASES, NUMBERS, SIGNALS, TUNINGS, SOUNDS, SPACES];
 export const CORE: Code = merge(prelude, std);
 // Every program is checked on top of the library, so the trees (about
 // 1,500 nodes nobody edits) aren't in it: they're merged in only when a
