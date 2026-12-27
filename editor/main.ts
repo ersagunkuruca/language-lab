@@ -2886,6 +2886,11 @@ function keepPlaces(): () => void {
   const typed = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("#app input[id][type=text], #app textarea[id]")]
     .filter((e) => e.value !== e.defaultValue).map((e) => [e.id, e.value, e.defaultValue, e.dataset.for] as const);
   const focusedFor = (document.activeElement as HTMLElement | null)?.dataset?.for;
+  // Where the cursor is in the field that has the keyboard, or what is
+  // selected there: a field built again has it at the start, and the rest
+  // of what was being typed went in front (I9003: 1 + 2 came out  21 +).
+  const at = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+  const cursor = at && "selectionStart" in at && at.selectionStart !== null ? { value: at.value, start: at.selectionStart, end: at.selectionEnd, way: at.selectionDirection } : null;
   // A button that had the keyboard keeps it across the redraw, or hands it
   // to the one standing in for it: Run becomes Stop and back (E231c).
   const act = (document.activeElement as HTMLElement | null)?.dataset?.act;
@@ -2895,7 +2900,13 @@ function keepPlaces(): () => void {
       if (e && "defaultValue" in e && e.defaultValue === was && e.value === was && e.dataset.for === of) e.value = value;
     }
     SCROLLERS.forEach((q, k) => document.querySelectorAll(q).forEach((g, i) => { if (scroll[k][i]) [g.scrollLeft, g.scrollTop] = scroll[k][i]; }));
-    if (focused) { const e = document.getElementById(focused); if (e?.dataset.for === focusedFor) e?.focus(); }
+    if (focused) {
+      const e = document.getElementById(focused) as HTMLInputElement | null;
+      if (e && e.dataset.for === focusedFor) {
+        e.focus();
+        if (cursor && e.value === cursor.value) e.setSelectionRange(cursor.start, cursor.end, cursor.way ?? undefined);
+      }
+    }
     else if (act) {
       const q = (a: string) => document.querySelector<HTMLElement>(`[data-act="${a}"]`);
       (q(act) ?? q(FOCUS_NEXT[act] ?? ""))?.focus({ preventScroll: true });

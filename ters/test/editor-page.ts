@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
-import { Window } from "happy-dom";
+import { HTMLInputElement as PageInput, Window } from "happy-dom";
 import { corePageRuntime, coreWorkletRuntime } from "../cli/web.ts";
 import { examplesPlugin } from "../../editor/examplesPlugin.ts";
 
@@ -76,6 +76,16 @@ type El = HTMLElement;
 type Text = string | RegExp;
 const matches = (t: string, want: Text) => typeof want === "string" ? t.includes(want) : want.test(t);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// A field built with its value has the cursor at the start, as in a browser
+// (happy-dom has it at the end, which hid I9003). Every page has the same
+// prototype, so this is done once: done as each page opened, each wrapped
+// the one before and kept it, and draws.test.ts ran out of memory.
+const setAttribute = PageInput.prototype.setAttribute;
+PageInput.prototype.setAttribute = function (name, value) {
+  setAttribute.call(this, name, value);
+  if (name === "value" && this.selectionStart !== null) this.setSelectionRange(0, 0);
+};
 
 // A fresh editor. `saved` is what an earlier visit left in localStorage.
 export function openEditor(saved?: string, kept: Record<string, string> = {}) {
@@ -261,14 +271,21 @@ export function openEditor(saved?: string, kept: Record<string, string> = {}) {
       fire(at, "keyup", { key: KEYS[key] ?? key, ...mods });
       await settle();
     },
-    // Into the focused field, a character at a time.
-    async type(text: string) {
-      const at = doc.activeElement as HTMLInputElement | null;
+    // Into the field that has the keyboard at each key, where its cursor
+    // is, as a browser does: a redraw can build the field again between two.
+    async type(text: string, o: { delay?: number } = {}) {
       for (const ch of text) {
+        const at = doc.activeElement as HTMLInputElement | null;
         if (!at) break;
         fire(at, "keydown", { key: ch });
-        if ("value" in at) { at.value += ch; fire(at, "input"); }
+        if ("value" in at) {
+          const from = at.selectionStart ?? at.value.length, to = at.selectionEnd ?? from;
+          at.value = at.value.slice(0, from) + ch + at.value.slice(to);
+          if (at.selectionStart !== null) at.setSelectionRange(from + 1, from + 1);
+          fire(at, "input");
+        }
         fire(at, "keyup", { key: ch });
+        if (o.delay) await sleep(o.delay);
       }
       await settle();
     },
