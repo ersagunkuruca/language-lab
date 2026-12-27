@@ -195,7 +195,6 @@ all of these.
 | id | item | source | pri | size | status |
 |---|---|---|---|---|---|
 | C415 | The compiler as cached queries (Ersagun 2026-12-20, from the second outside review §8; replaces L266af): every fact the compiler works out (types, effects, directions, ownership, representations, each pass's per-definition summary, each function's IR and code) a query keyed by definition, caching its answer and what it read, with early cutoff, so an edit redoes only what it touched (a comment nothing, a number one function). Design note [QUERIES-2026-12-20](docs/design/targets/QUERIES-2026-12-20.md), five steps; goal machine's body edit under 0.1 s (1.32 s now). Reported before building | Ersagun 2026-12-20 (second outside review §8) | P2 | L | waiting: bugs and C414 first |
-| L424b | Exact fractions are eliminated between equations: `x + y = 10.5 and x = 2.0 * y` run backwards gives (7, 3.5), as Float64 does | Ersagun 2026-12-27 | P2 | S | outside-review thread |
 | L424c | `Space a` in the library: make one from a constraint, narrow it by another, take its values out (a Choice), ask if it is empty. No arithmetic and no `=` on it | Ersagun 2026-12-27 | P2 | M | outside-review thread |
 | L424d | A space shown as what is left of its equations, and how many directions it is still free in (exact where the equations are linear) | Ersagun 2026-12-27 | P2 | M | outside-review thread |
 | L424e | The nearest value of a space to a given one: exactly for linear equations, by Newton steps for the rest | Ersagun 2026-12-27 | P2 | M | outside-review thread |
