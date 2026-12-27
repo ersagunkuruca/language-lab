@@ -7,7 +7,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { run, session, ways } from "../gaps/board.ts";
+import { run, session, shown, ways } from "../gaps/board.ts";
 
 const w = await ways();
 const phases = ["start", ...session(1).map(([n]) => n)];
@@ -136,4 +136,34 @@ test("board on the core IR: the tags' flat map and the columns' keep are kept, s
   const kept = ir.funcs.map((f, i) => [f.name, i] as const).filter(([n]) => n === "keep·at stage.λ");
   assert.ok(kept.length > 0, "the columns' keep");
   for (const [n, i] of kept) assert.match(js, new RegExp(`function ${fns[i].replace("$", "\\$")}\\$m\\(`), `${n} works out only new items`);
+});
+
+// The search box: a card shows when its text contains each word, tested by
+// a `first` of a search. That test only computes, so the cards that passed
+// are kept with the filter (memo-calls.ts, C354j): a card added while
+// searching tests that card, not all of them again.
+test("board on the core IR: a card added tests only that card against the search (C354j)", async () => {
+  const { all } = await import("../gaps/board.ts");
+  // A card's text is looked through with indexOf.
+  const was = String.prototype.indexOf;
+  let tests = 0;
+  String.prototype.indexOf = function (this: string, ...xs: [string, number?]) { tests++; return was.apply(this, xs); };
+  type Typed = { tag: string; kids: Typed[]; type_: (s: string) => void };
+  const pages = (way: "core" | "evaluator") => {
+    const root = w[way](), out: string[] = [];
+    const type = (s: string) => { const find = (e: Typed): Typed | undefined => (e.tag === "input" ? e : e.kids?.map(find).find(Boolean)); find(all(root, "search")[0] as unknown as Typed)!.type_(s); };
+    const step = (go: () => void) => { const before = tests; go(); out.push(shown(root)); return tests - before; };
+    step(() => session(20)[0][1](root));
+    step(() => type("Card 1"));
+    const each = [1, 1, 1].map(() => step(() => session(1)[0][1](root)));
+    step(() => type("Card 1 0"));
+    each.push(step(() => session(1)[0][1](root)));
+    step(() => type(""));
+    return { out, each };
+  };
+  try {
+    const core = pages("core");
+    assert.deepEqual(core.out, pages("evaluator").out);
+    assert.ok(core.each.every((n) => n > 0 && n <= 8), `looks an add took: ${core.each}`);
+  } finally { String.prototype.indexOf = was; }
 });
