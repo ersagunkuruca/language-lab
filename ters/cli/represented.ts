@@ -55,7 +55,7 @@ export function represented<P extends Program>(p00: P, main: Id, hostMaps: boole
   // resolved all the library again, 3 s; I397).
   const go = () => { const r = representedIn(p00, main, hostMaps, tables, sound, dataKeys, threads); const code = steadied(r.code), layer = layerOf(p00.code); if (layer && !layerOf(code)) onLayer(code, layer); return code === r.code ? r : { ...r, code }; };
   if (!checksKept(p00.info.options)) return go();
-  const key = classKey(p00.code, [optionsText(p00.info.options), main, p00.own, p00.reps, hostMaps, tables, sound, dataKeys, threads, [...(p00.held ?? [])].sort(), [...(p00.measured ?? [])].map(([t, m]) => [t, m.size, [...m.calls].sort()])]);
+  const key = classKey(p00.code, [optionsText(p00.info.options), main, p00.own, p00.reps, hostMaps, tables, sound, dataKeys, threads, [...(p00.held ?? [])].sort(), [...(p00.measured ?? [])].map(([t, m]) => [t, m.size, [...m.calls].sort(), [...m.items].sort()])]);
   const again = butLiterals(key, p00);
   if (again) return again;
   const out = idsSeeded(`representing ${main}`, () => keepingWhole(() => choosingFor(key, go)));

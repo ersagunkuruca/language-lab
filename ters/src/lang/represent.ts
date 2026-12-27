@@ -601,17 +601,22 @@ export interface Choice {
 // byte at, as a byte array): their bodies, the lists as written, don't run.
 // A run's measurements of a type (L280d, the choices' measured entry):
 // how often each job was called, by the job (its definition's or
-// constructor's id), and the largest value seen, in items.
-export interface Measured { calls: ReadonlyMap<string, number>; size: number }
+// constructor's id), the items those calls were given in all, and the
+// largest value seen, in items.
+export interface Measured { calls: ReadonlyMap<string, number>; items: ReadonlyMap<string, number>; size: number }
 // A ladder order's steps at n items.
 const stepsAt = (order: string, n: number): number => {
   const lg = Math.log2(Math.max(n, 2));
   return order === "1" ? 1 : order === "log n" ? lg : order === "log² n" ? lg * lg : order === "n" ? n : order === "n log n" ? n * lg : order === "n²" ? n * n : Infinity;
 };
-// `measured`: where a run was measured, the rows are ordered by the steps
-// its calls would have taken at its largest size first (each job's
-// count times its order at that n), in place of guessing which jobs are in
-// a loop; the ladder after, for the jobs not measured (matches, folds).
+// `measured`: where a run was measured, the row whose steps for its calls
+// are fewest (each job's count times its order at the mean length it was
+// given; at the largest where an entry written before C414 doesn't say),
+// if the pick above takes over FEWER times as many. By less, the pick
+// stays: steps are only the jobs' own, and what later passes make of a row
+// can outweigh them (flock's lists of birds are a column a field as arrays;
+// as written, its benchmark doesn't end in 200 s in place of a few).
+const FEWER = 4;
 // `only`: one group of the type's uses (map-groups.ts, C358): the jobs
 // referred to at its sites, and the rest that aren't references (a match).
 export function choose(code: Code, entry: Id, reps: Representation[], prefer?: (r: Representation) => boolean, opaque: Iterable<Id> = [], measured?: Measured, only?: { jobs: ReadonlySet<string>; referred: ReadonlySet<string> }): Choice {
@@ -638,21 +643,23 @@ export function choose(code: Code, entry: Id, reps: Representation[], prefer?: (
   const times = (c: string) => (c === "1" ? "n" : c === "log n" ? "n log n" : LADDER.includes(c) ? "n²" : c);
   const score = (r: Representation) => { const c = costs(r); return { jobs: add(...jobs.map((j) => step(inLoop.has(j) ? times(c[j]) : c[j]))), space: step(c.space) }; };
   const took = new Map<Representation, number>();
+  const costed = (r: Representation, j: string) => own(r, j) ?? onto(r, j) ?? own(spec, j);
+  const mean = (j: string, k: number) => { const all = measured!.items.get(j); return all === undefined ? measured!.size : all / k; };
   const ran = (r: Representation): number => {
     let t = took.get(r);
     if (t !== undefined) return t;
     t = 0;
-    for (const [j, k] of measured!.calls) { const c = own(r, j) ?? onto(r, j) ?? own(spec, j); if (c !== undefined) t += k * stepsAt(c, measured!.size); }
+    for (const [j, k] of measured!.calls) { const c = costed(r, j); if (c !== undefined) t += k * Math.max(1, stepsAt(c, mean(j, k))); }
     took.set(r, t);
     return t;
   };
-  const best = reps.filter((r) => !r.approximate).sort((a, b) => {
+  const exact = reps.filter((r) => !r.approximate);
+  const pick = exact.toSorted((a, b) => {
     const [x, y] = [score(a), score(b)];
-    const can = Number(possible(y.jobs)) - Number(possible(x.jobs));
-    const d = measured ? ran(a) - ran(b) : 0;
-    if (measured && (can || (d && !Number.isNaN(d)))) return can || d;
     return compare(x.jobs, y.jobs) || compare(x.space, y.space) || Number(!!prefer?.(b)) - Number(!!prefer?.(a)) || Number(b === spec) - Number(a === spec);
   })[0];
+  const fewest = measured ? exact.filter((r) => possible(score(r).jobs)).reduce((a, r) => (ran(r) < ran(a) ? r : a), pick) : pick;
+  const best = measured && ran(pick) > FEWER * ran(fewest) ? fewest : pick;
   return { rep: best, jobs, table: reps.map((r) => ({ rep: r.name, costs: costs(r), cost: score(r).jobs })) };
 }
 

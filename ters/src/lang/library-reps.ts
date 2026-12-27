@@ -668,8 +668,9 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
     // A Map's groups by key type, each stored its own way where they'd be
     // chosen apart (map-groups.ts, C358): crew's maps by name as hash
     // tables, its map by worker number, which gives its smallest key, a
-    // tree. Not where a run measured the type, whose sizes are the whole's.
-    if (ty === MAP && !skip.has("split " + ty) && !options.measured?.get(ty)) {
+    // tree. Where a run measured the type too: its counts are the whole's,
+    // which says less than each group's jobs do (C414).
+    if (ty === MAP && !skip.has("split " + ty)) {
       const g = keyGroups(code, info, [main, ...defs], ty, new Set(LIBRARY.reps.filter((r) => r.of === ty).flatMap((r) => Object.keys(r.cost))));
       if (g && g.heads.length > 1) {
         const target = (id: Id) => (code.nodes[id] as NodeOf<"ref">).target;

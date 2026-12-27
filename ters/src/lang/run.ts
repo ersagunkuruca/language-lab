@@ -317,9 +317,12 @@ const onlyData = (v: Value): boolean => {
   return true;
 };
 // A run's measurements: the calls to count, by node, each the job it
-// counts as; `gave` told what a call was given and gave at its 1st, 2nd,
-// 4th, … call and every 4096th after.
-export interface Measure { calls: ReadonlyMap<Id, string>; counts: Map<string, number>; gave: (job: string, v: unknown) => void }
+// counts as; `gave` told what a call was given and what it gave (nothing
+// where that comes later) at some of its calls (`sized`).
+export interface Measure { calls: ReadonlyMap<Id, string>; counts: Map<string, number>; gave: (job: string, given: readonly unknown[], back?: unknown) => void }
+// Sizing a value walks it, so not every call's is: the first 64, every
+// 64th up to the 4096th, and every 4096th after.
+const sized = (c: number): boolean => c <= 64 || (c & (c <= 4096 ? 63 : 4095)) === 0;
 
 // What the world effects do. A failure throws, with a message that becomes
 // the reason the program's Abort is given.
@@ -907,15 +910,15 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
   const needs: Direct = () => { throw NEED; };
   // Whether a scope given from outside (ev) binds something besides binders.
   let looseScopes = false;
-  // A match or fold measured (L280d): counted, and now and then what it
-  // takes apart sized.
-  const measuredAt = (id: Id): ((v: Value) => void) | undefined => {
+  // A job measured (L280d), a call or a match or fold: counted, and now and
+  // then what it was given and gave sized. Undefined where none is.
+  const measuredAt = (id: Id): ((given: readonly Value[], back?: Value) => void) | undefined => {
     const m = rt.measure, job = m?.calls.get(id);
     if (!m || job === undefined) return undefined;
-    return (v) => {
+    return (given, back) => {
       const c = (m.counts.get(job) ?? 0) + 1;
       m.counts.set(job, c);
-      if ((c & (c - 1)) === 0 || (c & 4095) === 0) m.gave(job, v);
+      if (sized(c)) m.gave(job, given, back);
     };
   };
   const compile = (id: Id): Direct => {
@@ -978,17 +981,15 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
         }
         // A call measured (L280d): counted, and now and then what it was
         // given and what it gave.
-        const m = rt.measure, job = m?.calls.get(id);
-        if (m && job !== undefined) {
+        const seen = measuredAt(id);
+        if (seen) {
           let f: Direct | undefined;
           return (env) => {
             if (steps) spendDirect();
             const g = (f ??= compiledOf(n.fn))(env), as = argsOf(), vs = new Array<Value>(k);
             for (let i = 0; i < k; i++) vs[i] = as[i](env);
-            const c = (m.counts.get(job) ?? 0) + 1;
-            m.counts.set(job, c);
             const v = callDirect(g, vs);
-            if ((c & (c - 1)) === 0 || (c & 4095) === 0) for (const x of [v, ...vs]) m.gave(job, x);
+            seen(vs, v);
             return v;
           };
         }
@@ -1081,7 +1082,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
         const seen = measuredAt(id);
         return (env) => {
           const d = (scrutinee ??= compiledOf(n.scrutinee))(env) as Data, arm = arms.get(d.tag);
-          if (seen) seen(d);
+          seen?.([d]);
           if (arm) return (arm.body ??= partOf(arm.id))(bind(env, arm.binds, d.fields));
           return (otherwise ??= partOf(n.otherwise!))(env);
         };
@@ -1109,7 +1110,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
             return body(inner);
           };
           const d = (scrutinee ??= compiledOf(n.scrutinee))(env) as Data;
-          if (seen) seen(d);
+          seen?.([d]);
           return go(d);
         };
       }
@@ -1244,35 +1245,38 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
           const params = head.params, body = searchAt(head.body);
           return (env, k) => each(env, 0, new Array<Value>(count), (vs) => body()(bind(env, params, vs), k));
         }
-        const fn = n.fn;
+        const fn = n.fn, seen = measuredAt(id);
         if (simple(fn)) {
           const f0 = compiledOf(fn);
           if (one.every((d) => d)) return (env, k) => {
             if (steps) spendDirect();
             const f = f0(env), vs = new Array<Value>(count);
             for (let i = 0; i < count; i++) vs[i] = one[i]!(env);
+            seen?.(vs);
             return callSearch(f, vs, k);
           };
           // A step for each call, once its inputs are chosen (I293).
-          return (env, k) => { const f = f0(env); return each(env, 0, new Array<Value>(count), (vs) => { if (steps) spendDirect(); return callSearch(f, vs, k); }); };
+          return (env, k) => { const f = f0(env); return each(env, 0, new Array<Value>(count), (vs) => { if (steps) spendDirect(); seen?.(vs); return callSearch(f, vs, k); }); };
         }
         const sFn = searchAt(fn);
-        return (env, k) => sFn()(env, (f) => each(env, 0, new Array<Value>(count), (vs) => { if (steps) spendDirect(); return callSearch(f, vs, k); }));
+        return (env, k) => sFn()(env, (f) => each(env, 0, new Array<Value>(count), (vs) => { if (steps) spendDirect(); seen?.(vs); return callSearch(f, vs, k); }));
       }
       case "match": {
         if (handlerOf(n)) return searchingNeeds;
-        const scrutinee = n.scrutinee, otherwise = n.otherwise == null ? undefined : searchAt(n.otherwise);
+        const scrutinee = n.scrutinee, otherwise = n.otherwise == null ? undefined : searchAt(n.otherwise), seen = measuredAt(id);
         const arms = new Map([...matchArms(n)].map(([tag, arm]) => [tag, { binds: arm.binds, body: searchAt(arm.body) }]));
         if (simple(scrutinee)) {
           const sd = compiledOf(scrutinee);
           return (env, k) => {
             const d = sd(env) as Data, arm = arms.get(d.tag);
+            seen?.([d]);
             if (arm) return arm.body()(bind(env, arm.binds, d.fields), k);
             return otherwise!()(env, k);
           };
         }
         const sScrutinee = searchAt(scrutinee);
         return (env, k) => sScrutinee()(env, (d) => {
+          seen?.([d]);
           const arm = arms.get((d as Data).tag);
           if (arm) return arm.body()(bind(env, arm.binds, (d as Data).fields), k);
           return otherwise!()(env, k);
@@ -1779,12 +1783,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
         }
         // A call measured (L280d), made in an action: counted, and now and
         // then what it was given (what it gives comes later, to its frame).
-        const m = rt.measure, job = m?.calls.get(n.id);
-        if (m && job !== undefined) {
-          const c = (m.counts.get(job) ?? 0) + 1;
-          m.counts.set(job, c);
-          if ((c & (c - 1)) === 0 || (c & 4095) === 0) for (let i = 1; i < vals.length; i++) m.gave(job, vals[i]);
-        }
+        if (rt.measure) measuredAt(n.id)?.(vals.slice(1));
         return this.apply(vals[0], vals.slice(1));
       }
       this.solve(n, vals, env);
@@ -1793,7 +1792,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
     resume(f: Frame) {
       const v = this.val;
       // A match or fold measured (L280d), its value taken apart now.
-      if ((f.t === "match" || f.t === "fold") && rt.measure) { const m = rt.measure, job = m.calls.get(f.n.id); if (job !== undefined) { const c = (m.counts.get(job) ?? 0) + 1; m.counts.set(job, c); if ((c & (c - 1)) === 0 || (c & 4095) === 0) m.gave(job, v); } }
+      if ((f.t === "match" || f.t === "fold") && rt.measure) measuredAt(f.n.id)?.([v]);
       switch (f.t) {
         case "parts": return this.parts(f.ids, f.i + 1, [...f.vals, v], f.env, f.n);
         case "match": {
