@@ -29,8 +29,6 @@ export interface Drafts {
   nodes: Record<Id, Node>;
 }
 
-export const NO_DRAFTS: Drafts = { of: {}, home: {}, nodes: {} };
-
 // The program as code.json has it, and its loose parts as drafts.json does.
 // A part whose definition was deleted is in neither.
 export function split(code: Code, of: Record<Id, Id>, home: Record<Id, Id> = {}): { code: Code; drafts: Drafts } {
