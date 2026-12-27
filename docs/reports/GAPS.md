@@ -9,7 +9,7 @@ gap below gets its evidence, a fix and a rank.
 
 The programs are original, written for this purpose.
 
-**Rounds so far (2026-12-24):** 1 calc, 2 Countdown and chapters, 3
+**Rounds so far (2026-12-27):** 1 calc, 2 Countdown and chapters, 3
 ledger, 4 the guitar pedal, 5 routes, 6 notebook, 7 sheet (written in the
 editor), 8 board (a page, written in the editor), 9 machine (an assembler
 and interpreter, on every target), 10 clinic (a simulation, written in
@@ -24,8 +24,10 @@ Cells formulas), 27 quorum (a replicated store in a simulated world), 28
 distances (Levenshtein against SIMD, bit-vectors and a GPU), 29 marks
 (Markdown to HTML through pipes and handlers) and 30 plotter (filled
 outlines on Fixed numbers written as a PNG). Each round's gaps are
-below, as written then. The gaps still open are rows in BACKLOG.md, lane
-C (C30, C31, C59, C63, C64, C70 to C73, C85 to C88, C91 to C96), and the next round's
+below, as written then. Every row those gaps opened in BACKLOG.md is
+settled: built, or closed as measured (each row's end is in DONE.md).
+What is left, and how far each program is from its hand-written twin, is
+in "Every benchmark again (2026-12-27)" at the end. The next round's
 program is chosen when the weekly round is due.
 
 ## Round 1: calc (2026-10-22)
@@ -7330,3 +7332,81 @@ plotter    chosen (arrays)   lists as written   hand JS
 - What is left is spread out: the collector is about a quarter (closures
   given to `update at`, a fifth of the bytes; Ints past 2³¹ boxed), and no
   function is over 7%.
+
+## Every benchmark again (2026-12-27)
+
+Each `compiler/gaps/bench-*.ts` run once, one after another with nothing
+else on the machine, on main of 2026-12-27 (24c99282): compiled
+JavaScript (core IR, in process) against the hand-written JavaScript, at
+the largest size run, furthest first. A ratio moves by about a fifth
+from run to run. "Before" is the ratio at that size, or the nearest
+measured, when the program was last written up above.
+
+| program | size | compiled | by hand | ratio | before |
+|---|---|---|---|---|---|
+| quorum | 100x100 | 7,107 ms | 108 ms | 66x, **9.7x** after I752e | out of memory |
+| board, adding a card | 2,000 cards | 0.31 ms | 0.01 ms | about 25x | 35x |
+| marks | 1,000 sections | 545 ms | 25 ms | 22x | |
+| strings | 8 blocks | 880 ms | 92 ms | 9.5x | 19x |
+| rebuild | 2000x200 | 1,266 ms | 160 ms | 7.9x | |
+| plotter | 256x32 | 371 ms | 48 ms | 7.7x | 14x |
+| sheet, stored as chosen | 3,000 rows | 499 ms | 75 ms | 7x | |
+| mini | 8,000 | 822 ms | 114 ms | 7.2x, **6.3x** after C239b | |
+| clinic | 200 h | 889 ms | 142 ms | 6.3x | 7 to 8.5x |
+| larder | 64x4 | 166 ms | 28 ms | 6.0x | 167x |
+| pack | 3,200 words | 27 ms | 5 ms | 5.3x | |
+| typeset | 1,000 | 856 ms | 171 ms | 5.0x | |
+| machine | sort 1000 | 543 ms | 93 ms | 5.8x, **3.2x** after C386b | 2.8x |
+| rota | 21x18 | 475 ms | 102 ms | 4.7x | 7.4x |
+| fit | 5,000 points | 135 ms | 33 ms | 4.1x | 8.2x |
+| break, notebook (tables), depot, audio, chapters | | | | 3.4 to 4x | |
+| trek, crew, bazaar, scan | | | | 2.5 to 3.2x | crew 9.2x, bazaar 5x |
+| ledger, countdown, mnist (Adam) | | | | 1.5 to 2.4x | |
+
+The programs measured as processes against hand-written C, one thread
+each, and their hand-written JavaScript against the same C:
+
+| program | size | native | WebAssembly | compiled JS | JS by hand |
+|---|---|---|---|---|---|
+| flock | 20,000 birds | 1.1x | 2.6x | 2.8x | 1.5x |
+| moths | 10,000 | 2.7x | 5.3x | 4.3x | 1.9x |
+| greenhouse | 2,000 | 2.7x | 4.2x | 5.9x | 1.6x |
+| hail | 5,000 discs | 3.3x | 5.1x | 8.0x | 2.1x |
+| glider | 36,000 ticks | 3.5x | 6.4x | 5.6x | 2.6x |
+| distances | 72 texts | 23x | 17x | 34x | 2.9x |
+
+### What is left, ranked
+
+1. **quorum, fixed (I752e).** It was the furthest and the only one whose
+   ratio grew with its size (6.6x, 17.8x, 66x). See round 27, Q3.
+2. **distances, 12 times its hand-written JavaScript on one thread.** Each
+   row of the table is a new list where the hand-written code reuses two
+   buffers. I1252 measured that and built nothing.
+3. **board.** An add costs about the same at 50 cards and at 2,000 (C354j),
+   0.3 ms, most of it mounting the card.
+4. **marks.** A profile of the 1,000 sections: 27% the collector, 16% the
+   heap copies of functions past a thousand calls deep, nothing else over
+   4%. With the heap copies off and a bigger stack it is 7% faster, so
+   they are not the gap. The rest is one closure or text at a time.
+5. **strings, rebuild, plotter, sheet, mini, clinic, larder**, 6 to 10
+   times. The rounds above ended with nothing left worth 10% in strings,
+   rebuild, plotter and clinic. mini, sheet and larder were profiled now.
+   mini read each character's code through a wrapper that made a list of
+   its answers; C239b reads it directly, 11% off the run. Turning its
+   lists of characters into arrays is another part of its time, and how
+   lists are stored is C414's. In sheet no function has more than 11%,
+   and in larder one has 14% and the arithmetic of exact fractions 11%;
+   neither was looked into further.
+
+machine was worse than at C285 (`sort 1000` 248 ms then) because of a
+compiler bug, found by timing it at older commits: since 7 December (C386)
+only the first record type of a program was written in place, and every
+other one was copied. C386b fixes it: `sort 1000` 543 to 298 ms,
+`collatz 3000` 374 to 133 ms, depot about 15% faster, nothing slower. The
+rows above are otherwise from before it. The machine's own speed moved by a
+fifth during the day, so compare ratios, not times, between rows.
+
+**No single change is known to win another 10%** on these programs
+outside what C414 would decide, so this pass opened no rows beyond the
+three it closed (I752e, C386b, C239b). "Known" is from profiles: pack,
+typeset, rota, fit and the programs under 4x weren't profiled again.
