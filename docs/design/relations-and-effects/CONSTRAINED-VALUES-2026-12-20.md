@@ -1,7 +1,29 @@
 # Constrained values: holding a partly solved answer (L424)
 
-Status: design note, nothing built. Asked by Ersagun on 2026-12-20, after an
-outside review suggested it. It ends with the choices that are his.
+Status: decided by Ersagun on 2026-12-27, being built (rows L424a on). Asked
+by him on 2026-12-20, after an outside review suggested it.
+
+## Decided (2026-12-27)
+
+- **Name:** `Space a`.
+- **Arithmetic doesn't lift at first.** `c + 1` on a space is a type error
+  until a value is taken out of it. A later step can lift where it proves
+  needed.
+- **No `=` on spaces.** Whether two sets of equations have the same answers
+  can't be decided in general, so asking is a type error.
+- **First example:** a two-joint arm, reaching for a point.
+
+**What trying it showed.** The case against option A below, that two
+constraints which make a point "are still searched rather than solved", is
+wrong. Run together as one goal, `x + y = 10` and `x = 2 · y` give
+(20/3, 10/3) by algebra: the solver sees both equations at once, however they
+were stacked. So a space can hold its constraint, a function `(a) -> Bool`,
+and be solved when asked, with no solver state to copy, compare or compile.
+A program sees the same operations as in option B. What stood in the way was
+two gaps in running backwards: a pair with both parts unknown was never taken
+apart (L424a), and exact fractions weren't eliminated between equations
+(L424b). The arm's two equations in sines and cosines are not solved today,
+so its example waits for the nearest value (L424e).
 
 ## Where we are
 
@@ -89,9 +111,9 @@ steps so each one is usable:
    what isn't linear stays with the evaluator's solver, as compiled code
    already links it for directions it can't plan.
 
-Each step is a row; none starts before the choices below are made.
+Built instead as the rows L424a to L424g; see "What trying it showed".
 
-## Choices that are Ersagun's
+## The choices, as they were put
 
 1. **Does arithmetic lift over it?** If `c` is constrained, is `c.x + 1`
    another constrained value (like a number in an interval library), or a
