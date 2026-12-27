@@ -17,13 +17,13 @@
 import type { CoreIR, LType, RType, SExpr, SFunc } from "./scalar.ts";
 import { isFloat32, isRecord, kids, mapKids, mapLocals } from "./scalar.ts";
 import { PURE_OPS } from "./share-calls.ts";
+import { typeAt } from "./sexpr.ts";
 
 const MAX_LEAVES = 16;
 const splittable = (t: LType): t is RType => isRecord(t) && !t.mutable && t.fields.length > 0 && !isFloat32(t);
 // A record's parts that aren't records, by path; a record inside it taken
 // apart too.
 const leafPaths = (t: RType): number[][] => t.fields.flatMap((x, i) => (splittable(x.t) ? leafPaths(x.t).map((p) => [i, ...p]) : [[i]]));
-const typeAt = (t: LType, path: number[]): LType => path.reduce<LType>((x, i) => (x as RType).fields[i].t, t);
 const getAt = (e: SExpr, t: LType, path: number[]): SExpr =>
   path.reduce<{ e: SExpr; t: LType }>(({ e, t }, i) => ({ e: { k: "get", rec: e, t: t as RType, i }, t: (t as RType).fields[i].t }), { e, t }).e;
 // A record made of its parts again (where one is needed whole).

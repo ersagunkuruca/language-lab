@@ -14,6 +14,7 @@
 import type { CoreIR, RType, SExpr, SFunc } from "./scalar.ts";
 import { isArray, isTable, kids, mapKids, mapLocals } from "./scalar.ts";
 import { envSet } from "./zero-parts.ts";
+import { reads } from "./sexpr.ts";
 
 type Let = Extract<SExpr, { k: "let" }>;
 type Rebinds = (e: SExpr, i: number) => boolean;
@@ -21,7 +22,6 @@ type Rebinds = (e: SExpr, i: number) => boolean;
 const rebinds: Rebinds = (e, i) => (e.k === "let" && e.i === i) || (e.k === "case" && e.s === i) || ((e.k === "attempt" || e.k === "search") && e.res === i)
   || (e.k === "apply" && e.tmp === i) || (e.k === "list" && (e.item === i || e.acc === i)) || (e.k === "handle" && (e.reason === i || e.save === i || e.frame === i))
   || (e.k === "budget" && (e.save === i || e.res === i));
-const reads = (e: SExpr, i: number): boolean => (e.k === "local" && e.i === i) || kids(e).some((x) => reads(x, i));
 const binds = (e: SExpr, i: number): boolean => rebinds(e, i) || kids(e).some((x) => binds(x, i));
 // Local i bound in exactly one place in e.
 const count = (e: SExpr, i: number): number => (rebinds(e, i) ? 1 : 0) + kids(e).reduce((n, k) => n + count(k, i), 0);

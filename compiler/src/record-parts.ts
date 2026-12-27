@@ -14,9 +14,8 @@
 
 import { kids, mapKids, type CoreIR, type SExpr } from "./scalar.ts";
 import { binds, pureFuncs, pureTree } from "./share-calls.ts";
+import { calls, size } from "./sexpr.ts";
 
-const size = (e: SExpr): number => 1 + kids(e).reduce((n, k) => n + size(k), 0);
-const calls = (e: SExpr, g: number): boolean => (e.k === "call" && e.fn === g) || kids(e).some((k) => calls(k, g));
 // A function of sums and products alone (lets too), which the WGSL
 // printer may read whole as a matrix times a vector: left as it is.
 const COSTLY = new Set(["sin", "cos", "tan", "exp", "log", "pow", "atan2", "sqrt", "div", "mod"]);

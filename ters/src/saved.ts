@@ -15,7 +15,7 @@
 import { keptDigits } from "./lang/int.ts";
 
 const INT = "type.int";
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+export const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const whole = /^-?\d+$/;
 
 // A literal's digits: a whole number's decimal digits, anything else

@@ -16,6 +16,7 @@ import { isPiece } from "./split-deep.ts";
 import { PURE_OPS, pureFuncs, pureTree, SAFE_RT } from "./share-calls.ts";
 import { COLUMN_READ } from "./kept-arrays.ts";
 import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
+import { calls, size } from "./sexpr.ts";
 
 // Kept a call of its own: its answers are kept with its inputs on a page
 // (memo-calls.ts addedMemoFuncs, C354d), or a part of a definition cut
@@ -23,8 +24,6 @@ import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/p
 const keptCall = (def: string) => isPiece(def) || typedOriginalOf(originalOf(def)) === PRELUDE_DEFS["set tree added all"];
 
 const SMALL = 40;
-const size = (e: SExpr): number => 1 + kids(e).reduce((n, k) => n + size(k), 0);
-const calls = (e: SExpr, g: number): boolean => (e.k === "call" && e.fn === g) || kids(e).some((k) => calls(k, g));
 // Lets and a pure expression.
 const plainBody = (e: SExpr, pure: Set<number>): boolean =>
   e.k === "let" ? !e.check && !e.seeded && pureTree(e.value, pure) && plainBody(e.body, pure) : pureTree(e, pure);

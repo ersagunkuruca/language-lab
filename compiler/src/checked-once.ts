@@ -22,6 +22,7 @@
 // when the walk is.
 
 import { kids, mapKids, type CoreIR, type SExpr, type SFunc } from "./scalar.ts";
+import { calls } from "./sexpr.ts";
 
 const AT = /^array\.at\.a(\d+)$/;
 type Local = SExpr & { k: "local" };
@@ -50,7 +51,6 @@ function readOf(ir: CoreIR, fn: number): number | null {
   return Number(AT.exec(b.fn)![1]);
 }
 
-const calls = (e: SExpr, fn: number): boolean => (e.k === "call" && e.fn === fn) || kids(e).some((k) => calls(k, fn));
 
 export function checkedOnce(ir: CoreIR, among: number[], opts: { lengths?: boolean } = {}): number {
   let made = 0;

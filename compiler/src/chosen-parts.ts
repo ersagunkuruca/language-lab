@@ -22,9 +22,9 @@
 import type { CoreIR, LType, RType, SExpr, SFunc } from "./scalar.ts";
 import { isRecord, kids, mapKids, mapLocals, tidied } from "./scalar.ts";
 import { PURE_OPS, pureFuncs, SAFE_RT } from "./share-calls.ts";
+import { reads, size, typeAt } from "./sexpr.ts";
 
 const MAX_SIZE = 80, MAX_PARTS = 8;
-const size = (e: SExpr): number => 1 + kids(e).reduce((n, k) => n + size(k), 0);
 const COLUMN = /^array\.c(in|get\d+|length)\.a\d+$/;
 const AT = /^array\.at\.a(\d+)$/;
 // A value with nothing bound in it, worked out from locals by pure
@@ -58,7 +58,6 @@ const choice = (e: SExpr): boolean => {
 };
 // Some end of it is a record made.
 const makes = (e: SExpr): boolean => e.k === "make" || (e.k === "let" ? makes(e.body) || (e.value.k === "make") : e.k === "if" ? makes(e.then) || makes(e.else) : e.k === "attempt" ? makes(e.body) || makes(e.otherwise) : false);
-const typeAt = (t: LType, path: number[]): LType => path.reduce<LType>((x, i) => (x as RType).fields[i].t, t);
 const getAt = (e: SExpr, t: LType, path: number[]): SExpr => path.reduce<{ e: SExpr; t: LType }>(({ e, t }, i) => ({ e: { k: "get", rec: e, t: t as RType, i }, t: (t as RType).fields[i].t }), { e, t }).e;
 const splittable = (t: LType): t is RType => isRecord(t) && !t.mutable && t.fields.length > 0;
 
@@ -213,7 +212,6 @@ function itemRead(v: SExpr): SExpr | null {
 // V, past its lets, an item read so (itemRead's), left as it is.
 const guarded = (v: SExpr): boolean => (v.k === "let" ? guarded(v.body) : v.k === "if" && v.then.k === "rt" && GET.test(v.then.fn) && flat(v.else));
 
-const reads = (e: SExpr, i: number): boolean => (e.k === "local" && e.i === i) || kids(e).some((x) => reads(x, i));
 
 // An attempt whose body has no answer only where it says so (`item at`'s
 // check, `if j is one of them then … else no answer`): that place is the
