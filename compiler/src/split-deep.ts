@@ -12,12 +12,19 @@
 //
 // The types are the check's own: a piece takes its variables' types to its
 // expression's, and does at most what the function around it does.
+//
+// A piece that ends by calling the definition again (a long table of cases,
+// one of them the loop's next round) would make its loop two functions,
+// each keeping the other's frame. Such a piece gives what to do next
+// instead: `done` with its answer, or `again` with the next inputs, and the
+// definition, matching on that, makes the call itself, last, as it did (a
+// trampoline: Ganz, Friedman and Wand, "Trampolined style", ICFP 1999).
 
-import { children, conditionResults, copyNodes, freshId, isCall, isUse, subtree, subtreeKept, useTarget, type Code, type Id, type Node, type NodeOf } from "../../ters/src/model.ts";
+import { children, conditionResults, copyNodes, freshId, isCall, isUse, subtree, subtreeKept, useTarget, type Code, type Id, type Node, type NodeData, type NodeOf } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
-import { freeVars, OverMap, type Row, type Type } from "../../ters/src/lang/types.ts";
+import { freeVars, OverMap, writtenRow, type Row, type Type } from "../../ters/src/lang/types.ts";
 
 // Levels past which a definition is cut, and those of each piece. The
 // library's deepest has 134.
@@ -53,6 +60,14 @@ export function splitDeep(code: Code, info: Info, names: Names): { code: Code; i
     if (!e || !row) return row;
     return n.name || e.params.length ? null : { ...row, effs: [...row.effs.filter((x) => x !== e.id), e.id] };
   };
+  // The parts of x whose answer is x's: a match's cases, but not a
+  // handler's, and what follows a let.
+  const lastIn = (x: Id): Id[] => {
+    const n = nodes[x], f = n.kind === "call" ? nodes[n.fn] : undefined;
+    if (f?.kind === "lambda") return [f.body];
+    if (n.kind !== "match" || n.arms.some((a) => effectOf.has((nodes[a] as NodeOf<"arm">).variant))) return [];
+    return [...n.arms.map((a) => (nodes[a] as NodeOf<"arm">).body), ...(n.otherwise ? [n.otherwise] : [])];
+  };
   const typed = (id: Id): Type => info.subst.zonk(typeOf.get(id)!);
   for (const d of deep) {
     // One run backwards is read whole, and one generic in a number is cut
@@ -67,18 +82,76 @@ export function splitDeep(code: Code, info: Info, names: Names): { code: Code; i
       for (const c of children(n)) { parent.set(c, x); rowAt.set(c, n.kind === "match" && c === n.scrutinee ? handled(n, row) : row); }
     }
     let count = 0;
+    // Where the definition calls itself last (a round of its loop), and the
+    // nodes holding a round.
+    const whole = (nodes[d] as NodeOf<"def">).body!, lam0 = nodes[whole], inputs: Id[] = lam0.kind === "lambda" ? lam0.params : [];
+    const last = new Set<Id>(), rounds = new Set<Id>();
+    if (lam0.kind === "lambda") for (const todo = [lam0.body]; todo.length;) { const x = todo.pop()!; last.add(x); todo.push(...lastIn(x)); }
+    const isRound = (x: Id): boolean => { const n = nodes[x], f = n.kind === "call" ? nodes[n.fn] : undefined; return n.kind === "call" && f?.kind === "ref" && f.target === d && n.args?.length === inputs.length; };
+    const node = (n: NodeData, t?: Type, name?: string): Id => { const id = freshId(); nodes[id] = { ...n, id } as Node; if (t) typeOf.set(id, t); if (name) outNames[id] = name; return id; };
+    const pure = (params: Type[], ret: Type): Type => ({ t: "fn", params, ret, eff: writtenRow() });
+    const applied = (target: Id, args: Id[], ret: Type): Id => node({ kind: "call", fn: node({ kind: "ref", target }, pure(args.map(typed), ret)), args }, ret);
+    // What a piece with a round in it gives, a type made for the definition.
+    let next: { type: Id; done: Id; again: Id } | null = null;
+    const nextOf = () => {
+      if (next) return next;
+      const vars = [node({ kind: "binder" }, undefined, "answer"), ...inputs.map((b) => node({ kind: "binder" }, undefined, names[b] ?? "input"))];
+      const fields = vars.map((v) => node({ kind: "field", type: node({ kind: "tref", target: v, args: [] }) }, undefined, outNames[v]));
+      const done = node({ kind: "variant", fields: [fields[0]] }, undefined, "done"), again = node({ kind: "variant", fields: fields.slice(1) }, undefined, "again");
+      const type = node({ kind: "def", body: node({ kind: "typedef", params: vars, variants: [done, again] }) }, undefined, `${names[d] ?? "a definition"}, next`);
+      defs.push(type);
+      return (next = { type, done, again });
+    };
+    // x giving what to do next, of type t, each of its last steps in place.
+    const giving = (x: Id, t: Type): Id => {
+      const { done, again } = nextOf(), n = nodes[x];
+      if (isRound(x)) {
+        const f = (n as NodeOf<"call">).fn;
+        nodes[f] = { ...(nodes[f] as NodeOf<"ref">), target: again };
+        typeOf.set(f, pure(inputs.map(typed), t));
+        typeOf.set(x, t);
+        return x;
+      }
+      if (!lastIn(x).length) return applied(done, [x], t);
+      typeOf.set(x, t);
+      if (n.kind === "match") {
+        for (const a of n.arms) { const m = nodes[a] as NodeOf<"arm">; nodes[a] = { ...m, body: giving(m.body, t) }; }
+        if (n.otherwise) nodes[x] = { ...n, otherwise: giving(n.otherwise, t) };
+      } else if (n.kind === "call") {
+        const l = nodes[n.fn] as NodeOf<"lambda">, lt = typed(n.fn);
+        nodes[n.fn] = { ...l, body: giving(l.body, t) };
+        if (lt.t === "fn") typeOf.set(n.fn, { ...lt, ret: t });
+      }
+      return x;
+    };
+    // A piece's call matched on, of answers of type t: its answer, or the
+    // definition called again.
+    const going = (call: Id, t: Type): Id => {
+      const { done, again } = nextOf(), v = node({ kind: "binder" }, t), bs = inputs.map((b) => node({ kind: "binder" }, typed(b)));
+      const round = node({ kind: "call", fn: node({ kind: "ref", target: d }, typed(whole)), args: bs.map((b) => node({ kind: "ref", target: b }, typed(b))) }, t);
+      const arms = [node({ kind: "arm", variant: done, binds: [v], results: [], body: node({ kind: "ref", target: v }, t) }), node({ kind: "arm", variant: again, binds: bs, results: [], body: round })];
+      const m = node({ kind: "match", scrutinee: call, arms, otherwise: null }, t);
+      last.add(m); rounds.add(m);
+      return m;
+    };
     for (const x of order.reverse()) {
       const n = nodes[x], under = children(n);
-      // A piece that calls the definition would make its loop two functions,
-      // and one that may not end would spend from a budget once more.
-      if (n.kind === "ref" ? n.target === d || info.divergent.has(n.target) : under.some((c) => own.has(c))) own.add(x);
+      // A piece that calls the definition, but as its last step, would make
+      // its loop two functions, and one that may not end would spend from a
+      // budget once more.
+      if (last.has(x) && isRound(x) && !(n as NodeOf<"call">).args!.some((c) => own.has(c) || rounds.has(c))) rounds.add(x);
+      else if (n.kind === "ref" ? n.target === d || info.divergent.has(n.target) : under.some((c) => own.has(c))) own.add(x);
+      else if (under.some((c) => rounds.has(c))) rounds.add(x);
       const h = 1 + under.reduce((m, c) => Math.max(m, height.get(c) ?? 0), 0);
       height.set(x, h);
       const p = parent.get(x), pn = p ? nodes[p] : undefined, row = rowAt.get(x);
       if (h < PIECE || own.has(x) || !row || !pn || pn.kind === "def" || (isCall(pn) && pn.fn === x)) continue;
       if (!(isCall(n) && !isUse(n)) && n.kind !== "match" && n.kind !== "fold") continue;
+      const looping = rounds.has(x), gives = typed(x);
+      if (looping && (!last.has(x) || isRound(x) || inputs.some((b) => !typeOf.has(b)))) continue;
       const free = freeIn({ nodes, defs }, x);
       if (free.some((b) => !typeOf.has(b))) continue;
+      if (looping) giving(x, { t: "con", id: nextOf().type, args: [gives, ...inputs.map(typed)] });
       const params = free.map((b): Id => { const id = freshId(); nodes[id] = { ...(nodes[b] as NodeOf<"binder">), id }; typeOf.set(id, typed(b)); if (outNames[b]) outNames[id] = outNames[b]; return id; });
       const along = new Map(free.map((b, i) => [b, params[i]]));
       for (const y of subtree({ nodes, defs }, x)) { const m = nodes[y]; if (m.kind === "ref" && along.has(m.target)) nodes[y] = { ...m, target: along.get(m.target)! }; }
@@ -93,11 +166,12 @@ export function splitDeep(code: Code, info: Info, names: Names): { code: Code; i
       typeOf.set(call, typed(x));
       const f = freeVars(t, info.subst);
       schemes.set(piece, { vars: [...f.vars], rows: [...f.rows], type: t });
-      nodes[p!] = repointed(pn, x, call);
+      const put = looping ? going(call, gives) : call;
+      nodes[p!] = repointed(nodes[p!], x, put);
       defs.push(piece);
       made.add(piece);
       outNames[piece] = `${names[d] ?? "a definition"}, part ${++count}`;
-      height.set(call, 2);
+      height.set(put, looping ? 4 : 2);
       height.set(x, 2);
     }
   }
