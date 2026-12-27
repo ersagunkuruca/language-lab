@@ -15,7 +15,7 @@ import { Lang } from "../../ters/src/lang/dsl.ts";
 import { base, baseNames, checkOptions } from "../../ters/src/lang/load.ts";
 import { infer } from "../../ters/src/lang/infer.ts";
 import { NONE, S, SHOW_ANY, SOME } from "../../ters/src/lang/std.ts";
-import type { Id } from "../../ters/src/model.ts";
+import { subtree, type Id } from "../../ters/src/model.ts";
 import { B } from "../../ters/src/prelude.ts";
 import { isPiece, splitDeep } from "../src/split-deep.ts";
 import { wasiImportsSource } from "../src/wasi-imports.ts";
@@ -47,6 +47,18 @@ function program(): { k: Lang; want: string } {
   const divided = k.def("divided");
   k.define(divided, k.fn(["x"], (x) => levels(500, k.lit(8), (e) => k.call(B.div, e, x))));
   for (const x of [1, 0]) { show.push(print(k.call(S.first, k.thunk(() => k.call(divided, k.lit(x))), k.thunk(() => k.lit(-1.5))))); said.push(x ? "8" : "-1.5"); }
+  // A table whose last case is the loop's next round, many thousands of them.
+  const steps = k.def("steps");
+  k.define(steps, k.fn(["x", "count"], (x, count) => levels(600, k.call(steps, k.call(B.add, x, k.lit(-1)), k.call(B.add, count, k.lit(1))),
+    (e, i) => k.if(k.call(S.less, x, k.lit(i + 1)), k.call(B.add, count, k.lit(0.5)), e))));
+  show.push(print(k.call(steps, k.lit(300_000), k.lit(0))));
+  said.push("299401.5");
+  // The same with a value of any type along, lets between, and printing.
+  const loops = k.def("loops");
+  k.define(loops, k.fn(["x", "kept"], (x, kept) => levels(300, k.let("y", k.call(B.add, x, k.lit(-1)), (y) => k.let("_", print(x), () => k.call(loops, y, kept))),
+    (e, i) => k.let(`b${i}`, k.call(B.add, x, k.lit(1)), (b) => k.if(k.call(S.less, b, k.lit(i + 2)), kept, e)))));
+  show.push(print(k.call(loops, k.lit(302), k.call(S.less, k.lit(1), k.lit(2)))), print(k.call(loops, k.lit(300), k.lit(7))));
+  said.push("302", "301", "300", "true", "300", "7");
   // What it does is done in order.
   const says = k.def("says");
   k.define(says, k.fn(["x"], (x) => levels(400, print(x), (e, i) => k.let("_", print(k.lit(399 - i)), () => e))));
@@ -93,4 +105,10 @@ test("only a definition deeper than people write is cut, into parts that call ea
   };
   assert.equal(cut(200), 0);
   assert.equal(cut(1000), 10);
+  // One whose loop goes on from the innermost level: it alone calls itself.
+  const k = new Lang(), d = k.def("d");
+  k.define(d, k.fn(["x", "kept"], (x, kept) => levels(600, k.call(d, k.call(B.add, x, k.lit(-1)), kept), (e, i) => k.if(k.call(S.less, x, k.lit(i)), kept, e))));
+  const code = base(k.code), names = { ...baseNames(), ...k.names }, out = splitDeep(code, infer(code, names, undefined, checkOptions), names);
+  assert.deepEqual(infer(out.code, out.names, undefined, checkOptions).errors.map((e) => e.message), []);
+  assert.deepEqual(out.code.defs.filter((x) => subtree(out.code, x).some((y) => { const n = out.code.nodes[y]; return n.kind === "ref" && n.target === d; })), [d]);
 });
