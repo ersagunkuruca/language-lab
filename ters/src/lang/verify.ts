@@ -27,6 +27,7 @@ import type { Code, Id, NodeOf } from "../model.ts";
 import { children, isUse, subtree, subtreeKept, useTarget } from "../model.ts";
 import { sccs, terminates, type Info } from "./infer.ts";
 import { LIST, RELEASE_V, S, SIGS } from "./std.ts";
+import { tupleType } from "./std-values.ts";
 import { laterOps } from "./later-ops.ts";
 import { CHOICE, DIVERGE, INT } from "./types.ts";
 import { keptMap } from "../kept.ts";
@@ -83,6 +84,13 @@ function same(a: Type, b: Type): boolean {
   if (a.t === "var") return b.t === "var" && a.v === b.v;
   if (a.t === "con") return b.t === "con" && a.id === b.id && a.args.length === b.args.length && a.args.every((x, i) => same(x, b.args[i]));
   return b.t === "fn" && a.params.length === b.params.length && a.params.every((x, i) => same(x, b.params[i])) && same(a.ret, b.ret);
+}
+// A function of several inputs given where a function of their tuple is
+// taken, or the other way round (L137, spread.ts wraps it).
+function reshaped(a: Type, b: Type): boolean {
+  if (a.t !== "fn" || b.t !== "fn" || !same(a.ret, b.ret)) return false;
+  const [parts, whole] = a.params.length > 1 ? [a.params, b.params] : [b.params, a.params];
+  return parts.length > 1 && whole.length === 1 && same(whole[0], { t: "con", id: tupleType(parts.length), args: parts });
 }
 // `x` an instance of `p`, whose variables in `general` may stand for any
 // type, the same one each time.
@@ -183,7 +191,7 @@ export function verify(code: Code, e: Elaboration, defs: Id[] = code.defs, under
         const ft = ty(n.fn);
         if (!ft || ft.t !== "fn") { bad(id, "what is called is a function"); break; }
         if (ft.params.length !== n.args.length) { skip("call of another shape (spread, reshaped)"); break; }
-        n.args.forEach((a, i) => { const at = given(a); if (!at || !same(at, ft.params[i])) bad(id, e.embedded.has(a) ? "an embedded input is lifted from its type to the one taken" : "each input is the type the function takes"); });
+        n.args.forEach((a, i) => { const at = given(a); if (!at || !(same(at, ft.params[i]) || reshaped(at, ft.params[i]))) bad(id, e.embedded.has(a) ? "an embedded input is lifted from its type to the one taken" : "each input is the type the function takes"); });
         if (!same(ft.ret, t)) bad(id, "a call is the type the function gives");
         break;
       }
