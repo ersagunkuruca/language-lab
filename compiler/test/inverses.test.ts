@@ -13,6 +13,7 @@ import { base, baseNames } from "../../ters/src/lang/load.ts";
 import { ARITH, S } from "../../ters/src/lang/std.ts";
 import { B } from "../../ters/src/prelude.ts";
 import { compiledDefs } from "../src/core-js.ts";
+import { withInverses } from "../src/inverses.ts";
 
 const lib = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name)!;
 
@@ -109,4 +110,21 @@ test("inverse of a product, sum or difference written in place: the arithmetic u
     const want = [...r.call(r.value(ids[i]), c, o)][0];
     assert.deepEqual(plainValue(defs[name](c, o)), want, `${name}(${c}, ${o})`);
   }
+});
+
+// A program's lowering for C and WebAssembly starts from its library as it
+// was checked: the library's own inverses are written out only where the
+// roots reach them, so each later check reads the kept library's (I9083).
+test("the library's inverses a program doesn't reach are left as they are", () => {
+  const k = new Lang(LIBRARY.code);
+  const plain = k.def("plain"), reads = k.def("reads");
+  k.define(plain, k.fn(["x"], (x) => k.call(B.add, x, k.lit(1))));
+  k.define(reads, k.fn(["t"], (t) => k.call(lib("json read"), t)));
+  const code = base(k.code), names = { ...baseNames(), ...k.names };
+  const info = infer(code, names);
+  assert.deepEqual(info.errors, []);
+  assert.equal(withInverses(code, info, names, [plain]).code, code);
+  // Reached, or with no roots named: written out.
+  assert.notEqual(withInverses(code, info, names, [reads]).code, code);
+  assert.notEqual(withInverses(code, info, names).code, code);
 });

@@ -357,7 +357,7 @@ function nativeLowered(main: Id, wasm = false, page = false, from: Program = p) 
   return idsSeeded(`native ${main} ${wasm} ${page}`, () => nativeLoweredNow(main, wasm, page, from));
 }
 function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program) {
-  const q00 = withInverses(from.code, from.info, from.names);
+  const q00 = withInverses(from.code, from.info, from.names, [main]);
   // An operation with an effect given as a value, the lambda calling it (C235).
   const q01 = withOperationLambdas(q00.code, q00.info, q00.names);
   // A map over a text's characters, a fold over them (C239).
