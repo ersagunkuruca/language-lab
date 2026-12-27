@@ -1915,8 +1915,13 @@ export function interpreter(given: Code, opts: Options = {}) {
   function exec(e: Exec, f: Frame): Goal {
     // A goal the mode never got to: it waits for what it needs.
     // A builtin waits on its own for what it needs, so it goes in as it is.
-    // Nor does a value built from its parts wait for them (L360).
-    if (e.waits && (e.k === "call" && !isBuiltinCall(e.node) && !isConstruction(e.node) || e.k === "solve" || e.k === "unfold")) {
+    // Nor does a value built from its parts wait for them (L360), nor a
+    // field read off a record nothing is known of (L424a): it has one case,
+    // so it is that case with its fields unknown, and p.first + p.second =
+    // 10 is an equation on them. It waited for the record, so inverse of a
+    // function of two inputs, (x, y) ↦ x + y = 10 and x = 2 · y, listed
+    // nothing where a solve on it gives its one answer.
+    if (e.waits && (e.k === "call" && !isBuiltinCall(e.node) && !isConstruction(e.node) && !isFieldRead(e.node) || e.k === "solve" || e.k === "unfold")) {
       // When it runs, it runs in the mode it's in then.
       const g = exec({ ...e, waits: undefined, ...("callee" in e ? { callee: undefined } : {}) }, f);
       const ready = needs(e, f);
@@ -1954,6 +1959,14 @@ export function interpreter(given: Code, opts: Options = {}) {
   const isConstruction = (id: Id) => {
     const h = nodes[(nodes[id] as Call).fn];
     return h.kind === "ref" && (nodes[h.target]?.kind === "variant" || h.target === S.listOf);
+  };
+  // A record's field read by name; not an interface's operation, which is
+  // a field too but runs its implementation.
+  const isFieldRead = (id: Id) => {
+    const h = nodes[(nodes[id] as Call).fn];
+    if (h.kind !== "ref" || nodes[h.target]?.kind !== "field") return false;
+    const td = nodes[(nodes[owner.get(h.target) ?? ""] as NodeOf<"def"> | undefined)?.body ?? ""] as NodeOf<"typedef"> | undefined;
+    return !!td && !td.interface && td.variants.length === 1;
   };
   // So does a fraction operation (fractionGoal), and with its inputs
   // unknown it is an equation as Int's are (L299j).
