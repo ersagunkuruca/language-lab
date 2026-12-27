@@ -2344,9 +2344,9 @@ test("a backslash in a text, and an if done as a step before more, are read (I14
   assert.match(text("eval", { text: 'lined("a")' }), /^a\n= 3 :/);
 });
 
-// I9079: the names an answer shows were put together from the library's
+// I9081: the names an answer shows were put together from the library's
 // each time one was asked for, two fifths of this file's time.
-test("a session keeps its table of names until an edit changes it (I9079)", async () => {
+test("a session keeps its table of names until an edit changes it (I9081)", async () => {
   const { Session } = await import("../mcp/session.ts");
   const { cpSync, mkdtempSync } = await import("node:fs");
   const { join } = await import("node:path");
