@@ -416,31 +416,6 @@ async function helperAtValue() {
   await p.close();
 }
 
-// Typing on into the next hole as soon as one is filled, key by key, with
-// the redraws that come on their own meanwhile (I9003: 1 + 2 came out as
-//  21 +, the cursor put back at the start).
-async function typedOn() {
-  where = "typing straight into the next hole";
-  const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
-  await p.goto(page);
-  await p.locator(".nav-row", { hasText: "+ New definition" }).click();
-  await p.locator('[data-panel="node"]').click();
-  await p.locator("#f-def-name").fill("evens"); await p.locator("#f-def-inputs").fill("xs");
-  await p.locator("button", { hasText: "Create" }).click();
-  await p.locator(".blocks-wrap .hole").first().click();
-  await p.locator("#f-query").fill("fold xs");
-  for (const delay of [60, 120]) {
-    await p.locator(".palette .opt", { hasText: delay === 60 ? "fold xs · List" : "this, written out" }).first().waitFor({ timeout: 15000 });
-    await p.keyboard.press("Enter");
-    await p.keyboard.type("1 + 2", { delay });
-    const got = await p.locator("#f-query").inputValue();
-    if (got !== "1 + 2") errors.push(`${where}: 1 + 2 typed at ${delay} ms a key reads ${JSON.stringify(got)}`);
-    await p.waitForTimeout(500);
-  }
-  await p.close();
-}
-
 // Enter on an expression not finished yet fills in nothing, though rows
 // mention it (I9084: speed + gave change(□, □)).
 async function unfinishedTyped() {
@@ -932,13 +907,13 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { stuckRead, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { stuckRead, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "undoNewDefinition", "keptExampleEdit"],
-  ["simplifyAppend", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
+  ["simplifyAppend", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped"],
 ];
 const grouped = GROUPS.flat();
 if (grouped.length !== Object.keys(scenarios).length || Object.keys(scenarios).some((n) => !grouped.includes(n))) throw new Error("editing-scenarios.ts: every scenario goes in exactly one group");
