@@ -154,13 +154,13 @@ export function graphMenu(host: GraphMenuHost) {
           previewed(item(`Take it out of the ${inRow.row.kind === "list" ? "list" : "call"}`, "row-out", "The rest close up"), before, id, () => T.removeItem(doc().code, doc().names.short, info, inRow.row, inRow.at)));
       }
       if (own) rows.push(item(`Add ${own.kind === "list" ? "an item" : "an input"} at the end…`, "row-end", "A new hole at the end, to fill"));
-      if (doc().code.nodes[id] && doc().code.nodes[id].kind !== "hole" && !doc().code.defs.includes(id)) rows.push(item("Replace with…", "replace", "Pick what goes here instead, from the palette"));
+      if (T.isExpression(doc().code, id)) rows.push(item("Replace with…", "replace", "Pick what goes here instead, from the palette"));
       // In the graph a wrap is a node put on the wire out of this one; in the
       // text it reads as wrapping (Ersagun 2026-10-28).
       if (wrappable(id)) rows.push(inGraph ? item("Insert after…", "wrap", "Pick a call from the palette: this node's value goes into one of its inputs, and its result goes on to wherever this node's value went")
         : item("Wrap in…", "wrap", "Put it inside a call or a function from the palette: it becomes one of its inputs"));
-      if (doc().code.nodes[id] && doc().code.nodes[id].kind !== "hole") rows.push(previewed(item("Clear", "clear", "A hole of the same type stays in its place"), before, id, () => T.toHole(doc().code, doc().names.short, info, id)));
-      if (doc().code.nodes[id] && doc().code.nodes[id].kind !== "hole") rows.push(previewed(item("Delete", "delete", "Only this node: a hole stays in its place, and what's wired into it is kept, loose"), before, id, () => T.deleteOne(doc().code, doc().names.short, info, ui.def, doc().loose ?? {}, doc().home ?? {}, id)));
+      if (T.isExpression(doc().code, id)) rows.push(previewed(item("Clear", "clear", "A hole of the same type stays in its place"), before, id, () => T.toHole(doc().code, doc().names.short, info, id)));
+      if (T.isExpression(doc().code, id)) rows.push(previewed(item("Delete", "delete", "Only this node: a hole stays in its place, and what's wired into it is kept, loose"), before, id, () => T.deleteOne(doc().code, doc().names.short, info, ui.def, doc().loose ?? {}, doc().home ?? {}, id)));
       const n = doc().code.nodes[id];
       if (isCall(n) && doc().code.nodes[n.fn].kind !== "lambda") rows.push(item("Swap function…", "swap", "Keep its inputs and pick another function that takes them"));
       // Turn a call around (E168): an input swaps sides with the result.

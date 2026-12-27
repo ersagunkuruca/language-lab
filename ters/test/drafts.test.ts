@@ -7,7 +7,7 @@ import type { Code, Id, NodeOf, Call } from "../src/model.ts";
 import type { Names } from "../src/presentation.ts";
 import { infer } from "../src/lang/infer.ts";
 import { base, baseNames } from "../src/lang/load.ts";
-import { S } from "../src/lang/std.ts";
+import { CONS, S } from "../src/lang/std.ts";
 import { join, looseOf, setLoose, split } from "../../editor/drafts.ts";
 import { copyNodes, nodeIds, withNodes } from "../src/model.ts";
 
@@ -171,4 +171,28 @@ test("what Delete and Clear would do is told apart before either is done (I9048)
   const all = outcome(was, "outer", T.toHole(code, names, info, "outer"));
   for (const x of ["outer", "hi", "inner", "bang"]) assert.ok(all.gone.includes(x), `${x} goes`);
   assert.deepEqual(all.kept, []);
+});
+
+test("a case of a match, or a definition's name, isn't a value to clear or delete (I9080)", async () => {
+  const T = await import("../../editor/typed.ts");
+  const nodes: Code["nodes"] = {};
+  for (const b of ["xs", "x", "rest"]) nodes[b] = { id: b, kind: "binder" };
+  nodes.at = { id: "at", kind: "ref", target: "xs" };
+  nodes.one = { id: "one", kind: "lit", value: "one" };
+  nodes.none = { id: "none", kind: "lit", value: "none" };
+  nodes.arm = { id: "arm", kind: "arm", variant: CONS, binds: ["x", "rest"], results: [null, null], body: "one" };
+  nodes.m = { id: "m", kind: "match", scrutinee: "at", arms: ["arm"], otherwise: "none" };
+  nodes.lam = { id: "lam", kind: "lambda", params: ["xs"], body: "m" };
+  nodes.said = { id: "said", kind: "def", body: "lam" };
+  const code = base({ nodes, defs: ["said"] }), names: Names = { said: "said", xs: "xs", x: "x", rest: "rest" };
+  const info = infer(code, baseNames(names));
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  for (const id of ["arm", "said"]) {
+    assert.ok(!T.isExpression(code, id));
+    assert.equal(T.toHole(code, names, info, id).ok, false, `Clear on ${id}`);
+    assert.equal(T.deleteOne(code, names, info, "said", {}, {}, id).ok, false, `Delete on ${id}`);
+  }
+  // What the case gives is one, and the match still has its case after.
+  const r = T.toHole(code, names, info, "one");
+  assert.ok(r.ok && r.code.nodes.arm.kind === "arm" && r.code.nodes.one.kind === "hole");
 });

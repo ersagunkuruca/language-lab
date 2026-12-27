@@ -3028,7 +3028,17 @@ export function nextHole(code: Code, defId: Id, id: Id): Id | undefined {
   return holes.find((h) => order.indexOf(h) > at) ?? holes[0];
 }
 
+// An expression, which a hole can stand for. The blocks also draw parts
+// that aren't one: a case of a match, a definition's own name (I9080: a
+// case made a hole left a match the editor couldn't draw).
+export const isExpression = (code: Code, id: Id): boolean =>
+  ["lit", "ref", "call", "lambda", "match", "fold"].includes(code.nodes[id]?.kind) && !code.defs.includes(id);
+
+const NOT_A_VALUE = (code: Code, id: Id): TEdit =>
+  ({ ok: false, reason: code.nodes[id]?.kind === "arm" ? "a case isn't a value: pick what it gives instead" : "it isn't a value" });
+
 export function toHole(code: Code, names: Names, info: Info, id: Id): TEdit {
+  if (!isExpression(code, id) && code.nodes[id]?.kind !== "hole") return NOT_A_VALUE(code, id);
   return guardTyped(info, replace(code, id, () => ({ kind: "hole" })), names, id, "Cleared to a hole. It knows its type: pick from the palette to fill it.");
 }
 
@@ -3147,6 +3157,7 @@ export function deleteOne(code: Code, names: Names, info: Info, def: Id, of: Rec
     const r = dropLoose(code, of, home, at);
     return { ok: true, code: r.code, names, of: r.of, home: r.home, note: "Threw the loose part away. Undo brings it back." };
   }
+  if (!isExpression(code, id)) return NOT_A_VALUE(code, id);
   const owner = of[at] ?? def;
   let c = code, o = of, hm = home, kept = 0;
   for (const r of inputsOf(code, id)) {
