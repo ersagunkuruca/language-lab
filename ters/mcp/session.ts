@@ -122,7 +122,7 @@ export class Session {
   }
 
   // Kept while `names` is the same table: an edit gives a new one, and each
-  // name shown asks for this (I9079: made anew each time, the library's
+  // name shown asks for this (I9081: made anew each time, the library's
   // names copied, it was two fifths of mcp.test).
   get allNames(): Names {
     if (this.over?.of !== this.names) this.over = { of: this.names, all: this.namesOver(this.names) };
