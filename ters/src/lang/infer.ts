@@ -268,6 +268,12 @@ class LaterSet<K> extends Set<K> {
   override [Symbol.iterator]() { return this.values(); }
   override forEach(f: (v: K, k: K, s: Set<K>) => void) { for (const k of this.values()) f(k, k, this); }
 }
+// What a set of the program's holds, through the checks it is layered on,
+// without the library's (whose bodies may not be typed).
+function* programs<K>(s: ReadonlySet<K>): Generator<K> {
+  for (; s instanceof OverSet; s = s.below) yield* s.own();
+  if (!(s instanceof LaterSet)) yield* s;
+}
 // The code each library check is of: the library, or its copy with its
 // uses filled (ports.ts fillOnce).
 const checkedCode = new WeakMap<Info, Code>();
@@ -2967,7 +2973,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   }
   // I911: a definition's own input made such a tuple carries it into its
   // type, so a refusal elsewhere (defs are read one at a time) says why too.
-  if (info.errors.length) for (const id of info.spread!) {
+  // Not the library's: asking for all of those types every library body
+  // (I9077: 6 s for any check that found an error).
+  if (info.errors.length) for (const id of programs(info.spread!)) {
+    if (!info.spread!.has(id)) continue; // the layer's, not so now
     const n = code.nodes[id], args = n?.kind === "call" ? n.args : undefined, a0 = args?.length === 1 ? code.nodes[args[0]] : undefined;
     if (n?.kind !== "call" || !args || a0?.kind !== "ref") continue;
     const d = valueDefs.find((d) => { const b = code.nodes[(code.nodes[d] as NodeOf<"def">).body ?? ""]; return b?.kind === "lambda" && b.params.includes(a0.target); });
