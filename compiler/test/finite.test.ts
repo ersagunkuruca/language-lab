@@ -151,7 +151,12 @@ test("a WASI program stops with the evaluator's reason and exit code", async () 
 // SPEC §3.3 (Ersagun 2026-11-03, L218): an overflow stops the program only
 // when its value is used. `big` overflows and nothing reads it, so every
 // engine answers 5; showing it, comparing it, or dividing by it uses it.
-test("an overflow nothing uses never stops: every engine answers 5", async () => {
+// A power too big is carried as a product is (I9085).
+const BIG: [string, (k: Lang, x: Id) => Id][] = [
+  ["a product", (k, x) => k.call(B.mul, x, k.lit(1e300))],
+  ["a power", (k, x) => k.call(B.pow, x, k.lit(300))],
+];
+for (const [what, tooBig] of BIG) test(`an overflow nothing uses never stops: every engine answers 5 (${what})`, async () => {
   const k = new Lang();
   const cases: [string, (big: Id) => Id][] = [
     ["unused", () => k.lit(5)],
@@ -164,7 +169,7 @@ test("an overflow nothing uses never stops: every engine answers 5", async () =>
   ];
   const defs = cases.map(([name, f]): [string, Id] => {
     const d = k.def(name);
-    k.define(d, k.fn(["x"], (x) => k.let("big", k.call(B.mul, k.call(B.add, x, k.lit(0)), k.lit(1e300)), (big) => f(big))));
+    k.define(d, k.fn(["x"], (x) => k.let("big", tooBig(k, k.call(B.add, x, k.lit(0))), (big) => f(big))));
     return [name, d];
   });
   const code = base(k.code), names = { ...baseNames(), ...k.names }, info = infer(code, names, undefined, checkOptions);
