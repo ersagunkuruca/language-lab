@@ -5,7 +5,7 @@ import { root } from "../src/io.ts";
 import { subtree, type NodeOf, isCall, type Call } from "../src/model.ts";
 import { loadProgram } from "../src/lang/load.ts";
 import { renderLet } from "../src/render/letseq.ts";
-import { definitionFrom, infer, liftToDefinition, makeFunction } from "../../editor/typed.ts";
+import { definitionFrom, infer, liftToDefinition, makeFunction, wholePart } from "../../editor/typed.ts";
 
 // A group made into a function called where it was (BACKLOG E146): physics
 // fall's drop = 0.5 · gravity · time · time, its three · grouped, becomes
@@ -168,4 +168,32 @@ test("a let made a definition calls it where it called it, and Put inside brings
   const again = renderLet(back.code, { ...pres, names: back.names }, g);
   assert.match(again, /stretch = \(x, y\) =>/, again);
   assert.deepEqual(infer(back.code, back.names).errors, []);
+});
+
+// A part of the blocks, all it holds with it (I9083): the calls inside it
+// alone were taken, so a function between two of them cut it to pieces,
+// and it was refused with an id ("… has no parent").
+test("a part with a function inside it makes one function", () => {
+  const p = loadProgram(join(root, "examples", "calculus"));
+  const { code } = p, names = p.pres.names, d = p.named("main"), info = infer(code, names);
+  const holds = (id: string) => subtree(code, id).some((x) => x !== id && code.nodes[x].kind === "lambda" && subtree(code, x).some((y) => isCall(code.nodes[y])));
+  const parts = subtree(code, d).filter((x) => { const n = code.nodes[x]; return isCall(n) && code.nodes[n.fn].kind !== "lambda" && holds(x); });
+  assert.ok(parts.length > 1);
+  let made = 0;
+  for (const id of parts) {
+    const r = makeFunction(code, names, info, d, wholePart(code, id));
+    if (!r.ok) { assert.doesNotMatch(r.reason, /has no parent/); continue; }
+    made++;
+    const lam = subtree(r.code, d).find((x) => { const n = r.code.nodes[x]; return n.kind === "lambda" && n.body === id; });
+    assert.ok(lam, "the part is its whole body");
+    assert.deepEqual(infer(r.code, r.names).errors, []);
+  }
+  assert.ok(made > 0);
+  // A definition's name, a function and a variable are no part to make one of.
+  assert.deepEqual(wholePart(code, d), []);
+  assert.deepEqual(wholePart(code, subtree(code, d).find((x) => code.nodes[x].kind === "lambda")!), []);
+  // Picked by hand, two calls with a function between them say so.
+  const outer = parts[0], inner = subtree(code, outer).filter((x) => code.nodes[x].kind === "lambda").flatMap((l) => subtree(code, l)).find((x) => isCall(code.nodes[x]))!;
+  const both = makeFunction(code, names, info, d, [outer, inner]);
+  assert.ok(!both.ok && /pick what's between/.test(both.reason), both.ok ? "made" : both.reason);
 });
