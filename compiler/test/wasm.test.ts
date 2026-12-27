@@ -423,7 +423,7 @@ test("one answer or none in WebAssembly: a status after the answer, handlers as 
   assert.match(m.wat, /return_call \$index\d+/);
   const w = await instantiate(m) as unknown as Exports;
   const r = makeRunner(p.code, p.info, { print: () => {} });
-  // Ints in their one spelling (int.ts): past 2^28 a BigInt.
+  // Ints in their one spelling (int.ts): past 2^48 a BigInt.
   const ints = [0, 1, -1, 2, -2, 3, 7, -7, 10, 2 ** 31, -(2 ** 31), 2 ** 40 + 3].map((x) => norm(BigInt(x)));
   const texts = ["", "0", "-0", "00", "007", "42", "-42", "+5", "4 2", "-", "9223372036854775807", "-9223372036854775808", "12a", "a", "é", "日", "🎉", "ab", "héllo wörld", "a🎉b"];
   const codes = [-1, 0, 65, 127, 128, 233, 2047, 2048, 0xd7ff, 0xd800, 0xdfff, 0xe000, 0xffff, 0x10000, 0x1f389, 0x10ffff, 0x110000];

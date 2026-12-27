@@ -44,6 +44,7 @@ import { ownedTables } from "./owned-tables.ts";
 import { envSet, zeroParts } from "./zero-parts.ts";
 import { ARITH, ARRAY_OPS, BYTES_V, FALSE, FIRST, HTML_V, PAIR_V, S, SECOND, TRUE } from "../../ters/src/lang/std.ts";
 import { FLOAT32_V, LIBRARY } from "../../ters/src/lang/library.ts";
+import { FILLED } from "./fill-arrays.ts";
 import { STD_IMPL, STD_MANY } from "../../ters/src/lang/std-impl.ts";
 import { toList, type Runtime } from "../../ters/src/lang/run.ts";
 import { fusedProgram } from "./handlers.ts";
@@ -65,7 +66,7 @@ import { gpuMaps } from "./gpu-maps.ts";
 import { packsOf } from "./gpu-draws.ts";
 import { keptOnGpu, madeLists } from "./gpu-resident.ts";
 import { rangeArrays, rangeChoices } from "./range-choices.ts";
-import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
+import { originalOf, PRELUDE_DEFS, typedOriginalOf, writtenAs } from "../../ters/src/lang/prelude-ids.ts";
 import { markZipped, zippedArrays } from "./zipped-arrays.ts";
 import { earlyAnd } from "./early-and.ts";
 import { intArgs } from "./int-args.ts";
@@ -170,7 +171,6 @@ const LITERAL = /^(?:\(?-?(?:[\d.]+(?:e[+-]?\d+)?n?|Infinity|NaN)\)?|true|false|
 const THROWS = /\bR\.(?!FAIL\b|stop\(|step\(|mod\(|remk\(|remv\(|quov\()|\brt\d+\(|\bw\d+\(|\btry\b|\bthrow\b|\byield\b/;
 
 // `only`: the functions printed (reachedFuncs), the rest left out.
-const FILLED = /^filled(·|$)/;
 // Whether the bracket x opens with is the one it ends with (text in
 // quotes skipped): `(yield [f, [a]])`, not `(yield [f, [a]]) + (yield [g, [b]])`.
 function closesLast(x: string): boolean {
@@ -585,7 +585,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // starts from an empty array with room for that many (C303).
     function filledFrom(e: Extract<SExpr, { k: "call" }>, xs: string[], out: string[], d: string): string[] {
       const [a0, a1] = e.args;
-      if (!FILLED.test(ir.funcs[e.fn].name) || xs.length < 3 || a0?.k !== "rt" || !/^array\.empty\.a\d+$/.test(a0.fn) || !((a1?.k === "num" || a1?.k === "int") && Number(a1.v) === 0)) return xs;
+      if (!FILLED.has(writtenAs(ir.funcs[e.fn].def)) || xs.length < 3 || a0?.k !== "rt" || !/^array\.empty\.a\d+$/.test(a0.fn) || !((a1?.k === "num" || a1?.k === "int") && Number(a1.v) === 0)) return xs;
       const n = named(xs[2], out, d);
       return [`R.emptyFor(${n})`, xs[1], n, ...xs.slice(3)];
     }
@@ -762,7 +762,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           if (counted?.plain.has(e)) return `(${xs[0]} ${e.fn === "int.add" ? "+" : "-"} ${xs[1]})`;
           // An Int's sum, difference or product whose range isn't known
           // (int-ranges.ts): the small case written out, so the engine does
-          // it inline, and int.ts's past 2^28 (C359).
+          // it inline, and int.ts's past 2^48 (C359).
           {
             const op = e.fn === "int.add" ? "+" : e.fn === "int.sub" ? "-" : e.fn === "int.mul" ? "*" : null;
             const lit = (x: string) => /^\(?-?\d+\)?$/.test(x);
@@ -770,7 +770,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
               const t = temp();
               pre.push(`${d}let ${t};`);
               const num = xs.filter((x) => !lit(x)).map((x) => `typeof ${x} === "number" && `).join("");
-              return `(${num}(${t} = ${xs[0]} ${op} ${xs[1]}) > -${2 ** 28} && ${t} < ${2 ** 28} ? ${op === "*" ? `${t} + 0` : t} : ${rtName(e.fn)}(${xs.join(", ")}))`;
+              return `(${num}(${t} = ${xs[0]} ${op} ${xs[1]}) > -${I.SMALL} && ${t} < ${I.SMALL} ? ${op === "*" ? `${t} + 0` : t} : ${rtName(e.fn)}(${xs.join(", ")}))`;
             }
           }
           // The fuel is this module's own (C137c21).
@@ -1113,6 +1113,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
 // (effects' Ask) needs no handler at run time (C137c17).
 import { reachedImplementing } from "../../ters/src/lang/reached.ts";
 import { passesAgain } from "./ir-again.ts";
+import { splitDeep } from "./split-deep.ts";
 
 // The library's `length` and `item at` (every version it keeps), by id: on a
 // list over one array (the runtime's ItemsList) they read it in place (C321).
@@ -1142,6 +1143,8 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
   // sort's lowering 451 to about 200 ms, wc's about 500 to 120).
   // A solve a relation's direction answers is that direction (directions.ts,
   // POLAR.md), as the checker reads it: the same nodes, its types (C177).
+  // One nested hundreds of levels deep, cut into several first (I9011).
+  ({ code, info, names } = splitDeep(code, info, names));
   const given = info;
   // An edit of a number takes the last answer with the new value put in
   // (literals-again.ts): these steps read numbers only through the check.

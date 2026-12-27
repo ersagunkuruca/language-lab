@@ -1,23 +1,22 @@
 // Int: whole numbers that never overflow (NUMBERS.md, stage 1).
 //
 // The meaning is the mathematical integers. The representation is a JS
-// number while it is small (|x| < 2^28), and a BigInt beyond, so small
+// number while it is small (|x| < 2^48), and a BigInt beyond, so small
 // numbers are as fast as floats and big ones are exact. It is canonical:
 // every integer has exactly one spelling (a small integer is never a
 // BigInt, a big one never a number), so `===`, `equal` and hashing stay
 // correct.
 //
-// Why 2^28 and not 2^53 (REVIEW-2026-10-26.md §1.2): a value doesn't say
-// whether it is an Int or a Float64, and `equal` is exact on Ints and near
-// (within 1e-9 relative) on Float64s. Below 2^28 the two agree on whole
-// numbers: two different ones are at least 1 apart, more than 1e-9 · (1 +
-// 2^28 + 2^28). So run.ts sameNumber can be near on every JS number, and an
-// Int past 2^28 is a BigInt, which it compares exactly. With the bound at
-// 2^53, two Ints near 10^12 had to be told from two Float64s near 10^12,
-// which it did by wholeness, and a Float64 that happened to be whole (every
-// float past 2^52 is) lost its tolerance.
-export const SMALL = 2 ** 28;
-const BIG = 2n ** 28n;
+// Why 2^48 and not 2^53, where a double stops telling whole numbers apart:
+// the solver, checking an answer it worked out in floats, takes two
+// numbers within 1e-9 of each other for one (run.ts `close`), and a value
+// doesn't say whether it is an Int or a Float64. It compares two different
+// whole numbers below the bound exactly (relate.ts unify). Below 2^48 a gap
+// of 1 is at least 32 of a double's steps, more than rounding makes, so no
+// Float64 answer is lost by it; near 2^53 one would be. The bound was 2^28
+// while `equal` itself was near on Float64s (until L197).
+export const SMALL = 2 ** 48;
+const BIG = 2n ** 48n;
 const small = (x: number) => x < SMALL && x > -SMALL;
 
 export type Int = number | bigint;
@@ -29,12 +28,12 @@ export const norm = (b: bigint): Int => (b < BIG && b > -BIG ? Number(b) : b);
 const big = (x: Int) => (typeof x === "bigint" ? x : BigInt(x));
 
 // A literal: digits in a string when they don't fit a safe integer, and a
-// number past 2^28 is one too.
+// number past 2^48 is one too.
 export const intLit = (v: number | string): Int => (typeof v === "number" && small(v) ? v : norm(BigInt(v)));
 
-// Below 2^28 the float result is exact (each input is under 2^28, so a sum
-// or product is under 2^56, and one under 2^28 in size is exactly right),
-// so the fast path needs only that check.
+// A sum or product of two small numbers is rounded only past 2^53, and what
+// is past it rounds to no less, so a result under 2^48 is exactly right and
+// the fast path needs only that check.
 export function add(a: Int, b: Int): Int {
   if (typeof a === "number" && typeof b === "number") { const r = a + b; if (small(r)) return r; }
   return norm(big(a) + big(b));
@@ -49,25 +48,32 @@ export function mul(a: Int, b: Int): Int {
 }
 // floor(a / 2^n), an arithmetic shift: Fixed's product (FIXED-POINT.md)
 // rounds this way on every target. A negative n shifts up.
-// Small numbers shift and mask as JavaScript's 32-bit operations do, which
-// are exact below 2^28 (C201: through BigInt, a Collatz walk in bits was
-// about 10 times slower than in Float64).
+// A number of 32 bits shifts as JavaScript's 32-bit operations do (C201:
+// through BigInt, a Collatz walk in bits was about 10 times slower than in
+// Float64), a longer one by a division, exact by a power of two.
 export function shiftDown(a: Int, n: Int): Int {
-  if (typeof a === "number" && typeof n === "number" && n >= 0) return n > 30 ? (a < 0 ? -1 : 0) : a >> n;
+  if (typeof a === "number" && typeof n === "number") {
+    if (n >= 0) return n > 47 ? (a < 0 ? -1 : 0) : (a | 0) === a ? a >> Math.min(n, 31) : Math.floor(a / 2 ** n);
+    if (n > -48) { const r = a * 2 ** -n; if (small(r)) return r; }
+  }
   return norm(big(a) >> big(n));
 }
 // Bits of two's complement with ones going on forever for a negative
-// (BigInt's and, or, xor): Word8 to Word64 keep the low bits (L193).
+// (BigInt's and, or, xor): Word8 to Word64 keep the low bits (L193). Two
+// small numbers' are worked out as their low 32 bits and the rest.
+const TOP = 2 ** 32;
+const bits = (top: number, low: number): number => top * TOP + (low >>> 0);
+const top = (x: number): number => Math.floor(x / TOP);
 export function bitAnd(a: Int, b: Int): Int {
-  if (typeof a === "number" && typeof b === "number") { const r = a & b; if (small(r)) return r; }
+  if (typeof a === "number" && typeof b === "number") { const r = (a | 0) === a && (b | 0) === b ? a & b : bits(top(a) & top(b), a & b); if (small(r)) return r; }
   return norm(big(a) & big(b));
 }
 export function bitOr(a: Int, b: Int): Int {
-  if (typeof a === "number" && typeof b === "number") { const r = a | b; if (small(r)) return r; }
+  if (typeof a === "number" && typeof b === "number") { const r = (a | 0) === a && (b | 0) === b ? a | b : bits(top(a) | top(b), a | b); if (small(r)) return r; }
   return norm(big(a) | big(b));
 }
 export function bitXor(a: Int, b: Int): Int {
-  if (typeof a === "number" && typeof b === "number") { const r = a ^ b; if (small(r)) return r; }
+  if (typeof a === "number" && typeof b === "number") { const r = (a | 0) === a && (b | 0) === b ? a ^ b : bits(top(a) ^ top(b), a ^ b); if (small(r)) return r; }
   return norm(big(a) ^ big(b));
 }
 export const neg = (a: Int): Int => (typeof a === "number" ? (a === 0 ? 0 : -a) : norm(-a));
@@ -118,7 +124,7 @@ export function squareRoots(a: Int): Int[] {
 // A negative power isn't whole: no answer.
 export function power(a: Int, n: Int): Int[] {
   if (less(n, 0)) return [];
-  if (typeof a === "number" && typeof n === "number") { const r = a ** n; if (small(r)) return [r]; }
+  if (typeof a === "number" && typeof n === "number") { const r = a ** n; if (Math.abs(r) < 2 ** 28) return [r]; }
   return [norm(big(a) ** big(n))];
 }
 

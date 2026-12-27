@@ -1,6 +1,6 @@
 // C361: an Int's +, - or * whose inputs are themselves sums or products
 // gets them as locals first, so the small case written out (C359)
-// reaches it: the answers stay the evaluator's, past 2^28 too.
+// reaches it: the answers stay the evaluator's, past 2^48 too.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { infer } from "../../ters/src/lang/infer.ts";

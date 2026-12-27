@@ -66,6 +66,7 @@ import { ARRAY, TABLE, HASH_SET, CELL, CELLS, UPDATE, CHOICE, CONSOLE, DIVERGE, 
 import { RELEASE_V, LOG_OP, FILE_OPS, KEPT_FILES, OPEN_FILE, ABORT, ABORT_OP, CHECK, CHECK_OP, ALGEBRAIC_V, ARRAY_OPS, TABLE_OPS, HASH_SET_OPS, BOOL, CASE_NAME, RANDOM, RANDOM_OP, CELL_OPS, COMPARE, CONS, EXTENDED_V, FALSE, INT_OPS, IO, NIL, NONE, NOW_OP, ASK_PERMISSION_OP, PERMISSIONS, ENV_OP, ENVIRONMENT, MY_LOCALE_OP, MY_ZONE_OP, MY_LATENCY_OP, SETTINGS, OPTIONAL, ORDER_V, PAIR_V, S, SET, SHOW_ANY, ORDERED, SOME, TEXT_OPS, TRUE, ZONE_OPS } from "../../ters/src/lang/std.ts";
 import { tupleType } from "../../ters/src/lang/std-values.ts";
 import { shownImplementations, implementationsOf } from "../../ters/src/lang/std-values.ts";
+import { isPiece, pieceCalls, splitDeep } from "./split-deep.ts";
 import { liftLets } from "../../ters/src/lang/lift-lets.ts";
 import { withFilledArrays } from "./fill-arrays.ts";
 import { fieldShapes } from "../../ters/src/lang/nested.ts";
@@ -99,6 +100,8 @@ import { HeldMap, HeldSet, originalOf, typedOriginalOf, PRELUDE_DEFS, RULED_KEYE
 
 const ZIPPED = PRELUDE_DEFS["zipped"];
 const WITH_STATE = PRELUDE_DEFS["with state"];
+// The library's Map of Int stored as a tree (map-tree.ts).
+const MAP_TREE = LIBRARY.reps.find((r) => r.of === MAP && r.name === "weight-balanced tree")!.type;
 const STATE = "std.state" as Id;
 const BAKED_BYTES = PRELUDE_DEFS["baked bytes"];
 // A bake's words, read directly by compiled JavaScript (G16b3b): its
@@ -112,7 +115,7 @@ import { discharge } from "../../ters/src/lang/ledger.ts";
 import { scalarOp, TARGETS } from "./builtins.ts";
 import { FRAME_OPS, TARGET, WORLD_OPS as OP_OF_BUILTIN, writtenItems } from "../../ters/src/lang/std.ts";
 import { PARTIAL as GUARDED } from "../../ters/src/lang/signs.ts";
-import { STATE_OPS, UNIT, AUDIO_BLOCK, AWAIT, AWAIT_OP, START_TIMER_OP, TICKET_V, TIME, WAIT, WAIT_OP, HANDLER_ROW, LIST, PAGE_HANDLER, PAGE_VIEW, SIGS, SOUND_ROW, VIEW_ROW } from "../../ters/src/lang/std.ts";
+import { STATE_OPS, UNIT, AUDIO_BLOCK, AWAIT, AWAIT_OP, START_TIMER_OP, TICKET_V, TIME, WAIT, WAIT_OP, HANDLER_ROW, LIST, MAP, PAGE_HANDLER, PAGE_VIEW, SIGS, SOUND_ROW, VIEW_ROW } from "../../ters/src/lang/std.ts";
 import { STD_IMPL, STD_MANY } from "../../ters/src/lang/std-impl.ts";
 // Cells' operations JavaScript from the core IR takes from the evaluator
 // (run.ts cellOps), `path` aside: it looks inside its function.
@@ -844,6 +847,9 @@ function preparedIn(code: Code, info: Info, names: Names, roots: Id[], host: boo
   // uses from around it, since there are no closures here (lift-lets.ts,
   // C54).
   ({ code, info, names } = liftLets(code, info, names, true));
+  // One nested hundreds of levels deep is cut into several, since every
+  // walk from here on is by recursion (split-deep.ts, I9011).
+  ({ code, info, names } = splitDeep(code, info, names));
   // Only what the roots reach goes through firstArms, which checks the
   // program again (T14): the editor's shader picture checked the whole
   // library there. After the arithmetic is resolved, which reads
@@ -1676,6 +1682,26 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     return { t: "fn", params: lam.params.map((p) => (rs.includes(p) ? outs[rs.indexOf(p)] : t.params[ins.indexOf(p)])), ret: { t: "con", id: BOOL, args: [] }, eff: t.eff };
   }
 
+  // What the type variables and rows of target, which the call n calls,
+  // are there.
+  function typesAtCall(n: NodeOf<"call">, target: Id, id: Id = n.id): At {
+    const types: At = new Map();
+    const args = n.args ?? [];
+    const ct = defType(target);
+    // The function's own type at this call first: an open number an
+    // effect takes there (piped's Send a, L421) made as arith.ts made it.
+    if (ct?.t === "fn" && code.nodes[n.fn]?.kind === "ref") bindEffectTypes(ct, zonk(n.fn), types);
+    if (ct?.t === "fn") { ct.params.forEach((p, j) => args[j] && bindVars(p, zonk(args[j]), types)); bindVars(ct.ret, zonk(id), types); }
+    // An input's row names effects of the callee's own too (piped's
+    // producer: Send a | e), so its rest, bound from that row, loses
+    // one the rest also holds: the outer pipe's Send in a pipe inside
+    // a pipe (I1403), both lowered as one copy with no Send. Such an
+    // effect the callee's own row has here is put back.
+    const here = code.nodes[n.fn]?.kind === "ref" ? zonk(n.fn) : undefined;
+    if (ct?.t === "fn" && here?.t === "fn") restoreNamed(ct, here, types);
+    return types;
+  }
+
   // The function index for `def` at these types, lowering it (and what it
   // calls) first.
   function func(def: Id, types: At = new Map(), away = false): number {
@@ -1759,6 +1785,16 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // What a caller pinned is its own (a halves' calls, C61 e).
       const pinnedOuter = pinned;
       pinned = null;
+      // The parts it was cut into (split-deep.ts), each at the types its
+      // call gives it, and the innermost first, so that lowering one
+      // doesn't lower the next inside it.
+      const parts: { def: Id; types: At }[] = [], mine = at;
+      if (!isPiece(def)) for (let part = { def, types: at }, i = 0; part; part = parts[i++]) {
+        at = part.types;
+        for (const c of pieceCalls(code, part.def)) parts.push({ def: c.piece, types: typesAtCall(c.call, c.piece) });
+      }
+      at = mine;
+      for (const p of parts.reverse()) func(p.def, p.types);
       try { f.body = expr(constant ? d.body! : l.body, env, f, true); } finally { pinned = pinnedOuter; }
     } catch (e) {
       underBudget = outer;
@@ -2480,20 +2516,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         if (target === S.first || target === S.fuel) return budget(n, id, env, f);
         const t = code.nodes[target];
         if (t?.kind === "def") {
-          // What the callee's type variables and rows are here.
-          const types: At = new Map();
-          const ct = defType(target);
-          // The function's own type at this call first: an open number an
-          // effect takes there (piped's Send a, L421) made as arith.ts made it.
-          if (ct?.t === "fn" && code.nodes[n.fn]?.kind === "ref") bindEffectTypes(ct, zonk(n.fn), types);
-          if (ct?.t === "fn") { ct.params.forEach((p, j) => n.args[j] && bindVars(p, zonk(n.args[j]), types)); bindVars(ct.ret, zonk(id), types); }
-          // An input's row names effects of the callee's own too (piped's
-          // producer: Send a | e), so its rest, bound from that row, loses
-          // one the rest also holds: the outer pipe's Send in a pipe inside
-          // a pipe (I1403), both lowered as one copy with no Send. Such an
-          // effect the callee's own row has here is put back.
-          const here = code.nodes[n.fn]?.kind === "ref" ? zonk(n.fn) : undefined;
-          if (ct?.t === "fn" && here?.t === "fn") restoreNamed(ct, here, types);
+          const types = typesAtCall(n, target, id);
           // Called where it may wait, one that shares a map or a fold
           // has a copy of its own that may too (C61 c′3), so its map
           // goes to a page's workers; elsewhere it is the one in turn.
@@ -6084,9 +6107,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // A Map of Int values stored as a tree (map-tree.ts): tip, or bin of
   // size, key, value, left and right.
   function treeOfInts(t: LType): t is DType {
-    if (!isData(t) || t.cases.length !== 2) return false;
+    if (!isData(t) || t.cases.length !== 2 || originalOf(t.def) !== MAP_TREE) return false;
     const bin = t.cases.find((c) => c.fields.length === 5);
-    return !!bin && t.cases.some((c) => !c.fields.length) && bin.fields.map((x) => x.name).join() === "size,key,value,left,right" && bin.fields[2].t === "int" && bin.fields[3].t === t && bin.fields[4].t === t;
+    return !!bin && bin.fields[2].t === "int" && bin.fields[3].t === t && bin.fields[4].t === t;
   }
   // Two counts in trees put together (C42h): each of b's entries, in
   // order, put into a by the fold's own update at (found in its run's

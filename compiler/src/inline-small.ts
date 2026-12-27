@@ -12,13 +12,15 @@
 // calls put in place first when it comes earlier.
 
 import { kids, mapKids, mapLocals, tidied, type CoreIR, type SExpr } from "./scalar.ts";
+import { isPiece } from "./split-deep.ts";
 import { PURE_OPS, pureFuncs, pureTree, SAFE_RT } from "./share-calls.ts";
 import { COLUMN_READ } from "./kept-arrays.ts";
 import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 
 // Kept a call of its own: its answers are kept with its inputs on a page
-// (memo-calls.ts addedMemoFuncs, C354d).
-const keptCall = (def: string) => typedOriginalOf(originalOf(def)) === PRELUDE_DEFS["set tree added all"];
+// (memo-calls.ts addedMemoFuncs, C354d), or a part of a definition cut
+// for being too deep (split-deep.ts).
+const keptCall = (def: string) => isPiece(def) || typedOriginalOf(originalOf(def)) === PRELUDE_DEFS["set tree added all"];
 
 const SMALL = 40;
 const size = (e: SExpr): number => 1 + kids(e).reduce((n, k) => n + size(k), 0);

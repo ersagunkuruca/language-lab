@@ -1,6 +1,7 @@
 // A program with each type it uses stored as the chooser picks (lab.ts's
 // `ters compile`, `ters run`, and a sound's `ters render`, C137 s1).
 
+import { splitDeep } from "../../compiler/src/split-deep.ts";
 import { changedOwn, dependencies, idsSeeded, layerOf, litOrigin, nodesOfKind, onLayer, sameValue, nodesOver, steadied, subtree, type Code, type Id, type Node } from "../src/model.ts";
 import type { Pins } from "../src/lang/signatures.ts";
 import type { Names } from "../src/presentation.ts";
@@ -134,6 +135,10 @@ function sameNames(a: Names, b: Names): boolean {
   return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
 }
 function representedIn<P extends Program>(p00: P, main: Id, hostMaps: boolean, tables: boolean, sound: boolean, dataKeys: boolean, threads: boolean): P {
+  // A definition nested hundreds of levels deep, cut into several first,
+  // since the steps from here on walk by recursion (split-deep.ts, I9011).
+  const cut = splitDeep(p00.code, p00.info, p00.names);
+  if (cut.code !== p00.code) p00 = { ...p00, ...cut, own: [...p00.own, ...cut.code.defs.slice(p00.code.defs.length)] };
   // A match on an Int's cases written out on Int first (int-cases.ts,
   // L249b): what it gives is a Nat, stored as the chooser picks.
   // A map over zippings nested inside one another, one walk over the

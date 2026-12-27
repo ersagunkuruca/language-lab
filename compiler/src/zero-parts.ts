@@ -37,6 +37,7 @@ import { EMBEDDING } from "../../ters/src/lang/std.ts";
 import type { CoreIR, DType, FType, LType, RType, SExpr, SFunc } from "./scalar.ts";
 import { OPS, isData, isFn, isRecord, kids, mapKids, mapLocals, tidied } from "./scalar.ts";
 import { keptMap } from "../../ters/src/kept.ts";
+import { PRELUDE_DEFS, writtenAs } from "../../ters/src/lang/prelude-ids.ts";
 
 // What a value may be: null nothing yet (no value reaches here), false a
 // Float64 that is always 0, true anything, or a record's fields, or a data
@@ -727,10 +728,9 @@ function zeroPartsIn(ir0: CoreIR, roots: number[], algebras: Map<Id, Algebra>): 
   // algebra's table, run when the program runs) can't give: exp(x) is in
   // what 1 and x's parts make under the product (grades.ts "exp"), so the
   // exponential of a bivector is even, a rotor.
-  const EXP = /^clifford exp( at |$)/;
   const ruled = (i: Inst, r: Abs): Abs => {
     const f = funcs[i.fn];
-    if (!EXP.test(f.name) || f.params.length !== 1 || !isRecord(f.result) || r === null) return r;
+    if (writtenAs(f.def) !== PRELUDE_DEFS["clifford exp"] || f.params.length !== 1 || !isRecord(f.result) || r === null) return r;
     const alg = algebras.get(f.result.variant), x = i.params[0];
     if (!alg || alg.record || !x || typeof x !== "object" || !("f" in x)) return r;
     const one = alg.blades.findIndex((b) => b.length === 0);
@@ -1201,8 +1201,9 @@ function zeroPartsIn(ir0: CoreIR, roots: number[], algebras: Map<Id, Algebra>): 
   // Calls to a copy that is another now go there, and copies nothing
   // calls are dropped, the rest numbered again after the program's own.
   const used = new Set<number>(), seen = new Set<number>();
-  const visit = (n: number) => { if (seen.has(n)) return; seen.add(n); const walk = (e: SExpr) => { if (e.k === "call" || e.k === "closure") { const m = at(e.fn); if (m >= funcs.length) used.add(m); visit(m); } kids(e).forEach(walk); }; walk(out[n].body); };
-  for (let n = 0; n < funcs.length; n++) visit(n);
+  const left = funcs.map((_, n) => n);
+  const walk = (e: SExpr) => { if (e.k === "call" || e.k === "closure") { const m = at(e.fn); if (m >= funcs.length) used.add(m); left.push(m); } kids(e).forEach(walk); };
+  for (const n of left) if (!seen.has(n)) { seen.add(n); walk(out[n].body); }
   const place = new Map<number, number>();
   const kept = [...used].sort((a, b) => a - b);
   kept.forEach((n, j) => place.set(n, funcs.length + j));

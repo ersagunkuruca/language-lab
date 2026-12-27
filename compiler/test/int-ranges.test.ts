@@ -37,7 +37,7 @@ test("a cell's number from remainders is plain arithmetic; an input from outside
   assert.equal(ir.funcs[2].body.k, "attempt");
 });
 
-test("a remainder by a literal past 2^28 stays checked: the literal is a BigInt in the JavaScript (I823)", () => {
+test("a remainder by a literal past 2^28 stays checked: a big enough one is a BigInt in the JavaScript (I823)", () => {
   // wrap(c) = first(remainder(7, 2147483647), else 0)
   const ir = { funcs: [fn("main", 0, { k: "attempt", body: rt("int.remainder", int(7), int(2147483647)), res: 0, ok: loc(0), otherwise: int(0), t: "int" })] } as unknown as CoreIR;
   ir.funcs[0].locals.push("int");

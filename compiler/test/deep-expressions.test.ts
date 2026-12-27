@@ -1,0 +1,96 @@
+// Expressions nested thousands of levels deep, as a tool writes them, run
+// the same in the evaluator and compiled for every target (I9011, found by
+// REVIEW-2026-12-14 §3). Lowering walks an expression by recursion and ran
+// out of JavaScript's stack at about 300 levels; split-deep.ts cuts such a
+// definition into several first. The checker's side is
+// ters/test/deep-expressions.test.ts.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Lang } from "../../ters/src/lang/dsl.ts";
+import { base, baseNames, checkOptions } from "../../ters/src/lang/load.ts";
+import { infer } from "../../ters/src/lang/infer.ts";
+import { NONE, S, SHOW_ANY, SOME } from "../../ters/src/lang/std.ts";
+import type { Id } from "../../ters/src/model.ts";
+import { B } from "../../ters/src/prelude.ts";
+import { isPiece, splitDeep } from "../src/split-deep.ts";
+import { wasiImportsSource } from "../src/wasi-imports.ts";
+
+const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
+// Its answers worked out when run, not when compiled (bake.ts).
+const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", NO_BAKE: "1" };
+
+const levels = (n: number, first: Id, level: (e: Id, i: number) => Id) => { let e = first; for (let i = 0; i < n; i++) e = level(e, i); return e; };
+
+function program(): { k: Lang; want: string } {
+  const k = new Lang(), said: string[] = [], show: Id[] = [];
+  const print = (e: Id) => k.call(S.print, k.call(SHOW_ANY, e));
+  const def = (name: string, x: number, want: string, body: (x: Id) => Id) => {
+    const d = k.def(name);
+    k.define(d, k.fn(["x"], (x) => k.call(B.add, k.lit(0.5), body(x))));
+    show.push(print(k.call(d, k.lit(x))));
+    said.push(want);
+  };
+  def("sum", 0, "10000.5", (x) => levels(10_000, k.x(x), (e) => k.call(B.add, e, k.lit(1))));
+  def("sum the other way", 0, "1000.5", (x) => levels(1000, k.x(x), (e) => k.call(B.add, k.lit(1), e)));
+  // x is less than one of 0, 1, … 999 from the outside in: the first more than it.
+  def("else ifs", 234, "235.5", (x) => levels(1000, k.lit(-1), (e, i) => k.if(k.call(S.less, x, k.lit(999 - i)), k.lit(999 - i), e)));
+  def("let values", 0, "1000.5", (x) => levels(1000, k.x(x), (e) => k.let("v", e, (v) => k.call(B.add, v, k.lit(1)))));
+  def("let bodies", 7, "507.5", (x) => levels(500, k.x(x), (e, i) => k.let(`b${i}`, k.call(B.add, x, k.lit(-6)), (b) => k.call(B.add, b, e))));
+  def("functions", 4, "4.5", (x) => levels(1000, k.x(x), (e) => k.call(k.fn([], () => e))));
+  def("matches", 3, "502.5", (x) => levels(500, k.lit(2), (e, i) => k.match(k.call(SOME, k.lit(1)), [{ variant: SOME, names: [`v${i}`], body: ([v]) => k.call(B.add, v, e) }, { variant: NONE, names: [], body: () => k.x(x) }])));
+  // No answer where x is 0, which first takes from the innermost piece out.
+  const divided = k.def("divided");
+  k.define(divided, k.fn(["x"], (x) => levels(500, k.lit(8), (e) => k.call(B.div, e, x))));
+  for (const x of [1, 0]) { show.push(print(k.call(S.first, k.thunk(() => k.call(divided, k.lit(x))), k.thunk(() => k.lit(-1.5))))); said.push(x ? "8" : "-1.5"); }
+  // What it does is done in order.
+  const says = k.def("says");
+  k.define(says, k.fn(["x"], (x) => levels(400, print(x), (e, i) => k.let("_", print(k.lit(399 - i)), () => e))));
+  show.push(k.call(says, k.lit(0.25)));
+  said.push(...Array.from({ length: 400 }, (_, i) => `${i}`), "0.25");
+  k.define(k.def("main"), k.thunk(() => k.seq(...show)));
+  return { k, want: said.map((s) => `${s}\n`).join("") };
+}
+
+test("programs nested hundreds and thousands of levels deep run the same on every target", () => {
+  const { k, want } = program(), dir = mkdtempSync(join(tmpdir(), "deep-")), p = join(dir, "p");
+  mkdirSync(p);
+  writeFileSync(join(p, "code.json"), JSON.stringify(k.code) + "\n");
+  writeFileSync(join(p, "names.default.json"), JSON.stringify(k.names) + "\n");
+  const ters = (...args: string[]) => { const r = spawnSync(process.execPath, [lab, ...args], { encoding: "utf8", env }); assert.equal(r.status, 0, `${args[0]}: ${r.stderr.slice(0, 1000)}`); return r.stdout; };
+  const run = (cmd: string, ...args: string[]) => { const r = spawnSync(cmd, args, { encoding: "utf8" }); return r.stdout || r.stderr.slice(0, 1000); };
+  try {
+    assert.equal(ters("run", p, "--evaluator"), want, "the evaluator");
+    ters("compile", p, "-o", join(dir, "p.mjs"));
+    assert.equal(run(process.execPath, join(dir, "p.mjs")), want, "JavaScript");
+    ters("native", p, "-o", join(dir, "native"));
+    assert.equal(run(join(dir, "native")), want, "C");
+    const wasm = join(dir, "p.wasm");
+    ters("wasi", p, "-o", wasm);
+    writeFileSync(join(dir, "run.cjs"), `const { readFileSync } = require("node:fs"), { WASI } = require("node:wasi"); ${wasiImportsSource}
+const w = new WASI({ version: "preview1", args: ["p"], returnOnExit: true });
+process.exitCode = w.start(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(${JSON.stringify(wasm)})), wasiImports(w)));
+`);
+    assert.equal(run(process.execPath, join(dir, "run.cjs")), want, "WebAssembly");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("only a definition deeper than people write is cut, into parts that call each other", () => {
+  const cut = (n: number) => {
+    const k = new Lang(), d = k.def("d");
+    k.define(d, k.fn(["x"], (x) => k.call(B.add, k.lit(0.5), levels(n, k.x(x), (e) => k.call(B.add, e, k.lit(1))))));
+    const code = base(k.code), names = { ...baseNames(), ...k.names }, info = infer(code, names, undefined, checkOptions);
+    const out = splitDeep(code, info, names);
+    if (out.code === code) return 0;
+    // Its types are what a check of it finds.
+    const again = infer(out.code, out.names, undefined, checkOptions);
+    assert.deepEqual(again.errors.map((e) => e.message), []);
+    return out.code.defs.filter(isPiece).length;
+  };
+  assert.equal(cut(200), 0);
+  assert.equal(cut(1000), 10);
+});

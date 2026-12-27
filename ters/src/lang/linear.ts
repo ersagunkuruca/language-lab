@@ -178,7 +178,17 @@ function read(code: Code, fn: Id): LinearMap {
   };
 
   const defValues = new Map<Id, V>();
+  // Nested deeper than a person writes it, not read (I9011: these calls
+  // are JavaScript's own, and a tool's sum of 10,000 ran them out).
+  let level = 0;
   function ev(id: Id, env: Map<Id, V>): V {
+    if (level > 1000) return no();
+    level++;
+    const v = evAt(id, env);
+    level--;
+    return v;
+  }
+  function evAt(id: Id, env: Map<Id, V>): V {
     const n = nodes[id];
     if (!n) return no();
     switch (n.kind) {

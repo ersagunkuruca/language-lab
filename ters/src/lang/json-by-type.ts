@@ -37,6 +37,7 @@ import { Lang } from "./dsl.ts";
 import { infer, type Info } from "./infer.ts";
 import { BOOL, BYTES, CONS, INT_OPS, JSON_OPS, JSON_TYPE, JSON_V, LIST, MAP, NIL, NONE, OPTIONAL, PAIR, PAIR_V, S, SET_TYPE, SOME } from "./std.ts";
 import { INT, NUMBER, STRING, type Type } from "./types.ts";
+import { PRELUDE_DEFS } from "./prelude-ids.ts";
 
 const OPS = new Set<Id>([JSON_OPS.of, JSON_OPS.from]);
 export const usesJsonByType = (code: Code) => nodesWhere(code, "json by type", (n) => n.kind === "ref" && OPS.has(n.target), ["ref"]).length > 0;
@@ -47,8 +48,8 @@ const isTuple = (id: Id) => /^std\.tuple\d+$/.test(id);
 // object, any other as a list of [key, value]; a Set as a list of its
 // items; Bytes as Base64 text (RFC 4648), as most JSON APIs carry bytes.
 const THROUGH: Record<Id, string[]> = { [MAP]: ["entries of", "as map"], [SET_TYPE]: ["items of", "as set"], [BYTES]: ["base64 of", "bytes of base64"] };
-// The library's definition by its name (a library id is @ and its hash).
-const libraryDef = (code: Code, names: Names, name: string): Id | undefined => code.defs.find((d) => d.startsWith("@") && names[d] === name);
+// The library's definition, by its id: a program's own may have its name.
+const libraryDef = (code: Code, name: string): Id | undefined => (code.nodes[PRELUDE_DEFS[name]] ? PRELUDE_DEFS[name] : undefined);
 type Data = { variants: NodeOf<"variant">[]; env: Map<Id, Type> };
 
 // A data type's cases, with its parameters bound to the type's arguments.
@@ -105,7 +106,7 @@ export function jsonByType(code: Code, info: Info, names: Names): { code: Code; 
   const at = (id: Id) => { const t = info.typeOf.get(id); return t && info.subst.zonk(t); };
   const nm = (id: Id) => names[id] ?? id;
   const pair = (a: Id, b: Id) => k.call(PAIR_V, a, b);
-  const lib = (name: string) => { const d = libraryDef(code, names, name); if (!d) throw new Error(`json of and from json spell a Map, a Set or Bytes through the library's ${name}, which this program doesn't have`); return d; };
+  const lib = (name: string) => { const d = libraryDef(code, name); if (!d) throw new Error(`json of and from json spell a Map, a Set or Bytes through the library's ${name}, which this program doesn't have`); return d; };
   // The value of a field named `name` among an object's fields, or null.
   let lookup: Id | null = null;
   const fieldIn = (fields: Id, name: string) => {
