@@ -2343,3 +2343,20 @@ test("a backslash in a text, and an if done as a step before more, are read (I14
   text("replace", { at: "lined", find: "□", text: 'if c = "a" then print("a") else print("b")\n3' });
   assert.match(text("eval", { text: 'lined("a")' }), /^a\n= 3 :/);
 });
+
+// I9079: the names an answer shows were put together from the library's
+// each time one was asked for, two fifths of this file's time.
+test("a session keeps its table of names until an edit changes it (I9079)", async () => {
+  const { Session } = await import("../mcp/session.ts");
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
+  cpSync("examples/wc", dir, { recursive: true });
+  const s = new Session(dir), before = s.allNames;
+  assert.equal(s.allNames, before);
+  const d = s.own[0];
+  s.rename(d, "called anew");
+  assert.equal(s.name(d), "called anew");
+  assert.notEqual(before[d], "called anew");
+});
