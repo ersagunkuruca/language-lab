@@ -22,7 +22,6 @@
 
 import { freeLocals, kids, mapKids, mapLocals, OPS, type CoreIR, type DType, type LType, type SExpr, type SFunc } from "./scalar.ts";
 import { runtime } from "./wasm-rt.ts";
-import { PRELUDE_DEFS, writtenAs } from "../../ters/src/lang/prelude-ids.ts";
 
 type Call = SExpr & { k: "call" };
 type Site = { at: SExpr & { k: "let" }; call: Call; live: number[] };
@@ -106,9 +105,9 @@ function deepLoopIn(ir: CoreIR, fi: number): boolean {
     const v = val(e);
     if (v.k === "rt" && /^array\.(rest|drop|slice)\.a\d+$/.test(v.fn) && v.args[0]?.k === "local" && v.args[0].i === j) return true;
     if (v.k === "rt" && (v.fn === "int.add" || v.fn === "i64.add") && v.args[0]?.k === "local" && v.args[0].i === j && one(v.args[1]) && indexes(j)) return true;
-    // Or the library's drop of it (`areas(drop(xs, 1))`), an array
+    // Or the library's drop or rest of it (`areas(drop(xs, 1))`), an array
     // or list as deep as it is long.
-    if (v.k === "call" && writtenAs(ir.funcs[v.fn].def) === PRELUDE_DEFS.drop && v.args[0]?.k === "local" && v.args[0].i === j && ir.funcs[v.fn].result === f.params[j]) return true;
+    if (v.k === "call" && /^(array |list )?(drop|rest)$/.test(ir.funcs[v.fn].name) && v.args[0]?.k === "local" && v.args[0].i === j && ir.funcs[v.fn].result === f.params[j]) return true;
     // Or a count going down by one (I802): `n + sum(n - 1)`, as deep as n.
     // Down by one more than once (`od(n - 1)`'s `ev(m - 1)`, I805) too.
     if (decr(v, j)) return true;
