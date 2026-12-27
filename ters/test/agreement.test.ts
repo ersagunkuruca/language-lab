@@ -19,7 +19,7 @@ import { recordVariant } from "../src/lang/derive.ts";
 import { infer } from "../src/lang/infer.ts";
 import { loadProgram } from "../src/lang/load.ts";
 import { NotInvertible, relate, showTerm, toValue } from "../src/lang/relate.ts";
-import { bool, makeRunner, toList, type Value } from "../src/lang/run.ts";
+import { bool, makeRunner, toList, type Shared, type Value } from "../src/lang/run.ts";
 import { BOOL, LIST } from "../src/lang/std.ts";
 import { CHOICE, INT, NUMBER, STRING, type Type } from "../src/lang/types.ts";
 import { inSweep } from "./helpers.ts";
@@ -76,6 +76,9 @@ function disagreements(ex: string): { checked: string[]; problems: string[] } {
   // is worked out once (glider-page's `land` takes over a minute, I9073). A
   // failed run may leave it part way, so the next call starts a fresh one.
   let runner: ReturnType<typeof makeRunner> | undefined;
+  // And made once for both sides: relate runs a call it knows all of with
+  // an evaluator of its own, which made `land` a second time (I9075).
+  const shared: Shared = new Map();
   for (const def of own) {
     const t = info.typeOf.get(def);
     if (!t || t.t !== "fn" || !t.params.length) continue;
@@ -91,7 +94,7 @@ function disagreements(ex: string): { checked: string[]; problems: string[] } {
     checked.push(name);
     const params = get(p.code, get(p.code, def, "def").body!, "lambda").params;
     const forward = (args: Value[]) => {
-      const r = (runner ??= makeRunner(p.code, info, { print: () => {} }));
+      const r = (runner ??= makeRunner(p.code, info, { print: () => {}, shared }));
       try { return take(r.call(r.value(def), ...args), 50); } catch (e) { runner = undefined; throw e; }
     };
     for (const args of spread(product(inputs as Value[][]), 6)) {
@@ -108,7 +111,7 @@ function disagreements(ex: string): { checked: string[]; problems: string[] } {
       const spend = () => ++steps < STEPS;
       try {
         steps = 0;
-        const rel = take(relate(p.code, def, given, { spend }), 51).filter((a) => !a.free.length).map((a) => a.values.out as Value);
+        const rel = take(relate(p.code, def, given, { spend, shared, info }), 51).filter((a) => !a.free.length).map((a) => a.values.out as Value);
         const fits = rel.length === fwd.length && rel.every((v) => fwd.some((w) => same(v, w))) && fwd.every((w) => rel.some((v) => same(v, w)));
         if (!fits) problems.push(`${at}: the evaluator gives ${fwd.map(key).join(" ")}, relate gives ${rel.map(key).join(" ")}`);
       } catch (e) { problems.push(`${at} forward through relate: ${(e as Error).message}`); }
@@ -116,11 +119,11 @@ function disagreements(ex: string): { checked: string[]; problems: string[] } {
       if (out === undefined) continue;
       try {
         steps = 0;
-        if (!take(relate(p.code, def, { ...given, out }, { spend }), 1).length) problems.push(`${at} = ${key(out)}: relate finds no answer with both known`);
+        if (!take(relate(p.code, def, { ...given, out }, { spend, shared, info }), 1).length) problems.push(`${at} = ${key(out)}: relate finds no answer with both known`);
       } catch (e) { problems.push(`${at} = ${key(out)} checked: ${(e as Error).message}`); }
       try {
         steps = 0;
-        for (const a of take(relate(p.code, def, { out }, { spend }), 3)) {
+        for (const a of take(relate(p.code, def, { out }, { spend, shared, info }), 3)) {
           if (a.free.length || a.residual.length) continue;
           const back = params.map((q) => toValue(a.values[q])) as Value[];
           if (!forward(back).some((v) => same(v, out))) problems.push(`backwards from ${key(out)}, ${name}(${back.map(key).join(", ")}) gives ${forward(back).map(key).join(" ")}`);
