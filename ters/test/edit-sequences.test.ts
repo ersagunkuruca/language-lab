@@ -23,6 +23,11 @@ const KEPT: { example: string; steps: string; row: string; open?: true }[] = [
   // past 2^28), while the files read it back as the number (saved.ts
   // numOf: a number while exact). Both now store a number to 2^53 (I450).
   { example: "buffer", steps: "copy 318 678", row: "I450" },
+  // turtle seed 20812 (nightly 12-25; seeds 20808, 20810 and 20811 broke
+  // the same way): a 1 typed where only a definition's input says its type
+  // keeps `digits: "1"` (typed.ts, I1110), which the files drop as a
+  // Float64 holds it, so the definition's hash changes when it is read back.
+  { example: "turtle", steps: "literal 801 895", row: "R17 §2", open: true },
 ];
 
 for (const [example, seed] of RUNS) test(`${example}: edit sequences keep their laws, and merge as files should (T18g, seed ${seed})`, () => {
