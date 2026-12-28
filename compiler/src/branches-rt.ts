@@ -1255,7 +1255,8 @@ function listed(g: Gpu, site: number, f: Fn, m: GpuMap, given: { items: unknown[
     mine.push(b);
   }
   if (!l.grid) return { n, bound: [[6, b]], mine, file: () => undefined };
-  const cells = Math.min(65536, Math.max(64, n));
+  // A cell an item, as many as the 128 MiB every WebGPU device binds hold.
+  const cells = Math.min(Math.max(64, n), Math.floor((134217728 / 4 - 8) / (l.grid.cap + 1)));
   const grid = bufferOf(g, site, (8 + cells * (l.grid.cap + 1)) * 4, STORAGE), span = bufferOf(g, site, 24, STORAGE | COPY_DST);
   mine.push(grid, span);
   return { n, bound: [[6, b], [7, grid]], mine, file: (enc, job) => {
