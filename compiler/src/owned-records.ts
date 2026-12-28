@@ -49,8 +49,8 @@ export function ownedRecords(ir: CoreIR, code: Code, info: Info, names: Record<I
   for (const d of types) {
     if (!wrote.has(d)) continue;
     for (const f of ir.funcs) { copyCaptures(ir, f, d); snapshot(f, d); }
-    d.owned = true;
   }
+  if (wrote.size) ir.written = new Set([...(ir.written ?? []), ...wrote]);
   return n;
 }
 
@@ -184,6 +184,6 @@ export function intoAsSets(ir: CoreIR): number {
     };
     f.body = go(f.body);
   }
-  for (const d of ir.records) if (d.owned) d.mutable = true;
+  for (const d of ir.written ?? []) d.mutable = true;
   return n;
 }

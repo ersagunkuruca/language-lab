@@ -206,5 +206,5 @@ test("records of several types are each written in place, not only the first typ
   assert.deepEqual(compiled, evaluator);
   const lowered = lowerScalar(code, info, names, [main], { data: true });
   ownedRecords(lowered, code, info, names, main);
-  assert.deepEqual(lowered.records.filter((d) => d.owned).map((d) => d.name).sort(), ["Second", "Third"]);
+  assert.deepEqual([...lowered.written ?? []].map((d) => d.name).sort(), ["Second", "Third"]);
 });

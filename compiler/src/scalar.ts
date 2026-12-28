@@ -251,7 +251,7 @@ export type SType = "f64" | "i32" | "int32" | "i64";
 // `mutable`: a box the lowering makes (W4d), whose one field a search sets.
 // `owned`: its values are written in place (owned-records.ts), so none is
 // made once and shared.
-export interface RType { key: string; name: string; def: Id; variant: Id; case?: string; fields: { name: string; t: LType }[]; mutable?: true; owned?: true }
+export interface RType { key: string; name: string; def: Id; variant: Id; case?: string; fields: { name: string; t: LType }[]; mutable?: true }
 // A data type with several cases, or one that contains itself (`data`).
 // A case's fields are in the order written.
 // `inner`: made by the lowering (a fold's stack), not the program's.
@@ -278,9 +278,7 @@ export type WType = "int" | "text" | "host";
 // `index`: its place in CoreIR.arrays, which the runtime's array
 // functions are named by (`array.push.a0`); `list`: List of its items,
 // when a job takes or gives one.
-// `leaves`: kept as a column per leaf field of its records, each of
-// this type (columns.ts `whole`, on JavaScript).
-export interface AType { key: string; name: string; item: LType; index: number; list: DType | null; leaves?: LType[]; narrow?: boolean[] }
+export interface AType { key: string; name: string; item: LType; index: number; list: DType | null }
 // std's Table (C63h): Map as a hash table, in C only, for Int and Text
 // keys (c.ts `tableC`); in C, keys that are data too (`dataKeys`, C243). `index`: its place in CoreIR.tables, which its
 // runtime functions are named by (`table.put.t0`); `entries`: each List
@@ -653,7 +651,12 @@ export interface DrawSite { site: number; at: Id; vertex: Id; fragment: Id; caps
 // `partSlots`: the registers records' parts are given back in
 // (call-parts.ts), each slot's type; `parts.out.<slot>…` writes them and
 // `parts.in.<slot>` reads one.
-export interface CoreIR { partSlots?: LType[]; stops?: { node: Id; def: Id; name?: string }[]; funcs: SFunc[]; refused: Map<Id, string>; records: RType[]; data: DType[]; arrays: AType[]; tables: TType[]; fns: FType[]; shapes: Shape[]; code: Code; info: Info; escapes: DType[]; rounded: Set<Id>; shader?: true; int32?: true; awayMaps?: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[] }[]; drawSites?: DrawSite[]; sharedSites?: { site: number; at: Id; how: string }[]; nearSites?: { at: Id; by: "grid" | "k-d tree" }[]; threadSites?: { e: SExpr; at: Id; how: string }[]; derived?: Map<string, FType>; intFields?: Map<string, (readonly [number, number] | null)[]>; columnItems?: Map<number, (x: Extract<SExpr, { k: "local" }>, j: Extract<SExpr, { k: "local" }>) => SExpr> }
+// `written`: the records some makes write in place (owned-records.ts).
+// `asColumns`: the arrays, by index, kept as a column per leaf field of
+// their records, each leaf's type, and which are Float32 (columns.ts, on
+// JavaScript). Here and not on the types: types are shared from one
+// compile to the next (ir-again.ts).
+export interface CoreIR { written?: ReadonlySet<RType>; asColumns?: ReadonlyMap<number, { leaves?: LType[]; narrow?: boolean[] }>; partSlots?: LType[]; stops?: { node: Id; def: Id; name?: string }[]; funcs: SFunc[]; refused: Map<Id, string>; records: RType[]; data: DType[]; arrays: AType[]; tables: TType[]; fns: FType[]; shapes: Shape[]; code: Code; info: Info; escapes: DType[]; rounded: Set<Id>; shader?: true; int32?: true; awayMaps?: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[] }[]; drawSites?: DrawSite[]; sharedSites?: { site: number; at: Id; how: string }[]; nearSites?: { at: Id; by: "grid" | "k-d tree" }[]; threadSites?: { e: SExpr; at: Id; how: string }[]; derived?: Map<string, FType>; intFields?: Map<string, (readonly [number, number] | null)[]>; columnItems?: Map<number, (x: Extract<SExpr, { k: "local" }>, j: Extract<SExpr, { k: "local" }>) => SExpr> }
 
 class Refused extends Error {}
 // A closure of a function type, at `key`, gives several answers: lowering

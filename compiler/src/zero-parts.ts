@@ -30,7 +30,7 @@
 // Then each value is held in a record of only its masked parts (L43f2,
 // narrowing below): half the time of every part, all told.
 
-import { readValue, readsIn, typesOf } from "./ir-again.ts";
+import { changesTypes, readValue, readsIn, typesOf } from "./ir-again.ts";
 import type { Id } from "../../ters/src/model.ts";
 import { algebrasOf, type Algebra } from "../../ters/src/lang/grades.ts";
 import { EMBEDDING } from "../../ters/src/lang/std.ts";
@@ -948,6 +948,7 @@ function zeroPartsIn(ir0: CoreIR, roots: number[], algebras: Map<Id, Algebra>): 
         if (isRecord(t0)) t0.fields.forEach((x, i) => { const A = baseOf(x.t); if (A) for (const o of list) sets.push([(o as RType).fields[i], narrow(A, maskOf(fieldOf(J, i), A))]); });
         else t0.cases.forEach((c, ci) => c.fields.forEach((x, i) => { const A = baseOf(x.t); if (A) for (const o of list) sets.push([(o as DType).cases[ci].fields[i], narrow(A, maskOf(caseField(J, ci, i), A))]); }));
       }
+      if (sets.some(([x, t]) => x.t !== t)) changesTypes();
       for (const [x, t] of sets) x.t = t;
       // A closure's captures, from what every closure of its shape
       // captured; the runtime's closures (its solver reads them) keep all.
