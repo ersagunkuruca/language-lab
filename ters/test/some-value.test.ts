@@ -1,0 +1,71 @@
+// Whether some value makes a condition true (relate.ts decided, L436): yes
+// and no only where that is certain, and unknown for what the solver leaves
+// open. It said yes to everything left open.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { NodeOf } from "../src/model.ts";
+import { infer } from "../src/lang/infer.ts";
+import { base, baseNames, checkOptions } from "../src/lang/load.ts";
+import { LIBRARY } from "../src/lang/library.ts";
+import { decided } from "../src/lang/relate.ts";
+import { newDefinition } from "../src/lang/toplevel.ts";
+import * as T from "../../editor/typed.ts";
+
+function some(condition: string): string {
+  const made = newDefinition(LIBRARY.code, baseNames({}), "asked", { kind: "function", params: [] });
+  assert.ok(made.ok);
+  const def = made.code.defs.at(-1)!, hole = (made.code.nodes[(made.code.nodes[def] as NodeOf<"def">).body!] as NodeOf<"lambda">).body;
+  const r = T.fillValue(made.code, made.names, T.infer(made.code, baseNames(made.names)), hole, `for some(${condition})`, def);
+  assert.ok(r.ok, r.ok ? "" : r.reason);
+  const code = r.code, names = baseNames(r.names), info = infer(code, names, undefined, checkOptions);
+  const call = code.nodes[hole];
+  assert.ok(call?.kind === "call" && call.args);
+  const lambda = call.args[0]!;
+  assert.equal(code.nodes[lambda]?.kind, "lambda");
+  return decided(code, { k: "closure", lambda, env: null }, { info, names });
+}
+
+const CASES: Record<string, [string, string][]> = {
+  "fractions": [
+    ["(x) => x > 3.5 and x < 2.5", "no"],
+    ["(x) => x > 2.5 and x < 3.5", "yes"],
+    ["(x) => x > 2.5 and x < 2.5", "no"],
+    ["(x) => x >= 2.5 and x <= 2.5", "yes"],
+    ["(x) => not (x = 3.5)", "yes"],
+    ["(x) => not (x = 3.5) and not (x < 3.5) and not (x > 3.5)", "no"],
+    ["(x, y) => x + y = 10.5", "yes"],
+    ["(x, y) => x + y = 10.5 and x < 1.5 and y < 9.0", "no"],
+    ["(x, y) => x + y = 10.5 and x < 1.5 and y < 9.5", "yes"],
+  ],
+  "Ints": [
+    ["(x) => x > 3 and x < 5", "yes"],
+    ["(x) => x > 3 and x < 4", "no"],
+    ["(x) => x * 2 > 3 and x * 2 < 5", "yes"],
+    ["(x) => x * 2 > 4 and x * 2 < 6", "no"],
+    ["(x) => not (x = 3) and x > 2 and x < 4", "no"],
+    ["(x) => not (x = 3) and x > 2 and x < 5", "yes"],
+    ["(x, y) => 2 * x + 2 * y = 1", "no"],
+    ["(x, y) => 2 * x + 2 * y = 4", "yes"],
+    ["(x, y) => x + y = 10 and x < y", "yes"],
+    ["(x, y) => 3 * x + 5 * y = 1 and x > 0 and y > 0", "no"],
+  ],
+  "Float64s": [
+    ["(x) => x > as float64(3.5) and x < as float64(2.5)", "no"],
+    ["(x) => x > as float64(2.5) and x < as float64(3.5)", "yes"],
+    ["(x, y) => x + y = as float64(10.5) and x < as float64(1.5) and y < as float64(8.5)", "no"],
+  ],
+  "what isn't linear": [
+    ["(x) => x * x < -1.5", "no"],
+    ["(x, y) => x * x + y * y = -1", "no"],
+    ["(x) => x * x < 1.5", "unknown"],
+    ["(x, y) => x * x + y * y = 25", "unknown"],
+  ],
+  "other values": [
+    ["(x) => x = x", "yes"],
+    ["(x) => join text(x, \"a\") = \"ba\"", "yes"],
+    ["(x) => join text(x, \"a\") = \"bb\"", "no"],
+  ],
+};
+for (const [kind, cases] of Object.entries(CASES)) test(`some value: ${kind}`, () => {
+  assert.deepEqual(cases.map(([c]) => [c, some(c)]), cases);
+});

@@ -177,7 +177,8 @@ type Wait =
   | { k: "range"; n: Term; out: Term }
   // Runs `then` once `ready` says enough is known. `on`, when given, is
   // what `ready` reads, so the wait can sleep until one of them changes.
-  | { k: "later"; ready: (s: State) => boolean; then: Goal; text: string; on?: Term[] };
+  // `less`, on a wait for a < b with `on` its two sides, is its answer.
+  | { k: "later"; ready: (s: State) => boolean; then: Goal; text: string; on?: Term[]; less?: Term };
 
 // `spend` is the search's step budget, carried in the state so the
 // equation solver, which runs outside the interpreter, spends from it too.
@@ -1130,17 +1131,18 @@ function exactRoots(eqs: Eq[], floats = false): { x: string; roots: Algebraic[] 
 // is in the others. `bent`: the equations that aren't linear. `never`: two of
 // them can't both hold. `floats` as in exactRoots.
 type Row = Map<string, Frac>; // "" is the constant; the row is 0
+const timesFrac = (a: Frac, b: Frac) => lowest(a[0] * b[0], a[1] * b[1]);
+const plusRow = (a: Row, b: Row, by: Frac): Row => {
+  const out = new Map(a);
+  for (const [x, c] of b) {
+    const d = timesFrac(c, by), o = out.get(x) ?? [0n, 1n], sum = lowest(o[0] * d[1] + d[0] * o[1], o[1] * d[1]);
+    if (sum[0] === 0n) out.delete(x); else out.set(x, sum);
+  }
+  return out;
+};
+const scaledRow = (a: Row, by: Frac) => plusRow(new Map(), a, by);
 function straightened(eqs: Eq[], floats = false): { rows: { x: string; row: Row }[]; bent: Eq[]; never?: string } {
-  const one: Frac = [1n, 1n], times = (a: Frac, b: Frac) => lowest(a[0] * b[0], a[1] * b[1]);
-  const plus = (a: Row, b: Row, by: Frac): Row => {
-    const out = new Map(a);
-    for (const [x, c] of b) {
-      const d = times(c, by), o = out.get(x) ?? [0n, 1n], sum = lowest(o[0] * d[1] + d[0] * o[1], o[1] * d[1]);
-      if (sum[0] === 0n) out.delete(x); else out.set(x, sum);
-    }
-    return out;
-  };
-  const scaled = (a: Row, by: Frac) => plus(new Map(), a, by);
+  const one: Frac = [1n, 1n], plus = plusRow, scaled = scaledRow;
   const constant = (a: Row): Frac | null => (a.size === 0 ? [0n, 1n] : a.size === 1 && a.has("") ? a.get("")! : null);
   const rowOf = (e: Expr): Row | null => {
     if (e.k === "num") { const f = e.at ? Alg.asFraction(e.at) : Number.isInteger(e.v) ? [BigInt(e.v!), 1n] as Frac : floats && Number.isFinite(e.v) ? fractionOf(e.v!) : null; return f && scaled(new Map([["", f]]), one); }
@@ -1968,6 +1970,8 @@ export function interpreter(given: Code, opts: Options = {}) {
       // drop(range(x), 1) = [1, 2] listed nothing.
       const n = nodes[e.node] as Call, h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined, body = t?.kind === "def" ? t.body : undefined;
       const ins = n.args.map((a) => sl(f, a)), answer = sl(f, n.id), there = (a: Term, s: State) => !(walk(a, s) instanceof LVar);
+      // A fraction's < waits on its own, as a builtin does (L436).
+      if (body && body === fractionLess) return g;
       const undone = (s: State) => !!body && (((body === reverseDef || body === sortDef || body === numberedDef) && ins.length === 1) || ((body === appendDef || body === mapDef) && ins.length === 2)
         || (body === dropDef && ins.length === 2 && there(ins[1], s)) || (body === zippedDef && ins.length === 2 && ins.some((a) => there(a, s))));
       const ready = (s: State) => from.every((a) => there(a, s)) || (there(answer, s) && undone(s));
@@ -2424,7 +2428,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (f.k === "closure" && fractionLess !== undefined && f.lambda === fractionLess && args.length === 2) {
       const value = (t: Term, s: State): Q | undefined => { const g = ground(t, s); return isData(g) && g.tag === ratio ? [g.fields[0] as Int, g.fields[1] as Int] : undefined; };
       return wait({
-        k: "later", text: "fraction less than", on: args, ready: (s) => args.every((t) => value(t, s)), then: (s) => {
+        k: "later", text: "fraction less than", less: out, on: args, ready: (s) => args.every((t) => value(t, s)), then: (s) => {
           const [[p, q], [r, t]] = args.map((x) => value(x, s)!);
           return eq(out, boolT(BigInt(intMul(p, t)) < BigInt(intMul(r, q))))(s);
         },
@@ -4584,7 +4588,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       // Algebraic + − · −x is also an equation, solved exactly: so
       // x · x = 2 at Algebraic gives −√2 and √2 (EXACT-REALS.md step 3).
       const g = wait({
-        k: "later", text: id, on: args, ready: (s) => args.every((a) => known(a, s)), then: (s) => {
+        k: "later", text: id, on: args, less: id === INT_OPS.less ? out : undefined, ready: (s) => args.every((a) => known(a, s)), then: (s) => {
           const xs = args.map((a) => toValue(deep(a, s))!);
           return disj(...many(...xs).map((v: Value) => eq(out, fromValue(v))))(s);
         },
@@ -4647,7 +4651,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
     if (many) {
       return wait({
-        k: "later", text: id, on: args, ready: (s) => args.every((a) => known(a, s)), then: (s) => {
+        k: "later", text: id, on: args, less: id === INT_OPS.less ? out : undefined, ready: (s) => args.every((a) => known(a, s)), then: (s) => {
           const xs = args.map((a) => toValue(deep(a, s))!);
           return disj(...many(...xs).map((v: Value) => eq(out, fromValue(v))))(s);
         },
@@ -5060,13 +5064,156 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
   if (read && !answers) opts.stuck!(read);
 }
 
-// Does some value make f true? This is `for some` run forward.
-export function satisfiable(code: Code, f: unknown, opts: Options = {}): boolean {
+// Whether some value makes f true (`for some` run forward): "yes" where one
+// is there, "no" where none can be, and "unknown" where what the solver left
+// waiting isn't settled here. Each way f can be true leaves equations and
+// comparisons, and linear ones are decided exactly: the comparisons by
+// leaving out one unknown at a time (Fourier and Motzkin's elimination, as
+// CLP(Q) decides them), and between Ints as Pugh's Omega test does, where
+// that is exact.
+export type Decided = "yes" | "no" | "unknown";
+export function decided(code: Code, f: unknown, opts: Options = {}): Decided {
   opts = budgeted(opts);
   const it = interpreter(code, opts);
   const [[x], s] = freshVars({ sub: new Sub(), eqs: [], waits: [], next: 0, spend: opts.spend, work: opts.work }, 1);
-  for (const _ of pull(it.apply(fromValue(f), [x], boolT(true))(s))) return true;
-  return false;
+  let open = 0;
+  for (const st of pull(it.apply(fromValue(f), [x], boolT(true))(s))) {
+    const d = decidedWay(st, x);
+    if (d === "yes") return d;
+    // A search without end that never settles one is unknown too.
+    if (d === "unknown" && ++open >= OPEN_WAYS) break;
+  }
+  return open ? "unknown" : "no";
+}
+// A row that is at least 0, or more than 0 where `strict`.
+interface Limit { row: Row; strict: boolean }
+// Waits that an equation beside them says too.
+const SAID_BY_EQUATION = new Set(["add", "subtract", "multiply", "negate", "add fractions", "subtract fractions", "multiply fractions", "divide fractions", "negate fraction"]);
+function decidedWay(st: State, x: Term): Decided {
+  const eqs = everyEq(st), sides: { a: Expr; b: Expr; k: "<" | "≤" | "≠" }[] = [];
+  const said = (t: Term): Expr | null => {
+    const v = walk(t, st);
+    return v instanceof LVar ? evar(`?${v.n}`) as Expr : typeof v === "number" ? enum_(v) as Expr
+      : typeof v === "bigint" ? { ...(enum_(Number(v)) as Expr), at: Alg.fraction(v, 1n) } : isRatio(v) ? ratioExpr(v, st) : null;
+  };
+  const reads = eqs.map((e) => new Set([...varsOf(e.lhs), ...varsOf(e.rhs)]));
+  // Everything that waits said below, so that nothing is left to forbid a
+  // value.
+  let all = !st.counts?.length && !st.spans?.length, whole = eqs.some((e) => e.whole), part = eqs.some((e) => !e.whole), float = eqs.some((e) => !e.whole && !e.exact);
+  for (const w of everyWait(st)) {
+    const test = w.k === "test" && (w.text === "<" || w.text === "≥" || w.text === "≠");
+    if (test || (w.k === "later" && w.less)) {
+      const [a, b] = (w.k === "test" ? w.args : w.on!).map(said), o = w.k === "later" ? walk(w.less!, st) : null;
+      const k = w.k === "test" ? w.text : isData(o) ? (o.tag === TRUE ? "<" : "≥") : null;
+      if (!a || !b || !k) { all = false; continue; }
+      sides.push(k === "≥" ? { a: b, b: a, k: "≤" } : { a, b, k: k as "<" | "≠" });
+      if (k === "≠") continue;
+      if (w.k === "test") part = float = true; else if (w.text === INT_OPS.less) whole = true; else part = true;
+    } else if (w.k === "later" && w.on && (SAID_BY_EQUATION.has(w.text) || w.text === INT_OPS.add || w.text === INT_OPS.sub || w.text === INT_OPS.mul)) {
+      const on = unknownsIn(w.on, st).map((n) => `?${n}`);
+      if (!reads.some((r) => on.every((n) => r.has(n)))) all = false;
+    } else all = false;
+  }
+  if (!eqs.length && !sides.length) return all ? "yes" : "unknown";
+  // Two unknowns that differ and nothing else says what kind they are: of
+  // Bools, three can't.
+  if (!whole && !part && sides.some(({ a, b }) => a.k === "var" && b.k === "var")) all = false;
+  const { eqs: left, limits } = tidied(eqs, { value: deep(x, st) }, sides.map(({ a, b }) => ({ lhs: b, rhs: a })));
+  // What isn't linear is an unknown of its own, a square at least 0: where
+  // even that has no value, neither has the whole.
+  const squares = new Set<string>();
+  const flat = (e: Expr): Expr => {
+    if (e.k !== "call") return e;
+    const args = e.args!.map(flat), at = { ...e, args }, open = args.map((a) => varsOf(a).size > 0);
+    if (["add", "sub", "neg"].includes(e.f!) || !open.includes(true) || (e.f === "mul" && !(open[0] && open[1])) || (e.f === "div" && !open[1])) return at;
+    const name = `#${eshow(e)}`, n = args[1];
+    if ((e.f === "mul" && eshow(args[0]) === eshow(args[1])) || (e.f === "pow" && n?.k === "num" && n.v! % 2 === 0)) squares.add(name);
+    all = false;
+    return evar(name) as Expr;
+  };
+  const flatEq = (e: Eq): Eq => ({ lhs: flat(e.lhs), rhs: flat(e.rhs) }), flats = left.map(flatEq);
+  const rowOf = (e: Eq): Row | null => {
+    const row = straightened([{ lhs: ecall("sub", e.lhs, e.rhs) as Expr, rhs: evar(LIMIT) as Expr }], true).rows[0]?.row, c = row?.get(LIMIT);
+    if (!row || !c) return null;
+    const out = scaledRow(row, lowest(-c[1], c[0]));
+    out.delete(LIMIT);
+    return out;
+  };
+  const loose = flats.map(rowOf), over = limits.map(flatEq).map(rowOf);
+  if (loose.includes(null) || over.includes(null)) return "unknown";
+  const floor: Limit[] = [...squares].map((n) => ({ row: new Map([[n, [1n, 1n]]]), strict: false }));
+  const kept: Limit[] = [], apart: Row[] = [];
+  over.forEach((row, i) => { if (sides[i].k === "≠") apart.push(row!); else kept.push({ row: row!, strict: sides[i].k === "<" }); });
+  // Float64s round: only what stays impossible a little to each side is.
+  if (float) {
+    const near = (row: Row): Row => { const c = row.get("") ?? [0n, 1n]; return plusRow(row, new Map([["", [1n, 1n]]]), lowest((c[0] < 0n ? -c[0] : c[0]) + c[1], c[1] * 1000000000n)); };
+    const slack = [...loose.flatMap((r) => [r!, scaledRow(r!, [-1n, 1n])]), ...kept.map((l) => l.row)].map((r) => ({ row: near(r), strict: false }));
+    if (feasible([...floor, ...slack], false) === "no") return "no";
+  }
+  const { rows, never } = straightened(flats, true);
+  if (never !== undefined) return float ? "unknown" : "no";
+  const mixed = whole && part, ints = whole && !part;
+  // 2 · x + 2 · y = 1 has no whole answer: what divides every factor must
+  // divide the rest.
+  if (ints) for (const l of loose) {
+    const row = integral(l!), factors = common(row);
+    if (factors !== 0n && (row.get("") ?? [0n])[0] % factors !== 0n) return "no";
+  }
+  // Pinned by whole factors, an unknown is whole when the others are. A
+  // single equation has its answers by the divisor above.
+  if (ints && !rows.every(({ row }) => [...row.values()].every(([, d]) => d === 1n)) && (loose.length > 1 || sides.length)) all = false;
+  const put = (row: Row): Row => { for (const p of rows) { const k = row.get(p.x); if (k) row = plusRow(row, p.row, [-k[0], k[1]]); } return row; };
+  const base = [...floor, ...kept].map((l) => ({ ...l, row: put(l.row) })), differ = apart.map(put);
+  const ask = (more: Limit[]) => feasible([...base, ...more], ints || !part);
+  const either = (row: Row): Limit[] => [{ row, strict: true }, { row: scaledRow(row, [-1n, 1n]), strict: true }];
+  // Between fractions what is left is convex, so it is inside none of what
+  // it must differ from or it is inside one. Of Ints each side is tried.
+  const whether = (i: number, more: Limit[]): Decided => i === differ.length ? ask(more) : anyOf(either(differ[i]).map((l) => () => whether(i + 1, [...more, l])));
+  const found: Decided = part ? differ.reduce<Decided>((d, row) => d === "yes" ? anyOf(either(row).map((l) => () => ask([l]))) : d, ask([]))
+    : differ.length > 6 ? (ask([]) === "no" ? "no" : "unknown") : whether(0, []);
+  return found === "no" ? (float ? "unknown" : "no") : found === "yes" && all && !mixed ? "yes" : "unknown";
+}
+const LIMIT = "?limit", OPEN_WAYS = 200;
+const anyOf = (asks: (() => Decided)[]): Decided => {
+  let open = false;
+  for (const ask of asks) { const d = ask(); if (d === "yes") return d; open ||= d === "unknown"; }
+  return open ? "unknown" : "no";
+};
+// A row times what makes every number in it whole, and what divides all its
+// unknowns' factors.
+const integral = (row: Row): Row => scaledRow(row, [[...row.values()].reduce((m, [, d]) => (m * d) / gcdBig(m, d), 1n), 1n]);
+const common = (row: Row): bigint => [...row].reduce((g, [x, [c]]) => (x === "" ? g : gcdBig(g, c)), 0n);
+// Whether numbers, Ints where `ints`, keep every limit.
+function feasible(limits: Limit[], ints: boolean): Decided {
+  // Whole numbers: n · x + c > 0 is n · x + c ≥ 1, and then divided by what
+  // divides every factor, rounding down.
+  const tight = ({ row, strict }: Limit): Limit => {
+    if (!ints) return { row, strict };
+    const at = integral(row), g = common(at), c = (at.get("") ?? [0n])[0] - (strict ? 1n : 0n);
+    if (g === 0n) return { row, strict };
+    const down = (c - (((c % g) + g) % g)) / g, out: Row = new Map([...at].filter(([x]) => x !== "").map(([x, [k]]) => [x, [k / g, 1n] as Frac]));
+    if (down !== 0n) out.set("", [down, 1n]);
+    return { row: out, strict: false };
+  };
+  let exact = true;
+  limits = limits.map(tight);
+  for (;;) {
+    const names = [...new Set(limits.flatMap(({ row }) => [...row.keys()]))].filter((k) => k !== "");
+    if (!names.length) return limits.some(({ row, strict }) => { const c = (row.get("") ?? [0n])[0]; return strict ? c <= 0n : c < 0n; }) ? "no" : exact ? "yes" : "unknown";
+    const sign = (l: Limit, x: string) => l.row.get(x)?.[0] ?? 0n;
+    const split = names.map((x) => ({ x, more: limits.filter((l) => sign(l, x) > 0n), less: limits.filter((l) => sign(l, x) < 0n) }));
+    // Leaving out a whole unknown is exact where its factor is 1 on one side.
+    const plain = ({ x, more, less }: typeof split[number]) => !ints || more.every((l) => sign(l, x) === 1n) || less.every((l) => sign(l, x) === -1n);
+    const { x, more, less } = split.reduce((a, b) => (plain(a) !== plain(b) ? (plain(a) ? a : b) : a.more.length * a.less.length <= b.more.length * b.less.length ? a : b));
+    exact &&= plain({ x, more, less });
+    const next = limits.filter(({ row }) => !row.has(x));
+    if (next.length + more.length * less.length > 400) return "unknown";
+    for (const a of more) for (const b of less) {
+      const p = a.row.get(x)!, q = b.row.get(x)!;
+      next.push(tight({ row: plusRow(scaledRow(a.row, lowest(p[1], p[0])), b.row, lowest(-q[1], q[0])), strict: a.strict || b.strict }));
+    }
+    limits = next;
+  }
 }
 
 // Each way f can be true, as text, and how many of its unknowns can still be
@@ -5096,6 +5243,7 @@ export function* leftOpen(code: Code, f: unknown, opts: Options = {}): Generator
   }
 }
 // One of them as the pair the builtin gives.
+export const satisfiable = (code: Code, f: unknown, opts: Options = {}): boolean => decided(code, f, opts) !== "no";
 export const leftOpenValue = (w: { text: string; free: number | null }): Value => ({ tag: PAIR_V, fields: [w.text, w.free === null ? { tag: NONE, fields: [] } : { tag: SOME, fields: [w.free] }] });
 // The ways f can be true, each with the equations and limits it leaves. Kept
 // with f, as they don't depend on what is asked to be near: a drag asks the
@@ -5110,22 +5258,23 @@ function waysOf(code: Code, f: unknown, given: Options): { x: Term; ways: Way[] 
   const opts = budgeted(given), it = interpreter(code, opts);
   const [[x], s] = freshVars({ sub: new Sub(), eqs: [], waits: [], next: 0, spend: opts.spend, work: opts.work }, 1);
   const ways: Way[] = [];
-  for (const st of pull(it.apply(fromValue(f), [x], boolT(true))(s))) {
-    const said = (t: Term): Expr | null => { const v = walk(t, st); return v instanceof LVar ? evar(`?${v.n}`) as Expr : typeof v === "number" ? enum_(v) as Expr : null; };
-    const strict: boolean[] = [], bounds: Eq[] = [], waits = everyWait(st);
-    for (const w of waits) {
-      if (w.k !== "test" || (w.text !== "<" && w.text !== "≥")) continue;
-      const [a, b] = w.args.map(said);
-      if (!a || !b) continue;
-      strict.push(w.text === "<");
-      bounds.push(w.text === "<" ? { lhs: b, rhs: a } : { lhs: a, rhs: b });
-    }
-    const { eqs: left, limits } = tidied(everyEq(st), { value: deep(x, st) }, bounds);
-    ways.push({ st, left, limits, strict, only: bounds.length === waits.length && !st.bounds?.length && !st.spans?.length, solvers: {} });
-  }
+  for (const st of pull(it.apply(fromValue(f), [x], boolT(true))(s))) ways.push(wayOf(st, x));
   // Not where steps are counted: the second time would count fewer.
   if (!opts.spend) keptWays.set(f as object, { code, x, ways });
   return { x, ways };
+}
+function wayOf(st: State, x: Term): Way {
+  const said = (t: Term): Expr | null => { const v = walk(t, st); return v instanceof LVar ? evar(`?${v.n}`) as Expr : typeof v === "number" ? enum_(v) as Expr : null; };
+  const strict: boolean[] = [], bounds: Eq[] = [], waits = everyWait(st);
+  for (const w of waits) {
+    if (w.k !== "test" || (w.text !== "<" && w.text !== "≥")) continue;
+    const [a, b] = w.args.map(said);
+    if (!a || !b) continue;
+    strict.push(w.text === "<");
+    bounds.push(w.text === "<" ? { lhs: b, rhs: a } : { lhs: a, rhs: b });
+  }
+  const { eqs: left, limits } = tidied(everyEq(st), { value: deep(x, st) }, bounds);
+  return { st, left, limits, strict, only: bounds.length === waits.length && !st.bounds?.length && !st.spans?.length, solvers: {} };
 }
 // The value nearest to `to` that makes f true (L424e, std.ts nearest), all
 // its parts Float64s. Each way f can be true leaves equations between its
