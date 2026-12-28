@@ -256,3 +256,30 @@ export function passesAgain(place: string, given: CoreIR, run: (ir: CoreIR) => C
   kept.set(place, { changed, given: snapshot, types: t.text, tokens, out: copied(out), reads, made });
   return out;
 }
+
+// Whether a and b, on the same types, say the same.
+function alike(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return Object.is(a, b);
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!alike(a[i], b[i])) return false;
+    return true;
+  }
+  if (isType(a) || isType(b) || Array.isArray(b) || a.constructor !== b.constructor || a instanceof Map || a instanceof Set) return false;
+  const x = a as Record<string, unknown>, y = b as Record<string, unknown>;
+  let n = 0;
+  for (const k in x) { if (!alike(x[k], y[k])) return false; n++; }
+  for (const _ in y) n--;
+  return n === 0;
+}
+// Each function's body the last compile's at this place where they say the
+// same, so what a pass kept of a body is found again.
+const settledAt = keptMap<string, SExpr[]>();
+export const settled = { same: 0, of: 0 };
+export function settle(place: string, ir: CoreIR): void {
+  const was = settledAt.get(place);
+  if (was) ir.funcs.forEach((f, i) => { if (was[i] && alike(f.body, was[i])) { f.body = was[i]; settled.same++; } settled.of++; });
+  if (settledAt.size >= 8 && !was) settledAt.clear();
+  settledAt.set(place, ir.funcs.map((f) => f.body));
+}

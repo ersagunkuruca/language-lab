@@ -36,6 +36,7 @@
 // don't count as lending it to their answer (none of them keeps what it
 // read).
 
+import { bodyFacts } from "./body-facts.ts";
 import { kids, isArray, mapLocals, type CoreIR, type LType, type SExpr, type SFunc } from "./scalar.ts";
 import { isLocal } from "./sexpr.ts";
 
@@ -51,7 +52,12 @@ export interface ItemTakes {
   taken: Map<SExpr, SExpr | null>;
   // The reads of such arrays (`item at` calls) not lending the array.
   quiet: Set<SExpr>;
+  // Each function's own part of these, by a number: the same one only
+  // where it is the same.
+  of: number[];
 }
+type ItemsOf = Omit<ItemTakes, "of"> & { id: number };
+let itemsMade = 0;
 
 // The index of an item read or a replace, written so that the same text
 // is the same number wherever it is in the function (lets bind once).
@@ -89,7 +95,9 @@ function shapes(ir: CoreIR) {
     if (e.k === "call" && !e.cps && replacer[e.fn]) return e.args;
     return null;
   };
-  return { read, replace };
+  // What a call of function c is to these (body-facts.ts).
+  const calledAs = (c: number): string => (itemAt[c] ? "i" : replacer[c] ? "r" : "");
+  return { read, replace, calledAs };
 }
 
 // The checks distinctTakes puts around a function's reads and replaces:
@@ -106,7 +114,8 @@ export function movedChecks(by: ReadonlyMap<SExpr, SExpr>): void {
 // plain: a type holding nothing written in place (holders.ts).
 export function itemTakes(ir: CoreIR, plain: (t: LType | undefined) => boolean): ItemTakes {
   const { funcs } = ir;
-  const { read, replace } = shapes(ir);
+  const { read, replace, calledAs } = shapes(ir);
+  const facts = bodyFacts(ir);
   // Parameters only looked at: their plain fields read, or handed on to
   // such parameters (to a fixpoint, from every one).
   const peeks = funcs.map((g) => g.params.map(() => true));
@@ -123,13 +132,17 @@ export function itemTakes(ir: CoreIR, plain: (t: LType | undefined) => boolean):
     if (e.k === "call" && !e.cps) return e.args.every((a, j) => (isLocal(a, y) ? peeks[e.fn]?.[j] === true : looked(a, y)));
     return kids(e).every((k) => looked(k, y));
   };
+  const peeked = (fns: number[]) => fns.map((c) => peeks[c]?.map(Number).join("") ?? "").join();
   for (let changed = true; changed; ) {
     changed = false;
-    funcs.forEach((g, i) => g.params.forEach((_, j) => { if (peeks[i][j] && !looked(g.body, j)) { peeks[i][j] = false; changed = true; } }));
+    funcs.forEach((g, i) => {
+      const f = facts(i), now = f.at(`peeks ${peeked(f.named.fns)}`, () => g.params.map((_, j) => looked(g.body, j)));
+      now.forEach((ok, j) => { if (peeks[i][j] && !ok) { peeks[i][j] = false; changed = true; } });
+    });
   }
-  const taken = new Map<SExpr, SExpr | null>(), quiet = new Set<SExpr>();
+  let taken = new Map<SExpr, SExpr | null>(), quiet = new Set<SExpr>();
   const uses = (e: SExpr, y: number): number => (e.k === "local" && e.i === y ? 1 : 0) + kids(e).reduce((n, k) => n + uses(k, y), 0);
-  funcs.forEach((g) => {
+  const takesOf = (g: SFunc) => {
     takesIn(g, g.body);
     // And each side of a check that two indices differ, as a function of
     // its own: the array used nowhere else.
@@ -138,10 +151,25 @@ export function itemTakes(ir: CoreIR, plain: (t: LType | undefined) => boolean):
       if (d && e.k === "if") { takesIn(g, e.then, d, e); takesIn(g, e.else, undefined, e); return; }
       kids(e).forEach(look);
     })(g.body);
+  };
+  const all: ItemTakes = { taken: new Map(), quiet: new Set(), moved: new Set(), movedReads: new Set(), of: [] };
+  funcs.forEach((g, i) => {
+    const f = facts(i), make = (): ItemsOf => {
+      taken = new Map(); quiet = new Set();
+      const moved = new Set<string>(), movedReads = new Set<SExpr>();
+      takesOf(g);
+      moves(g, i, moved, movedReads, looked);
+      return { id: ++itemsMade, taken, quiet, moved, movedReads };
+    };
+    // (Where some records are written in place already, which is by type.)
+    const one = ir.written ? make() : f.at(`takes ${peeked(f.named.fns)} ${f.named.fns.map(calledAs).join()}`, make);
+    one.taken.forEach((v, e) => all.taken.set(e, v));
+    one.quiet.forEach((e) => all.quiet.add(e));
+    one.moved.forEach((e) => all.moved.add(e));
+    one.movedReads.forEach((e) => all.movedReads.add(e));
+    all.of.push(one.id);
   });
-  const moved = new Set<string>(), movedReads = new Set<SExpr>();
-  funcs.forEach((g, i) => moves(g, i, moved, movedReads, looked));
-  return { taken, quiet, moved, movedReads };
+  return all;
 
   function takesIn(g: SFunc, root: SExpr, differ?: [SExpr, SExpr], check?: SExpr & { k: "if" }): void {
     // The reads (by array local) and the chains of replaces.
