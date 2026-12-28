@@ -40,6 +40,13 @@ export function answeredEffects(code: Code, hostHas: (op: Id) => boolean): Set<I
 // definitions by name.
 export const jsHostHas = (hosts: Hosts | undefined) => (op: Id) => typeof hosts?.[op] === "function";
 export const cHostHas = (c: string | undefined) => (op: Id) => !!c && new RegExp(`\\b${hostCName(op)}\\s*\\(`).test(c);
+// Which input the host's own code names `name`, read off its function's
+// definition; -1 when none. By the host file's name, not the program's,
+// where renaming an input changes nothing (I9015).
+export const cHostInput = (c: string, name: string) => (op: Id): number => {
+  const m = new RegExp(`\\b${hostCName(op)}\\s*\\(([^(){};]*)\\)[^(){};]*\\{`).exec(c);
+  return m ? m[1].split(",").findIndex((p) => new RegExp(`\\b${name}\\s*$`).test(p)) : -1;
+};
 
 // Whether a function of this type performs only answered effects.
 export function supported(t: Type | undefined, code: Code, answered: Set<Id>): boolean {

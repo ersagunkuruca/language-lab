@@ -60,7 +60,7 @@ import { bundle } from "../src/io.ts";
 import { answersAgain, checkedTests, checksAgain, compiledValue, mainCall, mainDiffers, runMainIn, runTests, savedFrom, testsIn, type Again, type Called, type Failure, type Saved } from "../src/lang/tests.ts";
 import { representationLaws } from "../src/lang/rep-laws.ts";
 import { embeddingLaws } from "../src/lang/embed-laws.ts";
-import { answeredEffects, answerSupports, cHostHas, jsHostHas } from "../src/lang/supports.ts";
+import { answeredEffects, answerSupports, cHostHas, cHostInput, jsHostHas } from "../src/lang/supports.ts";
 import { nativeViews } from "../src/lang/native-views.ts";
 import { effectOfOperation, hostCName, hostSkeleton, hostSkeletonC, hostSkeletonJava, ownOperations, type Hosts } from "../src/lang/hosts.ts";
 import { evaluatorHash, readKept, resultKeys, writeKept } from "./checks.ts";
@@ -731,14 +731,15 @@ const hosts: Hosts | undefined = hostFile && existsSync(hostFile) ? (await impor
 function answeredHere(q: Program): Program {
   if (!["run", "compile", "native", "wasi", "build-web", "build-app", "build-native-app"].includes(command)) return q;
   const hostText = (f: string) => { const at = existsSync(path) && statSync(path).isDirectory() ? join(path, "hosts", f) : ""; return at && existsSync(at) ? readFileSync(at, "utf8") : ""; };
+  const app = command === "build-native-app" ? hostText("c.c") + (rest.includes("--windows") ? "" : "\n" + hostText(rest.includes("--ios") ? "ios.m" : rest.includes("--macos") ? "macos.m" : "android.java")) : "";
   const has = command === "native" ? cHostHas(hostText("c.c"))
-    : command === "build-native-app" ? cHostHas(hostText("c.c") + (rest.includes("--windows") ? "" : "\n" + hostText(rest.includes("--ios") ? "ios.m" : rest.includes("--macos") ? "macos.m" : "android.java")))
+    : command === "build-native-app" ? cHostHas(app)
     : command === "wasi" ? () => false
     : jsHostHas(hosts);
   const asked = answerSupports(q.code, q.info, answeredEffects(q.code, has));
   // A view of the platform's own, as the element the shell draws it in
   // (native-views.ts, L235).
-  const code = command === "build-native-app" ? nativeViews(asked ?? q.code, q.names, has) ?? asked : asked;
+  const code = command === "build-native-app" ? nativeViews(asked ?? q.code, q.names, has, cHostInput(app, "height")) ?? asked : asked;
   if (!code) return q;
   const info = infer(code, q.names, undefined, q.options);
   return { ...q, code, info, reps: representationsIn(code, info, q.names, q.own) };

@@ -9,8 +9,9 @@
 // sees that tag and calls Hosts' method with the inputs read back as its
 // parameters' types, and places the View it gives. The view is as wide as
 // its box and, as Android's views don't say their height to the C layout,
-// as high as the operation's input named `height` says (CSS px), else
-// 240.
+// as high as the input the host's method names `height` says (CSS px),
+// else 240. It is the host file's name for it, so renaming the
+// operation's own input changes nothing.
 
 import type { Code, Id, NodeOf } from "../model.ts";
 import type { Names } from "../presentation.ts";
@@ -22,8 +23,9 @@ import { copyNodes, nodeValues } from "../model.ts";
 export const VIEW_TAG = "ters-view", VIEW_SEP = "\u001f";
 
 // The program with each such call written as its element; null when it
-// has none. `answers(op)`: whether the platform's host answers it.
-export function nativeViews(code: Code, names: Names, answers: (op: Id) => boolean): Code | null {
+// has none. `answers(op)`: whether the platform's host answers it;
+// `heightOf(op)`: which input is the view's height, -1 for none.
+export function nativeViews(code: Code, names: Names, answers: (op: Id) => boolean, heightOf: (op: Id) => number): Code | null {
   const views = new Set(ownOperations(code).filter((op) => effectOfOperation(code, op) && hostOp(code, names, op).out.k === "view" && answers(op)));
   if (!views.size) return null;
   const k = new Lang(code);
@@ -45,7 +47,7 @@ export function nativeViews(code: Code, names: Names, answers: (op: Id) => boole
       }
     };
     // The inputs' texts, each named once, for the tag and the height.
-    const hi = fields.findIndex((fid, i) => names[fid] === "height" && (h.ins[i].k === "int" || h.ins[i].k === "float"));
+    const at = heightOf(op), hi = h.ins[at]?.k === "int" || h.ins[at]?.k === "float" ? at : -1;
     const build = (texts: Id[]): Id => {
       let tag = k.lit(VIEW_TAG + VIEW_SEP + hostCName(op));
       for (const t of texts) tag = k.call(S.concat, tag, k.call(S.concat, k.lit(VIEW_SEP), k.x(t)));

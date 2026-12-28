@@ -181,9 +181,10 @@ method and the inputs as text, each after U+001F. The shell's `box` sees
 the tag, calls the method with the inputs read back as its parameters'
 types (long, double, String, boolean) and places the `android.view.View`
 it gives (a text saying why, where it can't). The C layout can't ask a
-View its height, so the box is as high as the operation's input named
-`height` (CSS px), else 240 px, and as wide as its parent. In the iPhone app (`--ios`) the same element names a function of the
-program's hosts/ios.m, `UIView *host_…(…)`, whose inputs are int64_t,
+View its height, so the box is as high as the input that method names
+`height` (CSS px; the program may name it anything), else 240 px, and as
+wide as its parent. In the iPhone app (`--ios`) the same element names a
+function of the program's hosts/ios.m, `UIView *host_…(…)`, whose inputs are int64_t,
 double, NSString * or BOOL as the operation's; Screen.m calls it by that
 name and places the UIView it gives (cli/ios-app.ts).
 
