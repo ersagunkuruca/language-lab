@@ -1,11 +1,11 @@
 // Holes found by the reviews (REVIEW.md, REVIEW-2026-10-22b.md,
-// REVIEW-2026-10-26.md, REVIEW-2026-11-09.md, REVIEW-2026-12-07.md, then
-// REVIEW-2026-12-14.md).
+// REVIEW-2026-10-26.md, REVIEW-2026-11-09.md, REVIEW-2026-12-07.md,
+// REVIEW-2026-12-14.md, then REVIEW-2026-12-28.md).
 // Each test states what
 // *should* happen. One still open is marked todo, so it runs and reports
 // without failing the suite; when a fix lands, the todo is dropped and the
-// test guards it. Every hole from the first three reviews and the tenth is
-// fixed; the open one is the fourteenth review's ("R14"), at the end.
+// test guards it. The open one is the seventeenth review's ("R17"), at the
+// end; every earlier one is fixed.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -320,7 +320,7 @@ test("R14 §2 a search past remainder's first 64 rounds of answers finds the nex
 // x + 1 + 1 + …, threw RangeError ("Maximum call stack size exceeded")
 // instead of being checked. Fixed (I9011): it keeps a stack of its own;
 // deep-expressions.test.ts goes 10,000 deep in each kind of expression.
-// Compiling still overflows, at about 330 (compiler known-holes, R15 §3).
+// Compiling is guarded by the compiler's known-holes, R15 §3.
 test("R15 §3 a sum 1,000 terms deep is checked", () => {
   const k = new Lang();
   const deep = k.def("deep");
@@ -328,4 +328,23 @@ test("R15 §3 a sum 1,000 terms deep is checked", () => {
   const code = base(k.code), names = baseNames(k.names);
   const info = infer(code, names, undefined, checkOptions);
   assert.deepEqual(info.errors.map((e) => e.message), []);
+});
+
+// ---------------------------------------------------------------- the seventeenth review (REVIEW-2026-12-28.md)
+
+// Run forward, `for some(f)` says whether some value makes f true. The
+// solver ends with what it couldn't settle left over, and `satisfiable`
+// (relate.ts) counts that as a yes: a value over 3.5 and under 2.5 "exists".
+// Over Ints the same bounds answer false. `is empty space` (L424c) is
+// `for some` turned round, so it says such a space isn't empty.
+test("R17 §1 no value is both over 3.5 and under 2.5", { todo: "for some answers true for conditions the solver leaves open" }, () => {
+  const k = new Lang(LIBRARY.code);
+  const some = k.def("some");
+  k.define(some, k.thunk(() => k.call(S.exists, k.fn(["x"], (x) => k.call(S.and, k.call(S.less, k.lit(3.5), x), k.call(S.less, x, k.lit(2.5)))))));
+  const code = base(k.code), names = baseNames(k.names);
+  const info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const r = makeRunner(code, info, { print: () => {}, names });
+  const [v] = [...r.call(r.value(some))];
+  assert.equal(showValue(v as never, code, names), "false");
 });
