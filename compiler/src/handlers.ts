@@ -28,6 +28,7 @@
 // writing the case in; and lambda lifting (Johnsson, 1985) for the values
 // the cases use.
 
+import { readAllBodies } from "../../ters/src/lang/bodies-read.ts";
 import { laterOps } from "../../ters/src/lang/later-ops.ts";
 import { freshId, mapIds, subtree, type Code, type Id, type Node, type NodeOf, isCall, type Call, copyNodes, nodeEntries } from "../../ters/src/model.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
@@ -324,6 +325,7 @@ export function fusedProgram(code: Code, info: Info, names: Names): { code: Code
   for (let round = 0; round < 8; round++) {
     const f = fuseHandlers(code, info, names);
     if (!f) break;
+    readAllBodies();
     const checked = infer(f.code, f.names);
     if (checked.errors.length) break;
     ({ code, names } = f);

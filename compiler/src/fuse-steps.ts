@@ -139,7 +139,7 @@ interface Consumer { param: Id; fold: Id; items: boolean }
 // A definition `(p) => fold p …` or `(p) => fold items of array(p) …`
 // whose arms read nothing of it but p's items and the results, never the
 // rest, and whose type has no effects.
-function folds(code: Code, info: Info, def: Id): Consumer | null {
+export function folds(code: Code, info: Info, def: Id): Consumer | null {
   const d = code.nodes[def];
   if (d?.kind !== "def" || !d.body) return null;
   const lam = code.nodes[d.body];

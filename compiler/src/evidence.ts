@@ -26,7 +26,8 @@
 // handler it was given. Here it is a rewrite of the program, checked
 // again, so JavaScript, C and WebAssembly all take the same.
 
-import { freshId, isCall, children, copyNodes, mapIds, dependenciesOfAll, subtree, type Code, type Id, type Node, type NodeOf } from "../../ters/src/model.ts";
+import { readBody } from "../../ters/src/lang/bodies-read.ts";
+import { freshId, isCall, nodesOfKind, children, copyNodes, mapIds, dependenciesOfAll, subtree, type Code, type Id, type Node, type NodeOf } from "../../ters/src/model.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { laterOps } from "../../ters/src/lang/later-ops.ts";
 import { RELEASE_V, SIGS } from "../../ters/src/lang/std.ts";
@@ -87,9 +88,8 @@ function tailAnswered(code: Code, info: Info, names: Names): Code | null {
   const later = laterOps(code);
   if (!later.size) return null;
   const arms = new Map<Id, NodeOf<"arm">[]>();
-  for (const id in code.nodes) {
-    const n = code.nodes[id];
-    if (n.kind === "arm" && later.has(n.variant)) { const xs = arms.get(n.variant) ?? []; xs.push(n); arms.set(n.variant, xs); }
+  for (const n of nodesOfKind(code, "arm")) {
+    if (later.has(n.variant)) { const xs = arms.get(n.variant) ?? []; xs.push(n); arms.set(n.variant, xs); }
   }
   // A case of the library's own effects (together's start branch, whose
   // start timer case answers with the world's timer) may only let and call
@@ -339,6 +339,7 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
       todo.push(() => rewrite(def.body!, σ, null, new Map(), true));
       return d;
     }
+    readBody(d);
     const c = freshId();
     versions.set(key, c);
     defs.push(c);
