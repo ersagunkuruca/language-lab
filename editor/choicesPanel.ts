@@ -171,9 +171,10 @@ export function choicesPanel(c: Choices | null, code: Code, open: Id | null): HT
       const chips = at < 0 ? [e.pick || "—", ...e.among] : e.among, on = Math.max(at, 0);
       // A whole type's row can be held (L280c); a split (`array of List
       // from a, b`) is the compiler's to make. A placement can be held on
-      // the main thread, and a command-line program's on worker threads
-      // (L280h); a page's workers or GPU are the compiler's.
-      const holds = (a: string) => at >= 0 && (e.kind === "representation" || (e.kind === "place" && (a === "main thread" || (a === "worker threads" && e.target === "JavaScript"))));
+      // the main thread, a command-line program's on worker threads (L280h),
+      // and a page's on the GPU where its arithmetic is only close (G12);
+      // a page's workers or exact GPU are the compiler's.
+      const holds = (a: string) => at >= 0 && (e.kind === "representation" || (e.kind === "place" && (a === "main thread" || a === "GPU close" || (a === "worker threads" && e.target === "JavaScript"))));
       const would = c.would.get(e.id), verb = e.kind === "place" ? "Run" : "Store", prep = e.kind === "place" ? "on" : "as";
       // How many workers main starts (L280e): any count from 0 to 64.
       if (e.among.length === 1 && e.among[0] === POOL_AMONG) return poolRow(e, ids, open, would, about, same.length);

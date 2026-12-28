@@ -548,7 +548,7 @@ export function pagePanels(host: PageHost) {
     // always shown compiled where the editor compiles (E285): drawn
     // interpreted it had no time limit, and the looper's took 19 s of the
     // editor's thread before anything else drew.
-    if (hasCoreRuntime() && (!slow || prebuiltHas(prebuiltKey("page", prog(), { main }, pins())))) {
+    if (hasCoreRuntime() && (!slow || prebuiltHas(prebuiltKey("page", prog(), { main }, pins(), doc().heldReps)))) {
       compilePage(main, true);
       if (!page.now) page.status.title = "", page.status.textContent = "Loading…";
       return;
@@ -731,7 +731,7 @@ export function pagePanels(host: PageHost) {
     // A shipped example as shipped was compiled when the site was built
     // (prebuilt.ts, E245): that program, then, and no compiling here.
     const asked = ++asks;
-    void shipped<CompiledPage>(prebuiltKey("page", code, { main }, pins())).then((got) => {
+    void prebuilt<CompiledPage>(prebuiltKey("page", code, { main }, pins(), doc().heldReps)).then((got) => {
       if (asked !== asks) return;
       if (!got) return compileHere(code, main);
       compiledPages.set(code, got);
@@ -1018,14 +1018,12 @@ export function pagePanels(host: PageHost) {
   // A type held or let go in Decisions (E292): the same code compiles
   // otherwise, so what was compiled is forgotten.
   const forgetCompiled = () => { compiledPages = new WeakMap(); savedPages = new WeakMap(); };
-  // The site's build compiled the shipped examples with nothing held.
-  const shipped = <T>(key: string): Promise<T | null> => (Object.keys(doc().heldReps ?? {}).length ? Promise.resolve(null) : prebuilt<T>(key));
   function savedFor(code: Code, main: Id): Promise<SavedScripts> {
     const kept = savedPages.get(code) ?? compiledPages.get(code)?.saved;
     if (kept) return Promise.resolve(kept);
     // The preview's compile of this same code, under way: its page.
     if (inFlight?.code === code) return inFlight.done.then(() => savedFor(code, main));
-    return shipped<SavedScripts>(prebuiltKey("saved", code, { main }, pins())).then((got) => got ?? new Promise<SavedScripts>((ok, fail) => {
+    return prebuilt<SavedScripts>(prebuiltKey("saved", code, { main }, pins(), doc().heldReps)).then((got) => got ?? new Promise<SavedScripts>((ok, fail) => {
       const ask: CompileAsk = { ...shippedOf(), compilePage: true, saved: true, code: sendCode(code), names: pres().names, pins: pins(), held: Object.entries(doc().heldReps ?? {}), main };
       askCompiler(ask, (m) => (m && "saved" in m && m.saved ? ok(m.saved) : fail(new Error(m && "error" in m ? m.error : "the compile was stopped for a newer edit"))));
     })).then((made) => { savedPages.set(code, made); return made; });

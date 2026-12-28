@@ -62,7 +62,7 @@ test("a placement held in Decisions: on the main thread, said held, and the lowe
   const held = got.choices.map(parseChoice).find((c) => c?.id === keep.id)!;
   assert.deepEqual([held.held, held.pick, held.among], [true, "main thread", keep.among]);
   assert.deepEqual(got.would, [[keep.id, keep.pick]]);
-  // As the editor's worker lowers a run with it held (runWorker.ts placed).
+  // As the editor's worker lowers a run with it held (heldPlaces.ts placed).
   const { keepOnMainThread, shareAlways } = await import("../../compiler/src/scalar.ts");
   const { lowerCore } = await import("../../compiler/src/core-js.ts");
   const { checkedForRun } = await import("../../editor/coreMain.ts");
@@ -73,8 +73,8 @@ test("a placement held in Decisions: on the main thread, said held, and the lowe
 });
 
 // The workers a page's main starts (L280e): its entry in Decisions, held to
-// a count as the editor holds it (choicesFor.ts isPool), and the page
-// compiled with that many (runWorker.ts placed).
+// a count as the editor holds it (heldPlaces.ts isPool), and the page
+// compiled with that many (heldPlaces.ts placed).
 test("moths' workers held at 2 in Decisions: said held, and its page starts two", async () => {
   const p = loadProgram(fileURLToPath(new URL("../examples/moths-page", import.meta.url))), names = p.pres.names;
   const main = p.own.defs.find((d) => names[d] === "main")!;
@@ -90,4 +90,24 @@ test("moths' workers held at 2 in Decisions: said held, and its page starts two"
   assert.doesNotMatch(page(), /\.Aborted, 2\);/);
   shareAlways([], [], [], [], [], [["JavaScript", 2], ["JavaScript page", 2]]);
   try { assert.match(page(), /\.Aborted, 2\);/); } finally { shareAlways([]); }
+});
+
+// A page's map whose arithmetic on the GPU is only close (G12), held there:
+// listed as held, and compiled with a kernel as the editor's worker and the
+// site's build compile it (heldPlaces.ts). An example ships it so in the
+// decisions file beside its folder.
+test("liquid's map held GPU close in Decisions: said held, and its page has a kernel", async () => {
+  const p = loadProgram(fileURLToPath(new URL("../../compiler/test/programs/liquid-gpu", import.meta.url))), names = p.pres.names;
+  const main = p.own.defs.find((d) => names[d] === "main")!;
+  const close = (holds: [string, string][] = []) => choicesFor(p.code, names, main, holds).choices.filter((l) => (parseChoice(l)?.among ?? []).includes("GPU close"));
+  const maps = close().map((l) => parseChoice(l)!);
+  assert.ok(maps.length && maps.every((c) => !c.held));
+  const holds = maps.map((c): [string, string] => [c.id, "GPU close"]), lines = close(holds);
+  assert.ok(lines.every((l) => parseChoice(l)!.held && parseChoice(l)!.pick === "GPU close"));
+  const { placed, heldIn } = await import("../../editor/heldPlaces.ts");
+  const { compilePageProgram } = await import("../../editor/pageCompile.ts");
+  assert.deepEqual(heldIn(lines), Object.fromEntries(holds));
+  const page = () => compilePageProgram(p.code, names, {}, main, placed(holds)).program;
+  try { assert.match(page(), /lab_file/); } finally { placed(); }
+  assert.doesNotMatch(compilePageProgram(p.code, names, {}, main, placed()).program, /lab_file/);
 });

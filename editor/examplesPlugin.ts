@@ -1,7 +1,7 @@
 // The example programs' files, for the editor's bundle (BACKLOG E205).
 // main.ts imports "examples:files", a function that gives, for a folder
 // editor/examples.json names, its side tables as the editor reads them:
-// { code, names, descriptive, comments, examples, layout, hints, data }, each
+// { code, names, descriptive, comments, examples, layout, hints, held, data }, each
 // there if the folder has it. Every build of main.ts adds this plugin
 // (editor/build.ts, ters/test/editor-page.ts, ters/test/draws.test.ts).
 //
@@ -11,6 +11,8 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { choicesPath, readChoices } from "../ters/cli/choices.ts";
+import { heldIn } from "./heldPlaces.ts";
 import type { Plugin } from "../ters/node_modules/esbuild/lib/main.js";
 
 const editor = new URL(".", import.meta.url).pathname;
@@ -22,6 +24,13 @@ const dirOf = (f: string) => (f.includes("/") ? `${editor}../${f}/` : `${example
 const idOf = (f: string) => f.replace(/\//g, "-");
 
 export type Manifest = { programs: { program: string; label: string; folders?: string[]; start?: string; page?: boolean; built?: boolean; editor?: boolean; run?: { args?: string[]; names?: string[]; files?: string[] } }[] };
+
+// `held`: what the decisions file beside the folder holds that the editor
+// can (heldPlaces.ts heldIn), so its page runs as `ters build-web` makes it.
+export const heldOfFolder = (f: string): Record<string, string> | undefined => {
+  const path = choicesPath(dirOf(f)), held = existsSync(path) ? heldIn(readChoices(readFileSync(path, "utf8"))) : {};
+  return Object.keys(held).length ? held : undefined;
+};
 
 // Which file holds which table. A folder has names.default.json, or
 // names.short.json beside names.descriptive.json (quadratic).
@@ -51,6 +60,8 @@ export const examplesPlugin = (manifest: Manifest, mode: "inline" | "page" = "in
           imports.push(`import ${v} from ${JSON.stringify(path)} with { type: "json" };`);
           own.push(`${table}: ${v}`);
         }
+        const held = heldOfFolder(f);
+        if (held) own.push(`held: ${JSON.stringify(held)}`);
         const data = dataOf(manifest, f);
         if (data) own.push(`data: ${JSON.stringify(data)}`);
         entries.push(`${JSON.stringify(f)}: { ${own.join(", ")} }`);
@@ -79,6 +90,8 @@ export function exampleTables(manifest: Manifest, f: string): Record<string, unk
     const path = `${dirOf(f)}${file}.json`;
     if (existsSync(path)) tables[table] = JSON.parse(readFileSync(path, "utf8"));
   }
+  const held = heldOfFolder(f);
+  if (held) tables.held = held;
   const data = dataOf(manifest, f);
   if (data) tables.data = data;
   return tables;
