@@ -21,10 +21,11 @@
 
 import type { Code, Id } from "../../ters/src/model.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
+import { settle } from "./ir-again.ts";
 import { holders, type Holders } from "./holders.ts";
-import { distinctTakes } from "./item-takes.ts";
+import { distinctTakes, movedChecks } from "./item-takes.ts";
 import { kids, mapKids, type CoreIR, type LType, type RType, type SExpr, type SFunc } from "./scalar.ts";
-import { found } from "./sexpr.ts";
+import { found, nodesReplaced, replaceNodes } from "./sexpr.ts";
 
 const isD = (t: LType | undefined, d: RType) => typeof t === "object" && t !== null && "variant" in t && t.key === d.key;
 
@@ -34,11 +35,12 @@ export function ownedRecords(ir: CoreIR, code: Code, info: Info, names: Record<I
   // Two items taken out of an array and put back, on both sides of a
   // check that their indices differ (C404, item-takes.ts).
   const checked = distinctTakes(ir);
+  settle(`records ${main}`, ir);
   let h = (shared && !checked ? shared : () => holders(ir, roots))();
   // A copy of a function for the calls giving it a record nobody else
   // holds, where its other calls don't (C386: the hail's `kicked`, given
   // stone b taken out of the stones and stone a still held by them).
-  if (h.split.size) { splitCalls(ir, h.split); h = holders(ir, roots); }
+  if (h.split.size) { splitCalls(ir, h.split); settle(`split records ${main}`, ir); h = holders(ir, roots); }
   const into = h.into;
   const types = ir.records.filter((d) => !d.mutable && d.fields.length
     && ir.funcs.some((f) => found(f.body, (e) => e.k === "make" && e.t.key === d.key && rootOf(e, d) !== null)) && readable(ir, d));
@@ -49,25 +51,31 @@ export function ownedRecords(ir: CoreIR, code: Code, info: Info, names: Record<I
   for (const d of types) {
     if (!wrote.has(d)) continue;
     for (const f of ir.funcs) { copyCaptures(ir, f, d); snapshot(f, d); }
-    d.owned = true;
   }
+  if (wrote.size) ir.written = new Set([...(ir.written ?? []), ...wrote]);
   return n;
 }
 
 // Each function some calls are split off to, copied once for them.
 function splitCalls(ir: CoreIR, split: Map<SExpr, number[]>): void {
-  const copies = new Map<number, number>();
+  const copies = new Map<number, number>(), to = new Map<SExpr, (e: SExpr) => SExpr>();
+  // Each node of a copy its own: what is known of a node is known by it.
   const deep = (e: SExpr): SExpr => { const x = mapKids(e, deep); return x === e ? { ...e } : x; };
   for (const e of split.keys()) {
     if (e.k !== "call") continue;
     let c = copies.get(e.fn);
     if (c === undefined) {
       const g = ir.funcs[e.fn];
-      c = ir.funcs.push({ ...g, locals: [...g.locals], body: deep(g.body) }) - 1;
+      c = ir.funcs.push({ ...g, locals: [...g.locals], body: deep(nodesReplaced(to)(g.body)) }) - 1;
       copies.set(e.fn, c);
     }
-    e.fn = c;
+    const fn = c;
+    to.set(e, (x) => ({ ...x, fn }) as SExpr);
   }
+  // (In the functions there were: a copy has the calls split before it.)
+  const made = ir.funcs.splice(ir.funcs.length - copies.size);
+  movedChecks(replaceNodes(ir, to));
+  ir.funcs.push(...made);
 }
 
 
@@ -178,6 +186,6 @@ export function intoAsSets(ir: CoreIR): number {
     };
     f.body = go(f.body);
   }
-  for (const d of ir.records) if (d.owned) d.mutable = true;
+  for (const d of ir.written ?? []) d.mutable = true;
   return n;
 }

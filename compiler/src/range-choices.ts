@@ -17,6 +17,7 @@
 // is exact below 2^52. A range's list of 2^26 items or more, some 67
 // million cons cells, would take gigabytes there, so it stops as out of
 // memory too.
+import { replaceNodes } from "./sexpr.ts";
 import { kids, mapKids, type CoreIR, type DType, type SExpr } from "./scalar.ts";
 
 const LOW = (1n << 31n) - 1n;
@@ -99,11 +100,13 @@ export function rangeChoices(ir: CoreIR, js = false): number {
         body: { k: "if", cond: js ? op("equal", { k: "local", i: low }, { k: "local", i: hi2 }) : { k: "rt", fn: "i64.eq", args: [{ k: "local", i: low }, { k: "local", i: hi2 }] }, then: rw(b.arms[1 - c]!), else: rw(b.arms[c]!), t: f.result } },
     };
     ir.funcs.push({ ...f, name: `${f.name} range`, inner: true, params: [w, ...f.params.slice(1)], locals, body });
-    for (const { e } of sites) {
-      const split = e.args[0].k === "rt" && e.args[0].fn === "choose.split";
-      e.fn = g;
-      e.args[0] = { k: "rt", fn: js ? (split ? "range.split" : "range.of") : split ? "i64.rangeSplit" : "i64.range", args: [given(e.args[0])!] };
-    }
+    // (In the functions there were: the copy just made calls itself.)
+    const made1 = ir.funcs.pop()!;
+    replaceNodes(ir, new Map(sites.map(({ e }) => [e as SExpr, (x: SExpr): SExpr => {
+      const c = x as typeof e, a = c.args[0], split = a.k === "rt" && a.fn === "choose.split";
+      return { ...c, fn: g, args: [{ k: "rt", fn: js ? (split ? "range.split" : "range.of") : split ? "i64.rangeSplit" : "i64.range", args: [given(a)!] }, ...c.args.slice(1)] };
+    }])));
+    ir.funcs.push(made1);
     made++;
   }
   return made;

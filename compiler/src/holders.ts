@@ -31,7 +31,9 @@
 // Values start as having one holder and only move to more (a fixpoint, as
 // in Perceus's and Lean 4's borrow inference over a program's functions).
 
+import { replaceNodes } from "./sexpr.ts";
 import { isArray, isTable, isData, isFn, isRecord, kids, type CoreIR, type LType, type SExpr, type SFunc } from "./scalar.ts";
+import { bodyFacts } from "./body-facts.ts";
 import { itemTakes } from "./item-takes.ts";
 import { originalOf } from "../../ters/src/lang/prelude-ids.ts";
 import { TREES } from "../../ters/src/lang/library.ts";
@@ -167,6 +169,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   const { funcs } = ir;
   // Items taken out of an array and put back changed (item-takes.ts).
   const items = itemTakes(ir, plain);
+  const facts = bodyFacts(ir);
   const appended = funcs.map((g) => isAppend(g.def));
   // Functions only called directly: their parameters come from their
   // calls. Others (roots, closures' code, the runtime's) get anything.
@@ -185,25 +188,47 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
     else if ("item" in t) looseIn(t.item);
     else if ("keyT" in t) { looseIn(t.keyT as LType); looseIn(t.value); }
   };
-  // What a value handed out may hold, from what it is made of: a
-  // closure, or any of the types of the locals, calls and fields it reads
-  // (a literal holds none; what the runtime or the world gives is theirs).
-  const handed = (g: SFunc, a: SExpr): void => {
-    switch (a.k) {
-      case "closure": loose.add(a.t.key); return;
-      case "local": return looseIn(g.locals[a.i]);
-      case "call": return looseIn(funcs[a.fn]?.result);
-      case "apply": return looseIn(a.t.result);
-      case "get": return looseIn(a.t.fields[a.i]?.t);
-      case "field": return looseIn(a.t.cases[a.c]?.fields[a.i]?.t);
-      case "cap": return looseIn(ir.shapes[a.shape]?.caps[a.i]);
-      case "let": return handed(g, a.body);
-      case "if": handed(g, a.then); return handed(g, a.else);
-      case "case": a.arms.forEach((x) => x && handed(g, x)); return;
-      // Made by the runtime from what it was given, already counted.
-      case "rt": case "world": case "op": return;
-    }
-    kids(a).forEach((k) => handed(g, k));
+  // What a function's body says of others, by itself: its calls, `both`s
+  // and closures (with their types and derivatives), the functions the
+  // runtime is handed by their numbers, and what it hands out.
+  type Said = { both: number[]; fns: number[]; called: number[]; codes: [number, string][]; outside: number[]; loose: string[]; types: (LType | null | undefined)[]; results: number[] };
+  const saidOf = (g: SFunc): Said => {
+    const s: Said = { both: [], fns: [], called: [], codes: [], outside: [], loose: [], types: [], results: [] };
+    // What a value handed out may hold, from what it is made of: a
+    // closure, or any of the types of the locals, calls and fields it reads
+    // (a literal holds none; what the runtime or the world gives is theirs).
+    const handed = (a: SExpr): void => {
+      switch (a.k) {
+        case "closure": s.loose.push(a.t.key); return;
+        case "local": s.types.push(g.locals[a.i]); return;
+        case "call": s.results.push(a.fn); return;
+        case "apply": s.types.push(a.t.result); return;
+        case "get": s.types.push(a.t.fields[a.i]?.t); return;
+        case "field": s.types.push(a.t.cases[a.c]?.fields[a.i]?.t); return;
+        case "cap": s.types.push(ir.shapes[a.shape]?.caps[a.i]); return;
+        case "let": return handed(a.body);
+        case "if": handed(a.then); return handed(a.else);
+        case "case": a.arms.forEach((x) => x && handed(x)); return;
+        // Made by the runtime from what it was given, already counted.
+        case "rt": case "world": case "op": return;
+      }
+      kids(a).forEach(handed);
+    };
+    const look = (e: SExpr): void => {
+      if (e.k === "rt" && e.fn === "both.pure") { const c = e.args[0]; s.both.push(c?.k === "closure" ? c.fn : -1); }
+      if (e.k === "call") { s.called.push(e.fn); s.fns.push(e.fn); }
+      if (e.k === "closure") { s.codes.push([e.fn, e.t.key]); s.fns.push(e.fn); if (e.d !== undefined) s.outside.push(e.d); }
+      // A function the runtime is handed by its number (a whole part of the
+      // name: not the digits an id starts with, as `handleK:8li2…`).
+      if (e.k === "rt") for (const m of e.fn.matchAll(/:(\d+)(?=:|$)/g)) s.outside.push(Number(m[1]));
+      if (e.k === "rt" || e.k === "world") {
+        for (const a of e.args) handed(a);
+        if (e.k === "world") s.types.push(e.t);
+      }
+      kids(e).forEach(look);
+    };
+    look(g.body);
+    return { ...s, fns: [...new Set(s.fns)], called: [...new Set(s.called)], types: [...new Set(s.types)], results: [...new Set(s.results)] };
   };
   const unreached = new Set<number>();
   // Definitions a printer runs by their sites.
@@ -219,21 +244,18 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   const applies = funcs.map(() => new Set<string>());
   const edges = funcs.map((): number[] => []);
   const codesOf = (k: string) => [...codeOf].flatMap(([c, t]) => (t === k ? [c] : []));
-  const scan = (g: SFunc, e: SExpr, self = funcs.indexOf(g)) => {
-    if (e.k === "rt" && e.fn === "both.pure") { const c = e.args[0]; (bothOf.get(self) ?? bothOf.set(self, []).get(self)!).push(c?.k === "closure" ? c.fn : -1); if (c?.k === "closure") callers[c.fn]?.add(self); }
-    if (e.k === "call") { called.add(e.fn); callers[e.fn]?.add(self); edges[self]?.push(e.fn); }
-    if (e.k === "apply") applies[self].add(e.t.key);
-    if (e.k === "closure") { codeOf.set(e.fn, e.t.key); callers[e.fn]?.add(self); edges[self]?.push(e.fn); if (e.d !== undefined) outside.add(e.d); }
-    // A function the runtime is handed by its number (a whole part of the
-    // name: not the digits an id starts with, as `handleK:8li2…`).
-    if (e.k === "rt") for (const m of e.fn.matchAll(/:(\d+)(?=:|$)/g)) outside.add(Number(m[1]));
-    if (e.k === "rt" || e.k === "world") {
-      for (const a of e.args) handed(g, a);
-      if (e.k === "world") looseIn(e.t);
-    }
-    kids(e).forEach((k) => scan(g, k, self));
-  };
-  funcs.forEach((g) => scan(g, g.body));
+  funcs.forEach((g, self) => {
+    const f = facts(self), s = f.at("said", () => saidOf(g));
+    if (s.both.length) { bothOf.set(self, [...s.both]); for (const c of s.both) callers[c]?.add(self); }
+    for (const c of s.called) called.add(c);
+    for (const c of s.fns) { callers[c]?.add(self); edges[self].push(c); }
+    for (const k of f.named.applied) applies[self].add(k);
+    for (const [c, k] of s.codes) codeOf.set(c, k);
+    for (const c of s.outside) outside.add(c);
+    for (const k of s.loose) loose.add(k);
+    s.types.forEach(looseIn);
+    for (const c of s.results) looseIn(funcs[c]?.result);
+  });
   for (const r of roots) { funcs[r]?.params.forEach(looseIn); looseIn(funcs[r]?.result); }
   const away = new Set([...(ir.awayMaps ?? []).map((a) => a.fn), ...(ir.threadSites ?? []).map((t) => t.at)]);
   // A closure's code is called only by the program's applies when its type
@@ -269,7 +291,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
 
   // Parameters a function never looks at: not used, or only handed on to
   // its own calls of itself in the same place (a fold's input it ignores).
-  const dead = funcs.map((g, i) => {
+  const dead = funcs.map((g, i) => facts(i).at("dead", () => {
     const live = new Set<number>();
     const look = (e: SExpr) => {
       if (e.k === "local") live.add(e.i);
@@ -278,7 +300,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
     };
     look(g.body);
     return g.params.map((_, j) => !live.has(j));
-  });
+  }));
   // Which parameters a function only reads (borrows), to a fixpoint.
   // (A fold moving an array's items out takes the array, item-takes.ts.)
   const reads = funcs.map((g, i) => g.params.map((_, j) => !(j === 0 && takes.has(i)) && !items.moved.has(`${i}:${j}`)));
@@ -303,8 +325,29 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   const queued = new Set<number>();
   const next = () => { const i = queue[head++]; if (head > 4096 && head * 2 > queue.length) { queue = queue.slice(head); head = 0; } queued.delete(i); return i; };
   let head = 0;
+  // What callers read of a function, as text, until it changes.
+  const lentAs: (string | undefined)[] = [];
+  const bits = (xs: boolean[]) => xs.map(Number).join("");
+  const lending = (c: number): string => (lentAs[c] ??= funcs[c] ? `${bits(dead[c])}.${bits(reads[c])}.${bits(lends[c])}.${[...capGiven[c]].sort((a, b) => a - b).join("+")}` : "");
+  // One function's uses, from its body and what the functions it calls do
+  // with what they are given: its locals (and fields) used more than once,
+  // the makes giving their record away, its captures given away, and its
+  // locals given away or lent to its answer.
+  type Uses = { off: Set<number>; offF: Set<string>; made: Set<SExpr>; caps: Set<number>; given: Set<number>; lent: Set<number> };
   const linear = (self: number) => {
-    const g = funcs[self], whole = once[self], fields = fieldOnce[self];
+    const f = facts(self), u = f.at(`uses ${f.named.fns.map(lending).join()}`, () => usesOf(self));
+    u.off.forEach((i) => { once[self][i] = false; });
+    u.offF.forEach((k) => fieldOnce[self].set(k, false));
+    u.made.forEach((e) => madeGiven.add(e));
+    u.caps.forEach((i) => { if (!capGiven[self].has(i)) { capGiven[self].add(i); spread = true; } });
+    funcs[self].params.forEach((_, j) => {
+      if (reads[self][j] && (u.given.has(j) || u.lent.has(j))) { reads[self][j] = false; spread = true; }
+      if (lends[self][j] && u.given.has(j)) { lends[self][j] = false; spread = true; }
+    });
+    if (spread) lentAs[self] = undefined;
+  };
+  const usesOf = (self: number): Uses => {
+    const g = funcs[self], u: Uses = { off: new Set(), offF: new Set(), made: new Set(), caps: new Set(), given: new Set(), lent: new Set() };
     // State on a path: locals given away whole, and fields given away.
     // What a path added is logged, so the arms of a match each start from
     // the state before it without copying it.
@@ -312,8 +355,8 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
     const goes = (s: St, i: number) => { if (!s.gone.has(i)) { s.gone.add(i); s.log.push(i, -1); } };
     const took = (s: St, i: number, f: number) => s.took.get(i)?.has(f) ?? false;
     const takes = (s: St, i: number, f: number) => { let t = s.took.get(i); if (!t) s.took.set(i, (t = new Set())); if (!t.has(f)) { t.add(f); s.log.push(i, f); } };
-    const off = (i: number) => { whole[i] = false; };
-    const offF = (k: string) => { fields.set(k, false); };
+    const off = (i: number) => { u.off.add(i); };
+    const offF = (k: string) => { u.offF.add(k); };
     const borrow = (i: number, s: St) => { if (s.gone.has(i)) off(i); s.took.get(i)?.forEach((f) => offF(`${i}.${f}`)); };
     const give = (i: number, s: St) => { borrow(i, s); goes(s, i); };
     // A local given as two inputs of one call: the callee could read one
@@ -409,7 +452,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
     };
     walk(g.body, { gone: new Set(), took: new Map(), log: [] }, false);
     // A parameter only borrowed: never given away whole nor in part.
-    const given = new Set<number>(), lent = new Set<number>();
+    const { given, lent } = u;
     // How a value is used: only read (0), part of what the function gives
     // back (1), or given away otherwise (2). A part read out of a value is
     // used as the value only where the part is (a let's local, a match's),
@@ -427,7 +470,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
         // records.ts), which gives y away; not where what is made is only
         // read (‹on pad›'s `minus(p, pad.middle)`, inlined, its y kept
         // from p), which is then left a new record (G30a).
-        case "make": { const y = rebuilds(e); if (y !== null && m) { given.add(y); madeGiven.add(e); } for (const a of e.args) gives(a, m); return; }
+        case "make": { const y = rebuilds(e); if (y !== null && m) { given.add(y); u.made.add(e); } for (const a of e.args) gives(a, m); return; }
         case "new": for (const a of e.args) gives(a, m); return;
         case "let": gives(e.body, m); return gives(e.value, by(e.i));
         case "case": e.arms.forEach((a) => a && gives(a, m)); return gives(e.scrut, by(e.s));
@@ -438,17 +481,14 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
         // map over the stones' positions, its function capturing them).
         case "closure": e.caps.forEach((c, k) => gives(c, m === 0 && !capGiven[e.fn]?.has(k) ? 0 : 2)); return;
         case "apply": gives(e.fn, 0); for (const a of e.args) gives(a, 2); return;
-        case "cap": if (m && !plain(ir.shapes[e.shape]?.caps[e.i]) && !capGiven[self].has(e.i)) { capGiven[self].add(e.i); spread = true; } return;
+        case "cap": if (m && !plain(ir.shapes[e.shape]?.caps[e.i]) && !capGiven[self].has(e.i)) u.caps.add(e.i); return;
         case "rt": { const o = op(e), r = (o !== null && READS.has(o)) || READS_RT.test(e.fn); e.args.forEach((a) => gives(a, r ? 0 : 2)); return; }
         case "call": e.args.forEach((a, j) => gives(a, reads[e.fn]?.[j] ? 0 : lends[e.fn]?.[j] ? m : 2)); return;
         default: for (const k of kids(e)) gives(k, 2);
       }
     };
     gives(g.body, 1);
-    g.params.forEach((_, j) => {
-      if (reads[self][j] && (given.has(j) || lent.has(j))) { reads[self][j] = false; spread = true; }
-      if (lends[self][j] && given.has(j)) { lends[self][j] = false; spread = true; }
-    });
+    return u;
   };
 
   // How many times local a is used on the way through f that uses it most
@@ -472,6 +512,8 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
     usesKept.set(key, v);
     return v;
   };
+  // What the function being looked at gives others as inputs.
+  let gave: [number, number, AV][] = [];
   // The holders of e's value, with env the locals'.
   const av = (self: number, e: SExpr, env: AV[], at: (e: SExpr, v: AV, env: AV[]) => void): AV => {
     const whole = once[self], fields = fieldOnce[self];
@@ -552,7 +594,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
         case "fail": case "abort": kids(e).forEach((k) => av(self, k, env, at)); return "T";
         case "call": {
           const xs = e.args.map((a) => av(self, a, env, at));
-          xs.forEach((x, j) => { const p = params[e.fn]; if (p && !outside.has(e.fn)) { const m = meet(p[j], !dies(e.args[j]) && (reads[e.fn][j] || (lends[e.fn][j] && lendable(e.args[j]))) ? "S" : x); if (!same(m, p[j])) { p[j] = m; wake(e.fn); } } });
+          xs.forEach((x, j) => { const p = params[e.fn]; if (p && !outside.has(e.fn)) gave.push([e.fn, j, !dies(e.args[j]) && (reads[e.fn][j] || (lends[e.fn][j] && lendable(e.args[j]))) ? "S" : x]); });
           // What it lent its answer is shared with the answer from here on:
           // a local, or a local's field.
           e.args.forEach((a, j) => {
@@ -576,7 +618,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
           av(self, e.fn, env, at);
           const xs = e.args.map((a) => av(self, a, env, at));
           const cs = inner(e.t.key) ? codes.get(e.t.key) ?? [] : [];
-          for (const c of cs) xs.forEach((x, j) => { const p = params[c]; if (p && !outside.has(c) && j + 1 < p.length) { const m = meet(p[j + 1], x); if (!same(m, p[j + 1])) { p[j + 1] = m; wake(c); } } });
+          for (const c of cs) xs.forEach((x, j) => { const p = params[c]; if (p && !outside.has(c) && j + 1 < p.length) gave.push([c, j + 1, x]); });
           return cs.length ? cs.reduce<AV>((m, c) => meet(m, results[c]), "T") : "S";
         }
         case "rt": {
@@ -602,11 +644,43 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
     at(e, v, env);
     return v;
   };
-  const body = (i: number, at: (e: SExpr, v: AV, env: AV[]) => void) => {
-    const g: SFunc = funcs[i];
-    const env: AV[] = g.locals.map((_, j) => (j < g.params.length ? params[i][j] : "S"));
-    return av(i, g.body, env, at);
+  // One function's holders, from its body, its inputs' and what it reads
+  // of the functions it calls: its answer's, what it gives others, the
+  // values of what is asked about after (an array replaced, a record given
+  // to a call), and the makes that may be written into their record.
+  type Held = { r: AV; gave: [number, number, AV][]; vals: [SExpr, AV][]; into: SExpr[] };
+  const text = new Map<object, string>();
+  const said = (v: AV): string => { if (typeof v !== "object") return v; let s = text.get(v); if (s === undefined) text.set(v, (s = "f" in v ? `{${v.f.map(said).join()}}` : `(${said(v.it)})`)); return s; };
+  const usedAs: (string | undefined)[] = [];
+  const answers = (c: number): string => { const g = funcs[c]; return g ? `${said(results[c])}${lending(c)}${outside.has(c) ? "o" : ""}${appended[c] ? "a" : ""}${g.params.length ? "" : isArray(g.result) || isTable(g.result) ? "n" : "v"}` : ""; };
+  const held = (i: number): Held => {
+    const f = facts(i);
+    usedAs[i] ??= `${once[i].flatMap((x, j) => (x ? [] : [j])).join("+")} ${[...fieldOnce[i].keys()].sort().join("+")} ${items.of[i]}`;
+    const key = `held${kept ? " kept" : ""} ${params[i].map(said).join()} ${usedAs[i]} ${f.named.fns.map(answers).join()} ${f.named.applied.map((k) => (inner(k) ? (codes.get(k) ?? []).map((c) => `${c}:${params[c].length}${answers(c)}`).join("+") : "")).join()} ${(bothOf.get(i) ?? []).map((c) => (c < 0 ? "" : said(results[c]))).join()}`;
+    return f.at(key, () => {
+      const g: SFunc = funcs[i], asked = askedOf(i), vals: [SExpr, AV][] = [], into: SExpr[] = [];
+      const env: AV[] = g.locals.map((_, j) => (j < g.params.length ? params[i][j] : "S"));
+      gave = [];
+      const r = av(i, g.body, env, (e, v, env) => {
+        if (asked.has(e)) vals.push([e, v]);
+        if (e.k !== "make") return;
+        const y = rebuilds(e);
+        if (y === null) return;
+        const ys = e.args.flatMap((a) => (a.k === "get" && fieldOf(a, e.t.key, y) ? [{ f: a.i }] : []));
+        if (once[i][y] && fieldsOf(env[y]) !== null && ys.every((x) => fieldOnce[i].get(`${y}.${x.f}`) !== false)) into.push(e);
+      });
+      return { r, gave, vals, into };
+    });
   };
+  // The replaces, pushes, puts and removes of a function, and the values
+  // asked about: the array each changes, and each local given to a call.
+  const changes = (i: number) => facts(i).at("changes", () => {
+    const out: (SExpr & { k: "rt" })[] = [];
+    const look = (e: SExpr) => { if (e.k === "rt" && ["replaceAt", "push", "t:put", "t:remove"].includes(op(e) ?? "")) out.push(e); kids(e).forEach(look); };
+    look(funcs[i].body);
+    return out;
+  });
+  const askedOf = (i: number) => new Set<SExpr>([...changes(i).map((e) => e.args[0]), ...facts(i).named.calls.flatMap((e) => e.args.filter((a) => a.k === "local"))]);
   // What each function only reads, and which locals are used once, first:
   // they don't hang on holders, and a parameter taken as only read while
   // that was still being worked out would count what it's given as shared
@@ -626,7 +700,9 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   for (let n = 0; head < queue.length; n++) {
     if (n > budget()) return none;
     const i = next();
-    const r = meet(results[i], body(i, () => {}));
+    const h = held(i);
+    for (const [c, j, x] of h.gave) { const p = params[c], m = meet(p[j], x); if (!same(m, p[j])) { p[j] = m; wake(c); } }
+    const r = meet(results[i], h.r);
     if (!same(r, results[i])) { results[i] = r; callers[i].forEach((c) => { if (!unreached.has(c)) wake(c); }); }
   }
   // Each replace's array, as the fixpoint left it: it has one holder when
@@ -634,24 +710,18 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   const owned = new Set<SExpr>();
   const vals = new Map<SExpr, AV>();
   const into = new Set<SExpr>();
-  funcs.forEach((_, i) => !unreached.has(i) && body(i, (e, v, env) => {
-    vals.set(e, v);
-    if (e.k !== "make") return;
-    const y = rebuilds(e);
-    if (y === null || !madeGiven.has(e)) return;
-    const ys = e.args.flatMap((a) => (a.k === "get" && fieldOf(a, e.t.key, y) ? [{ f: a.i }] : []));
-    if (once[i][y] && fieldsOf(env[y]) !== null && ys.every((x) => fieldOnce[i].get(`${y}.${x.f}`) !== false)) into.add(e);
-  }));
-  funcs.forEach((g) => {
-    const look = (e: SExpr) => {
-      if ((op(e) === "replaceAt" || op(e) === "push" || op(e) === "t:put" || op(e) === "t:remove") && e.k === "rt" && one(vals.get(e.args[0]))) owned.add(e);
-      kids(e).forEach(look);
-    };
-    look(g.body);
+  funcs.forEach((_, i) => {
+    if (unreached.has(i)) return;
+    const h = held(i);
+    for (const [e, v] of h.vals) vals.set(e, v);
+    for (const e of h.into) if (madeGiven.has(e)) into.add(e);
   });
+  funcs.forEach((_, i) => { for (const e of changes(i)) if (one(vals.get(e.args[0]))) owned.add(e); });
   // The calls a copy of their function may write into what they give.
   const split = new Map<SExpr, number[]>();
   const remade = funcs.map((g, i) => {
+    if (unreached.has(i) || outside.has(i)) return new Set<number>();
+    return facts(i).at("remade", () => {
     const ys = new Set<number>();
     // Last in the function, as owned-records.ts writes one.
     const look = (e: SExpr): void => {
@@ -660,30 +730,36 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
       if (e.k === "case") return e.arms.forEach((a) => a && look(a));
       if (e.k === "make") { const y = rebuilds(e); if (y !== null && y < g.params.length) ys.add(y); }
     };
-    if (!unreached.has(i) && !outside.has(i)) look(g.body);
+    look(g.body);
     return ys;
+    });
   });
   funcs.forEach((g, i) => {
     if (unreached.has(i)) return;
-    const look = (e: SExpr) => {
-      if (e.k === "call" && !e.cps && e.fn !== i && remade[e.fn]?.size) {
-        const js = [...remade[e.fn]].filter((j) => { const a = e.args[j]; return a?.k === "local" && fieldsOf(vals.get(a) ?? "S") !== null && fieldsOf(params[e.fn][j]) === null; });
-        if (js.length) split.set(e, js);
-      }
-      kids(e).forEach(look);
-    };
-    look(g.body);
+    for (const e of facts(i).named.calls) {
+      if (e.cps || e.fn === i || !remade[e.fn]?.size) continue;
+      const js = [...remade[e.fn]].filter((j) => { const a = e.args[j]; return a?.k === "local" && fieldsOf(vals.get(a) ?? "S") !== null && fieldsOf(params[e.fn][j]) === null; });
+      if (js.length) split.set(e, js);
+    }
   });
   return { owned, one: (i, j) => one(params[i]?.[j]), into, split };
 }
 
+// A runtime call by another of its functions.
+export const renamed = (from: string | RegExp, by: string) => (e: SExpr): SExpr => (e.k === "rt" ? { ...e, fn: e.fn.replace(from, by) } : e);
+
 // The replaces holders() finds, made `replaceOwned`, and the pushes it
 // finds, marked for ownPushes to make `pushOwned` once columns.ts has read
 // them as pushes (an array built by pushes may become columns); how many.
-export function ownedPerValue(ir: CoreIR, roots: number[], shared?: () => Holders): number {
-  const owned = (shared ?? (() => holders(ir, roots)))().owned;
-  for (const e of owned) if (e.k === "rt") { if (op(e) === "push") e.own = true; else if (op(e) === "replaceAt") e.fn = e.fn.replace("array.replaceAt.", "array.replaceOwned."); }
-  return owned.size;
+export function ownedPerValue(ir: CoreIR, roots: number[], shared?: SharedHolders): number {
+  const owned = (shared ?? (() => holders(ir, roots)))().owned, to = new Map<SExpr, (e: SExpr) => SExpr>();
+  for (const e of owned) if (e.k === "rt") {
+    if (op(e) === "push") { if (!e.own) to.set(e, (x) => ({ ...x, own: true }) as SExpr); }
+    else if (op(e) === "replaceAt") to.set(e, renamed("array.replaceAt.", "array.replaceOwned."));
+  }
+  const n = owned.size, moved = replaceNodes(ir, to);
+  shared?.moved(moved);
+  return n;
 }
 
 // holders() of these roots, worked out when first asked and kept: the
@@ -694,16 +770,26 @@ export function ownedPerValue(ir: CoreIR, roots: number[], shared?: () => Holder
 // after which holders() knows more, so a pass after it asks again.
 // `keep` gives it an answer already worked out: mapsInPlace's, where it
 // wrote every map it found in place, the map then giving its array away
-// as it was counted to.
-export type SharedHolders = (() => Holders) & { keep: (h: Holders) => void };
+// as it was counted to. `moved`: a pass made some expressions again
+// (sexpr.ts replaceNodes), and the answer is told of them by the new ones;
+// `first`: what such a one was before any pass here made it again.
+export type SharedHolders = (() => Holders) & { keep: (h: Holders) => void; moved: (by: ReadonlyMap<SExpr, SExpr>) => void; first: (e: SExpr) => SExpr };
+export function movedHolders(h: Holders, by: ReadonlyMap<SExpr, SExpr>): Holders {
+  if (!by.size) return h;
+  const now = (e: SExpr) => by.get(e) ?? e;
+  return { ...h, owned: new Set([...h.owned].map(now)), into: new Set([...h.into].map(now)), split: new Map([...h.split].map(([e, js]) => [now(e), js])) };
+}
 export function sharedHolders(ir: CoreIR, roots: number[]): SharedHolders {
   let h: Holders | undefined;
-  return Object.assign(() => (h ??= holders(ir, roots)), { keep: (x: Holders) => { h ??= x; } });
+  const firsts = new Map<SExpr, SExpr>(), first = (e: SExpr) => firsts.get(e) ?? e;
+  return Object.assign(() => (h ??= holders(ir, roots)), { keep: (x: Holders) => { h ??= x; }, moved: (by: ReadonlyMap<SExpr, SExpr>) => { for (const [was, now] of by) firsts.set(now, first(was)); if (h) h = movedHolders(h, by); }, first });
 }
 
 // Those pushes, where they are still pushes onto an array (not made
 // columns' own), as copied by the passes since.
 export function ownPushes(ir: CoreIR): void {
-  const look = (e: SExpr): void => { if (e.k === "rt" && e.own && op(e) === "push") e.fn = e.fn.replace("array.push.", "array.pushOwned."); kids(e).forEach(look); };
+  const to = new Map<SExpr, (e: SExpr) => SExpr>();
+  const look = (e: SExpr): void => { if (e.k === "rt" && e.own && op(e) === "push") to.set(e, renamed("array.push.", "array.pushOwned.")); kids(e).forEach(look); };
   ir.funcs.forEach((g) => look(g.body));
+  replaceNodes(ir, to);
 }

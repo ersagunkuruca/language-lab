@@ -11,16 +11,19 @@
 // the program's source as one-holder.ts did.
 
 import type { Id } from "../../ters/src/model.ts";
-import { holders, type Holders } from "./holders.ts";
-import type { CoreIR } from "./scalar.ts";
+import { holders, renamed, type SharedHolders } from "./holders.ts";
+import type { CoreIR, SExpr } from "./scalar.ts";
+import { replaceNodes } from "./sexpr.ts";
 
 const CHANGE = /^table\.(put|remove)\.t(\d+)$/;
 
 // shared: holders() of main's functions, worked out once for the passes
 // that read it (holders.ts sharedHolders).
-export function ownedTables(ir: CoreIR, main: Id, shared?: () => Holders): number {
+export function ownedTables(ir: CoreIR, main: Id, shared?: SharedHolders): number {
   const roots = ir.funcs.flatMap((g, i) => (g.def === main && !g.inner ? [i] : []));
-  let n = 0;
-  for (const e of (shared ?? (() => holders(ir, roots)))().owned) if (e.k === "rt" && CHANGE.test(e.fn)) { e.fn = e.fn.replace(CHANGE, "table.$1Owned.t$2"); n++; }
-  return n;
+  const to = new Map<SExpr, (e: SExpr) => SExpr>();
+  for (const e of (shared ?? (() => holders(ir, roots)))().owned) if (e.k === "rt" && CHANGE.test(e.fn)) to.set(e, renamed(CHANGE, "table.$1Owned.t$2"));
+  const moved = replaceNodes(ir, to);
+  shared?.moved(moved);
+  return to.size;
 }
