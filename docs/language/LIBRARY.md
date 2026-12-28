@@ -638,7 +638,7 @@ A space holds the values a condition lets through, without picking one: space wh
 - **is empty space** : `(Space a) -> Bool` (spaces module). True when nothing can be in the space. False when something is, or when what is left is still open: a line of pairs isn't empty, though none of its values is pinned down.
 - **space text** : `(Space a) -[Choice, Diverge]-> Text` (spaces module). What is left of the space, one text for each separate part of it: (a, b) where a + b = 10 for a line, (7, 3) for a point. The unknowns are lettered in order.
 - **free directions** : `(Space a) -[Choice, Diverge]-> Int` (spaces module). In how many directions a value can still move, for each separate part of the space: 1 for a line, 0 for a point. No answer where it isn't known exactly, which takes linear equations and nothing else.
-- **nearest in** : `(Space a, a) -[Choice, Diverge]-> a` (spaces module). The value in the space nearest to the one given, a record of Float64s: what is left when a point is dragged and the conditions still hold. Exact for lines and planes (to a Float64); on a curve it is the nearest around there. No answer when it finds nothing in the space, or when a condition such as y < 3 rules out the point the equations give.
+- **nearest in** : `(Space a, a) -[Choice, Diverge]-> a` (spaces module). The value in the space nearest to the one given, a record of Float64s: what is left when a point is dragged and the conditions still hold. Exact for lines and planes (to a Float64); on a curve it is the nearest around there. A limit is kept too: with y <= 3 a point dragged past it stops at 3, and with y < 3 just before. No answer when it finds nothing in the space.
 
 ## Functions of functions
 

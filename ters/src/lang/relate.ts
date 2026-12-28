@@ -5097,17 +5097,45 @@ export function* leftOpen(code: Code, f: unknown, opts: Options = {}): Generator
 }
 // One of them as the pair the builtin gives.
 export const leftOpenValue = (w: { text: string; free: number | null }): Value => ({ tag: PAIR_V, fields: [w.text, w.free === null ? { tag: NONE, fields: [] } : { tag: SOME, fields: [w.free] }] });
+// The ways f can be true, each with the equations and limits it leaves. Kept
+// with f, as they don't depend on what is asked to be near: a drag asks the
+// same condition again every frame.
+// `strict`: which of the limits are < and not ≤. `only`: the equations and
+// limits are all there is to it.
+interface Way { st: State; left: Eq[]; limits: Eq[]; strict: boolean[]; only: boolean; solvers: Record<string, ReturnType<typeof nearestPoint>> }
+const keptWays = new WeakMap<object, { code: Code; x: Term; ways: Way[] }>();
+function waysOf(code: Code, f: unknown, given: Options): { x: Term; ways: Way[] } {
+  const kept = keptWays.get(f as object);
+  if (kept?.code === code) return kept;
+  const opts = budgeted(given), it = interpreter(code, opts);
+  const [[x], s] = freshVars({ sub: new Sub(), eqs: [], waits: [], next: 0, spend: opts.spend, work: opts.work }, 1);
+  const ways: Way[] = [];
+  for (const st of pull(it.apply(fromValue(f), [x], boolT(true))(s))) {
+    const said = (t: Term): Expr | null => { const v = walk(t, st); return v instanceof LVar ? evar(`?${v.n}`) as Expr : typeof v === "number" ? enum_(v) as Expr : null; };
+    const strict: boolean[] = [], bounds: Eq[] = [], waits = everyWait(st);
+    for (const w of waits) {
+      if (w.k !== "test" || (w.text !== "<" && w.text !== "≥")) continue;
+      const [a, b] = w.args.map(said);
+      if (!a || !b) continue;
+      strict.push(w.text === "<");
+      bounds.push(w.text === "<" ? { lhs: b, rhs: a } : { lhs: a, rhs: b });
+    }
+    const { eqs: left, limits } = tidied(everyEq(st), { value: deep(x, st) }, bounds);
+    ways.push({ st, left, limits, strict, only: bounds.length === waits.length && !st.bounds?.length && !st.spans?.length, solvers: {} });
+  }
+  // Not where steps are counted: the second time would count fewer.
+  if (!opts.spend) keptWays.set(f as object, { code, x, ways });
+  return { x, ways };
+}
 // The value nearest to `to` that makes f true (L424e, std.ts nearest), all
 // its parts Float64s. Each way f can be true leaves equations between its
-// unknowns; nearest.ts finds the point on them, and the condition is asked
-// once more of it, so what isn't an equation (y < 3) holds too or this way
-// gives nothing. The nearest of every way's.
+// unknowns, and limits (y ≤ 3); nearest.ts finds the point that keeps them,
+// and the condition is asked once more of it, so anything else it says holds
+// too or this way gives nothing. The nearest of every way's.
 export function nearest(code: Code, f: unknown, to: Value, opts: Options = {}): Value | null {
-  opts = budgeted(opts);
-  const it = interpreter(code, opts), target = fromValue(to);
-  const [[x], s] = freshVars({ sub: new Sub(), eqs: [], waits: [], next: 0, spend: opts.spend, work: opts.work }, 1);
+  const target = fromValue(to), { x, ways } = waysOf(code, f, opts);
   let best: { value: Value; off: number } | null = null;
-  for (const st of pull(it.apply(fromValue(f), [x], boolT(true))(s))) {
+  for (const { st, left, limits, strict, only, solvers } of ways) {
     // What each unknown should be near: a pair (a, a) wants its a near both.
     const wants: Record<string, number[]> = {}, whole: [LVar, Term][] = [];
     const meet = (v: Term, t: Term): boolean => {
@@ -5117,31 +5145,36 @@ export function nearest(code: Code, f: unknown, to: Value, opts: Options = {}): 
       return isData(v) && isData(t) && v.tag === t.tag && v.fields.every((y, i) => meet(y, (t as DataT).fields[i]));
     };
     if (!meet(x, target)) continue;
-    const left = tidy(everyEq(st), { value: deep(x, st) }), open = Object.fromEntries(Object.entries(wants).map(([k, ts]) => [k, { at: ts.reduce((a, b) => a + b, 0) / ts.length, weight: ts.length }]));
-    const names = [...new Set([...Object.keys(open), ...left.flatMap((e) => [...varsOf(e.lhs), ...varsOf(e.rhs)])])];
-    const point = left.length ? nearestPoint(left.map((e) => [e.lhs, e.rhs]), names, open) : Object.fromEntries(Object.entries(open).map(([k, w]) => [k, w.at]));
-    if (!point) continue;
-    // All of it at once: given one unknown first, the solver works out the
-    // rest, to fewer digits, and may take another of its answers.
-    const ks = Object.keys(open), all = (fields: Term[]): Term => ({ tag: "point", fields });
-    const put = eq(all([...whole.map(([v]) => v), ...ks.map((k) => new LVar(+k.slice(1)))]), all([...whole.map(([, t]) => t), ...ks.map((k) => point[k])]));
-    // The solver says whether every condition holds there; the value is made
-    // of the point itself.
+    const open = Object.fromEntries(Object.entries(wants).map(([k, ts]) => [k, { at: ts.reduce((a, b) => a + b, 0) / ts.length, weight: ts.length }]));
+    const names = [...new Set([...Object.keys(open), ...[...left, ...limits].flatMap((e) => [...varsOf(e.lhs), ...varsOf(e.rhs)])])];
+    const near = left.length || limits.length
+      ? (solvers[names.join(" ")] ??= nearestPoint(left.map((e) => [e.lhs, e.rhs]), names, limits.map((e, i) => [e.lhs, e.rhs, strict[i]])))(open)
+      : { at: Object.fromEntries(Object.entries(open).map(([k, w]) => [k, w.at])), off: 0 };
+    if (!near) continue;
+    const point = near.at;
     const filled = (v: Term, u: State): Term => {
       const w = walk(v, st);
       if (w instanceof LVar) return point[`?${w.n}`] ?? deep(w, u);
       return isData(w) ? { ...w, fields: w.fields.map((y) => filled(y, u)) } as Term : w;
     };
-    for (const u of pull(put(st))) {
-      const value = everyEq(u).length || everyWait(u).length ? undefined : toValue(filled(x, u));
-      if (value === undefined) continue;
+    const take = (value: Value | undefined): boolean => {
+      if (value === undefined) return false;
       const apart = (a: Value, b: Value): number => (typeof a === "number" ? (a - (b as number)) ** 2 : (a as Data).fields.reduce<number>((n, y, i) => n + apart(y, (b as Data).fields[i]), 0));
       const off = apart(value, to);
       if (!best || off < best.off) best = { value, off };
-      break;
-    }
+      return true;
+    };
+    // Equations and limits were all, and the point keeps them.
+    if (only && near.off <= 1e-12 && take(toValue(filled(x, st)))) continue;
+    // Otherwise the solver says whether every condition holds there; the
+    // value is made of the point itself. All of it at once: given one unknown
+    // first, the solver works out the rest, to fewer digits, and may take
+    // another of its answers.
+    const ks = Object.keys(open), all = (fields: Term[]): Term => ({ tag: "point", fields });
+    const put = eq(all([...whole.map(([v]) => v), ...ks.map((k) => new LVar(+k.slice(1)))]), all([...whole.map(([, t]) => t), ...ks.map((k) => point[k])]));
+    for (const u of pull(put(st))) if (!everyEq(u).length && !everyWait(u).length && take(toValue(filled(x, u)))) break;
   }
-  return best && best.value;
+  return best && (best as { value: Value }).value;
 }
 // A tuple as it is written: (a, b).
 const WRITTEN: Names = { ...stdNames, ...Object.fromEntries(TUPLES.map((_, i) => [tupleVariant(i + 2), ""])) };
@@ -5150,7 +5183,9 @@ const EQUATIONS = new Set(["add", "subtract", "negate", "multiply", "add fractio
 const TIDY_AT = 64;
 // Leftover equations as a person would write them: unknowns that no port
 // shows are substituted away (t = y + 0 and x + t = 10 is x + y = 10).
-function tidy(eqs: Eq[], values: Record<string, Term>): Eq[] {
+const tidy = (eqs: Eq[], values: Record<string, Term>): Eq[] => tidied(eqs, values).eqs;
+// `limits` say of the same unknowns that one side is at least the other.
+function tidied(eqs: Eq[], values: Record<string, Term>, limits: Eq[] = []): { eqs: Eq[]; limits: Eq[] } {
   const seen = new Set<string>();
   const todo = Object.values(values);
   while (todo.length) { const t = todo.pop()!; if (t instanceof LVar) seen.add(`?${t.n}`); else if (isData(t)) todo.push(...t.fields); }
@@ -5161,12 +5196,15 @@ function tidy(eqs: Eq[], values: Record<string, Term>): Eq[] {
     for (const eq of out) {
       const [x, by] = eq.lhs.k === "var" && !seen.has(eq.lhs.name!) ? [eq.lhs.name!, eq.rhs] : eq.rhs.k === "var" && !seen.has(eq.rhs.name!) ? [eq.rhs.name!, eq.lhs] : [null, null];
       if (!x || varsOf(by!).has(x)) continue;
-      out = out.filter((e) => e !== eq).map((e) => ({ lhs: sub(e.lhs, x, by!), rhs: sub(e.rhs, x, by!) }));
+      const put = (e: Eq) => ({ lhs: sub(e.lhs, x, by!), rhs: sub(e.rhs, x, by!) });
+      out = out.filter((e) => e !== eq).map(put);
+      limits = limits.map(put);
       changed = true;
       break;
     }
   }
-  return out.map((e) => ({ lhs: simplify(e.lhs) as Expr, rhs: simplify(e.rhs) as Expr }));
+  const plain = (e: Eq) => ({ lhs: simplify(e.lhs) as Expr, rhs: simplify(e.rhs) as Expr });
+  return { eqs: out.map(plain), limits: limits.map(plain) };
 }
 
 function portsOf(code: Code, fn: Id, known: string[]): string[] {
