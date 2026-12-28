@@ -114,7 +114,7 @@ test("inverse of a product, sum or difference written in place: the arithmetic u
 
 // A program's lowering for C and WebAssembly starts from its library as it
 // was checked: the library's own inverses are written out only where the
-// roots reach them, so each later check reads the kept library's (I9083).
+// roots reach them, so each later check reads the kept library's (I9083c).
 test("the library's inverses a program doesn't reach are left as they are", () => {
   const k = new Lang(LIBRARY.code);
   const plain = k.def("plain"), reads = k.def("reads");

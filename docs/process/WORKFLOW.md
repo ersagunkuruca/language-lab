@@ -306,5 +306,7 @@ would keep us a Lisp; docs/process/TESTING.md has the reasoning).
 Ids are a lane letter and a number (`E3`, `C12`, `L7`), never reused, and an
 item keeps its id if it changes lane. The daily editor QA pass files its finds
 from its own block, I9000 to I9099, so no lane's block takes them; lanes don't
-number from it. Sizes: **S** a few hours, **M** about a
+number from it. Two lanes working at once took the same number four times
+(REVIEW-2026-12-28 §4), so each has a block for its Inbox rows too: Language
+I2000 on, Compiler I3000 on, Editor I4000 on, anyone else I5000 on. Sizes: **S** a few hours, **M** about a
 day, one PR, **L** several PRs or a design note first.

@@ -363,7 +363,7 @@ function unreachedInverses(code: Code, info: Info, roots: Id[]): Set<Id> {
 // reach (json read's) are left as they are, so a program without one keeps
 // its library as it was checked: expanding them had every check after this
 // one read the whole library again, 4 s of a small program's `ters wasi`
-// (I9083).
+// (I9083c).
 export function withInverses(code: Code, info: Info, names: Names, roots?: Id[]): { code: Code; info: Info; names: Names } {
   // Every expansion starts from an inverse or a conjugate the program
   // names: with none, nothing (one look at its refs, where the expansion
