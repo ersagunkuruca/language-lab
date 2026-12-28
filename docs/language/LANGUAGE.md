@@ -563,8 +563,8 @@ nearest to the one given, (4.5, 5.5) on this line: what is left when a
 point is dragged and the conditions still hold. It takes a record of
 Float64s. It goes to the nearest point
 around there, so a curve that bends back may have a nearer one further
-round, and it gives no answer when a condition such as `y < 3` rules that
-point out. A space is not a number: `s + 1` is a type error until a value is
+round. A limit is kept as well: with `y <= 3` a point dragged past it stops
+at 3. A space is not a number: `s + 1` is a type error until a value is
 taken out, and so is `=` between two, since whether two conditions let
 the same values through can't be decided. WebAssembly and C can't solve
 one yet. Oz's computation spaces are the prior art.

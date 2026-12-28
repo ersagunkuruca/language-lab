@@ -955,6 +955,24 @@ async function simplifyAppend() {
   await p.close();
 }
 
+// Two nodes shift-clicked right after their definition is opened: the two
+// are picked, not the definition with them (L430), so Group takes them.
+async function pickedAfterOpening() {
+  where = "two nodes picked after opening";
+  const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator("[data-def]", { hasText: /^fall$/ }).click();
+  const muls = p.locator(".p-graph g:has(> text:text-is('·')) > rect.cn");
+  await muls.nth(0).dispatchEvent("click", { shiftKey: true });
+  await muls.nth(1).dispatchEvent("click", { shiftKey: true });
+  await muls.nth(1).click({ button: "right" });
+  const menu = (await p.locator(".ctx-menu .ctx-item").allInnerTexts()).join(" | ");
+  if (!menu.includes("Tidy the 2 picked")) errors.push(`${where}: the menu offers ${menu}`);
+  if ((await p.locator('.ctx-menu [data-menu="group-picked"]').getAttribute("aria-disabled")) === "true") errors.push(`${where}: Group is off`);
+  await p.close();
+}
+
 // Build targets, told from its type at once (L22b): with no worker to
 // lower it, a definition taking a List of Text is still told it can't be
 // a shader. A List taken is held as an Array (G15a2), so its Text says.
@@ -971,13 +989,13 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { stuckRead, searchKept, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "undoNewDefinition", "keptExampleEdit"],
-  ["simplifyAppend", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
+  ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];
 const grouped = GROUPS.flat();
 if (grouped.length !== Object.keys(scenarios).length || Object.keys(scenarios).some((n) => !grouped.includes(n))) throw new Error("editing-scenarios.ts: every scenario goes in exactly one group");

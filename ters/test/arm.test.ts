@@ -1,39 +1,54 @@
-// The two-joint arm (examples/arm, L424f): the hand is where it was dragged
-// to, and the pose is the nearest one that puts it there.
+// The arm on a rail (examples/arm, L424f, L424j): whatever is dragged, and
+// however far, the next scene keeps every rule. Checked here by geometry
+// written apart from the program's.
 import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { infer } from "../src/lang/infer.ts";
 import { loadProgram } from "../src/lang/load.ts";
 import { makeRunner, type Data, type Value } from "../src/lang/run.ts";
+import { FALSE, TRUE } from "../src/lang/std.ts";
+import { seeded } from "./helpers.ts";
 
 type Pair = [number, number];
 const pair = (xs: Pair): Data => ({ tag: "std.tuple2.tuple", fields: xs });
+const bool = (b: boolean): Data => ({ tag: b ? TRUE : FALSE, fields: [] });
+// How far a place is from the nearest point of a line from a to b.
+const away = ([x, y]: Pair, [a, b]: Pair, [c, d]: Pair) => { const t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (y - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2))); return Math.hypot(a + t * (c - a) - x, b + t * (d - b) - y); };
 
-test("the hand goes where it is dragged, the joints turning as little as they can", () => {
+test("dragged anywhere, the arm keeps its joints, the rail, the cup and the ball", () => {
   const p = loadProgram(join(import.meta.dirname, "../examples/arm")), info = infer(p.code, p.pres.names, undefined, p.options);
   assert.deepEqual(info.errors.map((e) => e.message), []);
   const r = makeRunner(p.code, info, { print: () => {}, names: p.pres.names });
-  const fn = (name: string) => (...xs: Value[]) => { for (const v of r.call(r.value(p.named(name)), ...xs) as Iterable<Value>) return (v as Data).fields as Pair; throw new Error(`${name} gave nothing`); };
-  const hand = fn("hand place"), reached = fn("reached");
-  const close = (a: number, b: number, by: number, what: string) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a}, not ${b}`);
-  // Twice round the shoulder, the elbow never flipping over and no joint
-  // jumping from one step to the next.
-  let pose: Pair = [0.6, 1.2];
-  for (let i = 0; i <= 80; i++) {
-    const turn = (i / 80) * 4 * Math.PI + 1, far = 3 + 1.5 * Math.sin(i / 7), to: Pair = [far * Math.cos(turn), far * Math.sin(turn)];
-    const next = reached(pair(pose), pair(to)), at = hand(...next);
-    close(at[0], to[0], 1e-9, `step ${i}, across`); close(at[1], to[1], 1e-9, `step ${i}, up`);
-    // The two poses that put the hand there, by the law of cosines: the
-    // elbow bent one way or the other.
-    const bend = Math.acos((far * far - 13) / 12);
-    close(next[1], bend, 1e-7, `step ${i}, elbow`);
-    if (i) assert.ok(Math.abs(next[0] - pose[0]) < 0.8, `step ${i}: the shoulder jumped from ${pose[0]} to ${next[0]}`);
-    pose = next;
+  const fn = (name: string) => (...xs: Value[]) => { for (const v of r.call(r.value(p.named(name)), ...xs) as Iterable<Value>) return v as Data; throw new Error(`${name} gave nothing`); };
+  const rules = fn("rules"), pulled = { hand: fn("hand pulled"), ball: fn("ball pulled") }, allowed = fn("nearest allowed"), never: Data = { tag: "never", fields: [] };
+  let stopped = 0, pushed = 0, reached = 0;
+  for (const [level, held] of [[false, false], [true, false], [false, true], [true, true]]) {
+    const { next: random } = seeded(5);
+    let now = allowed(rules(bool(level), bool(false), 0), r.value(p.named("first guess")) as Value, never), space = rules(bool(level), bool(held), now.fields[0]);
+    const base = now.fields[0];
+    for (let drag = 0; drag < 24; drag++) {
+      const what = drag % 3 === 2 ? "ball" : "hand", to: Pair = [(random() - 0.5) * 640, random() * 372], before = now;
+      for (let frame = 0; frame < 30; frame++) {
+        now = allowed(space, pulled[what](now, pair(to)), never);
+        const where = `cup level ${level}, base held ${held}, drag ${drag}, frame ${frame}`;
+        assert.notEqual(now.tag, "never", `${where}: no scene`);
+        const [along, ...rest] = now.fields as number[], bends = rest.slice(0, 4), hand = rest.slice(4, 6) as Pair, ball = rest.slice(6, 8) as Pair;
+        const at: Pair[] = [[120 * along, 20]];
+        let way = Math.PI / 2;
+        bends.forEach((bend, i) => { way += bend; const [x, y] = at[i], long = [90, 80, 70, 40][i]; at.push([x + long * Math.cos(way), y + long * Math.sin(way)]); });
+        assert.ok(Math.hypot(at[4][0] - hand[0], at[4][1] - hand[1]) < 1e-7, `${where}: the hand is off the arm`);
+        [1.2, 2.2, 2.2, 1.8].forEach((most, i) => assert.ok(Math.abs(bends[i]) <= most, `${where}: joint ${i} bends ${bends[i]}`));
+        assert.ok(Math.abs(along) <= 2, `${where}: the base is off the rail`);
+        if (held) assert.ok(Math.abs(along - (base as number)) < 1e-9, `${where}: the base moved`);
+        if (level) assert.ok(Math.abs(way - Math.PI / 2) < 1e-9, `${where}: the cup tilts`);
+        for (let i = 1; i < 5; i++) assert.ok(at[i][1] >= 12 - 1e-7 && Math.abs(at[i][0]) <= 305 + 1e-7 && away(ball, at[i - 1], at[i]) > 30 + 6.5, `${where}: link ${i}`);
+        if (bends.some((b, i) => Math.abs(b) > [1.2, 2.2, 2.2, 1.8][i] - 1e-3)) stopped++;
+        if (what === "hand" && Math.hypot(ball[0] - (before.fields[7] as number), ball[1] - (before.fields[8] as number)) > 1) pushed++;
+        if (what === "hand" && frame === 29 && Math.hypot(hand[0] - to[0], hand[1] - to[1]) < 1) reached++;
+      }
+    }
   }
-  // Out of reach: stretched towards it, or folded.
-  for (const [to, far] of [[[8, 6], 4.999], [[-30, 40], 4.999], [[0.3, -0.4], 1.001]] as [Pair, number][]) {
-    const at = hand(...reached(pair([0.6, 1.2]), pair(to))), size = Math.hypot(...to);
-    close(at[0], (to[0] / size) * far, 1e-7, `${to}, across`); close(at[1], (to[1] / size) * far, 1e-7, `${to}, up`);
-  }
+  // The rules were met, not kept away from.
+  assert.ok(stopped > 200 && pushed > 100 && reached > 20, `${stopped} frames with a joint stopped, ${pushed} pushing the ball, ${reached} drags that got there`);
 });

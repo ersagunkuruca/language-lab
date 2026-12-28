@@ -65,7 +65,7 @@ export function buildSpaces(pre: Module): Module {
     [value]: "Each value in the space, as a search. A value that isn't pinned down is passed over: a line of pairs gives none until it is narrowed.",
     [empty]: "True when nothing can be in the space. False when something is, or when what is left is still open: a line of pairs isn't empty, though none of its values is pinned down.",
     [shown]: "What is left of the space, one text for each separate part of it: (a, b) where a + b = 10 for a line, (7, 3) for a point. The unknowns are lettered in order.",
-    [nearest]: "The value in the space nearest to the one given, a record of Float64s: what is left when a point is dragged and the conditions still hold. Exact for lines and planes (to a Float64); on a curve it is the nearest around there. No answer when it finds nothing in the space, or when a condition such as y < 3 rules out the point the equations give.",
+    [nearest]: "The value in the space nearest to the one given, a record of Float64s: what is left when a point is dragged and the conditions still hold. Exact for lines and planes (to a Float64); on a curve it is the nearest around there. A limit is kept too: with y <= 3 a point dragged past it stops at 3, and with y < 3 just before. No answer when it finds nothing in the space.",
     [free]: "In how many directions a value can still move, for each separate part of the space: 1 for a line, 0 for a point. No answer where it isn't known exactly, which takes linear equations and nothing else.",
   };
   const p = publish(merge(prelude, std, pre.code, k.code), k.names, offered, merge(prelude, std, pre.code));
