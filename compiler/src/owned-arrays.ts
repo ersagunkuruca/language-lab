@@ -19,8 +19,9 @@
 
 import type { Id } from "../../ters/src/model.ts";
 import { preludeDef } from "../../ters/src/lang/arith.ts";
-import { holders, type SharedHolders } from "./holders.ts";
+import { holders, movedHolders, renamed, type SharedHolders } from "./holders.ts";
 import { isArray, isRecord, kids, type CoreIR, type SExpr } from "./scalar.ts";
+import { replaceNodes } from "./sexpr.ts";
 
 // The program's functions called from outside: main's own.
 const rootsOf = (ir: CoreIR, main: Id) => ir.funcs.flatMap((g, i) => (g.def === main && !g.inner ? [i] : []));
@@ -29,9 +30,12 @@ const rootsOf = (ir: CoreIR, main: Id) => ir.funcs.flatMap((g, i) => (g.def === 
 // for the passes that read it (holders.ts sharedHolders).
 export function ownedArrays(ir: CoreIR, main: Id, maps = false, shared?: SharedHolders): number {
   const roots = rootsOf(ir, main);
-  let n = maps ? mapsInPlace(ir, roots, shared) : 0;
-  for (const e of (shared ?? (() => holders(ir, roots)))().owned) if (e.k === "rt" && REPLACE.test(e.fn)) { e.fn = e.fn.replace(REPLACE, "array.replaceOwned.a$1"); n++; }
-  return n;
+  const n = maps ? mapsInPlace(ir, roots, shared) : 0;
+  const to = new Map<SExpr, (e: SExpr) => SExpr>();
+  for (const e of (shared ?? (() => holders(ir, roots)))().owned) if (e.k === "rt" && REPLACE.test(e.fn)) to.set(e, renamed(REPLACE, "array.replaceOwned.a$1"));
+  const moved = replaceNodes(ir, to);
+  shared?.moved(moved);
+  return n + to.size;
 }
 
 const REPLACE = /^array\.replaceAt\.a(\d+)$/;
@@ -54,19 +58,18 @@ function mapsInPlace(ir: CoreIR, roots: number[], shared?: SharedHolders): numbe
   const maps = new Set(found.map((m) => m.map));
   const h = holders(ir, roots, maps);
   let n = 0, records = false;
+  const to = new Map<SExpr, (e: SExpr) => SExpr>();
   for (const m of found) {
     if (!h.one(m.map, 0)) continue;
-    const empty = m.entry.args[2];
-    m.entry.args[2] = m.entry.args[0];
-    m.entry.args[0] = empty;
-    m.get.args[0] = { k: "local", i: 2 };
-    Object.assign(m.push, { fn: `array.replaceOwned.a${m.a}`, args: [m.push.args[0], { k: "local", i: m.j }, m.push.args[1]] });
+    intoGiven(to, m, "replaceOwned");
     if (isRecord(ir.arrays[m.a]?.item)) records = true;
     n++;
   }
   // Kept for the passes after, but where a map of records was written in
   // place: holders() asked again sees its items leave the array.
-  if (n === found.length && !records) shared?.keep(h);
+  const moved = replaceNodes(ir, to);
+  shared?.moved(moved);
+  if (n === found.length && !records) shared?.keep(movedHolders(h, moved));
   return n;
 }
 
@@ -77,16 +80,19 @@ function mapsInPlace(ir: CoreIR, roots: number[], shared?: SharedHolders): numbe
 // array it writes, and is given an empty array where it read before, so
 // the array it writes is counted once.
 export function mapsInPlaceCounted(ir: CoreIR): number {
-  let n = 0;
-  for (const m of mapFolds(ir)) {
-    const empty = m.entry.args[2];
-    m.entry.args[2] = m.entry.args[0];
-    m.entry.args[0] = empty;
-    m.get.args[0] = { k: "local", i: 2 };
-    Object.assign(m.push, { fn: `array.replaceAt.a${m.a}`, args: [m.push.args[0], { k: "local", i: m.j }, m.push.args[1]] });
-    n++;
-  }
-  return n;
+  const to = new Map<SExpr, (e: SExpr) => SExpr>(), found = mapFolds(ir);
+  for (const m of found) intoGiven(to, m, "replaceAt");
+  replaceNodes(ir, to);
+  return found.length;
+}
+
+// A map's entry giving its fold the array to make and the empty one to
+// read, the read made of the one made, and the push the replace of slot j.
+function intoGiven(to: Map<SExpr, (e: SExpr) => SExpr>, m: ReturnType<typeof mapFolds>[number], how: "replaceOwned" | "replaceAt"): void {
+  type Args = Extract<SExpr, { k: "call" | "rt" }>;
+  to.set(m.entry, (e) => { const [a, len, empty, by] = (e as Args).args; return { ...e, args: [empty, len, a, by] } as SExpr; });
+  to.set(m.get, (e) => ({ ...e, args: [{ k: "local", i: 2 }, ...(e as Args).args.slice(1)] }) as SExpr);
+  to.set(m.push, (e) => { const [made, x] = (e as Args).args; return { ...e, fn: `array.${how}.a${m.a}`, args: [made, { k: "local", i: m.j }, x] } as SExpr; });
 }
 
 function mapFolds(ir: CoreIR) {

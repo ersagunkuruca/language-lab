@@ -31,6 +31,7 @@
 // Values start as having one holder and only move to more (a fixpoint, as
 // in Perceus's and Lean 4's borrow inference over a program's functions).
 
+import { replaceNodes } from "./sexpr.ts";
 import { isArray, isTable, isData, isFn, isRecord, kids, type CoreIR, type LType, type SExpr, type SFunc } from "./scalar.ts";
 import { itemTakes } from "./item-takes.ts";
 import { originalOf } from "../../ters/src/lang/prelude-ids.ts";
@@ -677,13 +678,21 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   return { owned, one: (i, j) => one(params[i]?.[j]), into, split };
 }
 
+// A runtime call by another of its functions.
+export const renamed = (from: string | RegExp, by: string) => (e: SExpr): SExpr => (e.k === "rt" ? { ...e, fn: e.fn.replace(from, by) } : e);
+
 // The replaces holders() finds, made `replaceOwned`, and the pushes it
 // finds, marked for ownPushes to make `pushOwned` once columns.ts has read
 // them as pushes (an array built by pushes may become columns); how many.
-export function ownedPerValue(ir: CoreIR, roots: number[], shared?: () => Holders): number {
-  const owned = (shared ?? (() => holders(ir, roots)))().owned;
-  for (const e of owned) if (e.k === "rt") { if (op(e) === "push") e.own = true; else if (op(e) === "replaceAt") e.fn = e.fn.replace("array.replaceAt.", "array.replaceOwned."); }
-  return owned.size;
+export function ownedPerValue(ir: CoreIR, roots: number[], shared?: SharedHolders): number {
+  const owned = (shared ?? (() => holders(ir, roots)))().owned, to = new Map<SExpr, (e: SExpr) => SExpr>();
+  for (const e of owned) if (e.k === "rt") {
+    if (op(e) === "push") { if (!e.own) to.set(e, (x) => ({ ...x, own: true }) as SExpr); }
+    else if (op(e) === "replaceAt") to.set(e, renamed("array.replaceAt.", "array.replaceOwned."));
+  }
+  const n = owned.size, moved = replaceNodes(ir, to);
+  shared?.moved(moved);
+  return n;
 }
 
 // holders() of these roots, worked out when first asked and kept: the
@@ -694,16 +703,26 @@ export function ownedPerValue(ir: CoreIR, roots: number[], shared?: () => Holder
 // after which holders() knows more, so a pass after it asks again.
 // `keep` gives it an answer already worked out: mapsInPlace's, where it
 // wrote every map it found in place, the map then giving its array away
-// as it was counted to.
-export type SharedHolders = (() => Holders) & { keep: (h: Holders) => void };
+// as it was counted to. `moved`: a pass made some expressions again
+// (sexpr.ts replaceNodes), and the answer is told of them by the new ones;
+// `first`: what such a one was before any pass here made it again.
+export type SharedHolders = (() => Holders) & { keep: (h: Holders) => void; moved: (by: ReadonlyMap<SExpr, SExpr>) => void; first: (e: SExpr) => SExpr };
+export function movedHolders(h: Holders, by: ReadonlyMap<SExpr, SExpr>): Holders {
+  if (!by.size) return h;
+  const now = (e: SExpr) => by.get(e) ?? e;
+  return { ...h, owned: new Set([...h.owned].map(now)), into: new Set([...h.into].map(now)), split: new Map([...h.split].map(([e, js]) => [now(e), js])) };
+}
 export function sharedHolders(ir: CoreIR, roots: number[]): SharedHolders {
   let h: Holders | undefined;
-  return Object.assign(() => (h ??= holders(ir, roots)), { keep: (x: Holders) => { h ??= x; } });
+  const firsts = new Map<SExpr, SExpr>(), first = (e: SExpr) => firsts.get(e) ?? e;
+  return Object.assign(() => (h ??= holders(ir, roots)), { keep: (x: Holders) => { h ??= x; }, moved: (by: ReadonlyMap<SExpr, SExpr>) => { for (const [was, now] of by) firsts.set(now, first(was)); if (h) h = movedHolders(h, by); }, first });
 }
 
 // Those pushes, where they are still pushes onto an array (not made
 // columns' own), as copied by the passes since.
 export function ownPushes(ir: CoreIR): void {
-  const look = (e: SExpr): void => { if (e.k === "rt" && e.own && op(e) === "push") e.fn = e.fn.replace("array.push.", "array.pushOwned."); kids(e).forEach(look); };
+  const to = new Map<SExpr, (e: SExpr) => SExpr>();
+  const look = (e: SExpr): void => { if (e.k === "rt" && e.own && op(e) === "push") to.set(e, renamed("array.push.", "array.pushOwned.")); kids(e).forEach(look); };
   ir.funcs.forEach((g) => look(g.body));
+  replaceNodes(ir, to);
 }

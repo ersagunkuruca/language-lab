@@ -19,6 +19,7 @@
 // the evaluator's (C137c2), Random seeded is random.ts's generator, and
 // the world is the evaluator's Runtime (C137c3, runCoreMain).
 
+import { replaceNodes } from "./sexpr.ts";
 import { keepingWhole } from "../../ters/src/lang/check-cache.ts";
 import { keysOver } from "../../ters/src/lang/def-keys.ts";
 import { overLiterals } from "../../ters/src/lang/literals-again.ts";
@@ -1222,7 +1223,11 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
     if (!envSet("NO_OWN") && !envSet("NO_HOLDERS")) ownedPerValue(ir, [], shared);
     // And puts and removes on tables nobody else holds (owned-tables.ts).
     if (!envSet("NO_OWN") && !envSet("NO_OWN_TABLES") && roots.length === 1) ownedTables(ir, roots[0], shared);
-    for (const e of shared().owned) if (e.k === "rt" && keptOwned.has(e)) e.cached = true;
+    {
+      const cached = new Map<SExpr, (e: SExpr) => SExpr>();
+      for (const e of shared().owned) if (e.k === "rt" && keptOwned.has(shared.first(e))) cached.set(e, (x) => ({ ...x, cached: true }) as SExpr);
+      shared.moved(replaceNodes(ir, cached));
+    }
     // A push onto an array a call just made, on its view (C196).
     if (!envSet("NO_PUSHES")) ownedPushes(ir, ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : [])));
     // And records rebuilt from their own fields (owned-records.ts, C93 s5).

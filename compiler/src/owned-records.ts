@@ -22,9 +22,9 @@
 import type { Code, Id } from "../../ters/src/model.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
 import { holders, type Holders } from "./holders.ts";
-import { distinctTakes } from "./item-takes.ts";
+import { distinctTakes, movedChecks } from "./item-takes.ts";
 import { kids, mapKids, type CoreIR, type LType, type RType, type SExpr, type SFunc } from "./scalar.ts";
-import { found } from "./sexpr.ts";
+import { found, nodesReplaced, replaceNodes } from "./sexpr.ts";
 
 const isD = (t: LType | undefined, d: RType) => typeof t === "object" && t !== null && "variant" in t && t.key === d.key;
 
@@ -56,18 +56,24 @@ export function ownedRecords(ir: CoreIR, code: Code, info: Info, names: Record<I
 
 // Each function some calls are split off to, copied once for them.
 function splitCalls(ir: CoreIR, split: Map<SExpr, number[]>): void {
-  const copies = new Map<number, number>();
+  const copies = new Map<number, number>(), to = new Map<SExpr, (e: SExpr) => SExpr>();
+  // Each node of a copy its own: what is known of a node is known by it.
   const deep = (e: SExpr): SExpr => { const x = mapKids(e, deep); return x === e ? { ...e } : x; };
   for (const e of split.keys()) {
     if (e.k !== "call") continue;
     let c = copies.get(e.fn);
     if (c === undefined) {
       const g = ir.funcs[e.fn];
-      c = ir.funcs.push({ ...g, locals: [...g.locals], body: deep(g.body) }) - 1;
+      c = ir.funcs.push({ ...g, locals: [...g.locals], body: deep(nodesReplaced(to)(g.body)) }) - 1;
       copies.set(e.fn, c);
     }
-    e.fn = c;
+    const fn = c;
+    to.set(e, (x) => ({ ...x, fn }) as SExpr);
   }
+  // (In the functions there were: a copy has the calls split before it.)
+  const made = ir.funcs.splice(ir.funcs.length - copies.size);
+  movedChecks(replaceNodes(ir, to));
+  ir.funcs.push(...made);
 }
 
 
