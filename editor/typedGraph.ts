@@ -2154,8 +2154,12 @@ function interact(canvas: Canvas, scene: Scene, hooks: GraphHooks, picked: Set<I
         // The node selected before the first shift-click is the first of
         // the picked, so the order of clicks doesn't change what's picked
         // (Ersagun 2026-11-01).
+        // Not a frame it's inside: opening a definition selects it whole
+        // (I9019), and it was picked with its own nodes, so Group was off
+        // for them (L430).
         const sel = hooks.selected;
-        if (!picked.size && sel && sel !== k && (scene.items.has(sel) || scene.frames.has(sel))) picked.add(sel);
+        const inside = (f: Id | null | undefined): boolean => !!f && (f === sel || inside(scene.frames.get(f)?.parent));
+        if (!picked.size && sel && sel !== k && !inside(scene.items.get(k)?.frame ?? scene.frames.get(k)?.parent) && (scene.items.has(sel) || scene.frames.has(sel))) picked.add(sel);
         picked.has(k) ? picked.delete(k) : picked.add(k);
         draw(hooks.at);
       }
