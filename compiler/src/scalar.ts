@@ -6628,7 +6628,8 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     g.body = {
       k: "if", t: result, cond: { k: "op", op: "ieq", args: [left, { k: "int", v: 0n }] }, then: { k: "local", i: acc },
       else: {
-        k: "let", i: k, value: { k: "op", op: "isub", args: [left, { k: "int", v: 1n }] },
+        // At least one item left here, so one fewer can't trip.
+        k: "let", i: k, value: { k: "op", op: "isub", args: [left, { k: "int", v: 1n }], small: true },
         body: {
           k: "let", i: x, value: { k: "rt", fn: `array.get.a${array.index}`, args: [a, position] },
           body: { k: "call", fn: gi, args: [a, ...(grid ? [cell] : []), { k: "local", i: k }, expr(cons.body, inner, g, false), ...free.map((_, j): SExpr => ({ k: "local", i: from + j }))], tail: true },

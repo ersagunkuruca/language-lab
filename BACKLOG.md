@@ -46,6 +46,7 @@ New items land here until the next triage gives them a lane and a priority.
 | I5001 | A map over a few items run millions of times reads the clock four times a run to decide about threads: `kernels-nbody` 1.56 s natively, 0.66 s with `TERS_WORKERS=0`, nothing ever shared (BK2) | Blood's kernels, GAPS.md | 2026-12-28 |
 | I5002 | `kernels-spectral-norm` is 5x hand C on one core: its inner loop calls `entry` on tagged Ints though its counters are plain integers. Measure what plain ones would save first (BK3) | Blood's kernels, GAPS.md | 2026-12-28 |
 | I5003 | `flatten(map(…))` of a map worth sharing stays on one core natively; mandelbrot goes from 1.16 s to 0.40 s when rewritten as a map to arrays, then a flatten (BK4) | Blood's kernels, GAPS.md | 2026-12-28 |
+| I5004 | A fold over `within reach` compares every item on the CPU: a map of 2,048 grains each feeling the ones near it takes 4 million tests a step, where the GPU reads a grid (G32). `neighbours` has a grid there already | liquid-gpu, [GPU-DATA](docs/design/targets/GPU-DATA.md) | 2026-12-28 |
 
 ## E: Editor
 

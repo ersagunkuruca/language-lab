@@ -1,0 +1,156 @@
+// A kernel reading a list beside its item (G32, gpu-lists.ts): a liquid's
+// grain feels the grains within reach of it in the list its step's map
+// captured. The list is the kernel's own buffer, kept on the GPU between
+// ticks, and a grid its passes file finds the grains near, in the list's
+// order. Run in headless Chromium (SwiftShader's WebGPU); skipped where
+// there is none.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { loadProgram } from "../../ters/src/lang/load.ts";
+import { infer } from "../../ters/src/lang/infer.ts";
+import { representationsIn } from "../../ters/src/lang/represent.ts";
+import { represented } from "../../ters/cli/represented.ts";
+import { Session } from "../../ters/mcp/session.ts";
+import { lowerCore } from "../src/core-js.ts";
+import { gpuMaps } from "../src/gpu-maps.ts";
+import { keptOnGpu } from "../src/gpu-resident.ts";
+
+const lab = join(import.meta.dirname, "../../ters/cli/ters.ts"), liquid = join(import.meta.dirname, "programs/liquid-gpu");
+const dir = mkdtempSync(join(tmpdir(), "gpu-lists-"));
+const chromiumPath = (): string | undefined => {
+  if (process.env.CHROMIUM) return process.env.CHROMIUM;
+  const root = "/opt/pw-browsers";
+  if (!existsSync(root)) return undefined;
+  const d = readdirSync(root).find((x) => /^chromium-\d+$/.test(x));
+  return d ? ["chrome-linux64", "chrome-linux"].map((x) => join(root, d, x, "chrome")).find((x) => existsSync(x)) : undefined;
+};
+const exe = chromiumPath();
+
+test("the liquid's step is a sure kernel reading the grains it captured by a grid, and they stay on the GPU (G32)", () => {
+  const p = loadProgram(liquid), names = p.pres.names, main = p.own.defs.find((d) => names[d] === "main")!;
+  const info = infer(p.code, names, undefined, p.options);
+  const r = represented({ title: "liquid", code: p.code, own: p.own.defs, names, info, reps: representationsIn(p.code, info, names, p.own.defs), options: p.options }, main, true);
+  const ir = lowerCore(r.code, r.info, r.names, [main]), kernels = gpuMaps(ir, "all"), kept = keptOnGpu(ir, kernels).resident;
+  assert.deepEqual(kept.fields.map((f) => `${f.type}'s ${f.field}`), ["Tank's grains"]);
+  assert.equal(kept.sites.length, 1);
+  const k = kernels[kept.sites[0]];
+  assert.equal(k.sure, true);
+  assert.ok(k.words?.list?.grid);
+  // The captured list crosses as no words of the captures.
+  assert.deepEqual(k.words.caps[k.words.list.cap], []);
+  // Its square roots are only close to the CPU's, so it is a person's to hold.
+  assert.ok(k.close);
+});
+
+// A page of the liquid, its step held on the GPU (`close`) or left to the
+// CPU, by the program's decisions.
+function built(program: string, held: boolean): string {
+  const out = `${program}.html`;
+  assert.equal(spawnSync(process.execPath, [lab, "decisions", program], { encoding: "utf8" }).status, 0);
+  const file = `${program}.decisions`, lines = readFileSync(file, "utf8").split("\n"), at = lines.findIndex((l) => / place: ticked's map: /.test(l));
+  assert.match(lines[at], /: workers when slow; among main thread, workers, GPU close; /);
+  if (held) { lines[at] = `held ${lines[at].replace(/: workers when slow;/, ": GPU close;")}`; writeFileSync(file, lines.join("\n")); }
+  const r = spawnSync(process.execPath, [lab, "build-web", program, "-o", out], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(/fn lab_bounds\(/.test(readFileSync(out, "utf8")), held);
+  return out;
+}
+// 2048 grains, the hand among them, a button stepping them once; shown,
+// each of a grain's numbers summed. `ordered`: how crowded a grain is made
+// to depend on the order its neighbours are met in, each counting half of
+// what came before it.
+function stepping(held: boolean, ordered: boolean): string {
+  const program = join(dir, `steps-${held}-${ordered}`);
+  cpSync(liquid, program, { recursive: true });
+  const s = new Session(program);
+  if (ordered) s.replace("feel", "‹so far›.crowd · 0.5 + 0.1 · as float64(o.x)", "‹so far›.crowd + w · w − 2 · w · closing");
+  s.remove("main");
+  s.define("main", "function", []);
+  s.step("main", "now", "cell(touched(start tank(0), 200, 300))");
+  const hole = /□#(\w+)/.exec(s.view("main"))![1];
+  const all = (f: string) => `show(sum(map(read(now).grains, (g) => ${f})))`;
+  s.replace(hole, `tag("main", [button("Step", (event) => write(now, ticked(read(now)))), p([text(() => ${all("as float64(g.x) + as float64(g.y)")} ++ " " ++ ${all("as float64(g.vx)")} ++ " " ++ ${all("as float64(g.vy)")} ++ " " ++ ${all("as float64(g.press)")} ++ " " ++ ${all("as float64(g.near)")})])])`);
+  s.save();
+  return built(program, held);
+}
+const browsed = async () => {
+  const { chromium } = await import("../../ters/node_modules/playwright-core/index.mjs");
+  return chromium.launch({ executablePath: exe, args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader"] });
+};
+
+test("the liquid's steps on the GPU are the CPU's but for the last bits, its neighbours met in the list's order (G32)", { skip: !exe && "no Chromium" }, async () => {
+  const browser = await browsed();
+  try {
+    const run = async (file: string, steps: number) => {
+      const page = await browser.newPage();
+      const wrong: string[] = [];
+      page.on("console", (m: { type(): string; text(): string }) => { if (m.type() === "error") wrong.push(m.text()); });
+      await page.addInitScript(() => {
+        const w = window as unknown as { runs: number; GPUComputePassEncoder?: { prototype: { dispatchWorkgroups(...a: unknown[]): void } } }, c = w.GPUComputePassEncoder?.prototype;
+        w.runs = 0;
+        if (c) { const go = c.dispatchWorkgroups; c.dispatchWorkgroups = function (...x: unknown[]) { w.runs++; return go.apply(this, x); }; }
+      });
+      await page.goto(`file://${file}`);
+      if (!(await page.evaluate(() => !!(navigator as { gpu?: unknown }).gpu))) return null;
+      for (let i = 0; i < steps; i++) {
+        const was = await page.textContent("p");
+        await page.click("button");
+        await page.waitForFunction((x: string) => document.querySelector("p")!.textContent !== x, was, { timeout: 20000 });
+      }
+      const said = (await page.textContent("p"))!.split(" ").map(Number), runs = await page.evaluate(() => (window as unknown as { runs: number }).runs);
+      await page.close();
+      assert.deepEqual(wrong, []);
+      return { said, runs };
+    };
+    // After many steps the last bits have grown, as they do in a liquid.
+    for (const [ordered, steps] of [[false, 6], [true, 1]] as const) {
+      const gpu = await run(stepping(true, ordered), steps), cpu = await run(stepping(false, ordered), steps);
+      if (!gpu || !cpu) return;
+      // Five passes file the grid, and one steps the grains.
+      assert.deepEqual([gpu.runs, cpu.runs], [6 * steps, 0]);
+      gpu.said.forEach((x, k) => assert.ok(Math.abs(x - cpu.said[k]) <= 1e-4 * Math.max(1, Math.abs(cpu.said[k])), `${gpu.said} on the GPU, ${cpu.said} on the CPU`));
+    }
+  } finally { await browser.close(); }
+});
+
+test("the liquid's grains stay on the GPU through a frame's eight steps, nothing sent or read back but the first (G32)", { skip: !exe && "no Chromium" }, async () => {
+  const program = join(dir, "flowing");
+  cpSync(liquid, program, { recursive: true });
+  const file = built(program, true), browser = await browsed();
+  try {
+    const page = await browser.newPage();
+    const wrong: string[] = [];
+    page.on("console", (m: { type(): string; text(): string }) => { if (m.type() === "error") wrong.push(m.text()); });
+    await page.addInitScript(() => {
+      type W = { runs: number; reads: number; sent: number[]; GPUComputePassEncoder?: { prototype: { dispatchWorkgroups(...a: unknown[]): void } }; GPUBuffer?: { prototype: { mapAsync(...a: unknown[]): Promise<void> } }; GPUQueue?: { prototype: { writeBuffer(b: unknown, o: number, d: ArrayBufferView, ...x: unknown[]): void } } };
+      const w = window as unknown as W, c = w.GPUComputePassEncoder?.prototype, b = w.GPUBuffer?.prototype, q = w.GPUQueue?.prototype;
+      w.runs = 0; w.reads = 0; w.sent = [];
+      if (c) { const go = c.dispatchWorkgroups; c.dispatchWorkgroups = function (...x: unknown[]) { w.runs++; return go.apply(this, x); }; }
+      if (b) { const map = b.mapAsync; b.mapAsync = function (...x: unknown[]) { w.reads++; return map.apply(this, x); }; }
+      if (q) { const write = q.writeBuffer; q.writeBuffer = function (buf: unknown, o: number, d: ArrayBufferView, ...x: unknown[]) { if (d.byteLength > 10000) w.sent.push(w.runs); return write.call(this, buf, o, d, ...x); }; }
+      // Headless SwiftShader loses the device once a canvas presents.
+      const ctx = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, t: string, ...x: unknown[]) => unknown;
+      (HTMLCanvasElement.prototype as unknown as { getContext: typeof ctx }).getContext = function (t, ...x) {
+        if (t !== "webgpu") return ctx.call(this, t, ...x);
+        const canvas = this;
+        const k = { tex: null as unknown, configure(cfg: { device: { createTexture(d: object): unknown }; format: string }) { k.tex = cfg.device.createTexture({ size: [canvas.width, canvas.height], format: cfg.format, usage: 0x10 | 0x01 }); }, getCurrentTexture: () => k.tex, unconfigure() {} };
+        return k;
+      };
+    });
+    await page.goto(`file://${file}`);
+    if (!(await page.evaluate(() => !!(navigator as { gpu?: unknown }).gpu))) return;
+    // Ten frames' steps, each step six passes and each frame's draw one.
+    await page.waitForFunction(() => (window as unknown as { runs: number }).runs >= 490, undefined, { timeout: 60000 });
+    const seen = await page.evaluate(() => { const w = window as unknown as { runs: number; reads: number; sent: number[] }; return { runs: w.runs, reads: w.reads, sent: w.sent }; });
+    assert.deepEqual(wrong, []);
+    // Every grain sent only for the first step.
+    assert.ok(seen.sent.every((r) => r < 6), `sent after ${seen.sent.join(" ")} runs`);
+    // A frame's steps go on together, so it waits for the GPU at most once.
+    assert.ok(seen.reads <= seen.runs / 49 + 3, `${seen.runs} runs, ${seen.reads} waits`);
+  } finally { await browser.close(); }
+});
