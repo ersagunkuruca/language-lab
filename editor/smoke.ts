@@ -24,7 +24,11 @@ import { B } from "../ters/src/prelude.ts";
 import { toFile } from "../ters/src/files.ts";
 
 const page = process.argv[2] ?? new URL("../index.html", import.meta.url).href;
-const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: "chrome" });
+// The last things asked of the browser, for a smoke that gets stuck (L434).
+const asked: string[] = [];
+const logger = { isEnabled: (name: string) => name === "api", log: (_: string, __: string, m: string | Error) => { asked.push(`${((Date.now() - began) / 1000).toFixed(1)} s ${String(m).slice(0, 200)}`); if (asked.length > 30) asked.shift(); } };
+const began = Date.now();
+const browser = await chromium.launch({ ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: "chrome" }), logger });
 const errors: string[] = [];
 // No step waits forever (I367): Playwright's own wait has no end, so one
 // whose element never came (a graph not drawn) held the nightly's browser
@@ -39,7 +43,7 @@ let where = "loading";
 // Where it is, each minute, and a stop that says where (I367: on a runner
 // it once used the browser job's whole 45 minutes and printed nothing, the
 // smoke's few lines only coming at its end). Here it takes about 11.
-const began = Date.now(), SMOKE_LIMIT = Number(process.env.SMOKE_LIMIT ?? 32 * 60);
+const SMOKE_LIMIT = Number(process.env.SMOKE_LIMIT ?? 32 * 60);
 const elapsed = () => Math.round((Date.now() - began) / 1000);
 // Stuck at one place three minutes, it says what the page's thread is
 // doing (I367: on a runner it stopped at board's main for half an hour,
@@ -55,6 +59,7 @@ setInterval(() => {
   if (sameFor === 3 && watched) void stuckAt(watched);
 }, 60_000).unref();
 async function stuckAt(cdp: Session) {
+  console.log(`stuck at ${where}; last asked of the browser:\n  ${asked.join("\n  ")}`);
   try {
     const paused = new Promise<{ callFrames: { functionName: string; url: string; location: { lineNumber: number } }[] }>((r) => cdp.once("Debugger.paused", r as never));
     await cdp.send("Debugger.pause");
@@ -69,6 +74,10 @@ async function stuckAt(cdp: Session) {
   } catch (e) {
     console.log(`stuck at ${where}: couldn't ask the page (${(e as Error).message})`);
   }
+  // Nothing goes on after three minutes at one place, in the ten nights it
+  // happened: it stops here, not at its limit half an hour later.
+  console.error([`stopped at ${where} after ${elapsed()} s: stuck`, ...errors].join("\n\n"));
+  process.exit(1);
 }
 for (const e of ["uncaughtException", "unhandledRejection"] as const) process.on(e, (err) => {
   console.error([`stopped at ${where} after ${elapsed()} s: ${err instanceof Error ? err.message : String(err)}`, ...errors].join("\n\n"));
