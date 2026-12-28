@@ -61,6 +61,8 @@ import { keptMap, heldSetting } from "../../ters/src/kept.ts";
 import { nodesOfKindIn, steadied, dependencies, dependenciesOfAll, nodesOfKind, portsOf, subtree, isCall, type Call, isUse, useTarget, type Use, nodeValues, dropNode, copyNodes } from "../../ters/src/model.ts";
 import { bindsOf, bodyOf, withBodies } from "./uses.ts";
 import type { Names } from "../../ters/src/presentation.ts";
+import { readAllBodies } from "../../ters/src/lang/bodies-read.ts";
+import { answeredStill, onEdited, sameProgram } from "./edited-again.ts";
 import type { Info, Options } from "../../ters/src/lang/infer.ts";
 import { ARRAY, TABLE, HASH_SET, CELL, CELLS, UPDATE, CHOICE, CONSOLE, DIVERGE, FILES, INT, NUMBER, PATH as PATH_T, STRING, BUILTIN_EFFECTS, OverMap, Subst, type Row, type Type } from "../../ters/src/lang/types.ts";
 import { RELEASE_V, VERDICT_V, LOG_OP, FILE_OPS, KEPT_FILES, OPEN_FILE, ABORT, ABORT_OP, CHECK, CHECK_OP, ALGEBRAIC_V, ARRAY_OPS, TABLE_OPS, HASH_SET_OPS, BOOL, CASE_NAME, RANDOM, RANDOM_OP, CELL_OPS, COMPARE, CONS, EXTENDED_V, FALSE, INT_OPS, IO, NIL, NONE, NOW_OP, ASK_PERMISSION_OP, PERMISSIONS, ENV_OP, ENVIRONMENT, MY_LOCALE_OP, MY_ZONE_OP, MY_LATENCY_OP, SETTINGS, OPTIONAL, ORDER_V, PAIR_V, S, SET, SHOW_ANY, ORDERED, SOME, TEXT_OPS, TRUE, ZONE_OPS } from "../../ters/src/lang/std.ts";
@@ -79,7 +81,7 @@ import { cleanBody, live, NotWritten, roundedKey, writtenExpr, writtenSteps, typ
 import { tornRoots } from "./torn.ts";
 import { solveMode, determinism, analyzer, KEPT_TAGS, wrapperOf, type Plan as ModePlanT } from "../../ters/src/lang/modes.ts";
 import { inlineLists } from "./inline-lets.ts";
-import { fuseSteps, onlyComputes, REACHES } from "./fuse-steps.ts";
+import { folds, fuseSteps, onlyComputes, REACHES } from "./fuse-steps.ts";
 import { shareFoldItems } from "./fold-items.ts";
 import { finiteChecks } from "./finite-checks.ts";
 import { REST_FLAG, REST_FLAG_T, REST_USED } from "./rests.ts";
@@ -741,7 +743,7 @@ export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], o
   const carry = { derive: true };
   // The passes before made again as they were are the same nodes as last
   // compile's (model.ts steadied), so what is kept by node is found.
-  code = steadied(code);
+  code = sameProgram(code, steadied(code));
   // Handlers that keep the rest are passed it on every target, as on
   // WebAssembly (effects step 4d3d): C's no longer run on fibers.
   if (opts.handlers && !opts.host) opts = { ...opts, passing: true };
@@ -776,8 +778,10 @@ function lowerOnce(code: Code, info: Info, names: Names, roots: Id[], opts: { re
 // types were vouched for (tests).
 export let lastFused: { fused: number; carried: boolean } | null = null;
 export let lastVerdict: { checked: number; problems: number; rechecked: boolean } | null = null;
-export function vouched(code: Code, info: Info, names: Names): Info {
-  const v = verdictOf("vouched", code, info);
+export function vouched(code: Code, info: Info, names: Names, whole = true): Info {
+  // (What an edited definition reaches isn't the program the next verdict is
+  // measured against.)
+  const v = whole ? verdictOf("vouched", code, info) : verdict(code, info);
   lastVerdict = { checked: v.checked, problems: v.problems, rechecked: false };
   if (!v.problems) return info;
   const again = infer(code, names, undefined, info.options);
@@ -817,7 +821,7 @@ function prepared(code: Code, info: Info, names: Names, roots: Id[], host: boole
   const given = { code, info, names };
   // An edit of a number takes the last answer with the new value put in
   // (literals-again.ts): these steps read numbers only through the check.
-  const out = overLiterals(`prepared ${key}`, given, () => preparedIn(code, info, names, roots, host, reach, floats));
+  const out = overLiterals(`prepared ${key}`, given, () => onEdited(`prepared ${key}`, given, roots, (p, rs) => preparedIn(p.code, p.info, p.names, rs, host, reach, floats)));
   byInfo.set(given.info, [...kept.slice(-3), { names: given.names, key, out }]);
   return out;
 }
@@ -843,6 +847,25 @@ function preparedIn(code: Code, info: Info, names: Names, roots: Id[], host: boo
   // In a shader a decimal nothing settles is a Float64, since a GPU has
   // no exact fractions: being drawn there is what settles it (L299).
   ({ code, info, names } = resolveArithmetic(code, info, names, undefined, undefined, floats));
+  // Checked again, now that each operation is its type's own: a definition
+  // known to end (it counts down whole numbers) says so in its type, and
+  // what calls it in theirs, and a division whose signs show it has an
+  // answer is known to. Left to the next check a step makes, that depended
+  // on what the steps after this one found to do anywhere in the program
+  // (C415). What is known to end keeps to it (infer.ts Options `ends`),
+  // though a later step's rewrite may not show it.
+  // (Not in a shader: a check again leaves a decimal nothing settles open,
+  // and it was drawn as an Int.)
+  if (!floats) {
+    const ends = code.defs.filter((d) => !(d in LIBRARY.code.nodes) && info.typeOf.has(d) && !info.divergent.has(d));
+    info = { ...info, options: { ...info.options, ends } };
+    // (Without the library's pins, as the checks after a pass, below. The
+    // steps after this one read the program's own options, which stay: with
+    // these left in their place, folders divided by 60 with a test for zero.
+    // And what had an answer before has one: it is the same code.)
+    const again = infer(code, names, undefined, { units: false, ends });
+    if (again.errors.length <= info.errors.length) info = answeredStill({ code, info, names }, { code, info: { ...again, options: info.options }, names }).info;
+  }
   // An array made from a mapped range is filled where it is made, with no
   // list between (fill-arrays.ts, L271c).
   ({ code, info, names } = withFilledArrays(code, info, names));
@@ -886,7 +909,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // The steps every lowering of these roots takes alike, done once for
   // both of Build targets' answers (I315).
   ({ code, info, names } = prepared(code, info, names, roots, !!opts.host, !opts.reached, !!opts.shader && !opts.data));
-  code = steadied(code);
+  code = sameProgram(code, steadied(code));
   // The checks after a pass below: with the definitions known to end
   // (L250 `ends`), which a check without them gave Diverge again (C256:
   // buffer's JavaScript kept its searches' branches, 214 KB to 159), and
@@ -912,7 +935,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   else {
     // An edit of a number none of its runs reads takes what it baked
     // before (literals-again.ts).
-    if (!opts.shader && opts.bake !== false && !envSet("NO_BAKE")) ({ code, info, names } = overLiterals(`baked ${roots.join(" ")}`, { code, info, names }, () => {
+    if (!opts.shader && opts.bake !== false && !envSet("NO_BAKE")) ({ code, info, names } = overLiterals(`baked ${roots.join(" ")}`, { code, info, names }, () => onEdited(`baked ${roots.join(" ")}`, { code, info, names }, roots, ({ code, info, names }, roots) => {
       // Its arithmetic is resolved (preparedIn), and nothing since writes
       // generic arithmetic, so the runs' evaluator takes it as it is: its
       // resolving again found nothing to do in every program, after
@@ -924,7 +947,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         if (checked.errors.length <= info.errors.length) return { code: reachedWithShows(b.code, roots, checked), info: checked, names, reads: b.reads };
       }
       return { code, info, names, reads: b.reads };
-    }));
+    })));
     // Calls given data written down (an algebra's signature and basis) are
     // worked out as far as that data goes (stage.ts, C65): what's left is
     // arithmetic, with no lists. Kept only if the program still checks.
@@ -935,15 +958,21 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // An edit of a number it didn't read takes what it staged before
     // (literals-again.ts): its evaluator and grades.ts's runs tell what
     // they read.
-    const staged = overLiterals(`staged ${roots.join(" ")}`, { code, info, names, rounded: [] as Id[] }, () => stageProgram(code, info, names, roots), true);
+    const staged = overLiterals(`staged ${roots.join(" ")}`, { code, info, names, rounded: [] as Id[] }, () => onEdited(`staged ${roots.join(" ")}`, { code, info, names }, roots, (p, rs) => stageProgram(p.code, p.info, p.names, rs)), true);
     ({ code, names, info } = staged);
     st = staged;
+    const whole = code;
+    const made = onEdited(`derivatives ${roots.join(" ")}`, { code, info, names }, roots, (p, roots) => {
+    let { code, info, names } = p;
+    const rounded: Id[] = [];
     // The passes so far carry the types of the nodes they made rather than
     // check the program again (I203). The verifier vouches for them in one
     // walk (wc 11 ms, spacetime 260); where it finds a problem the program is
     // checked again, as before I203 (REVIEW-2026-11-11 §2, I207).
     // (A page has no `process`: the editor's shaders couldn't draw, I219.)
-    if (typeof process === "undefined" || !process.env?.NO_VERIFY) info = vouched(code, info, names);
+    if (typeof process === "undefined" || !process.env?.NO_VERIFY) info = vouched(code, info, names, p.code === whole);
+    // (What is made of a derivative is read off the body of what it is of.)
+    if (nodesOfKind(code, "ref").some((n) => n.target === S.derivative || n.target === S.gradient || n.target === S.valueAndGradient)) readAllBodies();
     // Then derivative(f) of a function written right there becomes the code
     // of its derivative (derive.ts), checked again, so the GPU gets exact
     // slopes as plain arithmetic. The partials it calls (∂scene/∂x …) are
@@ -965,7 +994,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         info = checked;
         const again = stageProgram(code, info, names, roots);
         ({ code, names, info } = again);
-        st.rounded.push(...again.rounded);
+        rounded.push(...again.rounded);
       }
     }
     const later = expandDerivatives(code, names, (call) => {
@@ -979,9 +1008,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         info = checked;
         const again = stageProgram(code, info, names, roots);
         ({ code, names, info } = again);
-        st.rounded.push(...again.rounded);
+        rounded.push(...again.rounded);
       }
     }
+    return { code, info, names, rounded };
+    });
+    ({ code, info, names } = made);
+    st.rounded.push(...made.rounded);
     fronts.set(severalTypes, { code, info, names, rounded: [...st.rounded] });
   }
   const rounded = new Set<Id>();
@@ -997,7 +1030,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // The passes up to the lowering itself read numbers only through the
   // check: an edit of a number takes their last answer with the new value
   // put in (literals-again.ts; machine's 15 ms a number edit).
-  ({ code, info, names } = overLiterals(`middle ${roots.join(" ")} ${!!opts.host} ${!!opts.shader}`, { code, info, names }, () => {
+  ({ code, info, names } = overLiterals(`middle ${roots.join(" ")} ${!!opts.host} ${!!opts.shader}`, { code, info, names }, () => onEdited(`middle ${roots.join(" ")} ${!!opts.host} ${!!opts.shader}`, { code, info, names }, roots, ({ code, info, names }) => {
     // A list named first and then walked is put where it's walked, so the
     // fold over `characters` sees it (inline-lets.ts, C49).
     const lets = inlineLists(code, info);
@@ -1029,7 +1062,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       info = infer(code, names, undefined, recheck);
     }
     return { code, info, names };
-  }));
+  }, { others: (p, d) => !!folds(p.code, p.info, d) })));
   const derivativeOf = carried?.derivativeOf ?? new Map<Id, { lambda: Id; stand: Map<Id, Id> }>();
   // The closure types it is asked of, and the code of the derivatives
   // made (which carry none: no derivative of one is asked, carried-

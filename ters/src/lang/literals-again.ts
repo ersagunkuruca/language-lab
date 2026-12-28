@@ -44,6 +44,13 @@ export function readRuns(code: Code, ids: Id[]): void {
   for (const d of dependenciesOfAll(code, ids)) if (code.nodes[d]?.kind === "def") for (const x of subtreeKept(code, d)) reading.add(x);
 }
 
+// The literals a run reads, told to the step around it too.
+export function literalsRead<T>(run: () => T): { result: T; lits: Set<Id> } {
+  const outer = reading, mine = new Set<Id>();
+  reading = mine;
+  try { return { result: run(), lits: mine }; } finally { reading = outer; if (outer) for (const id of mine) outer.add(id); }
+}
+
 // `place`: the step and what else it reads (its roots, its target).
 // `tracked`: the step tells the literals it reads (readLit, readRuns).
 export function overLiterals<S extends Stage>(place: string, given: S, run: () => S & { reads?: ReadonlySet<Id> }, tracked = false): S {
@@ -179,7 +186,7 @@ function madeLiterals(given: Code, out: Code): Made {
   }
   return { copies, unknown };
 }
-function sameNames(a: Names, b: Names): boolean {
+export function sameNames(a: Names, b: Names): boolean {
   const ka = Object.keys(a);
   return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
 }
