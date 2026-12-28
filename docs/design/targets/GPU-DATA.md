@@ -243,9 +243,15 @@ steps the sums of their fields agree to 1 part in 10,000, and so do they
 when what a grain feels is made to depend on its neighbours' order.
 
 Out for now: two captured lists (WebGPU promises eight storage buffers a
-stage, and one list uses seven), places of three numbers, and a list made
-by one map and read by the next within a tick, unless it goes through the
-kept field as the liquid's does.
+stage, and one list uses seven), and places of three numbers.
+
+**One map to the next (G32b).** A steadier liquid takes two maps a step:
+one finds how crowded each grain is, the next pushes them by it. The
+record written between them is gone in the lowered code, so the first's
+answers never reach the kept field; a map's answers may now go to another
+such map, as its items or as its list, and stay. The grid has as many
+cells as there are items, up to the 128 MiB every WebGPU device can bind:
+about 345,000 cells, more than half a million grains at rest need.
 
 ## What stays out
 

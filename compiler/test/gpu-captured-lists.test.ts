@@ -31,20 +31,41 @@ const chromiumPath = (): string | undefined => {
 };
 const exe = chromiumPath();
 
-test("the liquid's step is a sure kernel reading the grains it captured by a grid, and they stay on the GPU (G32)", () => {
-  const p = loadProgram(liquid), names = p.pres.names, main = p.own.defs.find((d) => names[d] === "main")!;
+// What a program's page keeps on the GPU, its kernels offered.
+const kept = (at: string) => {
+  const p = loadProgram(at), names = p.pres.names, main = p.own.defs.find((d) => names[d] === "main")!;
   const info = infer(p.code, names, undefined, p.options);
   const r = represented({ title: "liquid", code: p.code, own: p.own.defs, names, info, reps: representationsIn(p.code, info, names, p.own.defs), options: p.options }, main, true);
-  const ir = lowerCore(r.code, r.info, r.names, [main]), kernels = gpuMaps(ir, "all"), kept = keptOnGpu(ir, kernels).resident;
-  assert.deepEqual(kept.fields.map((f) => `${f.type}'s ${f.field}`), ["Tank's grains"]);
-  assert.equal(kept.sites.length, 1);
-  const k = kernels[kept.sites[0]];
+  const ir = lowerCore(r.code, r.info, r.names, [main]), kernels = gpuMaps(ir, "all");
+  return { kernels, resident: keptOnGpu(ir, kernels).resident };
+};
+
+test("the liquid's step is a sure kernel reading the grains it captured by a grid, and they stay on the GPU (G32)", () => {
+  const { kernels, resident } = kept(liquid);
+  assert.deepEqual(resident.fields.map((f) => `${f.type}'s ${f.field}`), ["Tank's grains"]);
+  assert.equal(resident.sites.length, 1);
+  const k = kernels[resident.sites[0]];
   assert.equal(k.sure, true);
   assert.ok(k.words?.list?.grid);
   // The captured list crosses as no words of the captures.
   assert.deepEqual(k.words.caps[k.words.list.cap], []);
   // Its square roots are only close to the CPU's, so it is a person's to hold.
   assert.ok(k.close);
+});
+
+// A step of two maps, the second taking the first's grains as its items and
+// as the list it reads (G32b): the record made between them is gone in the
+// lowered code, so the first's answers go to the second and never to the
+// field, and they stay on the GPU all the same.
+test("grains one map makes and the next reads in the same step stay on the GPU (G32b)", () => {
+  const program = join(dir, "chained");
+  cpSync(liquid, program, { recursive: true });
+  const s = new Session(program);
+  s.replace("ticked", "tank(((gs) => map(gs, (g) => ‹stepped grain›(g, gs, h, box)))(map(grains, (g) => ‹stepped grain›(g, grains, h, box))), h, box, spare)", "tank(map(grains, (g) => ‹stepped grain›(g, grains, h, box)), h, box, spare)");
+  s.save();
+  const { resident } = kept(program);
+  assert.deepEqual(resident.fields.map((f) => `${f.type}'s ${f.field}`), ["Tank's grains"]);
+  assert.equal(resident.sites.length, 2);
 });
 
 // A page of the liquid, its step held on the GPU (`close`) or left to the
