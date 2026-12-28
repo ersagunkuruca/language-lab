@@ -755,10 +755,13 @@ async function navScroll() {
   p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
   await p.goto(page);
   await p.locator('[data-set="program"]', { hasText: "Guitar pedal" }).click();
-  const seen = await p.locator(".p-nav .nav-row[data-def].on").evaluate((e) => {
+  // Once it is open: the row read at once is the last program's.
+  await soon(async () => (await p.locator('[data-set="program"]', { hasText: "Guitar pedal" }).getAttribute("aria-expanded")) === "true");
+  let seen: boolean | null = null;
+  await soon(async () => (seen = await p.locator(".p-nav .nav-row[data-def].on").evaluate((e) => {
     const r = e.getBoundingClientRect(), nav = e.closest(".p-nav")!.getBoundingClientRect();
     return r.top >= nav.top && r.bottom <= nav.bottom;
-  }).catch(() => null);
+  }, undefined, { timeout: 1000 }).catch(() => null)) === true);
   if (seen !== true) errors.push(`${where}: the open definition ${seen === null ? "isn't in the list" : "is out of sight"}`);
   // Nor does the map start on top of its nodes (BACKLOG E74).
   where = "the map on a first visit";
