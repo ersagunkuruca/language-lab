@@ -13,7 +13,7 @@ import { withNodes } from "../src/model.ts";
 
 // (Every node typed first, a library body only when its types are read, and
 // then what showing reads of the substitution worked out once, not for each
-// of the ~90,000 types: I9084.)
+// of the ~90,000 types: I9084c.)
 const seen = (info: Info, names: Record<string, string>) => {
   const typed = [...info.typeOf], shown = shownIn(info.subst);
   return { errors: info.errors.map((e) => e.message).sort(), types: typed.map(([id, t]) => `${id} ${shown(t, names)}`).sort() };
