@@ -85,6 +85,15 @@ export function addShipped(k: Record<string, unknown>, program?: string) {
   if (program) (g.labExampleKeptBy ??= {})[program] = k;
 }
 export const shippedFor = (program: string): Record<string, unknown> | undefined => (globalThis as Shipped).labExampleKeptBy?.[program];
+// A program left for good (main.ts leave): its groups go, those another
+// program read brought too stay. Read again with its folders.
+export function dropShipped(program: string) {
+  const g = globalThis as Shipped, by = g.labExampleKeptBy, own = by?.[program];
+  if (!by || !own) return;
+  delete by[program];
+  const others = Object.values(by);
+  for (const k of Object.keys(own)) if (!others.some((o) => k in o)) { delete g.labExampleKept?.[k]; kept.delete(k); }
+}
 const shippedGroup = (key: string): unknown => {
   const raw = (globalThis as Shipped).labExampleKept?.[key];
   if (raw === undefined) return undefined;

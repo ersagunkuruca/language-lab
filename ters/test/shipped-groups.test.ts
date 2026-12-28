@@ -3,7 +3,7 @@
 // a group kept in the browser is, and kept there from then on.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addShipped, groupStore, hashOf, keepInMemory, pack, shippedFor } from "../../editor/checkStore.ts";
+import { addShipped, dropShipped, groupStore, hashOf, keepInMemory, pack, shippedFor } from "../../editor/checkStore.ts";
 
 test("a shipped group is taken when the check asks for it", () => {
   keepInMemory("b1");
@@ -18,4 +18,19 @@ test("a shipped group is taken when the check asks for it", () => {
   // Another build's isn't.
   keepInMemory("b2");
   assert.equal(groupStore.load("some group"), undefined);
+});
+
+test("a program left for good takes its groups with it, not another's (L431)", () => {
+  keepInMemory("b3");
+  const k = (n: string) => `b3|group|${hashOf(n)}`, g = () => JSON.parse(pack({ names: new Set(["a"]) }));
+  addShipped({ [k("own")]: g(), [k("both")]: g() }, "left");
+  addShipped({ [k("both")]: g() }, "open");
+  assert.ok(groupStore.load("own"));
+  dropShipped("left");
+  assert.equal(shippedFor("left"), undefined);
+  assert.equal(groupStore.load("own"), undefined);
+  assert.ok(groupStore.load("both"));
+  // Opened again, its groups are read again.
+  addShipped({ [k("own")]: g() }, "left");
+  assert.ok(groupStore.load("own"));
 });

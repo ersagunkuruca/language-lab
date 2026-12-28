@@ -76,7 +76,7 @@ import { checkInWorker } from "./checkAsk.ts";
 import { traceInWorker } from "./traceAsk.ts";
 import { flatten } from "./flatValues.ts";
 import { testInWorker, type Testing } from "./testAsk.ts";
-import { exampleHere, readExamples } from "./exampleFiles.ts";
+import { exampleHere, forgetExample, readExamples } from "./exampleFiles.ts";
 import { join, looseOf, newLoose, split, type Drafts } from "./drafts.ts";
 // One window per graph: the program and the definition shown.
 const viewKey = () => `${doc.program}/${ui.def}`;
@@ -591,7 +591,7 @@ function switchProgram(p: Program) {
   deleted = null;
   save();
   leave(doc, p);
-  doc = docs[p] ?? initialFor(p);
+  doc = woken(p) ?? initialFor(p);
   showProgram();
 }
 let wanted: Program | null = null;
@@ -602,16 +602,25 @@ let wanted: Program | null = null;
 // the page again (I9000): kept, its code and every check and run kept for
 // that code (keyed by it: model.ts, typed.ts, relate.ts, modes.ts) stayed
 // in memory, 891 MB after all fifty, and the tab crashed at Glider. One
-// with edits, and one of your own, stays as it is.
+// with edits, and one of your own, sleeps: its own nodes stay, as this
+// browser's storage has them, and opening it puts them on the library
+// again, as a reload does (L431).
 const KEPT_WHOLE = 3;
 let leftLately: Program[] = [];
 function leave(d: Doc, next: Program) {
   leftLately = [d.program, ...leftLately.filter((p) => p !== d.program && p !== next)];
   for (const p of leftLately.splice(KEPT_WHOLE)) {
     const old = docs[p];
-    if (old && isExample(p) && !old.edited) { delete docs[p]; changes.forget(p); }
+    if (!old) continue;
+    if (isExample(p) && !old.edited) { delete docs[p]; changes.forget(p); forgetExample(p, Object.keys(docs)); }
+    else if (!asleep.has(p)) { docs[p] = kept(old); asleep.add(p); changes.sleep(p); }
   }
 }
+const asleep = new Set<Program>();
+const woken = (p: Program): Doc | undefined => {
+  if (asleep.delete(p) && docs[p]) docs[p] = onToday(docs[p]);
+  return docs[p];
+};
 
 function showProgram() {
   changes.opened(doc);
@@ -754,7 +763,7 @@ function deleteProgram() {
   const gone = titleOf(doc);
   const was = doc;
   delete docs[doc.program];
-  doc = docs[EXAMPLES[0][0]] ?? initialFor(EXAMPLES[0][0]);
+  doc = woken(EXAMPLES[0][0]) ?? initialFor(EXAMPLES[0][0]);
   showProgram();
   deleted = was;
   ui.note = `Deleted ${gone} · Undo brings it back`;

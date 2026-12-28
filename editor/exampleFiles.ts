@@ -11,7 +11,7 @@
 // so a page opened from file:// reads them too.
 
 import manifest from "./examples.json" with { type: "json" };
-import { addShipped } from "./checkStore.ts";
+import { addShipped, dropShipped } from "./checkStore.ts";
 
 type Tables = Record<string, unknown>;
 const store = () => ((globalThis as { labExamples?: Record<string, Tables> }).labExamples ??= {});
@@ -72,3 +72,12 @@ function readChecks(program: string): Promise<void> {
 // The example programs' folders read, so each can be opened.
 export const readExamples = (programs: string[]): Promise<void> =>
   Promise.all([...[...new Set(programs.flatMap(foldersOf))].map(readFolder), ...programs.map(readChecks)]).then(() => undefined);
+// A program left for good: what was read for it goes, but not a folder one
+// of `still` opens too. Opening it reads its files again, from the
+// browser's cache.
+export function forgetExample(program: string, still: string[]) {
+  const used = new Set(still.flatMap(foldersOf));
+  for (const f of foldersOf(program)) if (srcOf(f) && !used.has(f)) { delete store()[f]; asked.delete(f); }
+  checksRead.delete(program);
+  dropShipped(program);
+}
