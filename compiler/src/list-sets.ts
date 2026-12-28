@@ -16,7 +16,7 @@
 // again; where it doesn't check it is left as it was.
 
 import type { Code, Id, Node, NodeOf } from "../../ters/src/model.ts";
-import { freshId, isCall, copyNodes, nodeEntries, subtreeKept } from "../../ters/src/model.ts";
+import { freshId, isCall, copyNodes, nodesOfKind, parentLookup, refsTo, subtreeKept } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { preludeDef } from "../../ters/src/lang/arith.ts";
@@ -53,31 +53,20 @@ export function listsAsSets(code: Code, info: Info, names: Names, ownDefs: reado
     });
   }
   if (!fields.length) return { code, info, names };
-  // Who holds each node, and each definition's lambda's inputs.
-  const parent = new Map<Id, Id>();
-  for (const [id, n] of nodeEntries(nodes)) for (const k of kidsOf(n)) if (!parent.has(k)) parent.set(k, id);
-  const ownSet = new Set(ownDefs);
-  const own = (id: Id) => { for (let p: Id | undefined = id; p; p = parent.get(p)) if (ownSet.has(p)) return true; return false; };
+  // Who holds each node, the refs to each, and each definition's lambda's
+  // inputs, found by index (model.ts), which an edit's compile makes for
+  // the nodes it changed alone (C415: walking every node here was 0.1 s of
+  // machine's edits).
+  const parent = parentLookup(code);
+  const refs = (t: Id) => refsTo(nodes, t).filter((id) => { const n = nodes[id]; return n?.kind === "ref" && n.target === t; });
+  const calledBy = (id: Id) => { const c = nodes[parent(id) ?? ""]; return isCall(c) && c.fn === id ? c : undefined; };
   const ref = (id: Id | undefined) => { const n = id ? nodes[id] : undefined; return n?.kind === "ref" ? (n as NodeOf<"ref">).target : undefined; };
   const inputOf = new Map<Id, { def: Id; j: number }>(), lambdaOf = new Map<Id, NodeOf<"lambda">>();
-  for (const d of code.defs) {
+  for (const d of ownDefs) {
     const b = nodes[(nodes[d] as NodeOf<"def">)?.body ?? ""];
-    if (b?.kind === "lambda" && own(d)) { lambdaOf.set(d, b as NodeOf<"lambda">); (b as NodeOf<"lambda">).params.forEach((p, j) => inputOf.set(p, { def: d, j })); }
+    if (b?.kind === "lambda") { lambdaOf.set(d, b as NodeOf<"lambda">); (b as NodeOf<"lambda">).params.forEach((p, j) => inputOf.set(p, { def: d, j })); }
   }
-  // Each definition's direct calls, and the definitions used other than called.
-  // And every ref by what it names, and the arms by their variant, so each
-  // field below reads its own and doesn't walk every node again.
-  const callsOf = new Map<Id, Extract<Node, { args: Id[] }>[]>(), loose = new Set<Id>();
-  const refsTo = new Map<Id, Id[]>(), armed = new Set<Id>();
-  for (const [id, n] of nodeEntries(nodes)) {
-    if (isCall(n) && n.args) { const t = ref(n.fn); if (t) { const l = callsOf.get(t) ?? []; l.push(n as Extract<Node, { args: Id[] }>); callsOf.set(t, l); } }
-    if (n.kind === "ref") {
-      const t = (n as NodeOf<"ref">).target, l = refsTo.get(t);
-      if (l) l.push(id); else refsTo.set(t, [id]);
-      if (!(isCall(nodes[parent.get(id) ?? ""]) && (nodes[parent.get(id)!] as { fn: Id }).fn === id)) loose.add(t);
-    } else if (n.kind === "arm") armed.add((n as NodeOf<"arm">).variant);
-  }
-  const observed = observing(code, info);
+  const observed = observing(code, info, parent);
   const out: Code = { nodes: copyNodes(nodes), defs: [...code.defs] };
   const add = (x: Omit<Node, "id">) => { const nid = freshId(); out.nodes[nid] = { id: nid, ...x } as Node; return nid; };
   let made = 0;
@@ -101,7 +90,7 @@ export function listsAsSets(code: Code, info: Info, names: Names, ownDefs: reado
     // list asked `contains`, the tail of a cons that goes so, or an input
     // used only so.
     const goesWell = (e: Id): boolean => {
-      const p = parent.get(e), pn = p ? nodes[p] : undefined;
+      const p = parent(e), pn = p ? nodes[p] : undefined;
       if (!pn || !isCall(pn) || !pn.args) return false;
       const t = ref(pn.fn), j = pn.args.indexOf(e);
       if (t === F.variant && j === F.at) return true;
@@ -117,29 +106,33 @@ export function listsAsSets(code: Code, info: Info, names: Names, ownDefs: reado
       if (inputs.has(p) || !ok) return;
       inputs.add(p);
       const at = inputOf.get(p);
-      if (!at || loose.has(at.def)) { ok = false; return; }
-      for (const c of callsOf.get(at.def) ?? []) if (c.args.length !== lambdaOf.get(at.def)!.params.length || !valued(c.args[at.j])) { ok = false; return; }
-      for (const id of refsTo.get(p) ?? []) if (!goesWell(id)) { ok = false; return; }
+      if (!at) { ok = false; return; }
+      // (One used other than called may be given anything.)
+      const calls = refs(at.def).map(calledBy);
+      for (const c of calls) if (!c?.args || c.args.length !== lambdaOf.get(at.def)!.params.length || !valued(c.args[at.j])) { ok = false; return; }
+      for (const id of refs(p)) if (!goesWell(id)) { ok = false; return; }
     };
     // Every read of the field goes well; every record made gives a value of it.
-    if (armed.has(F.variant)) ok = false;
-    for (const id of refsTo.get(F.field) ?? []) {
+    if (nodesOfKind(code, "arm").some((n) => (n as NodeOf<"arm">).variant === F.variant)) ok = false;
+    for (const id of refs(F.field)) {
       if (!ok) break;
-      const p = parent.get(id), pn = p ? nodes[p] : undefined;
+      const p = parent(id), pn = p ? nodes[p] : undefined;
       if (!pn || !isCall(pn) || pn.fn !== id || pn.args?.length !== 1 || !goesWell(p!)) ok = false;
     }
-    for (const id of refsTo.get(F.variant) ?? []) {
+    for (const id of refs(F.variant)) {
       if (!ok) break;
-      const p = parent.get(id), pn = p ? nodes[p] : undefined;
+      const p = parent(id), pn = p ? nodes[p] : undefined;
       if (!pn || !isCall(pn) || pn.fn !== id || !pn.args || !valued(pn.args[F.at])) ok = false;
     }
     // Nor is a record of it shown, compared or turned into text whole,
     // which would read the order and repeats.
-    if (!ok || observed(nodes[parent.get(F.variant) ?? ""] ? parent.get(F.variant)! : F.variant)) continue;
+    if (!ok || observed(nodes[parent(F.variant) ?? ""] ? parent(F.variant)! : F.variant)) continue;
     // Its rewrite: the field a Set, each step its set's.
     const ft = out.nodes[F.type] as Node & { target: Id };
     out.nodes[F.type] = { ...ft, target: SET_T } as Node;
-    for (const [e, how] of rewrites) {
+    // (By id: the refs come in no set order, and the nodes made are named
+    // by the order they are made in.)
+    for (const [e, how] of [...rewrites].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
       const n = nodes[e];
       if (how === "empty") out.nodes[e] = { ...n, target: EMPTY } as Node;
       else if (how === "add" && isCall(n) && n.args) out.nodes[e] = { ...n, fn: add({ kind: "ref", target: ADD } as Omit<Node, "id">), args: [n.args[1], n.args[0]] } as Node;
@@ -153,39 +146,25 @@ export function listsAsSets(code: Code, info: Info, names: Names, ownDefs: reado
   return checked.errors.length <= info.errors.length ? { code: out, info: checked, names } : { code, info, names };
 }
 
-// The ids a node holds.
-function kidsOf(n: Node): Id[] {
-  const out: Id[] = [];
-  for (const [k, v] of Object.entries(n)) {
-    if (k === "id" || k === "kind" || k === "target") continue;
-    if (typeof v === "string") out.push(v);
-    else if (Array.isArray(v)) for (const x of v) if (typeof x === "string") out.push(x);
-  }
-  return out;
-}
-
 // Whether a value of the record type (the typedef holding the variant) is
 // handed whole to show, equal, compare or a text of it anywhere: by the
 // checked types of the builtins' arguments. The calls of those builtins
 // found once, each type asked of them after.
-function observing(code: Code, info: Info): (typedef: Id) => boolean {
+function observing(code: Code, info: Info, parent: (id: Id) => Id | undefined): (typedef: Id) => boolean {
   const watchers = new Set(["showAny", "equal", "notEqual", "compare", "caseName", "json.of", "fields.mapped", "fields.listed"].map((op) => `builtin.${op}`));
-  const defOf = new Map<Id, Id>(), watched: Id[] = [];
-  for (const [, n] of nodeEntries(code.nodes)) {
-    if (n.kind === "def") { const b = (n as NodeOf<"def">).body; if (b && !defOf.has(b)) defOf.set(b, n.id); }
-    if (!isCall(n) || !n.args) continue;
-    const f = code.nodes[n.fn];
-    const target = f?.kind === "ref" ? (f as NodeOf<"ref">).target : undefined;
-    if (target && watchers.has(target)) watched.push(...n.args);
-  }
+  let watched: readonly Id[] | null = null;
+  const watchedArgs = () => (watched ??= [...watchers].flatMap((w) => refsTo(code.nodes, w)).flatMap((id) => {
+    const r = code.nodes[id], c = code.nodes[parent(id) ?? ""];
+    return r?.kind === "ref" && watchers.has(r.target) && isCall(c) && c.fn === id ? c.args ?? [] : [];
+  }));
   return (typedef) => {
-    const def = defOf.get(typedef);
+    const def = parent(typedef);
     if (!def) return true;
     const mentions = (t: unknown): boolean => {
       if (!t || typeof t !== "object") return false;
       const x = info.subst.zonk(t as Parameters<typeof info.subst.zonk>[0]) as unknown as { t: string; id?: string; args?: unknown[]; params?: unknown[]; ret?: unknown };
       return (x.t === "con" && (x.id === def || (x.args ?? []).some(mentions))) || (x.t === "fn" && [...(x.params ?? []), x.ret].some(mentions));
     };
-    return watched.some((a) => mentions(info.typeOf.get(a)));
+    return watchedArgs().some((a) => mentions(info.typeOf.get(a)));
   };
 }

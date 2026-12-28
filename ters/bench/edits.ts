@@ -68,7 +68,7 @@ export function bodyEdited(code: Code, lit: Id, at = "zz"): Code {
   nodes[z] = { id: z, kind: "lit", value: 0, of: (code.nodes[lit] as { of?: string }).of } as never;
   nodes[c] = { id: c, kind: "call", fn: f, args: [lit, z] } as never;
   const par = { ...(nodes[p.parent] as unknown as Record<string, unknown>) };
-  if (p.slot === "args") { const a = [...(par.args as string[])]; a[p.index!] = c; par.args = a; } else par[p.slot] = c;
+  if (p.slot === "args") { const a = [...(par.args as string[])]; a[p.index!] = c; par.args = a; } else if (p.slot === "given") par.given = { ...(par.given as Record<string, Id>), [p.key!]: c }; else par[p.slot] = c;
   nodes[p.parent] = par as never;
   const next: Code = { nodes, defs: code.defs };
   onLayer(next, LIBRARY.code);
@@ -89,7 +89,8 @@ if (import.meta.main) {
     if (!dir) { console.log(name, "not found"); continue; }
     const p = loadProgram(dir);
     const main = p.named("main"), own = p.own.defs;
-    const lits = literalEdits(p.code, own);
+    // (A case's own value isn't an expression: add(n, 0) can't stand there.)
+    const lits = literalEdits(p.code, own).filter((id) => parentOf(p.code, id));
     const step = Math.max(1, Math.floor(lits.length / n));
     for (const kind of (process.env.KINDS ?? "comment,number,body").split(",")) {
       let code = p.code, last = compile(code, p.pres.names, p.options, main, own);
