@@ -1685,6 +1685,22 @@ function placeAll(scene: Scene, at: Record<Id, Pos>): Placed {
   return { pos, boxes: fb, point };
 }
 
+// How each wire runs, and where it's under a node, by everything that
+// decides it: where the wires' ends, the nodes, frames and titles are. A
+// redraw that moves nothing (a selection, values come) takes them from here:
+// each wire found its way past every one before it again, most of the time a
+// big graph took to draw (L432). The last few drawings.
+interface WireWay { d: string; runs: [Pos, Pos][] }
+const WAYS = 8;
+const ways = new Map<string, WireWay[]>();
+function wayOf(key: string, find: () => WireWay[]): WireWay[] {
+  const got = ways.get(key) ?? find();
+  ways.delete(key);
+  ways.set(key, got);
+  if (ways.size > WAYS) ways.delete(ways.keys().next().value!);
+  return got;
+}
+
 // A port by where it is: what a wire leaves from and its value's chip share.
 const atKey = (p: Pos) => `${Math.round(p.x)},${Math.round(p.y)}`;
 
@@ -1751,7 +1767,7 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
   const solid: { key: Id; box: Box }[] = [];
   for (const it of scene.items.values()) if (it.solid) { const p = pos.get(it.key)!; solid.push({ key: it.key, box: { x: p.x, y: p.y, w: wide(it), h: tall(it) } }); }
   const endItem = (e: End) => ("item" in e ? e.item : null);
-  const drawn: { pts: ReturnType<typeof curvePoints> }[] = [];
+  const drawn: Pos[][] = [];
   const titles: Box[] = [...scene.frames.values()].map((f) => { const b = boxes.get(f.id)!; return { x: b.x + 6, y: b.y + 2, w: Math.max(tw(f.title, 6.6), f.note ? b.w - 20 : 0) + 8, h: 16 + (f.top ?? 0) }; });
   const all = [...scene.wires];
   // A frame's own result wire: from what it holds to its right edge.
@@ -1761,31 +1777,36 @@ function render(scene: Scene, hooks: GraphHooks, at: Record<Id, Pos>, picked: Se
   // background.
   const open = [...scene.frames.keys()].map((k) => boxes.get(k)!);
   const touches = (q: Pos, b: Box) => q.x >= b.x - 2 && q.x <= b.x + b.w + 2 && q.y >= b.y - 2 && q.y <= b.y + b.h + 2;
-  for (const w of all) {
+  const wireWay = (w: Wire): WireWay => {
     const a = point(w.from), b = point(w.to);
     const ends = new Set([endItem(w.from), endItem(w.to)]);
     const others = solid.filter((x) => !ends.has(x.key)).map((x) => x.box);
     // Around the nodes in the way, where it can; under them (a tunnel) where not.
     const walls = open.filter((f) => !touches(a, f) && !touches(b, f)).map((f) => ({ ...f, reach: f.h }));
-    const { pts, bent } = route(a, b, [...others, ...walls], drawn.map((d) => d.pts), titles);
-    const hops = crossingsOf(pts, drawn.map((d) => d.pts));
+    const { pts, bent } = route(a, b, [...others, ...walls], drawn, titles);
+    const hops = crossingsOf(pts, drawn);
     const d = hops.length || bent ? hopPath(pts, hops) : curve(a.x, a.y, b.x, b.y);
-    drawn.push({ pts });
+    drawn.push(pts);
+    return { d, runs: tunnels(pts, others) };
+  };
+  const made = wayOf(JSON.stringify([all.map((w) => [point(w.from), point(w.to), endItem(w.from), endItem(w.to)]), solid, open, titles]), () => all.map(wireWay));
+  all.forEach((w, i) => {
+    const way = made[i];
     const wireG = wireL(lifted(w.from) && lifted(w.to));
     if (w.use) {
       const on = hooks.selected === w.use.dot || hooks.selected === w.use.ref;
-      wireG.append(s("path", { d, class: "use-hit", "data-id": w.use.ref }), s("path", { d, class: `tw use${on ? " lit" : ""}` }));
+      wireG.append(s("path", { d: way.d, class: "use-hit", "data-id": w.use.ref }), s("path", { d: way.d, class: `tw use${on ? " lit" : ""}` }));
     } else if (w.edge) {
-      wireG.append(s("path", { d, class: "edge-hit", "data-edge": w.edge }), s("path", { d, class: `tw ${w.cls}`, "data-edge": w.edge }));
-    } else wireG.append(s("path", { d, class: `tw ${w.cls}` }));
+      wireG.append(s("path", { d: way.d, class: "edge-hit", "data-edge": w.edge }), s("path", { d: way.d, class: `tw ${w.cls}`, "data-edge": w.edge }));
+    } else wireG.append(s("path", { d: way.d, class: `tw ${w.cls}` }));
     if (w.tuple) wireG.lastElementChild!.classList.add("bundle");
     // Which value went along it (I9035).
-    if (hooks.values) for (const el of [...wireG.children].slice(w.use || w.edge ? -2 : -1)) el.setAttribute("data-from", atKey(a));
+    if (hooks.values) for (const el of [...wireG.children].slice(w.use || w.edge ? -2 : -1)) el.setAttribute("data-from", atKey(point(w.from)));
     // Under a node: the hidden stretch, drawn faintly over it.
-    for (const run of tunnels(pts, others)) {
+    for (const run of way.runs) {
       marks.append(s("path", { d: `M${run.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" L")}`, class: `tunnel${w.use ? " use" : ""}` }));
     }
-  }
+  });
 
   // From each step of an action to the next: straight, dashed, under the items.
   for (const [a0, b0] of scene.then ?? []) {

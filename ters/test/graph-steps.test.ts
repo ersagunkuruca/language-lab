@@ -299,3 +299,23 @@ test("a value's chip is hidden until its wire or port is pointed at (I9035)", ()
   const page = readFileSync(join(root, "..", "editor", "page.html"), "utf8");
   assert.match(page, /\.tgraph \.val \{ display: none;/);
 });
+
+test("a graph drawn again with a node moved draws its wires where they are now (L432)", () => {
+  // The ways of the last few drawings are kept, by where everything is.
+  const p = loadProgram(join(root, "examples", "queens"));
+  const safe = p.named("safe"), info = infer(p.code, p.pres.names);
+  let n = 0;
+  const wires = (at: Record<string, { x: number; y: number }>) => {
+    const g = typedGraph(p.code, p.pres, info, safe, {
+      selected: null, select() {}, open() {}, canUse: () => null, use() {}, clear() {}, addDot() {},
+      canShare: () => () => null, share() {}, at, moved() {}, named: new Set(), folded: new Set(), order: true,
+    } as never, `L432 ${n++}`);
+    const all = (g.root as unknown as El).all();
+    return { g, all, ds: all.filter((e) => (e.getAttribute("class") ?? "").startsWith("tw")).map((e) => e.getAttribute("d")) };
+  };
+  const first = wires({});
+  const node = first.all.map((e) => e.getAttribute("data-move")).find((m): m is string => !!m && !!first.g.posOf(m))!;
+  assert.deepEqual(wires({}).ds, first.ds, "drawn again, the same");
+  assert.notDeepEqual(wires({ [node]: { x: 900, y: 900 } }).ds, first.ds, "a moved node's wires follow it");
+  assert.deepEqual(wires({}).ds, first.ds, "and are back when it is");
+});
