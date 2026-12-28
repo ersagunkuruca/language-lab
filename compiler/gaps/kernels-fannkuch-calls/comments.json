@@ -1,0 +1,8 @@
+{"ca36uoek9gh504oj32l8vpm4ni": "Every order of n items from p on, in the benchmark's order: the checksum and the most flips.",
+"dje5kagggsnojf506qges9vmk3": "The first r items moved one down, the front one to place r.",
+"f5f8is4st4sa1unq50a5ekekh4": "The Computer Language Benchmarks Game's kernel of this name, written for Ters (credits: README.md).",
+"guqm241ku0s6dsv6c71jl3rp56": "An order's flips added to the checksum.",
+"ikb7ieaf9nb36ka9cjfe1boj9p": "The orders after a turn: a new one counted, or a longer turn.",
+"j0ok3uqcptignb1bcj01liiaa5": "The counts below r started again.",
+"raqgf03mu6u9ibm87cvjoqjn5r": "The items from lo to hi turned around.",
+"ufaioe2frd7krgb4v3c63a4qpr": "How many flips until 0 is in front."}
