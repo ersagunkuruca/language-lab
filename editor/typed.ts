@@ -2989,7 +2989,7 @@ function written(code: Code, names: Names, info: Info, hole: Id, text: string, t
       const lit = (v: number | string, at = of) => { const x = freshId(); nodes[x] = { id: x, kind: "lit", value: v, ...(at ? { of: at } : {}) }; return x; };
       if ("n" in w) {
         const n = of && w.digits !== undefined ? readInt(w.digits)[0] ?? w.n : w.n;
-        const kept = !of && w.digits !== undefined ? keptDigits(w.digits) ?? (own ? w.digits : undefined) : undefined;
+        const kept = !of && w.digits !== undefined ? keptDigits(w.digits) : undefined;
         nodes[id] = { id, kind: "lit", value: litValue(n), ...(of ? { of } : {}), ...(kept !== undefined ? { digits: kept } : {}) };
       } else if (spelled) nodes[id] = { id, kind: "lit", value: `${w.p}/${w.q}`, of };
       else call(w.op, [lit(w.p, undefined), lit(w.q, undefined)], id);
