@@ -204,6 +204,49 @@ Steps:
   checks left out where a range shows they can't trip. Rain-page's
   ticks then read nothing back.
 
+## A kernel that reads its neighbours (G32, 2026-12-28)
+
+A liquid's grain is pushed by the grains near it, so its step is
+`map(grains, (g) => stepped grain(g, grains, h, box))`: the map's function
+captures the list it maps. A kernel took only words (Ints, Bools,
+Float32s) as captures, so this map stayed on the CPU, at every pair of
+grains. Now a kernel may capture one list too (gpu-lists.ts):
+
+- **The list** is bound as its items' words. A list kept on the GPU is its
+  own buffer, the same one the kernel takes its items from, so nothing is
+  copied. The rule of "Which lists stay" gains a place a list may go: a
+  page's map's function, as that one list.
+- **The grid.** A fold over the items `within reach` of a place reads only
+  those filed in the place's cell, as a draw's does (G15b2). A draw's grid
+  has a thread a cell reading every item, which suits a room's sparks. A
+  kernel's is filed again before every run, for tens of thousands of
+  items, so there a thread an item puts it in the at most 3 by 3 cells its
+  reach overlaps, wherever the cell's atomic count says. The counts lose
+  the list's order, so a last pass sorts each cell: `within reach` gives
+  the items in the list's order, and a fold may depend on it. Filing by
+  atomic counts is Simon Green's (*Particle Simulation using CUDA*,
+  NVIDIA, 2010).
+- **A cell holds 96 items.** One with more, or places that aren't finite,
+  reads every item: slower, never another answer.
+- **Several runs a tick.** A tick may dispatch without waiting while at
+  most two runs were unfinished (G27a), so a liquid's eight steps a frame
+  would have waited six times. The limit counts handlers now, not runs.
+- **More kernels are sure.** A square root inside `first(…, else …)` has
+  its missing answer looked at there, so the kernel never gives an item
+  back; and counting a fold's items down can't overflow.
+
+Such a kernel divides and takes square roots, so its answers are close to
+the CPU's, not the same: it needs `GPU close` in the program's decisions
+(G12), and a page without WebGPU still compares every pair (I5004).
+compiler/test/gpu-captured-lists.test.ts steps 2,048 grains both ways: after six
+steps the sums of their fields agree to 1 part in 10,000, and so do they
+when what a grain feels is made to depend on its neighbours' order.
+
+Out for now: two captured lists (WebGPU promises eight storage buffers a
+stage, and one list uses seven), places of three numbers, and a list made
+by one map and read by the next within a tick, unless it goes through the
+kept field as the liquid's does.
+
 ## What stays out
 
 - **Async reads in views.** A view that reads a list holds it on the CPU.

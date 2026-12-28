@@ -1013,6 +1013,9 @@ export function mapAway(xs: unknown, f: Fn, fuel: unknown, site: number, how: Aw
   // A list kept on the GPU (G13b): its kernel takes its buffer, its
   // answers kept there too while the frames draw with WebGPU; where that
   // can't be, its items come back and the map is as any other's.
+  // And one its function captured (G32), where the kernel can't take it.
+  const kept = (f as Closure).caps?.findIndex(isGpuItems) ?? -1;
+  if (kept >= 0 && !(how === "map" && gpuSites[site]?.words?.list?.cap === kept && isGpuItems(xs))) return backThen((f as Closure).caps[kept] as GpuItems, (list) => { (f as Closure).caps[kept] = list; return mapAway(xs, f, fuel, site, how, z, join, k, on, cut); });
   if (isGpuItems(xs)) {
     const m = gpuSites[site], c = m?.words && how === "map" ? capWords(f, m.words.caps) : null;
     if (c) return gpuMap(xs, c, f, site, (vs) => k(toList(vs as never[])), (its) => k(mapInOrder(toList(its as never[]), f, false)), undefined, m.resident ? k : undefined);
@@ -1065,7 +1068,7 @@ export function mapAway(xs: unknown, f: Fn, fuel: unknown, site: number, how: Aw
 // and what an item took there and on the CPU, to keep the quicker.
 // `words` (G12): a map or keep of records, each leaf a 4-byte word.
 type Leaf = { path: number[]; kind: "f32" | "i32" | "bool" };
-interface GpuMap { how: "map" | "keep" | "add" | "max" | "min" | "with"; result: "int" | "bool" | "words"; wgsl: string; caps: ("int" | "bool")[]; hows?: ("add" | "max" | "min")[]; words?: { item: Leaf[]; caps: Leaf[][]; out: Leaf[] }; resident?: true; made?: true; pool?: number; sure?: true }
+interface GpuMap { how: "map" | "keep" | "add" | "max" | "min" | "with"; result: "int" | "bool" | "words"; wgsl: string; caps: ("int" | "bool")[]; hows?: ("add" | "max" | "min")[]; words?: { item: Leaf[]; caps: Leaf[][]; out: Leaf[]; list?: { cap: number; item: Leaf[]; grid?: { cap: number } } }; resident?: true; made?: true; pool?: number; sure?: true }
 // A fold's kernel is its item's arm, given the rest's Int as the join's
 // identity, first among what it captured (C42f, gpu-maps.ts); a record
 // of Ints's each field's (C42g).
@@ -1078,12 +1081,12 @@ export function pageGpu(sites: Record<number, GpuMap>): void {
   // pipeline is asked for now, as the page loads, not at its first run
   // (rain's took 750 ms from its first tick, the first frame waiting on it).
   if (typeof document === "undefined" || !(globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu) return;
-  for (const [site, m] of Object.entries(sites)) if (m.resident) void gpuOf().then((g) => { if (g) pipeOf(g, Number(site), m.wgsl); });
+  for (const [site, m] of Object.entries(sites)) if (m.resident) void gpuOf().then((g) => { if (g) { pipeOf(g, Number(site), m.wgsl); passesOf(g, Number(site), m); } });
 }
 // `done`: the pipelines made, by site; `sure`: the sites whose kernel can't
 // give an item back and spends no steps (gpu-maps.ts `sure`), once a run
 // of theirs went through (G27a1).
-type Gpu = { dev: GPUDeviceLike; pipes: Map<number, Promise<unknown>>; ready: Set<number>; spare: Map<string, GpuBuf[]>; done: Map<number, { getBindGroupLayout(i: number): unknown }>; sure: Set<number>; ahead: number };
+type Gpu = { dev: GPUDeviceLike; pipes: Map<number | string, Promise<unknown>>; ready: Set<number>; spare: Map<string, GpuBuf[]>; done: Map<number | string, { getBindGroupLayout(i: number): unknown }>; sure: Set<number>; ahead: number; going: boolean };
 // What of WebGPU this uses, typed loosely (the compiler has no DOM types).
 type GPUDeviceLike = { pushErrorScope(f: string): void; popErrorScope(): Promise<unknown>; createBuffer(d: object): GpuBuf; createShaderModule(d: object): unknown; createComputePipelineAsync(d: object): Promise<{ getBindGroupLayout(i: number): unknown }>; createBindGroup(d: object): unknown; createCommandEncoder(): { beginComputePass(): { setPipeline(p: unknown): void; setBindGroup(i: number, g: unknown): void; dispatchWorkgroups(x: number, y: number): void; end(): void }; copyBufferToBuffer(a: GpuBuf, ao: number, b: GpuBuf, bo: number, n: number): void; clearBuffer(b: GpuBuf): void; finish(): unknown }; queue: { writeBuffer(b: GpuBuf, o: number, d: ArrayBufferView): void; submit(c: unknown[]): void; onSubmittedWorkDone(): Promise<void> } };
 type GpuBuf = { mapAsync(m: number): Promise<void>; getMappedRange(): ArrayBuffer; unmap(): void; destroy(): void };
@@ -1092,12 +1095,12 @@ let gpu: Promise<Gpu | null> | undefined, gpuNow: Gpu | null = null;
 // once it came (gpuNow).
 const gpuOf = (): Promise<Gpu | null> => (gpu ??= (async () => {
   const dev = await pageDevice<GPUDeviceLike>();
-  return (gpuNow = dev ? { dev, pipes: new Map(), ready: new Set(), spare: new Map(), done: new Map(), sure: new Set(), ahead: 0 } : null);
+  return (gpuNow = dev ? { dev, pipes: new Map(), ready: new Set(), spare: new Map(), done: new Map(), sure: new Set(), ahead: 0, going: false } : null);
 })());
 // A kernel's pipeline, asked for once; in hand once made (done).
-const pipeOf = (g: Gpu, key: number, code: string): Promise<unknown> => {
+const pipeOf = (g: Gpu, key: number | string, code: string, entryPoint = "lab_main"): Promise<unknown> => {
   if (!g.pipes.has(key)) {
-    const p = g.dev.createComputePipelineAsync({ layout: "auto", compute: { module: g.dev.createShaderModule({ code }), entryPoint: "lab_main" } });
+    const p = g.dev.createComputePipelineAsync({ layout: "auto", compute: { module: g.dev.createShaderModule({ code }), entryPoint } });
     g.pipes.set(key, p);
     void p.then((x) => { g.done.set(key, x); }, () => undefined);
   }
@@ -1230,6 +1233,46 @@ function gpuWorth(site: number, n: number): boolean {
 // given back, and the frames draw with WebGPU: then only each item's steps
 // come back.
 const AHEAD = 2;
+// The list a kernel reads beside its items (G32, gpu-lists.ts): its
+// buffer, the items' own (`ins`) where it is the list being mapped, a
+// kept list's, or its words sent up; and its grid, filed by `file` before
+// the kernel's pass. `mine`: the buffers to give back when it is done.
+interface Listed { n: number; bound: [number, GpuBuf][]; mine: GpuBuf[]; file(enc: ReturnType<GPUDeviceLike["createCommandEncoder"]>, job: GpuBuf): void }
+const PASSES = ["lab_bounds", "lab_size", "lab_clear", "lab_file", "lab_sort"];
+const NO_LIST: Listed = { n: 0, bound: [], mine: [], file: () => undefined };
+function listed(g: Gpu, site: number, f: Fn, m: GpuMap, given: { items: unknown[] } | GpuItems, ins: GpuBuf, passes: { getBindGroupLayout(i: number): unknown }[]): Listed | null {
+  const l = m.words?.list;
+  if (!l) return NO_LIST;
+  const { dev } = g, xs = (f as Closure).caps[l.cap], mine: GpuBuf[] = [];
+  let b: GpuBuf, n: number;
+  if (isGpuItems(xs)) { b = xs === given ? ins : xs.buffer as GpuBuf; n = xs.n; }
+  else {
+    const items = itemsOf(xs), w = wordsOf(items, l.item);
+    if (!w) return null;
+    n = items.length;
+    b = bufferOf(g, site, w.byteLength, STORAGE | COPY_DST);
+    dev.queue.writeBuffer(b, 0, w);
+    mine.push(b);
+  }
+  if (!l.grid) return { n, bound: [[6, b]], mine, file: () => undefined };
+  const cells = Math.min(65536, Math.max(64, n));
+  const grid = bufferOf(g, site, (8 + cells * (l.grid.cap + 1)) * 4, STORAGE), span = bufferOf(g, site, 24, STORAGE | COPY_DST);
+  mine.push(grid, span);
+  return { n, bound: [[6, b], [7, grid]], mine, file: (enc, job) => {
+    enc.clearBuffer(span);
+    const all: [number, GpuBuf][][] = [[[3, job], [6, b], [9, span]], [[3, job], [8, grid], [9, span]], [[8, grid]], [[3, job], [6, b], [8, grid]], [[8, grid]]];
+    const an = Math.ceil(n / 64), ac = Math.ceil(cells / 64), size = [an, 1, ac, an, ac];
+    const p = enc.beginComputePass();
+    passes.forEach((pipe, j) => {
+      p.setPipeline(pipe);
+      p.setBindGroup(0, dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: all[j].map(([binding, buffer]) => ({ binding, resource: { buffer } })) }));
+      p.dispatchWorkgroups(Math.min(size[j], 65535), Math.ceil(size[j] / 65535));
+    });
+    p.end();
+  } };
+}
+// Its grid's pipelines, asked for with the kernel's.
+const passesOf = (g: Gpu, site: number, m: GpuMap): Promise<unknown>[] => (m.words?.list?.grid ? PASSES.map((e) => pipeOf(g, `${site} ${e}`, m.wgsl, e)) : []);
 function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | GpuItems, caps: Int32Array | Uint32Array, f: Fn, site: number, done: (vs: unknown[]) => unknown, inTurn: (items: unknown[]) => unknown, like?: unknown, kept?: (g: GpuItems) => unknown): unknown {
   // Each item's budget at most 2²⁴, which an f32 counts down exactly; one
   // that takes more is given back.
@@ -1240,37 +1283,51 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
   // answers kept (G27a1, GPU-DATA.md): nothing comes back, so the tick
   // goes on at once with them, once a run of it went through.
   const now = gpuNow, ready = now?.done.get(site);
-  // At most AHEAD such runs not yet done on the GPU: past them a tick
-  // waits as any does, so ticks never pile work onto a slower GPU.
-  if (now && ready && now.sure.has(site) && now.ahead < AHEAD && kept && m.words && framesOnGpu()) {
+  // At most AHEAD handlers' such runs not yet done on the GPU: past them a
+  // tick waits as any does, so ticks never pile work onto a slower GPU. A
+  // tick of several runs one after another (a liquid's steps) goes on with
+  // them all, however many (`going`).
+  if (now && ready && now.sure.has(site) && (now.going || now.ahead < AHEAD) && kept && m.words && framesOnGpu()) {
     const { dev } = now, bytes = Math.max(4, n * 4);
     dev.pushErrorScope("validation");
     let ins: GpuBuf;
     if (held) ins = held.buffer as GpuBuf;
     else { const w = (given as { words: Int32Array | Uint32Array }).words; ins = bufferOf(now, site, Math.max(4, w.byteLength), STORAGE | COPY_DST); dev.queue.writeBuffer(ins, 0, w); }
+    const list = listed(now, site, f, m, given, ins, PASSES.flatMap((e) => now.done.get(`${site} ${e}`) ?? []))!;
     const outs = bufferOf(now, site, bytes * k, STORAGE | COPY_SRC), steps = bufferOf(now, site, 4, STORAGE | COPY_SRC);
     const capped = bufferOf(now, site, caps.byteLength, STORAGE | COPY_DST), job = bufferOf(now, site, 16, UNIFORM | COPY_DST), sum = bufferOf(now, site, 12, STORAGE | COPY_SRC | COPY_DST);
     dev.queue.writeBuffer(capped, 0, caps);
     const head = new ArrayBuffer(16);
-    new Float32Array(head, 0, 1)[0] = budget; new Uint32Array(head, 4, 2).set([n, 0]);
+    new Float32Array(head, 0, 1)[0] = budget; new Uint32Array(head, 4, 3).set([n, 0, list.n]);
     dev.queue.writeBuffer(job, 0, new Uint8Array(head));
-    const bound: [number, GpuBuf][] = [[0, ins], [1, outs], [2, steps], [3, job], ...(m.words.caps.some((c) => c.length) ? [[4, capped] as [number, GpuBuf]] : []), [5, sum]];
+    const bound: [number, GpuBuf][] = [[0, ins], [1, outs], [2, steps], [3, job], ...(m.words.caps.some((c) => c.length) ? [[4, capped] as [number, GpuBuf]] : []), [5, sum], ...list.bound];
     const bg = dev.createBindGroup({ layout: ready.getBindGroupLayout(0), entries: bound.map(([binding, b]) => ({ binding, resource: { buffer: b } })) });
     const enc = dev.createCommandEncoder(), groups = Math.ceil(n / 64);
     enc.clearBuffer(sum);
+    list.file(enc, job);
     const p = enc.beginComputePass();
     p.setPipeline(ready); p.setBindGroup(0, bg); p.dispatchWorkgroups(Math.min(groups, 65535), Math.ceil(groups / 65535)); p.end();
     dev.queue.submit([enc.finish()]);
-    now.ahead++;
-    void dev.queue.onSubmittedWorkDone().then(() => now.ahead--, () => now.ahead--);
+    if (!now.going) {
+      now.going = true;
+      now.ahead++;
+      queueMicrotask(() => { now.going = false; void dev.queue.onSubmittedWorkDone().then(() => now.ahead--, () => now.ahead--); });
+    }
     // The queue runs in order: the next run's writes into these come after.
-    for (const b of [job, capped, sum, steps, ...(held ? [] : [ins])]) returned(now, b);
+    for (const b of [job, capped, sum, steps, ...list.mine, ...(held ? [] : [ins])]) returned(now, b);
     // A mistake shows after the tick went on: said, and the site's later
     // runs wait again.
     void dev.popErrorScope().then((wrong) => { if (wrong) { now.sure.delete(site); console.error(`the GPU's run of a map went wrong: ${(wrong as { message?: string }).message ?? wrong}`); } });
     const first = held ? null : items![0];
     return kept(new GpuItems(outs, n, k, async () => readItems(outs, n, k, m.words!.out, first ?? (await held!.items())[0]), (b) => returned(now, b as GpuBuf)));
   }
+  // The items here, and the list the function captured (G32), for a run
+  // that ends on the CPU.
+  const toHere = async (list = true) => {
+    if (held) items = await held.items();
+    const caps = (f as Closure).caps ?? [];
+    if (list) for (let j = 0; j < caps.length; j++) { const c = caps[j]; if (isGpuItems(c)) caps[j] = toList((c === held ? items! : await c.items()) as never[]); }
+  };
   // Each item's words in, each answer's out (a record's leaves, G12).
   const answered = (async () => {
     const g = await gpuOf();
@@ -1287,6 +1344,7 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
       return p;
     };
     const pipe = await piped(site, m.wgsl);
+    const filing = await Promise.all(passesOf(g, site, m)) as { getBindGroupLayout(i: number): unknown }[];
     // Kept only while the frames draw with WebGPU, asked once the kernel
     // is ready: a page's first tick comes as its frames open, and asked
     // before, its answers came back and were sent up again (450 ms at
@@ -1295,6 +1353,8 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
     let ins: GpuBuf;
     if (held) ins = held.buffer as GpuBuf;
     else { const w = (given as { words: Int32Array | Uint32Array }).words; ins = bufferOf(g, site, Math.max(4, w.byteLength), STORAGE | COPY_DST); dev.queue.writeBuffer(ins, 0, w); }
+    const list = listed(g, site, f, m, given, ins, filing);
+    if (!list) { await dev.popErrorScope(); return; }
     // Kept, no item's steps are written (G27c): the kernel sums them.
     const outs = bufferOf(g, site, outBytes, STORAGE | COPY_SRC), steps = bufferOf(g, site, stay ? 4 : bytes, STORAGE | COPY_SRC);
     const capped = bufferOf(g, site, caps.byteLength, STORAGE | COPY_DST);
@@ -1307,16 +1367,18 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
     // run's sum.
     const sum = m.words ? bufferOf(g, site, 12, STORAGE | COPY_SRC | COPY_DST) : null;
     const head = new ArrayBuffer(16);
-    new Float32Array(head, 0, 1)[0] = budget; new Uint32Array(head, 4, 2).set([n, stay ? 0 : 1]);
+    new Float32Array(head, 0, 1)[0] = budget; new Uint32Array(head, 4, 3).set([n, stay ? 0 : 1, list.n]);
     // The kernel writes every item's steps, −1 for one given back, so
     // nothing is sent for them (G13c); kept, it writes none.
     dev.queue.writeBuffer(job, 0, new Uint8Array(head));
     const bound: [number, GpuBuf][] = [[0, ins], [1, outs], [2, steps], [3, job]];
     if (m.words ? m.words.caps.some((c) => c.length) : m.caps.length) bound.push([4, capped]);
     if (sum) bound.push([5, sum]);
+    bound.push(...list.bound);
     const bg = dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: bound.map(([binding, b]) => ({ binding, resource: { buffer: b } })) });
     const enc = dev.createCommandEncoder(), groups = Math.ceil(n / 64);
     if (sum) enc.clearBuffer(sum);
+    list.file(enc, job);
     const p = enc.beginComputePass();
     p.setPipeline(pipe); p.setBindGroup(0, bg); p.dispatchWorkgroups(Math.min(groups, 65535), Math.ceil(groups / 65535)); p.end();
     if (stay) enc.copyBufferToBuffer(sum!, 0, back, 0, 12);
@@ -1325,9 +1387,9 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
       enc.copyBufferToBuffer(steps, 0, back, outBytes, bytes);
     }
     dev.queue.submit([enc.finish()]);
-    const mine = [job, capped, back, ...(sum ? [sum] : []), ...(held ? [] : [ins])];
+    const mine = [job, capped, back, ...list.mine, ...(sum ? [sum] : []), ...(held ? [] : [ins])];
     const wrong = await dev.popErrorScope();
-    if (wrong) { for (const b of [...mine, steps, outs]) b.destroy(); if (held) items = await held.items(); return; }
+    if (wrong) { for (const b of [...mine, steps, outs]) b.destroy(); await toHere(); return; }
     await back.mapAsync(MAP_READ);
     const all = back.getMappedRange().slice(0);
     back.unmap();
@@ -1340,7 +1402,7 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
     } else spent = new Float32Array(all, outBytes, n);
     returned(g, steps);
     ran = true;
-    if (!stay) { returned(g, outs); out = new Int32Array(all, 0, n * k); if (held) items = await held.items(); return; }
+    if (!stay) { returned(g, outs); out = new Int32Array(all, 0, n * k); await toHere(!!spent?.some((x) => x < 0)); return; }
     // Kept: the answers as a list on the GPU, made of the first item's
     // kind when read back.
     const first = held ? null : items![0];
@@ -1353,7 +1415,7 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
     // done again on the CPU, from the items read back.
     returned(g, outs);
     again = true;
-    if (held) items = await held.items();
+    await toHere();
   })().catch(() => undefined);
   const finish = (): unknown => {
     // No GPU after all: in turn, and never again here.

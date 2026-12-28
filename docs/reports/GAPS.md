@@ -7453,12 +7453,18 @@ for spectral-norm, 1.12 s for mandelbrot (three runs each).
    natively too (tried to 30,000,000 calls), so something about this one
    keeps it out; that wasn't looked into. `kernels-fannkuch` is the same
    program as one function.
+   **Fixed (2026-12-28).** gcc makes a last call a jump only where the one
+   called takes no more inputs on the stack than its caller was given.
+   `turned orders` takes 8 and `orders` 7, so that call stayed. The three
+   are now one loop before the C is printed.
 2. **BK2, asking the clock (I5001).** nbody takes 1.56 s by default and
    0.66 s with `TERS_WORKERS=0`, though no item ever goes to a thread. Its
    map over five bodies runs 5,000,000 times, and each run reads the clock
    four times to decide whether the map is worth sharing (counted: 80,000
    reads in 20,000 steps). With the two checks (`lab_par_ahead`,
    `lab_par_worth`) answering no, the default falls to about 0.9 s.
+   **Fixed (2026-12-28).** A map whose runs are quick asks one time in
+   sixteen. The default now takes what one core does.
 3. **BK3, whole numbers in an inner loop (I5002).** spectral-norm is 5
    times C on one core. The loop over a row counts in plain 64-bit
    integers, but calls `entry` with tagged Ints, whose seven operations
@@ -7471,7 +7477,11 @@ for spectral-norm, 1.12 s for mandelbrot (three runs each).
 4. **BK4, `flatten` of a map (I5003).** Mandelbrot written as
    `flatten(map(rows, row))` stays on one core (1.16 s). As a map to arrays
    and then a flatten it uses four (0.40 s), which is how
-   `kernels-mandelbrot` is written. The program shouldn't have to know.
+   `kernels-mandelbrot` was written. The program shouldn't have to know.
+   Fixed (2026-12-28): the flatten had been made one fold with the map, so
+   only each row's own map could be shared. The map is now left one where
+   its items make lists by shared maps of their own (flat-maps.ts), and
+   `kernels-mandelbrot` is written the plain way, as fast as before.
 
 nbody on one core is 2 to 3 times C. Part of that is the program: it works
 out each pair of bodies from both sides, where the C does each pair once.

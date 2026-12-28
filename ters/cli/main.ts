@@ -84,6 +84,7 @@ const { ownedTables } = compiles ? await import("../../compiler/src/owned-tables
 const { itemReads } = compiles ? await import("../../compiler/src/item-reads.ts") : ({} as typeof import("../../compiler/src/item-reads.ts"));
 const { intArgs } = compiles ? await import("../../compiler/src/int-args.ts") : ({} as typeof import("../../compiler/src/int-args.ts"));
 const { columns } = compiles ? await import("../../compiler/src/columns.ts") : ({} as typeof import("../../compiler/src/columns.ts"));
+const { inlineCalls } = compiles ? await import("../../compiler/src/inline-small.ts") : ({} as typeof import("../../compiler/src/inline-small.ts"));
 const { ownPushes, ownedPerValue, sharedHolders } = compiles ? await import("../../compiler/src/holders.ts") : ({} as typeof import("../../compiler/src/holders.ts"));
 const { chosenParts } = compiles ? await import("../../compiler/src/chosen-parts.ts") : ({} as typeof import("../../compiler/src/chosen-parts.ts"));
 const { callParts } = compiles ? await import("../../compiler/src/call-parts.ts") : ({} as typeof import("../../compiler/src/call-parts.ts"));
@@ -395,6 +396,11 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
     // field, so on C, each field in its slot (columns.ts).
     ownedRecords(lowered, q.code, q.info, q.names, root);
     columns(lowered, lowered.funcs.flatMap((g, i) => (g.def === root && !g.inner ? [i] : [])));
+    // Functions calling each other last, one loop (I5000): C's compiler
+    // makes a last call a jump only where the one called takes no more on
+    // the stack than its caller was given, so fannkuch's three kept a frame
+    // a round and ran out of stack.
+    if (!process.env.NO_INLINE_CALLS) inlineCalls(lowered, () => false, true);
     // And a loop's counting Ints as plain int64s (C207e, untagged-ints.ts).
     untaggedLoops(lowered);
     // And a function only computing on Ints, called (round 13 P4).

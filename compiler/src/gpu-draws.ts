@@ -41,6 +41,7 @@ import { HeldSet } from "../../ters/src/lang/prelude-ids.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { isArray, isRecord, kids, lowerScalar, type CoreIR, type LType, type RType, type SExpr, type SFunc } from "./scalar.ts";
 import { emitWgsl, vectorWidth } from "./wgsl.ts";
+import { gridReads } from "./gpu-lists.ts";
 
 // The leaves and the site, as the runtime reads them (gpu-frame.ts).
 import type { Leaf, Site as DrawSite, Word } from "../../ters/src/lang/gpu-frame.ts";
@@ -340,28 +341,7 @@ fn lab_list${r}_at(i: i32) -> ${wgslType(item)} { return ${rebuilt(item, structs
   // little widened, overlaps it.
   const gridded = [...(sh.grids ?? [])].filter(([, g]) => g.place && g.reach);
   const head = (r: number) => `lab_gridr${r}`;
-  const gridding = [...(sh.grids ?? [])].map(([r, g]) => {
-    const ok = !!(g.place && g.reach), two = g.dims === 2, C = GRID_CAP + 1, b = head(r);
-    const word = (k: number) => `bitcast<f32>(${b}[${k}u])`;
-    const cellOf = (x: string, j: number) => `clamp(i32(floor((${x} - ${word(2 + j)}) * ${word(4 + j)})), 0i, i32(${b}[${j}u]) - 1i)`;
-    return `
-@group(0) @binding(${24 + r}) var<storage, read> ${b}: array<u32>;
-fn lab_grid${r}_cell(x: f32${two ? ", y: f32" : ""}) -> i32 {
-  ${ok ? `if (${b}[0] == 0u) { return -1i; }
-  return ${two ? `${cellOf("y", 1)} * i32(${b}[0]) + ` : ""}${cellOf("x", 0)};` : "return -1i;"}
-}
-fn lab_grid${r}_count(c: i32) -> i32 {
-  if (c < 0i) { return lab_list${r}_len(); }
-  let n = ${b}[8u + u32(c) * ${C}u];
-  if (n > ${GRID_CAP}u) { return lab_list${r}_len(); }
-  return i32(n);
-}
-fn lab_grid${r}_item(c: i32, k: i32) -> i32 {
-  if (c < 0i) { return k; }
-  if (${b}[8u + u32(c) * ${C}u] > ${GRID_CAP}u) { return k; }
-  return i32(${b}[8u + u32(c) * ${C}u + 1u + u32(k)]);
-}`;
-  }).join("");
+  const gridding = [...(sh.grids ?? [])].map(([r, g]) => gridReads(r, 24 + r, head(r), GRID_CAP, g.dims === 2, !!(g.place && g.reach))).join("");
   const building = () => gridded.map(([r, g]) => {
     const two = g.dims === 2, C = GRID_CAP + 1, w = `lab_grid${r}`, v = two ? "vec2f" : "f32";
     const placeOf = `${two ? `let q = ${g.place}(it); let p = vec2f(${leafAt("q", g.at, [0], structs)}, ${leafAt("q", g.at, [1], structs)});` : `let p = ${g.place}(it);`} let rr = abs(${g.reach}(it)) * 1.0001 + 1.0e-7;`;

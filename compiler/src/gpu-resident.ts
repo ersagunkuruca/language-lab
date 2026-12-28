@@ -8,6 +8,8 @@
 //   - the items of a page's map away whose site has a kernel of words
 //     (G12b), and the count that map's worth takes (`map.worth`), its
 //     items on the CPU taken only where the map isn't worth sending;
+//   - such a map's function, as the one list its kernel reads beside each
+//     item (G32, gpu-lists.ts);
 //   - a draw's instances (`frame.draw`, gpu-draws.ts);
 //   - the same field of a record of the same type (a copy);
 // through lets, the definitions it is given to and the closures that
@@ -162,7 +164,13 @@ export function residentLists(ir: CoreIR, kernels: Record<number, GpuMap>, held:
           // Captured (C368): where the closure's function reads it. A map
           // sent away before a call in one expression continues with a
           // join closure holding its answers until the record is made.
-          case "closure": return captured(e.fn, a.kid, answers);
+          // Captured by a page's map as the list its kernel reads beside
+          // each item (G32): it takes the list's buffer.
+          case "closure": {
+            const s = p.up && p.kid === 1 ? siteOf(p.up.e) : -1;
+            if (s >= 0 && words(s) && kernels[s].words!.list?.cap === a.kid) return !answers;
+            return captured(e.fn, a.kid, answers);
+          }
           case "rt":
             if (!answers && e.fn === "map.worth" && a.kid === 0) return true;
             if (!answers && /builtin\.frame\.draw$/.test(e.fn) && a.kid === 1 && e.args[4]?.k === "num") { draws.add(e.args[4].v); return true; }
