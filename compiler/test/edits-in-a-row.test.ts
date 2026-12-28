@@ -1,7 +1,7 @@
 // Six edits of a body one after another, each recompile's JavaScript
 // against a fresh compile's (C415): what an answer kept from an earlier
 // edit says must not depend on the edits before it. One edit alone finds
-// none of what greenhouse did.
+// none of what these programs did.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -13,6 +13,10 @@ import { bodyEdited, compile, literalEdits } from "../../ters/bench/edits.ts";
 const PROGRAMS: [string, string][] = [
   // A function nothing calls any more holds an expression a live one does.
   ["compiler/gaps/greenhouse", "who holds a value is said of each function's own"],
+  // Whether its walks end, and that its divisions have an answer.
+  ["compiler/gaps/typeset", "what is known to end or to have an answer stays known"],
+  // Whether an operation of the library's has an answer.
+  ["compiler/gaps/flock", "an answer doesn't come and go with a check made for something else"],
 ];
 
 for (const [name, what] of PROGRAMS) test(`${name.split("/").pop()}, six edits in a row: ${what}`, () => {

@@ -24,6 +24,7 @@
 // definition's own id stays its Float64 version, so entry points and names
 // keep working, and the meaning hash is of the program as written.
 
+import { readBody } from "./bodies-read.ts";
 import type { Code, Id, Node, NodeData, NodeOf, Use } from "../model.ts";
 import { conditionResults, isUse, isBound, useTarget, isCall, fieldPorts, type Call, bindsOf, useKids, portsOf, copyNodes, dropNode, nodeIds, nodeValues } from "../model.ts";
 import { resultsAsFunctions, usesResultsAsFunction } from "./results-fn.ts";
@@ -410,6 +411,7 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
     const done = copies.get(key);
     if (done) return done;
     const d = code.nodes[def] as NodeOf<"def">;
+    readBody(def);
     const id = freshId();
     copies.set(key, id);
     // A pinned definition (a module's) has its body typed with variables of
@@ -502,6 +504,7 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
     const variant = (code.nodes[(code.nodes[body.fn] as NodeOf<"ref">).target] as NodeOf<"variant">);
     const arg = body.args[variant.fields.indexOf(field)];
     const given = code.nodes[arg];
+    readBody(impl);
     // A written field is a way like any other: a cheaper way wins.
     const way = choose(impl, variant, body.args).get(field);
     if (way) { nodes[id] = { id, kind: "ref", target: way }; return; }

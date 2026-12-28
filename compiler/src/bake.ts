@@ -22,6 +22,7 @@
 // constexpr, Zig's comptime); as partial evaluation goes (stage.ts), the
 // case where every input is known.
 
+import { readAllBodies, readBody } from "../../ters/src/lang/bodies-read.ts";
 import type { Code, Id, Node, NodeOf } from "../../ters/src/model.ts";
 import { ownFlag } from "./rests.ts";
 import { children, dependenciesOfAll, fieldWayOf, freshId, isCall, isUse, subtree, subtreeKept, type Call, copyNodes, nodeIds } from "../../ters/src/model.ts";
@@ -120,6 +121,7 @@ export function bakeCalls(code: Code, info: Info, names: Names): { code: Code; b
   // Nothing that reads a bake's bytes is folded: as evaluated it would
   // give the body as written, and run it.
   if (BAKED_BYTES && nodeIds(nodes).some((x) => { const n = nodes[x]; return n.kind === "ref" && originalOf(n.target) === BAKED_BYTES; })) {
+    readAllBodies();
     const reachesBytes = (id: Id) => subtree(code, id).some((x) => { const n = nodes[x]; return n?.kind === "ref" && originalOf(n.target) === BAKED_BYTES; })
       || [...dependenciesOfAll(code, [id])].some((d) => originalOf(d) === BAKED_BYTES);
     for (let i = found.length - 1; i >= 0; i--) if (reachesBytes(found[i].id)) found.splice(i, 1);
@@ -127,7 +129,7 @@ export function bakeCalls(code: Code, info: Info, names: Names): { code: Code; b
   if (!found.length) return { code, baked: [], reads: new Set() };
   const reads = new Set<Id>();
   for (const { id } of found) for (const x of subtree(code, id)) reads.add(x);
-  for (const d of dependenciesOfAll(code, found.map((f) => f.id))) if (nodes[d]?.kind === "def") for (const x of subtreeKept(code, d)) reads.add(x);
+  for (const d of dependenciesOfAll(code, found.map((f) => f.id))) if (nodes[d]?.kind === "def") { readBody(d); for (const x of subtreeKept(code, d)) reads.add(x); }
 
   let work = 0;
   const runner = makeRunner(code, info, { print: () => {}, names, entered: () => { if (++work > limit) throw new OutOfSteps(); } });
@@ -152,6 +154,9 @@ export function bakeCalls(code: Code, info: Info, names: Names): { code: Code; b
     out.nodes[id] = { ...made.root, id } as Node;
     baked.push(id);
   }
+  // Near the work all of them may take together, one's budget is what the
+  // others left.
+  if (spent > (TOTAL - BUDGET) / 2) readAllBodies();
   return { code: baked.length ? out : code, baked, reads };
 }
 

@@ -1112,6 +1112,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
 // printer takes: handlers the compiler can see put into the code they
 // handle (handlers.ts, C64b), so a program's own effect answered in place
 // (effects' Ask) needs no handler at run time (C137c17).
+import { onEdited } from "./edited-again.ts";
 import { reachedImplementing } from "../../ters/src/lang/reached.ts";
 import { copied, passesAgain, settle } from "./ir-again.ts";
 import { ofGiven } from "../../ters/src/lang/given.ts";
@@ -1156,8 +1157,8 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
   // (literals-again.ts): these steps read numbers only through the check.
   // The ownership passes below read the program as these leave it, before
   // its handlers are put in.
-  ({ code, info, names } = overLiterals(`lowering's front ${roots.join(" ")}`, { code, info, names }, () => front(code, info, names, roots)));
-  let f = overLiterals(`handlers put in ${roots.join(" ")}`, { code, info, names }, () => { const fu = fusedProgram(code, info, names); const se = withSearches(fu.code, fu.info, fu.names, roots); return withEvidence(se.code, se.info, se.names, roots); });
+  ({ code, info, names } = overLiterals(`lowering's front ${roots.join(" ")}`, { code, info, names }, () => onEdited(`lowering's front ${roots.join(" ")}`, { code, info, names }, roots, (p, rs) => front(p.code, p.info, p.names, rs))));
+  let f = overLiterals(`handlers put in ${roots.join(" ")}`, { code, info, names }, () => onEdited(`handlers put in ${roots.join(" ")}`, { code, info, names }, roots, (p, rs) => { const fu = fusedProgram(p.code, p.info, p.names); const se = withSearches(fu.code, fu.info, fu.names, rs); return withEvidence(se.code, se.info, se.names, rs); }));
   const oneScheduler = branchesIn(code, roots);
   const lowerF = () => lowerScalar(f.code, endsAsBefore(given, f.info), f.names, roots, { data: true, host: true, baked: true, ...(oneScheduler ? { handlers: true, passing: true } : {}), printed: (c, id) => planOf(c, `solve:${id}`) !== null });
   const refused = () => roots.some((r) => !ir.funcs.some((g) => g.def === r && !g.inner));

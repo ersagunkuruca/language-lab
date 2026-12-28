@@ -21,6 +21,7 @@
 // several functions). On by default since 12-12 (step 2c: the whole suite
 // passed with it on, and compiler/gaps/bench-searches.ts is unchanged).
 
+import { readBody } from "../../ters/src/lang/bodies-read.ts";
 import { freshId, isCall, copyNodes, dependenciesOfAll, subtree, type Code, type Id, type Node, type NodeOf } from "../../ters/src/model.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { laterOps } from "../../ters/src/lang/later-ops.ts";
@@ -284,6 +285,7 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
     const lam = code.nodes[(code.nodes[d] as NodeOf<"def">).body ?? ""];
     if (lam?.kind !== "lambda") throw new Left(`${names[d] ?? d} chooses and isn't a function`);
     if (lam.results) throw new Left(`${names[d] ?? d} has results`);
+    readBody(d);
     const c = freshId();
     versions.set(d, c);
     newNames[c] = `${names[d] ?? d} searched`;

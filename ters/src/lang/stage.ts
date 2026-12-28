@@ -31,6 +31,7 @@
 // signature is what code generators like Gaigen (Fontijne) and ganja.js
 // do.
 
+import { readAllBodies, readBody } from "./bodies-read.ts";
 import type { Code, Id, Node, NodeData, NodeOf } from "../model.ts";
 import { nodesOfKindIn, conditionResults, fieldWayOf, isUse, isCall, bindsOf, copyNodes, nodeEntries, nodeIds, nodeValues } from "../model.ts";
 import { children, freshId, subtree } from "../model.ts";
@@ -300,9 +301,11 @@ export function stageProgram(code: Code, info: Info, names: Names, open?: Id[]):
   // such as the prelude's `sum` can check worse plainly than it did under
   // its pin, and that is not the staging's doing (I121).
   const asCame = code, asChecked = info, initial = info.errors.length;
+  // (But for what is known to end, which staging doesn't change.)
+  const ending = info.options?.ends ? { ends: info.options.ends } : {};
   let base: number | null = null;
   const before = () => {
-    if (base === null) { try { base = Math.max(initial, infer(asCame, names).errors.length); } catch { base = initial; } }
+    if (base === null) { try { base = Math.max(initial, infer(asCame, names, undefined, ending).errors.length); } catch { base = initial; } }
     return base;
   };
   const masks = open ? valueMasks(code, info, open) : undefined;
@@ -341,7 +344,7 @@ export function stageProgram(code: Code, info: Info, names: Names, open?: Id[]):
     }
     // (Too deep to check, as a very long chain of lets can be: kept out.)
     let again: Info | null = null;
-    try { again = keepingWhole(() => infer(code, names)); } catch (e) { if (!(e instanceof RangeError)) throw e; }
+    try { again = keepingWhole(() => infer(code, names, undefined, ending)); } catch (e) { if (!(e instanceof RangeError)) throw e; }
     if (!again || (again.errors.length > initial && again.errors.length > before())) { ({ code, names, info } = good); pending = null; return false; }
     info = again;
     good = { code, names, info, rounded: [...good.rounded, ...(pending ?? [])] };
@@ -466,7 +469,8 @@ export function specialiseCalls(code: Code, info: Info, names: Names, calls: Id[
       // A few copies per definition: one per world it is used in, not one
       // per step of a recursion that changes the data it passes on.
       const per = (perDef.get(f.target) ?? 0) + 1;
-      if (copies.size >= 200 || per > 6) continue;
+      if (copies.size >= 200 || per > 6) { readAllBodies(); continue; }
+      readBody(f.target);
       perDef.set(f.target, per);
       // The data each fixed parameter stands for: the definition it names,
       // or a new one holding it.
@@ -820,6 +824,7 @@ class Stager {
   }
 
   defValue(def: Id): PV {
+    readBody(def);
     if (this.defValues.has(def)) { const v = this.defValues.get(def); return v ?? stop(); }
     const d = this.code.nodes[def] as NodeOf<"def">;
     if (!d.body || fieldWayOf(this.code.nodes, def)) { this.defValues.set(def, null); return stop(); }

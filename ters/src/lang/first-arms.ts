@@ -40,6 +40,16 @@ const optionsKey = (o: Info["options"]) => optionsText(o);
 
 const SEARCHES = new Set<Id>([S.all, S.count, S.first, S.optional]);
 
+// What the last firstArms' answer depends on: the definitions its searches
+// are in and those they reach, and whether it was taken from a check of the
+// whole program (a first is taken where what's known of numbers' signs says
+// it can't fail, which any definition may tell: `s / top speed`).
+// edited-again.ts reads it, to know what an edit leaves alone.
+export type FirstsRead = { holding: ReadonlySet<Id>; read: ReadonlySet<Id>; whole: boolean };
+const noFirsts: FirstsRead = { holding: new Set(), read: new Set(), whole: false };
+export let firstsRead = noFirsts;
+export function forgetFirstsRead(): void { firstsRead = noFirsts; }
+
 export function firstArms(code: Code, info: Info, names: Names): { code: Code; info: Info; names: Names; taken: number } {
   const node = (id: Id | undefined | null) => (id ? code.nodes[id] : undefined);
   const refTo = (id: Id | undefined) => { const n = node(id); return n?.kind === "ref" ? n.target : undefined; };
@@ -52,6 +62,7 @@ export function firstArms(code: Code, info: Info, names: Names): { code: Code; i
     const th = node(n.args[0]);
     if (th?.kind === "lambda" && th.params.length === 0 && chooses(typeOf(th.id))) sites.push(n.id);
   }
+  firstsRead = noFirsts;
   if (!sites.length) return { code, info, names, taken: 0 };
   // The definitions holding them, read off their walks (kept while their
   // nodes are: each node's parent looked up was a fifth of this).
@@ -59,7 +70,9 @@ export function firstArms(code: Code, info: Info, names: Names): { code: Code; i
   for (const d of code.defs) if (code.nodes[d] && subtreeKept(code, d).some((x) => at.has(x))) holding.add(d);
   const read = new Set([...holding, ...dependenciesOfAll(code, [...holding])]);
   const key = `${optionsKey(info.options)}\n${defsKey(code, info, [...read].filter((d) => code.nodes[d]?.kind === "def").sort())}`;
+  firstsRead = { holding, read, whole: false };
   if (noneTaken.has(key)) return { code, info, names, taken: 0 };
+  firstsRead = { holding, read, whole: true };
   // The nodes a search's own ways are under: a search's thunks and a use.
   const barrier = (n: Node) => (isCall(n) && SEARCHES.has(refTo(n.fn) ?? "")) || (n.kind === "call" && n.given !== undefined);
   // What a node is once each choice takes its first way: one of([a, …]) is
@@ -174,7 +187,7 @@ export function firstArms(code: Code, info: Info, names: Names): { code: Code; i
     if (take.has(s)) { const b = (nodes[th] as { body: Id }).body; nodes[s] = { ...nodes[b], id: s } as Node; delete nodes[b]; delete nodes[th]; taken++; }
     else nodes[s] = code.nodes[s];
   }
-  if (!taken) { if (!whole) noneTaken.set(key, true); return { code, info, names, taken: 0 }; }
+  if (!taken) { if (!whole) { noneTaken.set(key, true); firstsRead = { holding, read, whole: false }; } return { code, info, names, taken: 0 }; }
   out = { ...out, nodes };
   try { checked = inferRewritten(code, out, outNames, info, sites, made); } catch { return { code, info, names, taken: 0 }; }
   // Checked again, the program as it came may have problems its first
