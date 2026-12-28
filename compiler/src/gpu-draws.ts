@@ -31,6 +31,7 @@
 // edges at binding 3, the k-th texture at binding 4 + k (gpu-frame.ts
 // binds the one its pass drew).
 
+import { heldSetting } from "../../ters/src/kept.ts";
 import type { Code, Id } from "../../ters/src/model.ts";
 import { withNodes } from "../../ters/src/model.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
@@ -181,7 +182,7 @@ export function gpuDraws(ir: CoreIR, whole: ReadonlySet<number> = new Set(), unc
 // The draws a person held unculled (the program's decisions, `none`,
 // G14b2), by the draw's call: every instance drawn, none skipped.
 let heldWhole: ReadonlySet<Id> = new Set();
-export function holdUnculled(at: Iterable<Id>) { heldWhole = new HeldSet(at); }
+export function holdUnculled(at: Iterable<Id>) { heldWhole = new HeldSet(at); heldSetting("unculled", heldWhole); }
 // The draws the page may cull (CULLING.md), by the draw's call, found with
 // none held: an entry held so is still written.
 export const cullable = (ir: CoreIR): Id[] => {
@@ -192,7 +193,7 @@ export const cullable = (ir: CoreIR): Id[] => {
 // decisions, `every item`, G15b2b): a draw's fold over them reads every
 // item, no grid.
 let heldEveryItem: ReadonlySet<Id> = new Set();
-export function holdEveryItem(at: Iterable<Id>) { heldEveryItem = new HeldSet(at); }
+export function holdEveryItem(at: Iterable<Id>) { heldEveryItem = new HeldSet(at); heldSetting("every item", heldEveryItem); }
 // The within reach calls whose folds a draw reads by a grid, found with
 // none held: an entry held so is still written.
 export const griddable = (ir: CoreIR): Id[] => [...new Set(Object.values(gpuDraws(ir, new Set(), new Set(), new Set()).sites).flatMap((s) => (s.grids ?? []).map((g) => g.call)))];

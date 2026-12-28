@@ -24,4 +24,13 @@ export function keptStore(): Queries {
   all.add(db);
   return db;
 }
+// What a person holds for a compile (their decisions about where work runs
+// and how), set in the modules that read it before the compile. Each
+// setter tells it here too, since a kept answer that read it stands only
+// while it is the same (lang/given.ts).
+const held = new Map<string, string>();
+export function heldSetting(name: string, value: unknown): void {
+  held.set(name, JSON.stringify(value, (_, v) => (v instanceof Map || v instanceof Set ? [...v] : v)));
+}
+export const heldSettings = (): string => JSON.stringify([...held].sort());
 export function forgetKept(): void { for (const m of all) m.clear(); }

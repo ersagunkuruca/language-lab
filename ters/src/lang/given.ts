@@ -8,7 +8,7 @@
 // (steps 3 and 4) will ask for those it reads.
 import { layerOf, nodeIds, nodesUnder, ownNodeIds, sameValue, subtreeKept, type Code, type Id, type Node } from "../model.ts";
 import type { Names } from "../presentation.ts";
-import { keptStore } from "../kept.ts";
+import { heldSettings, keptStore } from "../kept.ts";
 import { input, query } from "../queries.ts";
 import { sameOptions } from "./class-key.ts";
 import type { Info } from "./infer.ts";
@@ -77,7 +77,7 @@ export function ofGiven<T>(stage: string, p: Given, reads: string, run: () => T)
   db.set(layer, stage, layerOf(p.code)?.nodes ?? null);
   db.set(options, stage, p.info.options ?? {});
   db.set(names, stage, p.names);
-  db.set(also, stage, `${reads}\n${switches()}`);
+  db.set(also, stage, `${reads}\n${switches()}\n${heldSettings()}`);
   db.set(errors, stage, p.info.errors.length);
   let ran = false;
   running.set(stage, () => { ran = true; return run(); });
