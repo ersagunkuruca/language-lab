@@ -1349,6 +1349,9 @@ export interface Options {
   names?: Names;
   // What `random()` answers with, inside `seeded` (set by its reading below).
   random?: () => number;
+  // Asked only whether a condition can hold (`decided`): what a for some in
+  // it can't tell is then left open, and what holds it isn't settled.
+  deciding?: boolean;
   // The schedules, when an interpreter inside this one (seeded, with fuel)
   // runs the same code.
   plans?: ReturnType<typeof analyzer>;
@@ -4715,11 +4718,14 @@ export function interpreter(given: Code, opts: Options = {}) {
         }
         return left ? "unknown" : "no";
       };
-      const depends: Goal = () => { throw new NotInvertible("for some can't be no or unknown while what it depends on is unknown"); };
+      // `= yes` is false where that isn't known, but whether some value makes
+      // it true is then not known either: any answer, with a wait that stays.
+      const open = (...ds: Decided[]): Goal => conj(disj(...ds.map(is)), wait({ k: "later", text: "for some", ready: () => false, then: () => null, on: [] }));
+      const depends: Goal = opts.deciding ? open("no", "unknown") : () => { throw new NotInvertible("for some can't be no or unknown while what it depends on is unknown"); };
       const o = walk(out, s);
       if (isData(o) && o.tag === VERDICT_V.yes) return yes(s);
       const d = settled(s);
-      if (d !== null) return is(d)(s);
+      if (d !== null) return (d === "unknown" && opts.deciding ? open("yes", "no", "unknown") : is(d))(s);
       return isData(o) ? depends(s) : disj(yes, depends)(s);
     };
   }
@@ -5086,7 +5092,7 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
 // that is exact.
 export type Decided = "yes" | "no" | "unknown";
 export function decided(code: Code, f: unknown, opts: Options = {}): Decided {
-  opts = budgeted(opts);
+  opts = { ...budgeted(opts), deciding: true };
   const it = interpreter(code, opts);
   const [[x], s] = freshVars({ sub: new Sub(), eqs: [], waits: [], next: 0, spend: opts.spend, work: opts.work }, 1);
   let open = 0;

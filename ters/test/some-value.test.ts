@@ -56,6 +56,15 @@ const CASES: Record<string, [string, string][]> = {
     ["(x) => x > as float64(2.5) and x < as float64(3.5)", "yes"],
     ["(x, y) => x + y = as float64(10.5) and x < as float64(1.5) and y < as float64(8.5)", "no"],
   ],
+  "one inside another": [
+    ["(x) => x > 1.5 and for some((y) => y > 2.5 and x + y = 4.5) = yes", "yes"],
+    ["(x) => x > 2.5 and for some((y) => y > 2.5 and x + y = 4.5) = yes", "no"],
+    ["(x) => x > 1.5 or for some((y) => y = x and y < 0.5) = yes", "yes"],
+    // What the one inside can't tell, the one outside can't either: it said
+    // no here, and x = 0 does it (y = 0.5), and yes under not.
+    ["(x) => x < 1.5 and for some((y) => y * y > y * y * y) = yes", "unknown"],
+    ["(x) => x < 1.5 and not (for some((y) => y * y > y * y * y) = yes)", "unknown"],
+  ],
   "what isn't linear": [
     ["(x) => x * x < -1.5", "no"],
     ["(x, y) => x * x + y * y = -1", "no"],

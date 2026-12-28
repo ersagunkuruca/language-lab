@@ -7410,3 +7410,69 @@ fifth during the day, so compare ratios, not times, between rows.
 outside what C414 would decide, so this pass opened no rows beyond the
 three it closed (I752e, C386b, C239b). "Known" is from profiles: pack,
 typeset, rota, fit and the programs under 4x weren't profiled again.
+
+## Blood's kernels (2026-12-28)
+
+[Blood](https://github.com/anomalyco/blood) (Anomaly, MIT, 0.0.19) is a new
+systems language; Ersagun asked whether Ters can beat its benchmarks. Its
+[benchmark repository](https://github.com/anomalyco/blood-benchmarks) has
+five kernels of the Computer Language Benchmarks Game in Blood and in C.
+They are in Ters now as `compiler/gaps/kernels-*`
+([KERNELS.md](../../compiler/gaps/KERNELS.md) has the credits), written as
+plain Ters and not tuned, except where said below. This is not a numbered
+round: the programs are small.
+
+`gaps/bench-kernels.ts` on 4 shared cores of a cloud Xeon, median of 5
+processes from start to exit. C is clang 18 `-O3 -march=x86-64-v3
+-ffp-contract=off`, Blood is `--release` for the same processor, and Ters is
+`ters native` as it comes (gcc 13 `-O2`). All outputs are the same bytes as
+C's.
+
+| kernel | C | Blood | Ters, one core | Ters |
+|---|---|---|---|---|
+| nbody 5,000,000 | 0.29 s | 0.23 s | 0.66 s | 1.56 s |
+| spectral-norm 2,500 | 0.27 s | 0.26 s | 1.39 s | 0.51 s |
+| fannkuch 10 | 0.20 s | 0.19 s | 0.72 s | 0.72 s |
+| mandelbrot 4,000 | 0.82 s | 0.83 s | 1.10 s | **0.40 s** |
+| binary-trees 18 | 1.10 s | 1.04 s | **0.86 s** | **0.44 s** |
+
+Blood and C use one core, as Blood's authors wrote them; Blood can use
+more when the program asks. Ters shares the work by itself. So only
+binary-trees is a win core for core. With clang's fused multiply-add
+allowed, as Blood's own table has it, C's nbody takes 0.19 s. Compiling
+Ters's C with clang and C's flags changed little: 0.74 s for nbody, 1.90 s
+for spectral-norm, 1.12 s for mandelbrot (three runs each).
+
+### The gaps, ranked
+
+1. **BK1, a crash (I5000).** `kernels-fannkuch-calls` is fannkuch as three
+   functions, each ending in a call to another. Natively the calls stay
+   calls, each order adds frames, and at 10 pancakes the stack runs out
+   (a segmentation fault; 9 works). Compiled JavaScript answers. C372 made
+   a pair of such functions one loop, and a chain of three small ones works
+   natively too (tried to 30,000,000 calls), so something about this one
+   keeps it out; that wasn't looked into. `kernels-fannkuch` is the same
+   program as one function.
+2. **BK2, asking the clock (I5001).** nbody takes 1.56 s by default and
+   0.66 s with `TERS_WORKERS=0`, though no item ever goes to a thread. Its
+   map over five bodies runs 5,000,000 times, and each run reads the clock
+   four times to decide whether the map is worth sharing (counted: 80,000
+   reads in 20,000 steps). With the two checks (`lab_par_ahead`,
+   `lab_par_worth`) answering no, the default falls to about 0.9 s.
+3. **BK3, whole numbers in an inner loop (I5002).** spectral-norm is 5
+   times C on one core. The loop over a row counts in plain 64-bit
+   integers, but calls `entry` with tagged Ints, whose seven operations
+   each check for a big number. How much of the 5 times that is hasn't been
+   measured.
+4. **BK4, `flatten` of a map (I5003).** Mandelbrot written as
+   `flatten(map(rows, row))` stays on one core (1.16 s). As a map to arrays
+   and then a flatten it uses four (0.40 s), which is how
+   `kernels-mandelbrot` is written. The program shouldn't have to know.
+
+nbody on one core is 2 to 3 times C. Part of that is the program: it works
+out each pair of bodies from both sides, where the C does each pair once.
+fannkuch's 3.6 times wasn't profiled.
+
+Not run: Blood's figures for whole tools (its grep, jq and image decoders
+against others), which have no Ters twin, and its 0.2 s check after an edit
+in 3.6 million lines.
