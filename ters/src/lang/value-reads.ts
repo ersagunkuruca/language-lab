@@ -11,7 +11,7 @@
 //   - reader.ts and first-sets.ts take `slice(t, 0, 1)` as a head test.
 // What else reads values (bake.ts's runs, stage.ts's evaluator, grades.ts)
 // says so as it reads (literals-again.ts readLit).
-import { parentLookup, isCall, isUse, nodesUnder, ownNodeIds, type Code, type Id, type Node } from "../model.ts";
+import { parentLookup, isCall, isUse, refsTo, type Code, type Id, type Node } from "../model.ts";
 import { B } from "../prelude.ts";
 import { ARITH, INT_OPS, S } from "./std.ts";
 import { PARTIAL } from "./signs.ts";
@@ -104,21 +104,4 @@ function readsOf(code: Code): (id: Id) => boolean {
     }
     return false;
   };
-}
-
-// The refs to f in a version and those under it, each version's own read
-// once (a version's own may hide one under it: read again by its id).
-const ownRefs = new WeakMap<object, Map<Id, Id[]>>();
-function refsTo(nodes: Record<Id, Node>, f: Id): Id[] {
-  const out = new Set<Id>();
-  for (let at: Record<Id, Node> | undefined = nodes; at; at = nodesUnder(at)) {
-    let m = ownRefs.get(at);
-    if (!m) {
-      m = new Map();
-      for (const id of ownNodeIds(at)) { const n = at[id]; if (n?.kind === "ref") { let rs = m.get(n.target); if (!rs) m.set(n.target, (rs = [])); rs.push(id); } }
-      ownRefs.set(at, m);
-    }
-    for (const id of m.get(f) ?? []) out.add(id);
-  }
-  return [...out];
 }
