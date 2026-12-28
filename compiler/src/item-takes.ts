@@ -55,7 +55,7 @@ export interface ItemTakes {
 
 // The index of an item read or a replace, written so that the same text
 // is the same number wherever it is in the function (lets bind once).
-const stable = (e: SExpr): boolean => e.k === "local" || e.k === "num" || e.k === "int" || (e.k === "get" && !e.t.mutable && !e.t.owned && stable(e.rec));
+const stable = (ir: CoreIR, e: SExpr): boolean => e.k === "local" || e.k === "num" || e.k === "int" || (e.k === "get" && !e.t.mutable && !ir.written?.has(e.t) && stable(ir, e.rec));
 const sameIndex = (a: SExpr, b: SExpr): boolean => {
   if (a.k !== b.k) return false;
   if (a.k === "local" && b.k === "local") return a.i === b.i;
@@ -152,7 +152,7 @@ export function itemTakes(ir: CoreIR, plain: (t: LType | undefined) => boolean):
       if (e.k === "local") count.set(e.i, (count.get(e.i) ?? 0) + 1);
       if (e.k === "let") {
         const r = read(e.value);
-        if (r && r.a.k === "local" && stable(r.at) && (r.stand === null || literal(r.stand))) {
+        if (r && r.a.k === "local" && stable(ir, r.at) && (r.stand === null || literal(r.stand))) {
           const xs = reads.get(r.a.i) ?? reads.set(r.a.i, []).get(r.a.i)!;
           xs.push({ at: r.at, let: e, value: e.value, stand: r.stand });
         }
@@ -297,7 +297,7 @@ export function distinctTakes(ir: CoreIR): number {
     for (let ys = replace(x); ys; ys = replace(x)) { links.unshift({ at: ys[1], value: ys[2] }); x = ys[0]; }
     if (x.k !== "local" || !isArray(g.locals[x.i]) || links.length < 2) continue;
     const a = x.i;
-    const reads = path.flatMap((l, p) => { const r = read(l.value); return r && isLocal(r.a, a) && stable(r.at) && (r.stand === null || literal(r.stand)) ? [{ l, p, r }] : []; });
+    const reads = path.flatMap((l, p) => { const r = read(l.value); return r && isLocal(r.a, a) && stable(ir, r.at) && (r.stand === null || literal(r.stand)) ? [{ l, p, r }] : []; });
     // A read put back at its slot, and one at another index put back after.
     const linkOf = (q: (typeof reads)[number]) => links.findIndex((k) => sameIndex(k.at, q.r.at) && uses(k.value, q.l.i) > 0);
     let pair: [(typeof reads)[number], (typeof reads)[number]] | null = null;

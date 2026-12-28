@@ -690,7 +690,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
             const writes = xs.flatMap((x, i) => (e.same?.includes(i) ? [] : [`${y}.f${i} = ${x}`]));
             return `(${y}.constructor === ${k} ? (${[...writes, y].join(", ")}) : ${fresh})`;
           }
-          const v = made(e.t.variant, exs(e.args, pre, d), e.t.fields); return constant(e) ? constName(e.t.owned ? keptConst(v) : v) : v;
+          const v = made(e.t.variant, exs(e.args, pre, d), e.t.fields); return constant(e) ? constName(ir.written?.has(e.t) ? keptConst(v) : v) : v;
         }
         case "get": return isFloat32(e.t) ? ex(e.rec, pre, d) : read(ex(e.rec, pre, d), e.i, pre, d);
         case "new": {
@@ -793,14 +793,14 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           // field, a Float64Array for a Float64, a Float32Array for a
           // Float32's (C309: already a binary32, so stored exactly).
           {
-            const kind = (a: string, x: LType, i: number) => (ir.arrays[Number(a)].narrow?.[i] ? "Float32Array" : x === "f64" ? "Float64Array" : "Array");
+            const kind = (a: string, x: LType, i: number) => (ir.asColumns?.get(Number(a))?.narrow?.[i] ? "Float32Array" : x === "f64" ? "Float64Array" : "Array");
             const m = /^array\.c(new|build|push|copy|front|slice|of|rows|length|in|get(\d+)|set([\d_]+))\.a(\d+)$/.exec(e.fn);
             if (m) {
               // A slice, its columns copied: from, count, each clamped to the
               // array (array-view.ts sliceOf) (C342).
               // Made of a list's items, records of plain fields (C342).
               if (m[1] === "of") {
-                const ts = ir.arrays[Number(m[4])].leaves ?? (ir.arrays[Number(m[4])].item as RType).fields.map((x) => x.t);
+                const ts = ir.asColumns?.get(Number(m[4]))?.leaves ?? (ir.arrays[Number(m[4])].item as RType).fields.map((x) => x.t);
                 const c = temp(), w = temp();
                 pre.push(`${d}const ${c} = R.itemsOf(${xs[0]}).items(), ${w} = { n: ${c}.length };`);
                 // A Float32 item is its number (C309), not a record (I570).
@@ -820,7 +820,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
                 return `R.rowsOf(${xs[0]}, ${l}, (c, k) => ${made1})`;
               }
               if (m[1] === "slice") {
-                const ts = ir.arrays[Number(m[4])].leaves ?? (ir.arrays[Number(m[4])].item as RType).fields.map((x) => x.t);
+                const ts = ir.asColumns?.get(Number(m[4]))?.leaves ?? (ir.arrays[Number(m[4])].item as RType).fields.map((x) => x.t);
                 const c = temp(), f = temp(), k = temp();
                 pre.push(`${d}const ${c} = ${xs[0]}, ${f} = Math.max(0, Math.min(${c}.n, Number(${xs[1]}))), ${k} = Math.max(0, Math.min(${c}.n - ${f}, Number(${xs[2]})));`);
                 return `{ n: ${k}, ${ts.map((_, i) => `c${i}: ${c}.c${i}.slice(${f}, ${f} + ${k})`).join(", ")} }`;
@@ -828,7 +828,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
               // A copy of an array's columns, to write an item into; or with
               // one more item in front, at 0 (G1b4).
               if (m[1] === "copy" || m[1] === "front") {
-                const ts = ir.arrays[Number(m[4])].leaves ?? (ir.arrays[Number(m[4])].item as RType).fields.map((x) => x.t);
+                const ts = ir.asColumns?.get(Number(m[4]))?.leaves ?? (ir.arrays[Number(m[4])].item as RType).fields.map((x) => x.t);
                 const c = temp(), w = temp(), at = m[1] === "front" ? 1 : 0;
                 pre.push(`${d}const ${c} = ${xs[0]}, ${w} = { n: ${c}.n + ${at} };`);
                 ts.forEach((x, i) => pre.push(`${d}{ const g = new ${kind(m[4], x, i)}(Math.max(8, ${c}.n + 1)); for (let k = 0; k < ${c}.n; k++) g[k + ${at}] = ${c}.c${i}[k]; ${w}.c${i} = g; }`));
@@ -837,7 +837,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
               // An array a loop builds by pushes (G1b2): room for eight,
               // each column twice the size when full.
               if (m[1] === "build" || m[1] === "push") {
-                const ts = ir.arrays[Number(m[4])].leaves ?? (ir.arrays[Number(m[4])].item as RType).fields.map((x) => x.t);
+                const ts = ir.asColumns?.get(Number(m[4]))?.leaves ?? (ir.arrays[Number(m[4])].item as RType).fields.map((x) => x.t);
                 if (m[1] === "build") return `{ n: 0, ${ts.map((x, i) => `c${i}: new ${kind(m[4], x, i)}(8)`).join(", ")} }`;
                 const c = temp();
                 pre.push(`${d}const ${c} = ${xs[0]};`);
@@ -858,7 +858,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
               if (m[1] === "new") {
                 const t = temp(), r = ir.arrays[Number(m[4])].item as RType;
                 pre.push(`${d}const ${t} = ${xs[0]};`);
-                const ts = ir.arrays[Number(m[4])].leaves ?? r.fields.map((x) => x.t);
+                const ts = ir.asColumns?.get(Number(m[4]))?.leaves ?? r.fields.map((x) => x.t);
                 return `{ n: ${t}, ${ts.map((x, i) => `c${i}: new ${kind(m[4], x, i)}(${t})`).join(", ")} }`;
               }
               const c = temp(), j = temp(), ks = m[3]!.split("_");
@@ -1367,7 +1367,8 @@ function writtenArrays(ir: CoreIR): void {
 // runtime's `array.stridedProductsDual`, each sum's value and slope added
 // as its · and + add them (mnist's Newton, two thirds of it these sums).
 function stridedProducts(ir: CoreIR, dual = false): void {
-  const items = (t: LType) => (dual ? isArray(t) && isDual(t.item) && t.leaves?.length === 2 && t.leaves.every((x) => x === "f64") && !t.narrow?.some((x) => x) : isArray(t) && t.item === "f64");
+  const twoFloats = (c: { leaves?: LType[]; narrow?: boolean[] } | undefined) => c?.leaves?.length === 2 && c.leaves.every((x) => x === "f64") && !c.narrow?.some((x) => x);
+  const items = (t: LType) => (dual ? isArray(t) && isDual(t.item) && twoFloats(ir.asColumns?.get(t.index)) : isArray(t) && t.item === "f64");
   const ints = (t: LType) => isArray(t) && t.item === "int";
   for (const f of ir.funcs) {
     const p = f.params, r = f.result;

@@ -16,6 +16,7 @@
 // taken again: each later edit is compared with that lowering.
 import type { CoreIR, SExpr } from "./scalar.ts";
 import { keptMap } from "../../ters/src/kept.ts";
+import { envSet } from "./zero-parts.ts";
 
 let reading: Set<SExpr> | null = null;
 // A pass read e's value (a number's) to decide what it writes.
@@ -37,7 +38,17 @@ export function readsIn<T>(run: () => T): { out: T; reads: Set<SExpr> } {
 export let passesAgainCount = 0;
 
 type Leaf = Extract<SExpr, { k: "num" | "int" }>;
-type Kept = { given: CoreIR; types: string; tokens: Map<object, string>; out: CoreIR; reads: Set<SExpr>; made: Set<string> };
+// The types of two lowerings that write out alike are kept the same objects
+// (steadied), and so is each function that is the same: a pass can then
+// know a function it has seen by its body. So no pass changes an expression
+// or a type in place; one that has to change a type says so first with
+// changesTypes, and is given the lowering with types of its own.
+class TypesChange extends Error {}
+let steadyNow = false, typesChanged = false;
+export function changesTypes(): void { if (steadyNow) throw new TypesChange(); typesChanged = true; }
+// How many functions were kept the same objects, of how many (the tests).
+export const steadied = { same: 0, of: 0 };
+type Kept = { changed: boolean; given: CoreIR; types: string; tokens: Map<object, string>; out: CoreIR; reads: Set<SExpr>; made: Set<string> };
 const kept = keptMap<string, Kept>();
 
 const isType = (v: object) => "key" in v && !("k" in v);
@@ -108,7 +119,7 @@ function sameButNumbers(a: unknown, b: unknown, ta: Map<object, string>, tb: Map
 const leavesOf = (ir: CoreIR) => { const out = new Set<SExpr>(), seen = new Set<object>(); for (const [k, v] of Object.entries(ir)) if (!OWN.has(k)) leavesIn(v, out, seen); return out; };
 const LISTS = ["records", "data", "arrays", "tables", "fns", "shapes", "escapes"] as const;
 // A copy the passes may set bodies in and push to.
-export const copied = (ir: CoreIR): CoreIR => { const c = { ...ir, funcs: ir.funcs.map((f) => ({ ...f })) } as CoreIR; for (const k of LISTS) (c as unknown as Record<string, unknown>)[k] = [...ir[k]]; return c; };
+export const copied = (ir: CoreIR): CoreIR => { const c = { ...ir, funcs: ir.funcs.map((f) => ({ ...f, locals: [...f.locals] })) } as CoreIR; for (const k of LISTS) (c as unknown as Record<string, unknown>)[k] = [...ir[k]]; return c; };
 // Every number leaf in v.
 function leavesIn(v: unknown, out: Set<SExpr>, seen = new Set<object>()): Set<SExpr> {
   if (!v || typeof v !== "object" || seen.has(v)) return out;
@@ -146,6 +157,61 @@ function patched(v: unknown, pairs: Map<SExpr, Leaf>, memo: Map<object, unknown>
   return out;
 }
 
+// `given` on the last lowering's types, its functions that are the same the
+// last one's. Null where a type in none of the lowering's lists is made of
+// one that is: which type of the last lowering it was can't be told.
+function steady(given: CoreIR, tokens: Map<object, string>, was: Kept): CoreIR | null {
+  if (envSet("TERS_CHECK_QUERIES")) {
+    const now = typesOf(was.given).text.split("\n"), then = was.types.split("\n"), i = now.findIndex((x, k) => x !== then[k]);
+    if (i >= 0) throw new Error(`a pass changed a type in place: ${then[i]} is now ${now[i]}`);
+  }
+  const olds = new Map<string, object>();
+  for (const [t, k] of was.tokens) olds.set(k, t);
+  const memo = new Map<object, unknown>(), loose = new Map<object, boolean>();
+  // Whether a type of no list reaches one that is.
+  const reaches = (v: unknown): boolean => {
+    if (!v || typeof v !== "object") return false;
+    if (tokens.has(v)) return true;
+    const known = loose.get(v);
+    if (known !== undefined) return known;
+    loose.set(v, false);
+    const r = Object.values(v).some(reaches);
+    loose.set(v, r);
+    return r;
+  };
+  let lost = false;
+  const on = (v: unknown): unknown => {
+    if (!v || typeof v !== "object") return v;
+    const k = tokens.get(v);
+    if (k !== undefined) return olds.get(k);
+    if (memo.has(v)) return memo.get(v);
+    if (isType(v)) { if (reaches(v)) lost = true; return v; }
+    let out: unknown = v;
+    if (Array.isArray(v)) { const xs = v.map(on); if (xs.some((x, i) => x !== v[i])) out = xs; }
+    else if (v instanceof Map) { const xs = [...v].map(([a, b]) => [on(a), on(b)] as const); if (xs.some(([a, b]) => b !== v.get(a))) out = new Map(xs); }
+    else if (v instanceof Set) { const xs = [...v].map(on); if (xs.some((x) => !v.has(x))) out = new Set(xs); }
+    else {
+      let copy: Record<string, unknown> | null = null;
+      for (const [f, x] of Object.entries(v)) { const y = on(x); if (y !== x) (copy ??= { ...(v as Record<string, unknown>) })[f] = y; }
+      out = copy ?? v;
+    }
+    memo.set(v, out);
+    return out;
+  };
+  const out = { ...given } as unknown as Record<string, unknown>;
+  for (const [k, v] of Object.entries(given)) if (!OWN.has(k) && k !== "funcs") out[k] = on(v);
+  let same = 0;
+  out.funcs = given.funcs.map((f, i) => {
+    const g = was.given.funcs[i], pairs = new Map<SExpr, Leaf>();
+    if (g && sameButNumbers(f, g, tokens, was.tokens, pairs, new Map()) && !pairs.size) { same++; return { ...g, locals: [...g.locals] }; }
+    return { ...(on(f) as object), locals: f.locals.map(on) };
+  });
+  if (lost) return null;
+  steadied.same += same;
+  steadied.of += given.funcs.length;
+  return out as unknown as CoreIR;
+}
+
 // `place`: the passes and what else they read (the roots).
 export function passesAgain(place: string, given: CoreIR, run: (ir: CoreIR) => CoreIR): CoreIR {
   const t = typesOf(given);
@@ -163,15 +229,30 @@ export function passesAgain(place: string, given: CoreIR, run: (ir: CoreIR) => C
   }
   // The lowering given, as these passes are given it: they set functions'
   // bodies and push to its lists, so those are copied first.
-  const snapshot = copied(given);
+  const again = was && was.types === t.text && !was.changed && !envSet("NO_STEADY") ? steady(given, t.tokens, was) : null;
+  let snapshot = copied(again ?? given), tokens = again ? was!.tokens : t.tokens;
   const every = readEvery;
   readEvery = false;
   let out: CoreIR, reads: Set<SExpr>, all: boolean;
-  try { ({ out, reads } = readsIn(() => run(given))); } finally { all = readEvery; readEvery = every || readEvery; }
+  const before = [steadyNow, typesChanged] as const;
+  let changed = false;
+  try {
+    steadyNow = !!again;
+    typesChanged = false;
+    try { ({ out, reads } = readsIn(() => run(again ?? given))); }
+    catch (e) {
+      if (!(e instanceof TypesChange) || !again) throw e;
+      steadyNow = false;
+      snapshot = copied(given);
+      tokens = t.tokens;
+      ({ out, reads } = readsIn(() => run(given)));
+    }
+    changed = typesChanged;
+  } finally { all = readEvery; readEvery = every || readEvery; [steadyNow, typesChanged] = before; }
   const mine = leavesOf(snapshot), made = new Set<string>();
   for (const l of leavesOf(out)) if (!mine.has(l)) made.add(leafText(l as Leaf));
   if (kept.size >= 8 && !kept.has(place)) kept.clear();
   if (all) { kept.delete(place); return out; }
-  kept.set(place, { given: snapshot, types: t.text, tokens: t.tokens, out: copied(out), reads, made });
+  kept.set(place, { changed, given: snapshot, types: t.text, tokens, out: copied(out), reads, made });
   return out;
 }

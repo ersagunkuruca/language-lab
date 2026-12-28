@@ -8,12 +8,13 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { loadProgram } from "../../ters/src/lang/load.ts";
+import { parentOf } from "../../ters/src/model.ts";
 import { forgetKept } from "../../ters/src/kept.ts";
 import { choicesReplayed } from "../../ters/src/lang/library-reps.ts";
 import { bodyEdited, commented, compile, edited, literalEdits } from "../../ters/bench/edits.ts";
 import { choicesAgain } from "../../ters/cli/represented.ts";
 import { stepsAgain } from "../../ters/src/lang/literals-again.ts";
-import { passesAgainCount } from "../src/ir-again.ts";
+import { passesAgainCount, steadied } from "../src/ir-again.ts";
 import { ZP } from "../src/zero-parts.ts";
 import { stagesStood } from "../../ters/src/lang/given.ts";
 import { factsMade } from "../../ters/src/lang/represent.ts";
@@ -138,4 +139,24 @@ test("machine: an edit of a body that no list is in takes the last choice again,
   forgetKept();
   const fresh = compile(next, p.pres.names, p.options, main, own);
   assert.equal(got.text, fresh.text);
+});
+
+test("a body edit keeps the functions it doesn't reach the same objects, and no pass changes one or its types in place", () => {
+  const p = loadProgram(new URL("../gaps/plotter", import.meta.url).pathname), main = p.named("main")!;
+  const was = process.env.TERS_CHECK_QUERIES;
+  process.env.TERS_CHECK_QUERIES = "1";
+  try {
+    let code = p.code, last = compile(code, p.pres.names, p.options, main, p.own.defs);
+    const sites = literalEdits(p.code, p.own.defs).filter((l) => parentOf(p.code, l));
+    // The second edit finds what the first one's compile left.
+    for (const at of [0.3, 0.6]) {
+      const next = bodyEdited(code, sites[Math.floor(sites.length * at)]), before = { ...steadied };
+      last = compile(next, p.pres.names, p.options, main, p.own.defs, { code, info: last.info });
+      code = next;
+      const of = steadied.of - before.of, same = steadied.same - before.same;
+      assert.ok(of > 0 && same > of * 0.9, `${same} of ${of} functions kept`);
+    }
+    forgetKept();
+    assert.equal(last.text, compile(code, p.pres.names, p.options, main, p.own.defs).text);
+  } finally { if (was === undefined) delete process.env.TERS_CHECK_QUERIES; else process.env.TERS_CHECK_QUERIES = was; }
 });

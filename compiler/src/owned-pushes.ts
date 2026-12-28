@@ -12,6 +12,8 @@
 // the plain push (std.ts pushFront). Changes no answer: nothing else can
 // read the view it changes.
 
+import { renamed } from "./holders.ts";
+import { replaceNodes } from "./sexpr.ts";
 import { isArray, kids, mapKids, type CoreIR, type SExpr, type SFunc } from "./scalar.ts";
 
 const PUSH = /^array\.pushFront\.a(\d+)$/;
@@ -57,7 +59,7 @@ export function ownedPushes(ir: CoreIR, roots: number[] = []): number {
   let fresh = freshAnswers(ir, new Map());
   const carried = carriers(ir, fresh, new Set(roots), stops);
   fresh = freshAnswers(ir, carried);
-  let n = 0;
+  const to = new Map<SExpr, (e: SExpr) => SExpr>();
   for (const f of ir.funcs) {
     if (f.multi) continue;
     const lets = new Map<number, SExpr>();
@@ -94,12 +96,13 @@ export function ownedPushes(ir: CoreIR, roots: number[] = []): number {
       return false;
     };
     const mark = (e: SExpr) => {
-      if (e.k === "rt" && PUSH.test(e.fn) && e.args[0] && owned(e.args[0])) { e.fn = e.fn.replace("array.pushFront.", "array.pushFrontOwned."); n++; }
+      if (e.k === "rt" && PUSH.test(e.fn) && e.args[0] && owned(e.args[0])) to.set(e, renamed("array.pushFront.", "array.pushFrontOwned."));
       kids(e).forEach(mark);
     };
     mark(f.body);
   }
-  return n;
+  replaceNodes(ir, to);
+  return to.size;
 }
 
 // Each function's new answer, assumed, then dropped where an answer

@@ -540,8 +540,8 @@ function stored(ir: CoreIR, a: AType, r: RType | DType, roots: number[], whole: 
   ir.funcs.splice(0, ir.funcs.length, ...funcs);
   // An item made from its columns, for the passes after (zipped-arrays.ts).
   (ir.columnItems ??= new Map()).set(a.index, itemAt);
-  if (whole) a.leaves = leaves.map((l) => l.t);
-  if (leaves.some((l) => l.narrow)) a.narrow = leaves.map((l) => !!l.narrow);
+  const narrow = leaves.some((l) => l.narrow);
+  if (whole || narrow) ir.asColumns = new Map(ir.asColumns).set(a.index, { ...(whole ? { leaves: leaves.map((l) => l.t) } : {}), ...(narrow ? { narrow: leaves.map((l) => !!l.narrow) } : {}) });
   return true;
 }
 
