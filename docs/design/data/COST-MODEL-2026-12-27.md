@@ -1,7 +1,8 @@
 # One cost model for how values are stored (C414)
 
-Status: design note, nothing built. Asked for by Ersagun on 2026-12-20, after
-an outside review. It ends with the one choice that is his.
+Status: decided and closed on 2026-12-27. Ersagun took the recommendation. Step 2
+is built, step 1 is not: see "What came of it" at the end. Asked for by Ersagun
+on 2026-12-20, after an outside review.
 
 ## The question
 
@@ -178,3 +179,57 @@ the program and in the library definitions it reaches that aren't jobs
 themselves. Compiled code does some of those calls together (a map and the
 fold after it become one loop), which is one reason the estimates aren't times.
 The probes were throwaway and aren't in the repository.
+
+## What came of it
+
+**Step 1 isn't built.** 21 benchmark programs were timed with their lists
+held each way, compiled to JavaScript (median of 3, the ways in turn). Where
+the chosen way isn't the fastest by more than runs vary:
+
+| program | chosen | time with plain lists instead |
+|---|---|---|
+| mini | arrays | 43% less |
+| clinic, 200 h | arrays | 19% less |
+| crew, 1000 tasks | arrays | 15% less |
+| plotter | arrays | 11%, 22% and 2% less at its three sizes |
+| typeset | plain and arrays by part | 7 to 11% less |
+
+Costs that know only which jobs a program does can't pick those out. mini
+does nearly the same list jobs in loops as pack, where plain lists take 31
+to 291 times as long, and as fit and trek, where they take up to 13 times as
+long. Worked out by hand with this note's step costs (those it lacks were
+guessed), a short length of 5 and a long one of 500, the rule of step 1
+changes one pick among nine programs, crew's. plotter's stays, so the step
+fails its own test. A shorter long length turns depot and trek to plain
+lists, where they are slower.
+
+**Step 2 is built, for a different gain than expected.** Measuring made
+programs slower. After `ters decisions --measure`, compiled JavaScript took:
+
+| program | not measured | measured, before | measured, now |
+|---|---|---|---|
+| crew, 3000 tasks | 0.51 s | 10.4 s | 0.50 s |
+| plotter 256x32 | 0.58 s | 1.19 s | 0.59 s |
+| pack 12800 | 0.27 s | 0.55 s | 0.31 s |
+| typeset 3000 | 2.99 s | 3.98 s | 3.27 s |
+
+(The last column was timed in a later run, beside programs not measured that
+took 0.53, 0.57, 0.30 and 3.18 s.) Three things were wrong:
+
+- Each call was weighed at the type's longest list. An entry now says how
+  many items each job was given in all, and a call is weighed at the mean.
+- Jobs done in a search, or by a library definition for the program, weren't
+  counted. crew's smallest key was one, so a hash table, which sorts its keys
+  to find it, looked free.
+- A Map stored by key type (C358) lost that once it was measured.
+
+A measured run now changes a pick only where another way takes under a
+quarter of the steps. With this note's idea of step costs and no such margin,
+flock-page's lists turned plain for a difference of 2%. The flock benchmark
+with plain lists doesn't end in 200 s, because later passes make columns
+of its arrays. The jobs' own costs don't see that. So on these programs a
+measured run now picks as well as none, and no better.
+
+**What is left on the table** is mini's 43%. Part of it is the cost of making
+short arrays (`arrayOf` and `pushFront` were about 13% of its run in a
+profile), which is the array's own code and not the choice.

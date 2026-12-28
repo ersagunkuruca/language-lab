@@ -11,7 +11,7 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Id } from "../src/model.ts";
 import { infer } from "../src/lang/infer.ts";
-import { CASES, HTML_MODULE, LIBRARY, NUMBERS, PRELUDE, SIGNALS, SOUNDS, STEADY, TUNINGS, VECTORS } from "../src/lang/library.ts";
+import { CASES, HTML_MODULE, LIBRARY, NUMBERS, PRELUDE, SIGNALS, SOUNDS, SPACES, STEADY, TUNINGS, VECTORS } from "../src/lang/library.ts";
 import { checkOptions } from "../src/lang/load.ts";
 import type { Module } from "../src/lang/modules.ts";
 import { DIVIDE, ROUNDING_OPS, WHOLE_POWER, READ_NUMBER, SIGS, std } from "../src/lang/std.ts";
@@ -25,7 +25,7 @@ const of = (...ms: Module[]) => (...names: string[]): Id[] => names.map((name) =
   if (!d) throw new Error(`${name} isn't in the ${ms.map((m) => m.title).join(" or ")} module`);
   return d;
 });
-const prelude = of(PRELUDE, NUMBERS), vectors = of(VECTORS), html = of(HTML_MODULE), steady = of(STEADY), cases = of(CASES), signals = of(SIGNALS), tunings = of(TUNINGS), sounds = of(SOUNDS);
+const prelude = of(PRELUDE, NUMBERS), vectors = of(VECTORS), html = of(HTML_MODULE), steady = of(STEADY), cases = of(CASES), signals = of(SIGNALS), tunings = of(TUNINGS), sounds = of(SOUNDS), spaces = of(SPACES);
 // Rational's, Fixed's and Float32's `as float64`, the one name (L156), in
 // that order. (All in the numbers module, L207e, L207f4 and L286.)
 const [ratioAsFloat, fixedAsFloat, numberAsFloat, float32AsFloat] = NUMBERS.exports.filter((e) => LIBRARY.names[e] === "as float64");
@@ -91,7 +91,9 @@ export const SECTIONS: Section[] = [
   { title: "Representations", intro: "A type can be stored as another type, written as one definition (REPRESENTATIONS.md): what a stored value means, which definitions do the type's jobs, and what each costs. The compiler picks the cheapest for the jobs a program uses; nothing changes where the values are used.",
     ids: [...t("representation", "cost"), ...b("representation.job", "representation.asWritten", "representation.matchBy", "representation.foldBy", "representation.matchAsWritten", "representation.foldAsWritten", "representation.foldOfItems", "representation.carried", "representation.storeBy", "representation.equalBy", "representation.showBy", "representation.compareBy", "representation.headBy", "representation.hides", "representation.inPlace")] },
   { title: "Searching: Choice", intro: "A computation with the Choice effect may have no answer, one, or several, like a search. one of picks any item, fail drops a path, and all, first, count and optional decide what to do with the answers, which ends the Choice. A function that may have no answer (value at, find, divide) has Choice too, so first(() => value at(m, k), () => 0) gives a default.",
-    ids: [...b("oneOf", "fail", "stop", "all", "first", "count", "optional", "valueOf"), ...t("optional"), ...b("fuel", "hence", "exists"), ...prelude("inverse", "conjugate")] },
+    ids: [...b("oneOf", "fail", "stop", "all", "first", "count", "optional", "valueOf"), ...t("optional"), ...b("fuel", "hence", "exists", "leftOpen", "nearest"), ...prelude("inverse", "conjugate")] },
+  { title: "Spaces: what is only partly known", intro: "A space holds the values a condition lets through, without picking one: space where((x, y) => x + y = 10) is a line of pairs. Narrow it, ask whether anything is left, and take its values out as a search. Each condition is solved with the ones before it, so two lines that cross are the one point.",
+    ids: spaces("Space", "space where", "narrowed", "value in", "is empty space", "space text", "free directions", "nearest in") },
   { title: "Functions of functions", intro: "A function takes all its inputs at once, as f(a, b). curry makes one that takes them one at a time, for when that is wanted, and partially gives a function its first input ahead of the rest.",
     ids: [...prelude("curry", "uncurry", "partially", "flip")] },
   { title: "When something goes wrong: Abort and Outcome", intro: "abort(reason) stops with a reason, and its type says so (Abort). attempt catches it as data.",

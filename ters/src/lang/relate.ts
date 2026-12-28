@@ -68,9 +68,10 @@ import { LIBRARY } from "./library.ts";
 import { reachedFrom } from "./reached.ts";
 import { FLOAT32_VARIANT, fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
-import { ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, INSTANT_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V } from "./std.ts";
+import { ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, INSTANT_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V, TUPLES } from "./std.ts";
 import { sortedBy, type ArrayValue } from "./array-view.ts";
-import { ofAlg, toAlg } from "./std-values.ts";
+import { nearestPoint } from "./nearest.ts";
+import { ofAlg, toAlg, tupleVariant } from "./std-values.ts";
 import * as Alg from "./algebraic.ts";
 import { realRoots, type Algebraic } from "./algebraic.ts";
 import { lowest, type Q as Frac } from "./poly.ts";
@@ -910,7 +911,10 @@ function solveSome(s: State): Stream | undefined {
   for (const fractions of [false, true]) {
     const exact = s.eqs.filter((e) => e.exact && !!e.ratio === fractions);
     if (!exact.length) continue;
-    const found = exactRoots(exact);
+    // One polynomial of one unknown, or else what eliminating between the
+    // equations that are straight lines leaves (L424b). Those only pin some
+    // unknowns down, so the equations stay for the rest.
+    const single = exactRoots(exact), straight = single ? null : eliminated(exact), found = single ?? straight;
     if (!found) continue;
     // Each real root is an answer, the closest to 0 first and of r and −r
     // r first, as a Float64's and an Int's come (x · x = 4 is 2, then −2);
@@ -920,7 +924,7 @@ function solveSome(s: State): Stream | undefined {
     const zero = Alg.fraction(0n, 1n), sized = found.roots.map((r) => ({ r, size: Alg.compare(r, zero) < 0 ? Alg.negate(r) : r, under: Alg.compare(r, zero) < 0 }));
     const inOrder = sized.sort((p, q) => Alg.compare(p.size, q.size) || +p.under - +q.under).map((p) => p.r);
     const roots = fractions ? inOrder.flatMap((r) => { const f = Alg.asFraction(r); return f ? [dataT(ratioTag!, [norm(f[0]), norm(f[1])])] : []; }) : inOrder.map((r) => fromValue(ofAlg(r)));
-    return disj(...roots.map((r) => eq(new LVar(+found.x.slice(1)), r)))({ ...s, eqs: s.eqs.filter((e) => !exact.includes(e)) });
+    return disj(...roots.map((r) => eq(new LVar(+found.x.slice(1)), r)))({ ...s, eqs: straight ? s.eqs : s.eqs.filter((e) => !exact.includes(e)) });
   }
   if (s.eqs.every((e) => e.exact)) return undefined;
   // An Int's equations that are one polynomial of one unknown (L311): its
@@ -1119,6 +1123,68 @@ function exactRoots(eqs: Eq[], floats = false): { x: string; roots: Algebraic[] 
   if (!p || x === null) return null;
   const den = p.reduce((m, [, d]) => (m * d) / gcdBig(m, d), 1n);
   return { x, roots: realRoots(p.map(([n, d]) => (n * den) / d)) };
+}
+
+// Equations that are linear over fractions, eliminated between (Gauss-Jordan)
+// as CLP(Q) does its own (Holzbaur's clpqr): each row says what one unknown
+// is in the others. `bent`: the equations that aren't linear. `never`: two of
+// them can't both hold. `floats` as in exactRoots.
+type Row = Map<string, Frac>; // "" is the constant; the row is 0
+function straightened(eqs: Eq[], floats = false): { rows: { x: string; row: Row }[]; bent: Eq[]; never?: string } {
+  const one: Frac = [1n, 1n], times = (a: Frac, b: Frac) => lowest(a[0] * b[0], a[1] * b[1]);
+  const plus = (a: Row, b: Row, by: Frac): Row => {
+    const out = new Map(a);
+    for (const [x, c] of b) {
+      const d = times(c, by), o = out.get(x) ?? [0n, 1n], sum = lowest(o[0] * d[1] + d[0] * o[1], o[1] * d[1]);
+      if (sum[0] === 0n) out.delete(x); else out.set(x, sum);
+    }
+    return out;
+  };
+  const scaled = (a: Row, by: Frac) => plus(new Map(), a, by);
+  const constant = (a: Row): Frac | null => (a.size === 0 ? [0n, 1n] : a.size === 1 && a.has("") ? a.get("")! : null);
+  const rowOf = (e: Expr): Row | null => {
+    if (e.k === "num") { const f = e.at ? Alg.asFraction(e.at) : Number.isInteger(e.v) ? [BigInt(e.v!), 1n] as Frac : floats && Number.isFinite(e.v) ? fractionOf(e.v!) : null; return f && scaled(new Map([["", f]]), one); }
+    if (e.k === "var") return new Map([[e.name!, one]]);
+    const [a, b] = e.args!.map(rowOf);
+    if (!a || (e.args!.length > 1 && !b)) return null;
+    if (e.f === "neg") return scaled(a, [-1n, 1n]);
+    if (e.f === "add" || e.f === "sub") return plus(a, b!, e.f === "add" ? one : [-1n, 1n]);
+    const p = constant(a), q = b ? constant(b) : null;
+    if (e.f === "mul") return q ? scaled(a, q) : p ? scaled(b!, p) : null;
+    return e.f === "div" && q && q[0] !== 0n ? scaled(a, lowest(q[1], q[0])) : null;
+  };
+  const rows: { x: string; row: Row }[] = [], bent: Eq[] = [];
+  for (const e of eqs) {
+    const l = rowOf(e.lhs), r = rowOf(e.rhs);
+    if (!l || !r) { bent.push(e); continue; }
+    let row = plus(l, r, [-1n, 1n]);
+    for (const p of rows) { const c = row.get(p.x); if (c) row = plus(row, p.row, [-c[0], c[1]]); }
+    const x = [...row.keys()].find((k) => k !== "");
+    if (x === undefined) { if (row.size) return { rows, bent, never: [...varsOf(e.lhs), ...varsOf(e.rhs)][0] }; continue; }
+    const c = row.get(x)!;
+    row = scaled(row, lowest(c[1], c[0]));
+    for (const p of rows) { const c = p.row.get(x); if (c) p.row = plus(p.row, row, [-c[0], c[1]]); }
+    rows.push({ x, row });
+  }
+  return { rows, bent };
+}
+// How many unknowns the equations pin down in terms of the others, where all
+// of them are linear.
+const rankOf = (eqs: Eq[]): number | null => { const { rows, bent } = straightened(eqs, true); return bent.length ? null : rows.length; };
+
+// Exact equations of several unknowns: x + y = 10 and x = 2 · y give y =
+// 10/3. What isn't linear waits, then has the linear ones put into it:
+// x² + y² = 25 and y = x − 1 is one polynomial of x. Null when that pins
+// nothing down.
+function eliminated(eqs: Eq[]): { x: string; roots: Algebraic[] } | null {
+  const { rows, bent, never } = straightened(eqs);
+  if (never !== undefined) return { x: never, roots: [] };
+  for (const { x, row } of rows) if ([...row.keys()].every((k) => k === x || k === "")) { const c = row.get("") ?? [0n, 1n]; return { x, roots: [Alg.fraction(-c[0], c[1])] }; }
+  if (!rows.length || !bent.length) return null;
+  const num = (f: Frac): Expr => ({ k: "num", v: Number(f[0]) / Number(f[1]), at: Alg.fraction(f[0], f[1]) });
+  const put = new Map(rows.map(({ x, row }) => [x, [...row].filter(([k]) => k !== x).map(([k, c]): Expr => (k === "" ? num([-c[0], c[1]]) : ecall("mul", num([-c[0], c[1]]), { k: "var", name: k }) as Expr)).reduce<Expr>((a, b) => ecall("add", a, b) as Expr, num([0n, 1n]))]));
+  const into = (e: Expr): Expr => (e.k === "var" ? put.get(e.name!) ?? e : e.k === "call" ? { ...e, args: e.args!.map(into) } : e);
+  return exactRoots(bent.map((e) => ({ ...e, lhs: into(e.lhs), rhs: into(e.rhs) })));
 }
 const gcdBig = (a: bigint, b: bigint): bigint => (b === 0n ? (a < 0n ? -a : a) : gcdBig(b, a % b));
 
@@ -4594,6 +4660,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (id === S.supports) throw new NotInvertible(`${stdNames[id] ?? id} asks about the platform the program runs on, answered before it runs: it relates no values`);
     if (CELL_IDS.has(id)) throw new NotInvertible(`${stdNames[id] ?? id} works on cells, the runtime's state, which only runs forward`);
     if (id === S.valueAndGradient) throw new NotInvertible(`${stdNames[id] ?? id} is f(p) with gradient(f)(p): write those two, which a search runs`);
+    if (id === S.leftOpen || id === S.nearest) throw new NotInvertible(`${stdNames[id] ?? id} asks what a whole search leaves, so it runs forward only, outside of one`);
     throw new NotInvertible(`${id} has no backwards reading`);
   }
 
@@ -5001,6 +5068,84 @@ export function satisfiable(code: Code, f: unknown, opts: Options = {}): boolean
   for (const _ of pull(it.apply(fromValue(f), [x], boolT(true))(s))) return true;
   return false;
 }
+
+// Each way f can be true, as text, and how many of its unknowns can still be
+// chosen freely (L424d, std.ts leftOpen). What a straight line pins down is
+// the rank of the equations left, so the count is exact when they are all
+// linear and nothing else is waiting; otherwise it isn't given.
+export function* leftOpen(code: Code, f: unknown, opts: Options = {}): Generator<{ text: string; free: number | null }> {
+  opts = budgeted(opts);
+  const it = interpreter(code, opts);
+  const [[x], s] = freshVars({ sub: new Sub(), eqs: [], waits: [], next: 0, spend: opts.spend, work: opts.work }, 1);
+  for (const st of pull(it.apply(fromValue(f), [x], boolT(true))(s))) {
+    const value = deep(x, st), left = everyEq(st), inEqs = new Set<string>();
+    for (const e of left) { varsOf(e.lhs, inEqs); varsOf(e.rhs, inEqs); }
+    // An operation waiting for its unknowns is one of the equations already.
+    const waiting = everyWait(st).filter((w) => !(w.k === "later" && EQUATIONS.has(w.text) && (w.on ?? []).every((t) => { const v = deep(t, st); return !(v instanceof LVar) || inEqs.has(`?${v.n}`); })));
+    const letters = new Map<number, string>(), shownVars = new Set<string>();
+    const letter = (n: number) => { const i = letters.size, l = letters.get(n) ?? `${String.fromCharCode(97 + (i % 26))}${i < 26 ? "" : Math.floor(i / 26)}`; letters.set(n, l); return l; };
+    const lettered = (t: Term) => showTerm(t, WRITTEN).replace(/"(?:[^"\\]|\\.)*"|_(\d+)/g, (all, n) => { if (n === undefined) return all; shownVars.add(`?${n}`); return letter(Number(n)); });
+    const what = lettered(value);
+    const eqs = left.length > TIDY_AT ? null : tidy(left, { value });
+    const rn = (e: Expr): Expr => (e.k === "var" ? evar(`_${letter(Number(e.name!.slice(1)))}`) as Expr : e.k === "call" ? { ...e, args: e.args!.map(rn) } : e);
+    const side = (e: Expr) => powers(eshow(rn(e)).replace(/(\d)(_[a-z])/g, "$1 · $2").replace(/_([a-z]\d*)/g, "$1"));
+    const said = eqs ? eqs.map((e) => (e.lhs.k === "num" ? `${side(e.rhs)} = ${side(e.lhs)}` : `${side(e.lhs)} = ${side(e.rhs)}`)) : [`${left.length} equations hold`];
+    if (waiting.length) said.push(said.length ? "more that isn't an equation" : "something that isn't an equation holds");
+    const rank = waiting.length ? null : rankOf(left);
+    yield { text: what + (said.length ? ` where ${said.join(" and ")}` : ""), free: rank === null ? null : new Set([...shownVars, ...inEqs]).size - rank };
+  }
+}
+// One of them as the pair the builtin gives.
+export const leftOpenValue = (w: { text: string; free: number | null }): Value => ({ tag: PAIR_V, fields: [w.text, w.free === null ? { tag: NONE, fields: [] } : { tag: SOME, fields: [w.free] }] });
+// The value nearest to `to` that makes f true (L424e, std.ts nearest), all
+// its parts Float64s. Each way f can be true leaves equations between its
+// unknowns; nearest.ts finds the point on them, and the condition is asked
+// once more of it, so what isn't an equation (y < 3) holds too or this way
+// gives nothing. The nearest of every way's.
+export function nearest(code: Code, f: unknown, to: Value, opts: Options = {}): Value | null {
+  opts = budgeted(opts);
+  const it = interpreter(code, opts), target = fromValue(to);
+  const [[x], s] = freshVars({ sub: new Sub(), eqs: [], waits: [], next: 0, spend: opts.spend, work: opts.work }, 1);
+  let best: { value: Value; off: number } | null = null;
+  for (const st of pull(it.apply(fromValue(f), [x], boolT(true))(s))) {
+    // What each unknown should be near: a pair (a, a) wants its a near both.
+    const wants: Record<string, number[]> = {}, whole: [LVar, Term][] = [];
+    const meet = (v: Term, t: Term): boolean => {
+      v = walk(v, st);
+      if (typeof t === "number") { if (v instanceof LVar) (wants[`?${v.n}`] ??= []).push(t); return v instanceof LVar || typeof v === "number"; }
+      if (v instanceof LVar) { whole.push([v, t]); return true; }
+      return isData(v) && isData(t) && v.tag === t.tag && v.fields.every((y, i) => meet(y, (t as DataT).fields[i]));
+    };
+    if (!meet(x, target)) continue;
+    const left = tidy(everyEq(st), { value: deep(x, st) }), open = Object.fromEntries(Object.entries(wants).map(([k, ts]) => [k, { at: ts.reduce((a, b) => a + b, 0) / ts.length, weight: ts.length }]));
+    const names = [...new Set([...Object.keys(open), ...left.flatMap((e) => [...varsOf(e.lhs), ...varsOf(e.rhs)])])];
+    const point = left.length ? nearestPoint(left.map((e) => [e.lhs, e.rhs]), names, open) : Object.fromEntries(Object.entries(open).map(([k, w]) => [k, w.at]));
+    if (!point) continue;
+    // All of it at once: given one unknown first, the solver works out the
+    // rest, to fewer digits, and may take another of its answers.
+    const ks = Object.keys(open), all = (fields: Term[]): Term => ({ tag: "point", fields });
+    const put = eq(all([...whole.map(([v]) => v), ...ks.map((k) => new LVar(+k.slice(1)))]), all([...whole.map(([, t]) => t), ...ks.map((k) => point[k])]));
+    // The solver says whether every condition holds there; the value is made
+    // of the point itself.
+    const filled = (v: Term, u: State): Term => {
+      const w = walk(v, st);
+      if (w instanceof LVar) return point[`?${w.n}`] ?? deep(w, u);
+      return isData(w) ? { ...w, fields: w.fields.map((y) => filled(y, u)) } as Term : w;
+    };
+    for (const u of pull(put(st))) {
+      const value = everyEq(u).length || everyWait(u).length ? undefined : toValue(filled(x, u));
+      if (value === undefined) continue;
+      const apart = (a: Value, b: Value): number => (typeof a === "number" ? (a - (b as number)) ** 2 : (a as Data).fields.reduce<number>((n, y, i) => n + apart(y, (b as Data).fields[i]), 0));
+      const off = apart(value, to);
+      if (!best || off < best.off) best = { value, off };
+      break;
+    }
+  }
+  return best && best.value;
+}
+// A tuple as it is written: (a, b).
+const WRITTEN: Names = { ...stdNames, ...Object.fromEntries(TUPLES.map((_, i) => [tupleVariant(i + 2), ""])) };
+const EQUATIONS = new Set(["add", "subtract", "negate", "multiply", "add fractions", "subtract fractions", "negate fraction", "multiply fractions", "divide fractions"]);
 
 const TIDY_AT = 64;
 // Leftover equations as a person would write them: unknowns that no port

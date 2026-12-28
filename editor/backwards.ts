@@ -184,7 +184,10 @@ export function backwards(host: BackHost) {
 
   // The whole search, in a worker: one at a time, and its answers replace
   // the short look's when it ends, or after a minute.
-  let searching: Worker | null = null, searchingKey = "";
+  // Its worker is kept for the next search (I9004): a new one takes about
+  // 2.5 s to read the library, whatever it then searches. One still
+  // searching can't be asked anything else, so Stop or a new search ends it.
+  let searching: Worker | null = null, searchingKey = "", idle: Worker | null = null;
   // Values that can't cross (a function inside one, I319) keep the short
   // look's answers, stopped there, instead of failing the whole draw.
   function searchOn(key: string, values: Record<string, unknown>, plan: Backwards["plan"]): boolean {
@@ -192,22 +195,24 @@ export function backwards(host: BackHost) {
     if (!sent) return false;
     searching?.terminate();
     searchingKey = key;
-    const w = (searching = newWorker());
+    const w = (searching = idle ?? newWorker());
+    idle = null;
     // The graph shows the inputs the first answer solved for on its wires
     // (traceInputs): while they're the same, only the side column is drawn
     // again (E319k).
     const first = (b?: Found) => JSON.stringify(Object.entries(b?.answers[0]?.values ?? {}).filter(([p]) => p !== "out" && !(p in values)));
-    const done = (r: Found) => {
-      w.terminate();
+    const done = (r: Found, broke = false) => {
+      if (broke) w.terminate();
       if (searching !== w) return;
       searching = null;
+      if (!broke) idle = w;
       searchingKey = "";
       const same = first(backwardsCache.get(key)) === first(r);
       backwardsCache.set(key, { ...r, cut: false, stopped: r.cut, plan });
       (same ? renderSide : render)();
     };
     w.onmessage = (e: MessageEvent<Found>) => done(e.data);
-    w.onerror = (e) => { e.preventDefault(); done({ answers: backwardsCache.get(key)?.answers ?? [], more: false, error: e.message || "the search failed" }); };
+    w.onerror = (e) => { e.preventDefault(); done({ answers: backwardsCache.get(key)?.answers ?? [], more: false, error: e.message || "the search failed" }, true); };
     // Sent after the draw: the code's copy for the worker is 30 ms of a
     // large program's (E319k). Code that can't be sent stops the search
     // where the short look got.

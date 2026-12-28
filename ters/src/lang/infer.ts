@@ -139,7 +139,8 @@ export const implementationOf = (info: Info, iface: Id, t: Type): Id | undefined
 // but aren't offered for new uses.
 // insiders: the definitions that may call a private constructor (the
 // library that keeps its type's rule). Given, every other definition may
-// not; not given, nothing is checked, as with no pins.
+// not; not given, nothing is checked, as with no pins. The library's own
+// definitions always may: each module keeps its own types' rules.
 // library: the library's definitions. A private case of a type the program
 // declares itself is private to that program (L165): any of its
 // definitions may build it, as a module's own may build its type's.
@@ -1715,7 +1716,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           if (params.size && !pure) eff.args = { [def]: (self as { args: Type[] }).args };
           return { t: "fn", params: op.fields.map((f) => typeExpr((code.nodes[f] as NodeOf<"field">).type, own)), ret: op.returns ? typeExpr(op.returns, own) : s.fresh(), eff };
         }
-        if ((t as NodeOf<"variant">).private && insiders && libraryType(def) && !current.every((d) => insiders.has(d)))
+        if ((t as NodeOf<"variant">).private && insiders && libraryType(def) && !current.every((d) => insiders.has(d) || library?.has(d)))
           err(id, `${nm(target)} is private to the library, which keeps ${nm(def)}'s rule: build a ${nm(def)} with the library's functions (${SMART[target] ?? "see LIBRARY.md"})`);
         const { self, fields } = dataType(def);
         // A packing case (L256): its own variable is fresh at each use, and

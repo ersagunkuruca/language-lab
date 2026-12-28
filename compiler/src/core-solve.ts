@@ -8,7 +8,7 @@ import { STD_IMPL, STD_MANY } from "../../ters/src/lang/std-impl.ts";
 import { META, equal, makeRunner, resolvedFor, solveAnswers, type Value } from "../../ters/src/lang/run.ts";
 import type { Runtime } from "../../ters/src/lang/run.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
-import { satisfiable } from "../../ters/src/lang/relate.ts";
+import { leftOpen, leftOpenValue, nearest, satisfiable } from "../../ters/src/lang/relate.ts";
 import { answerKeys, filled, givenInOrder } from "../../ters/src/lang/ports.ts";
 import { needsResolving } from "../../ters/src/lang/arith.ts";
 import { infer } from "../../ters/src/lang/infer.ts";
@@ -202,6 +202,7 @@ export const noAnswer = (code: Code, id: Id) => `solving ${useTarget(code.nodes,
 // evaluator's solver on every call (C137d9: a sound that solves that way
 // is too slow for the audio thread).
 export const writtenOut = (code: Code, id: Id): boolean => planWritten(code, id) !== null;
-export const solver: Solver = { derive: deriveFn, solve: solveFn, exists: (code, f) => satisfiable(code, f as never) };
+export const solver: Solver = { derive: deriveFn, solve: solveFn, exists: (code, f) => satisfiable(code, f as never), leftOpen: (code, f) => lazyList(leftIn(code, f)), nearest: (code, f, to) => nearest(code, f, to as Value) };
+function* leftIn(code: Code, f: unknown): Generator<Value[]> { for (const w of leftOpen(code, f)) yield [leftOpenValue(w)]; }
 useSolver(solver);
 usePlans(plans);

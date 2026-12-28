@@ -28,6 +28,7 @@
     { "program": "frets", "label": "Frets", "folders": ["frets"], "page": true },
     { "program": "folders", "label": "Folders, a file browser", "folders": ["folders"], "page": true },
     { "program": "constructions", "label": "Constructions", "folders": ["constructions"], "page": true },
+    { "program": "arm", "label": "Two-joint arm", "folders": ["arm"], "page": true },
     { "program": "bounce", "label": "Bounce", "folders": ["bounce"], "page": true },
     { "program": "spacetime", "label": "Spacetime", "folders": ["spacetime"], "page": true },
     { "program": "pond-page", "label": "Pond, fish and herons", "folders": ["pond-page"], "page": true },

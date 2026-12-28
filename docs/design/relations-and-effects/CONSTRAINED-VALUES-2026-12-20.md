@@ -1,7 +1,9 @@
 # Constrained values: holding a partly solved answer (L424)
 
-Status: decided by Ersagun on 2026-12-27, being built (rows L424a on). Asked
-by him on 2026-12-20, after an outside review suggested it.
+Status: decided by Ersagun on 2026-12-27 and built the same day (rows L424a to
+L424f and L424h), in the evaluator and compiled JavaScript. WebAssembly and C
+(L424g) wait for a program that needs them: they would have to carry a solver
+to run time. Asked for by him on 2026-12-20, after an outside review suggested it.
 
 ## Decided (2026-12-27)
 
@@ -111,7 +113,8 @@ steps so each one is usable:
    what isn't linear stays with the evaluator's solver, as compiled code
    already links it for directions it can't plan.
 
-Built instead as the rows L424a to L424g; see "What trying it showed".
+Built instead as the rows L424a to L424h; see "What trying it showed". The
+arm is `ters/examples/arm`.
 
 ## The choices, as they were put
 

@@ -103,8 +103,8 @@ export function openEditor(saved?: string, kept: Record<string, string> = {}) {
   // would ask port 80 and report the refused connection as the page's error.
   w.fetch = async () => new (window.Response as unknown as typeof Response)("", { status: 404 });
   // Each one is kept, so a scenario can answer for it (workers, below).
-  const workers: { onmessage: ((e: { data: unknown }) => void) | null; asked: unknown[] }[] = [];
-  w.Worker = class { onmessage = null; onerror = null; asked: unknown[] = []; constructor() { workers.push(this as never); } postMessage(m: unknown) { this.asked.push(m); } terminate() {} addEventListener() {} };
+  const workers: { onmessage: ((e: { data: unknown }) => void) | null; asked: unknown[]; ended: boolean }[] = [];
+  w.Worker = class { onmessage = null; onerror = null; asked: unknown[] = []; ended = false; constructor() { workers.push(this as never); } postMessage(m: unknown) { this.asked.push(m); } terminate() { this.ended = true; } addEventListener() {} };
   w.HTMLCanvasElement.prototype.getContext = () => null;
   // No layout: scrolling into view does nothing, and the graph's pan and
   // zoom is none (the pointer's place is its place in the graph).

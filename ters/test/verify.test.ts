@@ -15,7 +15,8 @@ import { DIVERGE, STRING, type Type } from "../src/lang/types.ts";
 import { subtree, type Node, nodeValues, withNodes } from "../src/model.ts";
 import { Lang } from "../src/lang/dsl.ts";
 import { base, baseNames } from "../src/lang/load.ts";
-import { INT_OPS } from "../src/lang/std.ts";
+import { INT_OPS, S } from "../src/lang/std.ts";
+import { lib } from "./library-call.ts";
 
 const text: Type = { t: "con", id: STRING, args: [] };
 test("the library's typing verifies, every node of it", () => {
@@ -36,6 +37,20 @@ test("every example's own definitions verify", () => {
     const v = verify(p.code, elaborate(p.code, info), p.own.defs);
     assert.deepEqual(v.problems, [], ex);
   }
+});
+
+// `(x, y) => …` given where a function of a pair is taken (L137, I9091).
+test("a function of two inputs given for one of their pair verifies, and only of that pair", () => {
+  const k = new Lang(LIBRARY.code), asks = k.def("asks"), both = k.fn(["x", "y"], (x, y) => k.call(S.and, k.call(S.equal, x, k.int(1)), k.call(S.equal, y, k.lit("one"))));
+  k.define(asks, k.thunk(() => k.call(lib("space where"), both)));
+  const code = base(k.code), info = infer(code, baseNames(k.names), undefined, checkOptions);
+  assert.deepEqual(info.errors.map((x) => x.message), []);
+  const e = elaborate(code, info, [asks]);
+  assert.deepEqual(verify(code, e, [asks]).problems, []);
+  const was = e.types.get(both) as Extract<Type, { t: "fn" }>;
+  assert.equal(was.params.length, 2);
+  for (const params of [[was.params[1], was.params[0]], [...was.params, text]])
+    assert.ok(verify(code, { ...e, types: new Map(e.types).set(both, { ...was, params }) }, [asks]).problems.some((x) => x.rule === "each input is the type the function takes"));
 });
 
 test("a typing changed at a call, a use or a function is refused", () => {

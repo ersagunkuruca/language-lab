@@ -80,6 +80,33 @@ test("a view running directly through definitions that end stops at the deadline
   assert.ok(performance.now() - t < 1000, `${Math.round(performance.now() - t)} ms`);
 });
 
+// L429: the same dice page summing three million numbers. The machine goes
+// down the whole list before it adds anything, which took 5 s in the editor
+// (the nightly's thread probe): that walk asks the deadline as it goes.
+test("a fold down a long list stops at the deadline", async () => {
+  const { cpSync, mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { Session } = await import("../mcp/session.ts");
+  const { loadProgram } = await import("../src/lang/load.ts");
+  const { infer } = await import("../src/lang/infer.ts");
+  const { runMain } = await import("../src/lang/run.ts");
+  const { evaluatorCall, htmlText } = await import("../src/lang/html.ts");
+  const { Cells } = await import("../src/lang/cells.ts");
+  const dir = mkdtempSync(join(tmpdir(), "deadline-"));
+  cpSync(join(import.meta.dirname, "../examples/dice"), dir, { recursive: true });
+  const s = new Session(dir);
+  s.replace("main", "read(said) ++ show(sum(range(3000000)))", "read(said)");
+  s.save();
+  const p = loadProgram(dir);
+  const info = infer(p.code, p.pres.names, undefined, p.options);
+  const page = runMain(p.code, info, p.named("main"), { print: () => {}, cells: new Cells(), random: () => 0.5 } as never);
+  // Range asks 45 times as it makes its items, adding them up about 1,460;
+  // the other 730 are the walk's, one each 4,096 items on the way down.
+  let asked = 0;
+  withSteps(1e12, () => htmlText(page as never, evaluatorCall), () => (asked++, false));
+  assert.ok(asked > 2000, `asked ${asked} times`);
+});
+
 // L312: a step of a backwards search spends the budget too (a hundred of
 // it). Run backwards, a length finds its lists and goes on to longer ones
 // for ever, and an eval of all of them held the session.

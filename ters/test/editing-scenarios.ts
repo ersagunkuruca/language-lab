@@ -627,6 +627,45 @@ async function stuckRead() {
   await p.close();
 }
 
+// The worker of a search run backwards is kept for the next one (I9004: a
+// new one read the library again, 2.5 s before each answer), and ended
+// only while it still searches: by a new search, or by Stop.
+async function searchKept() {
+  where = "a search's worker kept";
+  const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator('[data-set="program"]', { hasText: "Run backwards" }).first().click();
+  // It chooses, so given its text it's searched in the worker at once.
+  await p.locator("[data-def]", { hasText: /^read numbers$/ }).first().click();
+  const isSearch = (a: unknown) => !!a && typeof a === "object" && "backwards" in a;
+  const searches = () => p.workers.filter((x) => x.asked.some(isSearch));
+  const type = async (text: string) => {
+    const port = p.locator('.port-row.known input[type="text"]').first();
+    await port.fill(text); await port.dispatchEvent("change"); await p.waitForTimeout(50);
+  };
+  const answer = async () => { const w = searches().at(-1)!; for (const m of await inWorker(w.asked.findLast(isSearch))) w.onmessage?.({ data: m }); await p.waitForTimeout(50); };
+  const result = async () => (await p.locator(".port-row").last().innerText()).replace(/\s+/g, " ");
+  await p.waitForTimeout(50);
+  // (The definition the page opened with may have asked one before.)
+  const first = searches().at(-1), before = searches().length;
+  if (!first || first.ended) { errors.push(`${where}: read numbers asked no worker`); return p.close(); }
+  await answer();
+  await type("7 8"); await answer();
+  if (!/7, 8/.test(await result())) errors.push(`${where}: "7 8" reads ${await result()}`);
+  await type("9"); await answer();
+  if (!/\[9\]/.test(await result())) errors.push(`${where}: "9" reads ${await result()}`);
+  if (searches().length !== before || first.ended) errors.push(`${where}: three searches, one after another, took ${searches().length - before + 1} workers`);
+  await type("5"); await type("6");
+  const second = searches().at(-1)!;
+  if (second === first || !first.ended || second.ended) errors.push(`${where}: a search begun during another didn't end it and start its own worker`);
+  await p.locator('[data-act="stop-search"]').first().click();
+  if (!second.ended) errors.push(`${where}: Stop didn't end the search`);
+  await type("4 3"); await answer();
+  if (searches().at(-1) === second || !/4, 3/.test(await result())) errors.push(`${where}: after Stop, "4 3" reads ${await result()}`);
+  await p.close();
+}
+
 // Undo of + New definition goes back to the definition open before, and
 // Redo to the new one (E193): not to the library's first type.
 async function undoNewDefinition() {
@@ -932,12 +971,12 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { stuckRead, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { stuckRead, searchKept, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs"],
-  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "undoNewDefinition", "keptExampleEdit"],
+  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "undoNewDefinition", "keptExampleEdit"],
   ["simplifyAppend", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];
 const grouped = GROUPS.flat();
