@@ -65,6 +65,13 @@ const CASES: Record<string, [string, string][]> = {
     ["(x) => x < 1.5 and for some((y) => y * y > y * y * y) = yes", "unknown"],
     ["(x) => x < 1.5 and not (for some((y) => y * y > y * y * y) = yes)", "unknown"],
   ],
+  "one of two unknowns compared": [
+    ["(x, y) => x <= 4.5", "yes"],
+    ["(x, y) => x > 2.5 and x <= 2.5", "no"],
+    ["(x, y) => x >= -4.5 and x <= 4.5 and y >= -4.5 and y <= 4.5 and x + y = 8.5", "yes"],
+    ["(x, y) => x >= -4.5 and x <= 4.5 and y >= -4.5 and y <= 4.5 and x + y = 9.5", "no"],
+    ["(x, y) => x >= as float64(1.5) and y > as float64(2.5)", "yes"],
+  ],
   "what isn't linear": [
     ["(x) => x * x < -1.5", "no"],
     ["(x, y) => x * x + y * y = -1", "no"],

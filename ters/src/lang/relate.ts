@@ -1492,6 +1492,24 @@ export function interpreter(given: Code, opts: Options = {}) {
   // mod at a fraction and at an Int (L326): their lambdas.
   const bodyOf = (name: string) => { const d = preludeDef(name), n = d ? nodes[d] : undefined; return n?.kind === "def" ? n.body : undefined; };
   const fractionMod = bodyOf("mod of fractions"), intMod = bodyOf("mod of ints");
+  // Whether a function is a comparison of its two inputs: a number's <, or
+  // that with its inputs turned round or under not, as >, <= and >= are.
+  // Each type's copy of those is its own, so it is known by what it does.
+  const comparisons = new Map<Id, boolean>([...(fractionLess ? [[fractionLess, true] as const] : [])]);
+  const isComparison = (body: Id): boolean => {
+    let is = comparisons.get(body);
+    if (is === undefined) {
+      const lam = nodes[body], params = lam?.kind === "lambda" ? lam.params : [];
+      const refOf = (id: Id): Id | undefined => { const n = nodes[id]; return n?.kind === "ref" ? n.target : undefined; };
+      let c = lam?.kind === "lambda" ? nodes[lam.body] : undefined;
+      if (c && isCall(c) && refOf(c.fn) === S.not) c = nodes[c.args[0]];
+      const less = c && isCall(c) ? refOf(c.fn) : undefined, t = less !== undefined ? nodes[less] : undefined;
+      is = params.length === 2 && !!c && isCall(c) && c.args.length === 2 && c.args.every((a) => params.includes(refOf(a) ?? "")) &&
+        (less === S.less || less === INT_OPS.less || (t?.kind === "def" && !!t.body && t.body === fractionLess));
+      comparisons.set(body, is);
+    }
+    return is;
+  };
   // reverse (L333): its lambda.
   const reverseDef = bodyOf("reverse");
   // reverse onto (L413): its lambda.
@@ -1973,8 +1991,9 @@ export function interpreter(given: Code, opts: Options = {}) {
       // drop(range(x), 1) = [1, 2] listed nothing.
       const n = nodes[e.node] as Call, h = nodes[n.fn], t = h.kind === "ref" ? nodes[h.target] : undefined, body = t?.kind === "def" ? t.body : undefined;
       const ins = n.args.map((a) => sl(f, a)), answer = sl(f, n.id), there = (a: Term, s: State) => !(walk(a, s) instanceof LVar);
-      // A fraction's < waits on its own, as a builtin does (L436).
-      if (body && body === fractionLess) return g;
+      // A comparison waits on its own, as a builtin does (L436): >, <= and
+      // >= are functions of <.
+      if (body && isComparison(body)) return g;
       const undone = (s: State) => !!body && (((body === reverseDef || body === sortDef || body === numberedDef) && ins.length === 1) || ((body === appendDef || body === mapDef) && ins.length === 2)
         || (body === dropDef && ins.length === 2 && there(ins[1], s)) || (body === zippedDef && ins.length === 2 && ins.some((a) => there(a, s))));
       const ready = (s: State) => from.every((a) => there(a, s)) || (there(answer, s) && undone(s));
