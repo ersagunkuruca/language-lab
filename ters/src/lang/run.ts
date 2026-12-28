@@ -162,6 +162,9 @@ let searchTicks = 0;
 // The direct run's calls, counted for the same; apart from the machine's,
 // which a caller weighs as work (bake.ts's limits are in machine steps).
 let directTicks = 0;
+// The levels the machine's folds have gone down, counted for the same: the
+// walk to a long list's end is one step of the machine.
+let foldTicks = 0;
 // How many it has taken so far: work, for a caller weighing a run (C255).
 export const evaluatorTicks = (): number => machineTicks;
 // The variables in scope, as a linked list: binding one more shares the
@@ -1851,6 +1854,9 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
     // a frame at each level.
     foldValue(ctx: FoldCtx, d: Data) {
       for (;;) {
+        // A page's deadline here too (L429: a view that sums three million
+        // numbers went down the whole list, 5 s, before it was asked).
+        if ((++foldTicks & 4095) === 0 && pageOver()) throw new OutOfSteps();
         const arm = ctx.arms.get(d.tag)!;
         const kids = kidsOf(arm, d);
         if (!kids.kids.length) return this.foldBody(ctx, d, arm, kids.folded([]));
