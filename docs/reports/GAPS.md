@@ -7463,6 +7463,8 @@ for spectral-norm, 1.12 s for mandelbrot (three runs each).
    four times to decide whether the map is worth sharing (counted: 80,000
    reads in 20,000 steps). With the two checks (`lab_par_ahead`,
    `lab_par_worth`) answering no, the default falls to about 0.9 s.
+   **Fixed (2026-12-28).** A map whose runs are quick asks one time in
+   sixteen. The default now takes what one core does.
 3. **BK3, whole numbers in an inner loop (I5002).** spectral-norm is 5
    times C on one core. The loop over a row counts in plain 64-bit
    integers, but calls `entry` with tagged Ints, whose seven operations
