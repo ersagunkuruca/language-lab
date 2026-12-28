@@ -57,6 +57,8 @@ export class Queries {
   // The queries running now, innermost last, each with what it asked.
   private stack: { e: Entry; asked: Set<Entry> }[] = [];
   private checking: boolean;
+  // Whether answers stand at all (kept.ts TERS_KEEP_NOTHING).
+  keep = true;
   // How many times each query ran, by name.
   readonly runs = new Map<string, number>();
 
@@ -80,9 +82,18 @@ export class Queries {
     return e.value as V;
   }
 
+  // Whether a query runs now: an input can't be set.
+  get busy(): boolean { return this.stack.length > 0; }
+
+  // Forgets everything, inputs too.
+  clear(): void {
+    if (this.busy) throw new Error("the store emptied while a query runs");
+    this.entries.clear();
+  }
+
   // Drops the answers not asked for in the last `revisions` revisions.
   drop(revisions: number): void {
-    if (this.stack.length) throw new Error("answers dropped while a query runs");
+    if (this.busy) throw new Error("answers dropped while a query runs");
     for (const of of this.entries.values()) for (const [key, e] of of) {
       if (!e.q.run || e.checked >= this.revision - revisions) continue;
       // Whatever still holds the entry finds no answer in it and runs again.
@@ -103,9 +114,9 @@ export class Queries {
 
   // Makes the entry's answer one of this revision.
   private refresh(e: Entry): void {
-    if (!e.q.run || (e.has && e.checked === this.revision)) return;
+    if (!e.q.run || (this.keep && e.has && e.checked === this.revision)) return;
     if (e.running) throw new Error(`queries ask each other in a circle: ${this.circle(e)}`);
-    if (e.has && this.stands(e)) {
+    if (this.keep && e.has && this.stands(e)) {
       e.checked = this.revision;
       if (this.checking) this.check(e);
       return;

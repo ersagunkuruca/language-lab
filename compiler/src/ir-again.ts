@@ -108,7 +108,7 @@ function sameButNumbers(a: unknown, b: unknown, ta: Map<object, string>, tb: Map
 const leavesOf = (ir: CoreIR) => { const out = new Set<SExpr>(), seen = new Set<object>(); for (const [k, v] of Object.entries(ir)) if (!OWN.has(k)) leavesIn(v, out, seen); return out; };
 const LISTS = ["records", "data", "arrays", "tables", "fns", "shapes", "escapes"] as const;
 // A copy the passes may set bodies in and push to.
-const fresh = (ir: CoreIR): CoreIR => { const c = { ...ir, funcs: ir.funcs.map((f) => ({ ...f })) } as CoreIR; for (const k of LISTS) (c as unknown as Record<string, unknown>)[k] = [...ir[k]]; return c; };
+export const copied = (ir: CoreIR): CoreIR => { const c = { ...ir, funcs: ir.funcs.map((f) => ({ ...f })) } as CoreIR; for (const k of LISTS) (c as unknown as Record<string, unknown>)[k] = [...ir[k]]; return c; };
 // Every number leaf in v.
 function leavesIn(v: unknown, out: Set<SExpr>, seen = new Set<object>()): Set<SExpr> {
   if (!v || typeof v !== "object" || seen.has(v)) return out;
@@ -158,12 +158,12 @@ export function passesAgain(place: string, given: CoreIR, run: (ir: CoreIR) => C
       const out = { ...was.out, code: given.code, info: given.info } as CoreIR;
       for (const [k, v] of Object.entries(was.out)) if (!OWN.has(k)) (out as unknown as Record<string, unknown>)[k] = patched(v, pairs, memo);
       // A copy, as the passes after these set bodies and push to lists.
-      return fresh(out);
+      return copied(out);
     }
   }
   // The lowering given, as these passes are given it: they set functions'
   // bodies and push to its lists, so those are copied first.
-  const snapshot = fresh(given);
+  const snapshot = copied(given);
   const every = readEvery;
   readEvery = false;
   let out: CoreIR, reads: Set<SExpr>, all: boolean;
@@ -172,6 +172,6 @@ export function passesAgain(place: string, given: CoreIR, run: (ir: CoreIR) => C
   for (const l of leavesOf(out)) if (!mine.has(l)) made.add(leafText(l as Leaf));
   if (kept.size >= 8 && !kept.has(place)) kept.clear();
   if (all) { kept.delete(place); return out; }
-  kept.set(place, { given: snapshot, types: t.text, tokens: t.tokens, out: fresh(out), reads, made });
+  kept.set(place, { given: snapshot, types: t.text, tokens: t.tokens, out: copied(out), reads, made });
   return out;
 }

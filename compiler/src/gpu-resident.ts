@@ -24,6 +24,7 @@
 //
 // Walked in the lowered core IR, where the maps' and draws' sites are.
 
+import { heldSetting } from "../../ters/src/kept.ts";
 import type { Id } from "../../ters/src/model.ts";
 import type { CoreIR, LType, RType, SExpr } from "./scalar.ts";
 import { kids } from "./scalar.ts";
@@ -56,7 +57,7 @@ const isList = (t: LType) => typeof t === "object" && ("item" in t || ("cases" i
 // The fields a person held on the CPU (the program's decisions, G13a), by
 // the field's node.
 let onCpu: ReadonlySet<Id> = new Set();
-export function holdOnCpu(fields: Iterable<Id>) { onCpu = new Set(fields); }
+export function holdOnCpu(fields: Iterable<Id>) { onCpu = new Set(fields); heldSetting("on the CPU", onCpu); }
 export function residentLists(ir: CoreIR, kernels: Record<number, GpuMap>, held: ReadonlySet<Id> = onCpu): Resident {
   const out: Resident = { fields: [], sites: [], draws: [] };
   if (!ir.awayMaps?.length) return out;

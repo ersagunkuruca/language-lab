@@ -12,6 +12,7 @@
 // again on the CPU: it ran out of its budget, an Int went past 32 bits,
 // or a search in it had no answer.
 
+import { heldSetting } from "../../ters/src/kept.ts";
 import { kernelRanges } from "./int-ranges.ts";
 import type { Code, Id } from "../../ters/src/model.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
@@ -50,7 +51,7 @@ export interface GpuMap { how: "map" | "keep" | "add" | "max" | "min" | "with"; 
 // (the program's decisions, `GPU close`, G12), by the function's id: their
 // answers may differ from the CPU's in the last bits.
 let closeHeld: ReadonlySet<Id> = new Set();
-export function allowClose(fns: Iterable<Id>) { closeHeld = new Set(fns); }
+export function allowClose(fns: Iterable<Id>) { closeHeld = new Set(fns); heldSetting("GPU close", closeHeld); }
 
 // The kernel's own part: the items in, the answers and the steps out, and
 // the budget and the count of items.
