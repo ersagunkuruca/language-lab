@@ -75,7 +75,7 @@ import { ofAlg, toAlg, tupleVariant } from "./std-values.ts";
 import * as Alg from "./algebraic.ts";
 import { realRoots, type Algebraic } from "./algebraic.ts";
 import { lowest, type Q as Frac } from "./poly.ts";
-import { CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, IO, LIST, NIL, NONE, RANDOM_OP, S, SET, SHOW_ANY, CASE_NAME, SIGS, SOME, stdNames, TEXT_OPS, TRUE } from "./std.ts";
+import { CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, IO, LIST, NIL, NONE, RANDOM_OP, S, SET, SHOW_ANY, CASE_NAME, SIGS, SOME, stdNames, TEXT_OPS, TRUE, VERDICT_V } from "./std.ts";
 import { STD_IMPL, STD_MANY } from "./std-impl.ts";
 import { add as intAdd, divides, intLit, isInt, show as intShow, lowestTerms, mul as intMul, neg as intNeg, norm, ratioParts, squareRoots, sub as intSub, type Int } from "./int.ts";
 import { fieldIndex, fieldPath, setPath } from "./records.ts";
@@ -4688,26 +4688,39 @@ export function interpreter(given: Code, opts: Options = {}) {
     return disj(...rows.map((row) => conj(...row.map((x, i) => eq(args[i], boolT(x))), eq(out, boolT(f(...row))))));
   }
 
-  // for some(f): true when some value makes f true. Run that way it is one
-  // more unknown, and f's body runs backwards from true. False means no
-  // value does, which can only be found by searching them all; so it's
-  // decided only when the search can't depend on anything else unknown.
+  // for some(f): yes when some value makes f true. Asked for a yes it is one
+  // more unknown, and f's body runs backwards from true. No and unknown are
+  // about every value there is, so they're settled only when the search
+  // can't depend on anything else unknown; an answer not asked for is then
+  // the one `decided` gives.
   function exists(f: Term, out: Term): Goal {
     return (s0) => {
       const [[x], s] = freshVars(s0, 1);
-      const yes = conj(eq(out, boolT(true)), (st: State) => apply(walk(f, st), [x], boolT(true))(st));
-      const no: Goal = (st) => {
-        for (const t of pull(apply(walk(f, st), [x], boolT(true))(st))) {
-          for (const n of t.sub.keys()) {
-            if (n < s0.next && !st.sub.has(n)) throw new NotInvertible("for some can't be false while what it depends on is unknown");
-          }
-          return null;
-        }
-        return eq(out, boolT(false))(st);
+      const is = (d: Decided) => eq(out, dataT(VERDICT_V[d]));
+      const yes = conj(is("yes"), (st: State) => apply(walk(f, st), [x], boolT(true))(st));
+      const eqs = new Set(everyEq(s)), waits = new Set(everyWait(s));
+      const outside = (t: State): boolean => {
+        for (const n of t.sub.keys()) if (n < s0.next && !s.sub.has(n)) return true;
+        const open = (n: number) => n < s0.next;
+        return everyEq(t).some((e) => !eqs.has(e) && [...varsOf(e.lhs), ...varsOf(e.rhs)].some((v) => open(Number(v.slice(1)))))
+          || everyWait(t).some((w) => !waits.has(w) && unknownsIn(waitReads(w) ?? [], t).some(open));
       };
+      const settled = (st: State): Decided | null => {
+        let left = 0;
+        for (const t of pull(apply(walk(f, st), [x], boolT(true))(st))) {
+          if (outside(t)) return null;
+          const d = decidedWay(t, x);
+          if (d === "yes") return d;
+          if (d === "unknown" && ++left >= OPEN_WAYS) break;
+        }
+        return left ? "unknown" : "no";
+      };
+      const depends: Goal = () => { throw new NotInvertible("for some can't be no or unknown while what it depends on is unknown"); };
       const o = walk(out, s);
-      if (isData(o)) return (o.tag === TRUE ? yes : no)(s);
-      return disj(yes, no)(s);
+      if (isData(o) && o.tag === VERDICT_V.yes) return yes(s);
+      const d = settled(s);
+      if (d !== null) return is(d)(s);
+      return isData(o) ? depends(s) : disj(yes, depends)(s);
     };
   }
 
@@ -5243,7 +5256,6 @@ export function* leftOpen(code: Code, f: unknown, opts: Options = {}): Generator
   }
 }
 // One of them as the pair the builtin gives.
-export const satisfiable = (code: Code, f: unknown, opts: Options = {}): boolean => decided(code, f, opts) !== "no";
 export const leftOpenValue = (w: { text: string; free: number | null }): Value => ({ tag: PAIR_V, fields: [w.text, w.free === null ? { tag: NONE, fields: [] } : { tag: SOME, fields: [w.free] }] });
 // The ways f can be true, each with the equations and limits it leaves. Kept
 // with f, as they don't depend on what is asked to be near: a drag asks the

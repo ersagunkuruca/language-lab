@@ -106,6 +106,10 @@ existential as a dot inside the frame with no wire coming in, labelled
 `(length, angle) =>` frame, the unknowns side by side on its left edge. The
 tree is unchanged: this is how the graph draws it.
 
+**Since 2026-12-28 (L436)** `for some` answers yes, no or unknown, so one no
+longer goes straight inside another: `rotate` gives it one function of both
+unknowns, drawn as the one frame it is.
+
 ### 6. ~~Effects: nine of them, and the editor shows three~~ (done)
 
 *+ New definition* has a fourth kind, **Effect**: its cases are called

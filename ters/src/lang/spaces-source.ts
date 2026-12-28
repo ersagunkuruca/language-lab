@@ -19,7 +19,7 @@ import { merge, type Id, type NodeOf } from "../model.ts";
 import { prelude } from "../prelude.ts";
 import { Lang } from "./dsl.ts";
 import { makeModule, publish, type Module } from "./modules.ts";
-import { BOOL, PAIR_V, S, std, TRUE } from "./std.ts";
+import { BOOL, PAIR_V, S, std, TRUE, VERDICT_V } from "./std.ts";
 
 export function buildSpaces(pre: Module): Module {
   const k = new Lang(merge(prelude, std, pre.code));
@@ -44,7 +44,11 @@ export function buildSpaces(pre: Module): Module {
   // `for some`, not the first value: a line has no value that is pinned
   // down, and isn't empty.
   const empty = k.def("is empty space");
-  k.define(empty, k.fn(["space"], (s) => holds(s, (f) => k.call(S.not, k.call(S.exists, f)))));
+  k.define(empty, k.fn(["space"], (s) => holds(s, (f) => k.match(k.call(S.exists, f), [
+    { variant: VERDICT_V.yes, names: [], body: () => k.x(VERDICT_V.no) },
+    { variant: VERDICT_V.no, names: [], body: () => k.x(VERDICT_V.yes) },
+    { variant: VERDICT_V.unknown, names: [], body: () => k.x(VERDICT_V.unknown) },
+  ]))));
 
   // Each separate part of the space, as text: a circle crossed by a line is
   // two points.
@@ -63,7 +67,7 @@ export function buildSpaces(pre: Module): Module {
     [where]: "The values the condition holds for: space where((x, y) => x + y = 10) is a line of pairs.",
     [narrowed]: "The values of the space that the condition holds for too. The two are solved together: x + y = 10 narrowed by x - y = 4 is the one pair (7, 3).",
     [value]: "Each value in the space, as a search. A value that isn't pinned down is passed over: a line of pairs gives none until it is narrowed.",
-    [empty]: "True when nothing can be in the space. False when something is, or when what is left is still open: a line of pairs isn't empty, though none of its values is pinned down.",
+    [empty]: "Yes when nothing can be in the space, no when something is, and unknown when the solver can't tell. A line of pairs isn't empty, though none of its values is pinned down.",
     [shown]: "What is left of the space, one text for each separate part of it: (a, b) where a + b = 10 for a line, (7, 3) for a point. The unknowns are lettered in order.",
     [nearest]: "The value in the space nearest to the one given, a record of Float64s: what is left when a point is dragged and the conditions still hold. Exact for lines and planes (to a Float64); on a curve it is the nearest around there. A limit is kept too: with y <= 3 a point dragged past it stops at 3, and with y < 3 just before. No answer when it finds nothing in the space.",
     [free]: "In how many directions a value can still move, for each separate part of the space: 1 for a line, 0 for a point. No answer where it isn't known exactly, which takes linear equations and nothing else.",

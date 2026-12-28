@@ -15,7 +15,7 @@ import { FakeEl, fakeDoc } from "../../ters/test/fakedom.ts";
 import { equal, fromList, makeRunner, type Data, type Value } from "../../ters/src/lang/run.ts";
 import { Cells } from "../../ters/src/lang/cells.ts";
 import { evaluatorCall, htmlText, NoAnswer } from "../../ters/src/lang/html.ts";
-import { HTML_V, S, SHOW_ANY, TRUE, WAIT_OP } from "../../ters/src/lang/std.ts";
+import { HTML_V, S, SHOW_ANY, WAIT_OP } from "../../ters/src/lang/std.ts";
 import { Lang } from "../../ters/src/lang/dsl.ts";
 import { base, baseNames } from "../../ters/src/lang/load.ts";
 import { infer } from "../../ters/src/lang/infer.ts";
@@ -194,13 +194,14 @@ test("for some in JavaScript from the core IR: the evaluator's relational interp
   const r = makeRunner(code, info, { print: () => {}, names });
   const fs = loadCoreJs(l), shown = printed(l), small = loadPrinted(shown, undefined, shown.code, info);
   assert.ok(Object.keys(shown.code!.nodes).length < nodeIds(code.nodes).length / 10);
+  const said = (v: unknown) => (v as Data).tag;
   const asked: [Id, number[]][] = [[root, [4]], [root, [2]], [root, [0]], [between, [5, 3]], [between, [5, 1]], [between, [-3, 0]]];
   for (const [def, xs] of asked) {
     const fi = l.funcs.findIndex((g) => g.def === def && !g.inner);
-    const want = [...(r.value(def) as (...a: number[]) => Iterable<Value>)(...xs)].map((v) => (v as Data).tag === TRUE);
-    assert.deepEqual([fs[fi](...xs)], want, `${names[def]}(${xs.join(", ")})`);
+    const want = [...(r.value(def) as (...a: number[]) => Iterable<Value>)(...xs)].map((v) => (v as Data).tag);
+    assert.deepEqual([fs[fi](...xs)].map(said), want, `${names[def]}(${xs.join(", ")})`);
     // And given only the nodes it reaches, as a module is (C167d).
-    assert.deepEqual([small[fi](...xs)], want, `${names[def]}(${xs.join(", ")}), its nodes only`);
+    assert.deepEqual([small[fi](...xs)].map(said), want, `${names[def]}(${xs.join(", ")}), its nodes only`);
   }
 });
 

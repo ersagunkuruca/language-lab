@@ -68,7 +68,7 @@ node --test test/backwards.test.ts
 | `one of(list)` | each item | the value is somewhere in the list. It waits for each cell of the list to be known, so a list built by a later goal is searched once and a finite one fails finitely; a list that never becomes known is left as a residual |
 | `fail()` | no answers | no answers |
 | `solve` | a relation in a direction | the same as a call, read sideways: its given ports are inputs, its bound ports are unknowns |
-| `for some(f)` | is there an `x` with `f(x)`? (a search) | `x` is a fresh unknown, and `f(x)` must hold |
+| `for some(f)` | is there an `x` with `f(x)`? (a search: yes, no or unknown) | for `yes`, `x` is a fresh unknown, and `f(x)` must hold; `no` and `unknown` only once everything `f` reads is known |
 | `a hence b` | `a and b` | `a`'s equations, with `b`'s as laws: usable to solve, not counted as constraints |
 
 ## What can't run backwards, and why
@@ -399,7 +399,7 @@ types, since adding a case to `expression` exercises every fold.
 - **A network is a predicate.** What used to be a network is a function
   returning `Bool` built from `equal`, `and`, `hence` and `for some`
   (LANGUAGE.md, "One world"). Run backwards with its result `true`, each
-  `equal` unifies, each `for some` adds unknowns, and the arithmetic becomes
+  `equal` unifies, each `for some(…) = yes` adds unknowns, and the arithmetic becomes
   constraints in the same state as everything else. `polar` is such a
   predicate, not a built-in relation.
 - **Periodic answers.** An angle solved from a cosine is a whole family

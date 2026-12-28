@@ -4,7 +4,7 @@
 import { Builder } from "../builder.ts";
 import { merge, portsOf, type Code, type Id, type NodeOf } from "../model.ts";
 import { prelude } from "../prelude.ts";
-import { BOOL, CONS, FALSE, NIL, RELEASE_V, S, std, TRUE, UNIT_V } from "./std.ts";
+import { BOOL, CONS, FALSE, NIL, RELEASE_V, S, std, TRUE, UNIT_V, VERDICT_V } from "./std.ts";
 import { INT } from "./types.ts";
 import { usesGiveTheirPorts } from "./ports.ts";
 
@@ -250,8 +250,7 @@ export class Lang extends Builder {
   }
 
   // Predicates: what a network is. `equal` is a wire, `and` puts wires
-  // side by side, and `for some` names unknowns that aren't ports (one
-  // `for some` per unknown, nested).
+  // side by side, and `for some` names unknowns that aren't ports.
   equal(a: Id, b: Id): Id {
     return this.call(S.equal, a, b);
   }
@@ -260,10 +259,9 @@ export class Lang extends Builder {
     return xs.reduceRight((rest, x) => this.call(S.and, x, rest));
   }
 
+  // Some values make the body true: `for some((a, b) => …) = yes`.
   exists(names: string[], body: (...unknowns: Id[]) => Id): Id {
-    const go = (i: number, got: Id[]): Id => i === names.length ? body(...got)
-      : this.call(S.exists, this.lambda([names[i]], (x) => go(i + 1, [...got, x])));
-    return go(0, []);
+    return this.equal(this.call(S.exists, this.lambda(names, body)), this.x(VERDICT_V.yes));
   }
 
   hole(): Id {

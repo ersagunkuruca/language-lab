@@ -63,7 +63,7 @@ import { bindsOf, bodyOf, withBodies } from "./uses.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import type { Info, Options } from "../../ters/src/lang/infer.ts";
 import { ARRAY, TABLE, HASH_SET, CELL, CELLS, UPDATE, CHOICE, CONSOLE, DIVERGE, FILES, INT, NUMBER, PATH as PATH_T, STRING, BUILTIN_EFFECTS, OverMap, Subst, type Row, type Type } from "../../ters/src/lang/types.ts";
-import { RELEASE_V, LOG_OP, FILE_OPS, KEPT_FILES, OPEN_FILE, ABORT, ABORT_OP, CHECK, CHECK_OP, ALGEBRAIC_V, ARRAY_OPS, TABLE_OPS, HASH_SET_OPS, BOOL, CASE_NAME, RANDOM, RANDOM_OP, CELL_OPS, COMPARE, CONS, EXTENDED_V, FALSE, INT_OPS, IO, NIL, NONE, NOW_OP, ASK_PERMISSION_OP, PERMISSIONS, ENV_OP, ENVIRONMENT, MY_LOCALE_OP, MY_ZONE_OP, MY_LATENCY_OP, SETTINGS, OPTIONAL, ORDER_V, PAIR_V, S, SET, SHOW_ANY, ORDERED, SOME, TEXT_OPS, TRUE, ZONE_OPS } from "../../ters/src/lang/std.ts";
+import { RELEASE_V, VERDICT_V, LOG_OP, FILE_OPS, KEPT_FILES, OPEN_FILE, ABORT, ABORT_OP, CHECK, CHECK_OP, ALGEBRAIC_V, ARRAY_OPS, TABLE_OPS, HASH_SET_OPS, BOOL, CASE_NAME, RANDOM, RANDOM_OP, CELL_OPS, COMPARE, CONS, EXTENDED_V, FALSE, INT_OPS, IO, NIL, NONE, NOW_OP, ASK_PERMISSION_OP, PERMISSIONS, ENV_OP, ENVIRONMENT, MY_LOCALE_OP, MY_ZONE_OP, MY_LATENCY_OP, SETTINGS, OPTIONAL, ORDER_V, PAIR_V, S, SET, SHOW_ANY, ORDERED, SOME, TEXT_OPS, TRUE, ZONE_OPS } from "../../ters/src/lang/std.ts";
 import { tupleType } from "../../ters/src/lang/std-values.ts";
 import { shownImplementations, implementationsOf } from "../../ters/src/lang/std-values.ts";
 import { isPiece, pieceCalls, splitDeep } from "./split-deep.ts";
@@ -72,7 +72,7 @@ import { withFilledArrays } from "./fill-arrays.ts";
 import { fieldShapes } from "../../ters/src/lang/nested.ts";
 import { resolvedAlready, solvesOnce } from "../../ters/src/lang/run.ts";
 import { planSolve } from "../../ters/src/lang/solve.ts";
-import { NUMERIC, relationFor } from "../../ters/src/lang/equations.ts";
+import { NUMERIC, relationFor, unknownsNamed } from "../../ters/src/lang/equations.ts";
 import { writablePlan, type Expr } from "./relation.ts";
 import { relation } from "../../invertible/src/relation.js";
 import { cleanBody, live, NotWritten, roundedKey, writtenExpr, writtenSteps, type Written } from "./solved.ts";
@@ -2581,11 +2581,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         }
         if (opts.host && (STD_IMPL[target] || STD_MANY[target] || (HOST_CELLS.has(target)))) return host(n, target, id, env, f);
         // for some(x => …), for JavaScript from the core IR (C137c16): the
-        // evaluator's relational interpreter (relate.ts satisfiable) on the
+        // evaluator's relational interpreter (relate.ts decided) on the
         // closure, which carries its lambda (closure.src).
         if (opts.host && target === S.exists && n.args.length === 1) {
-          try { return existsSolve(n, env, f); } catch (e) { if (!(e instanceof Refused)) throw e; }
-          return { k: "rt", fn: "exists", args: [expr(n.args[0], env, f, false)], host: { t: "i32", partial: false } };
+          try { return existsSolve(id, n, env, f); } catch (e) { if (!(e instanceof Refused)) throw e; }
+          const t = stype(zonk(id)); if (!t) throw new Refused(`asks for some as ${whyNot(zonk(id))}`);
+          return { k: "rt", fn: "exists", args: [expr(n.args[0], env, f, false)], host: { t, partial: false } };
         }
         // What a condition leaves open, and its value nearest to one given
         // (L424g), the same way: a list of answers made as it is read, and
@@ -2599,7 +2600,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           const t = stype(zonk(id)); if (!t) throw new Refused(`asks for the nearest ${whyNot(zonk(id))}`);
           return { k: "rt", fn: "nearest", args: n.args.map((a) => expr(a, env, f, false)), host: { t, partial: true } };
         }
-        if (!opts.host && opts.data && target === S.exists && n.args.length === 1) return existsSolve(n, env, f);
+        if (!opts.host && opts.data && target === S.exists && n.args.length === 1) return existsSolve(id, n, env, f);
         // derivative(f) and gradient(f) of a function value, for JavaScript
         // from the core IR (C137c20): the evaluator's, which looks inside
         // the closure (it carries its lambda, closure.src); what it gives
@@ -3012,19 +3013,11 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // r solved for them has an answer. The solver's stream has one if level
   // 1 has (each k 0, 1 or −1, so level 0 too), since a level after one
   // with nothing new isn't tried; a variable left free is an answer.
-  function existsSolve(n: Call, env: Map<Id, number>, f: SFunc): SExpr {
+  function existsSolve(id: Id, n: Call, env: Map<Id, number>, f: SFunc): SExpr {
     const no = (why: string) => new Refused(`uses for some ${why} (not in this profile yet)`);
-    // for some x: for some y: … is one search over x and y.
-    const params: Id[] = [];
-    let inner: Call = n, lam: NodeOf<"lambda"> | undefined;
-    for (;;) {
-      const l = code.nodes[inner.args[0]];
-      if (l?.kind !== "lambda") throw no("on a function not written in place");
-      lam = l; params.push(...l.params);
-      const b = code.nodes[l.body], fn = b && isCall(b) ? code.nodes[b.fn] : undefined;
-      if (!b || !isCall(b) || fn?.kind !== "ref" || fn.target !== S.exists || b.args.length !== 1) break;
-      inner = b;
-    }
+    const lam = unknownsNamed(code, n.args[0]);
+    if (!lam) throw no("on a function not written in place");
+    const { params } = lam;
     const call = code.nodes[lam.body];
     const callee = call && isCall(call) ? code.nodes[call.fn] : undefined;
     if (!call || !isCall(call) || callee?.kind !== "ref") throw no("on something other than one relation's call");
@@ -3052,7 +3045,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       found = writtenSteps(steps, at, () => yes, () => NONE, "f64", (_, each) => each.reduceRight<SExpr>((otherwise, body) => attempt(body, otherwise), NONE), undefined,
         { periodic: [0, 1, -1], free: () => yes, eqs: rel.eqs });
     } catch (e) { if (e instanceof NotWritten) throw no(`on ${nm(callee.target)}, solved with ${e.message}`); throw e; }
-    const answer: SExpr = { k: "op", op: "equal", args: [attempt(found, { k: "num", v: 0 }), yes] };
+    // Every answer of such a plan is found or ruled out, so it's never unknown.
+    const t = stype(zonk(id)); if (!t) throw no(`as ${whyNot(zonk(id))}`);
+    const says = (v: Id): SExpr => build(v, zonk(id), []);
+    const answer: SExpr = { k: "if", cond: { k: "op", op: "equal", args: [attempt(found, { k: "num", v: 0 }), yes] }, then: says(VERDICT_V.yes), else: says(VERDICT_V.no), t };
     return values.reduceRight<SExpr>((e, k) => ({ k: "let", i: k.i, value: k.value, body: e }), answer);
   }
   // A solve the relational interpreter runs, in a mode with one answer or

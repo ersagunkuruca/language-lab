@@ -938,6 +938,12 @@ export const TUPLES: typeof Std.TUPLES = [
 export const TUPLE_MAX: typeof Std.TUPLE_MAX = 8;
 export const UNIT: typeof Std.UNIT = "std.unit";
 export const UNIT_V: typeof Std.UNIT_V = "std.unit.unit";
+export const VERDICT: typeof Std.VERDICT = "std.verdict";
+export const VERDICT_V: typeof Std.VERDICT_V = {
+  "yes": "std.verdict.yes",
+  "no": "std.verdict.no",
+  "unknown": "std.verdict.unknown"
+};
 export const VIEW_ROW: typeof Std.VIEW_ROW = "std.row.view";
 export const WAIT: typeof Std.WAIT = "std.wait";
 export const WAIT_OP: typeof Std.WAIT_OP = "std.wait.wait";
@@ -1754,6 +1760,10 @@ export const stdNames: typeof Std.stdNames = {
   "std.reading.reading.read number": "read number",
   "std.reading.reading": "reading",
   "std.reading": "Reading",
+  "std.verdict.yes": "yes",
+  "std.verdict.no": "no",
+  "std.verdict.unknown": "unknown",
+  "std.verdict": "Verdict",
   "builtin.sqrt": "sqrt",
   "builtin.pow": "power"
 };

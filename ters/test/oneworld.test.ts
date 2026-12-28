@@ -50,8 +50,8 @@ test("a network is a predicate: its type is Bool and main prints what it says", 
     // 2·cos(π/2) is 1.2e-16, not 0: equal is exact (L197, Ersagun's
     // choice of 2026-11-03), so checked forward the rounding shows.
     "polar(0, 2, 2, π/2) = false",
-    "for some y, angle: polar(1, y, 2, angle) = true",
-    "for some y, angle: polar(3, y, 2, angle) = false",
+    "for some y, angle: polar(1, y, 2, angle) = yes",
+    "for some y, angle: polar(3, y, 2, angle) = no",
   ]);
 });
 

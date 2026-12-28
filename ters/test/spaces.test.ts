@@ -11,7 +11,7 @@ import { checkOptions } from "../src/lang/load.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { analyzer } from "../src/lang/modes.ts";
 import { fromList, type Data } from "../src/lang/run.ts";
-import { ARITH, INT_OPS, S, TRUE } from "../src/lang/std.ts";
+import { ARITH, INT_OPS, S, TRUE, VERDICT_V } from "../src/lang/std.ts";
 import { tuplePart } from "../src/lang/std-values.ts";
 import { bothWays } from "./both-ways.ts";
 import { lib } from "./library-call.ts";
@@ -44,16 +44,19 @@ test("a space is narrowed to what all its conditions let through, and gives its 
   say("nothing", values(() => s.narrow(s.narrow(s.line(), apart(4)), apart(2))));
   say("line is empty", () => k.call(empty, s.line()));
   say("nothing is empty", () => k.call(empty, s.narrow(s.narrow(s.line(), apart(4)), apart(2))));
+  // Between fractions, a square under 3/2 isn't settled.
+  say("maybe empty", () => k.call(empty, k.call(where, k.fn(["x"], (x) => k.call(ARITH.less, k.call(ARITH.mul, x, x), k.lit(1.5))))));
   for (const [way, call] of bothWays(k, defs)) {
     const points = (n: string) => (fromList(call(n)) as Data[]).map((p) => p.fields.map((v) => (typeof v === "object" ? (v as Data).fields.map(Number).join("/") : Number(v))));
-    const truth = (n: string) => { const v = call(n) as unknown; return v === true || (v as Data).tag === TRUE; };
+    const verdict = (n: string) => (call(n) as Data).tag;
     assert.deepEqual(points("open line"), [], way);
     assert.deepEqual(points("point"), [[7, 3]], way);
     assert.deepEqual(points("exact point"), [["7/1", "7/2"]], way);
     assert.deepEqual(points("two points").sort((a, b) => Number(a[0]) - Number(b[0])), [[-3, -4], [4, 3]], way);
     assert.deepEqual(points("nothing"), [], way);
-    assert.equal(truth("line is empty"), false, way);
-    assert.equal(truth("nothing is empty"), true, way);
+    assert.equal(verdict("line is empty"), VERDICT_V.no, way);
+    assert.equal(verdict("nothing is empty"), VERDICT_V.yes, way);
+    assert.equal(verdict("maybe empty"), VERDICT_V.unknown, way);
   }
 });
 

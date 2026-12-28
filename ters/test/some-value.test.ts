@@ -3,12 +3,14 @@
 // open. It said yes to everything left open.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import type { NodeOf } from "../src/model.ts";
 import { infer } from "../src/lang/infer.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { decided } from "../src/lang/relate.ts";
 import { newDefinition } from "../src/lang/toplevel.ts";
+import { Session } from "../mcp/session.ts";
 import * as T from "../../editor/typed.ts";
 
 function some(condition: string): string {
@@ -68,4 +70,21 @@ const CASES: Record<string, [string, string][]> = {
 };
 for (const [kind, cases] of Object.entries(CASES)) test(`some value: ${kind}`, () => {
   assert.deepEqual(cases.map(([c]) => [c, some(c)]), cases);
+});
+
+// for some itself: its answer is a Verdict, and `= yes` makes a Bool of it,
+// false where the solver can't tell.
+test("for some answers yes, no or unknown, and a relation asks for its yes", () => {
+  const s = new Session(join(import.meta.dirname, "../examples/physics"));
+  const says: [string, string][] = [
+    ["for some((x) => x > 2.5 and x < 3.5)", "yes : Verdict"],
+    ["for some((x) => x > 3.5 and x < 2.5)", "no : Verdict"],
+    ["for some((x) => x * x < 1.5)", "unknown : Verdict"],
+    ["for some((x) => x > 2.5 and x < 3.5) = yes", "true : Bool"],
+    ["for some((x) => x * x < 1.5) = yes", "false : Bool"],
+  ];
+  for (const [asked, want] of says) assert.equal(s.eval(asked), `= ${want}`, asked);
+  assert.match(s.eval("all(() => inverse((v) => for some((x) => x + v = 3 and x = 1) = yes, true))"), /^= \[2\]/);
+  // Whether there is none can't be said while v is open.
+  assert.throws(() => s.eval("all(() => inverse((v) => for some((x) => x + v = 3 and x = 1), no))"), /can't be no or unknown/);
 });

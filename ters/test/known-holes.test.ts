@@ -344,5 +344,5 @@ test("R17 §1 no value is both over 3.5 and under 2.5", () => {
   assert.deepEqual(info.errors.map((e) => e.message), []);
   const r = makeRunner(code, info, { print: () => {}, names });
   const [v] = [...r.call(r.value(some))];
-  assert.equal(showValue(v as never, code, names), "false");
+  assert.equal(showValue(v as never, code, names), "no");
 });

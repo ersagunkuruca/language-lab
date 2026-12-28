@@ -32,7 +32,7 @@ import { arrayGradientLambda, expandArrayGradients, gradientOver } from "./pullb
 import { fieldShapes, shapeOf, spread, type Shape } from "./nested.ts";
 import { resolveArithmetic } from "./arith.ts";
 import { worldTimers } from "./timers.ts";
-import { leftOpen, leftOpenValue, nearest, relate, satisfiable, toValue, type Reading } from "./relate.ts";
+import { decided, leftOpen, leftOpenValue, nearest, relate, toValue, type Reading } from "./relate.ts";
 import { planSolve, solutions } from "./solve.ts";
 import { oneAnswer } from "./modes.ts";
 import { computedForward } from "./directions.ts";
@@ -40,7 +40,7 @@ import { discharge } from "./ledger.ts";
 import * as Alg from "./algebraic.ts";
 import { hostLocale, hostZone } from "./text.ts";
 import { ARRAY_OPS, ASK_PERMISSION_OP, PERMISSIONS, ENV_OP, ENVIRONMENT, PAIR_V, TENSOR, TENSOR_V } from "./std-ids.ts";
-import { COMPUTE_ONLY, FILE_OPS, KEPT_FILES, LOCALE_V, MY_LOCALE_OP, MY_LATENCY_OP, MY_ZONE_OP, RELEASE_V, SETTINGS, WORLD_OPS, EXTENDED_V, ALGEBRAIC_V, ARRAY_TAG, ABORT, ABORT_OP, CELL_OPS, COMPARE, CONS, FALSE, HTML, IO, LOG, LOG_OP, CHECK_OP, NIL, NONE, NOW_OP, ORDER_V, RANDOM, RANDOM_OP, S, SET, SHOW_ANY, ORDERED, CASE_NAME, SOME, stdNames, TIME, TRUE, UNIT_V, WAIT, WAIT_OP, AWAIT, AWAIT_OP, START_TIMER_OP, TICKET_V } from "./std-ids.ts";
+import { COMPUTE_ONLY, FILE_OPS, KEPT_FILES, LOCALE_V, MY_LOCALE_OP, MY_LATENCY_OP, MY_ZONE_OP, RELEASE_V, SETTINGS, WORLD_OPS, EXTENDED_V, ALGEBRAIC_V, ARRAY_TAG, ABORT, ABORT_OP, CELL_OPS, COMPARE, CONS, FALSE, HTML, IO, LOG, LOG_OP, CHECK_OP, NIL, NONE, NOW_OP, ORDER_V, RANDOM, RANDOM_OP, S, SET, SHOW_ANY, ORDERED, CASE_NAME, SOME, stdNames, TIME, TRUE, UNIT_V, VERDICT_V, WAIT, WAIT_OP, AWAIT, AWAIT_OP, START_TIMER_OP, TICKET_V } from "./std-ids.ts";
 import { tupleVariant } from "./std-values.ts";
 import { ArrayView, sortedBy, type ArrayValue } from "./array-view.ts";
 import { floatText, shownImplementations, implementationsOf } from "./std-values.ts";
@@ -596,7 +596,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
       for (const w of leftOpen(code, f, wrote ? {} : { info, names: rt.names })) yield leftOpenValue(w);
     },
     [S.nearest]: function* (f, to) { const v = nearest(code, f, to, wrote ? {} : { info, names: rt.names }); if (v !== null) yield v; },
-    [S.exists]: (f) => one(bool(satisfiable(code, f, wrote ? {} : { info, names: rt.names }))),
+    [S.exists]: (f) => one({ tag: VERDICT_V[decided(code, f, wrote ? {} : { info, names: rt.names })], fields: [] }),
     // Answered by this run's host (supports.ts, L234), from the function's
     // type: a command folds it before the run, the editor asks here.
     [S.supports]: (f) => {

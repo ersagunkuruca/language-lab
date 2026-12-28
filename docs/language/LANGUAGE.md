@@ -555,7 +555,7 @@ adds a condition, and all the conditions are solved together: the line
 narrowed by `x - y = 4` is the one pair (7, 3). `value in(s)` gives the
 values (a `Choice`), passing over any that aren't pinned down, so the
 line by itself gives none; `is empty space(s)` tells a line from nothing
-at all. `space text(s)` says what is left, `(a, b) where a + b = 10`,
+at all (yes, no or unknown, as `for some` answers). `space text(s)` says what is left, `(a, b) where a + b = 10`,
 and `free directions(s)` in how many ways a value can still move: 1 for
 this line, 0 for a point, no answer where that isn't known exactly (both
 are a `Choice`, one answer for each separate part). `nearest in(s, (1.0, 2.0))` is the value in the space
@@ -1808,8 +1808,8 @@ polar(x, y, length, angle) =
     hence equal(x · x + y · y, length · length)
 
 rotate(x, y, turn, x′, y′) =
-  for some length, angle:
-    and(polar(x, y, length, angle), polar(x′, y′, length, angle + turn))
+  for some((length, angle) =>
+    polar(x, y, length, angle) and polar(x′, y′, length, angle + turn)) = yes
 ```
 
 Those are `examples/physics`. The pieces:
@@ -1831,10 +1831,14 @@ Those are `examples/physics`. The pieces:
   anywhere leaves the equations as they were.
 - **`for some` is a wire inside.** `rotate`'s `length` and `angle` aren't
   ports, so they can't be parameters. `for some` takes a function and says
-  some argument makes it true. Read as equations, its parameters are fresh
-  unknowns; run forward, it searches, and comparisons and linear equations
-  the search leaves are decided (`decided` in `relate.ts`): no value is over
-  3.5 and under 2.5. An existential is the honest name for an internal wire, and it scopes it:
+  whether some argument makes it true: a `Verdict`, `yes`, `no` or
+  `unknown`. A relation is a `Bool`, so it ends in `= yes`. Read as
+  equations, the function's parameters are fresh unknowns; run forward, it
+  searches, and comparisons and linear equations the search leaves are
+  decided (`decided` in `relate.ts`): no value is over 3.5 and under 2.5.
+  Where the solver can't tell (`x · x < 1.5` between fractions) it answers
+  `unknown`, and `= yes` is then false, as it isn't known to hold
+  (Ersagun, 2026-12-28). An existential is the honest name for an internal wire, and it scopes it:
   two `rotate`s inlined into one predicate get separate `length`s.
 - **`hence` is a consequence.** `a hence b` is `a and b` when run, but read
   as equations `b` is a *law*: it follows from `a`, so it may be used to
