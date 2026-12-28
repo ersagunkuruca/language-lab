@@ -741,6 +741,30 @@ async function keptExampleEdit() {
   if (!again.texts("[data-def]").some((t) => t.trim() === "grows")) errors.push(`${where}: grows isn't there when the page is opened again`);
 }
 
+// An edited example left for more than a few others keeps only its own nodes
+// (L431, main.ts leave); opened again, it is as it was left.
+async function editedExampleSleeps() {
+  where = "an edited example opened again after five others";
+  const p = await browser.newPage();
+  const open1 = async (t: string | RegExp) => { await p.locator("[data-set=program]", { hasText: t }).first().click(); await p.waitForTimeout(300); };
+  await open1("Two dice");
+  await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
+  await p.locator(".blocks-wrap .head", { hasText: /^h1$/ }).first().click();
+  await p.locator("button", { hasText: /^Add after$/ }).click(); await p.waitForTimeout(400);
+  const text = async () => (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
+  const kept = () => JSON.stringify(JSON.parse(open.at(-1)!.window.localStorage.getItem("projectional-editor-v5") ?? "{}").docs?.dice?.code ?? null);
+  const before = await text(), stored = kept();
+  if (!before.includes("□")) errors.push(`${where}: no hole was added`);
+  for (const t of ["Numbers & physics", "Run backwards", /conjugation/i, /^Effects/, "Eight queens"]) await open1(t);
+  if (kept() !== stored) errors.push(`${where}: what is stored of it changed while it was away`);
+  await open1("Two dice");
+  await p.locator("[data-def]", { hasText: /^main$/ }).first().click(); await p.waitForTimeout(400);
+  const after = await text();
+  if (after !== before) errors.push(`${where}: its main was ${before.slice(0, 200)} and is ${after.slice(0, 200)}`);
+  if (kept() !== stored) errors.push(`${where}: what is stored of it changed`);
+  await p.close();
+}
+
 // In the graph, an input dropped on another input of the same + moves
 // there (BACKLOG E101); one Undo puts it back.
 async function reorderInputs() {
@@ -989,12 +1013,12 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs"],
-  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "undoNewDefinition", "keptExampleEdit"],
+  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];
 const grouped = GROUPS.flat();

@@ -54,7 +54,7 @@ type Mark = "added" | "changed";
 
 export function changesPanels(host: ChangesHost) {
   const { doc, ui } = host;
-  const opened = new Map<string, Doc>();
+  const opened = new Map<string, Doc>(), asleep = new Set<string>();
   let reviewed: Record<string, { at: string; doc: Doc }> = {};
   try { reviewed = JSON.parse(localStorage.getItem(host.key) ?? "{}") ?? {}; } catch {}
   const restored = new Map<string, Doc>(), shippedOf = new Map<string, Doc | null>();
@@ -212,12 +212,23 @@ export function changesPanels(host: ChangesHost) {
     changesPanel,
     markChanges,
     // The version a program was opened as, the first time it's shown.
-    opened(d: Doc) { if (!opened.has(d.program)) opened.set(d.program, d); },
+    opened(d: Doc) {
+      const was = opened.get(d.program);
+      if (!was) opened.set(d.program, d);
+      else if (asleep.delete(d.program)) opened.set(d.program, host.restore(was));
+    },
+    // Left for a while (main.ts leave): only its own nodes stay.
+    sleep(program: string) {
+      const was = opened.get(program);
+      if (was && !asleep.has(program)) { opened.set(program, host.keep(was)); asleep.add(program); }
+      shippedOf.delete(program);
+    },
     // An example dropped as it was shipped (main.ts leave): nothing kept for
     // it here holds its code, which every check and run kept things for
     // (I9000). It's opened again as the first time.
     forget(program: string) {
       opened.delete(program);
+      asleep.delete(program);
       shippedOf.delete(program);
       for (const k of [...restored.keys()]) if (k.endsWith(program)) restored.delete(k);
     },

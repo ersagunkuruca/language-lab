@@ -33,7 +33,12 @@ declare const RUN_WORKER: string; // editor/runWorker.ts bundled, put in by edit
 // editor's thread about 0.1 s to put in (E281b).
 export function newWorker(): Worker {
   const f = newWorker as { url?: string };
-  return new Worker(f.url ??= URL.createObjectURL(new Blob([...libraryFor(), runtimeText("lab-run-worker") || RUN_WORKER], { type: "text/javascript" })));
+  if (!f.url) {
+    f.url = URL.createObjectURL(new Blob([...libraryFor(), runtimeText("lab-run-worker") || RUN_WORKER], { type: "text/javascript" }));
+    // The library's text was kept for this alone: 18 MB of the tab's memory (L431).
+    delete (globalThis as { labLibraryText?: string }).labLibraryText;
+  }
+  return new Worker(f.url);
 }
 function libraryFor(): string[] {
   const src = typeof document === "object" ? document.querySelector<HTMLScriptElement>('script[src^="library."]')?.src : undefined;
@@ -45,17 +50,23 @@ function libraryFor(): string[] {
 // the script it parses before the first drawing is 8 MB shorter. The two
 // with the solver are files of their own (E280): their element names the
 // file (`data-src`), and its text is here once `loadRuntime` read it.
-const loaded = new Map<string, string>();
-function runtimeText(id: string) { return document.getElementById(id)?.textContent || loaded.get(id) || ""; }
+// Kept as UTF-8: as a string one was 19 MB of the tab's memory (L431), and
+// it's only read when a page is made.
+const loaded = new Map<string, Uint8Array>();
+function runtimeText(id: string) {
+  const own = document.getElementById(id)?.textContent, read = loaded.get(id);
+  return own || (read ? new TextDecoder().decode(read) : "");
+}
+const runtimeHere = (id: string) => loaded.has(id) || !!document.getElementById(id)?.textContent;
 const runtimeSrc = (id: string) => (typeof document === "object" && document.getElementById(id)?.getAttribute("data-src")) || null;
 const loading = new Map<string, Promise<void>>();
 // A script tag, not a fetch, so a page opened from file:// reads it too.
 function loadRuntime(id: string): Promise<void> {
   const src = runtimeSrc(id);
-  if (!src || runtimeText(id)) return Promise.resolve();
+  if (!src || runtimeHere(id)) return Promise.resolve();
   let p = loading.get(id);
   if (!p) loading.set(id, (p = new Promise<void>((done, failed) => {
-    (globalThis as { labRuntime?: (id: string, text: string) => void }).labRuntime ??= (k, t) => { loaded.set(k, t); };
+    (globalThis as { labRuntime?: (id: string, text: string) => void }).labRuntime ??= (k, t) => { loaded.set(k, new TextEncoder().encode(t)); };
     const s = document.createElement("script");
     s.src = src;
     s.onload = () => { s.remove(); if (loaded.has(id)) done(); else failed(new Error(`${src} gave no runtime`)); };
@@ -68,7 +79,7 @@ function loadRuntime(id: string): Promise<void> {
 export const loadSolving = (which: "page" | "worklet" | "both" = "both"): Promise<void> =>
   Promise.all([which !== "worklet" && loadRuntime("lab-core-page-runtime"), which !== "page" && loadRuntime("lab-core-worklet-runtime")]).then(() => undefined);
 // Whether a page that solves can be given its runtime now.
-export const solvingHere = (which: "page" | "worklet") => !runtimeSrc(`lab-core-${which}-runtime`) || !!runtimeText(`lab-core-${which}-runtime`);
+export const solvingHere = (which: "page" | "worklet") => !runtimeSrc(`lab-core-${which}-runtime`) || runtimeHere(`lab-core-${which}-runtime`);
 // The core IR's page and audio runtimes (cli/web.ts corePageRuntime,
 // coreWorkletRuntime, E244); "" means none here.
 export function corePageRuntimeText() { return runtimeText("lab-core-page-runtime") || CORE_PAGE_RUNTIME; }
