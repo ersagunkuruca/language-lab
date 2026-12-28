@@ -267,7 +267,14 @@ function put(out: Prepared, r: Prepared, edited: Id): Prepared | string {
   // (And not what the last answer said of a node that is another now: a
   // division no longer known to have an answer, typeset's `first fit`.)
   const mineNow = new Set([...ids, ...subtreeKept(out.code, edited)]);
-  for (const k of ["answered", "spread"] as const) if ([...mineNow].some((id) => out.info[k]?.has(id) || r.info[k]?.has(id))) info[k] = new Set([...[...(out.info[k] ?? [])].filter((id) => !mineNow.has(id)), ...ids.filter((id) => r.info[k]?.has(id))]);
+  // (Over what the last answer said, not listed: listing them types every
+  // body in the library.)
+  for (const k of ["answered", "spread"] as const) if ([...mineNow].some((id) => out.info[k]?.has(id) || r.info[k]?.has(id))) {
+    const said = out.info[k] instanceof OverSet ? out.info[k].copied() : new OverSet<Id>(out.info[k] ?? new Set());
+    for (const id of mineNow) said.delete(id);
+    for (const id of ids) if (r.info[k]?.has(id)) said.add(id);
+    info[k] = said;
+  }
   if (ids.some((id) => r.info.letSchemes?.has(id) || r.info.embedded?.has(id) || r.info.holes.has(id))) return "a let's own type";
   return refused ? "a number type open inside" : { code, info, names: out.names };
 }
