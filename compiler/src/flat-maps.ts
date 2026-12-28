@@ -37,22 +37,49 @@ export function flatMapsShared(code: Code, info: Info, names: Names, own: readon
   if (!FLAT_MAP || !FLATTEN || !MAP || !code.nodes[FLATTEN] || !code.nodes[MAP]) return { code, info, names };
   const out: Code = { nodes: copyNodes(code.nodes), defs: [...code.defs] };
   const add = (x: Omit<Node, "id">) => { const nid = freshId(); out.nodes[nid] = { id: nid, ...x } as Node; return nid; };
+  const refTo = (f: Id, d: Id) => { const r = code.nodes[f]; return r?.kind === "ref" && originalOf(r.target) === d; };
   // Each call of flat map given a lambda written in place: its map, a new
   // node, the call itself made flatten's below.
   const maps = new Map<Id, Id>();
   for (const id of new Set(own.flatMap((d) => (code.nodes[d] ? subtree(code, d) : [])))) {
     const n = code.nodes[id];
     if (!isCall(n) || !n.args || n.args.length !== 2) continue;
-    const fn = code.nodes[n.fn];
-    if (fn?.kind !== "ref" || originalOf(fn.target) !== FLAT_MAP) continue;
+    if (!refTo(n.fn, FLAT_MAP)) continue;
     const l = code.nodes[n.args[1]];
     if (l?.kind !== "lambda" || l.params.length !== 1) continue;
     maps.set(id, add({ kind: "call", fn: add({ kind: "ref", target: MAP } as Omit<Node, "id">), args: [...n.args] } as Omit<Node, "id">));
   }
-  if (!maps.size) return { code, info, names };
+  // The flatten of a map as the program wrote it (I5003): nothing to
+  // rewrite, only its map to be left one where a target shares it.
+  const written = new Map<Id, Id>();
+  for (const id of new Set(own.flatMap((d) => (code.nodes[d] ? subtree(code, d) : [])))) {
+    const n = code.nodes[id];
+    if (!isCall(n) || n.args?.length !== 1 || !refTo(n.fn, FLATTEN)) continue;
+    const m = code.nodes[n.args[0]];
+    if (isCall(m) && m.args?.length === 2 && refTo(m.fn, MAP) && code.nodes[m.args[1]]?.kind === "lambda") written.set(m.id, m.args[1]);
+  }
+  if (!maps.size && !written.size) return { code, info, names };
   // Only those whose map a target shares: the lambda's body is the same
   // nodes as before, so the program's own check answers for it.
   const shared = parallelLists(out, info, true);
+  // Only where each item makes a list with a shared map of its own, in
+  // the function or a definition of the program's it calls: then sharing
+  // the items spares a wait for each. An item giving a list of one or two
+  // (plotter's `crossings`) is quicker made one fold with flatten.
+  const mine = new Set(own);
+  const mapsInside = (g: Id): boolean => {
+    const seen = new Set<Id>(), todo = [g];
+    for (let at = 0; at < todo.length; at++) for (const id of subtree(code, todo[at])) {
+      if (shared.get(id) === "map") return true;
+      const r = code.nodes[id], d = r?.kind === "ref" && mine.has(r.target) ? code.nodes[r.target] : undefined;
+      if (d?.kind === "def" && d.body && !seen.has(d.id)) { seen.add(d.id); todo.push(d.body); }
+    }
+    return false;
+  };
+  for (const [m, g] of written) if (shared.get(m) === "map" && mapsInside(g)) {
+    FLAT_MAP_ITEMS.add(g);
+    if (envSet("TERS_FLAT_MAPS_DEBUG")) console.error("flatten of a shared map kept");
+  }
   let made = 0;
   for (const [id, mapped] of maps) {
     if (shared.get(mapped) !== "map") { delete out.nodes[mapped]; continue; }
