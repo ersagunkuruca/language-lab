@@ -42,8 +42,8 @@
           "rotate (1, 0) by a quarter turn = (0, 1)",
           "what lands on (0, 2) after a quarter turn = (2, 0)",
           "polar(0, 2, 2, π/2) = false",
-          "for some y, angle: polar(1, y, 2, angle) = true",
-          "for some y, angle: polar(3, y, 2, angle) = false"
+          "for some y, angle: polar(1, y, 2, angle) = yes",
+          "for some y, angle: polar(3, y, 2, angle) = no"
         ],
         "errors": [],
         "exit": 0

@@ -187,7 +187,7 @@ test("a solve with a periodic family gives the solver's first answer on WebAssem
 // physics, all of it: fall's tear, rotate's periodic ways under first, and
 // for some y, angle: polar(…).
 test("physics prints on WebAssembly and C what ters run prints", async () => {
-  assert.match(await throughDir(join(import.meta.dirname, "../../ters/examples/physics")), /for some y, angle: polar\(3, y, 2, angle\) = false\n$/);
+  assert.match(await throughDir(join(import.meta.dirname, "../../ters/examples/physics")), /for some y, angle: polar\(3, y, 2, angle\) = no\n$/);
 });
 
 // relations: to polar, a definition that is one solve with a family of

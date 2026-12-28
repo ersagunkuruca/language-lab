@@ -28,7 +28,7 @@ import type { Code, Id, NodeOf, Call } from "../model.ts";
 import { isCall, isUse, portNames } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { impl } from "../prelude.ts";
-import { ARITH, S, TRUE } from "./std.ts";
+import { ARITH, S, TRUE, VERDICT_V } from "./std.ts";
 import { INT } from "./types.ts";
 
 export type Expr = ReturnType<typeof v> | ReturnType<typeof num> | ReturnType<typeof call>;
@@ -139,6 +139,33 @@ export function numeric(code: Code, id: Id, env: Env = new Map(), ctx: Ctx = fre
   }
 }
 
+// `for some(f) = yes`, either way round: its call of for some.
+export function someYes(code: Code, n: Call, env: Env = new Map()): Call | null {
+  const isYes = (id: Id) => { const m = code.nodes[id]; return m?.kind === "ref" && m.target === VERDICT_V.yes; };
+  const at = isYes(n.args[1]) ? n.args[0] : isYes(n.args[0]) ? n.args[1] : null;
+  const m = at === null ? undefined : code.nodes[at];
+  return m && isCall(m) && targetOf(code, m.fn, env) === S.exists ? m : null;
+}
+
+// The unknowns of a function given to for some, and what it asks of them.
+// `(x, y) => …` given where a function of one thing is wanted takes a pair
+// apart once it's checked, `p => ((x, y) => …)(p.first, p.second)`, and its
+// unknowns are still x and y.
+export function unknownsNamed(code: Code, id: Id): { params: Id[]; body: Id } | null {
+  const lam = code.nodes[id];
+  if (lam?.kind !== "lambda") return null;
+  const n = code.nodes[lam.body], inner = n && isCall(n) ? code.nodes[n.fn] : undefined;
+  if (lam.params.length !== 1 || !n || !isCall(n) || inner?.kind !== "lambda") return lam;
+  const tuple = code.nodes[`std.tuple${n.args.length}.tuple`];
+  const apart = tuple?.kind === "variant" && n.args.every((a, i) => {
+    const part = code.nodes[a];
+    if (!part || !isCall(part) || targetOf(code, part.fn, new Map()) !== tuple.fields[i]) return false;
+    const of = code.nodes[part.args[0]];
+    return of?.kind === "ref" && of.target === lam.params[0];
+  });
+  return apart ? inner : lam;
+}
+
 // A Bool-valued expression as the equations that make it true. `law`: they
 // follow from others (the right side of a hence).
 export function holds(code: Code, id: Id, env: Env, ctx: Ctx, eqs: Eq[], law = false): void {
@@ -149,16 +176,17 @@ export function holds(code: Code, id: Id, env: Env, ctx: Ctx, eqs: Eq[], law = f
   const f = targetOf(code, n.fn, env);
   if (f === S.and) { for (const a of n.args) holds(code, a, env, ctx, eqs, law); return; }
   if (f === S.hence) { holds(code, n.args[0], env, ctx, eqs, law); holds(code, n.args[1], env, ctx, eqs, true); return; }
-  if (f === S.equal) { eqs.push({ lhs: numeric(code, n.args[0], env, ctx), rhs: numeric(code, n.args[1], env, ctx), law }); return; }
-  if (f === S.exists) {
-    const h = head(code, n.args[0], env);
-    const lam = code.nodes[h.id];
-    if (lam?.kind !== "lambda") throw new NotEquations("for some needs the function written in place");
+  const some = f === S.equal ? someYes(code, n, env) : null;
+  if (some) {
+    const h = head(code, some.args[0], env);
+    const lam = unknownsNamed(code, h.id);
+    if (!lam) throw new NotEquations("for some needs the function written in place");
     const inner = new Map(h.env);
     for (const p of lam.params) inner.set(p, v(ctx.fresh(p)));
     holds(code, lam.body, inner, ctx, eqs, law);
     return;
   }
+  if (f === S.equal) { eqs.push({ lhs: numeric(code, n.args[0], env, ctx), rhs: numeric(code, n.args[1], env, ctx), law }); return; }
   inline(code, n, env, ctx, (body, inner, c) => holds(code, body, inner, c, eqs, law));
 }
 

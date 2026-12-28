@@ -138,6 +138,7 @@ export const NOTES: Comments = {
   "builtin.representation.carried": "t's job where its first input is what a call of the definition it's in was given in some place, and its answer is given on in that place (f(rest, append(out, [b]))): done there at this cost, as an array's push at its free end.",
   "builtin.representation.headBy": "For t's job that gives a list, a definition giving only its first item, as a list of one or nil, used where only the first item is read.",
   "std.order": "What compare answers: before, same or after.",
+  "std.verdict": "What for some answers: yes, no, or unknown when the solver can't tell.",
   "std.outcome": "The result of something that may have been refused: done(value) or refused(reason). The data form of Abort, for keeping it in a list or record.",
   "std.map": "A map from keys to values, kept sorted by key with no key twice. Build one with empty map, as map or put (its constructor map of is private to the library, which keeps the rule); read it with value at.",
   "std.set": "A set of items, kept sorted with none twice. Build one with empty set, as set or add item (its constructor set of is private to the library, which keeps the rule).",
@@ -290,7 +291,7 @@ export const NOTES: Comments = {
   "builtin.supports": "Whether everything the function would do is answered where the program runs: std's own effects, ones the program handles, and its own effects that this platform's host file answers. The function isn't run. Each target answers it when it builds, so the branch it rules out isn't compiled (FOREIGN.md, L234).",
   "builtin.leftOpen": "What a condition leaves open, for each way it can hold: as text, and how many of its unknowns can still be chosen freely (none when that isn't known exactly). space text and free directions are made of it.",
   "builtin.nearest": "The value nearest to the one given that makes the condition true. nearest in is made of it.",
-  "builtin.exists": "Whether some value makes the function true: the solver looks for one. Used in relations, where a value has no name outside.",
+  "builtin.exists": "Whether some value makes the function true: yes, no, or unknown when the solver can't tell. A function of several inputs looks for all of them together. A relation says `for some(…) = yes`, and the inputs are its unknowns inside.",
   "builtin.fuel": "Runs something that might not finish, allowing it n steps; if it hasn't finished by then, there's no answer. That turns Diverge into Choice.",
 
   // --- randomness
