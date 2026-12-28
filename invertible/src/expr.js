@@ -234,6 +234,9 @@ export function rename(e, fn) {
   return e;
 }
 
+// The same tree. Not by how it is shown: show writes six digits of a number.
+const same = (a, b) => a === b || (a.k === b.k && (a.k === 'num' ? Object.is(a.v, b.v) : a.k === 'var' ? a.name === b.name : a.f === b.f && a.args.every((x, i) => same(x, b.args[i]))));
+
 // Light algebraic cleanup: constant folding and identity elements. Enough to
 // keep derived inverses readable; not a computer algebra system.
 export function simplify(e) {
@@ -257,7 +260,7 @@ export function simplify(e) {
       break;
     case 'mul':
       if (isNum(a, 0) || isNum(b, 0)) return num(0);
-      if (show(a) === show(b)) return pow(a, num(2)); // x·x → x^2, so it can be undone
+      if (same(a, b)) return pow(a, num(2)); // x·x → x^2, so it can be undone
       if (isNum(a, 1)) return b;
       if (isNum(b, 1)) return a;
       if (isNum(a, -1)) return simplify(neg(b));

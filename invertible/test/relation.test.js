@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ALL, sumDiff, polar, polarNoLaw, sine, square, sineDouble, ohm, rotate, temperature } from '../src/examples.js';
 import { solve, plan, describe, run, shortfall, relation, stream } from '../src/relation.js';
-import { evaluate } from '../src/expr.js';
+import { add, evaluate, mul, num, simplify, v } from '../src/expr.js';
 
 const close = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg ?? ''} ${a} ≠ ${b}`);
 const closeAll = (got, want) => { for (const k in want) close(got[k], want[k], k); };
@@ -210,4 +210,11 @@ test('a periodic family streams the nearer to 0 first, r before −r', () => {
   const xs = [];
   for (const sol of stream(sine, plan(sine, ['y']), { y: 0 })) { xs.push(Math.round(sol.values.x / Math.PI)); if (xs.length === 7) break; }
   assert.deepEqual(xs.map((x) => x + 0), [0, 1, -1, 2, -2, 3, -3]);
+});
+
+test('two numbers alike to six digits stay two numbers', () => {
+  const product = (a, b) => mul(add(v('x'), num(a)), add(v('x'), num(b)));
+  const two = product(0.1234561, 0.1234564);
+  assert.equal(evaluate(simplify(two), { x: 1 }), evaluate(two, { x: 1 }));
+  assert.equal(simplify(product(0.1234561, 0.1234561)).f, 'pow');
 });
