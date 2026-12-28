@@ -86,7 +86,7 @@ Web apps written in Ters, built onto the site:
 [Bounce](https://ersagunkuruca.github.io/language-lab/apps/bounce.html) (balls bouncing, in 2D and 3D),
 [Constructions](https://ersagunkuruca.github.io/language-lab/apps/constructions.html) (geometry of points and lines),
 [Compass](https://ersagunkuruca.github.io/language-lab/apps/compass.html) (ruler and compass, with circles),
-[Two-joint arm](https://ersagunkuruca.github.io/language-lab/apps/arm.html) (drag its hand and the joints follow),
+[Arm on a rail](https://ersagunkuruca.github.io/language-lab/apps/arm.html) (drag its hand or the ball, and four joints work out how to follow),
 [Spacetime](https://ersagunkuruca.github.io/language-lab/apps/spacetime.html) (special relativity you can drag)
 and the nested to-do list in [reactive.html](https://ersagunkuruca.github.io/language-lab/reactive.html).
 Bounce, Constructions, Compass and Spacetime do their geometry in Clifford
