@@ -92,6 +92,10 @@ export type RunSays = { lines: string[] } | { checking: boolean } | { done: true
 // The program Build targets asked about last (whereAnswers.ts receivedOnto).
 let lastWhere: Code | null = null;
 
+// The program searched backwards last: asked again of the same one, its
+// check and what the search worked out of it are kept, by its code (I9004).
+let lastSearch: { key: string; code: Code } | null = null;
+
 // The run's log of the world's answers (worldlog.ts), sent with its end.
 let answers: LogEntry[] | null = null, paused = false;
 // The whole log, writes and bytes too, so Run again can answer from it.
@@ -328,8 +332,9 @@ function answer(e: MessageEvent<Ask>) {
   // A function run backwards, searched to the end, or for a minute at
   // most (backSearch.ts).
   if ("backwards" in e.data) {
-    const { def, values, names } = e.data, until = Date.now() + 60000;
-    return post(searchBackwards(receivedCode(e.data.code), def, received(values), names, () => Date.now() > until));
+    const { def, values, names } = e.data, until = Date.now() + 60000, key = JSON.stringify([e.data.code, names]);
+    if (lastSearch?.key !== key) lastSearch = { key, code: receivedCode(e.data.code) };
+    return post(searchBackwards(lastSearch.code, def, received(values), names, () => Date.now() > until));
   }
   const { code: given, names, pins, held, def, title, files, args, core, deny, stdin, replay, until } = e.data;
   const kept = new Map(files), wrote = new Map<string, string>();
