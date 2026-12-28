@@ -1392,7 +1392,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   };
   const header = (i: number, lending = false) => {
     const f = funcs[i];
-    return `static ${f.apart ? "LAB_APART " : lending && small(i) ? "inline " : ""}${ty(f.result)} ${lending ? bnames.get(i) : names.get(i)}(${f.params.map((t, j) => `${ty(t)} p${j}`).join(", ") || "void"})`;
+    return `static ${f.apart ? "LAB_APART " : f.near || (lending && small(i)) ? "inline " : ""}${ty(f.result)} ${lending ? bnames.get(i) : names.get(i)}(${f.params.map((t, j) => `${ty(t)} p${j}`).join(", ") || "void"})`;
   };
   const fuel = kept.some((i) => funcs[i].spends || walk(funcs[i].body).some((e) => e.k === "budget"));
   const math = opts.math === "fdlibm" && kept.some((i) => walk(funcs[i].body).some((e) => e.k === "op" && e.op in FDLIBM));
@@ -5073,17 +5073,24 @@ static ${R} lab_par_map_${n}(${vi.view} xs, lab_cell *f${fold ? `, ${ty(tf.resul
   lab_drop(hx); lab_drop(hf);
   return r;
 }
+// How many items a run of it did far quicker than is worth sharing: runs of
+// no more don't ask the clock, but for one in sixteen (I5001: a map over
+// five planets, 5,000,000 runs, asked it four times a run).
+static int64_t lab_par_quick_${n} = 0;
+static unsigned lab_par_tick_${n} = 0;
 static ${R} lab_par_map_in_${n}(${vi.view} xs, lab_cell *f${fold ? `, ${ty(tf.result)} z` : ""}${tj ? ", lab_cell *jf" : ""}) {
   int always = lab_par_always, per = lab_par_runs ? lab_par_runs : 8;
   lab_par_always = 0; lab_par_runs = 0;
+  int quick = lab_in_par || (!always && xs.n <= lab_par_quick_${n} && (++lab_par_tick_${n} & 15));
   ${vi.view} *v = &xs;
   ${vi.buf} *b = (${vi.buf} *)v->b;
   int64_t n = v->n, left = n, k;
 ${job === "map" ? `  // Already on the threads (a map inside a map's item, moths' cells
   // around a moth, GAPS.md game round 1 M1): nothing can be shared, so
   // the items in turn, the first first as below (C408), with nothing put
-  // aside. The same with no threads to share them with.
-  if (lab_in_par || !lab_pool_ready()) {
+  // aside. The same with no threads to share them with, and where the
+  // last runs were quick.
+  if (quick || !lab_pool_ready()) {
     ${To} lab_par_sm[16];
     ${To} *lab_par_o = n <= 16 ? lab_par_sm : malloc((size_t)n * sizeof(${To}));
     if (!lab_par_o) lab_oom();
@@ -5109,15 +5116,17 @@ ${job === "map" ? `  // Already on the threads (a map inside a map's item, moths
   for (k = 0; k < n; k++) j.in[${!fold ? "n - 1 - k" : "k"}] = ${dup(ta.item, rd)};
   lab_drop(xs.b);
   memset(j.bad, 1, (size_t)n);
-  clock_gettime(CLOCK_MONOTONIC, &t0);
+  if (!quick) clock_gettime(CLOCK_MONOTONIC, &t0);
   if (always) t0.tv_sec -= 3600;
   while (left > 0) {
     lab_par_one_${n}(&j, left - 1);
     if (lab_st) { k = left - 1; goto failed; }
     j.bad[--left] = 0;${tests ? `
     if (${decides("j.out[left]")}) { k = left; goto found; }` : ""}
-    if (left > 0 && !((n - left) & (n - left - 1)) && lab_par_ahead(&t0, n - left, n)) break;
+    if (!quick && left > 0 && !((n - left) & (n - left - 1)) && lab_par_ahead(&t0, n - left, n)) break;
   }
+  // (Sixteen times the time taken still under the millisecond.)
+  if (!quick && !always) lab_par_quick_${n} = left == 0 && !lab_par_ahead(&t0, 1, 16) ? n : 0;
   if (left > 0${fuelled ? " && lab_fuel == INFINITY" : ""} && lab_pool_ready()) {
     lab_share_no = 0;
     lab_share(f);

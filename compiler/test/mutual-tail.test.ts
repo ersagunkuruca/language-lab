@@ -42,3 +42,20 @@ test("two functions calling each other last are one loop when compiled (C372)", 
   assert.equal(big.stdout, "1000000\n");
   assert.doesNotMatch(readFileSync(js, "utf8"), /function\* f\d/, "none of the program's functions kept as a generator");
 });
+
+// I5000: fannkuch as three functions each ending in a call to another. C's
+// compiler makes such a call a jump only where the one called takes no more
+// inputs on the stack than its caller was given: `turned orders` takes 8,
+// `orders` 7, so each round kept a frame and 10 pancakes ran out of stack.
+test("three functions calling each other last are one loop, natively too (I5000)", () => {
+  const program = join(import.meta.dirname, "../gaps/kernels-fannkuch-calls"), to = mkdtempSync(join(tmpdir(), "chain-"));
+  const want = "73196\nPfannkuchen(10) = 38\n";
+  const exe = join(to, "native"), n = spawnSync(process.execPath, [lab, "native", program, "-o", exe], { encoding: "utf8" });
+  assert.equal(n.status, 0, n.stderr);
+  const ran = spawnSync(exe, ["10"], { encoding: "utf8", timeout: 60000 });
+  assert.equal(ran.stdout, want, `${ran.signal ?? ""} ${ran.stderr}`);
+  const js = join(to, "p.mjs"), b = spawnSync(process.execPath, [lab, "compile", program, "-o", js], { encoding: "utf8" });
+  assert.equal(b.status, 0, b.stderr);
+  assert.equal(spawnSync(process.execPath, [js, "10"], { encoding: "utf8", timeout: 60000 }).stdout, want);
+  assert.doesNotMatch(readFileSync(js, "utf8"), /function\* f\d/, "none of the program's functions kept as a generator");
+});

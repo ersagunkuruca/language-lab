@@ -10,6 +10,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Lang } from "../../ters/src/lang/dsl.ts";
 import { base, baseNames, checkOptions } from "../../ters/src/lang/load.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
@@ -372,4 +375,32 @@ test("a fold over a tree whose leaves abort on threads aborts at the first in or
   assert.equal(p.evaluator, "aborted leaf 20");
   assert.equal(p.run("3").out, p.evaluator);
   assert.equal(p.run("0").out, p.evaluator);
+});
+
+// I5001: nbody's map over five bodies runs once a step and asked the clock
+// four times a run whether it was worth sharing, more than the map took. A
+// map whose last runs were quick asks one time in sixteen. The reads are
+// counted by a clock of the test's own, put before libc's.
+test("a map over a few items run many times seldom reads the clock (I5001)", { skip: process.platform !== "linux" }, () => {
+  const to = mkdtempSync(join(tmpdir(), "clock-")), shim = join(to, "clock.c"), so = join(to, "clock.so"), exe = join(to, "nbody");
+  writeFileSync(shim, `#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <stdio.h>
+#include <time.h>
+static long reads;
+int clock_gettime(clockid_t c, struct timespec *t) {
+  static int (*real)(clockid_t, struct timespec *);
+  if (!real) real = (int (*)(clockid_t, struct timespec *))dlsym(RTLD_NEXT, "clock_gettime");
+  __atomic_fetch_add(&reads, 1, __ATOMIC_RELAXED);
+  return real(c, t);
+}
+__attribute__((destructor)) static void said(void) { fprintf(stderr, "clock reads: %ld\\n", reads); }
+`);
+  const cc = spawnSync("cc", ["-shared", "-fPIC", "-o", so, shim, "-ldl"], { encoding: "utf8" });
+  assert.equal(cc.status, 0, cc.stderr);
+  const b = spawnSync(process.execPath, [join(import.meta.dirname, "../../ters/cli/ters.ts"), "native", join(import.meta.dirname, "../gaps/kernels-nbody"), "-o", exe], { encoding: "utf8" });
+  assert.equal(b.status, 0, b.stderr);
+  const steps = 20000, r = spawnSync(exe, [String(steps)], { encoding: "utf8", env: { ...process.env, LD_PRELOAD: so, TERS_WORKERS: "3" } });
+  const reads = Number(/clock reads: (\d+)/.exec(r.stderr)?.[1]);
+  assert.ok(reads > 0 && reads < steps, `${reads} reads in ${steps} steps`);
 });

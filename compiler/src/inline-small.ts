@@ -106,7 +106,9 @@ export function inlineSmall(ir: CoreIR, inLoops = false): number {
 // 179 KB) and no run faster, as V8 puts a small function in place itself
 // once it's called often (countdown, collatz, divisors, queens, 11 runs:
 // the same times within 1-6%, either way).
-export function inlineCalls(ir: CoreIR, divergent: (i: number) => boolean): number {
+// `cycles`: only those of functions calling each other last (below), for a
+// target whose own compiler puts the rest in place (C).
+export function inlineCalls(ir: CoreIR, divergent: (i: number) => boolean, cycles = false): number {
   const reach = ir.funcs.map(() => new Set<number>());
   const direct = (e: SExpr, out: Set<number>) => { if (e.k === "call" || e.k === "closure") out.add(e.fn); if (e.k === "closure" && e.d !== undefined) out.add(e.d); kids(e).forEach((k) => direct(k, out)); };
   ir.funcs.forEach((f, i) => direct(f.body, reach[i]));
@@ -120,19 +122,20 @@ export function inlineCalls(ir: CoreIR, divergent: (i: number) => boolean): numb
     }
     return kids(e).every(plain);
   };
-  const can = ir.funcs.map((g, i) => !keptCall(g.def) && !g.inner && !g.partial && !g.spends && !g.budgeted && !g.multi && !g.piece && !g.value && g.bail === undefined && !divergent(i) && !reach[i].has(i) && plain(g.body));
+  const can = ir.funcs.map((g, i) => !cycles && !keptCall(g.def) && !g.inner && !g.partial && !g.spends && !g.budgeted && !g.multi && !g.piece && !g.value && g.bail === undefined && !divergent(i) && !reach[i].has(i) && plain(g.body));
   // Two functions calling each other last, one called only by the other
   // (C372: the hail bench's `lived` calling `logged` calling `lived`):
   // that one put in place, so the other calls itself last and is a loop.
   // As printed, each call kept a frame, and with it every round's values:
   // a tick's hail, and through its stones' old version every version
-  // after it, 20 MB a tick. Called last only, from its one caller, and
-  // calling into its cycle only that caller, last. One that may not
-  // finish takes its step where it was put (`step.taken`), so a page's
-  // budget counts as before.
-  const tailOnly = (e: SExpr, j: number, to: number): boolean => {
-    if ((e.k === "call" || e.k === "closure") && reach[e.fn]?.has(j) && !(e.k === "call" && e.fn === to && e.tail && !e.cps)) return false;
-    return kids(e).every((k) => tailOnly(k, j, to));
+  // after it, 20 MB a tick. Called last only, from its one caller. One that
+  // may not finish takes its step where it was put (`step.taken`), so a
+  // page's budget counts as before. Longer chains too (I5000: fannkuch's `orders`,
+  // `turned orders` and `counted`): it may call any of its cycle, last, as
+  // each such call is then its caller's last.
+  const tailOnly = (e: SExpr, j: number): boolean => {
+    if ((e.k === "call" || e.k === "closure") && reach[e.fn]?.has(j) && !(e.k === "call" && e.tail && !e.cps)) return false;
+    return kids(e).every((k) => tailOnly(k, j));
   };
   // One with no answer at times (partial) only into one that may have
   // none too, at a call no attempt is around (a no answer of its goes on
@@ -154,7 +157,7 @@ export function inlineCalls(ir: CoreIR, divergent: (i: number) => boolean): numb
       const tried = new Set<SExpr>();
       const under = (e: SExpr, inside: boolean): void => { if (inside && e.k === "call") tried.add(e); kids(e).forEach((k) => under(k, inside || e.k === "attempt" || e.k === "budget" || e.k === "search")); };
       under(f.body, false);
-      const inCycle = (j: number, at?: SExpr) => j !== fi && cycled[j] && sites.get(j) === 1 && tailOnly(ir.funcs[j].body, j, fi) && (!ir.funcs[j].partial || (!!f.partial && (!at || !tried.has(at))));
+      const inCycle = (j: number, at?: SExpr) => j !== fi && cycled[j] && sites.get(j) === 1 && tailOnly(ir.funcs[j].body, j) && (!ir.funcs[j].partial || (!!f.partial && (!at || !tried.has(at))));
       if (![...callees[fi]].some((j) => j !== fi && ((can[j] && sites.get(j) === 1) || inCycle(j)))) return;
       if (stops(f.body)) return;
       const put = (e: SExpr): SExpr => {
