@@ -1832,8 +1832,9 @@ Those are `examples/physics`. The pieces:
 - **`for some` is a wire inside.** `rotate`'s `length` and `angle` aren't
   ports, so they can't be parameters. `for some` takes a function and says
   some argument makes it true. Read as equations, its parameters are fresh
-  unknowns; run forward, it searches (`satisfiable` in `relate.ts`). An
-  existential is the honest name for an internal wire, and it scopes it:
+  unknowns; run forward, it searches, and comparisons and linear equations
+  the search leaves are decided (`decided` in `relate.ts`): no value is over
+  3.5 and under 2.5. An existential is the honest name for an internal wire, and it scopes it:
   two `rotate`s inlined into one predicate get separate `length`s.
 - **`hence` is a consequence.** `a hence b` is `a and b` when run, but read
   as equations `b` is a *law*: it follows from `a`, so it may be used to

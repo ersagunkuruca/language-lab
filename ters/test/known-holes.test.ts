@@ -4,8 +4,7 @@
 // Each test states what
 // *should* happen. One still open is marked todo, so it runs and reports
 // without failing the suite; when a fix lands, the todo is dropped and the
-// test guards it. The open one is the seventeenth review's ("R17"), at the
-// end; every earlier one is fixed.
+// test guards it. None is open.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -333,11 +332,10 @@ test("R15 §3 a sum 1,000 terms deep is checked", () => {
 // ---------------------------------------------------------------- the seventeenth review (REVIEW-2026-12-28.md)
 
 // Run forward, `for some(f)` says whether some value makes f true. The
-// solver ends with what it couldn't settle left over, and `satisfiable`
-// (relate.ts) counts that as a yes: a value over 3.5 and under 2.5 "exists".
-// Over Ints the same bounds answer false. `is empty space` (L424c) is
-// `for some` turned round, so it says such a space isn't empty.
-test("R17 §1 no value is both over 3.5 and under 2.5", { todo: "for some answers true for conditions the solver leaves open" }, () => {
+// solver ended with what it couldn't settle left over, and that counted as
+// a yes: a value over 3.5 and under 2.5 "existed". Fixed: comparisons and
+// linear equations are decided (relate.ts decided, L436; some-value.test.ts).
+test("R17 §1 no value is both over 3.5 and under 2.5", () => {
   const k = new Lang(LIBRARY.code);
   const some = k.def("some");
   k.define(some, k.thunk(() => k.call(S.exists, k.fn(["x"], (x) => k.call(S.and, k.call(S.less, k.lit(3.5), x), k.call(S.less, x, k.lit(2.5)))))));
