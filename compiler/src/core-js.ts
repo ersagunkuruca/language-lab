@@ -1113,7 +1113,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
 // handle (handlers.ts, C64b), so a program's own effect answered in place
 // (effects' Ask) needs no handler at run time (C137c17).
 import { reachedImplementing } from "../../ters/src/lang/reached.ts";
-import { copied, passesAgain } from "./ir-again.ts";
+import { copied, passesAgain, settle } from "./ir-again.ts";
 import { ofGiven } from "../../ters/src/lang/given.ts";
 import { splitDeep } from "./split-deep.ts";
 
@@ -1209,6 +1209,8 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
     // A replace in an array of a type whose every value has one holder,
     // written in place (owned-arrays.ts, C93 s4).
     // The passes after it read one holders() (sharedHolders).
+    // (What holders() worked out of each function is kept by its body.)
+    settle(`holders ${roots.join(" ")}`, ir);
     const shared = sharedHolders(ir, ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : [])));
     // What is written in place even were every definition with no inputs
     // kept, worked out before the writes are renamed (C371): mnist-page's

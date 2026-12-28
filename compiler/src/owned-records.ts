@@ -21,6 +21,7 @@
 
 import type { Code, Id } from "../../ters/src/model.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
+import { settle } from "./ir-again.ts";
 import { holders, type Holders } from "./holders.ts";
 import { distinctTakes, movedChecks } from "./item-takes.ts";
 import { kids, mapKids, type CoreIR, type LType, type RType, type SExpr, type SFunc } from "./scalar.ts";
@@ -34,11 +35,12 @@ export function ownedRecords(ir: CoreIR, code: Code, info: Info, names: Record<I
   // Two items taken out of an array and put back, on both sides of a
   // check that their indices differ (C404, item-takes.ts).
   const checked = distinctTakes(ir);
+  settle(`records ${main}`, ir);
   let h = (shared && !checked ? shared : () => holders(ir, roots))();
   // A copy of a function for the calls giving it a record nobody else
   // holds, where its other calls don't (C386: the hail's `kicked`, given
   // stone b taken out of the stones and stone a still held by them).
-  if (h.split.size) { splitCalls(ir, h.split); h = holders(ir, roots); }
+  if (h.split.size) { splitCalls(ir, h.split); settle(`split records ${main}`, ir); h = holders(ir, roots); }
   const into = h.into;
   const types = ir.records.filter((d) => !d.mutable && d.fields.length
     && ir.funcs.some((f) => found(f.body, (e) => e.k === "make" && e.t.key === d.key && rootOf(e, d) !== null)) && readable(ir, d));
