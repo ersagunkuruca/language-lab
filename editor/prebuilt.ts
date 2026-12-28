@@ -3,7 +3,8 @@
 // shipped example once and writes what it made to prebuilt/<key>.json
 // beside the page, with prebuilt/index.json listing the keys. The key is
 // the content hash of what was compiled (hash.ts: a definition's hash
-// covers everything it uses), with the pins, so an example opened as
+// covers everything it uses), with the pins and what is held in
+// Decisions (E292), so an example opened as
 // shipped finds its output there, and after an edit that reaches it the
 // key changes and the editor compiles as before. Opened from a file or
 // with nothing built, there's no index, and every lookup is a miss.
@@ -12,9 +13,9 @@ import type { Pins } from "../ters/src/lang/signatures.ts";
 import { digest, hashes } from "../ters/src/hash.ts";
 import { LIBRARY } from "../ters/src/lang/library.ts";
 
-export const prebuiltKey = (kind: string, code: Code, roots: Record<string, Id>, pins: Pins): string => {
+export const prebuiltKey = (kind: string, code: Code, roots: Record<string, Id>, pins: Pins, held: Record<Id, string> = {}): string => {
   const h = hashes(code, Object.values(roots));
-  return digest([kind, Object.entries(roots).map(([k, d]) => [k, h.get(d)]), pins]);
+  return digest([kind, Object.entries(roots).map(([k, d]) => [k, h.get(d)]), pins, ...(Object.keys(held).length ? [Object.entries(held).sort(([a], [b]) => (a < b ? -1 : 1))] : [])]);
 };
 
 // Build targets' answers (whereRuns.ts), for every own definition.

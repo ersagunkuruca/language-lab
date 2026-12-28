@@ -14,6 +14,7 @@ import { keptOnGpu } from "../compiler/src/gpu-resident.ts";
 import { cullable } from "../compiler/src/gpu-draws.ts";
 import { represented, type Program } from "../ters/cli/represented.ts";
 import { choiceLines, HELD, placeLines, scheduleLines } from "../ters/cli/choices.ts";
+import { isPlace } from "./heldPlaces.ts";
 import { infer, programOptions } from "./typed.ts";
 
 // `held`: the types held in Decisions (E292, L280c): their entries written
@@ -21,12 +22,7 @@ import { infer, programOptions } from "./typed.ts";
 // that's another row.
 // `refused`: why what is held can't be, the choices then made with
 // nothing held (a run says the same).
-// A placement held (L280h): on the main thread, or a command-line
-// program's on worker threads from its first items. And how many workers
-// main starts (L280e), held as the count, 0 to 64.
-export const isPool = (row: string) => /^\d+$/.test(row);
-export const isPlace = (row: string) => row === "main thread" || row === "worker threads" || isPool(row);
-
+// The placements held are listed with the rest (heldPlaces.ts).
 export function choicesFor(code: Code, names: Names, main: Id, holds: readonly [Id, string][] = []): { choices: string[]; would: [Id, string][]; refused?: string } {
   const held = holds.filter(([, r]) => !isPlace(r)), placesHeld = new Map(holds.filter(([, r]) => isPlace(r)));
   const own = code.defs.filter((d) => !LIBRARY.code.nodes[d]);
