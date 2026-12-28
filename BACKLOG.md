@@ -44,7 +44,6 @@ New items land here until the next triage gives them a lane and a priority.
 | I9011 | What is left of deep expressions overflowing the stack (I9011a to I9011c, DONE.md: the checker, the evaluator and every target take thousands of levels). Compiled, two kinds of definition past about 300 levels are not cut and still throw RangeError: one that calls itself from that far down with more to do after (`1 + f(x)`), and one read backwards. The evaluator runs them. No program has hit either | REVIEW-2026-12-14 §3; outside review 2026-12-20 | 2026-12-20 |
 | I5000 | **Bug.** `ters native` of `compiler/gaps/kernels-fannkuch-calls` crashes at 10 (stack overflow): three functions that end by calling each other stay calls in C. Compiled JavaScript answers. C372 covers a pair (BK1) | Blood's kernels, GAPS.md | 2026-12-28 |
 | I5001 | A map over a few items run millions of times reads the clock four times a run to decide about threads: `kernels-nbody` 1.56 s natively, 0.66 s with `TERS_WORKERS=0`, nothing ever shared (BK2) | Blood's kernels, GAPS.md | 2026-12-28 |
-| I5002 | `kernels-spectral-norm` is 5x hand C on one core: its inner loop calls `entry` on tagged Ints though its counters are plain integers. Measure what plain ones would save first (BK3) | Blood's kernels, GAPS.md | 2026-12-28 |
 | I5003 | `flatten(map(…))` of a map worth sharing stays on one core natively; mandelbrot goes from 1.16 s to 0.40 s when rewritten as a map to arrays, then a flatten (BK4) | Blood's kernels, GAPS.md | 2026-12-28 |
 
 ## E: Editor

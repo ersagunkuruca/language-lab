@@ -307,6 +307,17 @@ test("pond's neighbour, wrapped cell and weight of on i64s in WebAssembly give t
   }
 });
 
+test("spectral-norm's entry on i64s in WebAssembly gives the evaluator's answers (I5002)", async () => {
+  const { untaggedFunctions } = await import("../src/untagged-ints.ts");
+  const p = load("../../compiler/gaps/kernels-spectral-norm");
+  const lowered = lowerScalar(p.code, p.info, p.pres.names, p.own.defs, { data: true });
+  untaggedFunctions(lowered);
+  assert.ok(lowered.funcs.some((g) => g.name === "entry untagged"));
+  const w = await instantiate(emitWasm(lowered)) as unknown as Exports, r = makeRunner(p.code, p.info, { print: () => {} });
+  const f = lowered.funcs.find((g) => g.name === "entry" && !g.inner)!, xs = [0n, 1n, -1n, 2499n, 1n << 31n, 1n << 40n, 2n ** 63n - 3n, 2n ** 70n];
+  for (const x of xs) for (const y of xs) assert.equal(flat(answer(w, f, w[f.name](...[x, y].map((v) => toWasm(w, norm(v), "int"))))), flat(outcome(r, f.def, [norm(x), norm(y)])), `${x}, ${y}`);
+});
+
 // BACKLOG C49: a fold over characters named by a let first is fused too.
 test("a fold over characters named by a let first walks the text in WebAssembly, with no list", async () => {
   const { Lang } = await import("../../ters/src/lang/dsl.ts");

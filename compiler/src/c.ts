@@ -1392,7 +1392,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   };
   const header = (i: number, lending = false) => {
     const f = funcs[i];
-    return `static ${f.apart ? "LAB_APART " : lending && small(i) ? "inline " : ""}${ty(f.result)} ${lending ? bnames.get(i) : names.get(i)}(${f.params.map((t, j) => `${ty(t)} p${j}`).join(", ") || "void"})`;
+    return `static ${f.apart ? "LAB_APART " : f.near || (lending && small(i)) ? "inline " : ""}${ty(f.result)} ${lending ? bnames.get(i) : names.get(i)}(${f.params.map((t, j) => `${ty(t)} p${j}`).join(", ") || "void"})`;
   };
   const fuel = kept.some((i) => funcs[i].spends || walk(funcs[i].body).some((e) => e.k === "budget"));
   const math = opts.math === "fdlibm" && kept.some((i) => walk(funcs[i].body).some((e) => e.k === "op" && e.op in FDLIBM));

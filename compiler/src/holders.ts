@@ -708,15 +708,17 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   // Each replace's array, as the fixpoint left it: it has one holder when
   // it arrived with one and the replace is the last that uses it.
   const owned = new Set<SExpr>();
-  const vals = new Map<SExpr, AV>();
+  // (By function: a copy of one may share a local's use with it.)
+  const valsOf = new Map<number, Map<SExpr, AV>>();
   const into = new Set<SExpr>();
   funcs.forEach((_, i) => {
     if (unreached.has(i)) return;
     const h = held(i);
-    for (const [e, v] of h.vals) vals.set(e, v);
+    const vals = new Map(h.vals);
+    valsOf.set(i, vals);
+    for (const e of changes(i)) if (one(vals.get(e.args[0]))) owned.add(e);
     for (const e of h.into) if (madeGiven.has(e)) into.add(e);
   });
-  funcs.forEach((_, i) => { for (const e of changes(i)) if (one(vals.get(e.args[0]))) owned.add(e); });
   // The calls a copy of their function may write into what they give.
   const split = new Map<SExpr, number[]>();
   const remade = funcs.map((g, i) => {
@@ -736,6 +738,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   });
   funcs.forEach((g, i) => {
     if (unreached.has(i)) return;
+    const vals = valsOf.get(i)!;
     for (const e of facts(i).named.calls) {
       if (e.cps || e.fn === i || !remade[e.fn]?.size) continue;
       const js = [...remade[e.fn]].filter((j) => { const a = e.args[j]; return a?.k === "local" && fieldsOf(vals.get(a) ?? "S") !== null && fieldsOf(params[e.fn][j]) === null; });
