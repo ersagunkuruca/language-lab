@@ -27,7 +27,7 @@ const KEPT: { example: string; steps: string; row: string; open?: true }[] = [
   // the same way): a 1 typed where only a definition's input says its type
   // keeps `digits: "1"` (typed.ts, I1110), which the files drop as a
   // Float64 holds it, so the definition's hash changes when it is read back.
-  { example: "turtle", steps: "literal 801 895", row: "R17 §2", open: true },
+  { example: "turtle", steps: "literal 801 895", row: "R17 §2" },
 ];
 
 for (const [example, seed] of RUNS) test(`${example}: edit sequences keep their laws, and merge as files should (T18g, seed ${seed})`, () => {
