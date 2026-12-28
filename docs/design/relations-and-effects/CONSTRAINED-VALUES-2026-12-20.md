@@ -13,7 +13,8 @@ to run time. Asked for by him on 2026-12-20, after an outside review suggested i
   needed.
 - **No `=` on spaces.** Whether two sets of equations have the same answers
   can't be decided in general, so asking is a type error.
-- **First example:** a two-joint arm, reaching for a point.
+- **First example:** a two-joint arm, reaching for a point. Since
+  2026-12-28 an arm on a rail with four joints, limits and a ball in its way.
 
 **What trying it showed.** The case against option A below, that two
 constraints which make a point "are still searched rather than solved", is
