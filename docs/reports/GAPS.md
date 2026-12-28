@@ -7453,6 +7453,10 @@ for spectral-norm, 1.12 s for mandelbrot (three runs each).
    natively too (tried to 30,000,000 calls), so something about this one
    keeps it out; that wasn't looked into. `kernels-fannkuch` is the same
    program as one function.
+   **Fixed (2026-12-28).** gcc makes a last call a jump only where the one
+   called takes no more inputs on the stack than its caller was given.
+   `turned orders` takes 8 and `orders` 7, so that call stayed. The three
+   are now one loop before the C is printed.
 2. **BK2, asking the clock (I5001).** nbody takes 1.56 s by default and
    0.66 s with `TERS_WORKERS=0`, though no item ever goes to a thread. Its
    map over five bodies runs 5,000,000 times, and each run reads the clock
