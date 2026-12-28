@@ -1,0 +1,26 @@
+# The kernels-* programs
+
+Five kernels of [the Computer Language Benchmarks Game](https://benchmarksgame-team.pages.debian.net/benchmarksgame/),
+written in Ters, to time against the C and Blood versions in
+[blood-benchmarks](https://github.com/anomalyco/blood-benchmarks). The
+results and what they show are in GAPS.md, "Blood's kernels (2026-12-28)".
+
+| program | what it computes |
+|---|---|
+| `kernels-nbody` | the sun and four planets pulling each other, n steps |
+| `kernels-spectral-norm` | the largest singular value of an infinite matrix, from its first n rows and columns |
+| `kernels-fannkuch` | the most flips any order of n pancakes needs |
+| `kernels-fannkuch-calls` | the same as three functions that end by calling each other; crashes natively at 10 (I5000) |
+| `kernels-mandelbrot` | the Mandelbrot set n pixels wide, as a PBM file |
+| `kernels-binary-trees` | many full binary trees, made and counted |
+
+    node ters/cli/ters.ts native compiler/gaps/kernels-nbody -o nbody && ./nbody 5000000
+    BLOOD_BENCHMARKS=<a clone of blood-benchmarks> node compiler/gaps/bench-kernels.ts
+
+Credits: the kernels, their constants and their output are the Benchmarks
+Game's (n-body after Mark C. Lewis, fannkuch after Kenneth R. Anderson and
+Duane Rettig, spectral-norm after a problem of Lloyd N. Trefethen's,
+binary-trees after Hans Boehm's GCBench). The Ters programs are ours; no
+code is copied from the C or Blood versions, and fannkuch goes through the
+orders in the order they do, which its checksum needs. Blood is by Anomaly
+(MIT).
