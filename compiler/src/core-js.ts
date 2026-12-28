@@ -1112,7 +1112,8 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
 // handle (handlers.ts, C64b), so a program's own effect answered in place
 // (effects' Ask) needs no handler at run time (C137c17).
 import { reachedImplementing } from "../../ters/src/lang/reached.ts";
-import { passesAgain } from "./ir-again.ts";
+import { copied, passesAgain } from "./ir-again.ts";
+import { ofGiven } from "../../ters/src/lang/given.ts";
 import { splitDeep } from "./split-deep.ts";
 
 // The library's `length` and `item at` (every version it keeps), by id: on a
@@ -1131,7 +1132,11 @@ export function lowerCore(code: Code, info: Info, names: Record<Id, string>, roo
   // groups kept; whole checks too, on no layer (check-cache.ts
   // keepingWhole): a bake's check was 85 ms of greenhouse-page's lowering.
   const lower = () => keysOver(code.nodes, () => lowerCoreIn(code, info, names, roots));
-  return checksKept(info.options) ? idsSeeded(`lowering ${roots.join(" ")}`, () => keepingWhole(lower)) : lower();
+  if (!checksKept(info.options)) return lower();
+  // The program lowered last, given again, is lowered no more (given.ts).
+  // What is kept is a copy: a printer sets functions' bodies.
+  const place = `lowering ${roots.join(" ")}`;
+  return copied(ofGiven(place, { code, info, names }, "", () => copied(idsSeeded(place, () => keepingWhole(lower)))));
 }
 function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: Id[]): CoreIR {
   // Work a lambda redoes on every call though nothing in it changes, done

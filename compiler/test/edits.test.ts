@@ -10,14 +10,13 @@ import { join } from "node:path";
 import { loadProgram } from "../../ters/src/lang/load.ts";
 import { forgetKept } from "../../ters/src/kept.ts";
 import { choicesReplayed } from "../../ters/src/lang/library-reps.ts";
-import { compile, edited, literalEdits } from "../../ters/bench/edits.ts";
+import { bodyEdited, commented, compile, edited, literalEdits } from "../../ters/bench/edits.ts";
 import { choicesAgain } from "../../ters/cli/represented.ts";
 import { stepsAgain } from "../../ters/src/lang/literals-again.ts";
 import { passesAgainCount } from "../src/ir-again.ts";
 import { ZP } from "../src/zero-parts.ts";
+import { stagesStood } from "../../ters/src/lang/given.ts";
 import { factsMade } from "../../ters/src/lang/represent.ts";
-import { copyNodes, onLayer, parentOf, type Code } from "../../ters/src/model.ts";
-import { LIBRARY } from "../../ters/src/lang/library.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 for (const [name, edits] of [["machine", 2], ["collatz", 2], ["bounce", 1], ["depot", 1]] as const) {
@@ -39,6 +38,28 @@ for (const [name, edits] of [["machine", 2], ["collatz", 2], ["bounce", 1], ["de
     }
   });
 }
+
+// A comment's edit leaves the same program in other objects: neither the
+// choice nor the lowering runs (given.ts). Printed twice, since a printer
+// may change what it is given.
+for (const name of ["machine", "bounce"]) test(`${name}: an edit of a comment redoes nothing, and prints the same`, () => {
+  const p = loadProgram([join(ROOT, "ters/examples", name), join(ROOT, "compiler/gaps", name)].find((d) => existsSync(join(d, "code.json")))!);
+  const main = p.named("main"), own = p.own.defs;
+  forgetKept();
+  let code = p.code, last = compile(code, p.pres.names, p.options, main, own);
+  for (let k = 0; k < 2; k++) {
+    const next = commented(code), was = stagesStood;
+    const got = compile(next, p.pres.names, p.options, main, own, { code, info: last.info });
+    assert.equal(stagesStood, was + 2, "the choice and the lowering stood");
+    assert.equal(got.text, last.text);
+    code = next;
+    last = got;
+  }
+  // Another name is another program: names are printed.
+  const was = stagesStood;
+  compile(code, { ...p.pres.names, [main]: "start" }, p.options, main, own);
+  assert.equal(stagesStood, was);
+});
 
 // An edit of a positive number, which the choice's key reads only as
 // positive, takes the last choice again with the new value put in
@@ -68,21 +89,6 @@ test("machine: an edit of a number takes the choice again, as a fresh compile pr
 // parts of the functions it changed and what they reach: the rest are
 // taken from the last compile's reads (zero-parts.ts), and it prints what
 // a fresh compile does.
-// The program with the number literal `lit` written add(lit, 0): an edit
-// of the body it is in.
-function bodyEdited(code: Code, lit: string): Code {
-  const at = parentOf(code, lit)!;
-  const nodes = copyNodes(code.nodes);
-  nodes["zzf"] = { id: "zzf", kind: "ref", target: "builtin.arith.add" } as never;
-  nodes["zzz"] = { id: "zzz", kind: "lit", value: 0, of: (code.nodes[lit] as { of?: string }).of } as never;
-  nodes["zzc"] = { id: "zzc", kind: "call", fn: "zzf", args: [lit, "zzz"] } as never;
-  const par = { ...(nodes[at.parent] as unknown as Record<string, unknown>) };
-  if (at.slot === "args") { const a = [...(par.args as string[])]; a[at.index!] = "zzc"; par.args = a; } else par[at.slot] = "zzc";
-  nodes[at.parent] = par as never;
-  const next: Code = { nodes, defs: code.defs };
-  onLayer(next, LIBRARY.code);
-  return next;
-}
 test("bounce: an edit of a body takes the other functions' zero parts again, as a fresh compile prints", () => {
   const p = loadProgram(join(ROOT, "ters/examples/bounce"));
   const main = p.named("main"), own = p.own.defs;
