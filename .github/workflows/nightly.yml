@@ -133,6 +133,12 @@ jobs:
           seed=$(( $(date -u +%s) / 86400 ))
           echo "Seed $seed" >> "$GITHUB_STEP_SUMMARY"
           SEED=$seed node --test compiler/test/fuzz.test.ts || { echo "Seed $seed found a difference: keep it in compiler/test/fuzz-seeds.json (T18b)" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+      # Random conditions asked of for some, against trying every value (L442).
+      - name: Conditions for for some at tonight's seed
+        if: always()
+        run: |
+          seed=$(( $(date -u +%s) / 86400 ))
+          SEED=$seed ROUNDS=40 node --test ters/test/some-random.test.ts || { echo "Conditions: for some was wrong at seed $seed" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
       # Edit sequences at the night's seed (T18g) on five examples, 30 steps each.
       - name: Edit sequences at tonight's seed
         if: always()
