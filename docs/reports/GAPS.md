@@ -7477,7 +7477,11 @@ for spectral-norm, 1.12 s for mandelbrot (three runs each).
 4. **BK4, `flatten` of a map (I5003).** Mandelbrot written as
    `flatten(map(rows, row))` stays on one core (1.16 s). As a map to arrays
    and then a flatten it uses four (0.40 s), which is how
-   `kernels-mandelbrot` is written. The program shouldn't have to know.
+   `kernels-mandelbrot` was written. The program shouldn't have to know.
+   Fixed (2026-12-28): the flatten had been made one fold with the map, so
+   only each row's own map could be shared. The map is now left one where
+   its items make lists by shared maps of their own (flat-maps.ts), and
+   `kernels-mandelbrot` is written the plain way, as fast as before.
 
 nbody on one core is 2 to 3 times C. Part of that is the program: it works
 out each pair of bodies from both sides, where the C does each pair once.

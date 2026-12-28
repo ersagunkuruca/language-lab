@@ -18,5 +18,11 @@ for (const k of kernels) {
     const said = execFileSync(exe, [String(k.small), ...(k.file ? [picture] : [])]).toString();
     assert.deepEqual(said.split("\n").slice(0, -1), k.out);
     if (k.file) assert.equal(createHash("sha256").update(readFileSync(picture)).digest("hex"), "97610473750700638fc63d13cfa49d339b67c18e7f26b3f9c9acb61e746472d5");
+    // The flatten of a map written as such: its rows are shared among the
+    // threads, each row's list made on one (I5003, flat-maps.ts).
+    if (k.program === "mandelbrot") {
+      const c = readFileSync(exe + ".c", "utf8"), main = c.slice(c.search(/^static \w+ lab_main_as_stored\w*\([^;]*\{$/m));
+      assert.match(main.slice(0, main.indexOf("\n}\n")), /lab_par_map_\d+\(/);
+    }
   });
 }
