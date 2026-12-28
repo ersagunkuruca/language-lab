@@ -214,14 +214,15 @@ public final class Hosts {
 // A view of the platform's own (L235, native-views.ts): an operation giving
 // Html that hosts/android.java answers is drawn in a box whose tag names
 // Hosts' method and gives its inputs, which the shell's box() calls; the
-// box is as high as the input named height.
+// box is as high as the input that method names height, whatever the
+// program calls it.
 test("a native app's own view is a box naming hosts/android.java's method and its inputs (L235)", { skip }, async () => {
   const { Lang } = await import("../../ters/src/lang/dsl.ts");
   const { LIBRARY } = await import("../../ters/src/lang/library.ts");
   const { hostCName } = await import("../../ters/src/lang/hosts.ts");
   const { HTML_V } = await import("../../ters/src/lang/std.ts");
   const k = new Lang(LIBRARY.code);
-  const maps = k.effect("Maps", [["map view", [["zoom", () => k.tref("type.int")], ["place", () => k.tref("type.string")], ["height", () => k.tref("type.number")]], () => k.tref("std.html")]]);
+  const maps = k.effect("Maps", [["map view", [["zoom", () => k.tref("type.int")], ["place", () => k.tref("type.string")], ["tall", () => k.tref("type.number")]], () => k.tref("std.html")]]);
   const main = k.def("main");
   k.define(main, k.thunk(() => k.call(HTML_V.element, k.lit("div"), k.list(), k.list(k.call(maps.op["map view"], k.int(3), k.lit("Ankara"), k.lit(300))))));
   const dir = mkdtempSync(join(tmpdir(), "native-view-"));
