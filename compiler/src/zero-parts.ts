@@ -30,7 +30,7 @@
 // Then each value is held in a record of only its masked parts (L43f2,
 // narrowing below): half the time of every part, all told.
 
-import { changesTypes, readValue, readsIn, typesOf } from "./ir-again.ts";
+import { changesTypes, readValue, readsIn, settle, typesOf } from "./ir-again.ts";
 import type { Id } from "../../ters/src/model.ts";
 import { algebrasOf, type Algebra } from "../../ters/src/lang/grades.ts";
 import { EMBEDDING } from "../../ters/src/lang/std.ts";
@@ -348,14 +348,14 @@ const readsKept = keptMap<string, Reads>();
 export const ZP = { again: 0, read: 0 };
 // A function's expressions in the order a walk meets them, and each one's
 // first place.
-const walkOf = new WeakMap<SFunc, { at: SExpr[]; place: Map<SExpr, number> }>();
+const walkOf = new WeakMap<SExpr, { at: SExpr[]; place: Map<SExpr, number> }>();
 function walked(f: SFunc) {
-  let w = walkOf.get(f);
+  let w = walkOf.get(f.body);
   if (!w) {
     const at: SExpr[] = [], place = new Map<SExpr, number>();
     const go = (e: SExpr) => { if (!place.has(e)) place.set(e, at.length); at.push(e); kids(e).forEach(go); };
     go(f.body);
-    walkOf.set(f, (w = { at, place }));
+    walkOf.set(f.body, (w = { at, place }));
   }
   return w;
 }
@@ -378,6 +378,9 @@ function sameFn(a: unknown, b: unknown, ta: Map<object, string>, tb: Map<object,
 
 function zeroPartsIn(ir0: CoreIR, roots: number[], algebras: Map<Id, Algebra>): { ir: CoreIR; copies: number; dropped: number } {
   const ir: CoreIR = { ...ir0, funcs: inlineLeaves(ir0.funcs.map(unshared(algebras))) };
+  // (A body that says what the last compile's said, the same object: its
+  // reads below are known to be of the same without a look through it.)
+  settle(`zero parts ${roots.join(" ")}`, ir);
   const funcs = ir.funcs;
   // The last compile's reads, where its types and algebras are these.
   const types = typesOf(ir), algebrasNow = [...algebras.keys()].sort().join(" ");

@@ -65,11 +65,37 @@ function foldOf(ir: CoreIR, g: number): Fold | null {
 
 const callsItself = (e: SExpr, g: number): boolean => (e.k === "call" && e.fn === g) || kids(e).some((x) => callsItself(x, g));
 // The functions a function that calls itself calls, at any depth.
-const calls = (e: SExpr, out: Set<number>): Set<number> => { if (e.k === "call") out.add(e.fn); kids(e).forEach((x) => calls(x, out)); return out; };
 function loopsReach(funcs: CoreIR["funcs"]): Set<number> {
-  const out = new Set<number>(), callees = funcs.map((g) => calls(g.body, new Set()));
+  const out = new Set<number>(), callees = funcs.map((g) => opsOf(g.body).calls);
   const go = (i: number) => { for (const j of callees[i]) if (!out.has(j)) { out.add(j); go(j); } };
   funcs.forEach((_, i) => { if (callees[i].has(i)) go(i); });
+  return out;
+}
+
+// What a body does by name, read once: the runtime's functions, the
+// functions called, and those with the ones it makes closures of.
+interface Ops { rts: Set<string>; calls: Set<number>; fns: Set<number> }
+const opsKept = new WeakMap<SExpr, Ops>();
+function opsOf(body: SExpr): Ops {
+  let o = opsKept.get(body);
+  if (o) return o;
+  opsKept.set(body, (o = { rts: new Set(), calls: new Set(), fns: new Set() }));
+  const w = (e: SExpr): void => {
+    if (e.k === "rt") o!.rts.add(e.fn);
+    else if (e.k === "call") { o!.calls.add(e.fn); o!.fns.add(e.fn); }
+    else if (e.k === "closure") o!.fns.add(e.fn);
+    kids(e).forEach(w);
+  };
+  w(body);
+  return o;
+}
+// The functions that may touch an array of a: with one in a local or as
+// the answer, or a function of the runtime's on one, and those that call
+// such a function. The others columns leave as they are.
+function touching(funcs: SFunc[], a: AType, ofA: (fn: string) => boolean): Set<number> {
+  const at = new Set<number>(), out = new Set<number>();
+  funcs.forEach((f, i) => { if (isArray(f.result, a) || f.locals.some((t) => isArray(t, a)) || [...opsOf(f.body).rts].some(ofA)) { at.add(i); out.add(i); } });
+  funcs.forEach((f, i) => { if (!out.has(i)) for (const j of opsOf(f.body).calls) if (at.has(j)) { out.add(i); break; } });
   return out;
 }
 
@@ -79,8 +105,7 @@ function reached(ir: CoreIR, roots: number[]): Set<number> {
   const go = (i: number) => {
     if (seen.has(i)) return;
     seen.add(i);
-    const w = (e: SExpr) => { if (e.k === "call" || e.k === "closure") go(e.fn); kids(e).forEach(w); };
-    w(ir.funcs[i].body);
+    opsOf(ir.funcs[i].body).fns.forEach(go);
   };
   roots.forEach(go);
   return seen;
@@ -192,7 +217,7 @@ export function columns(ir: CoreIR, roots: number[], opts: { plain?: boolean; wh
     if (rts) return rts;
     rts = new Map();
     live = reached(ir, roots);
-    ir.funcs.forEach((f, i) => { const w = (e: SExpr) => { if (e.k === "rt") { let s = rts!.get(e.fn); if (!s) rts!.set(e.fn, (s = new Set())); s.add(i); } kids(e).forEach(w); }; w(f.body); });
+    ir.funcs.forEach((f, i) => { for (const fn of opsOf(f.body).rts) { let s = rts!.get(fn); if (!s) rts!.set(fn, (s = new Set())); s.add(i); } });
     return rts;
   };
   for (const a of ir.arrays) {
@@ -260,7 +285,8 @@ function stored(ir: CoreIR, a: AType, r: RType | DType, roots: number[], whole: 
     if (sent.some((s) => kernels!.has(s))) { if (typeof process !== "undefined" && process.env.COLUMNS_WHY) console.error("columns:", r.name, "kept rows, sent to the GPU in", funcs[i].name); return false; }
   }
   for (const i of live) if (worth?.has(i)) { fnNow = funcs[i]; funcs[i].body = inTurn(funcs[i].body); }
-  const now = [...live].some((i) => worth?.has(i)) ? reached(work, roots) : live;
+  const run = [...live].some((i) => worth?.has(i)) ? reached(work, roots) : live;
+  const near = touching(funcs, a, ofA), now = new Set([...run].filter((i) => near.has(i)));
 
   // Small functions given an item, or making one to put, put in place.
   for (const i of now) {
@@ -534,6 +560,7 @@ function stored(ir: CoreIR, a: AType, r: RType | DType, roots: number[], whole: 
     };
     f.body = unread(go(f.body));
   }
+  for (const i of run) if (!near.has(i)) funcs[i].body = unreadKept(funcs[i].body);
   // WebAssembly (plain) has a column's make, length, check, reads and
   // writes (wasm.ts COL_FN); an array needing more stays rows there.
   if (plain) { const more = (e: SExpr): boolean => (e.k === "rt" && e.fn.endsWith(suffix) && /^array\.c(slice|of|rows|build|front|copy|push)\./.test(e.fn)) || kids(e).some(more); if (funcs.some((g) => more(g.body))) return false; }
@@ -543,6 +570,21 @@ function stored(ir: CoreIR, a: AType, r: RType | DType, roots: number[], whole: 
   const narrow = leaves.some((l) => l.narrow);
   if (whole || narrow) ir.asColumns = new Map(ir.asColumns).set(a.index, { ...(whole ? { leaves: leaves.map((l) => l.t) } : {}), ...(narrow ? { narrow: leaves.map((l) => !!l.narrow) } : {}) });
   return true;
+}
+
+// unread of a body no array of the type is in, the same object where
+// nothing goes.
+const unreadOf = new WeakMap<SExpr, SExpr>();
+let gone = 0;
+function unreadKept(body: SExpr): SExpr {
+  let r = unreadOf.get(body);
+  if (!r) {
+    gone = 0;
+    const u = unread(body);
+    unreadOf.set(body, (r = gone ? u : body));
+    unreadOf.set(r, r);
+  }
+  return r;
 }
 
 // A let of a column's read (or a local) that nothing reads, gone: the
@@ -559,7 +601,9 @@ function unread(e: SExpr): SExpr {
     (v.k === "if" && read(v.cond) && read(v.then) && read(v.else)) ||
     (v.k === "let" && read(v.value) && read(v.body));
   const cheap = read(x.value);
-  return cheap && !found(x.body, (y) => y.k === "local" && y.i === x.i) ? x.body : x;
+  if (!cheap || found(x.body, (y) => y.k === "local" && y.i === x.i)) return x;
+  gone++;
+  return x.body;
 }
 
 // The pushes of loops building an array of a by pushes from an empty one
