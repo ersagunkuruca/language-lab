@@ -39,6 +39,8 @@ const LONG_MS = 200;
 // that runs away stops there, with room for the collection after (the
 // long list below: a 1,377 ms task, what it made collected).
 const PAGE_LONG_MS = 1500;
+// A large definition's graph placed by the browser (bigDef, below).
+const BIG_DEF_MS = 300;
 // The places whose row moves or bounds them, not built yet.
 const KNOWN: Record<string, string> = {};
 
@@ -138,9 +140,13 @@ function longList(): Place {
 
 // Spacetime's largest definition opened: its graph and blocks were drawn
 // in one task (251 ms, E319h measured), and drawn again with each worker's
-// answer (445, 438 and 339 ms tasks before E319k's second step).
+// answer (445, 438 and 339 ms tasks before E319k's second step). Its values
+// come after it is drawn and change its nodes' sizes, so its graph is drawn
+// once more, and the browser places all 6,700 elements in one task: 180 to
+// 240 ms of it, whether they went in at once or a part a frame (L440). It
+// has a limit of its own for that.
 function bigDef(): Place {
-  return { name: "opening a large definition", file: exampleFile("spacetime", "Big definition", () => {}), open: (q) => openDef(q, "rapidity picture") };
+  return { name: "opening a large definition", file: exampleFile("spacetime", "Big definition", () => {}), open: (q) => openDef(q, "rapidity picture"), longMs: BIG_DEF_MS };
 }
 
 // An example copied and changed, as the file the editor opens.
