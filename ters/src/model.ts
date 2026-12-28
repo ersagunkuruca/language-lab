@@ -1227,6 +1227,23 @@ export function parentLookup(code: Code): (id: Id) => Id | undefined {
   const below = under;
   return (id) => { if (mine.has(id)) return mine.get(id); const p = below(id); return p !== undefined && !from.changed.has(p) ? p : undefined; };
 }
+// The refs to f in a version and those under it, each version's own read
+// once. In no set order, and one a version hides may be named still: read
+// again by its id.
+const ownRefs = new WeakMap<object, Map<Id, Id[]>>();
+export function refsTo(nodes: Record<Id, Node>, f: Id): Id[] {
+  const out = new Set<Id>();
+  for (let at: Record<Id, Node> | undefined = nodes; at; at = nodesUnder(at)) {
+    let m = ownRefs.get(at);
+    if (!m) {
+      m = new Map();
+      for (const id of ownNodeIds(at)) { const n = at[id]; if (n?.kind === "ref") { let rs = m.get(n.target); if (!rs) m.set(n.target, (rs = [])); rs.push(id); } }
+      ownRefs.set(at, m);
+    }
+    for (const id of m.get(f) ?? []) out.add(id);
+  }
+  return [...out];
+}
 // The ids of the nodes `keep` picks, `kind` naming the pick. For a derived
 // program: its base's (scanned once), those still there and still picked,
 // and the changed nodes picked (E103d: a whole check of each palette offer
