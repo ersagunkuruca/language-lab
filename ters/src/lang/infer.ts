@@ -4280,6 +4280,8 @@ export function inferEdited(before: Code, next: Code, names: Names, info: Info, 
     if (gone > 0) for (const id of nodeIds(before.nodes)) if (next.nodes[id] === undefined) { changed.add(id); if (changed.size > most) return null; if (--gone === 0) break; }
     derivedFrom(next, before, changed, noneGone);
   }
+  // Nothing changed (a comment's edit): the same check.
+  if (!changed.size) return info;
   const defs = new Set(next.defs), library = new Set(opts.library ?? []);
   const up = { before: scanningOnLayer(before, () => parentLookup(before)), next: parentLookup(next) };
   const defOf = (id: Id): Id | undefined => {

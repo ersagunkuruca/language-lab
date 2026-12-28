@@ -1,11 +1,14 @@
-// How long a compile takes after an edit (the incremental compile, plan
-// doc "Incremental compile after edits", part 1): a program compiled once,
-// then each of a few of its number literals changed in turn, the edited
-// program checked over the last check (infer.ts inferEdited, as the editor
-// does) and compiled again, timed by stage. compiler/test/edits.test.ts
+// How long a compile takes after an edit (the compiler as cached queries,
+// C415, docs/design/targets/QUERIES-2026-12-20.md): a program compiled once,
+// then a few edits of each kind in turn, the edited program checked over
+// the last check (infer.ts inferEdited, as the editor does) and compiled
+// again, timed by stage. The kinds: a comment (the same code given again),
+// a number literal's value, and a definition's body (a number n written
+// add(n, 0)). compiler/test/edits.test.ts
 // checks that each such compile prints what a fresh one does.
 // Run: node ters/bench/edits.ts [program …] (default machine), EDITS=<n>
-// literals (default 4), REP=<n> rounds over them.
+// edits of each kind (default 4), REP=<n> rounds over them, KINDS=<some of
+// comment,number,body>.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { infer, inferEdited, cacheChecks, type Info } from "../src/lang/infer.ts";
@@ -13,7 +16,7 @@ import { CheckCache } from "../src/lang/check-cache.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { loadProgram } from "../src/lang/load.ts";
 import { representationsIn } from "../src/lang/represent.ts";
-import { onLayer, replace, subtree, type Code, type Id } from "../src/model.ts";
+import { copyNodes, onLayer, parentOf, replace, subtree, type Code, type Id } from "../src/model.ts";
 import { represented } from "../cli/represented.ts";
 import { lowerCore, moduleTags } from "../../compiler/src/core-js.ts";
 
@@ -55,6 +58,29 @@ export function edited(code: Code, lit: Id, round: number): Code {
   return out;
 }
 
+// The program with the number literal `lit` written add(lit, 0): an edit of
+// the body it is in. `at` names the new nodes, for a second such edit.
+export function bodyEdited(code: Code, lit: Id, at = "zz"): Code {
+  const p = parentOf(code, lit)!;
+  const nodes = copyNodes(code.nodes);
+  const [f, z, c] = ["f", "z", "c"].map((x) => at + x);
+  nodes[f] = { id: f, kind: "ref", target: "builtin.arith.add" } as never;
+  nodes[z] = { id: z, kind: "lit", value: 0, of: (code.nodes[lit] as { of?: string }).of } as never;
+  nodes[c] = { id: c, kind: "call", fn: f, args: [lit, z] } as never;
+  const par = { ...(nodes[p.parent] as unknown as Record<string, unknown>) };
+  if (p.slot === "args") { const a = [...(par.args as string[])]; a[p.index!] = c; par.args = a; } else par[p.slot] = c;
+  nodes[p.parent] = par as never;
+  const next: Code = { nodes, defs: code.defs };
+  onLayer(next, LIBRARY.code);
+  return next;
+}
+// The same program as other objects, as an edit of a comment leaves it.
+export function commented(code: Code): Code {
+  const next: Code = { nodes: copyNodes(code.nodes), defs: code.defs };
+  onLayer(next, LIBRARY.code);
+  return next;
+}
+
 if (import.meta.main) {
   const names = process.argv.slice(2).length ? process.argv.slice(2) : ["machine"];
   const n = +(process.env.EDITS ?? 4), rep = +(process.env.REP ?? 1);
@@ -63,24 +89,25 @@ if (import.meta.main) {
     if (!dir) { console.log(name, "not found"); continue; }
     const p = loadProgram(dir);
     const main = p.named("main"), own = p.own.defs;
-    let last = compile(p.code, p.pres.names, p.options, main, own);
-    let code = p.code;
     const lits = literalEdits(p.code, own);
     const step = Math.max(1, Math.floor(lits.length / n));
-    const sum: Times = { check: 0, choice: 0, lower: 0, print: 0 };
-    let count = 0;
-    for (let r = 0; r < rep; r++) for (let i = 0; i < lits.length && i / step < n; i += step) {
-      const next = edited(code, lits[i], r);
-      const h0 = CC.hits, m0 = CC.misses;
-      const got = compile(next, p.pres.names, p.options, main, own, { code, info: last.info });
-      // CCLOG=1: the groups each recompile found kept, and those it checked.
-      if (process.env.CCLOG) console.error(`groups kept ${CC.hits - h0}, checked ${CC.misses - m0}`);
-      for (const k of Object.keys(sum) as (keyof Times)[]) sum[k] += got.times[k];
-      count++;
-      code = next;
-      last = got;
+    for (const kind of (process.env.KINDS ?? "comment,number,body").split(",")) {
+      let code = p.code, last = compile(code, p.pres.names, p.options, main, own);
+      const sum: Times = { check: 0, choice: 0, lower: 0, print: 0 };
+      let count = 0;
+      for (let r = 0; r < rep; r++) for (let i = 0; i < lits.length && i / step < n; i += step) {
+        const next = kind === "comment" ? commented(code) : kind === "number" ? edited(code, lits[i], r) : bodyEdited(code, lits[i], `zz${count}`);
+        const h0 = CC.hits, m0 = CC.misses;
+        const got = compile(next, p.pres.names, p.options, main, own, { code, info: last.info });
+        // CCLOG=1: the groups each recompile found kept, and those it checked.
+        if (process.env.CCLOG) console.error(`groups kept ${CC.hits - h0}, checked ${CC.misses - m0}`);
+        for (const k of Object.keys(sum) as (keyof Times)[]) sum[k] += got.times[k];
+        count++;
+        code = next;
+        last = got;
+      }
+      const ms = (x: number) => Math.round(x / count);
+      console.log(`${name}, ${kind}: ${count} edits, per recompile check ${ms(sum.check)} choice ${ms(sum.choice)} lower ${ms(sum.lower)} print ${ms(sum.print)} total ${ms(sum.check + sum.choice + sum.lower + sum.print)} ms`);
     }
-    const ms = (x: number) => Math.round(x / count);
-    console.log(`${name}: ${count} edits, per recompile check ${ms(sum.check)} choice ${ms(sum.choice)} lower ${ms(sum.lower)} print ${ms(sum.print)} total ${ms(sum.check + sum.choice + sum.lower + sum.print)} ms`);
   }
 }

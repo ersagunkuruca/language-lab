@@ -5,6 +5,8 @@
 // so the next compile starts fresh (compiler/test/edits.test.ts compares
 // the two). `TERS_KEEP_NOTHING=1` keeps nothing at all.
 
+import { Queries } from "./queries.ts";
+
 const all = new Set<{ clear(): void }>();
 const nothing = typeof process !== "undefined" && !!process.env?.TERS_KEEP_NOTHING;
 
@@ -14,5 +16,12 @@ export function keptMap<K, V>(): Map<K, V> {
   if (nothing) m.set = function () { return this; };
   all.add(m);
   return m;
+}
+// A query store kept across compiles (queries.ts), emptied with the rest.
+export function keptStore(): Queries {
+  const db = new Queries();
+  if (nothing) db.keep = false;
+  all.add(db);
+  return db;
 }
 export function forgetKept(): void { for (const m of all) m.clear(); }
