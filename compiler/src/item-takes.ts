@@ -95,6 +95,13 @@ function shapes(ir: CoreIR) {
 // The checks distinctTakes puts around a function's reads and replaces:
 // the two indices they find differ in the check's `then`.
 const distinct = new WeakMap<SExpr, [SExpr, SExpr]>();
+// Those checks, where a pass made them again (sexpr.ts replaceNodes).
+export function movedChecks(by: ReadonlyMap<SExpr, SExpr>): void {
+  for (const [was, now] of by) {
+    const at = distinct.get(was);
+    if (at) distinct.set(now, [by.get(at[0]) ?? at[0], by.get(at[1]) ?? at[1]]);
+  }
+}
 
 // plain: a type holding nothing written in place (holders.ts).
 export function itemTakes(ir: CoreIR, plain: (t: LType | undefined) => boolean): ItemTakes {

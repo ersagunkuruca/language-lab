@@ -21,6 +21,7 @@
 // compile-time dependencies; access paths in alias analysis (Landi and
 // Ryder 1992).
 
+import { replaceNodes } from "./sexpr.ts";
 import { CONS, LIST } from "../../ters/src/lang/std.ts";
 import { CELL_OPS } from "../../ters/src/lang/std.ts";
 import type { CoreIR, DType, LType, SExpr } from "./scalar.ts";
@@ -108,15 +109,15 @@ export function trackReads(ir: CoreIR): number {
   const { key, reads } = readsKey(ir);
   const was = keptReads.get(key);
   if (was && was.fns.length === reads.length) {
-    was.fns.forEach((f, i) => { if (f !== null) reads[i].fn = f; });
+    replaceNodes(ir, new Map(was.fns.flatMap((fn, i) => (fn === null ? [] : [[reads[i] as SExpr, (x: SExpr) => ({ ...x, fn }) as SExpr] as const]))));
     return was.n;
   }
-  const n = trackReadsIn(ir);
+  const moved = trackReadsIn(ir), n = moved.size ? [...new Set(reads)].filter((e) => moved.has(e)).length : 0;
   if (keptReads.size >= 4) keptReads.clear();
-  keptReads.set(key, { fns: reads.map((e) => (e.fn === READ ? null : e.fn)), n });
+  keptReads.set(key, { fns: reads.map((e) => { const now = moved.get(e); return now?.k === "rt" && now.fn !== READ ? now.fn : null; }), n });
   return n;
 }
-function trackReadsIn(ir: CoreIR): number {
+function trackReadsIn(ir: CoreIR): Map<SExpr, SExpr> {
   const sites = new Map<SExpr, number>();
   const needs: (Set<string> | null)[] = [];
   // The places a formula's answer holds as they are, by read.
@@ -348,22 +349,22 @@ function trackReadsIn(ir: CoreIR): number {
       for (let i = 0; i < ir.funcs.length; i++) { const r = call(i, ir.funcs[i].params.map(() => NONE)); if (formulas.has(i)) keep(r); else need(r, false); }
       results = next;
       if (!changed) break;
-      if (round === 49) return 0;
+      if (round === 49) return new Map();
     }
   } catch (e) {
     // Too deep for the stack is given up as past NESTED is (I1400): the
     // reads stay whole, the same meaning at another speed.
-    if (e instanceof GiveUp || e instanceof RangeError) return 0;
+    if (e instanceof GiveUp || e instanceof RangeError) return new Map();
     throw e;
   }
-  let n = 0;
+  const to = new Map<SExpr, (e: SExpr) => SExpr>();
   for (const [e, o] of sites) {
     const keys = needs[o];
     if (!keys || e.k !== "rt") continue;
-    e.fn = `readPaths:${keys.size ? [...keys].join(",") : "="}${kept[o].size ? `|${[...kept[o]].join(",")}` : ""}`;
-    n++;
+    const fn = `readPaths:${keys.size ? [...keys].join(",") : "="}${kept[o].size ? `|${[...kept[o]].join(",")}` : ""}`;
+    to.set(e, (x) => ({ ...x, fn }) as SExpr);
   }
-  return n;
+  return replaceNodes(ir, to);
 }
 
 class GiveUp extends Error {}
