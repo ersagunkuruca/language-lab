@@ -143,8 +143,11 @@ test("the liquid's grains stay on the GPU through a frame's eight steps, nothing
   const program = join(dir, "flowing");
   cpSync(liquid, program, { recursive: true });
   const file = built(program, true), browser = await browsed();
-  try {
+  // And with no script of its own to start workers from, as the editor's
+  // preview runs a page (G33a): a map held on the GPU goes there all the same.
+  try { for (const preview of [false, true]) {
     const page = await browser.newPage();
+    if (preview) await page.addInitScript(() => Object.defineProperty(Document.prototype, "currentScript", { get: () => null }));
     const wrong: string[] = [];
     page.on("console", (m: { type(): string; text(): string }) => { if (m.type() === "error") wrong.push(m.text()); });
     await page.addInitScript(() => {
@@ -173,5 +176,6 @@ test("the liquid's grains stay on the GPU through a frame's eight steps, nothing
     assert.ok(seen.sent.every((r) => r < 6), `sent after ${seen.sent.join(" ")} runs`);
     // A frame's steps go on together, so it waits for the GPU at most once.
     assert.ok(seen.reads <= seen.runs / 49 + 3, `${seen.runs} runs, ${seen.reads} waits`);
-  } finally { await browser.close(); }
+    await page.close();
+  } } finally { await browser.close(); }
 });
