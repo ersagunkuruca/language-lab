@@ -91,3 +91,22 @@ test("two counts added aren't a count: fibonacci into a map past 2^62 runs nativ
   const r = spawnSync(out, [], { encoding: "utf8" });
   assert.equal(r.stdout, "19740274219868223167\n", r.stderr);
 });
+
+// I5002: spectral-norm's inner loops count with int64_ts, and give them to
+// `entry` as they are, put in place there. It took tagged Ints, whose
+// seven operations were over half the program's time.
+test("a loop's counts go untagged to a function computing on them (spectral-norm, I5002)", () => {
+  const ex = join(import.meta.dirname, "../gaps/kernels-spectral-norm"), out = join(mkdtempSync(join(tmpdir(), "untagged-")), "spectral");
+  const made = spawnSync(process.execPath, [ters, "native", ex, "-o", out], { encoding: "utf8" });
+  assert.equal(made.status, 0, made.stderr);
+  const c = readFileSync(`${out}.c`, "utf8");
+  assert.match(c, /static LAB_INLINE double lab_entry_untagged\(int64_t p0, int64_t p1\) \{/);
+  for (const loop of ["row_times", "column_times"]) {
+    const at = c.search(new RegExp(`lab_${loop}_from_counted(_b)?\\([^)]*\\) \\{`)), body = c.slice(at, c.indexOf("\n}\n", at));
+    assert.ok(at > 0, loop);
+    assert.match(body, /lab_entry_untagged\(p\d, p\d\)/, loop);
+  }
+  const native = spawnSync(out, ["40"], { encoding: "utf8" }), run = spawnSync(process.execPath, [ters, "run", ex, "40"], { encoding: "utf8" });
+  assert.equal(native.stdout, run.stdout);
+  assert.match(native.stdout, /^1\.27/);
+});

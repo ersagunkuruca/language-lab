@@ -7464,6 +7464,10 @@ for spectral-norm, 1.12 s for mandelbrot (three runs each).
    integers, but calls `entry` with tagged Ints, whose seven operations
    each check for a big number. How much of the 5 times that is hasn't been
    measured.
+   **Fixed (2026-12-28).** Measured by hand first: plain integers were over
+   half of the time. `entry` now runs on them where its caller's counts
+   are plain, and is put in place in the loop: 1.89 s to 0.85 s on one core
+   (user time, on a busy machine), about 3 times C.
 4. **BK4, `flatten` of a map (I5003).** Mandelbrot written as
    `flatten(map(rows, row))` stays on one core (1.16 s). As a map to arrays
    and then a flatten it uses four (0.40 s), which is how

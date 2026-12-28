@@ -512,6 +512,20 @@ test("a function only computing on Ints runs on int64s, and as written past them
   sameAndFreed(build(lowered), work, (i, xs) => first(r.call(r.value(lowered.funcs[i].def), ...xs))!, (i) => lowered.funcs[i].name);
 });
 
+// I5002: a product halved, and a division that answers 0 at 0 by another
+// function. A product past the small range starts again as written.
+test("spectral-norm's entry runs on int64s, and as written past them, with the evaluator's answers (I5002)", { skip }, () => {
+  const p = load("../../compiler/gaps/kernels-spectral-norm");
+  const lowered = lowerScalar(p.code, p.info, p.pres.names, p.own.defs, { data: true });
+  untaggedFunctions(lowered);
+  assert.ok(lowered.funcs.some((g) => g.name === "entry untagged"));
+  const entry = lowered.funcs.findIndex((g) => g.name === "entry" && !g.inner), r = makeRunner(p.code, p.info, { print: () => {} });
+  // The last pairs make the divisor 0: i + j = -1 and i = -1.
+  const xs = [0n, 1n, 7n, -3n, 2499n, 1n << 30n, 1n << 31n, 1n << 40n, (1n << 61n) - 1n, -(1n << 61n), 1n << 70n];
+  const work: [number, Value[]][] = [...xs.flatMap((x) => xs.map((y): [bigint, bigint] => [x, y])), [-1n, 0n] as [bigint, bigint], [-1n, 1n] as [bigint, bigint]].map((a) => [entry, a.map(norm)]);
+  sameAndFreed(build(lowered), work, (i, a) => first(r.call(r.value(lowered.funcs[i].def), ...a))!, (i) => lowered.funcs[i].name);
+});
+
 test("fractions in C: the evaluator's answers in lowest terms, past 2⁶⁴ too, none at a zero bottom, and every cell freed", { skip }, () => {
   const p = fractions();
   const lowered = lowerScalar(p.code, p.info, p.names, Object.values(p.defs), { data: true });

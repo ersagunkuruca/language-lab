@@ -144,6 +144,8 @@ function mulAdd(args: SExpr[]): { x: SExpr; k: SExpr; c: SExpr } | null {
 }
 const VALUE_FN: Record<string, string> = { "int.add": "i64.addv", "int.sub": "i64.subv", "int.mul": "i64.mulv", "int.bitAnd": "i64.and" };
 class Not extends Error {}
+// The most steps of a function put in place where a loop calls it.
+const SHORT = 16;
 // `total` (WebAssembly): the copy is no partial function, even where the
 // loop is (it may not finish, so it may be stopped): nothing in a round
 // fails, so it runs as a loop there (wasm.ts selfTail), and a round that
@@ -231,8 +233,15 @@ export function untaggedFunctions(ir: CoreIR): number {
   const n0 = ir.funcs.length, bodies = ir.funcs.map((f) => f.body);
   const selfCalls = (i: number) => { let yes = false; (function walk(e: SExpr) { if (e.k === "call" && e.fn === i) yes = true; kids(e).forEach(walk); })(bodies[i]); return yes; };
   const intFn = (i: number) => { const f = ir.funcs[i]; return i < n0 && !f.inner && f.params.length > 0 && f.params.every((t) => t === "int") && (f.result === "int" || f.result === "f64") && !selfCalls(i); };
+  // A function that only computes on Float64s (`divided or`), called with
+  // some made from Ints: starting again after it changes nothing.
+  const FLOATS = new Set(["num", "bool", "local", "op", "if", "let", "attempt", "fail"]);
+  const onlyFloats = (j: number): boolean => {
+    const f = ir.funcs[j], plain = (e: SExpr): boolean => FLOATS.has(e.k) && kids(e).every(plain);
+    return f.result === "f64" && !f.partial && !f.spends && f.params.every((t) => t === "f64") && plain(f.body);
+  };
   let made = 0;
-  const copies: number[] = [];
+  const copies: number[] = [], untagged = new Map<number, number>(), short = new Set<number>();
   for (let i = 0; i < n0; i++) {
     if (!intFn(i)) continue;
     const f = ir.funcs[i], g = ir.funcs.length;
@@ -275,6 +284,13 @@ export function untaggedFunctions(ir: CoreIR): number {
         steps++;
         return { k: "rt", fn: "i64.mod", args: [atom(e.args[0], env, lets, stack), by] };
       }
+      // A product shifted down (wide-products.ts): one past the small range
+      // starts again as written, which has the product whole.
+      if (e.k === "rt" && e.fn === "int.mulShift" && e.args.length === 3 && e.args[2].k === "int" && e.args[2].v >= 0n && e.args[2].v < 62n) {
+        steps += 2;
+        const product = named({ k: "rt", fn: "i64.mulv", args: [atom(e.args[0], env, lets, stack), atom(e.args[1], env, lets, stack)] }, lets);
+        return { k: "rt", fn: "i64.shr", args: [product, lit(e.args[2])] };
+      }
       if (e.k === "rt" && e.fn === "int.shiftDown" && e.args.length === 2 && e.args[1].k === "int" && e.args[1].v >= 0n && e.args[1].v < 62n) { steps++; return { k: "rt", fn: "i64.shr", args: [atom(e.args[0], env, lets, stack), lit(e.args[1])] }; }
       if (e.k === "if" && e.t === "int") return { k: "if", cond: test(e.cond, env, lets, stack), then: own(e.then, env, stack, val), else: own(e.else, env, stack, val), t: "i64" };
       if (e.k === "let" && e.value.k !== "lambda") {
@@ -302,7 +318,7 @@ export function untaggedFunctions(ir: CoreIR): number {
       if (e.k === "rt" && e.fn === "int.toNumber" && e.args.length === 1) { steps++; const lets: Lets = []; return wrap(lets, { k: "rt", fn: "i64.toNumber", args: [atom(e.args[0], top, lets, [i])] }); }
       if (e.k === "local" && e.i < f.params.length) throw new Not();
       if (e.k === "num" || e.k === "bool" || e.k === "local") return e;
-      if (e.k === "op" || e.k === "if" || (e.k === "let" && f.locals[e.i] === "f64")) return mapKids(e, fl);
+      if (e.k === "op" || e.k === "if" || (e.k === "let" && f.locals[e.i] === "f64") || (e.k === "call" && !e.cps && onlyFloats(e.fn))) return mapKids(e, fl);
       throw new Not();
     };
     let body: SExpr;
@@ -313,12 +329,25 @@ export function untaggedFunctions(ir: CoreIR): number {
     if (steps < 2) continue;
     ir.funcs.push({ ...f, name: `${f.name} untagged`, inner: true, params: f.params.map(() => "i64"), locals, body, bail: g + 1 });
     copies.push(g);
+    untagged.set(i, g);
+    if (steps <= SHORT) short.add(g);
     ir.funcs.push({ ...f, name: `${f.name} as written`, inner: true });
     const cond = f.params.map((_, j): SExpr => ({ k: "rt", fn: "i64.small", args: [{ k: "local", i: j }] })).reduce((a, b) => ({ k: "op", op: "and", args: [a, b] }));
     const go: SExpr = { k: "call", fn: g, tail: true, args: f.params.map((_, j): SExpr => ({ k: "rt", fn: "i64.unbox", args: [{ k: "local", i: j }] })) };
     ir.funcs[i] = { ...f, body: { k: "if", cond, then: go, else: f.body, t: f.result } };
     made++;
   }
+  // A call given a loop's counts (untaggedLoops) goes to the copy at once
+  // (I5002: spectral-norm's `entry`, once a step of its inner loop), and a
+  // short one is put in place there (c.ts `near`): cc at -O2 left it a call,
+  // 1.14 s and not 0.80.
+  const count = (a: SExpr) => small(a) || (a.k === "rt" && a.fn === "i64.box");
+  const enter = (e: SExpr): SExpr => {
+    const g = e.k === "call" && !e.cps && e.args.every(count) ? untagged.get(e.fn) : undefined;
+    if (g !== undefined && short.has(g)) ir.funcs[g].near = true;
+    return g === undefined || e.k !== "call" ? mapKids(e, enter) : { ...e, fn: g, args: e.args.map((a): SExpr => (a.k === "rt" ? a.args[0] : { k: "rt", fn: "i64.lit", args: [a] })) };
+  };
+  if (untagged.size) for (const f of ir.funcs) f.body = enter(f.body);
   // A Float64 made from an int64 needs no check that it is finite.
   if (copies.length && !envSet("NO_FINITE")) finiteChecks(ir, copies);
   return made;
