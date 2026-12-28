@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { pickedFrom, problemsOf, type Meta } from "./injections.ts";
 
@@ -31,4 +32,10 @@ test("every entry has a patch and names tests that exist", () => {
     for (const t of m.tests) assert.ok(existsSync(join(top, t)), `${id}: ${t}`);
     assert.ok(!/^\+\+\+ b\/.*\/test\//m.test(readFileSync(join(here, id, "injection.patch"), "utf8")), `${id} touches a test`);
   }
+});
+
+// A patch that stopped applying was only seen by the next Nightly (L433).
+test("every patch still applies: when one doesn't, derive it again on the tree as it is", () => {
+  const here = join(import.meta.dirname, "injections"), top = join(import.meta.dirname, "../..");
+  for (const id of readdirSync(here)) execFileSync("git", ["apply", "--check", join(here, id, "injection.patch")], { cwd: top });
 });
