@@ -1,6 +1,7 @@
 {"11l30tesj9b8ic9t0e1g50jnp6": "π.",
 "1ssa59omqha5jn8bfclan0il2a": "The energy between b and each of os.",
 "2r9l312lo3fl4lqdisubc4uvse": "A body: where it is, how fast it goes, and its mass.",
+"3b09bc06riiav9115b7m1hjnqr": "Each two bodies after they pulled each other for a step of dt, from body i with body j on. Each pair is worked out once.",
 "3l15sj81cbqi4ak9acpqu7bgtm": "The pull of o on b over a step of dt; a body doesn't pull itself.",
 "8638bvmb6fodcn1pcpudqhuiqk": "The energy of the bodies.",
 "cceq8l0i22h744h3ebaq51h9nu": "b moved by its velocity.",
@@ -11,4 +12,7 @@
 "p8hgcdo753e3sd5uh0ckpsrgl8": "Jupiter, Saturn, Uranus and Neptune.",
 "puuhaj8jvjvmedmttllblbaer9": "A planet, its speed a day turned to a year's and its mass given in suns.",
 "qfulskpc6jfu8ojkcalusldau1": "b after every body in os has pulled it.",
-"soisa52auu4aud0pe81n33vrg8": "The sun's mass, in units where gravity is 1."}
+"r2p18uq5ki3rfrogpadr48iuft": "b sped up by so much of (dx, dy, dz).",
+"rtmcp6vkad6fpbsh7buo5lru88": "The bodies from the i-th on moved by their velocities.",
+"soisa52auu4aud0pe81n33vrg8": "The sun's mass, in units where gravity is 1.",
+"vmprltgvvv2s1e7o8clbatfcrv": "The bodies after n steps."}
