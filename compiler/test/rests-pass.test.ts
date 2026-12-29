@@ -1,8 +1,7 @@
 // Effects step 4b (I845, rests.ts): an effect whose cases keep the rest,
 // call it before doing more, or drop it, is lowered to plain code in
-// continuation-passing style: a rest is a closure. The default since step
-// 4d3b (TERS_NO_RESTS turns it off). Each program
-// runs on the evaluator, compiled JavaScript, WASI and native C, the same.
+// continuation-passing style: a rest is a closure. On since step 4d3b.
+// Each program runs on the evaluator, compiled JavaScript, WASI and native C, the same.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
