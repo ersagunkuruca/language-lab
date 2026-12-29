@@ -66,6 +66,9 @@ export interface Problem { id: Id; message: string; missing?: { iface: Id; type:
 // their types as they are rather than fresh copies.
 export interface HoleInfo { expected: Type; scope: { id: Id; type: Type }[]; row: Row; group: Id[] }
 
+// Whether a call always has an answer, the definitions whose bodies said
+// so, and whether each function met there was said to search.
+export interface SignsSaid { always: boolean; read: ReadonlySet<Id>; searches: ReadonlyMap<Id, boolean> }
 export interface Info {
   typeOf: Map<Id, Type>;
   schemes: Map<Id, Scheme>;
@@ -97,6 +100,11 @@ export interface Info {
   // only its type, so a check kept by types (check-cache.ts) holds it only
   // while that body is the same (I387). By call, the callee.
   byBody?: Map<Id, Id>;
+  // What the sign rules (signs.ts) said of calls by reading other
+  // definitions: x / speed always has an answer while speed's body isn't
+  // 0, which its type doesn't say. A check kept by types asks again once
+  // what was read has changed (check-cache.ts, I3003).
+  bySigns?: Map<Id, SignsSaid>;
   // Calls given one tuple for several inputs, f(p) for f(x, y) (L128).
   spread?: Set<Id>;
   // Each input that is a function of n inputs given for a function of one
@@ -534,6 +542,31 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   let modes: ReturnType<typeof analyzer> | undefined;
   let signs: ReturnType<typeof signAnalysis> | undefined;
   const builtinSearches = new Map<Id, boolean>();
+  // Whether a definition, builtin or operation a call names may give no answer.
+  const searches = (f: Id): boolean => {
+    const sc = info.schemes.get(f);
+    if (sc) return sc.type.t === "fn" && (s.resolveRow(sc.type.eff).effs.includes(CHOICE) || !!sc.effectsAt?.length);
+    const k = code.nodes[f]?.kind;
+    if (k === "def") return true;
+    // An interface's operation searches when its type says it
+    // may (Reading's read number has no answer at "x": I473); a
+    // data type's field is read, and a case is built.
+    if (k === "field") { const ty = code.nodes[(code.nodes[f] as NodeOf<"field">).type]; return ty?.kind === "tfun" && !!ty.effects?.includes(CHOICE); }
+    if (k === "variant") return false;
+    // A builtin's own type says it, read once, on a Subst of its
+    // own: cloning the program's for it cost seconds (C67e).
+    if (!builtinSearches.has(f)) { const sig = SIGS[f]?.(new Subst()); builtinSearches.set(f, !sig || (sig.t === "fn" && sig.eff.effs.includes(CHOICE))); }
+    return builtinSearches.get(f)!;
+  };
+  // Whether a call always has an answer by its inputs' signs: a partial
+  // builtin's, or a definition's whose only Choice is one's (L125b). The
+  // callees must be checked already.
+  const askSigns = (id: Id): SignsSaid => {
+    const g = (signs ??= signAnalysis(code)), f = code.nodes[(code.nodes[id] as NodeOf<"call">).fn], met = new Map<Id, boolean>();
+    const { result, read } = g.reading(() => (f?.kind === "ref" && PARTIAL[f.target] ? g.answered(id) : g.totalCall(id, (d) => { const yes = searches(d); met.set(d, yes); return yes; })));
+    return { always: result, read: read ?? new Set(), searches: met };
+  };
+  const always = (id: Id): boolean => { const said = askSigns(id); if (said.read.size) (info.bySigns ??= new Map()).set(id, said); return said.always; };
   let parentOf: ((id: Id) => Id | undefined) | undefined;
   // Solves waiting on their givens' types (L38), and whether one turned out
   // to be in whole numbers, so the program is checked again with it so.
@@ -1314,7 +1347,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       else for (const c of calls) unifyRowAt(c.at, c.e, c.around);
     }
   };
-  const cached = (opts.cache ?? defaultCache)?.begin({ code, info, s, deps, layer, opts, valueDefs, typeDefs: code.defs.filter((d) => isTypeDef(d)) });
+  const cached = (opts.cache ?? defaultCache)?.begin({ code, info, s, deps, layer, opts, searches, askSigns, valueDefs, typeDefs: code.defs.filter((d) => isTypeDef(d)) });
   for (const group of groups) {
     current = group;
     if (cached?.take(group)) continue;
@@ -2007,13 +2040,12 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         // `/`, `sqrt`, `log`, `^` and `mod` have no answer at some inputs,
         // so Choice, unless the inputs here are known to be fine (L125b).
         if (fr.t === "fn" && given?.kind === "ref" && PARTIAL[given.target]) {
-          signs ??= signAnalysis(code);
           const r = s.resolveRow(fr.eff);
           // An interface's operation (Division's divide) takes its Choice
           // once its type is known (Subst.effectsAt): answered here, it
           // never does.
           const later = s.effectsAt.findIndex((e) => e.at === given.id);
-          if ((r.effs.includes(CHOICE) || later >= 0) && signs.answered(id)) {
+          if ((r.effs.includes(CHOICE) || later >= 0) && always(id)) {
             if (later >= 0) s.effectsAt.splice(later, 1);
             fr = { ...fr, eff: { ...r, effs: r.effs.filter((e) => e !== CHOICE) } };
             info.answered!.add(id);
@@ -2029,23 +2061,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           // over(1, 4) at a Float64 said unhandled Choice, where x / d ran).
           const later = s.effectsAt.some((e) => e.at === given.id && e.iface === DIVISION);
           if (r.effs.includes(CHOICE) || later) {
-            signs ??= signAnalysis(code);
-            const searches = (f: Id): boolean => {
-              const sc = info.schemes.get(f);
-              if (sc) return sc.type.t === "fn" && (s.resolveRow(sc.type.eff).effs.includes(CHOICE) || !!sc.effectsAt?.length);
-              const k = code.nodes[f]?.kind;
-              if (k === "def") return true;
-              // An interface's operation searches when its type says it
-              // may (Reading's read number has no answer at "x": I473); a
-              // data type's field is read, and a case is built.
-              if (k === "field") { const ty = code.nodes[(code.nodes[f] as NodeOf<"field">).type]; return ty?.kind === "tfun" && !!ty.effects?.includes(CHOICE); }
-              if (k === "variant") return false;
-              // A builtin's own type says it, read once, on a Subst of its
-              // own: cloning the program's for it cost seconds (C67e).
-              if (!builtinSearches.has(f)) { const sig = SIGS[f]?.(new Subst()); builtinSearches.set(f, !sig || (sig.t === "fn" && sig.eff.effs.includes(CHOICE))); }
-              return builtinSearches.get(f)!;
-            };
-            if (signs.totalCall(id, searches)) {
+            if (always(id)) {
               if (later) s.effectsAt = s.effectsAt.filter((e) => !(e.at === given.id && e.iface === DIVISION));
               fr = { ...fr, eff: { ...r, effs: r.effs.filter((e) => e !== CHOICE) } }; info.answered!.add(id);
             }

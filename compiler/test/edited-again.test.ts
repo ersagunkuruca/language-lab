@@ -5,7 +5,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { loadProgram } from "../../ters/src/lang/load.ts";
+import { Lang } from "../../ters/src/lang/dsl.ts";
+import { S } from "../../ters/src/lang/std.ts";
+import { B } from "../../ters/src/prelude.ts";
+import { base, baseNames, loadProgram } from "../../ters/src/lang/load.ts";
 import { copyNodes, holdsAll, isCall, nodesCutFrom, nodesOfKind, onLayer, parentOf, refsTo, replace, subtree, type Code, type Id } from "../../ters/src/model.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
 import { INT, NUMBER } from "../../ters/src/lang/types.ts";
@@ -87,4 +90,29 @@ test("whether a cut-out program holds the library is known without asking for th
   assert.equal(holdsAll(p.code.nodes, LIBRARY.code.nodes), true);
   for (const nodes of [cut, copyNodes(cut)]) assert.equal(holdsAll(nodes, LIBRARY.code.nodes), false);
   assert.equal(missed.size, 0);
+});
+
+// speed's type is the same at 0, but x / speed has no answer then: the
+// last compile's `share`, which divides without asking, isn't it (I3003).
+test("a divisor's definition edited to 0 and back is a division that may have no answer and back", () => {
+  const k = new Lang(), speed = k.def("speed"), share = k.def("share"), root = k.def("main");
+  let number = "";
+  k.define(speed, k.fn(["w"], (w) => k.if(k.call(S.less, k.call(B.sin, w), k.lit(0.5)), k.call(B.mul, (number = k.lit(5.5)), k.call(B.exp, w)), k.call(B.exp, k.call(B.sin, w)))));
+  k.define(share, k.fn(["x"], (x) => k.call(S.first, k.thunk(() => k.call(B.div, x, k.call(speed, x))), k.thunk(() => k.lit(-1.5)))));
+  k.define(root, k.fn(["y"], (y) => k.list(k.call(share, y), k.call(share, k.lit(2.5)))));
+  const code = base(k.code), names = { ...baseNames(), ...k.names }, mine = [speed, share, root];
+  onLayer(code, LIBRARY.code);
+  const made = (c: Code) => { forgetKept(); return compile(c, names, {}, root, mine); };
+  const at = (value: number) => { const c = replace(code, number, () => ({ ...code.nodes[number], value }) as never); onLayer(c, LIBRARY.code); return c; };
+  let was = code, last = made(code);
+  const falls = [/-1\.5/.test(last.text)], texts: string[] = [], values = [0, 7.5, 0];
+  for (const v of values) {
+    const next = at(v);
+    last = compile(next, names, {}, root, mine, { code: was, info: last.info });
+    was = next;
+    texts.push(last.text);
+    falls.push(/-1\.5/.test(last.text));
+  }
+  assert.deepEqual(falls, [false, true, false, true], "the fallback is there only at 0");
+  for (const [i, v] of values.entries()) assert.equal(texts[i], made(at(v)).text, `speed at ${v}`);
 });

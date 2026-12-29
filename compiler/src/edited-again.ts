@@ -27,6 +27,7 @@ import { bodiesRead, type BodiesRead } from "../../ters/src/lang/bodies-read.ts"
 import { firstsRead, forgetFirstsRead, type FirstsRead } from "../../ters/src/lang/first-arms.ts";
 import { interfaceOps, waysIn } from "../../ters/src/lang/ways.ts";
 import { keptMap } from "../../ters/src/kept.ts";
+import { LIBRARY } from "../../ters/src/lang/library.ts";
 
 export type Prepared = { code: Code; info: Info; names: Names };
 // What a stage tells besides: the ids of nodes (`rounded`, `reads`), kept
@@ -137,6 +138,7 @@ function again(place: string, { given: was, out, firsts, read }: Kept, now: Prep
   if (text !== schemeText(wasSc.type, was.info.subst) || info.divergent.has(edited) !== was.info.divergent.has(edited)) return "another type";
   if (text.includes(JSON.stringify(CHOICE))) return "it chooses";
   if (shapeOf(code, edited) !== shapeOf(was.code, edited)) return "a value made a function";
+  if (answersElsewhere(was, now, edited)) return "another's call answers or not by its body";
   if (how.others && (how.others(was, edited) || how.others(now, edited) || how.others(out, edited))) return "others read its body";
   const at = edited;
   // The definitions whose searches read it are tried again with it: none
@@ -160,6 +162,19 @@ function again(place: string, { given: was, out, firsts, read }: Kept, now: Prep
   if (gone.length && typeof made !== "string") { const reached = dependenciesOfAll(made.code, roots), owner = ownerOfTypeParts(made.code); if (gone.some((t) => !reached.has(owner.get(t) ?? t))) return "it reaches less"; }
   if (typeof made !== "string") tracks.set(made.code, { over: out.code, edited });
   return made;
+}
+
+// Whether a call in another definition is known to have an answer now and
+// wasn't, or the other way: x / speed is while speed isn't 0, which
+// speed's body says, not its type (signs.ts, I3003).
+function answersElsewhere(was: Prepared, now: Prepared, edited: Id): boolean {
+  const a = was.info.answered, b = now.info.answered;
+  if (a === b) return false;
+  for (const d of now.code.defs) {
+    if (d === edited || LIBRARY.code.nodes[d] || !now.code.nodes[d]) continue;
+    for (const id of subtreeKept(now.code, d)) if (now.code.nodes[id].kind === "call" && !a?.has(id) !== !b?.has(id)) return true;
+  }
+  return false;
 }
 
 // Whether a definition is a function as written, and one with results.
