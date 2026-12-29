@@ -34,7 +34,8 @@ export function checkOf(e: SExpr): number | null {
   return e.k === "if" && e.then.k === "op" && e.then.op === "stop" ? askedOf(e) : null;
 }
 // `if not ((l - l) = 0) then …`, a check that needn't stop: scalar.ts `kept`
-// puts an overflow in as another value (I2013).
+// puts an overflow in as another value (I2013), `unlessCarried` goes on with
+// it (I2014).
 function askedOf(e: SExpr): number | null {
   if (e.k !== "if" || !e.check) return null;
   const c = e.cond;
