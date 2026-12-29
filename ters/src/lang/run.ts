@@ -2199,30 +2199,40 @@ export const definedAs = (v: Value): Id | undefined => (typeof v === "function" 
 // Shows values as this program's `show any` does (L205c): a type of the
 // program's own with a Shown implementation shows its own way. Made once
 // per check, used for every value.
-export function showerFor(code: Code, info: Info, names: Names): (v: Value, asNumber?: boolean) => string {
+// `room`: how many characters are wanted. Once they're written the parts
+// left are skipped, so the start of a big value costs no more than a small
+// one (I9005). It ends at 0 or under where the text may stop short, and
+// that many characters from its start are as the whole text has them.
+export type Room = { left: number };
+export function showerFor(code: Code, info: Info, names: Names): (v: Value, asNumber?: boolean, room?: Room) => string {
   const shown = makeRunner(code, info, { print: () => {}, names }).shown;
-  return (v, asNumber = false) => showValue(v, code, names, asNumber, shown);
+  return (v, asNumber = false, room) => showValue(v, code, names, asNumber, shown, room);
 }
-export function showValue(v: Value, code: Code, names: Names, asNumber = false, shown?: (v: Data) => string | undefined): string {
-  const go = (x: Value) => showValue(x, code, names, asNumber, shown);
-  if (shown && typeof v === "object" && v !== null && typeof v !== "function" && "tag" in v) { const t = shown(v); if (t !== undefined) return t; }
-  if (typeof v === "bigint") return String(v);
-  if (typeof v === "number") return v - v === 0 ? floatText(v) : overflowed();
-  if (typeof v === "string") return JSON.stringify(v);
-  if (typeof v === "function") return nodeOf(v) ? "<cell>" : "<function>";
-  if (v.tag === ARRAY_TAG) return `array [${v.fields.slice(1).map((x) => go(x)).join(", ")}]`;
-  if (v.tag === CONS || v.tag === NIL) return `[${fromList(v).map((x) => go(x)).join(", ")}]`;
+export function showValue(v: Value, code: Code, names: Names, asNumber = false, shown?: (v: Data) => string | undefined, room?: Room): string {
+  const leaf = (t: string) => { if (room) room.left -= t.length; return t; };
+  const parts = (xs: Value[]) => {
+    const out: string[] = [];
+    for (const x of xs) { if (room && room.left <= 0) break; out.push(showValue(x, code, names, asNumber, shown, room)); }
+    return out.join(", ");
+  };
+  if (shown && typeof v === "object" && v !== null && typeof v !== "function" && "tag" in v) { const t = shown(v); if (t !== undefined) return leaf(t); }
+  if (typeof v === "bigint") return leaf(String(v));
+  if (typeof v === "number") return leaf(v - v === 0 ? floatText(v) : overflowed());
+  if (typeof v === "string") return leaf(JSON.stringify(v));
+  if (typeof v === "function") return leaf(nodeOf(v) ? "<cell>" : "<function>");
+  if (v.tag === ARRAY_TAG) return `array [${parts(v.fields.slice(1) as Value[])}]`;
+  if (v.tag === CONS || v.tag === NIL) return `[${parts(fromList(v))}]`;
   // Rational, Complex and Fixed show through their Shown (the prelude's,
   // given as `shown`); without it they show as what they're built from,
   // ratio(1, 3), which parseValue reads back (a seed, L205). Algebraic is
   // host code, with no Shown of its own.
-  if (v.tag === ALGEBRAIC_V) return Alg.show(algebraicOf(v));
+  if (v.tag === ALGEBRAIC_V) return leaf(Alg.show(algebraicOf(v)));
   // An Extended number reads as the number, or −∞ and +∞, through its own
   // Shown (the prelude's, C139).
   // A tuple reads as its type does, (1, "a") for an (Int, Text) (L143).
-  if (TUPLE_TAG.test(v.tag)) return `(${v.fields.map((x) => go(x)).join(", ")})`;
-  const name = names[v.tag] ?? v.tag;
-  return v.fields.length ? `${name}(${v.fields.map((x) => go(x)).join(", ")})` : name;
+  if (TUPLE_TAG.test(v.tag)) return `(${parts(v.fields as Value[])})`;
+  const name = leaf(names[v.tag] ?? v.tag);
+  return v.fields.length ? `${name}(${parts(v.fields as Value[])})` : name;
 }
 const TUPLE_TAG = /^std\.tuple[2-8]\.tuple$/;
 // The name of the case a value was made by (std.ts CASE_NAME): "" for a

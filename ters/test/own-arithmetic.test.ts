@@ -154,6 +154,30 @@ test("the editor's shower shows a type's own values through its Shown, others as
   assert.equal(show({ tag: "std.list.cons", fields: [{ tag: version, fields: [3, 1] }, { tag: "std.list.nil", fields: [] }] }), "[3.1]");
   assert.equal(show({ tag: "std.list.cons", fields: [7, { tag: "std.list.nil", fields: [] }] }), "[7]");
 });
+// The start of a big value costs what's written of it, not the whole of it
+// (I9005: Liquid's tank of 32,768 grains, in full on every wire, held the
+// editor for 45 s), and reads as the whole does.
+test("the start of a long value is written without the rest", async () => {
+  const { shower, startOf } = await import("../../editor/shown.ts");
+  let version!: Id;
+  const p = program((k, V) => {
+    version = V.v.version;
+    const text = k.def("version text");
+    k.define(text, k.fn(["v"], (v) => k.match(v, [{ variant: V.v.version, names: ["m", "n"], body: ([m, n]) => k.text(k.call(INT_OPS.show, m), k.lit("."), k.call(INT_OPS.show, n)) }])));
+    k.define(k.def("shown at version"), k.call(SHOWN_V, k.x(text)));
+  });
+  const show = shower(p.code, p.info, p.names);
+  let read = 0;
+  const one = (i: number) => Object.defineProperty({ tag: version }, "fields", { get: () => (read++, [i, 1]) }) as unknown as Value;
+  const listOf = (n: number) => { let xs: Value = { tag: "std.list.nil", fields: [] }; for (let i = n; i > 0; i--) xs = { tag: "std.list.cons", fields: [one(i), xs] }; return xs; };
+  const start = startOf(show, listOf(32768), 100);
+  assert.ok(start.startsWith("[1.1, 2.1, 3.1,") && start.length === 101 && start.endsWith("…"), start);
+  assert.ok(read < 500, `${read} reads of its items for 100 characters`);
+  for (const v of [listOf(40), { tag: "std.tuple2.tuple", fields: [listOf(9), listOf(30)] } as Value, "a text longer than a few"] as Value[]) {
+    const all = show(v);
+    for (const most of [1, 7, 20, 60, all.length, all.length + 5]) assert.equal(startOf(show, v, most), all.length > most ? `${all.slice(0, most)}…` : all, `${most} of ${all}`);
+  }
+});
 const at = (p: { code: { defs: Id[] }; names: Record<string, string> }, n: string) => p.code.defs.find((d) => p.names[d] === n)!;
 
 // compare and sort go through a type's Ordered (L204g): a priority whose
