@@ -62,7 +62,7 @@ import { nodesOfKindIn, steadied, dependencies, dependenciesOfAll, nodesOfKind, 
 import { bindsOf, bodyOf, withBodies } from "./uses.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { readAllBodies } from "../../ters/src/lang/bodies-read.ts";
-import { answeredStill, onEdited, sameProgram } from "./edited-again.ts";
+import { answeredStill, onEdited, sameProgram, type Prepared } from "./edited-again.ts";
 import type { Info, Options } from "../../ters/src/lang/infer.ts";
 import { ARRAY, TABLE, HASH_SET, CELL, CELLS, UPDATE, CHOICE, CONSOLE, DIVERGE, FILES, INT, NUMBER, PATH as PATH_T, STRING, BUILTIN_EFFECTS, OverMap, Subst, type Row, type Type } from "../../ters/src/lang/types.ts";
 import { RELEASE_V, VERDICT_V, LOG_OP, FILE_OPS, KEPT_FILES, OPEN_FILE, ABORT, ABORT_OP, CHECK, CHECK_OP, ALGEBRAIC_V, ARRAY_OPS, TABLE_OPS, HASH_SET_OPS, BOOL, CASE_NAME, RANDOM, RANDOM_OP, CELL_OPS, COMPARE, CONS, EXTENDED_V, FALSE, INT_OPS, IO, NIL, NONE, NOW_OP, ASK_PERMISSION_OP, PERMISSIONS, ENV_OP, ENVIRONMENT, MY_LOCALE_OP, MY_ZONE_OP, MY_LATENCY_OP, SETTINGS, OPTIONAL, ORDER_V, PAIR_V, S, SET, SHOW_ANY, ORDERED, SOME, TEXT_OPS, TRUE, ZONE_OPS } from "../../ters/src/lang/std.ts";
@@ -962,7 +962,8 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     ({ code, names, info } = staged);
     st = staged;
     const whole = code;
-    const made = onEdited(`derivatives ${roots.join(" ")}`, { code, info, names }, roots, (p, roots) => {
+    const derives = (c: Code) => nodesOfKind(c, "ref").some((n) => n.target === S.derivative || n.target === S.gradient || n.target === S.valueAndGradient);
+    const derived = (given: Prepared) => onEdited(`derivatives ${roots.join(" ")}`, given, roots, (p, roots) => {
     let { code, info, names } = p;
     const rounded: Id[] = [];
     // The passes so far carry the types of the nodes they made rather than
@@ -972,7 +973,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // (A page has no `process`: the editor's shaders couldn't draw, I219.)
     if (typeof process === "undefined" || !process.env?.NO_VERIFY) info = vouched(code, info, names, p.code === whole);
     // (What is made of a derivative is read off the body of what it is of.)
-    if (nodesOfKind(code, "ref").some((n) => n.target === S.derivative || n.target === S.gradient || n.target === S.valueAndGradient)) readAllBodies();
+    if (derives(code)) readAllBodies();
     // Then derivative(f) of a function written right there becomes the code
     // of its derivative (derive.ts), checked again, so the GPU gets exact
     // slopes as plain arithmetic. The partials it calls (∂scene/∂x …) are
@@ -1013,6 +1014,11 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     }
     return { code, info, names, rounded };
     });
+    // A derivative is made by the numbers in a body (a power's). Where none
+    // is taken only the check reads them: an edit of one takes the last
+    // answer (literals-again.ts).
+    const given = { code, info, names };
+    const made = derives(code) ? derived(given) : overLiterals(`derivatives ${roots.join(" ")}`, { ...given, rounded: [] as Id[] }, () => derived(given));
     ({ code, info, names } = made);
     st.rounded.push(...made.rounded);
     fronts.set(severalTypes, { code, info, names, rounded: [...st.rounded] });

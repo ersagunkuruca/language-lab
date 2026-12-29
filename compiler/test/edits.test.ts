@@ -78,7 +78,7 @@ test("machine: an edit of a number takes the choice again, as a fresh compile pr
   const got = compile(next, p.pres.names, p.options, main, own, { code: p.code, info: first.info });
   assert.equal(choicesAgain, was + 1, "the choice was made again");
   // So are lowering's front steps, as many as it takes (literals-again.ts).
-  assert.equal(stepsAgain, steps + 4, "lowering's front, its handlers, its prepared steps and the passes before lowering were made again");
+  assert.equal(stepsAgain, steps + 5, "lowering's front, its handlers, its prepared steps, its derivatives (it takes none) and the passes before lowering were made again");
   // And the passes after the scalar lowering (ir-again.ts).
   assert.equal(passesAgainCount, passes + 1, "the passes after lowering were taken again");
   forgetKept();
