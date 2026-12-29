@@ -30,7 +30,7 @@ const MODERATE = 2 ** 1000, MOD = 1 << 20;
 const tiny = (x: SExpr) => x.k === "num" && Math.abs(x.v) <= 2 ** 940;
 
 // `if not ((l - l) = 0) then stop … else e`: the shape scalar.ts `fin` makes.
-function checkOf(e: SExpr): number | null {
+export function checkOf(e: SExpr): number | null {
   if (e.k !== "if" || !e.check) return null;
   const c = e.cond;
   if (c.k !== "op" || c.op !== "not") return null;

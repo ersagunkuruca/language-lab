@@ -7511,6 +7511,12 @@ the same within noise):
   without). The version before is `kernels-nbody-map`.
 - spectral-norm was 0.58 s on one core and 0.31 s by default. While its
   counts are below 2^30 the loop runs without overflow checks (I2005).
+- mandelbrot on one core was 1.10 s, and is 0.98 s since its loop asks
+  whether a sum is finite only when it isn't below the bound (I2007). C
+  took 0.78 s beside it. The table is from before that.
+- What is left of nbody is two checks a step: comparing its counts with the
+  array's length, and asking whether a divisor is 0 or infinite. Taken out
+  by hand they are worth 8% and 9%, which gives 0.26 s.
 
 Not run: Blood's figures for whole tools (its grep, jq and image decoders
 against others), which have no Ters twin, and its 0.2 s check after an edit
