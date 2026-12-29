@@ -55,8 +55,11 @@ typedef struct { lab_cell h; uint32_t n, chars; uint8_t *p; lab_cell *base; uint
 #define LAB_TB(t) (((lab_text *)(t))->p)
 #define LAB_TN(t) (((lab_text *)(t))->n)
 static const int64_t lab__max = ((int64_t)1 << 62) - 1, lab__min = -((int64_t)1 << 62);
-static inline lab_int lab_int_dup(lab_int x) { if (!LAB_IS_SMALL(x)) lab_dup((lab_cell *)LAB_BIG(x)); return x; }
-static inline void lab_int_drop(lab_int x) { if (!LAB_IS_SMALL(x)) lab_drop((lab_cell *)LAB_BIG(x)); }
+// A big one's count is kept out of line, so a loop over small ones stays small.
+static LAB_COLD void lab__big_dup(lab_int x) { lab_dup((lab_cell *)LAB_BIG(x)); }
+static LAB_COLD void lab__big_drop(lab_int x) { lab_drop((lab_cell *)LAB_BIG(x)); }
+static inline lab_int lab_int_dup(lab_int x) { if (!LAB_IS_SMALL(x)) lab__big_dup(x); return x; }
+static inline void lab_int_drop(lab_int x) { if (!LAB_IS_SMALL(x)) lab__big_drop(x); }
 static inline void lab_int_dec(lab_int x) { if (!LAB_IS_SMALL(x)) lab_dec((lab_cell *)LAB_BIG(x)); }
 static lab_cell *lab__text(size_t n) {
   lab_text *t = lab_new(sizeof(lab_text) + (n ? n : 1), LAB_TEXT_T, 0);
@@ -325,7 +328,9 @@ static uint32_t lab__at(const uint8_t *b, uint32_t n, int64_t k) {
   return n;
 }
 // An Int as an int64_t, a big one as ±2^63 (positions past any text).
-static int64_t lab__clamp(lab_int x) { return LAB_IS_SMALL(x) ? LAB_VAL(x) : LAB_BIG(x)->neg ? INT64_MIN : INT64_MAX; }`;
+static int64_t lab__clamp(lab_int x) { return LAB_IS_SMALL(x) ? LAB_VAL(x) : LAB_BIG(x)->neg ? INT64_MIN : INT64_MAX; }
+// An Int as a position in an array: past every array when it is big.
+static inline int64_t lab__index(lab_int k) { if (LAB_IS_SMALL(k)) return LAB_VAL(k); lab_int_drop(k); return -1; }`;
 
 const FNS: Record<string, Fn> = {
   "int.add": { uses: [], c: `static inline lab_int lab_int_add(lab_int a, lab_int b) { if (LAB_IS_SMALL(a) && LAB_IS_SMALL(b)) return lab__int64(LAB_VAL(a) + LAB_VAL(b)); return lab__addsub(a, b, 0); }` },

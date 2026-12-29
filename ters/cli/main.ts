@@ -90,6 +90,7 @@ const { chosenParts } = compiles ? await import("../../compiler/src/chosen-parts
 const { callParts } = compiles ? await import("../../compiler/src/call-parts.ts") : ({} as typeof import("../../compiler/src/call-parts.ts"));
 const { loopRecords } = compiles ? await import("../../compiler/src/loop-records.ts") : ({} as typeof import("../../compiler/src/loop-records.ts"));
 const { closureParts } = compiles ? await import("../../compiler/src/closure-parts.ts") : ({} as typeof import("../../compiler/src/closure-parts.ts"));
+const { loopPuts } = compiles ? await import("../../compiler/src/loop-puts.ts") : ({} as typeof import("../../compiler/src/loop-puts.ts"));
 const { checkedOnce } = compiles ? await import("../../compiler/src/checked-once.ts") : ({} as typeof import("../../compiler/src/checked-once.ts"));
 const { untaggedLoops, untaggedFunctions } = compiles ? await import("../../compiler/src/untagged-ints.ts") : ({} as typeof import("../../compiler/src/untagged-ints.ts"));
 const { earlyAnd } = compiles ? await import("../../compiler/src/early-and.ts") : ({} as typeof import("../../compiler/src/early-and.ts"));
@@ -401,6 +402,9 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
     // the stack than its caller was given, so fannkuch's three kept a frame
     // a round and ran out of stack.
     if (!process.env.NO_INLINE_CALLS) inlineCalls(lowered, () => false, true);
+    // And a small function replacing items of a loop's array, in that loop
+    // (I2003).
+    if (!process.env.NO_LOOP_PUTS) loopPuts(lowered);
     // And a loop's counting Ints as plain int64s (C207e, untagged-ints.ts).
     untaggedLoops(lowered);
     // And a function only computing on Ints, called (round 13 P4).

@@ -66,7 +66,7 @@ export const C_RUNTIME = ["next", "again", "grid_entry", "bytes", "mesh", "draw"
 // The prefixes this file puts a number after (lab_m3), or with true any
 // name (lab_print_ and a type's), which a program's own names must not
 // start with either (c-names.test.ts checks both lists against this file).
-export const C_OWN_PREFIXES: [string, boolean][] = [["calls_", false], ["grid_job_", false], ["sp_job", false], ["sp_rows", false], ["grid_work_", false], ["Store_t", false], ["Table_t", false], ["array_at_a", false], ["array_atb_a", false], ["array_c", true], ["array_clength_a", false], ["array_cnew_a", false], ["array_empty_a", false], ["array_first_a", false], ["array_get_a", false], ["array_getb_a", false], ["array_has_a", false], ["array_items_a", false], ["array_length_a", false], ["array_lengthb_a", false], ["array_of_a", false], ["array_ofBytes_a", false], ["array_peek_a", false], ["array_pushFront_a", false], ["array_push_a", false], ["array_rangeF_a", false], ["array_range_a", false], ["array_replaceAt_a", false], ["array_rest_a", false], ["array_slice_a", false], ["b", false], ["both_", true], ["both_alone_", true], ["both_job_", true], ["both_one_", true], ["both_quick_", true], ["both_r_", true], ["both_top_", true], ["chunks_job_", true], ["chunks_work_", true], ["host_", true], ["m", false], ["merge_t", false], ["par_", true], ["print_", true], ["range_", true], ["range_work_", true], ["read_", true], ["s", false], ["split_", true], ["table_at_t", false], ["table_atb_t", false], ["table_empty_t", false], ["table_entries_t", false], ["table_has_t", false], ["table_put_t", false], ["table_remove_t", false], ["table_size_t", false], ["together_job_", true], ["together_one_", true], ["together_quick_", true], ["together_work_", true]];
+export const C_OWN_PREFIXES: [string, boolean][] = [["calls_", false], ["grid_job_", false], ["sp_job", false], ["sp_rows", false], ["grid_work_", false], ["Store_t", false], ["Table_t", false], ["array_at_a", false], ["array_atb_a", false], ["array_open_a", false], ["array_itemOpen_a", false], ["array_itemb_a", false], ["array_putOpen_a", false], ["array_putSlow_a", false], ["open_a", false], ["opened_a", false], ["array_c", true], ["array_clength_a", false], ["array_cnew_a", false], ["array_empty_a", false], ["array_first_a", false], ["array_get_a", false], ["array_getb_a", false], ["array_has_a", false], ["array_items_a", false], ["array_length_a", false], ["array_lengthb_a", false], ["array_of_a", false], ["array_ofBytes_a", false], ["array_peek_a", false], ["array_pushFront_a", false], ["array_push_a", false], ["array_rangeF_a", false], ["array_range_a", false], ["array_replaceAt_a", false], ["array_rest_a", false], ["array_slice_a", false], ["b", false], ["both_", true], ["both_alone_", true], ["both_job_", true], ["both_one_", true], ["both_quick_", true], ["both_r_", true], ["both_top_", true], ["chunks_job_", true], ["chunks_work_", true], ["host_", true], ["m", false], ["merge_t", false], ["par_", true], ["print_", true], ["range_", true], ["range_work_", true], ["read_", true], ["s", false], ["split_", true], ["table_at_t", false], ["table_atb_t", false], ["table_empty_t", false], ["table_entries_t", false], ["table_has_t", false], ["table_put_t", false], ["table_remove_t", false], ["table_size_t", false], ["together_job_", true], ["together_one_", true], ["together_quick_", true], ["together_work_", true]];
 import { runtime } from "./wasm-rt.ts";
 import type { HostOps } from "./core-rt.ts";
 import { hostCName as hostName, type Shape } from "../../ters/src/lang/hosts.ts";
@@ -76,6 +76,7 @@ import { SITES, STOPS } from "./stops.ts";
 import { fails, isDual, isFloat32, keyList, listSteps, isArray, isTable, isData, isFn, isRecord, kids, mapKids, OPS, poolHeld, type AType, type TType, type DType, type FType, type LType, type CoreIR, type Op, type RType, type SExpr, type SFunc } from "./scalar.ts";
 import { frames } from "./frames.ts";
 import { gpuDraws, type DrawSite, type Leaf } from "./gpu-draws.ts";
+import { found } from "./sexpr.ts";
 
 // What a C compiler needs to keep the evaluator's numbers. -fwrapv: fdlibm
 // shifts signed ints past their top bit (pow's test for an odd exponent).
@@ -274,7 +275,7 @@ const COL_FN = /^array\.c(new|length|get(\d+)|set([\d_]+))\.a(\d+)$/;
 // untagged-ints.ts's ops on a loop's counts (C207e).
 const I64_FN = /^i64\.(eq|less|add|sub|addv|subv|mulv|and|shr|toNumber|box|unbox|small|lit|range|rangeSplit|muladdv|mod|walkIn)$/;
 // A count stepped past the small Ints: some 2^62 steps, never in practice.
-const I64_C = `static void lab__i64_past(void) { fflush(stdout); fputs("a count went past 2^62\\n", stderr); exit(1); }
+const I64_C = `static LAB_COLD void lab__i64_past(void) { fflush(stdout); fputs("a count went past 2^62\\n", stderr); exit(1); }
 static inline int64_t lab__i64_add(int64_t a, int64_t b) { int64_t r = a + b; if (r < lab__min || r > lab__max) lab__i64_past(); return r; }
 static inline int64_t lab__i64_sub(int64_t a, int64_t b) { int64_t r = a - b; if (r < lab__min || r > lab__max) lab__i64_past(); return r; }
 // An array walk from p by s for n rounds all in an array of length m (C336,
@@ -1789,9 +1790,14 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
     // And a loop kept apart (C336): put into its caller, gcc kept its sum
     // in memory, not a register.
     "#define LAB_APART __attribute__((noinline))",
+    "#define LAB_RARE(x) __builtin_expect(!!(x), 0)",
+    // Kept out of the loops that seldom come to it.
+    "#define LAB_COLD __attribute__((noinline, cold))",
     "#else",
     "#define LAB_INLINE inline",
     "#define LAB_APART",
+    "#define LAB_RARE(x) (x)",
+    "#define LAB_COLD",
     "#endif",
     ...(world ? [WORLD_H] : []),
     ...(entry || threads || shared ? ["#include <pthread.h>", PTHREAD_STACK] : []),
@@ -2980,6 +2986,59 @@ int main(int argc, char **argv) {
     };
   }
 
+  // The arrays a loop keeps open: an input that is an array whose items the
+  // loop reads and replaces, round after round. Each read asked again where
+  // the items are and whether they are kept as bytes, and each replace
+  // whether anyone else holds the array, though only the loop could have
+  // changed any of it (fannkuch's flips: half its time). An open array has
+  // those beside it (a struct of its own, arrayC), worked out as the loop starts and
+  // when the array itself is another; a replace that has to copy, or keep
+  // its Ints wide, brings them up to date.
+  //
+  // `alone`: the loop does nothing with the array but read it, replace its
+  // items and go round with it, or give it away as the round or the loop
+  // ends, so once nobody else holds it nobody will.
+  // Else each replace asks who holds it, as before. JavaScript's loops keep
+  // an array's buffer the same way where nothing is replaced (kept-arrays.ts).
+  type Open = { a: number; alone: boolean };
+  function opened(f: SFunc, i: number, isCounted: (j: number) => boolean): Map<number, Open> {
+    const all = new Map<number, Open>();
+    f.params.forEach((t, j) => {
+      if (!isArray(t) || !isCounted(j)) return;
+      let puts = 0, reads = 0, kept = true, alone = true;
+      const mine = (e: SExpr) => e.k === "local" && e.i === j;
+      // The array replaced any number of times, from j.
+      const put = (e: SExpr): boolean => e.k === "rt" && ARRAY_FN.exec(e.fn)?.[1] === "replaceAt" && (mine(e.args[0]) || put(e.args[0]));
+      const times = (e: SExpr): number => (mine(e) ? 1 : kids(e).reduce((n, k) => n + times(k), 0));
+      const walk = (e: SExpr): void => {
+        if (mine(e)) { alone = false; return; }
+        if (e.k === "rt" && mine(e.args[0] ?? e)) {
+          const op = ARRAY_FN.exec(e.fn)?.[1];
+          if (op === "at" || op === "get" || op === "length" || op === "replaceAt") {
+            if (op === "replaceAt") puts++; else if (op !== "length") reads++;
+            e.args.slice(1).forEach(walk);
+            return;
+          }
+        }
+        if (e.k === "call" && e.fn === i && e.tail) {
+          e.args.forEach((a, k) => { if (k === j) { if (mine(a)) return; if (!put(a)) kept = false; } walk(a); });
+          return;
+        }
+        kids(e).forEach(walk);
+      };
+      // Where a round ends: the array used once there is given away.
+      (function last(e: SExpr) {
+        if (e.k === "if") { walk(e.cond); last(e.then); last(e.else); }
+        else if (e.k === "let") { walk(e.value); last(e.body); }
+        else if (e.k === "case") { walk(e.scrut); e.arms.forEach((a) => a && last(a)); }
+        else if (times(e) === 1 && !found(e, (x) => put(x) || (x.k === "rt" && mine(x.args[0] ?? x)))) { if (!(e.k === "call" && e.fn === i && mine(e.args[j]))) kept = false; }
+        else walk(e);
+      })(f.body);
+      if (puts || (reads && kept && t.item === "int")) all.set(j, { a: t.index, alone });
+    });
+    return all;
+  }
+
   function func(f: SFunc, i: number): string {
     const loops = calls(f.body).some((x) => x.fn === i && x.tail);
     const local = (j: number) => (j < f.params.length ? `p${j}` : `l${j}`);
@@ -3028,6 +3087,9 @@ int main(int argc, char **argv) {
       if (v.k === "get" && !v.t.mutable && v.rec.k === "local" && !isCounted(v.rec.i)) return rawBytes && v.t.key === BYTES_T ? `lab__bytes_list(${local(v.rec.i)}.f${v.i})` : `${local(v.rec.i)}.f${v.i}`;
       return null;
     };
+    // The arrays a loop keeps open (below, `opened`): input to its item type's
+    // number, and whether only reads, replaces and the next round see it.
+    const open = loops && !lowered.int32 ? opened(f, i, isCounted) : new Map<number, Open>();
     // The counted locals e reads before setting them. `cap` reads the
     // closure, input 0.
     const memo = new Map<SExpr, Set<number>>();
@@ -3106,9 +3168,18 @@ int main(int argc, char **argv) {
     };
     // Going out with no answer from a point where `after` is live: drop
     // what the target won't use, then jump (or return a zero).
-    const out = (d: string, after: Set<number>): string[] => {
+    // `none`: going out because there is no answer (status 1), known here.
+    // Where every way to a label is such a one, the status is neither set
+    // nor asked about there: the mark at its end says whose it is.
+    const unsure = new Set<string>();
+    const none = (d: string, after: Set<number>): string[] => {
+      const t = targets.at(-1);
+      return [`${d}lab_st = 1;${t ? ` //${t.label}` : ""}`, ...out(d, after, true)];
+    };
+    const out = (d: string, after: Set<number>, sure = false): string[] => {
       const t = targets.at(-1);
       if (t) jumped.add(t.label);
+      if (t && !sure) unsure.add(t.label);
       const gone = [...after].filter((j) => !t?.keep.has(j)).map((j) => `${d}${drop(f.locals[j], local(j))}`);
       const temps = pending.slice(t?.pending ?? 0).filter((x) => counted(x.t)).map((x) => `${d}${drop(x.t, x.v)}`);
       return [...gone, ...temps, ...letGo(tokens, d), t ? `${d}goto ${t.label};` : f.partial ? `${d}return ${zero(f.result)};` : `${d}abort(); // no answer, and nowhere to go`];
@@ -3151,6 +3222,38 @@ int main(int argc, char **argv) {
       });
       pending.splice(mark);
       return xs;
+    }
+    // An array's position as an int64_t: a loop's count (C207e) or a
+    // literal as it is; an Int past the small ones is past any array too.
+    function index(k: SExpr, pre: string[], d: string, after: Set<number>): string {
+      if (k.k === "int" && k.v >= 0n && k.v < 1n << 32n) return `INT64_C(${k.v})`;
+      if (k.k === "rt" && k.fn === "i64.box" && k.args[0].k === "local") return local(k.args[0].i);
+      return `lab__index(${args([k], pre, d, after)[0]})`;
+    }
+    // An item of an open array replaced: in the array the loop holds, whose
+    // name is then the array changed. Null when e isn't one, or the array
+    // as it was is used after.
+    function putOpen(e: SExpr & { k: "rt" }, pre: string[], d: string, after: Set<number>): string | null {
+      const under = (x: SExpr, live: Set<number>): number => {
+        if (x.k === "local") return open.has(x.i) && !live.has(x.i) ? x.i : -1;
+        return x.k === "rt" && ARRAY_FN.exec(x.fn)?.[1] === "replaceAt" ? under(x.args[0], union(union(live, free(x.args[1])), free(x.args[2]))) : -1;
+      };
+      const [on, ...given] = e.args, bare = on.k === "local";
+      // Read by what it is given (`replace in array(p, i, p item at j)`),
+      // the array is lent for that first.
+      const j = bare ? under(on, after) : under(on, union(union(after, free(given[0])), free(given[1])));
+      if (j < 0) return null;
+      if (!bare && ex(on, pre, d, union(union(after, free(given[0])), free(given[1]))) !== local(j)) throw new Error(`C: an open array lost (${f.name})`);
+      if (!bare) pending.push({ t: f.locals[j], v: local(j) });
+      const live = bare ? union(after, new Set([j])) : after, k0 = given[0];
+      const count = k0.k === "int" || (k0.k === "rt" && k0.fn === "i64.box");
+      const xs = count ? [index(k0, pre, d, live), ...args([given[1]], pre, d, live)] : args(given, pre, d, live).map((x, n) => (n ? x : `lab__index(${x})`));
+      if (!bare) pending.pop();
+      const fn = `array.putOpen.a${open.get(j)!.a}`;
+      arrayFns.add(fn);
+      if (!open.get(j)!.alone) pre.push(`${d}o${j}.own = 0;`);
+      pre.push(`${d}${cName(fn)}(&${local(j)}, &o${j}, ${xs.join(", ")});`);
+      return local(j);
     }
     // A field of rec (data, a record or a box): rec is borrowed, the field
     // dup'd, and rec dropped if this was its last use.
@@ -3432,7 +3535,18 @@ int main(int argc, char **argv) {
           // An item at (C58l), no answer past the end: lent only while the
           // array is used after, so that no path has it to drop.
           if ((get?.[1] === "get" || get?.[1] === "length" || (get?.[1] === "at" && e.args[0].k === "local" && (!isCounted(e.args[0].i) || after.has(e.args[0].i)))) && e.args[0].k === "local") {
-            const fb = `array.${get[1] === "get" ? "getb" : get[1] === "at" ? "atb" : "lengthb"}.a${get[2]}`, j = e.args[0].i;
+            const j = e.args[0].i;
+            // The position checked here, so that a read past the end leaves
+            // at once and the others ask nothing of lab_st (fannkuch).
+            if (get[1] === "at" && !lowered.int32) {
+              const fn = `array.${open.has(j) ? "itemOpen" : "itemb"}.a${get[2]}`, t = rtType(e.fn);
+              arrayFns.add(fn);
+              let k = index(e.args[1], pre, d, after);
+              if (!/^(p\d+|l\d+|INT64_C\(-?\d+\))$/.test(k)) { const v = temp("i64"); pre.push(`${d}${v} = ${k};`); k = v; }
+              pre.push(`${d}if (LAB_RARE((uint64_t)${k} >= ${local(j)}.n)) {`, ...none(d + "  ", after), `${d}}`);
+              return stated(`${cName(fn)}(${[local(j), ...(open.has(j) ? [`o${j}`] : []), k].join(", ")})`, t, pre, d);
+            }
+            const fb = `array.${get[1] === "get" ? "getb" : get[1] === "at" ? "atb" : "lengthb"}.a${get[2]}`;
             arrayFns.add(fb);
             const kx = get[1] !== "length" ? args([e.args[1]], pre, d, after) : [];
             const c = `${cName(fb)}(${[local(j), ...kx].join(", ")})`;
@@ -3442,6 +3556,8 @@ int main(int argc, char **argv) {
             pre.push(`${d}${drop(f.locals[j], local(j))}`);
             return v;
           }
+          const put = get?.[1] === "replaceAt" ? putOpen(e, pre, d, after) : null;
+          if (put) return put;
           // A value read from a table in a local, the same way (round 13
           // P5: pond's food read at every cell around every fish, on 4
           // threads, changed the floor's shared count atomically each time).
@@ -3597,7 +3713,7 @@ int main(int argc, char **argv) {
           const c = `((${fname.get(e.t.key)})((lab_closure *)${t})->code)(${[t, ...xs].join(", ")})`;
           return e.t.partial ? checked(c, e.t.result, pre, d, after) : stated(c, e.t.result, pre, d);
         }
-        case "fail": pre.push(`${d}lab_st = 1;`, ...out(d, after)); return "0";
+        case "fail": pre.push(...none(d, after)); return "0";
         case "zero": if (e.none) pre.push(`${d}lab_none = 1;`); return zero(e.t);
         case "set": {
           // The box is borrowed; what it held is dropped.
@@ -3778,7 +3894,7 @@ int main(int argc, char **argv) {
         pre.push(`${d}default: abort();`, `${d}}`);
         return pre;
       }
-      if (e.k === "fail") return [`${d}lab_st = 1;`, ...out(d, after)];
+      if (e.k === "fail") return none(d, after);
       if (e.k === "abort") { ex(e, pre, d, after); return pre; }
       if (e.k === "handle") {
         // As an attempt for status 2 (no answer goes on out): the fuel back
@@ -3855,13 +3971,15 @@ int main(int argc, char **argv) {
           else if (e.k === "attempt") lines.push(`${d}${local(res)} = ${v};`);
           else { given = temp(typeOf(e.body, f.locals)); lines.push(`${d}${given} = ${v};`); }
         });
+        const sure = !unsure.has(label), mark = ` //${label}`;
+        for (let j = lines.length - 1; j >= 0; j--) if (lines[j].endsWith(mark)) { if (sure) lines.splice(j, 1); else lines[j] = lines[j].slice(0, -mark.length); }
         // On with an answer: what only otherwise would use goes.
         lines.push(...drops(free(e.otherwise), okFree, after, d));
         const okLines = e.k === "attempt" ? block(e.ok, to, d, after) : [give(given)];
         lines.push(...okLines);
         if (to !== "return") lines.push(`${d}goto ${done};`);
         lines.push(...at(d, label), ...(budget ? [`${d}lab_fuel = ${budget.s};`] : []));
-        lines.push(`${d}if (lab_st != 1) {`, ...out(d + "  ", keep), `${d}}`, `${d}lab_st = 0;`);
+        if (!sure) lines.push(`${d}if (lab_st != 1) {`, ...out(d + "  ", keep), `${d}}`, `${d}lab_st = 0;`);
         lines.push(...drops(keep, free(e.otherwise), after, d), ...block(e.otherwise, to, d, after));
         if (to !== "return") lines.push(`${d}${done}:;`);
         return [...pre, ...lines];
@@ -3878,6 +3996,7 @@ int main(int argc, char **argv) {
         const ts = xs.map((x, j) => (x === `p${j}` ? null : { t: temp(f.params[j]), x, j }));
         for (const t of ts) if (t) pre.push(`${d}${t.t} = ${t.x};`);
         for (const t of ts) if (t) pre.push(`${d}p${t.j} = ${t.t};`);
+        for (const t of ts) if (t && open.has(t.j)) pre.push(`${d}o${t.j} = lab_array_open_a${open.get(t.j)!.a}(p${t.j});`);
         return [...pre, `${d}continue;`];
       }
       // The last call of one of its group (`groups`): every new value
@@ -3904,7 +4023,7 @@ int main(int argc, char **argv) {
     // Inputs the body never reads are dropped as it starts.
     const unread = (d: string) => f.params.map((t, j) => (isCounted(j) && !free(f.body).has(j) ? `${d}${drop(t, `p${j}`)}` : "")).filter(Boolean);
     const body = loops
-      ? ["  for (;;) {", ...spend("    "), ...unread("    "), ...block(f.body, "return", "    ", new Set()), "  }"]
+      ? [...[...open].map(([j, o]) => (arrayFns.add(`array.open.a${o.a}`), `  lab_open_a${o.a} o${j} = lab_array_open_a${o.a}(p${j});`)), "  for (;;) {", ...spend("    "), ...unread("    "), ...block(f.body, "return", "    ", new Set()), "  }"]
       : [...spend("  "), ...unread("  "), ...block(f.body, "return", "  ", new Set())];
     // A round that left the small range, as written (C207i).
     if (f.bail !== undefined && body.some((x) => x.includes("goto lab_bail;"))) body.push("lab_bail:", `  return ${names.get(f.bail)}(${f.params.map((t, j) => (t === "i64" ? `LAB_SMALL(p${j})` : `p${j}`)).join(", ")});`);
@@ -5272,10 +5391,12 @@ static ${B} *lab__buf_a${i}(uint32_t n, int small) {
 // A copy of n items of buffer src from s (bytes still if \`small\`).
 static ${V} lab__copy_a${i}(${B} *src, uint32_t s, uint32_t n, int small) {
   ${B} *b = lab__buf_a${i}(n, small);
-  for (uint32_t k = 0; k < n; k++) ${wr("b", "b->lo + k", cp(rd("src", "s + k")))}
+  ${bytes ? `if (!small && !src->bytes) { lab_int *from = src->it + s, *to = b->it + b->lo; for (uint32_t k = 0; k < n; k++) to[k] = ${cp("from[k]")}; }
+  else ` : ""}for (uint32_t k = 0; k < n; k++) ${wr("b", "b->lo + k", cp(rd("src", "s + k")))}
   return lab__view_a${i}((lab_cell *)b, b->lo, n);
 }`];
-    const has = (op: string) => arrayFns.has(`array.${op}.a${i}`);
+    // (A replace in an open array falls back on the plain one.)
+    const has = (op: string) => arrayFns.has(`array.${op}.a${i}`) || (op === "replaceAt" && arrayFns.has(`array.putOpen.a${i}`));
     // Field by field (columns.ts, C60): a field of the item at k read; the
     // fields named written into the item at k, in place where nothing else
     // counts the buffer, else in a copy; n items made to be written so.
@@ -5378,6 +5499,36 @@ static ${V} lab__copy_a${i}(${B} *src, uint32_t s, uint32_t n, int small) {
   lab_drop(a.b);
   return r;
 }`);
+    // An array a loop keeps open (func, `opened`): where its items are, as
+    // bytes or wide, and whether nobody else holds it.
+    // (Kept as columns, which is known only once every function is
+    // printed: the plain read and replace.)
+    if (has("open") && cols) out.push(`typedef struct { int32_t own; } lab_open_a${i};
+static inline lab_open_a${i} lab_array_open_a${i}(${V} a) { (void)a; return (lab_open_a${i}){ 0 }; }`);
+    if (has("itemOpen") && cols) out.push(`static LAB_INLINE ${T} lab_array_itemOpen_a${i}(${V} a, lab_open_a${i} o, int64_t k) { (void)o; return ${cp(rd(buf("a"), "a.s + k"))}; }`);
+    if (has("putOpen") && cols) out.push(`static inline void lab_array_putOpen_a${i}(${V} *a, lab_open_a${i} *o, int64_t k, ${T} x) { (void)o; *a = lab_array_replaceAt_a${i}(*a, LAB_SMALL(k), x); }`);
+    if (has("open") && !cols) out.push(`typedef struct { ${T} *it;${bytes ? " uint8_t *by;" : ""} int32_t own; } lab_open_a${i};
+static inline lab_open_a${i} lab_array_open_a${i}(${V} a) {
+  ${B} *b = ${buf("a")};
+  return (lab_open_a${i}){ ${bytes ? "b->bytes ? 0 : b->it + a.s, b->bytes ? (uint8_t *)b->it + a.s : 0" : "b->it + a.s"}, a.b->rc == 1 };
+}`);
+    if (has("itemOpen") && !cols) out.push(`static LAB_INLINE ${T} lab_array_itemOpen_a${i}(${V} a, lab_open_a${i} o, int64_t k) { (void)a; return ${cp(bytes ? "(o.by ? LAB_SMALL(o.by[k]) : o.it[k])" : "o.it[k]")}; }`);
+    if (has("putOpen") && !cols) out.push(`typedef struct { ${V} a; lab_open_a${i} o; } lab_opened_a${i};
+static LAB_APART lab_opened_a${i} lab_array_putSlow_a${i}(${V} a, lab_int k, ${T} x) {
+  a = lab_array_replaceAt_a${i}(a, k, x);
+  return (lab_opened_a${i}){ a, lab_array_open_a${i}(a) };
+}
+static inline void lab_array_putOpen_a${i}(${V} *a, lab_open_a${i} *o, int64_t k, ${T} x) {
+  if (LAB_RARE((uint64_t)k >= a->n)) { ${dropX("x")} return; }
+  if (o->own${bytes ? " && (!o->by || LAB_IS_BYTE(x))" : ""}) {
+    ${bytes ? "if (o->by) { o->by[k] = (uint8_t)LAB_VAL(x); return; }\n    " : ""}${T} old = o->it[k];
+    o->it[k] = x;
+    ${dropX("old")} (void)old;
+    return;
+  }
+  lab_opened_a${i} r = lab_array_putSlow_a${i}(*a, LAB_SMALL(k), x);
+  *a = r.a; *o = r.o;
+}`);
     if (has("length")) out.push(`static lab_int lab_array_length_a${i}(${V} a) { lab_drop(a.b); return LAB_SMALL(a.n); }`);
     // Whether k is a position in the array, and item k as it is there,
     // no count taken (C265, peeked).
@@ -5397,6 +5548,7 @@ static ${V} lab__copy_a${i}(${B} *src, uint32_t s, uint32_t n, int small) {
   return ${cp(rd(buf("a"), "a.s + LAB_VAL(k)"))};
 }`);
     // Item k where k is known to be in the array (equal and compare's loop).
+    if (has("itemb")) out.push(`static LAB_INLINE ${T} lab_array_itemb_a${i}(${V} a, int64_t k) { return ${cp(rd(buf("a"), "a.s + k"))}; }`);
     if (has("getb")) out.push(`static inline ${T} lab_array_getb_a${i}(${V} a, lab_int k) { return ${cp(rd(buf("a"), "a.s + LAB_VAL(k)"))}; }`);
     if (has("get")) out.push(`static ${T} lab_array_get_a${i}(${V} a, lab_int k) {
   ${T} x = ${cp(rd(buf("a"), "a.s + LAB_VAL(k)"))};
