@@ -8,9 +8,10 @@ results and what they show are in GAPS.md, "Blood's kernels (2026-12-28)".
 | program | what it computes |
 |---|---|
 | `kernels-nbody` | the sun and four planets pulling each other, n steps |
+| `kernels-nbody-map` | the same as a map over the bodies, each pulled by all of them, so each pair is worked out twice |
 | `kernels-spectral-norm` | the largest singular value of an infinite matrix, from its first n rows and columns |
 | `kernels-fannkuch` | the most flips any order of n pancakes needs |
-| `kernels-fannkuch-calls` | the same as three functions that end by calling each other; crashes natively at 10 (I5000) |
+| `kernels-fannkuch-calls` | the same as three functions that end by calling each other (it crashed natively at 10 until I5000) |
 | `kernels-mandelbrot` | the Mandelbrot set n pixels wide, as a PBM file |
 | `kernels-binary-trees` | many full binary trees, made and counted |
 

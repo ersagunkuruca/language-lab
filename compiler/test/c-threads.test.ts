@@ -398,7 +398,7 @@ __attribute__((destructor)) static void said(void) { fprintf(stderr, "clock read
 `);
   const cc = spawnSync("cc", ["-shared", "-fPIC", "-o", so, shim, "-ldl"], { encoding: "utf8" });
   assert.equal(cc.status, 0, cc.stderr);
-  const b = spawnSync(process.execPath, [join(import.meta.dirname, "../../ters/cli/ters.ts"), "native", join(import.meta.dirname, "../gaps/kernels-nbody"), "-o", exe], { encoding: "utf8" });
+  const b = spawnSync(process.execPath, [join(import.meta.dirname, "../../ters/cli/ters.ts"), "native", join(import.meta.dirname, "../gaps/kernels-nbody-map"), "-o", exe], { encoding: "utf8" });
   assert.equal(b.status, 0, b.stderr);
   const steps = 20000, r = spawnSync(exe, [String(steps)], { encoding: "utf8", env: { ...process.env, LD_PRELOAD: so, TERS_WORKERS: "3" } });
   const reads = Number(/clock reads: (\d+)/.exec(r.stderr)?.[1]);
