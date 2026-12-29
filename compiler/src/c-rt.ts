@@ -301,7 +301,25 @@ static lab_cell *lab__js_string(double x) {
   if (x == 0) return lab__text_of("0", 1);
   if (x < 0) { out[k++] = '-'; x = -x; }
   if (isinf(x)) { memcpy(out + k, "Infinity", 8); return lab__text_of(out, k + 8); }
-  for (int p = 1; p <= 17; p++) { snprintf(buf, sizeof buf, "%.*e", p - 1, x); if (strtod(buf, 0) == x) break; }
+  // The numbers below a power of two are twice as close as those above it,
+  // so there the digits rounded up can read back as x where the nearest ones
+  // don't: 5.960464477539063e-8 for 2^-24 (I2009).
+  int two, up = frexp(x, &two) == 0.5;
+  for (int p = 1; p <= 17; p++) {
+    snprintf(buf, sizeof buf, "%.*e", p - 1, x);
+    if (strtod(buf, 0) == x) break;
+    if (!up) continue;
+    long long v = 0;
+    char *c = buf;
+    for (; *c != 'e'; c++) if (*c != '.') v = v * 10 + (*c - '0');
+    snprintf(buf, sizeof buf, "%llde%d", v + 1, atoi(c + 1) - (p - 1));
+    if (strtod(buf, 0) != x) continue;
+    int ten = atoi(strchr(buf, 'e') + 1);
+    char some[24];
+    int m = snprintf(some, sizeof some, "%lld", v + 1);
+    snprintf(buf, sizeof buf, "%se%d", some, ten + m - 1);
+    break;
+  }
   char dig[20];
   int nd = 0;
   char *e = buf;
