@@ -92,6 +92,7 @@ const { loopRecords } = compiles ? await import("../../compiler/src/loop-records
 const { closureParts } = compiles ? await import("../../compiler/src/closure-parts.ts") : ({} as typeof import("../../compiler/src/closure-parts.ts"));
 const { loopPuts } = compiles ? await import("../../compiler/src/loop-puts.ts") : ({} as typeof import("../../compiler/src/loop-puts.ts"));
 const { narrowLoops } = compiles ? await import("../../compiler/src/narrow-loops.ts") : ({} as typeof import("../../compiler/src/narrow-loops.ts"));
+const { lateChecks } = compiles ? await import("../../compiler/src/late-checks.ts") : ({} as typeof import("../../compiler/src/late-checks.ts"));
 const { checkedOnce } = compiles ? await import("../../compiler/src/checked-once.ts") : ({} as typeof import("../../compiler/src/checked-once.ts"));
 const { untaggedLoops, untaggedFunctions } = compiles ? await import("../../compiler/src/untagged-ints.ts") : ({} as typeof import("../../compiler/src/untagged-ints.ts"));
 const { earlyAnd } = compiles ? await import("../../compiler/src/early-and.ts") : ({} as typeof import("../../compiler/src/early-and.ts"));
@@ -413,6 +414,9 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
     // And such a loop calling such a function without their checks, where
     // its counts are small (I2005).
     if (!process.env.NO_NARROW_LOOPS) narrowLoops(lowered);
+    // And a number compared with a small one checked finite only where it
+    // isn't below it (I2007).
+    if (!process.env.NO_LATE_CHECKS) lateChecks(lowered);
     // And an array walk's range checked once as it starts (C336).
     if (!process.env.NO_CHECKED_ONCE) checkedOnce(lowered, lowered.funcs.map((_, i) => i));
     // And a loop folding a Bool with `and` stopping once it's false (C207m).
