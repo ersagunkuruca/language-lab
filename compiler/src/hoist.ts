@@ -25,7 +25,7 @@ import { freshId, parentLookup, subtree } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { OverMap, OverSet, Subst, type Row, type Type } from "../../ters/src/lang/types.ts";
-import { SIGS } from "../../ters/src/lang/std.ts";
+import { HTML_V, SIGS } from "../../ters/src/lang/std.ts";
 import { ownFlag } from "./rests.ts";
 import { envSet } from "./zero-parts.ts";
 
@@ -60,6 +60,29 @@ export function hoistInvariants(code: Code, info: Info, names: Names): { code: C
     if (n.kind === "lambda" || isUse(n) || n.kind === "hole") return false;
     return !isCall(n) || plainCall(n, false);
   });
+  // Whether input i of a call is what a page does when something happens to
+  // it: the function of `on("click", …)`, or an input a definition only
+  // hands to one (`button`'s). It runs once a click, if ever, so moving its
+  // work out does it as the page opens and keeps what it gives as long as
+  // the page is up: a liquid's Start over held a second tank, whose grains
+  // could then never stay on the GPU (I5006). Not a frame's, which runs 60
+  // times a second.
+  const handing = new Map<string, boolean>();
+  const handler = (call: Call, i: number): boolean => {
+    const f = nodes[call.fn], target = f?.kind === "ref" ? f.target : undefined;
+    if (target === undefined) return false;
+    if (target === HTML_V.on) { const event = nodes[call.args[0]]; return i === 1 && !(event?.kind === "lit" && event.value === "frame"); }
+    const d = nodes[target], lam = d?.kind === "def" && d.body ? nodes[d.body] : undefined;
+    if (lam?.kind !== "lambda" || lam.params[i] === undefined) return false;
+    const key = `${target} ${i}`, was = handing.get(key);
+    if (was !== undefined) return was;
+    handing.set(key, false);
+    const body = subtree({ nodes, defs: [] }, lam.body), uses = body.filter((x) => { const n = nodes[x]; return n.kind === "ref" && n.target === lam.params[i]; });
+    const handed = new Set(body.flatMap((x) => { const n = nodes[x]; return isCall(n) ? n.args.filter((a, j) => uses.includes(a) && handler(n, j)) : []; }));
+    const all = uses.length > 0 && uses.every((u) => handed.has(u));
+    handing.set(key, all);
+    return all;
+  };
   let hoisted = 0;
   // Each new node's type, from the nodes it was made of (I203: no check
   // again). A call's facts keyed by its id go with its contents.
@@ -90,7 +113,7 @@ export function hoistInvariants(code: Code, info: Info, names: Names): { code: C
       // body and fallback), so moving its work out saves nothing and runs
       // what a fallback may never need (C88).
       const lam = nodes[a];
-      if (lam?.kind !== "lambda" || !lam.params.length) continue;
+      if (lam?.kind !== "lambda" || !lam.params.length || handler(call, call.args.indexOf(a))) continue;
       const inside = new Set(subtree({ nodes, defs: [] }, a).filter((x) => nodes[x]?.kind === "binder"));
       lam.params.forEach((p) => inside.add(p));
       const found: Id[] = [];
