@@ -267,7 +267,9 @@ function docOfTables(m: ReturnType<typeof manifestOf>, tables: ReturnType<typeof
   // Its pins too (signatures.json, L173c), or what they give isn't known
   // (I171: machine's fields mapped).
   const signatures = all("signatures") as Pins | undefined;
-  return { ...d, names: { short: d.names.short, descriptive: all("descriptive") ?? {} }, hints: all("hints") ?? {}, ...(signatures ? { signatures } : {}) };
+  // What its decisions file holds (examplesPlugin.ts heldOfFolder).
+  const heldReps = all("held") as Record<Id, string> | undefined;
+  return { ...d, names: { short: d.names.short, descriptive: all("descriptive") ?? {} }, hints: all("hints") ?? {}, ...(signatures ? { signatures } : {}), ...(heldReps ? { heldReps } : {}) };
 }
 
 // The nested to-do outline is built in src/lang/cells-programs.ts, where

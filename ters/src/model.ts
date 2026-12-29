@@ -255,8 +255,24 @@ export function nodesOver(under: Record<Id, Node>, mine: Record<Id, Node>): Reco
 }
 export const nodesUnder = (nodes: Record<Id, Node>): Record<Id, Node> | undefined => {
   const p = Object.getPrototypeOf(nodes);
-  return p === Object.prototype || p === null ? undefined : p;
+  return p === Object.prototype || p === null || askers.has(p) ? undefined : p;
 };
+// A program cut out of a larger one, `of`: `ids` of its nodes, and
+// `missed` told each id asked for that `of` has and they hadn't (a step may
+// look for a definition nothing refers to, and do otherwise when it isn't
+// there). Its own nodes are read as any object's; only what they lack
+// reaches the asker, which gives `of`'s node: what was made is to be made
+// again with it in, and meets the rest it lacks on the way.
+const askers = new WeakSet<object>();
+export function nodesCutFrom(of: Record<Id, Node>, ids: Iterable<Id>, missed: (id: Id) => void): Record<Id, Node> {
+  const had = new Set<Id>();
+  const miss = (id: string | symbol): Node | undefined => { const n = typeof id === "string" && !had.has(id) ? of[id] : undefined; if (n) missed(n.id); return n; };
+  const asker = new Proxy(Object.create(null) as object, { get: (_, id) => miss(id), has: (_, id) => miss(id) !== undefined });
+  askers.add(asker);
+  const out: Record<Id, Node> = Object.create(asker);
+  for (const id of ids) { had.add(id); out[id] = of[id]; }
+  return out;
+}
 // A version over another may list some of its own nodes before those
 // under it (a merge of a module's nodes and then a program's: library-reps
 // withTrees): those, in order.
@@ -350,6 +366,13 @@ export function changedOver(before: Record<Id, Node>, next: Record<Id, Node>): I
 // The ids a version over another holds itself (changed, added or taken
 // out), in no set order; every id when it is over none.
 export const ownNodeIds = (nodes: Record<Id, Node>): Id[] => Object.keys(rawNodes(nodes));
+// The ids a version and those between it and `base` hold, in no set order,
+// some twice; undefined where it isn't over base.
+export function ownDownTo(nodes: Record<Id, Node>, base: Record<Id, Node>): Id[] | undefined {
+  const out: Id[] = [];
+  for (let at: Record<Id, Node> | undefined = nodes; at !== base; at = nodesUnder(at)) { if (!at) return undefined; for (const id of ownNodeIds(at)) out.push(id); }
+  return out;
+}
 // The ids whose node differs between two versions, in no set order, read
 // from the nodes each holds itself: when one sits over the other or both
 // over the same (changedOver without its order). Undefined when neither is so.

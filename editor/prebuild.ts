@@ -6,13 +6,14 @@
 // editor opens it: its folders' tables on today's ids, merged onto the
 // library (main.ts initialFor).
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import type { Code } from "../ters/src/model.ts";
+import type { Code, Id } from "../ters/src/model.ts";
 import { merge } from "../ters/src/model.ts";
 import type { Names } from "../ters/src/presentation.ts";
 import { LIBRARY } from "../ters/src/lang/library.ts";
 import { readSaved } from "../ters/src/saved.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
 import { minifiedScripts } from "../ters/cli/web.ts";
+import { placed } from "./heldPlaces.ts";
 import { compilePageProgram } from "./pageCompile.ts";
 import { buildPicture, pictureEntries } from "./picture.ts";
 import { infer, setDisplayNames, setProgramPins } from "./typed.ts";
@@ -21,7 +22,7 @@ import { whereAnswers } from "./whereAnswers.ts";
 import { exampleTables, type Manifest } from "./examplesPlugin.ts";
 import { checkedForRun, coreMain } from "./coreMain.ts";
 
-type Tables = { code?: Code; names?: Names; signatures?: Pins };
+type Tables = { code?: Code; names?: Names; signatures?: Pins; held?: Record<Id, string> };
 
 export async function prebuild(manifest: Manifest, site: string): Promise<string[]> {
   const dir = site + "prebuilt/";
@@ -37,6 +38,8 @@ export async function prebuild(manifest: Manifest, site: string): Promise<string
     // The folders' own pins (signatures.json, L173c), as the editor opens
     // the example with them (main.ts initialFor) and keys what it looks up.
     const pins = Object.assign({}, ...fs.map((f) => f.signatures ?? {})) as Pins;
+    // What it ships held (heldPlaces.ts heldIn).
+    const held = Object.assign({}, ...fs.map((f) => f.held ?? {})) as Record<Id, string>;
     // A picture (pagePanel.ts pictureSection): the drawing without the
     // evaluator's check, which the editor doesn't make.
     const entries = pictureEntries(code.defs.filter((d) => !LIBRARY.code.nodes[d]), names);
@@ -70,10 +73,10 @@ export async function prebuild(manifest: Manifest, site: string): Promise<string
     // The page as Open in a tab gives it (pagePanel.ts savedFor), from the
     // preview's compile, a page with sound's with its audio thread's (E285).
     try {
-      const made = compilePageProgram(code, names, pins, main);
-      write(prebuiltKey("page", code, { main }, pins), made);
-      write(prebuiltKey("saved", code, { main }, pins), await minifiedScripts(made.saved!));
-    } catch (e) { console.log(`prebuilt: ${m.program} didn't compile (${(e as Error).message})`); }
+      const made = compilePageProgram(code, names, pins, main, placed(Object.entries(held)));
+      write(prebuiltKey("page", code, { main }, pins, held), made);
+      write(prebuiltKey("saved", code, { main }, pins, held), await minifiedScripts(made.saved!));
+    } catch (e) { console.log(`prebuilt: ${m.program} didn't compile (${(e as Error).message})`); } finally { placed(); }
   }
   writeFileSync(dir + "index.json", JSON.stringify(keys));
   return keys;

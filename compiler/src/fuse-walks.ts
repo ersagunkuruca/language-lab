@@ -37,6 +37,7 @@
 // eliminate trees", 1990), here by the walker's shape, as fuse-steps.ts
 // does for folds.
 
+import { readBody } from "../../ters/src/lang/bodies-read.ts";
 import { freshId, isCall, subtree, subtreeKept, mapIds, type Code, type Id, type Node, type NodeOf, copyNodes, dropNode, changedOver } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { infer, inferRewritten, type Info, type Options } from "../../ters/src/lang/infer.ts";
@@ -248,6 +249,7 @@ function rewrite(code: Code, names: Names, at: Id, w: Walker, how: Made): { code
   const ref = (t: Id) => add({ kind: "ref", target: t } as Omit<Node, "id">);
   const binder = (name: string) => { const b = add({ kind: "binder" } as Omit<Node, "id">); more[b] = name; return b; };
   const callOf = (fn: Id, args: Id[], id?: Id) => add({ kind: "call", fn, args } as Omit<Node, "id">, id);
+  readBody(w.def);
   const defs = [...code.defs];
   if (how.how === "let") {
     // w(…, (λys. B)(es), …) is (λys. w(…, B, …))(es).
@@ -258,6 +260,7 @@ function rewrite(code: Code, names: Names, at: Id, w: Walker, how: Made): { code
     callOf(lam.id, e.args, at);
   } else if (how.how === "def") {
     // The definition's function copied in place, every id inside fresh.
+    readBody(how.def);
     const body = (code.nodes[how.def] as NodeOf<"def">).body!;
     const ids = new Map(subtree(code, body).map((x) => [x, freshId()] as const));
     for (const [old, now] of ids) {

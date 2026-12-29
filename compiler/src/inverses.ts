@@ -14,6 +14,7 @@
 // didn't. Specializing a function on a known function argument is old:
 // partial evaluation (Futamura, 1971; Jones, Gomard and Sestoft, 1993).
 
+import { readAllBodies } from "../../ters/src/lang/bodies-read.ts";
 import type { Bound, Code, Id, Node, NodeOf } from "../../ters/src/model.ts";
 import { dependencies, dependenciesOfAll, freshId, isCall, SCHEMA, subtree, copyNodes, dropNode, nodeIds, nodesOfKind, ownerOfTypeParts, targetsUnder } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
@@ -372,6 +373,7 @@ export function withInverses(code: Code, info: Info, names: Names, roots?: Id[])
   if (!asks.length) return { code, info, names };
   const far = roots ? unreachedInverses(code, info, roots) : new Set<Id>();
   if (asks.every((n) => far.has(n.id))) return { code, info, names };
+  readAllBodies();
   let inv = expandInverses(code, names, info, far);
   if (!inv.expanded.length) return { code, info, names };
   let checked = infer(inv.code, inv.names, undefined, info.options);

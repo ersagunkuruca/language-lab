@@ -15,8 +15,9 @@
 // through lets, the definitions it is given to and the closures that
 // capture it (C368). And the map's answers
 // from its kernel go only into that field again (through its rest, `k`,
-// and what that calls), so they can stay there too: those sites are
-// `sites`. No value holding the record goes to anything but the page's
+// and what that calls), or first to another such map, as its items or its
+// list (a liquid's step finds how crowded each grain is, then pushes them),
+// so they can stay there too: those sites are `sites`. No value holding the record goes to anything but the page's
 // cells (which hold it, and compare a list on the GPU as itself) or the
 // definitions it is given to; and no function sent away captures one.
 // A function capturing one is only called, or continued with (a map's
@@ -168,16 +169,16 @@ export function residentLists(ir: CoreIR, kernels: Record<number, GpuMap>, held:
           // each item (G32): it takes the list's buffer.
           case "closure": {
             const s = p.up && p.kid === 1 ? siteOf(p.up.e) : -1;
-            if (s >= 0 && words(s) && kernels[s].words!.list?.cap === a.kid) return !answers;
+            if (s >= 0 && words(s) && kernels[s].words!.list?.cap === a.kid) return true;
             return captured(e.fn, a.kid, answers);
           }
           case "rt":
-            if (!answers && e.fn === "map.worth" && a.kid === 0) return true;
+            if (e.fn === "map.worth" && a.kid === 0) return true;
             if (!answers && /builtin\.frame\.draw$/.test(e.fn) && a.kid === 1 && e.args[4]?.k === "num") { draws.add(e.args[4].v); return true; }
             return false;
           case "world": {
             const s = siteOf(e);
-            if (!answers && a.kid === 0 && s >= 0 && words(s)) { sites.add(s); return true; }
+            if (a.kid === 0 && s >= 0 && words(s)) { sites.add(s); return true; }
             return false;
           }
           default: return false;
@@ -191,7 +192,7 @@ export function residentLists(ir: CoreIR, kernels: Record<number, GpuMap>, held:
         const was = known.get(k);
         if (was !== undefined) return was;
         known.set(k, true);
-        const ok = (uses.get(`${fn}:${i}`) ?? []).every((u) => (!answers && worthElse(u, i)) || goes(u, answers));
+        const ok = (uses.get(`${fn}:${i}`) ?? []).every((u) => worthElse(u, i) || goes(u, answers));
         known.set(k, ok);
         return ok;
       };
@@ -221,7 +222,8 @@ export function residentLists(ir: CoreIR, kernels: Record<number, GpuMap>, held:
         return false;
       });
       if (leaks || all.some((a) => a.up?.e.k === "closure" && contains(typeOf(a.e, a.fn) ?? "f64", r.key) && !called(a.up))) return;
-      // The maps whose answers go back into the field.
+      // The maps whose answers go back into the field; those a map's answers
+      // go to join them as they are met.
       for (const s of sites) {
         const w = all.find((a) => siteOf(a.e) === s)!.e as Extract<SExpr, { k: "world" }>;
         const k = w.args[w.args.length - 1];

@@ -33,6 +33,7 @@
 // same, by the language's own abstract evaluation over a finite lattice
 // (Cousot and Cousot, POPL 1977). CREDITS.md.
 
+import { readAllBodies } from "./bodies-read.ts";
 import { children as childIds, dependencies, fieldWayOf, subtree, type Code, type Id, type Node, type NodeOf, isCall, type Call, isUse } from "../model.ts";
 import type { Info } from "./infer.ts";
 import { LIBRARY } from "./library.ts";
@@ -804,6 +805,8 @@ export function bladeMask(code: Code, info: Info, fn: Id, given: (number | null)
 export function valueMasks(code: Code, info: Info, open: Iterable<Id>): Map<Id, { algebra: Algebra; mask: number }> {
   const out = new Map<Id, { algebra: Algebra; mask: number }>();
   if (!algebrasOf(code, info).size && !recordsOf(code, info).size) return out;
+  // (A mask is what every caller gives.)
+  readAllBodies();
   const nodes = code.nodes;
   // The program's own definitions; the library's are read as before.
   const fnDefs = code.defs.filter((d) => { const n = nodes[d] as NodeOf<"def">; return !LIBRARY.code.nodes[d] && n?.kind === "def" && !fieldWayOf(nodes, d) && !!n.body && nodes[n.body]?.kind === "lambda"; });

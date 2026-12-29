@@ -745,13 +745,16 @@ export const bothOn = (): boolean => plan !== null || (!inBoth && !inJob && canS
 // an item took the last time, and a map that would take under a
 // millisecond by that is the compiled one (map.worth, scalar.ts).
 const RUNS = 32, perItem: number[] = [];
+// Whether a site has a kernel and the page a GPU to run it: a map held there
+// (`GPU close`) needs no workers, which the editor's preview has none of.
+const gpuHere = (site: number): boolean => !!gpuSites[site] && !!(globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu;
 // Whether a map is worth sharing: never met, or as many items as would
 // take a millisecond by the last measure, counted no further than that.
 export function mapWorth(xs: unknown, site: number, always?: boolean): boolean {
   // A list the runtime reads (an array, or cons cells): anything else stays compiled.
   // A list kept on the GPU goes to its kernel (G13b).
   if (isGpuItems(xs)) return true;
-  if (!(canShare() || web) || !(xs instanceof ArrayView || (xs as { tag?: unknown })?.tag === CONS || (xs as { tag?: unknown })?.tag === NIL)) return false;
+  if (!(canShare() || web || (always && gpuHere(site))) || !(xs instanceof ArrayView || (xs as { tag?: unknown })?.tag === CONS || (xs as { tag?: unknown })?.tag === NIL)) return false;
   const est = perItem[site];
   if (est === undefined || always) return true;
   const enough = 1 / est;
@@ -1024,15 +1027,16 @@ export function mapAway(xs: unknown, f: Fn, fuel: unknown, site: number, how: Aw
   const inTurn = () => (isFold(how) ? foldInOrder(xs, f, z as Int, how, join) : mapInOrder(xs, f, how === "keep"));
   if (canShare()) return k(!unbudgeted ? inTurn() : isFold(how) ? foldPure(xs, f, z as Int, how, site, join, false, cut) : mapPure(xs, f, site, how === "keep", false, cut));
   const w = web;
-  if (!w || !unbudgeted) return k(inTurn());
+  if (!(w || (on === "GPU" && gpuHere(site))) || !unbudgeted) return k(inTurn());
   // A fold's items from the last, as the fold in turn meets them.
   const items = isFold(how) ? itemsOf(xs).reverse() : itemsOf(xs), t0 = performance.now();
   // A map whose answers can stay on the GPU (G13b), never timed: its
   // first SAMPLE items are timed here and it goes by them. Its whole
   // first run here, timed, was the page's start stall (376 ms at
   // 2,000,000 drops on Ersagun's GPU); its items are pure, so the sample's
-  // answers are simply dropped.
-  if (perItem[site] === undefined && how === "map" && on !== "workers" && gpuSites[site]?.resident && items.length >= GPU_ITEMS && (globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu) {
+  // answers are simply dropped. A map held there (`on`) needs no sample:
+  // where each item reads the whole list it is most of a page's steps.
+  if (perItem[site] === undefined && how === "map" && on === undefined && gpuSites[site]?.resident && items.length >= GPU_ITEMS && (globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu) {
     const s = performance.now();
     run(items.slice(0, SAMPLE), f, false);
     perItem[site] = (performance.now() - s) / SAMPLE;
@@ -1040,11 +1044,12 @@ export function mapAway(xs: unknown, f: Fn, fuel: unknown, site: number, how: Aw
   // On the GPU (C61 d′), where this site has a kernel and it pays.
   // A fold's Ints added or kept there too (C42f), the empty list's last.
   // A record of Ints's (C42g) each field's, given back as a record like z.
-  if (on === "GPU" ? !!gpuSites[site] && !!(globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu : on !== "workers" && gpuWorth(site, items.length)) {
+  if (on === "GPU" ? gpuHere(site) : on !== "workers" && gpuWorth(site, items.length)) {
     const m = gpuSites[site], ids = how === "with" ? m.hows?.map((h) => IDENTITY[h]) : isFold(how) ? [IDENTITY[how]] : [];
     const a = m.words ? wordsOf(items, m.words.item) : int32s(items), c = m.words ? capWords(f, m.words.caps) : ids && capsOf(f, m, ids);
     if (a && c) return gpuMap({ items, words: a }, c, f, site, isFold(how) ? (vs) => k((vs as Int[]).reduce(both(how, join), z as Int)) : (vs) => k(sameKind(xs, vs)), () => k(inTurn()), how === "with" ? z : undefined, m.resident && how === "map" ? k : undefined);
   }
+  if (!w) return k(inTurn());
   // Held on the workers: started now, for these items.
   if (on === "workers") w.workers ??= startWeb(w);
   // Before there are workers: here, timed, and workers started for the next.
@@ -1255,7 +1260,8 @@ function listed(g: Gpu, site: number, f: Fn, m: GpuMap, given: { items: unknown[
     mine.push(b);
   }
   if (!l.grid) return { n, bound: [[6, b]], mine, file: () => undefined };
-  const cells = Math.min(65536, Math.max(64, n));
+  // A cell an item, as many as the 128 MiB every WebGPU device binds hold.
+  const cells = Math.min(Math.max(64, n), Math.floor((134217728 / 4 - 8) / (l.grid.cap + 1)));
   const grid = bufferOf(g, site, (8 + cells * (l.grid.cap + 1)) * 4, STORAGE), span = bufferOf(g, site, 24, STORAGE | COPY_DST);
   mine.push(grid, span);
   return { n, bound: [[6, b], [7, grid]], mine, file: (enc, job) => {
