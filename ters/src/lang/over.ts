@@ -7,5 +7,10 @@
 export class OutOfSteps extends Error {
   constructor() { super("didn't finish"); }
 }
+// A map held on the GPU that would take too long here, where there is none
+// (compiler/src/branches-rt.ts quickHere, I9006): the page says so (html.ts).
+export class NeedsGpu extends Error {
+  name = "NeedsGpu";
+}
 export const deadline: { over?: () => boolean } = {};
 export const madeItem = (i: number) => { if ((i & 0xffff) === 0xffff && deadline.over?.()) throw new OutOfSteps(); };
