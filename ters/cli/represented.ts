@@ -11,6 +11,8 @@ import { choosingFor, endedAsWritten, storedRows, withLibraryRepresentations, ty
 import { classKey, optionsText } from "../src/lang/class-key.ts";
 import { keepingWhole } from "../src/lang/check-cache.ts";
 import { ownLibraryHolders } from "../src/lang/own-holders.ts";
+import { reachGrids } from "../../compiler/src/reach-grids.ts";
+import { HTML_V } from "../src/lang/std.ts";
 import { nearByPlaces, nearOnGrid } from "../src/lang/near-grid.ts";
 import { shareFoldItems } from "../../compiler/src/fold-items.ts";
 import { fuseWalks } from "../../compiler/src/fuse-walks.ts";
@@ -194,7 +196,13 @@ function representedIn<P extends Program>(p00: P, main: Id, hostMaps: boolean, t
   // Elsewhere each is given its places alone, so its items may be columns.
   const gridded = tables ? nearOnGrid(p10.code, p10.info, p10.names, main, p10.own) : null;
   const placed = tables ? null : nearByPlaces(p10.code, p10.info, p10.names, main, p10.own);
-  const p11 = gridded ? { ...p10, code: gridded.code, names: gridded.names, own: gridded.own, info: gridded.info } : placed ? { ...p10, code: placed.code, info: placed.info } : p10;
+  const p115 = gridded ? { ...p10, code: gridded.code, names: gridded.names, own: gridded.own, info: gridded.info } : placed ? { ...p10, code: placed.code, info: placed.info } : p10;
+  // A list a map asks for its items within reach of each item, filed on a
+  // grid before the map (reach-grids.ts, I5004). Not for a page, whose
+  // maps the GPU may take, reading the list by a grid of its own.
+  const page = () => { const html = new Set<Id>(Object.values(HTML_V)); return p115.own.some((d) => subtree(p115.code, d).some((id) => { const n = p115.code.nodes[id]; return n.kind === "ref" && html.has(n.target); })); };
+  const near = tables || !page() ? reachGrids(p115.code, p115.info, p115.names, p115.own) : null;
+  const p11 = near ? { ...p115, code: near.code, info: near.info, names: near.names, own: near.own } : p115;
   // A map over a list numbered that replaces one item, `replace at`
   // (replace-reads.ts, C330).
   const replaced = (typeof process !== "undefined" && process.env.NO_REPLACE_READS) ? null : replaceReads(p11.code, p11.info, p11.names, p11.own, { ...(p11.options as Parameters<typeof infer>[3]), units: false });

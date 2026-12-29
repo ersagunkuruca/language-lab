@@ -237,13 +237,21 @@ grains. Now a kernel may capture one list too (gpu-lists.ts):
 
 Such a kernel divides and takes square roots, so its answers are close to
 the CPU's, not the same: it needs `GPU close` in the program's decisions
-(G12), and a page without WebGPU still compares every pair (I5004).
+(G12), and a page without WebGPU still compares every pair (I5004). A
+command-line program, whose maps no kernel takes, files the list on a grid
+of the same kind before the map (compiler/src/reach-grids.ts, I5004a).
 compiler/test/gpu-captured-lists.test.ts steps 2,048 grains both ways: after six
 steps the sums of their fields agree to 1 part in 10,000, and so do they
 when what a grain feels is made to depend on its neighbours' order.
 
 Out for now: two captured lists (WebGPU promises eight storage buffers a
 stage, and one list uses seven), and places of three numbers.
+
+**With no GPU after all (I9006).** Where the browser gives none, a map held
+there is timed on the CPU for 10 ms. One that would take more than a tenth
+of a second doesn't run: its handler stops, its writes undone, and the
+page says why. Shorter ones run there with the same answers but for the
+last bits.
 
 **One map to the next (G32b).** A steadier liquid takes two maps a step:
 one finds how crowded each grain is, the next pushes them by it. The

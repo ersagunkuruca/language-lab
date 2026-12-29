@@ -179,3 +179,39 @@ test("the liquid's grains stay on the GPU through a frame's eight steps, nothing
     await page.close();
   } } finally { await browser.close(); }
 });
+
+// Where there is no GPU after all (no WebGPU, or no adapter), a map held
+// there compares every pair on the page's thread. A tank too big for that
+// says so under its canvas and leaves the page answering, a smaller one
+// picked then runs, and the line goes (I9006).
+test("with no GPU, a liquid too big for the CPU says why and its page still answers; a small one runs (I9006)", { skip: !exe && "no Chromium" }, async () => {
+  const program = join(dir, "no-gpu");
+  cpSync(join(import.meta.dirname, "../../ters/examples/liquid-page"), program, { recursive: true });
+  cpSync(join(import.meta.dirname, "../../ters/examples/liquid-page.decisions"), `${program}.decisions`);
+  const s = new Session(program);
+  // The tank of 8,192 grains first, a button for one of 64, and a small
+  // canvas: drawn on the CPU too, a full one takes seconds.
+  s.replace("main", "cell(2)", "cell(4)");
+  s.replace("main", '‹size button›("few", 1, size, now)', '‹size button›("131,072 grains", 8, size, now)');
+  s.replace("start tank", "range(if k = 1 then 64 else 2048 · k · k)", "range(2048 · k · k)");
+  s.replace("main", '"96"', '"960"');
+  s.replace("main", '"54"', '"540"');
+  s.replace("frame of", 'texture("film", 96, 54)', 'texture("film", 960, 540)');
+  s.save();
+  const out = join(dir, "no-gpu.html"), made = spawnSync(process.execPath, [lab, "build-web", program, "-o", out], { encoding: "utf8" });
+  assert.equal(made.status, 0, made.stderr);
+  const browser = await browsed();
+  try { for (const none of ["no WebGPU", "no adapter"]) {
+    const page = await browser.newPage();
+    await page.addInitScript((none: string) => Object.defineProperty(Navigator.prototype, "gpu", { get: () => (none === "no WebGPU" ? undefined : { requestAdapter: async () => null, getPreferredCanvasFormat: () => "bgra8unorm" }) }), none);
+    await page.goto(`file://${out}`);
+    const note = page.locator("[role=status]");
+    await note.waitFor({ timeout: 20000 });
+    assert.match((await note.textContent())!, /^This needs WebGPU, .* 8,192 items would take about \d+ m?s\.$/, none);
+    await page.click("text=few");
+    await note.waitFor({ state: "detached", timeout: 20000 });
+    assert.equal(await page.textContent("button.held"), "few");
+    await page.locator("text=/^\\d+ frames a second$/").waitFor({ timeout: 10000 });
+    await page.close();
+  } } finally { await browser.close(); }
+});
