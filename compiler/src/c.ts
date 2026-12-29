@@ -2997,7 +2997,9 @@ int main(int argc, char **argv) {
   //
   // `alone`: the loop does nothing with the array but read it, replace its
   // items and go round with it, or give it away as the round or the loop
-  // ends, so once nobody else holds it nobody will.
+  // ends, so once nobody else holds it nobody will. Nor is the array used
+  // after it is replaced: it is then held twice for the replace, which gives
+  // back the same array where the position is outside it (I2008).
   // Else each replace asks who holds it, as before. JavaScript's loops keep
   // an array's buffer the same way where nothing is replaced (kept-arrays.ts).
   type Open = { a: number; alone: boolean };
@@ -3034,6 +3036,16 @@ int main(int argc, char **argv) {
         else if (times(e) === 1 && !found(e, (x) => put(x) || (x.k === "rt" && mine(x.args[0] ?? x)))) { if (!(e.k === "call" && e.fn === i && mine(e.args[j]))) kept = false; }
         else walk(e);
       })(f.body);
+      // Replaced while it is used again after, in the order things run.
+      const again = (e: SExpr, live: boolean): boolean => {
+        const uses = (...xs: SExpr[]) => live || xs.some((x) => times(x) > 0);
+        if (e.k === "if") return again(e.cond, uses(e.then, e.else)) || again(e.then, live) || again(e.else, live);
+        if (e.k === "let") return again(e.value, uses(e.body)) || again(e.body, live);
+        if (put(e) && e.k === "rt") return (mine(e.args[0]) ? live : again(e.args[0], uses(e.args[1], e.args[2]))) || again(e.args[1], true) || again(e.args[2], true);
+        const ks = kids(e);
+        return ks.some((k, n) => again(k, uses(...ks.filter((_, m) => m !== n))));
+      };
+      if (alone && again(f.body, false)) alone = false;
       if (puts || (reads && kept && t.item === "int")) all.set(j, { a: t.index, alone });
     });
     return all;

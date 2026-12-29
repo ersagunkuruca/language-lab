@@ -22,7 +22,7 @@ import { lowerScalar, type CoreIR } from "./scalar.ts";
 import { emitWgsl } from "./wgsl.ts";
 import { withNodes } from "../../ters/src/model.ts";
 import { leavesOf, type Leaf } from "./gpu-draws.ts";
-import { GRID_AT, gridPasses, gridReads, KERNEL_CAP, LIST_AT, type KernelList } from "./gpu-lists.ts";
+import { GRID_AT, filingText, gridPasses, gridReads, keepsGrid, KERNEL_CAP, LIST_AT, ORDER_AT, type KernelList } from "./gpu-lists.ts";
 import type { MadeSite } from "./gpu-resident.ts";
 import { isArray, isFloat32, isRecord, kids, type LType, type RType, type SExpr } from "./scalar.ts";
 import { vectorWidth } from "./wgsl.ts";
@@ -98,8 +98,9 @@ function leafAt(e: string, t: LType, path: number[], structs: Structs): string {
 // them): how many it gave back, and the steps the others spent as a 64-bit
 // sum in two u32s (each item's below 2²⁴, so a workgroup's 64 fit a u32,
 // and the sum is exactly the CPU's), one atomic a workgroup. Each item's
-// steps are written only where its answers come back (lab_job.spent).
-const recordKernel = (entry: string, fuel: boolean, none: boolean, item: LType, caps: LType[], result: LType, out: Leaf[], structs: Structs, made = false, list: LType | null = null, grid = "") => {
+// steps are written only where its answers come back (lab_job.spent 1; 2:
+// its list is laid out by place, slot i the item lab_order[i], G36).
+const recordKernel = (entry: string, fuel: boolean, none: boolean, item: LType, caps: LType[], result: LType, out: Leaf[], structs: Structs, made = false, list: LType | null = null, grid = "", laid = false) => {
   const size = (leavesOf(item) ?? []).length;
   let at = 0;
   const capArgs = caps.filter((c) => !isArray(c)).map((c) => { const k = { k: at }; const e = rebuilt(c, structs, (j) => `lab_caps[${j}]`, k); at = k.k; return e; });
@@ -112,21 +113,21 @@ ${made ? "" : "@group(0) @binding(0) var<storage, read> lab_xs: array<u32>;\n"}@
 @group(0) @binding(5) var<storage, read_write> lab_sum: array<atomic<u32>, 3>;${list ? `
 @group(0) @binding(${LIST_AT}) var<storage, read> lab_list0: array<u32>;
 fn lab_list0_len() -> i32 { return i32(lab_job.list); }
-fn lab_list0_at(i: i32) -> ${wgslType(list, structs)} { return ${rebuilt(list, structs, (j) => `lab_list0[u32(i) * ${leavesOf(list)!.length}u + ${j}u]`)}; }${grid}` : ""}
+fn lab_list0_at(i: i32) -> ${wgslType(list, structs)} { return ${rebuilt(list, structs, (j) => `lab_list0[u32(i) * ${leavesOf(list)!.length}u + ${j}u]`)}; }${laid ? `\n@group(0) @binding(${ORDER_AT}) var<storage, read> lab_order: array<u32>;` : ""}${grid}` : ""}
 var<workgroup> lab_group: array<atomic<u32>, 2>;
-fn lab_item(i: u32) -> f32 {
+fn lab_item(i: u32, o: u32) -> f32 {
   lab_fuel = lab_job.budget;
   lab_none = false;
   let r = ${entry}(${[made ? "i32(i)" : rebuilt(item, structs, (j) => `lab_xs[i * ${size}u + ${j}u]`), ...capArgs].join(", ")});
   if (lab_fuel < 0.0 || lab_none) { return -1.0; }
-${out.map((l, k) => `  lab_out[i * ${out.length}u + ${k}u] = ${word(l)};`).join("\n")}
+${out.map((l, k) => `  lab_out[o * ${out.length}u + ${k}u] = ${word(l)};`).join("\n")}
   return lab_job.budget - lab_fuel;
 }
 @compute @workgroup_size(64) fn lab_main(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) t: u32) {
   let i = g.x + g.y * 65535u * 64u;
   if (i < lab_job.n) {
-    let s = lab_item(i);
-    if (lab_job.spent != 0u) { lab_spent[i] = s; }
+${laid ? "    var o = i;\n    if (lab_job.spent == 2u) { o = lab_order[i]; }\n    let s = lab_item(i, o);" : "    let s = lab_item(i, i);"}
+    if (lab_job.spent == 1u) { lab_spent[i] = s; }
     if (s < 0.0) { atomicAdd(&lab_group[0], 1u); } else { atomicAdd(&lab_group[1], u32(s)); }
   }
   workgroupBarrier();
@@ -214,7 +215,7 @@ export function inexact(ir: CoreIR, entry: number): string | null {
 // A map whose arithmetic is only close has one where `close` has its
 // function (those held, or "all" for the placements the compiler offers).
 export function gpuMaps(ir: CoreIR, close: "all" | ReadonlySet<Id> = closeHeld, made: MadeSite[] = []): Record<number, GpuMap> {
-  const out: Record<number, GpuMap> = {};
+  const out: Record<number, GpuMap> = {}, filings: string[] = [];
   const sites: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[]; made?: true }[] = [...(ir.awayMaps ?? []), ...made.map((m) => ({ site: m.site, fn: m.fn, how: "map", caps: m.caps, made: true as const }))];
   for (const m of sites) {
     const node = ir.code.nodes[m.fn];
@@ -266,10 +267,12 @@ export function gpuMaps(ir: CoreIR, close: "all" | ReadonlySet<Id> = closeHeld, 
         const g = sh.grids?.get(0), filed = !!(list && g?.place && g.reach), fuel = sh.wgsl.includes("var<private> lab_fuel"), none = sh.wgsl.includes("var<private> lab_none");
         const start = `${fuel ? "  lab_fuel = 1.0e30;\n" : ""}${none ? "  lab_none = false;\n" : ""}`;
         const parts = g ? (g.dims === 2 ? [0, 1].map((j) => leafAt("q", g.at, [j], sh.structs)) : ["q"]) : [];
-        const passes = filed ? gridPasses(g!.place, g!.reach, parts, start) : undefined;
-        const reads = !g ? "" : filed ? gridReads(0, GRID_AT, "lab_gridr0", KERNEL_CAP, g.dims === 2) : null;
+        const passes = filed ? gridPasses(g!.place, g!.reach, parts, start, listLeaves!.length) : undefined;
+        const reads = !g ? "" : filed ? gridReads(0, GRID_AT, "lab_gridr0", KERNEL_CAP, g.dims === 2, true, true) : null;
         if (reads === null) continue;
-        out[m.site] = { how: m.how, result: "words", caps: [], words: { item: leaves[0]!, caps: leaves.slice(1) as Leaf[][], out: outs, ...(list ? { list: { cap: list.cap, item: listLeaves!, ...(passes ? { grid: { cap: KERNEL_CAP } } : {}) } } : {}) }, wgsl: sh.wgsl + recordKernel(entry, fuel, none, item, caps, result, outs, sh.structs, m.made, list && list.item, reads) + (passes ?? ""), ...(why ? { close: why } : {}), ...(m.made ? { made: true as const } : {}), ...(!fuel && (!none || !f.partial) ? { sure: true as const } : {}) };
+        const by = filed ? filingText(sh.wgsl, [g!.place, g!.reach]) : "";
+        if (filed && !filings.includes(by)) filings.push(by);
+        out[m.site] = { how: m.how, result: "words", caps: [], words: { item: leaves[0]!, caps: leaves.slice(1) as Leaf[][], out: outs, ...(list ? { list: { cap: list.cap, item: listLeaves!, ...(passes ? { grid: { cap: KERNEL_CAP, as: filings.indexOf(by), ...(keepsGrid(l, fi, g!.fns) ? { keeps: true as const } : {}) } } : {}) } } : {}) }, wgsl: sh.wgsl + recordKernel(entry, fuel, none, item, caps, result, outs, sh.structs, m.made, list && list.item, reads, filed) + (passes ?? ""), ...(why ? { close: why } : {}), ...(m.made ? { made: true as const } : {}), ...(!fuel && (!none || !f.partial) ? { sure: true as const } : {}) };
         continue;
       }
       // A record of Ints's fold (C42g): the rest and the answer that

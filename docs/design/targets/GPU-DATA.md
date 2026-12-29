@@ -226,6 +226,50 @@ grains. Now a kernel may capture one list too (gpu-lists.ts):
   the items in the list's order, and a fold may depend on it. Filing by
   atomic counts is Simon Green's (*Particle Simulation using CUDA*,
   NVIDIA, 2010).
+- **What filing costs (G34, 2026-12-29).** Timed pass by pass on an RTX 40
+  card, 131,072 grains took 20 ms a frame of eight steps (43 frames a
+  second on the page), 16 of them filing the grid. Every thread read the
+  grid's header with atomic loads, which wait for one another on one word.
+  Now the passes read a copy of the header that isn't atomic, only the
+  cells' counts are atomics, side by side, and Shell's sort (Donald Shell,
+  1959) orders a cell instead of an insertion sort:
+
+  | ms a frame | before | plain loads | and Shell's sort |
+  | --- | --- | --- | --- |
+  | 131,072 grains | 20.0 | 8.7 | 6.4 |
+  | 524,288 grains | 122.7 | 31.3 | 24.9 |
+
+  The grains are the same bit for bit. Of the 6.4 ms, 2.8 sort, 1.0 file
+  and 2.4 are the liquid's two maps.
+- **One grid for two maps (G35).** The liquid's first map finds how crowded
+  each grain is and leaves it where it is, so its answers would be filed
+  as its items were. The compiler sees that: it follows which of the item's
+  fields the kernel hands on as given, and which of them the grid's place
+  and reach read (gpu-lists.ts `keepsGrid`). Where the next map's grid is
+  filed by the same functions, it reads the one already there. On the same
+  card 131,072 grains take 4.5 ms a frame and 524,288 take 16.0. These
+  times and the table's are of a liquid's first 50 frames or so, while
+  neighbours are still near one another in the list.
+- **The list laid out by place (G36).** Once a liquid has mixed, a grain's
+  neighbours lie anywhere in the list, and reading them misses the card's
+  cache: a frame takes twice as long as at the start. So where a map reads
+  the list it maps, and its answers stay on the GPU, the kernel reads a
+  copy of the list in the order of the grid's cells, and works through it
+  in that order. The order is found by counting (items a cell, their
+  running sums, then each item's place) and kept for 32 filings, since
+  grains move little in one. Answers go to the item's own place in the list
+  and a cell is still sorted by the list's order, so the grains are the
+  same bit for bit. Sorting particles by cell so that neighbours are read
+  from nearby memory is also Green's. The whole page on the same card, its
+  frames run one after another without waiting for the screen, before and
+  after taken in turns:
+
+  | ms a frame | G35 | laid out by place |
+  | --- | --- | --- |
+  | 131,072 grains, just begun | 12 | 9.5 |
+  | 131,072 grains, mixed | 19 | 10 |
+  | 524,288 grains, just begun | 36 | 35 |
+  | 524,288 grains, mixed | 66 | 40 |
 - **A cell holds 96 items.** One with more, or places that aren't finite,
   reads every item: slower, never another answer.
 - **Several runs a tick.** A tick may dispatch without waiting while at

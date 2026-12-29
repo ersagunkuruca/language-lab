@@ -319,8 +319,12 @@ export function nodeIds(nodes: Record<Id, Node>): Id[] {
 // `nodes` sits over it; else walked, its ids listed once when it is plain
 // (the library's never change).
 export function holdsAll(nodes: Record<Id, Node>, lib: Record<Id, Node>): boolean {
-  let over: Record<Id, Node> | undefined = nodes;
-  while (over && over !== lib) over = nodesUnder(over);
+  let over: Record<Id, Node> | undefined = nodes, last = nodes;
+  while (over && over !== lib) { last = over; over = nodesUnder(over); }
+  // (A program cut out of a larger one, nodesCutFrom, is a definition and
+  // what it reaches, not on a library: asked for each of `lib`'s nodes, it
+  // would be made again with them all.)
+  if (!over && askers.has(Object.getPrototypeOf(last))) return false;
   if (over) {
     for (let v = nodes; v !== lib; v = nodesUnder(v)!) for (const id of Object.keys(rawNodes(v))) if (lib[id] !== undefined && nodes[id] !== lib[id]) return false;
     return true;

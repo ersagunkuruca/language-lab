@@ -82,3 +82,14 @@ test("items that are counted themselves", () => {
     ["a = array of([\"one\", \"two\", \"three\", \"four\"])", "b = flipped(a, 0, 3)", "print(show(a))", "print(show(b))", "print(show(flipped(flipped(b, 0, 5), 1, 2)))"]);
   assert.equal(r.native, r.evaluator);
 });
+
+// A replace outside an array gives the array back: used again after it, the
+// loop and what it made then hold the same one (I2008).
+test("the array replaced twice in a round, once outside it", () => {
+  const r = both([
+    ["twice", ["p", "q", "i", "n"], "if n < 1 then [q, p] else (a = replace in array(q, i, n * 10); b = replace in array(q, n, 7); twice(b, a, i + 1, n - 1))"],
+    ["within", ["p", "q", "i", "n"], "if n < 1 then [q, p] else within(replace in array(q, n, 7), replace in array(q, i, n), i + 1, n - 1)"],
+    ["held", ["p", "i", "n"], "if n < 1 then p else (a = replace in array(p, i, 5); held(replace in array(p, n, first(item at(a, n), else 0) + 1), i + 1, n - 1))"],
+  ], ["x = array of([1, 2, 3, 4, 5])", ...["twice", "within"].flatMap((f) => [`print(show(${f}(x, x, 4, 4)))`, `print(show(${f}(x, array of([9, 8]), 0 - 2, 3)))`]), "print(show(held(x, 4, 4)))", "print(show(x))"]);
+  assert.equal(r.native, r.evaluator);
+});
