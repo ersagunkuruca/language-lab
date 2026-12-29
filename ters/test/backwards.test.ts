@@ -16,7 +16,7 @@ import { NotInvertible, relate, showTerm, type Answer } from "../src/lang/relate
 import { tuplePart } from "../src/lang/std-values.ts";
 import { PRELUDE_DEFS } from "../src/lang/prelude-ids.ts";
 import { bool, fromList, makeRunner, runMain, showValue, toList, type Data, type Value } from "../src/lang/run.ts";
-import { ARITH, ARRAY_OPS, CONS, HTML_V, INT_OPS, NIL, PAIR_V, S, SHOW_ANY, TEXT_OPS, TRUE, UNIT_V } from "../src/lang/std.ts";
+import { ARITH, ARRAY_OPS, CONS, FRAME_OPS, FRAME_V, HTML_V, INT_OPS, NIL, PAIR_V, S, SHOW_ANY, TEXT_OPS, TRUE, UNIT_V } from "../src/lang/std.ts";
 import { NUMBER, showType } from "../src/lang/types.ts";
 import { B } from "../src/prelude.ts";
 
@@ -2938,4 +2938,26 @@ test("fractions' equations are eliminated between, exactly", () => {
   assert.deepEqual(run("circle").sort(), [["-3/2", "-2/1"], ["2/1", "3/2"]]);
   assert.deepEqual(run("none"), []);
   assert.deepEqual(run("line"), []); // never pinned down, so skipped
+});
+
+test("a draw keeps its inputs, so it is read back as they were (I2002)", () => {
+  // liquid-page's `frame of` backwards made its two functions in the
+  // search and stopped: they couldn't be handed to the evaluator's draw.
+  const p = program((k) => {
+    const mesh = () => k.call(FRAME_V.mesh, k.list(k.lit(0)), k.list(k.int(0)));
+    k.define(k.def("given"), k.fn(["x", "vertex", "fragment"], (x, v, f) => k.call(FRAME_OPS.draw, mesh(), k.list(x), v, f)));
+    k.define(k.def("made"), k.fn(["x"], (x) => k.call(FRAME_OPS.draw, mesh(), k.list(x), k.fn(["i", "c"], (i, c) => k.call(FRAME_V.placed, i, c)), k.fn(["v"], (v) => v))));
+  });
+  assert.deepEqual(p.info.errors.map((e) => e.message), []);
+  const r = makeRunner(p.code, p.info, { print: () => {} });
+  const [drawn] = [...r.call(r.value(p.named("made")), 7)];
+  const [x, vertex, fragment] = params(p.code, p.named("given"));
+  const [a, ...more] = [...relate(p.code, p.named("given"), { out: drawn })];
+  assert.equal(more.length, 0);
+  assert.equal(shown(a, x), "7");
+  const fields = (drawn as Data).fields;
+  assert.deepEqual([vertex, fragment].map((i) => (a.values[i] as { orig?: unknown }).orig), [fields[2], fields[3]]);
+  // Two functions written apart are not taken to be the same one: no
+  // answer, and no error.
+  assert.deepEqual([...relate(p.code, p.named("made"), { out: drawn })], []);
 });
