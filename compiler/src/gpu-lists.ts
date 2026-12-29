@@ -151,11 +151,17 @@ export function keepsGrid(ir: CoreIR, fn: number, filing: number[]): boolean {
   });
 }
 // A module's functions `roots` and all they name, named in the order they
-// are met: the same text where two modules file a grid the same way.
+// are met: the same text where two modules file a grid the same way. A
+// second name for a parameter (`let l2 = p0;`), which one module may have
+// where the other doesn't, reads as the first (G38).
 export function filingText(wgsl: string, roots: string[]): string {
   const parts = new Map([...wgsl.matchAll(/^(?:fn|struct) (\w+)[^]*?\n\}/gm)].map((m) => [m[1], m[0]]));
+  const plain = (text: string): string => {
+    const second = /^ *let (l\d+) = (p\d+);\n/m.exec(text);
+    return second ? plain(text.replace(second[0], "").replace(new RegExp(`\\b${second[1]}\\b`, "g"), second[2])) : text;
+  };
   const met = [...roots], out: string[] = [];
-  for (let i = 0; i < met.length; i++) out.push((parts.get(met[i]) ?? "").replace(/\b[A-Za-z_]\w*/g, (w) => { if (!parts.has(w)) return w; if (!met.includes(w)) met.push(w); return `$${met.indexOf(w)}`; }));
+  for (let i = 0; i < met.length; i++) out.push(plain(parts.get(met[i]) ?? "").replace(/\b[A-Za-z_]\w*/g, (w) => { if (!parts.has(w)) return w; if (!met.includes(w)) met.push(w); return `$${met.indexOf(w)}`; }));
   return out.join("\n");
 }
 

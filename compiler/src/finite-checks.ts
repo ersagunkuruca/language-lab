@@ -31,6 +31,11 @@ const tiny = (x: SExpr) => x.k === "num" && Math.abs(x.v) <= 2 ** 940;
 
 // `if not ((l - l) = 0) then stop … else e`: the shape scalar.ts `fin` makes.
 export function checkOf(e: SExpr): number | null {
+  return e.k === "if" && e.then.k === "op" && e.then.op === "stop" ? askedOf(e) : null;
+}
+// `if not ((l - l) = 0) then …`, a check that needn't stop: scalar.ts `kept`
+// puts an overflow in as another value (I2013).
+function askedOf(e: SExpr): number | null {
   if (e.k !== "if" || !e.check) return null;
   const c = e.cond;
   if (c.k !== "op" || c.op !== "not") return null;
@@ -38,7 +43,6 @@ export function checkOf(e: SExpr): number | null {
   if (q.k !== "op" || q.op !== "equal" || q.args[1].k !== "num" || q.args[1].v !== 0) return null;
   const s = q.args[0];
   if (s.k !== "op" || s.op !== "sub" || s.args[0].k !== "local" || s.args[1].k !== "local" || s.args[0].i !== s.args[1].i) return null;
-  if (e.then.k !== "op" || e.then.op !== "stop") return null;
   return s.args[0].i;
 }
 
@@ -240,9 +244,9 @@ export function finiteChecks(ir: CoreIR, only?: number[]): number {
     };
     // e rewritten knowing k, and what's known finite once it has run.
     const go = (e: SExpr, k: Set<number>): { e: SExpr; k: Set<number> } => {
-      const l = checkOf(e);
+      const asked = askedOf(e), l = checkOf(e);
+      if (asked !== null && e.k === "if" && k.has(asked)) { dropped++; return go(e.else, k); }
       if (l !== null && e.k === "if") {
-        if (k.has(l)) { dropped++; return go(e.else, k); }
         const after = stable.has(l) ? new Set([...k, l]) : k;
         const r = go(e.else, after);
         return { e: { ...e, else: r.e }, k: r.k };
