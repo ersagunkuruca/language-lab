@@ -25,7 +25,7 @@
 // or a definition given a function that performs it. The program after it
 // is checked again; one that doesn't check is left too.
 //
-// On by default since effects step 4d3b (TERS_NO_RESTS turns it off): a
+// On since effects step 4d3b: a
 // handler of one effect inside another's answered wrong on WebAssembly
 // and, once C's fibers went, on C (30 for 1060); through it, right.
 //
@@ -62,7 +62,6 @@ class Left extends Error {}
 const debug = () => envSet("TERS_RESTS_DEBUG");
 
 export function withRests(code: Code, info: Info, names: Names, roots: Id[]): { code: Code; info: Info; names: Names } {
-  if (envSet("TERS_NO_RESTS")) return { code, info, names };
   const tried = new Set<Id>();
   for (let round = 0; round < 8; round++) {
     const e = effectsKept(code, info, roots).find((x) => !tried.has(x));
