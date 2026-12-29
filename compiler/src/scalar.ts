@@ -2146,8 +2146,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           const a = ts.find(isArray);
           if (!a) throw new Refused(`uses ${nm(target)} on no array`);
           // A list of the array's items, not an item that is data (an
-          // array of an enum's, its `first` an Op: countdown-page, C294).
-          const l = ts.find((t) => isData(t) && t.cases.length === 2 && t.cases.some((c) => !c.fields.length) && t.cases.some((c) => c.fields.length === 2 && c.fields.some((x) => x.t === t)));
+          // array of an enum's, its `first` an Op: countdown-page, C294) or
+          // is itself a list (an array of lists, one of them replaced).
+          const l = ts.find((t) => isData(t) && t.cases.length === 2 && t.cases.some((c) => !c.fields.length) && t.cases.some((c) => c.fields.length === 2 && c.fields.some((x) => x.t === t) && c.fields.some((x) => x.t !== t && x.t === a.item)));
           if (l) a.list = l as DType;
           return { k: "rt", fn: `${ARRAY_RT[target] ?? "array.replaceAt"}.a${a.index}`, args: args() };
         }
