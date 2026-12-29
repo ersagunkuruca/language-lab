@@ -7496,13 +7496,15 @@ the same within noise):
 |---|---|---|---|---|
 | nbody 5,000,000 | 0.28 s | 0.22 s | 0.30 s | 0.30 s |
 | spectral-norm 2,500 | 0.27 s | 0.26 s | 0.28 s | **0.15 s** |
-| fannkuch 10 | 0.20 s | 0.19 s | 0.42 s | 0.42 s |
+| fannkuch 10 | 0.20 s | 0.19 s | 0.43 s | **0.17 s** |
 | mandelbrot 4,000 | 0.78 s | 0.77 s | 1.06 s | **0.34 s** |
 | binary-trees 18 | 0.92 s | 0.92 s | **0.79 s** | **0.41 s** |
 
 - fannkuch was 0.67 s that morning. An array a loop reads and replaces is
   kept open: where its items are and who else holds it is asked once
-  (I2003).
+  (I2003). `kernels-fannkuch` then counts the orders in ten parts and adds
+  them up, so four cores share them (I2006). The C and Blood programs go
+  through all of them on one core.
 - nbody was 0.68 s. `kernels-nbody` now works out each pair of bodies once,
   as the C and Blood versions do, replacing both bodies in an array
   (I2004). It is the program that changed. I2003 is worth 16% of it (0.37 s
