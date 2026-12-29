@@ -940,3 +940,22 @@ export function fuzzFinds() {
   return { code, names, info: infer(code, names, undefined, checkOptions), defs };
 }
 export const fuzzFindInputs = (): Record<string, unknown[][]> => ({ joined: [[""], ["a"], ["a,b,,c"], [",é,🎉"]], sortedNothing: [[0n], [5n]], summedNothing: [[0n], [3n]] });
+
+// Searches whose operation may have no answer (I5005): `divided or`, a
+// root, a logarithm and a power, alone, two at once and one in another.
+export function noAnswers() {
+  const k = new Lang(), roots: string[] = [];
+  const def = (name: string, inputs: string[], body: (...xs: string[]) => string) => { const d = k.def(name); k.define(d, k.fn(inputs, body as never)); roots.push(d); return d; };
+  const or = (search: () => string, otherwise: number) => k.call(S.first, k.thunk(search), k.thunk(() => k.lit(otherwise)));
+  const quotient = def("quotient", ["a", "b"], (a, b) => or(() => k.call(B.div, a, b), 7));
+  const root = def("root", ["x"], (x) => or(() => k.call(B.sqrt, x), -1));
+  const long = def("long", ["x", "y"], (x, y) => or(() => k.call(B.sqrt, k.call(B.add, k.call(B.mul, x, x), k.call(B.mul, y, y))), -1));
+  const ln = def("ln", ["x"], (x) => or(() => k.call(B.log, x), -9));
+  const power = def("power", ["x", "y"], (x, y) => or(() => k.call(B.pow, x, y), -9));
+  // Two that may have none, one inside a sum: the flag is needed.
+  const both = def("both", ["a", "b"], (a, b) => or(() => k.call(B.add, k.call(B.div, a, b), k.call(B.sqrt, a)), -5));
+  // A search in another's fallback, and in its body.
+  const nested = def("nested", ["a", "b"], (a, b) => k.call(S.first, k.thunk(() => k.call(B.div, or(() => k.call(B.sqrt, a), 3), b)), k.thunk(() => or(() => k.call(B.log, a), 4))));
+  const code = base(k.code), names = { ...baseNames(), ...k.names };
+  return { code, names, info: infer(code, names), roots, quotient, root, long, ln, power, both, nested };
+}

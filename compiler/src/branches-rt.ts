@@ -26,7 +26,7 @@
 import { CONS, NIL, TRUE } from "../../ters/src/lang/std-ids.ts";
 import { ArrayView, arrayOf } from "../../ters/src/lang/array-view.ts";
 import { PairMap, Table } from "../../ters/src/lang/table.ts";
-import { counted, OutOfSteps, setStepsLeft, stepsLeft, toList } from "../../ters/src/lang/run-values.ts";
+import { counted, NeedsGpu, OutOfSteps, setStepsLeft, stepsLeft, toList } from "../../ters/src/lang/run-values.ts";
 import { add, type Int } from "../../ters/src/lang/int.ts";
 import { mayWait, Pending } from "../../ters/src/lang/cells.ts";
 import { framesOnGpu, GpuItems, isGpuItems, pageDevice } from "../../ters/src/lang/gpu-device.ts";
@@ -748,13 +748,42 @@ const RUNS = 32, perItem: number[] = [];
 // Whether a site has a kernel and the page a GPU to run it: a map held there
 // (`GPU close`) needs no workers, which the editor's preview has none of.
 const gpuHere = (site: number): boolean => !!gpuSites[site] && !!(globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu;
+// The sites held on the GPU though their kernels are only close (G12): what a
+// person asked for because the CPU is too slow for it. With no GPU after all
+// (no WebGPU, or no adapter), such a map runs here only where it is quick: a
+// liquid of 32,768 grains held the page's thread for minutes a frame, and its
+// smaller tanks couldn't be picked (I9006). Timed by its quickest item in the
+// first few milliseconds, since the first ones run before the code is warm,
+// and out of any budget. One that would take longer stops its handler with
+// the reason (html.ts shows it), and so does a longer list there after.
+let closeSites: ReadonlySet<number> = new Set();
+const CLOSE_MS = 100, TIMED_MS = 10;
+const refusedHere = new Map<number, { n: number; why: NeedsGpu }>();
+const quickHere = (items: unknown[], f: Fn, site: number): void => {
+  const was = refusedHere.get(site);
+  if (was && items.length >= was.n) throw was.why;
+  const left = stepsLeft(), t0 = performance.now();
+  let least = Infinity;
+  for (let i = 0, t = t0; i < items.length && t - t0 < TIMED_MS; i++) {
+    f(items[i]);
+    if (left !== null) setStepsLeft(left);
+    const now = performance.now();
+    least = Math.min(least, now - t);
+    t = now;
+  }
+  const ms = least * items.length;
+  if (items.length === 0 || ms <= CLOSE_MS) { refusedHere.delete(site); return; }
+  const why = new NeedsGpu(`This needs WebGPU, which this browser doesn't give: without it one step over ${items.length.toLocaleString("en")} items would take about ${ms < 1000 ? `${Math.round(ms)} ms` : `${Math.round(ms / 1000)} s`}.`);
+  refusedHere.set(site, { n: items.length, why });
+  throw why;
+};
 // Whether a map is worth sharing: never met, or as many items as would
 // take a millisecond by the last measure, counted no further than that.
 export function mapWorth(xs: unknown, site: number, always?: boolean): boolean {
   // A list the runtime reads (an array, or cons cells): anything else stays compiled.
   // A list kept on the GPU goes to its kernel (G13b).
   if (isGpuItems(xs)) return true;
-  if (!(canShare() || web || (always && gpuHere(site))) || !(xs instanceof ArrayView || (xs as { tag?: unknown })?.tag === CONS || (xs as { tag?: unknown })?.tag === NIL)) return false;
+  if (!(canShare() || web || (always && (gpuHere(site) || closeSites.has(site)))) || !(xs instanceof ArrayView || (xs as { tag?: unknown })?.tag === CONS || (xs as { tag?: unknown })?.tag === NIL)) return false;
   const est = perItem[site];
   if (est === undefined || always) return true;
   const enough = 1 / est;
@@ -1027,7 +1056,8 @@ export function mapAway(xs: unknown, f: Fn, fuel: unknown, site: number, how: Aw
   const inTurn = () => (isFold(how) ? foldInOrder(xs, f, z as Int, how, join) : mapInOrder(xs, f, how === "keep"));
   if (canShare()) return k(!unbudgeted ? inTurn() : isFold(how) ? foldPure(xs, f, z as Int, how, site, join, false, cut) : mapPure(xs, f, site, how === "keep", false, cut));
   const w = web;
-  if (!(w || (on === "GPU" && gpuHere(site))) || !unbudgeted) return k(inTurn());
+  const close = on === "GPU" && closeSites.has(site);
+  if (!(w || close || (on === "GPU" && gpuHere(site))) || !unbudgeted) return k(inTurn());
   // A fold's items from the last, as the fold in turn meets them.
   const items = isFold(how) ? itemsOf(xs).reverse() : itemsOf(xs), t0 = performance.now();
   // A map whose answers can stay on the GPU (G13b), never timed: its
@@ -1049,6 +1079,7 @@ export function mapAway(xs: unknown, f: Fn, fuel: unknown, site: number, how: Aw
     const a = m.words ? wordsOf(items, m.words.item) : int32s(items), c = m.words ? capWords(f, m.words.caps) : ids && capsOf(f, m, ids);
     if (a && c) return gpuMap({ items, words: a }, c, f, site, isFold(how) ? (vs) => k((vs as Int[]).reduce(both(how, join), z as Int)) : (vs) => k(sameKind(xs, vs)), () => k(inTurn()), how === "with" ? z : undefined, m.resident && how === "map" ? k : undefined);
   }
+  if (close && !gpuHere(site)) { quickHere(items, f, site); return k(inTurn()); }
   if (!w) return k(inTurn());
   // Held on the workers: started now, for these items.
   if (on === "workers") w.workers ??= startWeb(w);
@@ -1073,7 +1104,7 @@ export function mapAway(xs: unknown, f: Fn, fuel: unknown, site: number, how: Aw
 // and what an item took there and on the CPU, to keep the quicker.
 // `words` (G12): a map or keep of records, each leaf a 4-byte word.
 type Leaf = { path: number[]; kind: "f32" | "i32" | "bool" };
-interface GpuMap { how: "map" | "keep" | "add" | "max" | "min" | "with"; result: "int" | "bool" | "words"; wgsl: string; caps: ("int" | "bool")[]; hows?: ("add" | "max" | "min")[]; words?: { item: Leaf[]; caps: Leaf[][]; out: Leaf[]; list?: { cap: number; item: Leaf[]; grid?: { cap: number } } }; resident?: true; made?: true; pool?: number; sure?: true }
+interface GpuMap { close?: string; how: "map" | "keep" | "add" | "max" | "min" | "with"; result: "int" | "bool" | "words"; wgsl: string; caps: ("int" | "bool")[]; hows?: ("add" | "max" | "min")[]; words?: { item: Leaf[]; caps: Leaf[][]; out: Leaf[]; list?: { cap: number; item: Leaf[]; grid?: { cap: number } } }; resident?: true; made?: true; pool?: number; sure?: true }
 // A fold's kernel is its item's arm, given the rest's Int as the join's
 // identity, first among what it captured (C42f, gpu-maps.ts); a record
 // of Ints's each field's (C42g).
@@ -1082,6 +1113,8 @@ let gpuSites: Record<number, GpuMap> = {};
 const gpuPerItem: number[] = [];
 export function pageGpu(sites: Record<number, GpuMap>): void {
   gpuSites = sites;
+  closeSites = new Set(Object.entries(sites).filter(([, m]) => m.close).map(([s]) => Number(s)));
+  refusedHere.clear();
   // A map whose answers stay on the GPU (G13b) is made for it: its
   // pipeline is asked for now, as the page loads, not at its first run
   // (rain's took 750 ms from its first tick, the first frame waiting on it).
@@ -1426,7 +1459,7 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
   const finish = (): unknown => {
     // No GPU after all: in turn, and never again here.
     if (again) return inTurn(items!);
-    if (!ran || (!out && !stayed)) { gpuSites = { ...gpuSites }; delete gpuSites[site]; return inTurn(items ?? []); }
+    if (!ran || (!out && !stayed)) { gpuSites = { ...gpuSites }; delete gpuSites[site]; if (closeSites.has(site)) quickHere(items ?? [], f, site); return inTurn(items ?? []); }
     let used = 0;
     if (stayed) {
       if (left !== null) { used = total; if (used > left) { setStepsLeft(-1); throw new OutOfSteps(); } setStepsLeft(left - used); }
