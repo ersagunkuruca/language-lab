@@ -60,3 +60,17 @@ test("an overflow in an Optional or an Extended stays that case (I2013)", { skip
   // Used, it still stops.
   same(targets(defs, `print(show(bound(${big}, 3)))`), OVER);
 });
+
+// Each round adds one more to a sum: `unused` gives back only its count,
+// `used` the sum.
+test("an overflow divided by 0 or by another, or whose root or log is taken, stops only where it is used (I2014)", { skip }, () => {
+  const ops = ["divided or(x * x, y, 1.0)", "first(sqrt(0.0 - x * x), else 1.0)", "first(log(0.0 - x * x), else 1.0)", "divided or(x * x, x * x, 1.0)"];
+  const defs = ops.flatMap((o, i): [string, string[], string][] => [
+    [`unused ${"abcd"[i]}`, ["x", "y", "n", "t"], `if n < 1 then n else unused ${"abcd"[i]}(x, y, n - 1, t * 0.5 + ${o})`],
+    [`used ${"abcd"[i]}`, ["x", "y", "n", "t"], `if n < 1 then t else used ${"abcd"[i]}(x, y, n - 1, t * 0.5 + ${o})`],
+  ]);
+  const sum = (which: string, x: string) => `print(show(${which}(${x}, as float64(0), 3, as float64(1))))`;
+  // With nothing overflowed each round adds 1: no answer, or 4 / 4.
+  same(targets(defs, [..."abcd"].flatMap((c) => [sum(`unused ${c}`, "as float64(10 ^ 200)"), sum(`used ${c}`, "as float64(2)")]).join("; ")), Array(4).fill("0\n1.875").join("\n"));
+  for (const c of "abcd") same(targets(defs, sum(`used ${c}`, "as float64(10 ^ 200)")), OVER);
+});
