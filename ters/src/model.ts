@@ -366,6 +366,13 @@ export function changedOver(before: Record<Id, Node>, next: Record<Id, Node>): I
 // The ids a version over another holds itself (changed, added or taken
 // out), in no set order; every id when it is over none.
 export const ownNodeIds = (nodes: Record<Id, Node>): Id[] => Object.keys(rawNodes(nodes));
+// The ids a version and those between it and `base` hold, in no set order,
+// some twice; undefined where it isn't over base.
+export function ownDownTo(nodes: Record<Id, Node>, base: Record<Id, Node>): Id[] | undefined {
+  const out: Id[] = [];
+  for (let at: Record<Id, Node> | undefined = nodes; at !== base; at = nodesUnder(at)) { if (!at) return undefined; for (const id of ownNodeIds(at)) out.push(id); }
+  return out;
+}
 // The ids whose node differs between two versions, in no set order, read
 // from the nodes each holds itself: when one sits over the other or both
 // over the same (changedOver without its order). Undefined when neither is so.

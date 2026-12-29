@@ -20,7 +20,7 @@
 // definition, matching on that, makes the call itself, last, as it did (a
 // trampoline: Ganz, Friedman and Wand, "Trampolined style", ICFP 1999).
 
-import { children, conditionResults, copyNodes, freshId, isCall, isUse, subtree, subtreeKept, useTarget, type Code, type Id, type Node, type NodeData, type NodeOf } from "../../ters/src/model.ts";
+import { children, conditionResults, copyNodes, freshId, isCall, isUse, layerOf, ownDownTo, parentLookup, subtree, subtreeKept, useTarget, type Code, type Id, type Node, type NodeData, type NodeOf } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
@@ -45,7 +45,8 @@ export function pieceCalls(code: Code, def: Id): { call: NodeOf<"call">; piece: 
 }
 
 export function splitDeep(code: Code, info: Info, names: Names): { code: Code; info: Info; names: Names } {
-  const deep = code.defs.filter((d) => code.nodes[d]?.kind === "def" && subtreeKept(code, d).length > DEEPEST && heights(code, d).get(d)! > DEEPEST);
+  const shallow = asInLibrary(code);
+  const deep = code.defs.filter((d) => !shallow(d) && code.nodes[d]?.kind === "def" && subtreeKept(code, d).length > DEEPEST && heights(code, d).get(d)! > DEEPEST);
   if (!deep.length) return { code, info, names };
   const backwards = new Set<Id>();
   for (const d of code.defs) for (const x of subtree(code, d)) { const n = code.nodes[x]; if (isUse(n)) backwards.add(useTarget(code.nodes, n)); }
@@ -176,6 +177,21 @@ export function splitDeep(code: Code, info: Info, names: Names): { code: Code; i
     }
   }
   return { code: { nodes, defs }, info: { ...info, typeOf, schemes }, names: outNames };
+}
+
+// Which definitions are the library's as it has them, so none is deep:
+// those with no node of the program's own in them. (Walking them all was
+// most of what this step took.)
+function asInLibrary(code: Code): (d: Id) => boolean {
+  const lib = layerOf(code), own = lib && ownDownTo(code.nodes, lib.nodes);
+  if (!lib || !own) return () => false;
+  const parent = parentLookup(lib), touched = new Set<Id>();
+  for (const id of own) if (lib.nodes[id] !== undefined && code.nodes[id] !== lib.nodes[id]) {
+    let top = id;
+    for (let p = parent(top); p !== undefined; p = parent(top)) top = p;
+    touched.add(top);
+  }
+  return (d) => lib.nodes[d] !== undefined && !touched.has(d);
 }
 
 // The levels under each node of d, itself one.
