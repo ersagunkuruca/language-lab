@@ -155,8 +155,9 @@ function again(place: string, { given: was, out, firsts, read }: Kept, now: Prep
   // edits don't pay for another, and then one tries again.)
   const tried = `${place} ${at}`, left = inVain.get(tried);
   if (left) { inVain.set(tried, left - 1); return "in vain the last time"; }
+  const r = onSmall(place, now, [at, ...holding], run, holding.length ? 0.75 : 1);
+  if (r === "too much") return "its searches reach most of the program";
   inVain.set(tried, 3);
-  const r = onSmall(place, now, [at, ...holding], run);
   if (!r) return "a step stopped";
   if (firstsRead.whole) return "a first left for a problem elsewhere";
   if ([at, ...holding].some((d) => firstsRead.taken.has(d))) return "a first taken now";
@@ -213,8 +214,10 @@ function schemeText(t: Type, s: Subst): string {
 const asked = keptMap<string, Set<Id>>();
 
 // The stage run on the program of `roots` and what they reach. Where it
-// asks for more that the whole program has, again with that.
-function onSmall(place: string, { code, info, names }: Prepared, roots: Id[], run: (p: Prepared, roots: Id[]) => Prepared & Told): (Prepared & Told) | null {
+// asks for more that the whole program has, again with that. Not run where
+// that is more than `share` of the program: typeset's searches reach 87% of
+// it, and the small run took as long as the whole one.
+function onSmall(place: string, { code, info, names }: Prepared, roots: Id[], run: (p: Prepared, roots: Id[]) => Prepared & Told, share: number): (Prepared & Told) | null | "too much" {
   let more = asked.get(place);
   if (!more) asked.set(place, (more = new Set()));
   const owner = ownerOfTypeParts(code), parent = parentLookup(code);
@@ -232,6 +235,7 @@ function onSmall(place: string, { code, info, names }: Prepared, roots: Id[], ru
       for (const x of own) ids.push(x);
       for (const t of targetsUnder(code, id)) if (!mine.has(t)) take.push(t);
     }
+    if (share < 1 && ids.length > share * code.defs.reduce((n, d) => n + (code.nodes[d] ? subtreeKept(code, d).length : 0), 0)) return "too much";
     const missed = new Set<Id>();
     const nodes = nodesCutFrom(code.nodes, ids, (id) => void missed.add(id));
     const defs = code.defs.filter((d) => tops.has(d));
