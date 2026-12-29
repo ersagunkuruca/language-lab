@@ -104,8 +104,8 @@ test("an MCP edit saves a big Int and a decimal as digits, and they open again",
     return r.text;
   };
   text("open", { path: dir });
-  text("replace", { at: /□#(\w+)/.exec(text("define", { name: "big", kind: "value" }))![1], text: "12345678901234567891" });
-  text("replace", { at: /□#(\w+)/.exec(text("define", { name: "tenth", kind: "value" }))![1], text: "0.1" });
+  text("replace", { at: /□(#\w+)/.exec(text("define", { name: "big", kind: "value" }))![1], text: "12345678901234567891" });
+  text("replace", { at: /□(#\w+)/.exec(text("define", { name: "tenth", kind: "value" }))![1], text: "0.1" });
   const saved = readFileSync(join(dir, "code.json"), "utf8");
   assert.match(saved, /"num": "12345678901234567891",\s*"of": "type.int"|"of": "type.int",\s*"num": "12345678901234567891"/);
   assert.match(saved, /"num": "0.1"/);

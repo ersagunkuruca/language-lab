@@ -22,7 +22,7 @@ test("(a, b) is a tuple and (x) ↦ body a function, as the view and the docs wr
     ["grouped", ["n"], "(n + 1) · 2"],
   ] as const) {
     s.define(name, "function", [...params]);
-    s.replace(/□#(\w+)/.exec(s.view(name))![1], text);
+    s.replace(/□(#\w+)/.exec(s.view(name))![1], text);
   }
   assert.match(s.view("pair"), /= \(n, n \+ 1\)/);
   assert.match(s.eval("pair(3)"), /^= \(3, 4\) :/m);
@@ -39,7 +39,7 @@ test("a pair taken apart in a case prints as a pair, (a, b), and reads back (I90
   cpSync(join(import.meta.dirname, "../examples/wc"), dir, { recursive: true });
   const s = new Session(dir);
   s.define("bump", "function", ["p"]);
-  s.replace(/□#(\w+)/.exec(s.view("bump"))![1], "match p\n  (a, b) → (a, b + 1)");
+  s.replace(/□(#\w+)/.exec(s.view("bump"))![1], "match p\n  (a, b) → (a, b + 1)");
   assert.doesNotMatch(s.view("bump"), /tuple\(/);
   // One case only, so it's taken apart as a step: (a, b) = p.
   assert.match(s.view("bump"), /\(a#\w+, b#\w+\) = p\n\s*\(a, b \+ 1\)/);

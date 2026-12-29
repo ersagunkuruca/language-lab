@@ -42,7 +42,7 @@ function program(body: string) {
   writeFileSync(join(dir, "names.default.json"), "{}");
   const s = new Session(dir);
   s.define("main", "function", []);
-  s.replace(/□#(\w+)/.exec(s.view("main"))![1], body);
+  s.replace(/□(#\w+)/.exec(s.view("main"))![1], body);
   return s;
 }
 // Each numbered call, by the order its number gives, as [call's label, n].

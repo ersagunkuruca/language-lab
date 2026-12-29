@@ -209,7 +209,7 @@ test("gradient of a definition over the one divide, under first", async () => {
   writeFileSync(join(folder, "names.default.json"), "{}");
   const s = new Session(folder);
   s.define("g", "function", ["p"]);
-  s.replace(/□#(\w+)/.exec(s.view("g"))![1], "divide(first(item at(p, 0), else 0.0), first(item at(p, 1), else 0.0))");
+  s.replace(/□(#\w+)/.exec(s.view("g"))![1], "divide(first(item at(p, 0), else 0.0), first(item at(p, 1), else 0.0))");
   assert.equal(s.errors(), "ok");
   assert.match(s.eval("g"), /\(Array a\) -\[a's Division\]-> a/);
   const p = "array of(list of(as float64(1), as float64(2)))";

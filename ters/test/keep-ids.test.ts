@@ -39,7 +39,7 @@ test("retyping keeps the ids of the parts that read the same, moved or not", () 
 test("a lambda retyped keeps its parameters' ids, and a parameter's new name", () => {
   const d = dice(), s = new Session(d);
   s.define("twice", "function", ["x"]);
-  const hole = /□#(\w+)/.exec(s.view("twice"))![1];
+  const hole = /□(#\w+)/.exec(s.view("twice"))![1];
   s.replace(hole, "map([1, 2], (n) => n + n)");
   const at = s.resolve(hole), was = saved(d);
   s.replace(hole, "map([1, 2], (m) => m + m)");

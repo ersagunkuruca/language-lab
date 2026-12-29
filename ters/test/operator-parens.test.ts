@@ -20,7 +20,7 @@ test("a · (b / c) keeps its parentheses, and reads back as it was (I273)", () =
   writeFileSync(join(dir, "code.json"), JSON.stringify({ defs: [], nodes: {} }));
   writeFileSync(join(dir, "names.default.json"), "{}");
   const s = new Session(dir);
-  const fill = (name: string, text: string) => { s.define(name, "function", ["a", "b", "c"]); s.replace(/□#(\w+)/.exec(s.view(name))![1], text); return s.view(name).split("\n").pop()!.replace(/#\w+/g, ""); };
+  const fill = (name: string, text: string) => { s.define(name, "function", ["a", "b", "c"]); s.replace(/□(#\w+)/.exec(s.view(name))![1], text); return s.view(name).split("\n").pop()!.replace(/#\w+/g, ""); };
   assert.equal(fill("p", "a · (b / c)"), "      p(a, b, c) = a · (b / c)");
   assert.equal(fill("q", "(a · b) / c"), "      q(a, b, c) = a · b / c");
   assert.equal(fill("r", "a + (b − c)"), "      r(a, b, c) = a + (b − c)");
@@ -43,7 +43,7 @@ test("a + (b + c) keeps its brackets and reads back right-nested; a + b + c stay
   writeFileSync(join(dir, "code.json"), JSON.stringify({ defs: [], nodes: {} }));
   writeFileSync(join(dir, "names.default.json"), "{}");
   const s = new Session(dir);
-  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□#(\w+)/.exec(s.view(name))![1], text); return s.view(name).split("\n").pop()!.replace(/#\w+/g, "").trim(); };
+  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□(#\w+)/.exec(s.view(name))![1], text); return s.view(name).split("\n").pop()!.replace(/#\w+/g, "").trim(); };
   assert.equal(fill("r", ["a", "b", "c"], "a + (b + c)"), "r(a, b, c) = a + (b + c)");
   assert.equal(fill("l", ["a", "b", "c"], "a + b + c"), "l(a, b, c) = a + b + c");
   assert.equal(fill("m", ["a", "b", "c", "d"], "a · (b · c) · d"), "m(a, b, c, d) = a · (b · c) · d");

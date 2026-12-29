@@ -31,18 +31,18 @@ function glass(name: string, lamps: string, red: string, list = false): string {
   const program = join(dir, name), out = `${program}.html`;
   cpSync(join(import.meta.dirname, "programs/rain-gpu"), program, { recursive: true });
   const s = new Session(program);
-  const def = (n: string, params: string[], body: string) => { s.define(n, "function", params); s.replace(/□#(\w+)/.exec(s.view(n))![1], body); };
+  const def = (n: string, params: string[], body: string) => { s.define(n, "function", params); s.replace(/□(#\w+)/.exec(s.view(n))![1], body); };
   def("glow from", ["a", "i", "acc"], "if i > 0 then glow from(a, i - 1, acc + first(item at(a, i - 1), else 0.0)) else acc");
   s.define("lamps lit", "function", ["c", "ls"]);
-  s.replace(/□#(\w+)/.exec(s.view("lamps lit"))![1], "across(x, y) = c; □");
-  s.replace(/□#(\w+)/.exec(s.view("lamps lit"))![1], `colour(${red} + 0.2 · y, 0.0, 0.0)`);
+  s.replace(/□(#\w+)/.exec(s.view("lamps lit"))![1], "across(x, y) = c; □");
+  s.replace(/□(#\w+)/.exec(s.view("lamps lit"))![1], `colour(${red} + 0.2 · y, 0.0, 0.0)`);
   def("lamps", [], list ? lamps : `array of(${lamps})`);
   def("see", ["ls"], 'frame([pass(screen, "#000000", false, [draw(screen quad, [0], (i, c) => glass corner(c, 1.0), (c) => lamps lit(c, ls))])])');
   s.remove("main");
   // Held in a cell, so the page reads them as it runs, not the compiler.
   s.define("main", "function", []);
-  s.replace(/□#(\w+)/.exec(s.view("main"))![1], "ls = cell(lamps()); □");
-  s.replace(/□#(\w+)/.exec(s.view("main"))![1], 'with([attribute("width", "320"), attribute("height", "240"), render(() => see(read(ls)))], tag("canvas", nil))');
+  s.replace(/□(#\w+)/.exec(s.view("main"))![1], "ls = cell(lamps()); □");
+  s.replace(/□(#\w+)/.exec(s.view("main"))![1], 'with([attribute("width", "320"), attribute("height", "240"), render(() => see(read(ls)))], tag("canvas", nil))');
   s.save();
   const r = spawnSync(process.execPath, [lab, "build-web", program, "-o", out], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);

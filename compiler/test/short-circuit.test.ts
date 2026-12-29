@@ -21,7 +21,7 @@ test("and, or: the second side only when the first doesn't decide, on every engi
   writeFileSync(join(folder, "code.json"), JSON.stringify({ defs: [], nodes: {} }));
   writeFileSync(join(folder, "names.default.json"), "{}");
   const s = new Session(folder);
-  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□#(\w+)/.exec(s.view(name))![1], text); };
+  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□(#\w+)/.exec(s.view(name))![1], text); };
   fill("f", ["d"], "d > 0.0 and 1.0 / d > 1.0");
   fill("g", ["d"], "d = 0.0 or 1.0 / d > 1.0");
   fill("h", ["x"], "x > 2 and one of([1, 2, 3, 4]) > x");

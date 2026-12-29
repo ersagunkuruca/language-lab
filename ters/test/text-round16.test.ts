@@ -144,7 +144,7 @@ test("describe(car(…)) is Describe's operation, not its case", () => {
   s.define("Car", "type", [], "car(make: Text, year: Int)");
   s.define("Describe", "interface", ["a"], "describe: (a) -> Text");
   s.define("describe car", "value", []);
-  s.replace(/□#(\w+)/.exec(s.view("describe car"))![1], "describe((c) => c.make)");
+  s.replace(/□(#\w+)/.exec(s.view("describe car"))![1], "describe((c) => c.make)");
   assert.doesNotMatch(fill("go", [], "print(describe(car(\"fiat\", 1972)))"), /^refused/);
 });
 

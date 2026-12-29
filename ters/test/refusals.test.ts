@@ -49,7 +49,7 @@ const typed = () => {
   const s = new Session(dir);
   return (name: string, params: string[], text: string) => {
     s.define(name, params.length ? "function" : "value", params);
-    try { s.replace(/□#(\w+)/.exec(s.view(name))![1], text); } catch (e) { return (e as Error).message; }
+    try { s.replace(/□(#\w+)/.exec(s.view(name))![1], text); } catch (e) { return (e as Error).message; }
     return "";
   };
 };

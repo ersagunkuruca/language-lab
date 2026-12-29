@@ -174,7 +174,7 @@ test("an operation named as its case is called on a value its call gives", () =>
   s.define("Shape", "type", [], "circle(r: Float64)");
   s.define("Area", "interface", ["a"], "area: (a) -> Float64");
   s.define("shape area", "value", []);
-  s.replace(/□#(\w+)/.exec(s.view("shape area"))![1], "area((s) => s.r * s.r)");
+  s.replace(/□(#\w+)/.exec(s.view("shape area"))![1], "area((s) => s.r * s.r)");
   fill("biggest", ["xs"], "item at(xs, 0, circle(1.0))");
   assert.equal(fill("a", ["xs"], "show(area(biggest(xs)))"), "a(xs) = show(area(biggest(xs)))");
   assert.equal(fill("b", [], "show(area(circle(2.0)))"), "b() = show(area(circle(2)))");
@@ -440,9 +440,9 @@ test("not 1 > 0 is told its reading like not x > 0", () => {
 test("a number replaced by a number is that literal changed, not a hole filled", () => {
   const { s } = session();
   s.define("cells", "value", []);
-  s.replace(/□#(\w+)/.exec(s.view("cells"))![1], "64");
+  s.replace(/□(#\w+)/.exec(s.view("cells"))![1], "64");
   s.define("main", "function", []);
-  s.replace(/□#(\w+)/.exec(s.view("main"))![1], "print(show(length(flat map([1, 2, 3], (k) => [remainder(k, cells)]))))");
+  s.replace(/□(#\w+)/.exec(s.view("main"))![1], "print(show(length(flat map([1, 2, 3], (k) => [remainder(k, cells)]))))");
   assert.match(s.replace("cells", "128", "64"), /\+\s+cells#\w+ = 128/);
 });
 

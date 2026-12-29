@@ -32,7 +32,7 @@ test("from and minus one minus are Ints, made and given as functions", () => {
 test("a match on an Int splits it by sign, with a Nat in each case", () => {
   const s = session();
   s.define("sign word", "function", ["n"]);
-  s.replace(/□#(\w+)/.exec(s.view("sign word"))![1], 'match n\n  from(k) → "from " ++ show(integer(k))\n  minus one minus(k) → "below by " ++ show(integer(k) + 1)');
+  s.replace(/□(#\w+)/.exec(s.view("sign word"))![1], 'match n\n  from(k) → "from " ++ show(integer(k))\n  minus one minus(k) → "below by " ++ show(integer(k) + 1)');
   assert.equal(s.errors(), "ok");
   assert.match(s.eval("sign word(0)"), /^= "from 0" : Text$/m);
   assert.match(s.eval("sign word(7)"), /^= "from 7" : Text$/m);

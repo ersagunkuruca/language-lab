@@ -20,7 +20,7 @@ test("a field ending in or, and or mod reads as a name, and the word operators s
     ["either", "b.upturned or b.colour < b.anchor"],
   ]) {
     s.define(name, "function", ["b"]);
-    s.replace(/□#(\w+)/.exec(s.view(name))![1], text);
+    s.replace(/□(#\w+)/.exec(s.view(name))![1], text);
     assert.match(s.view(name), new RegExp(text.replace(/[.+*?^$()[\]{}|\\]/g, "\\$&")), name);
   }
   assert.equal(s.errors(), "ok");
