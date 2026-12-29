@@ -11,13 +11,17 @@
 //
 // In the copy a count is compared, added to and made a Float64 as it is;
 // anywhere else it is tagged where it is used (LAB_SMALL, cheap, as it is
-// always in the small range). Counting past the small range (2^62, after
-// some 2^62 steps of a small literal) stops with a reason rather than
-// growing into a big Int: that many steps never finish in practice.
+// always in the small range). Counting past the small range (2^62) stops
+// with a reason rather than growing into a big Int: a count starts below
+// 2^61 and steps by less than 2^31, so that takes over 2^30 steps, most
+// often 2^61. One that starts or steps further goes to the loop as written
+// (I2010: `f(2^62 + 9)` crashed on WebAssembly at its first step).
 //
 // The ops (c.ts prints them inline; wasm-rt.ts knows only their shapes):
 // i64.eq, i64.less, i64.add, i64.sub and i64.toNumber on counts and small
 // literals; i64.box (a count as an Int), i64.small (an Int is small),
+// i64.start and i64.stride (one that is far enough from 2^62 to count from,
+// or by),
 // i64.unbox (a small Int's count) and i64.lit (a literal as a count).
 import { kids, mapKids, type CoreIR, type SExpr, type SFunc } from "./scalar.ts";
 import { finiteChecks } from "./finite-checks.ts";
@@ -25,6 +29,8 @@ import { envSet } from "./zero-parts.ts";
 
 const SMALL = 1n << 61n;
 const small = (e: SExpr) => e.k === "int" && e.v > -SMALL && e.v < SMALL;
+const STRIDE = 1n << 31n;
+const stride = (e: SExpr) => e.k === "int" && e.v > -STRIDE && e.v < STRIDE;
 const STEP = new Set(["int.add", "int.sub"]);
 const COMPARE: Record<string, string> = { "int.equal": "i64.eq", "int.less": "i64.less" };
 
@@ -51,7 +57,7 @@ export function untaggedLoops(ir: CoreIR, wasm = false): number {
     // The Ints every call of itself gives back as they came (a walk's
     // stride, mnist's `xs`): a count may step by one, which stays put.
     const fixed = new Set(f.params.flatMap((t, j) => (t === "int" && calls.every((c) => { const a = c.args[j]; return a.k === "local" && a.i === j; }) ? [j] : [])));
-    const by = (x: SExpr) => small(x) || (x.k === "local" && fixed.has(x.i));
+    const by = (x: SExpr) => stride(x) || (x.k === "local" && fixed.has(x.i));
     for (;;) {
       const all = () => new Set([...params, ...counts]);
       counts = new Set();
@@ -91,7 +97,13 @@ export function untaggedLoops(ir: CoreIR, wasm = false): number {
     copies.push(g);
     // As written: to the copy when the counts given are small.
     const ps = [...params];
-    const cond = ps.map((j): SExpr => ({ k: "rt", fn: "i64.small", args: [{ k: "local", i: j }] })).reduce((a, b) => ({ k: "op", op: "and", args: [a, b] }));
+    // Those a count steps by.
+    const strides = new Set<number>();
+    (function walk(e: SExpr) {
+      if (step(e)) e.args.forEach((a) => { if (a.k === "local" && fixed.has(a.i)) strides.add(a.i); });
+      kids(e).forEach(walk);
+    })(f.body);
+    const cond = ps.map((j): SExpr => ({ k: "rt", fn: strides.has(j) ? "i64.stride" : "i64.start", args: [{ k: "local", i: j }] })).reduce((a, b) => ({ k: "op", op: "and", args: [a, b] }));
     const go: SExpr = { k: "call", fn: g, tail: true, args: f.params.map((_, j): SExpr => (params.has(j) ? { k: "rt", fn: "i64.unbox", args: [{ k: "local", i: j }] } : { k: "local", i: j })) };
     ir.funcs[i] = { ...f, body: { k: "if", cond, then: go, else: f.body, t: f.result } };
     made++;
@@ -102,7 +114,7 @@ export function untaggedLoops(ir: CoreIR, wasm = false): number {
       if (k === i || k === g) return;
       // A length is let first (i64.unbox takes a local), in order.
       const enter = (e: SExpr): SExpr => {
-        if (!(e.k === "call" && e.fn === i && !e.cps && ps.every((j) => given(e.args[j])))) return mapKids(e, enter);
+        if (!(e.k === "call" && e.fn === i && !e.cps && ps.every((j) => given(e.args[j]) && (e.args[j].k !== "int" || !strides.has(j) || stride(e.args[j]))))) return mapKids(e, enter);
         const lets: [number, SExpr][] = [];
         const args = e.args.map((a, j): SExpr => {
           const b = enter(a);
