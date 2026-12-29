@@ -1027,6 +1027,20 @@ int main(int argc, char **argv) {
 }
 `;
 
+// The functions that end by calling each other round in a circle, two or
+// more, each with its group's. One whose call isn't only that (a closure's
+// code, a value worked out once, one that can stop and go on) is in none.
+function lastCallGroups(funcs: SFunc[]): Map<number, number[]> {
+  const closed = new Set(funcs.flatMap((f) => walk(f.body).flatMap((e) => (e.k === "closure" ? [e.fn, ...(e.d !== undefined ? [e.d] : [])] : []))));
+  const may = (i: number) => { const f = funcs[i]; return !closed.has(i) && !f.inner && !f.value && !f.budgeted && !f.multi && !f.piece && f.bail === undefined; };
+  const to = funcs.map((f, i) => (may(i) ? [...new Set(walk(f.body).flatMap((e) => (e.k === "call" && e.tail && !e.cps && e.fn !== i && may(e.fn) ? [e.fn] : [])))] : []));
+  const reach = (i: number): Set<number> => { const seen = new Set<number>(), todo = [...to[i]]; while (todo.length) { const j = todo.pop()!; if (!seen.has(j)) { seen.add(j); todo.push(...to[j]); } } return seen; };
+  const out = new Map<number, number[]>(), from = new Map<number, Set<number>>();
+  to.forEach((js, i) => { if (js.length) from.set(i, reach(i)); });
+  for (const [i, r] of from) if (!out.has(i) && r.has(i)) { const g = [...r].filter((j) => from.get(j)?.has(i)).sort((a, b) => a - b); if (g.length > 1) for (const j of g) out.set(j, g); }
+  return out;
+}
+
 // `page` (C199b, NATIVE-APPS.md): main gives Html, mounted on a view host
 // (`ters_page_start`, `ters_page_event`) instead of run as a program;
 // "headless" adds HEADLESS_C's host and main; "ui" adds c-layout.ts's
@@ -1049,6 +1063,15 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
     return j >= 0 && strict.slice(0, j).every(pure) ? strict[j] : m;
   };
   const funcs = lowered.funcs.map((f) => ({ ...f, locals: [...f.locals], body: settle(f.body) }));
+  // Functions that end by calling each other round in a circle, by the group
+  // each is in (I3000), written as one C function: a last call sets the
+  // inputs and goes to the one called. C's compiler makes such a call a jump
+  // itself only where the one called takes no more on the stack than its
+  // caller was given, and nothing it is given moves there. The others call
+  // each by its own name. Where one may have no answer, all are said to, so
+  // none looks at a status after its last call: it hands it on.
+  const groups = lastCallGroups(funcs);
+  for (const g of new Set(groups.values())) if (g.some((i) => funcs[i].partial)) for (const i of g) funcs[i].partial = true;
   // Formulas kept by the cells they read (C300), on a page and in a
   // command program that has a formula (I407): its cells' reads noted and
   // their writes counted (readsC). Without it a read of a formula ran it
@@ -1390,9 +1413,21 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
     leaf.set(i, r);
     return r;
   };
+  // The inputs a group's function takes: every type as often as the one of
+  // the group that takes most of it. `at`: where each input of a function is
+  // among them; `nth`: its place in the group.
+  const slotsOf = new Map<number, { at: number[]; nth: number; types: LType[]; name: string; group: number[]; labels: { n: number }; text: string[] }>();
+  for (const g of new Set(groups.values())) {
+    const types: LType[] = [], named: string[] = [], labels = { n: 0 }, text: string[] = [], name = `lab_calls_${g[0]}`;
+    for (const [nth, i] of g.entries()) {
+      const taken = new Set<number>();
+      const at = funcs[i].params.map((t) => { let j = named.findIndex((n, k) => n === ty(t) && !taken.has(k)); if (j < 0) { j = types.push(t) - 1; named.push(ty(t)); } taken.add(j); return j; });
+      slotsOf.set(i, { at, nth, types, name, group: g, labels, text });
+    }
+  }
   const header = (i: number, lending = false) => {
     const f = funcs[i];
-    return `static ${f.apart ? "LAB_APART " : f.near || (lending && small(i)) ? "inline " : ""}${ty(f.result)} ${lending ? bnames.get(i) : names.get(i)}(${f.params.map((t, j) => `${ty(t)} p${j}`).join(", ") || "void"})`;
+    return `static ${f.apart ? "LAB_APART " : f.near || slotsOf.has(i) || (lending && small(i)) ? "inline " : ""}${ty(f.result)} ${lending ? bnames.get(i) : names.get(i)}(${f.params.map((t, j) => `${ty(t)} p${j}`).join(", ") || "void"})`;
   };
   const fuel = kept.some((i) => funcs[i].spends || walk(funcs[i].body).some((e) => e.k === "budget"));
   const math = opts.math === "fdlibm" && kept.some((i) => walk(funcs[i].body).some((e) => e.k === "op" && e.op in FDLIBM));
@@ -1429,6 +1464,8 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   const lent = new Map<number, Set<number>>();
   for (const i of kept) {
     const f = funcs[i];
+    // (What is lent is given back after a call, so no call of it is last.)
+    if (groups.has(i)) continue;
     if (viaClosure.has(i)) {
       if (!process.env.NO_LENT_CLOSURES && closureCode.has(i) && !derivedMaker.has(i) && f.params.length && isFn(f.params[0])) lent.set(i, new Set([0]));
       continue;
@@ -2946,7 +2983,8 @@ int main(int argc, char **argv) {
   function func(f: SFunc, i: number): string {
     const loops = calls(f.body).some((x) => x.fn === i && x.tail);
     const local = (j: number) => (j < f.params.length ? `p${j}` : `l${j}`);
-    let temps = 0, labels = 0;
+    // (A group's labels are in one C function: each its own.)
+    let temps = 0, labels = slotsOf.get(i)?.labels.n ?? 0;
     const decls: string[] = [];
     flagged.clear();
     const temp = (t: LType) => { const n = `t${temps++}`; decls.push(`  ${ty(t)} ${n};`); return n; };
@@ -3842,6 +3880,12 @@ int main(int argc, char **argv) {
         for (const t of ts) if (t) pre.push(`${d}p${t.j} = ${t.t};`);
         return [...pre, `${d}continue;`];
       }
+      // The last call of one of its group (`groups`): every new value
+      // computed before any is set.
+      if (to === "return" && targets.length === 0 && e.k === "call" && e.tail && slotsOf.has(i) && groups.get(i) === groups.get(e.fn)) {
+        const { at, nth } = slotsOf.get(e.fn)!, xs = args(e.args, pre, d, after), ts = xs.map((x, j) => { const v = temp(funcs[e.fn].params[j]); pre.push(`${d}${v} = ${x};`); return v; });
+        return [...pre, ...ts.map((v, j) => `${d}in${at[j]} = ${v};`), `${d}lab_next = ${nth};`, `${d}goto lab_again;`];
+      }
       // A tail call of something with one answer or none, from one: its
       // status is this function's.
       if (to === "return" && f.partial && targets.length === 0 && ((e.k === "call" && e.tail && funcs[e.fn].partial && !lent.has(e.fn)) || (e.k === "apply" && e.tail && e.t.partial))) {
@@ -3868,6 +3912,16 @@ int main(int argc, char **argv) {
     // then not those only ever set.
     const uses = (xs: string[]) => { const words = new Set(body.join("\n").match(/\w+/g)); return xs.filter((x) => words.has(/(\w+);$/.exec(x)![1])); };
     const named = uses(onlySet(body, uses(decls)));
+    const s = slotsOf.get(i);
+    if (s) {
+      s.labels.n = labels;
+      const words = new Set(body.join("\n").match(/\w+/g));
+      s.text.push(`  // ${f.name.replace(/\n/g, " ")}`, `  case ${s.nth}: {`, ...f.params.flatMap((t, j) => (words.has(`p${j}`) ? [`  ${ty(t)} p${j} = in${s.at[j]};`] : [])), ...named, ...body, "  }");
+      const mine = `${header(i)} { return ${s.name}(${[`${s.nth}`, ...s.types.map((t, k) => { const j = s.at.indexOf(k); return j < 0 ? zero(t) : `p${j}`; })].join(", ")}); }`;
+      const first = s.nth === 0 ? [`static ${ty(f.result)} ${s.name}(${["int32_t lab_next", ...s.types.map((t, k) => `${ty(t)} in${k}`)].join(", ")});`] : [];
+      const last = s.text.filter((x) => x.startsWith("  case ")).length === s.group.length ? [`static ${ty(f.result)} ${s.name}(${["int32_t lab_next", ...s.types.map((t, k) => `${ty(t)} in${k}`)].join(", ")}) {`, "  lab_again:", "  switch (lab_next) {", ...s.text, "  }", "  abort(); // no other is called", "}"] : [];
+      return [...first, mine, ...last].join("\n");
+    }
     const text = [`// ${f.name.replace(/\n/g, " ")}`, `${header(i, !!mine)} {`, ...named, ...body, "}"].join("\n");
     if (!mine) return text;
     // The one the host and closures call: it owns its inputs.
