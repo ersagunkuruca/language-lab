@@ -69,10 +69,66 @@ region instead of a free list. Its fields borrow rather than count, and
 the region is reset when the scope returns. Everything else stays
 counted, so a wrong guess costs a copy, never a dangling pointer.
 
+## Measured again (2026-12-29)
+
+A native program now passes the 10% asked for above. binary-trees (GAPS.md,
+"Blood's kernels") grows a tree, counts it and lets it go, thousands of
+times. Astra's comparison of Ters and Blood pointed at Blood's arena
+version of it, whose nodes are 8 bytes with 32-bit places for children, and
+asked whether our compiler could choose such a layout. Four versions by
+hand, changing only how the compiled C keeps the tree (depth 18, one core,
+median of 9):
+
+| the tree is kept as | time |
+|---|---|
+| counted cells, as compiled now | 0.81 s |
+| the same 24-byte cells side by side, given back whole | 0.41 s |
+| 8-byte nodes with 32-bit places | 0.41 s |
+| the order it is read in, with no places | 0.39 s |
+| Blood's arena program | 0.37 s |
+
+**Giving the tree back whole is the gain. Smaller nodes add nothing.** So a
+packed layout (C59) isn't needed for this, only a region.
+
+**What a compiler would need to prove**, for `let t = grown(d) in count(t)`:
+
+1. Every cell `grown` gives back is one it made itself, and their fields
+   hold only each other, constants and plain numbers. An Int may be a big
+   one with a cell of its own, so those would still need a walk.
+2. `t` is only lent after that. c.ts has this (`lent`).
+3. Nothing of `t` is in what `count` gives back or in a state or closure
+   that outlives it. By type to begin with: a result that can't hold such a
+   cell.
+
+`grown` is then compiled a second time, taking its cells from a block that
+is reset after `count`. The cells are marked as constants are, so taking or
+dropping one costs a test. Each thread needs a block of its own when the
+two halves are shared, and a stop has to reset the block too.
+
+**Who else would gain.** Instructions spent letting cells go (callgrind, one
+thread, no input), for the 96 native programs that could be counted: of the
+49 that run more than 10 million instructions, 31 spend over 10% on it. But
+in the ones that spend the most and were looked into, it isn't whole trees:
+
+| program | letting go | mostly |
+|---|---|---|
+| agent | 29% | written lists of three made as cells, then copied to an array |
+| countdown | 34% | the steps of a search, one at a time |
+| bazaar | 29% | lists copied to arrays, and appending |
+| queens | 21% | one cell a round of a fold |
+| greenhouse | 12% | cells of the grid around a moth |
+
+**Decision:** still not built. One program of the 96 is known to have the
+shape, and it is a benchmark. Lists that needn't have been made are the
+larger cost, and removing those saves the making as well.
+
 ## Prior art
 
 - Tofte and Talpin, "Region-based memory management" (1997), and the
   MLKit.
+- Hans Boehm's GCBench, which binary-trees is after, and Blood's
+  binary-trees-arena (Anomaly, MIT), whose layout the 8-byte version above
+  follows.
 - Reinking, Xie, de Moura and Leijen, "Perceus: garbage free reference
   counting with reuse" (2021): counting with reuse, as c.ts does, already
   frees each temporary at its last use.

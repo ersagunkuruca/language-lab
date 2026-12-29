@@ -156,5 +156,5 @@ export function solverSays(conditions: string[]): string[] {
   };
   walk(hole);
   if (asks.length !== conditions.length) throw new Error(`${asks.length} of ${conditions.length} conditions found again`);
-  return asks.map((lambda) => decided(code, { k: "closure", lambda, env: null }, { info, names }));
+  return asks.map((lambda) => decided(code, { k: "closure", lambda, env: new Map() }, { info, names }));
 }

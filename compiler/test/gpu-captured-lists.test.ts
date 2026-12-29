@@ -194,9 +194,10 @@ const pageCopy = (name: string) => {
   cpSync(`${from}.decisions`, `${program}.decisions`);
   // A small canvas: drawn with no graphics card, a full one takes seconds.
   const s = new Session(program);
-  s.replace("main", '"128"', '"1280"');
-  s.replace("main", '"72"', '"720"');
-  for (const film of ["film", "gold"]) s.replace("frame of", `texture("${film}", 128, 72)`, `texture("${film}", 1280, 720)`);
+  s.replace("main", '"128"', '"1920"');
+  s.replace("main", '"72"', '"1080"');
+  s.replace("frame of", 'texture("film", 128, 72)', 'texture("film", 960, 540)');
+  for (const blur of ["a", "fine", "b", "broad"]) s.replace("frame of", `texture("${blur}", 64, 36)`, `texture("${blur}", 480, 270)`);
   return { program, s };
 };
 
@@ -207,7 +208,7 @@ const pageCopy = (name: string) => {
 // and with neither (no WebGPU canvas, so each run's answers come back to
 // the CPU), every grain is the same.
 test("a map that moves no grain leaves its grid to the next, which moves them the same (G35)", { skip: !exe && "no Chromium" }, async () => {
-  // The bath of 32,768 grains first, not of 131,072: no graphics card here.
+  // The liquid of 32,768 grains first, not of 131,072: no graphics card here.
   const page = pageCopy("kept");
   page.s.replace("main", "cell(4)", "cell(8)");
   page.s.save();
@@ -227,12 +228,12 @@ test("a map that moves no grain leaves its grid to the next, which moves them th
         if (how === "filed again") w.WeakRef = class { deref() { return undefined; } };
         if (!w.GPUDevice) return;
         // A map's run is the encoder after its kernel's bindings, the ones
-        // with a list (6). After the last run wanted, its answers (1) are
-        // copied out.
+        // with a list (6) and its grid (7), which a draw's culling hasn't.
+        // After the last run wanted, its answers (1) are copied out.
         const d = w.GPUDevice.prototype, e = w.GPUCommandEncoder.prototype, c = w.GPUComputePassEncoder.prototype;
         let runs = 0, passes = 0, map = false, outs: any = null, dev: any = null, copied: any = null;
         const bind = d.createBindGroup, finish = e.finish, go = c.dispatchWorkgroups, submit = w.GPUQueue.prototype.submit;
-        d.createBindGroup = function (x: any) { const at = (i: number) => x.entries.find((y: any) => y.binding === i); if (at(1) && at(6)) { map = true; outs = at(1).resource.buffer; dev = this; } return bind.call(this, x); };
+        d.createBindGroup = function (x: any) { const at = (i: number) => x.entries.find((y: any) => y.binding === i); if (at(1) && at(6) && at(7)) { map = true; outs = at(1).resource.buffer; dev = this; } return bind.call(this, x); };
         c.dispatchWorkgroups = function (...x: unknown[]) { if (map && runs >= RUNS / 2 && runs < RUNS) passes++; return go.apply(this, x); };
         e.finish = function (...x: unknown[]) {
           if (map && ++runs === RUNS) { copied = dev.createBuffer({ size: outs.size, usage: 9 }); this.copyBufferToBuffer(outs, 0, copied, 0, outs.size); }
@@ -264,7 +265,7 @@ test("a map that moves no grain leaves its grid to the next, which moves them th
     // Five passes file a grid, one copies the grains by place and one maps:
     // 24 runs, half of them filing. Eight more make the order again.
     assert.deepEqual([once.passes, (twice.passes - 24 * 7) % 8, plain.passes], [12 * 7 + 12 * 2, 0, 24 * 6]);
-    assert.equal(once.words.length, 32768 * 7);
+    assert.equal(once.words.length, 32768 * 8);
     for (const other of [twice, plain]) assert.ok(once.words.every((x, i) => x === other.words[i]), "the grains moved otherwise");
   } finally { await browser.close(); }
 });
@@ -275,7 +276,7 @@ test("a map that moves no grain leaves its grid to the next, which moves them th
 // picked then runs, and the line goes (I9006).
 test("with no GPU, a liquid too big for the CPU says why and its page still answers; a small one runs (I9006)", { skip: !exe && "no Chromium" }, async () => {
   const { program, s } = pageCopy("no-gpu");
-  // The bath of 8,192 grains first, a button for one of 64.
+  // The liquid of 8,192 grains first, a button for one of 64.
   s.replace("main", "cell(2)", "cell(8)");
   s.replace("main", '‹size button›("few", 1, size, now)', '‹size button›("131,072 grains", 8, size, now)');
   s.replace("start tank", "range(if k = 1 then 64 else 2048 · k · k)", "range(2048 · k · k)");

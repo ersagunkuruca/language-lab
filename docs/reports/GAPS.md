@@ -6156,6 +6156,33 @@ round stops here. The JS by hand keeps stones as typed-array columns. A
 column layout for records lists in compiled JS would be the next real
 change, a row of its own once a program needs it.
 
+### The stones' last copies, natively (2026-12-29)
+
+`ters allocations compiler/gaps/hail` counts 1,089 copies of the 1,000
+stones (224 MB) in 100 ticks. `solved`, `pass` and `warmed` are folds, and
+a fold made a loop still carries the array it started from in an input
+nothing reads. That array has two holders until the loop ends, so the
+first stone replaced goes into a copy: one for the warm start and ten for
+the passes, in each of 99 ticks. Removed by hand in the C, all 1,089 are
+gone and the digits are the same. The median of 40 runs at 1,000 discs and
+15 at 5,000, the two builds in turns:
+
+| 100 ticks, ters native | 1,000 discs | 5,000 discs |
+|---|---|---|
+| one thread, as compiled | 431 ms | 2,290 ms |
+| one thread, no copies | 420 ms (-2.5%) | 2,167 ms (-5.4%) |
+| default, as compiled | 435 ms | 1,943 ms |
+| default, no copies | 425 ms (-2.3%) | 1,859 ms (-4.3%) |
+
+That is under 10%, so it isn't built. The same kind of input is in the C
+of 34 of the 115 programs and examples that built natively that day, most
+often in `array append onto front`. The report was run on the 19 of them
+that run on the command line, with their benches' inputs where they take
+any, and only hail copies an array because of it. The other 15 are pages,
+which the report can't run; shapes-page has hail's solver, for far fewer
+bodies. If a program ever pays for it, the change is to drop inputs that
+are only handed on to the loop's next turn.
+
 ## Game round 6: rain, compute and lights against WebGPU by hand (2026-11-29, G27)
 
 The round of stages 3 and 4, which had none
@@ -7517,6 +7544,43 @@ the same within noise):
 - What is left of nbody is two checks a step: comparing its counts with the
   array's length, and asking whether a divisor is 0 or infinite. Taken out
   by hand they are worth 8% and 9%, which gives 0.26 s.
+
+### Both languages on the same cores (2026-12-29)
+
+The tables above set Ters on four cores beside Blood on one. Astra's
+comparison of the two languages, which Ersagun shared, pointed that out and
+timed Blood's kernels changed to share their work. `gaps/blood-parallel.ts`
+makes such versions (our own edits, cut the way Astra's are, with Blood's
+`PoolTasks` and `par_for_chunks_mut`), and `bench-kernels.ts` now times both
+languages on one core and on four. Median of 9, Blood 0.0.26, the same
+machine, all outputs the same as C's:
+
+| kernel | C, one core | Blood, one core | Ters, one core | Blood, four cores | Ters, four cores |
+|---|---|---|---|---|---|
+| nbody 5,000,000 | 0.29 s | **0.23 s** | 0.31 s | | 0.31 s |
+| spectral-norm 2,500 | 0.26 s | **0.26 s** | 0.28 s | **0.07 s** | 0.08 s |
+| fannkuch 10 | 0.20 s | **0.19 s** | 0.47 s | **0.06 s** | 0.19 s |
+| mandelbrot 4,000 | 0.81 s | **0.81 s** | 1.00 s | **0.22 s** | 0.31 s |
+| binary-trees 18 | 0.94 s | 0.94 s | **0.80 s** | 0.52 s | **0.39 s** |
+
+So on equal terms Ters is ahead on binary-trees, within a tenth or so on
+spectral-norm, and behind on the other three. nbody has no shared version:
+each step needs the one before. Blood's programs say how their work is cut.
+In Ters only fannkuch is written in parts; the rest is the compiler's.
+
+- spectral-norm took 0.15 s on four cores in most runs and 0.08 s in some.
+  A list of ones made in no time marked every map of that length as too
+  quick to share, so fifteen of forty stayed on one core. The mark is kept
+  by function now (I2016).
+- fannkuch copies the order of the pancakes before it flips them, 3,265,920
+  times at 10, each into a new array. Tried by hand on the C: one array
+  kept for all the copies takes 0.47 s to 0.38 s, but the compiler would
+  have to prove that no copy outlives the next one. Built and measured, but
+  not kept: the last small array let go is held for the next copy, 7 to
+  10%. In the 12 other programs whose copies were counted (not all of
+  them), small copies are too few for it to matter.
+- binary-trees with each tree's cells side by side and given back at once:
+  see [REGIONS.md](../design/data/REGIONS.md).
 
 Not run: Blood's figures for whole tools (its grep, jq and image decoders
 against others), which have no Ters twin, and its 0.2 s check after an edit

@@ -420,13 +420,18 @@ export function run(rel, p, values, { window = 1, limit = 64, tol = 1e-9, guess 
         else e[x] = evaluate(s.exprs[x], env);
       }
       if (s.xs.every((x) => f.has(x) || ok(e[x]))) go(i + 1, e, path, f);
-    } else if (s.type === 'tear') {
+    } else if (s.type === 'tear' || s.type === 'newton') {
+      // What it reads was left free (3y = 3y): so are its own (L445).
+      const reads = s.type === 'tear' ? [s.residual.lhs, s.residual.rhs, ...s.inner.flatMap((t) => t.branches.flatMap((b) => [b.expr, ...b.guards]))] : s.eqs.flatMap((e) => [e.lhs, e.rhs]);
+      if (free.size && reads.some((e) => touches(e, free))) return go(i + 1, env, path, new Set([...free, ...s.xs]));
+      if (s.type === 'newton') {
+        const x = newton(s, env, guess);
+        if (x) go(i + 1, { ...env, ...Object.fromEntries(s.xs.map((u, j) => [u, x[j]])) }, path, free);
+        return;
+      }
       for (const r of tearRoots(s, env, ks, tol, tearRange, maxRoots)) {
         go(i + 1, r.env, [...path, ...r.path], r.freeVars ? new Set([...free, ...r.freeVars]) : free);
       }
-    } else if (s.type === 'newton') {
-      const x = newton(s, env, guess);
-      if (x) go(i + 1, { ...env, ...Object.fromEntries(s.xs.map((u, j) => [u, x[j]])) }, path, free);
     }
   }
 
