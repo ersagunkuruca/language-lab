@@ -1359,7 +1359,14 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
   // search had no answers after a run its fuel cut off).
   function* run(start: (m: Machine) => void): Generator<Value> {
     const m = new Machine(depth === 0 ? null : ambient);
-    start(m);
+    // Its start counts as going: a call run directly there may start another
+    // machine, which spends from this one's `with fuel`. Taken for a call
+    // from outside, it spent nothing, and a search that should have run out
+    // went on to an answer (I2001).
+    // What it leaves in `ambient` is its own, so that is put back.
+    const around = ambient;
+    depth++;
+    try { start(m); } finally { depth--; ambient = around; }
     yield* going(m);
   }
   // How many machines are going inside one another (a builtin that calls a
@@ -1369,8 +1376,9 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
   function* going(m: Machine): Generator<Value> {
     while (true) {
       let v: Value | typeof DONE;
+      const around = ambient;
       depth++;
-      try { v = m.go(); } finally { depth--; }
+      try { v = m.go(); } finally { depth--; ambient = around; }
       if (v === DONE) return;
       yield v as Value;
       m.fail();
@@ -1415,6 +1423,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
         // Directly first (L118c), spending from its fuel (L281c).
         const fuel = this.fuel;
         if (runsDirect(c, fuel)) {
+          ambient = fuel;
           try { return this.ret(fuel ? underFuel(fuel, () => enter(c, args)) : enter(c, args, true)); } catch (e) {
             if (e === FAILED) return this.fail();
             if (e instanceof ResumeAt) { rt.entered?.(copyOf?.get(e.c.lambda) ?? e.c.lambda, e.args, e.c.lambda); return this.eval(e.c.node.body, bind(e.c.scope, e.c.node.params, e.args)); }
@@ -1429,7 +1438,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
       if (h) {
         // A search run directly first (L118d).
         const fuel = this.fuel;
-        if (searchesUnder(h, fuel)) { try { return this.ret(fuel ? underFuel(fuel, () => handledDirect(h, args)) : handledDirect(h, args)); } catch (e) { if (e === FAILED) return this.fail(); if (e !== NEED && !(e instanceof RangeError)) throw e; } }
+        if (searchesUnder(h, fuel)) { ambient = fuel; try { return this.ret(fuel ? underFuel(fuel, () => handledDirect(h, args)) : handledDirect(h, args)); } catch (e) { if (e === FAILED) return this.fail(); if (e !== NEED && !(e instanceof RangeError)) throw e; } }
         return this.handle(h, args);
       }
       if (directDepth && builtinFns.has(f as Fn) && !pureFns.has(f as Fn)) throw NEED;
