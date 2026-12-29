@@ -85,6 +85,8 @@ const CASES: Record<string, [string, string][]> = {
     ["(x, y) => x >= 0 and x <= 9 and y >= 0 and y <= 9 and x * y = 77", "no"],
     ["(x, y) => x >= 0 and x <= 9 and y >= 0 and y <= 9 and x * y = 56 and x < y", "yes"],
     ["(x, y) => x > 1 and y > 1 and x * y = 77 and x < y", "yes"],
+    // 3 · y = 3 · y says nothing of y, and a root was looked for that reads y.
+    ["(x, y, z) => z >= -4 and z <= 4 and y >= -4 and y <= 4 and x >= -4 and x <= 4 and (y * z + y - z = 6 or 3 * y = 3 * y)", "yes"],
     // An Int pinned to a fraction, and an equation left with no unknown.
     ["(x, y, z) => x >= -4 and x <= 4 and y >= -4 and y <= 4 and z >= -4 and z <= 4 and 3 * x + y - z + 2 = 0 and y * z + 5 * y + z = y * z - 5", "no"],
     ["(x, y) => x >= -4 and x <= 4 and y >= -4 and y <= 4 and (2 * y = x * y - y or 3 * x + 3 * y <= 5 * x) and 5 * x - y - 6 = -3 and y = y * y + 2 * y + 1", "no"],
