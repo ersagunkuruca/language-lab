@@ -76,7 +76,8 @@ export function onEdited<T extends Told>(place: string, given: Prepared, roots: 
     read = a.read;
     firsts = firstsRead;
   } else {
-    firsts = { holding: new Set([...was!.firsts.holding, ...firstsRead.holding]), read: new Set([...was!.firsts.read, ...firstsRead.read]), whole: false };
+    const a = was!.firsts, b = firstsRead, both = (x: ReadonlySet<Id>, y: ReadonlySet<Id>) => (y.size ? new Set([...x, ...y]) : x);
+    firsts = { holding: both(a.holding, b.holding), read: both(a.read, b.read), taken: both(a.taken, b.taken), takenRead: both(a.takenRead, b.takenRead), whole: false };
     editedAgain.stood++;
     if (checking()) {
       const to = idsPlace();
@@ -112,7 +113,7 @@ const sameNodes = (a: Node[], b: Node[]) => a.length === b.length && a.every((n,
 // The answer for `now`, given the one for `was`; or why not.
 function again(place: string, { given: was, out, firsts, read }: Kept, now: Prepared, roots: Id[], run: (p: Prepared, roots: Id[]) => Prepared & Told, how: How): (Prepared & Told) | string {
   const { code, info } = now;
-  if (firsts.whole) return "a first read off the whole program";
+  if (firsts.whole) return "a first left for a problem elsewhere";
   if (read.all) return "any body may have been read";
   if (info.errors.length || was.info.errors.length || out.info.errors.length) return "errors";
   if (code.defs.length !== was.code.defs.length || code.defs.some((d, i) => d !== was.code.defs[i])) return "other definitions";
@@ -141,12 +142,15 @@ function again(place: string, { given: was, out, firsts, read }: Kept, now: Prep
   if (answersElsewhere(was, now, edited)) return "another's call answers or not by its body";
   if (how.others && (how.others(was, edited) || how.others(now, edited) || how.others(out, edited))) return "others read its body";
   const at = edited;
-  // The definitions whose searches read it are tried again with it: none
-  // was taken before (`firsts.whole`), and none may be now (below).
+  // A first taken holds a copy of what was written there. The definitions
+  // whose other searches read it are tried again with it, and none may be
+  // taken now (below).
+  if (firsts.takenRead.has(at)) return "a first taken read it";
   const holding = firsts.read.has(at) ? [...firsts.holding].filter((d) => d !== at && code.nodes[d] && dependenciesOfAll(code, [d]).has(at)) : [];
   const r = onSmall(place, now, [at, ...holding], run);
   if (!r) return "a step stopped";
-  if (firstsRead.whole) return "a first read off the whole program";
+  if (firstsRead.whole) return "a first left for a problem elsewhere";
+  if ([at, ...holding].some((d) => firstsRead.taken.has(d))) return "a first taken now";
   if (r.info.errors.length) return "errors after";
   if (how.others?.(r, edited)) return "others read its body";
   // What it refers to: the same, all in the last answer.
