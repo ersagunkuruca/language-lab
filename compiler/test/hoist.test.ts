@@ -97,11 +97,32 @@ test("a call moved out of a handler takes the row of the place it moves to (I207
     { variant: NIL, names: [], body: () => k.lit(0) },
     { variant: CONS, names: ["h", "t"], results: [null, "r"], body: ([h], [, r]) => k.call(B.add, h, r!) },
   ])));
-  const click = k.def("click");
-  k.define(click, k.fn(["xs"], (xs) => k.call(HTML_V.on, k.lit("click"), k.fn(["e"], () => k.let("t", k.call(total, xs), () => k.x(UNIT_V))))));
+  const tick = k.def("each frame");
+  k.define(tick, k.fn(["xs"], (xs) => k.call(HTML_V.on, k.lit("frame"), k.fn(["e"], () => k.let("t", k.call(total, xs), () => k.x(UNIT_V))))));
   const code = base(k.code), names = baseNames(k.names), info = infer(code, names, undefined, checkOptions);
   assert.deepEqual(info.errors.map((e) => e.message), []);
   const h = hoistInvariants(code, info, names);
   assert.ok(h.hoisted > 0);
-  assert.deepEqual(verify(h.code, elaborate(h.code, h.info), [click]).problems, []);
+  assert.deepEqual(verify(h.code, elaborate(h.code, h.info), [tick]).problems, []);
+});
+
+// I5006: what a click does is worked out when it happens. Moved out, it was
+// done as the page opened and kept while it was up, and a liquid whose Start
+// over made a tank kept nothing on the GPU.
+test("a handler's work stays in it, given to `on` or to `button`; a frame's is done once", () => {
+  const k = new Lang(LIBRARY.code);
+  const total = k.def("total of");
+  k.define(total, k.fn(["xs"], (xs) => k.fold(xs, [
+    { variant: NIL, names: [], body: () => k.lit(0) },
+    { variant: CONS, names: ["h", "t"], results: [null, "r"], body: ([h], [, r]) => k.call(B.add, h, r!) },
+  ])));
+  const does = (xs: Id) => k.fn(["e"], () => k.let("t", k.call(total, xs), () => k.x(UNIT_V)));
+  const on = (name: string) => { const d = k.def(name); k.define(d, k.fn(["xs"], (xs) => k.call(HTML_V.on, k.lit(name), does(xs)))); return d; };
+  on("click"); on("frame");
+  const button = k.def("a button");
+  k.define(button, k.fn(["xs"], (xs) => k.call(lib("button"), k.lit("Start over"), does(xs))));
+  const code = base(k.code), names = baseNames(k.names), info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const once = Object.values(hoistInvariants(code, info, names).names).filter((n) => n === "total of, once");
+  assert.equal(once.length, 1);
 });
