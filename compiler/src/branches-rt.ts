@@ -1124,7 +1124,7 @@ export function pageGpu(sites: Record<number, GpuMap>): void {
 // `done`: the pipelines made, by site; `sure`: the sites whose kernel can't
 // give an item back and spends no steps (gpu-maps.ts `sure`), once a run
 // of theirs went through (G27a1).
-type Gpu = { dev: GPUDeviceLike; pipes: Map<number | string, Promise<unknown>>; ready: Set<number>; spare: Map<string, GpuBuf[]>; done: Map<number | string, { getBindGroupLayout(i: number): unknown }>; sure: Set<number>; ahead: number; going: boolean; filed?: { of: WeakRef<GpuItems>; as: number; grid: GpuBuf }; laid?: { n: number; order: GpuBuf; age: number } };
+type Gpu = { dev: GPUDeviceLike; pipes: Map<number | string, Promise<unknown>>; ready: Set<number>; spare: Map<string, GpuBuf[]>; done: Map<number | string, { getBindGroupLayout(i: number): unknown }>; sure: Set<number>; ahead: number; going: boolean; filed?: { of: WeakRef<GpuItems>; as: number; grid: GpuBuf } };
 // What of WebGPU this uses, typed loosely (the compiler has no DOM types).
 type GPUDeviceLike = { pushErrorScope(f: string): void; popErrorScope(): Promise<unknown>; createBuffer(d: object): GpuBuf; createShaderModule(d: object): unknown; createComputePipelineAsync(d: object): Promise<{ getBindGroupLayout(i: number): unknown }>; createBindGroup(d: object): unknown; createCommandEncoder(): { beginComputePass(): { setPipeline(p: unknown): void; setBindGroup(i: number, g: unknown): void; dispatchWorkgroups(x: number, y: number): void; end(): void }; copyBufferToBuffer(a: GpuBuf, ao: number, b: GpuBuf, bo: number, n: number): void; clearBuffer(b: GpuBuf): void; finish(): unknown }; queue: { writeBuffer(b: GpuBuf, o: number, d: ArrayBufferView): void; submit(c: unknown[]): void; onSubmittedWorkDone(): Promise<void> } };
 type GpuBuf = { mapAsync(m: number): Promise<void>; getMappedRange(): ArrayBuffer; unmap(): void; destroy(): void };
@@ -1276,13 +1276,8 @@ const AHEAD = 2;
 // kept list's, or its words sent up; and its grid, filed by `file` before
 // the kernel's pass. `mine`: the buffers to give back when it is done.
 // `grid`: its grid, given back or, for the next map, kept (`filed`).
-// `ins`: the kernel's items, where they are its list laid out by place.
-interface Listed { n: number; bound: [number, GpuBuf][]; mine: GpuBuf[]; grid?: GpuBuf; ins?: GpuBuf; file(enc: ReturnType<GPUDeviceLike["createCommandEncoder"]>, job: GpuBuf): void }
-const PASSES = ["lab_bounds", "lab_size", "lab_clear", "lab_file", "lab_sort", "lab_gather", "lab_count", "lab_up0", "lab_up1", "lab_up2", "lab_down2", "lab_down1", "lab_down0", "lab_place"];
-// How many grids are filed before the list is laid out by place anew
-// (G36), and the words of the cells' counts and their sums (gpu-lists.ts
-// LEVELS).
-const LAID = 32, TALLY = 5440 * 64 + 5440 + 128 + 4;
+interface Listed { n: number; bound: [number, GpuBuf][]; mine: GpuBuf[]; grid?: GpuBuf; file(enc: ReturnType<GPUDeviceLike["createCommandEncoder"]>, job: GpuBuf): void }
+const PASSES = ["lab_bounds", "lab_size", "lab_clear", "lab_file", "lab_sort"];
 const NO_LIST: Listed = { n: 0, bound: [], mine: [], file: () => undefined };
 function listed(g: Gpu, site: number, f: Fn, m: GpuMap, given: { items: unknown[] } | GpuItems, ins: GpuBuf, passes: { getBindGroupLayout(i: number): unknown }[], again = false): Listed | null {
   const l = m.words?.list;
@@ -1299,36 +1294,12 @@ function listed(g: Gpu, site: number, f: Fn, m: GpuMap, given: { items: unknown[
     mine.push(b);
   }
   if (!l.grid) return { n, bound: [[6, b]], mine, file: () => undefined };
-  type Bound = [number, { buffer: GpuBuf; offset?: number; size?: number }];
-  const at = (binding: number, buffer: GpuBuf): Bound => [binding, { buffer }];
-  const pass = (enc: ReturnType<GPUDeviceLike["createCommandEncoder"]>, run: [number, number, Bound[]][]) => {
-    const p = enc.beginComputePass();
-    for (const [j, groups, bound] of run) {
-      p.setPipeline(passes[j]);
-      p.setBindGroup(0, dev.createBindGroup({ layout: passes[j].getBindGroupLayout(0), entries: bound.map(([binding, resource]) => ({ binding, resource })) }));
-      p.dispatchWorkgroups(Math.min(groups, 65535), Math.ceil(groups / 65535));
-    }
-    p.end();
-  };
-  const an = Math.ceil(n / 64);
-  // Its items laid out by place (G36), where it is the list being mapped
-  // and the answers stay here: a copy, by an order kept from run to run.
-  let copy: GpuBuf | null = null;
-  if (again && xs === given && n) {
-    if (g.laid?.n !== n) {
-      if (g.laid) returned(g, g.laid.order);
-      g.laid = { n, order: bufferOf(g, site, n * 8, STORAGE), age: 0 };
-    }
-    copy = bufferOf(g, site, n * l.item.length * 4, STORAGE);
-    mine.push(copy);
-  }
-  const order = g.laid?.order, gathered = (job: GpuBuf): [number, number, Bound[]][] => (copy ? [[5, an, [at(3, job), at(6, b), at(11, order!), at(12, copy)]]] : []);
   // The grid the map before this one filed, where it left alone what this
   // list is filed by (G35): not filed again. Kept no longer than the next
   // list filed, whose buffer it may be.
   if (again && g.filed) {
     const { of, as, grid } = g.filed;
-    if (as === l.grid.as && of.deref() === xs && copy) return { n, bound: [[6, copy], [7, grid], [11, order!]], mine, ins: copy, file: (enc, job) => pass(enc, gathered(job)) };
+    if (as === l.grid.as && of.deref() === xs) return { n, bound: [[6, b], [7, grid]], mine, file: () => undefined };
     returned(g, grid);
     delete g.filed;
   }
@@ -1338,19 +1309,20 @@ function listed(g: Gpu, site: number, f: Fn, m: GpuMap, given: { items: unknown[
   const most = Math.floor((134217728 / 4 - 8) / (l.grid.cap + 1)), cells = Math.min(Math.ceil((n + 72) / 64), Math.floor((most + 8) / 64)) * 64 - 8, cut = (8 + cells) * 4;
   const grid = bufferOf(g, site, (8 + cells * (l.grid.cap + 1)) * 4, STORAGE), span = bufferOf(g, site, 48, STORAGE | COPY_DST);
   mine.push(span);
-  return { n, bound: [[6, copy ?? b], [7, grid], [11, copy ? order! : grid]], mine, grid, ...(copy ? { ins: copy } : {}), file: (enc, job) => {
+  return { n, bound: [[6, b], [7, grid]], mine, grid, file: (enc, job) => {
     enc.clearBuffer(span);
+    type Bound = [number, { buffer: GpuBuf; offset?: number; size?: number }];
+    const at = (binding: number, buffer: GpuBuf): Bound => [binding, { buffer }];
     const counts: Bound = [8, { buffer: grid, size: cut }], rows: Bound = [10, { buffer: grid, offset: cut }];
-    const ac = Math.ceil(cells / 64);
-    pass(enc, [[0, an, [at(3, job), at(6, b), at(9, span)]], [1, 1, [at(3, job), at(8, grid), at(9, span)]]]);
-    if (copy && g.laid!.age++ % LAID === 0) {
-      const tally = bufferOf(g, site, TALLY * 4, STORAGE | COPY_DST), up = [ac, Math.ceil(ac / 64), Math.ceil(ac / 4096)].map((x) => Math.ceil(x / 64));
-      mine.push(tally);
-      enc.clearBuffer(tally);
-      const sums = [at(13, tally)], each = [at(3, job), at(6, b), at(9, span), at(13, tally)];
-      pass(enc, [[6, an, each], [7, up[0], sums], [8, up[1], sums], [9, up[2], sums], [10, up[2], sums], [11, up[1], sums], [12, up[0], sums], [13, an, [...each, at(14, order!)]]]);
-    }
-    pass(enc, [[2, ac, [counts, at(9, span)]], [3, an, [at(3, job), at(6, b), counts, at(9, span), rows]], [4, ac, [at(3, job), counts, at(9, span), rows, at(11, copy ? order! : span)]], ...gathered(job)]);
+    const all: Bound[][] = [[at(3, job), at(6, b), at(9, span)], [at(3, job), at(8, grid), at(9, span)], [counts, at(9, span)], [at(3, job), at(6, b), counts, at(9, span), rows], [counts, at(9, span), rows]];
+    const an = Math.ceil(n / 64), ac = Math.ceil(cells / 64), size = [an, 1, ac, an, ac];
+    const p = enc.beginComputePass();
+    passes.forEach((pipe, j) => {
+      p.setPipeline(pipe);
+      p.setBindGroup(0, dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: all[j].map(([binding, resource]) => ({ binding, resource })) }));
+      p.dispatchWorkgroups(Math.min(size[j], 65535), Math.ceil(size[j] / 65535));
+    });
+    p.end();
   } };
 }
 // Its grid's pipelines, asked for with the kernel's.
@@ -1380,9 +1352,9 @@ function gpuMap(given: { items: unknown[]; words: Int32Array | Uint32Array } | G
     const capped = bufferOf(now, site, caps.byteLength, STORAGE | COPY_DST), job = bufferOf(now, site, 16, UNIFORM | COPY_DST), sum = bufferOf(now, site, 12, STORAGE | COPY_SRC | COPY_DST);
     dev.queue.writeBuffer(capped, 0, caps);
     const head = new ArrayBuffer(16);
-    new Float32Array(head, 0, 1)[0] = budget; new Uint32Array(head, 4, 3).set([n, list.ins ? 2 : 0, list.n]);
+    new Float32Array(head, 0, 1)[0] = budget; new Uint32Array(head, 4, 3).set([n, 0, list.n]);
     dev.queue.writeBuffer(job, 0, new Uint8Array(head));
-    const bound: [number, GpuBuf][] = [[0, list.ins ?? ins], [1, outs], [2, steps], [3, job], ...(m.words.caps.some((c) => c.length) ? [[4, capped] as [number, GpuBuf]] : []), [5, sum], ...list.bound];
+    const bound: [number, GpuBuf][] = [[0, ins], [1, outs], [2, steps], [3, job], ...(m.words.caps.some((c) => c.length) ? [[4, capped] as [number, GpuBuf]] : []), [5, sum], ...list.bound];
     const bg = dev.createBindGroup({ layout: ready.getBindGroupLayout(0), entries: bound.map(([binding, b]) => ({ binding, resource: { buffer: b } })) });
     const enc = dev.createCommandEncoder(), groups = Math.ceil(n / 64);
     enc.clearBuffer(sum);

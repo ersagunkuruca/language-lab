@@ -247,29 +247,7 @@ grains. Now a kernel may capture one list too (gpu-lists.ts):
   fields the kernel hands on as given, and which of them the grid's place
   and reach read (gpu-lists.ts `keepsGrid`). Where the next map's grid is
   filed by the same functions, it reads the one already there. On the same
-  card 131,072 grains take 4.5 ms a frame and 524,288 take 16.0. These
-  times and the table's are of a liquid's first 50 frames or so, while
-  neighbours are still near one another in the list.
-- **The list laid out by place (G36).** Once a liquid has mixed, a grain's
-  neighbours lie anywhere in the list, and reading them misses the card's
-  cache: a frame takes twice as long as at the start. So where a map reads
-  the list it maps, and its answers stay on the GPU, the kernel reads a
-  copy of the list in the order of the grid's cells, and works through it
-  in that order. The order is found by counting (items a cell, their
-  running sums, then each item's place) and kept for 32 filings, since
-  grains move little in one. Answers go to the item's own place in the list
-  and a cell is still sorted by the list's order, so the grains are the
-  same bit for bit. Sorting particles by cell so that neighbours are read
-  from nearby memory is also Green's. The whole page on the same card, its
-  frames run one after another without waiting for the screen, before and
-  after taken in turns:
-
-  | ms a frame | G35 | laid out by place |
-  | --- | --- | --- |
-  | 131,072 grains, just begun | 12 | 9.5 |
-  | 131,072 grains, mixed | 19 | 10 |
-  | 524,288 grains, just begun | 36 | 35 |
-  | 524,288 grains, mixed | 66 | 40 |
+  card 131,072 grains take 4.5 ms a frame and 524,288 take 16.0.
 - **A cell holds 96 items.** One with more, or places that aren't finite,
   reads every item: slower, never another answer.
 - **Several runs a tick.** A tick may dispatch without waiting while at

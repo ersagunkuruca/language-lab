@@ -29,17 +29,6 @@
 // same grid serves: a next map filing by the same functions reads that
 // grid again (G35, `as` and `keeps`; branches-rt.ts `filed`).
 //
-// Items near one another in the tank come to lie anywhere in the list, and
-// a graphics card reads scattered words several times slower than words in
-// a row. So a kernel whose answers stay on the GPU works through its list
-// laid out by place (G36): `lab_order` says which item lies at each slot
-// and at which slot each item lies, the kernel reads a copy laid out so,
-// its grid naming slots, still in the list's order, and writes each answer
-// at its item's own place in the list. Any order gives the same answers,
-// so it is worked out again, from the cells the items lie in, only every
-// LAID runs: each cell's items counted, the counts summed, 64 to a block
-// and those to blocks again, into where each cell starts.
-//
 // A cell given more than KERNEL_CAP items, or places that aren't finite,
 // reads every item, as a draw's does: slower, never another answer.
 //
@@ -54,13 +43,6 @@ export const KERNEL_CAP = 96;
 // passes bind its header and counts to write (the size pass, all of it),
 // the items' span with the header's copy, and the cells' items.
 export const LIST_AT = 6, GRID_AT = 7, FILED_AT = 8, SPAN_AT = 9, ITEMS_AT = 10;
-// Where a kernel binds its list's order (any buffer, where it isn't laid
-// out by place), its passes the copy laid out, the cells' counts and sums,
-// and the order to write.
-export const ORDER_AT = 11, COPY_AT = 12, TALLY_AT = 13, ORDERED_AT = 14;
-// The sums' levels, each a word for 64 of the one before, and where each
-// starts: as many cells as fit 128 MiB (branches-rt.ts `listed`).
-const LEVELS = [5440 * 64, 5440, 128, 4], LEVEL_AT = LEVELS.map((_, i) => LEVELS.slice(0, i).reduce((a, b) => a + b, 0));
 
 // WGSL reading a grid over list r: the cell of a place, how many items it
 // has, and its k-th. Its header is the columns and rows (0 columns: no
@@ -68,7 +50,7 @@ const LEVELS = [5440 * 64, 5440, 128, 4], LEVEL_AT = LEVELS.map((_, i) => LEVELS
 // each cell's count, then up to `cap` items' places in the list; or,
 // `apart`, every cell's count and then every cell's items.
 export function gridReads(r: number, binding: number, name: string, cap: number, two: boolean, ok = true, apart = false): string {
-  const C = cap + 1, every = apart ? "lab_slot(k)" : "k", count = apart ? `${name}[8u + u32(c)]` : `${name}[8u + u32(c) * ${C}u]`, word = (k: number) => `bitcast<f32>(${name}[${k}u])`;
+  const C = cap + 1, count = apart ? `${name}[8u + u32(c)]` : `${name}[8u + u32(c) * ${C}u]`, word = (k: number) => `bitcast<f32>(${name}[${k}u])`;
   const cellOf = (x: string, j: number) => `clamp(i32(floor((${x} - ${word(2 + j)}) * ${word(4 + j)})), 0i, i32(${name}[${j}u]) - 1i)`;
   return `
 @group(0) @binding(${binding}) var<storage, read> ${name}: array<u32>;
@@ -82,10 +64,9 @@ fn lab_grid${r}_count(c: i32) -> i32 {
   if (n > ${cap}u) { return lab_list${r}_len(); }
   return i32(n);
 }
-${apart ? `fn lab_slot(k: i32) -> i32 { if (lab_job.spent == 2u) { return i32(lab_order[lab_job.list + u32(k)]); } return k; }
-` : ""}fn lab_grid${r}_item(c: i32, k: i32) -> i32 {
-  if (c < 0i) { return ${every}; }
-  if (${count} > ${cap}u) { return ${every}; }
+fn lab_grid${r}_item(c: i32, k: i32) -> i32 {
+  if (c < 0i) { return k; }
+  if (${count} > ${cap}u) { return k; }
   return i32(${name}[${apart ? `8u + (arrayLength(&${name}) - 8u) / ${C}u + u32(c) * ${cap}u + u32(k)` : `8u + u32(c) * ${C}u + 1u + u32(k)`}]);
 }`;
 }
@@ -162,9 +143,9 @@ export function filingText(wgsl: string, roots: string[]): string {
 // The passes filing list 0 into its grid, entries of the kernel's own
 // module (each entry's layout has only what it binds). `place` and
 // `reach`: the program's functions of an item; `parts`: a place's numbers
-// as WGSL reads of `q`; `words`: an item's. The buffer's length says how
-// many cells fit.
-export function gridPasses(place: string, reach: string, parts: string[], start: string, words: number): string {
+// as WGSL reads of `q`. The buffer's
+// length says how many cells fit.
+export function gridPasses(place: string, reach: string, parts: string[], start: string): string {
   const two = parts.length === 2, C = KERNEL_CAP + 1;
   return `
 @group(0) @binding(${FILED_AT}) var<storage, read_write> lab_grid: array<atomic<u32>>;
@@ -174,10 +155,6 @@ export function gridPasses(place: string, reach: string, parts: string[], start:
 @group(0) @binding(${SPAN_AT}) var<storage, read> lab_head: array<u32, 12>;
 @group(0) @binding(${FILED_AT}) var<storage, read_write> lab_counts: array<u32>;
 @group(0) @binding(${ITEMS_AT}) var<storage, read_write> lab_items: array<u32>;
-@group(0) @binding(${COPY_AT}) var<storage, read_write> lab_copy: array<u32>;
-@group(0) @binding(${TALLY_AT}) var<storage, read_write> lab_tally: array<atomic<u32>>;
-@group(0) @binding(${TALLY_AT}) var<storage, read_write> lab_sums: array<u32>;
-@group(0) @binding(${ORDERED_AT}) var<storage, read_write> lab_ordered: array<u32>;
 // A number as a u32 in the same order, 0 below them all: so a maximum
 // starts from a cleared buffer.
 fn lab_key(x: f32) -> u32 { let b = bitcast<u32>(x); return select(b | 0x80000000u, ~b, (b >> 31u) == 1u); }
@@ -244,7 +221,7 @@ fn lab_cells() -> u32 { return lab_head[6] * lab_head[7]; }
   if (g.x >= lab_cells()) { return; }
   let c = g.x * ${KERNEL_CAP}u;
   let n = lab_counts[8u + g.x];
-  if (n == 0u || n > ${KERNEL_CAP}u) { return; }
+  if (n < 2u || n > ${KERNEL_CAP}u) { return; }
   var xs: array<u32, ${KERNEL_CAP}>;
   for (var i = 0u; i < n; i++) { xs[i] = lab_items[c + i]; }
 ${[23, 10, 4, 1].map((h) => `  for (var i = ${h}u; i < n; i++) {
@@ -258,47 +235,7 @@ ${[23, 10, 4, 1].map((h) => `  for (var i = ${h}u; i < n; i++) {
     }
     xs[j] = x;
   }
-`).join("")}  for (var i = 0u; i < n; i++) { lab_items[c + i] = u32(lab_slot(i32(xs[i]))); }
-}
-// The list laid out by place (G36).
-@compute @workgroup_size(64) fn lab_gather(@builtin(global_invocation_id) g: vec3u) {
-  let s = g.x + g.y * 65535u * 64u;
-  if (s >= lab_job.list) { return; }
-  let i = lab_order[s];
-  for (var j = 0u; j < ${words}u; j++) { lab_copy[s * ${words}u + j] = lab_list0[i * ${words}u + j]; }
-}
-fn lab_home(i: u32) -> u32 {
-  let size = vec2i(i32(lab_head[6]), i32(lab_head[7]));
-  if (size.x == 0i) { return 0u; }
-  let c = clamp(vec2i(floor((lab_reach(i).p - vec2f(lab_word(2u), lab_word(3u))) * vec2f(lab_word(4u), lab_word(5u)))), vec2i(0i), size - 1i);
-  return u32(c.y * size.x + c.x);
-}
-@compute @workgroup_size(64) fn lab_count(@builtin(global_invocation_id) g: vec3u) {
-  let i = g.x + g.y * 65535u * 64u;
-  if (i < lab_job.list) { atomicAdd(&lab_tally[lab_home(i)], 1u); }
-}
-${[0, 1, 2].map((l) => `@compute @workgroup_size(64) fn lab_up${l}(@builtin(global_invocation_id) g: vec3u) {
-  if (g.x >= ${LEVELS[l] / 64}u) { return; }
-  var sum = 0u;
-  for (var j = 0u; j < 64u; j++) { sum += lab_sums[${LEVEL_AT[l]}u + g.x * 64u + j]; }
-  lab_sums[${LEVEL_AT[l + 1]}u + g.x] = sum;
-}
-@compute @workgroup_size(64) fn lab_down${l}(@builtin(global_invocation_id) g: vec3u) {
-  if (g.x >= ${LEVELS[l] / 64}u) { return; }
-  var sum = ${l === 2 ? `select(0u, lab_sums[${LEVEL_AT[3]}u], g.x == 1u)` : `lab_sums[${LEVEL_AT[l + 1]}u + g.x]`};
-  for (var j = 0u; j < 64u; j++) {
-    let at = ${LEVEL_AT[l]}u + g.x * 64u + j;
-    let n = lab_sums[at];
-    lab_sums[at] = sum;
-    sum += n;
-  }
-}
-`).join("")}@compute @workgroup_size(64) fn lab_place(@builtin(global_invocation_id) g: vec3u) {
-  let i = g.x + g.y * 65535u * 64u;
-  if (i >= lab_job.list) { return; }
-  let s = atomicAdd(&lab_tally[lab_home(i)], 1u);
-  lab_ordered[s] = i;
-  lab_ordered[lab_job.list + i] = s;
+`).join("")}  for (var i = 0u; i < n; i++) { lab_items[c + i] = xs[i]; }
 }
 `;
 }
