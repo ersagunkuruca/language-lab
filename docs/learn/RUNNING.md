@@ -85,7 +85,8 @@ Arrays copied
 The counts, and the reason an array was copied, are what happened in that
 run. Who else held it is read from the program: each caller that gives the
 array away and uses it again, so where it names more than one, either may
-be the one. Places that made under 1% of the allocations and of the bytes
+be the one. A loop can hold one too: a fold keeps the array it started
+from until it ends, and where nothing reads that array, it says so. Places that made under 1% of the allocations and of the bytes
 are left out, unless you add `--all`. At the end it says how each library
 type is kept and the steps each job on it would take the other ways. It
 counts the cells, arrays and tables the program's values are kept in, not
