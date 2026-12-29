@@ -8267,6 +8267,18 @@ function niches(funcs: SFunc[], records: RType[], datas: DType[], arrays: AType[
   const ty = (t: LType): LType => (on(t) ? "f64" : t);
   // The case with a field: its value is the field's.
   const full = (d: DType) => d.cases.findIndex((c) => c.fields.length === 1);
+  // Those whose field is an f64 as written, not another of these types.
+  const direct = new Set(datas.filter((d) => keys.has(d.key) && plain(d.cases[full(d)].fields[0].t)).map((d) => d.key));
+  // A field that overflowed is carried as an ∞ or a NaN until it is used
+  // (L218), and here one of them is another case: Optional's none is NaN,
+  // Extended's infinities ±∞. So it goes in as the other one, which stops
+  // where it is used all the same (I2013: `some(∞ − ∞)` was none, `finite(∞)`
+  // plus infinity). An Extended in an Optional leaves neither: that stops.
+  const kept = (f: SFunc, t: DType, x: SExpr): SExpr => {
+    if (!direct.has(t.key)) return held(f, x, (l) => (lit(l) !== null ? l : guard(op("not", op("equal", l, l)), stopWith(OVERFLOW), l)));
+    const other = found.get(t.key)!.values.some((v) => Number.isNaN(v)) ? Infinity : NaN;
+    return held(f, x, (l) => (lit(l) !== null ? l : guard(op("not", isFinite(l)), { k: "num", v: other }, l)));
+  };
   // A host still gives and gets these as data: a function it calls with
   // one in its type keeps that type, as a wrapper around the function on
   // f64s (which becomes inner).
@@ -8292,7 +8304,7 @@ function niches(funcs: SFunc[], records: RType[], datas: DType[], arrays: AType[
       }
       const e = mapKids(e0, walk);
       switch (e.k) {
-        case "new": return on(e.t) ? (e.c === full(e.t) ? e.args[0] : { k: "num", v: found.get(e.t.key)!.values[e.c] }) : e;
+        case "new": return on(e.t) ? (e.c === full(e.t) ? kept(f, e.t, e.args[0]) : { k: "num", v: found.get(e.t.key)!.values[e.c] }) : e;
         case "field": return on(e.t) ? e.rec : e;
         case "tag": if (on(e.t)) throw new Error(`a case's number of ${e.t.name}, held as an f64`); return e;
         case "case": {
@@ -8366,8 +8378,16 @@ const held = (f: SFunc, x: SExpr, body: (l: SExpr) => SExpr): SExpr => {
 const isFinite = (l: SExpr) => op("equal", op("sub", l, l), num(0));
 // none, unless l (a local or a literal) isn't finite: then the overflow.
 const overflowFirst = (l: SExpr, none: SExpr): SExpr => (lit(l) !== null ? none : guard(op("not", isFinite(l)), stopWith(OVERFLOW), none));
+// none, unless l isn't finite: then r, the operation done all the same, an ∞
+// or NaN carried to where it is used (L218), as the evaluator's finiteFloat
+// carries it (I2014).
+const unlessCarried = (l: SExpr, none: SExpr, r: SExpr): SExpr => (lit(l) !== null ? none : guard(op("not", isFinite(l)), r, none));
 // x, which must be finite here.
 export const fin = (f: SFunc, x: SExpr): SExpr => (lit(x) !== null ? x : held(f, x, (l) => guard(op("not", isFinite(l)), stop(OVERFLOW), l)));
+// lb, to divide la by: finite, or la isn't either, whose quotient is a NaN
+// and carried too. A finite number over an ∞ would come back finite: a stop.
+const divisor = (f: SFunc, la: SExpr, lb: SExpr): SExpr =>
+  lit(lb) !== null || lit(la) !== null ? fin(f, lb) : guard(op("not", isFinite(lb)), iff(isFinite(la), stop(OVERFLOW), lb), lb);
 const LATE: Partial<Record<Op, true>> = { less: true, equal: true, exp: true };
 export const RT_LATE = new Set(["number.show", "number.range", "int.wholePart"]);
 // `none`: no answer is a Choice the function gives (a fail) instead of a
@@ -8382,14 +8402,14 @@ function checked(f: SFunc, r: Extract<SExpr, { k: "op" }>, none: boolean | "flag
   switch (r.op) {
     // Where an operation gives no answer (or stops) on an input that
     // overflowed, the overflow came first, as on the evaluator: an ∞ or NaN
-    // input is checked before it vanishes into the no answer (I825).
+    // input is carried on rather than vanishing into the no answer (I825).
     case "div": case "mod": {
       const v = lit(b);
       if (v !== null && v !== 0) return r;
-      return held(f, a, (la) => held(f, b, (lb) => guard(op("equal", lb, num(0)), overflowFirst(la, stop(r.op === "div" ? DIV0 : MOD0)), op(r.op, la, fin(f, lb)))));
+      return held(f, a, (la) => held(f, b, (lb) => guard(op("equal", lb, num(0)), unlessCarried(la, stop(r.op === "div" ? DIV0 : MOD0), op(r.op, la, lb)), op(r.op, la, divisor(f, la, lb)))));
     }
-    case "sqrt": { const v = lit(a); return v !== null && v >= 0 ? r : held(f, a, (l) => guard(op("less", l, num(0)), overflowFirst(l, stop(SQRT)), op("sqrt", l))); }
-    case "log": return held(f, a, (l) => guard(op("or", op("less", l, num(0)), op("equal", l, num(0))), overflowFirst(l, stop(LOG)), op("log", l)));
+    case "sqrt": { const v = lit(a); return v !== null && v >= 0 ? r : held(f, a, (l) => guard(op("less", l, num(0)), unlessCarried(l, stop(SQRT), op("sqrt", l)), op("sqrt", l))); }
+    case "log": return held(f, a, (l) => guard(op("or", op("less", l, num(0)), op("equal", l, num(0))), unlessCarried(l, stop(LOG), op("log", l)), op("log", l)));
     // A power too big is carried to where it is used, as a product is; one of
     // an overflow that would come back finite (∞^−1) stops here, as on the
     // evaluator (finiteFloat).

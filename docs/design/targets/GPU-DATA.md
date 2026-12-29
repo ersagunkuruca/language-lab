@@ -246,7 +246,8 @@ grains. Now a kernel may capture one list too (gpu-lists.ts):
   as its items were. The compiler sees that: it follows which of the item's
   fields the kernel hands on as given, and which of them the grid's place
   and reach read (gpu-lists.ts `keepsGrid`). Where the next map's grid is
-  filed by the same functions, it reads the one already there. On the same
+  filed by the same functions (their text compared without second names
+  for a parameter, G38), it reads the one already there. On the same
   card 131,072 grains take 4.5 ms a frame and 524,288 take 16.0. These
   times and the table's are of a liquid's first 50 frames or so, while
   neighbours are still near one another in the list.
