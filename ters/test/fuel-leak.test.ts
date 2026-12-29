@@ -36,3 +36,23 @@ test("a run after one that with fuel cut off is under no fuel (I295)", () => {
   assert.equal(one(cut), -1);
   assert.equal(one(bare), 60);
 });
+
+// What a call has learned about a definition may not change an answer
+// (I2001). Its steps running out often enough, calls of `down` stop being
+// made directly and get a machine of their own; one started while the
+// machine around it was still starting took itself for a run from outside
+// and spent nothing, so a search that should have run out gave an answer.
+test("a search under fuel runs out however often what it calls ran out before (I2001)", () => {
+  const k = new Lang(LIBRARY.code);
+  const down = k.def("down");
+  k.define(down, k.fn(["n"], (n) => k.if(k.call(S.less, n, k.lit(0.5)), k.lit(7), k.call(down, k.call(B.sub, n, k.lit(1))))));
+  const limited = (name: string) => { const d = k.def(name); k.define(d, k.fn(["n"], (n) => k.call(B.mul, k.lit(1), k.call(S.first, k.thunk(() => k.call(S.fuel, k.lit(3), k.thunk(() => k.call(down, n)))), k.thunk(() => k.lit(-1)))))); return d; };
+  const before = limited("before"), after = limited("after");
+  const code = base(k.code), names = baseNames(k.names), info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const r = makeRunner(code, info, { print: () => {}, names });
+  const one = (d: string, n: number) => { for (const v of r.call(r.value(d), n)) return v; return "no answer"; };
+  for (let i = 0; i < 10; i++) assert.equal(one(before, 34), -1);
+  assert.equal(one(after, 34), -1);
+  assert.equal(one(after, 2), 7);
+});
