@@ -26,7 +26,7 @@
 // deforestation, 1990; CREDITS.md.)
 
 import type { Code, Id, Node } from "../../ters/src/model.ts";
-import { freshId, isCall, copyNodes, nodeEntries } from "../../ters/src/model.ts";
+import { freshId, isCall, copyNodes, idsOver, nodeEntries } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
@@ -50,6 +50,14 @@ export function zippedMaps(code: Code, names: Names): { code: Code; names: Names
   let out: Code | null = null;
   const more: Names = {};
   const defs = new Map<string, Id>();
+  // Most programs have none: known from their own nodes, the library's left
+  // out as they are below.
+  const mine = idsOver(code.nodes, LIBRARY.code.nodes);
+  if (mine) {
+    let some = false;
+    for (const id of mine) { const n = code.nodes[id]; if (isCall(n) && n.args?.length === 2 && zippedOf(id)?.some((x) => zippedOf(x))) { some = true; break; } }
+    if (!some) return { code, names, made };
+  }
   for (const [id, n] of nodeEntries(code.nodes)) {
     if (!isCall(n) || !n.args || n.args.length !== 2 || LIBRARY.code.nodes[id] || target(n.fn) !== MAP) continue;
     // Only a zipping inside another: a map over one zipping of two arrays

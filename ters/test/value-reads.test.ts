@@ -46,3 +46,29 @@ test("value-reads: a log's literal, one inside a divisor or a test's side, a sli
   assert.equal(classKey(edit(k.code, lits["given to a sum"], 4), null), classKey(k.code, null));
   assert.notEqual(classKey(edit(k.code, lits["given to a log"], 4), null), classKey(k.code, null));
 });
+
+// (The key of the last program given is kept and updated by what changed:
+// `also` names whose, so another `also` is worked out from nothing.)
+test("class key: updated by edits, it is the one worked out from nothing", () => {
+  const k = new Lang(LIBRARY.code);
+  const f = k.def("f"), g = k.def("g"), n = k.lit(3), sum = k.lambda(["x"], (x) => k.call(B.add, x, n));
+  k.define(f, sum);
+  k.define(g, k.lambda(["x"], (x) => k.call(B.mul, x, k.lit(2))));
+  const at = (id: Id) => (k.code.nodes[id] as { body: Id }).body;
+  const swapped = (code: Code): Code => {
+    const call = code.nodes[at(sum)] as { args: Id[] };
+    return replace(code, at(sum), () => ({ ...call, args: [...call.args].reverse() }) as never);
+  };
+  const steps: Code[] = [k.code];
+  steps.push(swapped(steps[0]));
+  steps.push(replace(steps[1], n, () => ({ ...k.code.nodes[n], value: 0.5 }) as never));
+  steps.push(replace(steps[2], n, () => ({ ...k.code.nodes[n], value: 3 }) as never));
+  steps.push(swapped(steps[3]));
+  const bare = (key: string, also: string) => { assert.ok(key.endsWith(`,${also}]`)); return key.slice(0, -also.length - 1); };
+  const updated = steps.map((c) => bare(classKey(c, "updated"), "updated"));
+  const fresh = steps.map((c, i) => bare(classKey(c, `fresh ${i}`), `fresh ${i}`));
+  assert.deepEqual(updated, fresh);
+  assert.equal(updated[4], updated[0]);
+  assert.equal(new Set(updated.slice(0, 3)).size, 3);
+  assert.equal(updated[3], updated[1]);
+});

@@ -16,7 +16,8 @@
 // again; where it doesn't check it is left as it was.
 
 import type { Code, Id, Node, NodeOf } from "../../ters/src/model.ts";
-import { freshId, isCall, copyNodes, nodesOfKind, parentLookup, refsTo, subtreeKept } from "../../ters/src/model.ts";
+import { LIBRARY } from "../../ters/src/lang/library.ts";
+import { freshId, idsOver, isCall, copyNodes, nodesOfKind, parentLookup, refsTo, subtreeKept } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { preludeDef } from "../../ters/src/lang/arith.ts";
@@ -69,6 +70,16 @@ export function listsAsSets(code: Code, info: Info, names: Names, ownDefs: reado
   const observed = observing(code, info, parent);
   const out: Code = { nodes: copyNodes(nodes), defs: [...code.defs] };
   const add = (x: Omit<Node, "id">) => { const nid = freshId(); out.nodes[nid] = { id: nid, ...x } as Node; return nid; };
+  // The variants the program matches on. The library can't match on one of
+  // the program's, so its arms are left out where the nodes sit over its.
+  let on: Set<Id> | undefined;
+  const matched = () => {
+    if (on) return on;
+    const mine = idsOver(nodes, LIBRARY.code.nodes);
+    on = new Set();
+    for (const n of mine ? [...mine].map((id) => nodes[id]) : nodesOfKind(code, "arm")) if (n?.kind === "arm" && n.variant) on.add(n.variant);
+    return on;
+  };
   let made = 0;
   for (const F of fields) {
     // The inputs the field's value is handed to, grown as they are met.
@@ -113,7 +124,7 @@ export function listsAsSets(code: Code, info: Info, names: Names, ownDefs: reado
       for (const id of refs(p)) if (!goesWell(id)) { ok = false; return; }
     };
     // Every read of the field goes well; every record made gives a value of it.
-    if (nodesOfKind(code, "arm").some((n) => (n as NodeOf<"arm">).variant === F.variant)) ok = false;
+    if (matched().has(F.variant)) ok = false;
     for (const id of refs(F.field)) {
       if (!ok) break;
       const p = parent(id), pn = p ? nodes[p] : undefined;
