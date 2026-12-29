@@ -40,7 +40,7 @@
     { "program": "flock-page", "label": "Flock, 3D boids", "folders": ["flock-page"], "page": true },
     { "program": "rain-page", "label": "Rain, drops merging and running down a window", "folders": ["rain-page"], "page": true },
     { "program": "shapes-page", "label": "Shapes, circles and bars in a box", "folders": ["shapes-page"], "page": true },
-    { "program": "liquid-page", "label": "Liquid, stirred in a tank", "folders": ["liquid-page"], "page": true },
+    { "program": "liquid-page", "label": "Liquid, a marbling bath", "folders": ["liquid-page"], "page": true },
     { "program": "lights-page", "label": "Lights and panes", "folders": ["lights-page"], "page": true },
     { "program": "glider-page", "label": "Glider, a game over the hills", "folders": ["glider-page"], "page": true },
     { "program": "mnist-page", "label": "Digits, a network learning MNIST", "folders": ["mnist-page"], "page": true },

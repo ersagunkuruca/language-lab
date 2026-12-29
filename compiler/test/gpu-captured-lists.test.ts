@@ -187,6 +187,19 @@ test("the liquid's grains stay on the GPU through a frame's eight steps, nothing
   } } finally { await browser.close(); }
 });
 
+// A copy of the liquid's page to change, its decisions with it.
+const pageCopy = (name: string) => {
+  const program = join(dir, name), from = join(import.meta.dirname, "../../ters/examples/liquid-page");
+  cpSync(from, program, { recursive: true });
+  cpSync(`${from}.decisions`, `${program}.decisions`);
+  // A small canvas: drawn with no graphics card, a full one takes seconds.
+  const s = new Session(program);
+  s.replace("main", '"128"', '"1280"');
+  s.replace("main", '"72"', '"720"');
+  for (const film of ["film", "gold"]) s.replace("frame of", `texture("${film}", 128, 72)`, `texture("${film}", 1280, 720)`);
+  return { program, s };
+};
+
 // A liquid's first map finds how crowded each grain is and leaves the
 // grains where they are, so the second reads the grid the first filed (G35).
 // Its steps also read the grains laid out by place (G36), in an order made
@@ -194,11 +207,15 @@ test("the liquid's grains stay on the GPU through a frame's eight steps, nothing
 // and with neither (no WebGPU canvas, so each run's answers come back to
 // the CPU), every grain is the same.
 test("a map that moves no grain leaves its grid to the next, which moves them the same (G35)", { skip: !exe && "no Chromium" }, async () => {
-  const page = join(import.meta.dirname, "../../ters/examples/liquid-page"), { kernels, resident } = kept(page);
+  // The bath of 32,768 grains first, not of 131,072: no graphics card here.
+  const page = pageCopy("kept");
+  page.s.replace("main", "cell(4)", "cell(8)");
+  page.s.save();
+  const { kernels, resident } = kept(page.program);
   const grids = resident.sites.map((s) => kernels[s].words!.list!.grid!);
   assert.deepEqual(grids.map((g) => !!g.keeps).sort(), [false, true]);
   assert.equal(grids[0].as, grids[1].as);
-  const out = join(dir, "kept.html"), r = spawnSync(process.execPath, [lab, "build-web", page, "-o", out], { encoding: "utf8" });
+  const out = join(dir, "kept.html"), r = spawnSync(process.execPath, [lab, "build-web", page.program, "-o", out], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   const browser = await browsed();
   try {
@@ -253,22 +270,15 @@ test("a map that moves no grain leaves its grid to the next, which moves them th
 });
 
 // Where there is no GPU after all (no WebGPU, or no adapter), a map held
-// there compares every pair on the page's thread. A tank too big for that
+// there compares every pair on the page's thread. A bath too big for that
 // says so under its canvas and leaves the page answering, a smaller one
 // picked then runs, and the line goes (I9006).
 test("with no GPU, a liquid too big for the CPU says why and its page still answers; a small one runs (I9006)", { skip: !exe && "no Chromium" }, async () => {
-  const program = join(dir, "no-gpu");
-  cpSync(join(import.meta.dirname, "../../ters/examples/liquid-page"), program, { recursive: true });
-  cpSync(join(import.meta.dirname, "../../ters/examples/liquid-page.decisions"), `${program}.decisions`);
-  const s = new Session(program);
-  // The tank of 8,192 grains first, a button for one of 64, and a small
-  // canvas: drawn on the CPU too, a full one takes seconds.
-  s.replace("main", "cell(2)", "cell(4)");
+  const { program, s } = pageCopy("no-gpu");
+  // The bath of 8,192 grains first, a button for one of 64.
+  s.replace("main", "cell(2)", "cell(8)");
   s.replace("main", '‹size button›("few", 1, size, now)', '‹size button›("131,072 grains", 8, size, now)');
   s.replace("start tank", "range(if k = 1 then 64 else 2048 · k · k)", "range(2048 · k · k)");
-  s.replace("main", '"96"', '"960"');
-  s.replace("main", '"54"', '"540"');
-  s.replace("frame of", 'texture("film", 96, 54)', 'texture("film", 960, 540)');
   s.save();
   const out = join(dir, "no-gpu.html"), made = spawnSync(process.execPath, [lab, "build-web", program, "-o", out], { encoding: "utf8" });
   assert.equal(made.status, 0, made.stderr);
