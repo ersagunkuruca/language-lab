@@ -59,3 +59,31 @@ test("three functions calling each other last are one loop, natively too (I5000)
   assert.equal(spawnSync(process.execPath, [js, "10"], { encoding: "utf8", timeout: 60000 }).stdout, want);
   assert.doesNotMatch(readFileSync(js, "utf8"), /function\* f\d/, "none of the program's functions kept as a generator");
 });
+
+// I3000: one of them called from two places, so none can be put in place;
+// taking other inputs in another order, which C's compiler makes no jump of;
+// and one with a remainder that may have no answer, the other without.
+test("functions calling each other last, one from two places, are one loop natively (I3000)", () => {
+  const to = mkdtempSync(join(tmpdir(), "places-")), dir = join(to, "places");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+  ask("open", { path: dir });
+  ask("define", { name: "pong", kind: "function", params: ["left", "n", "right", "a", "b", "c", "d", "count"] });
+  ask("define", { name: "ping", kind: "function", params: ["n", "count", "left", "right", "a", "b"] });
+  ask("replace", { at: "ping", find: "□", text: 'if n ≤ 0 then left ++ right ++ show(count + a - b) else if first(remainder(n, 3), else 0) = 0 then pong(right, n - 1, left, b, a, n, 1, count) else pong(left, n - 1, right ++ "", a, b, 2, n, count)' });
+  ask("replace", { at: "pong", find: "□", text: "ping(n - 1, count + c - d, right, left, a, b)" });
+  ask("define", { name: "main", kind: "function", params: ["arguments"] });
+  ask("replace", { at: "main", find: "□", text: 'print(ping(first(read whole number(item at(arguments, 0, "10")), else 10), 0, "x", "y" ++ "z", 1, 2))' });
+  const exe = join(to, "native"), n = spawnSync(process.execPath, [lab, "native", dir, "-o", exe, "--keep"], { encoding: "utf8" });
+  assert.equal(n.status, 0, n.stderr);
+  assert.match(readFileSync(`${exe}.c`, "utf8"), /goto lab_again;/);
+  for (const rounds of ["0", "9", "1000"]) {
+    const run = spawnSync(process.execPath, [lab, "run", dir, rounds], { encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(spawnSync(exe, [rounds], { encoding: "utf8" }).stdout, run.stdout, rounds);
+  }
+  const big = spawnSync(exe, ["10000000"], { encoding: "utf8", timeout: 60000 });
+  assert.equal(big.status, 0, `${big.signal ?? ""} ${big.stderr}`);
+});

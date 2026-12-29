@@ -290,7 +290,7 @@ function within(code: Code, info: Info, id: Id): boolean {
 }
 // One arm for nil and one for the items, which names the folded rest and
 // never reads the rest itself.
-function guardable(code: Code, fold: Extract<Node, { kind: "fold" }>): boolean {
+export function guardable(code: Code, fold: Extract<Node, { kind: "fold" }>): boolean {
   const arms = fold.arms.map((a) => code.nodes[a]);
   if (arms.length !== 2 || arms.some((a) => a?.kind !== "arm")) return false;
   const cons = arms.find((a) => (a as { variant: Id }).variant === CONS) as Extract<Node, { kind: "arm" }> | undefined;
