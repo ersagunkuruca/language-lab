@@ -69,34 +69,88 @@ export const readCounts = (text: string): Count[] => text.split("\n").filter(Boo
   return { place, made, bytes, copies, items, copied, why: Object.fromEntries(WHYS.map((w, i) => [w, why[i]])) as Record<Why, number> };
 });
 
+// The inputs of functions that nothing reads: only handed on, to the
+// function's own next turn or to another input nothing reads. A fold made a
+// loop carries its starting value in one, and that keeps an array held until
+// the loop ends. By function, the inputs' places.
+function unread(funcs: SFunc[]): Set<number>[] {
+  const out = funcs.map((f) => new Set(f.params.keys()));
+  for (let more = true; more;) {
+    more = false;
+    funcs.forEach((f, me) => {
+      const read = (e: SExpr): void => {
+        if (e.k === "local") { if (out[me].delete(e.i)) more = true; return; }
+        if (e.k === "call") e.args.forEach((x, n) => { if (x.k !== "local" || !out[e.fn]?.has(n)) read(x); });
+        else kids(e).forEach(read);
+      };
+      read(f.body);
+    });
+  }
+  return out;
+}
+
+// How local i is used in body once x, a reading of it, has run: each later
+// reading, with what it is a part of. Null where x isn't in body.
+type Use = { of: SExpr; n: number };
+function usesAfter(body: SExpr, x: SExpr, i: number): Use[] | null {
+  const uses: Use[] = [];
+  let found = false;
+  const walk = (e: SExpr, of: SExpr, n: number): void => {
+    if (e === x) { found = true; return; }
+    if (e.k === "local") { if (found && e.i === i) uses.push({ of, n }); return; }
+    // Of branches, only one runs.
+    const branches = e.k === "if" ? [e.then, e.else] : e.k === "case" ? e.arms.filter((b) => b !== null) : [];
+    if (e.k === "if") walk(e.cond, e, 0);
+    if (e.k === "case") walk(e.scrut, e, 0);
+    if (branches.length) {
+      const before = found;
+      let after = before;
+      for (const b of branches) { found = before; walk(b, e, 1); after ||= found; }
+      found = after;
+      return;
+    }
+    kids(e).forEach((k, m) => walk(k, e, m));
+  };
+  walk(body, body, 0);
+  return found ? uses : null;
+}
+
 // Who else held the array at a place that copied it, in words: each caller
-// that gave it away and used it again, or what it was read out of. Empty
-// where it can't be followed (a function value's inputs, say).
+// that gave it away and used it again, a loop that keeps it without using
+// it, or what it was read out of. Empty where it can't be followed (a
+// function value's inputs, say).
 export function holdersOf(notes: Notes, place: { f: SFunc; e: SExpr }, name: (f: SFunc) => string): string[] {
-  const { funcs, again, calls } = notes, out = new Set<string>(), seen = new Set<string>();
-  const from = (f: SFunc, x: SExpr | undefined, used: string): void => {
+  const { funcs, again, calls } = notes, out = new Set<string>(), seen = new Set<string>(), idle = unread(funcs);
+  // `path`: the fields the array is read at from x, the outermost first. A
+  // record is its fields side by side, so it is followed to where it was made.
+  const from = (f: SFunc, x: SExpr | undefined, used: string, path: number[] = []): void => {
     if (!x) return;
     switch (x.k) {
       case "local": {
-        if (again.has(x)) { out.add(`${name(f)} ${used} and uses it again afterwards`); return; }
-        const at = `${funcs.indexOf(f)} ${x.i}`;
+        if (again.has(x)) {
+          const later = usesAfter(f.body, x, x.i)?.filter((u) => !(path.length && u.of.k === "get" && u.of.i !== path[0]));
+          if (!later || later.some((u) => u.of.k !== "call" || !idle[u.of.fn]?.has(u.n))) { out.add(`${name(f)} ${used} and uses it again afterwards`); return; }
+          if (later.length) { out.add(`${name(f)} starts a loop from it, which holds that starting array to its end without using it`); return; }
+        }
+        const at = `${funcs.indexOf(f)} ${x.i} ${path}`;
         if (seen.has(at)) return;
         seen.add(at);
         if (x.i < f.params.length) {
           const me = funcs.indexOf(f);
-          for (const c of calls) if (c.to === me && c.f !== f) from(c.f, c.args[x.i], name(c.f) === name(f) ? "goes on with it" : `gives it to ${name(f)}`);
+          for (const c of calls) if (c.to === me && c.f !== f) from(c.f, c.args[x.i], name(c.f) === name(f) ? "goes on with it" : `gives it to ${name(f)}`, path);
         }
-        bound(f.body, x.i, (v) => from(f, v, used));
+        bound(f.body, x.i, (v) => from(f, v, used, path));
         return;
       }
-      case "let": from(f, x.body, used); return;
-      case "if": from(f, x.then, used); from(f, x.else, used); return;
-      case "case": for (const a of x.arms) if (a) from(f, a, used); return;
-      case "get": out.add(`${name(f)} reads it from ${a(x.t.name)}, which may still hold it`); return;
+      case "let": from(f, x.body, used, path); return;
+      case "if": from(f, x.then, used, path); from(f, x.else, used, path); return;
+      case "case": for (const a of x.arms) if (a) from(f, a, used, path); return;
+      case "get": if (x.t.mutable) out.add(`${name(f)} reads it from ${a(x.t.name)}, which may still hold it`); else from(f, x.rec, used, [x.i, ...path]); return;
+      case "make": if (path.length) from(f, x.args[path[0]], used, path.slice(1)); return;
       case "field": out.add(`${name(f)} reads it from ${a(x.t.name)}, which may still hold it`); return;
       case "cap": out.add(`${name(f)} holds it as a function value's own`); return;
       // The same array seen from another start, or with one more in it.
-      case "rt": if (/^array\.(rest|slice|drop|push|pushFront)\.a/.test(x.fn)) from(f, x.args[0], used); else if (/^array\.(at|get|first)\.a/.test(x.fn)) out.add(`${name(f)} reads it from another array, which may still hold it`); return;
+      case "rt": if (/^array\.(at|get|first)\.a/.test(x.fn)) out.add(`${name(f)} reads it from another array, which may still hold it`); else if (!path.length && /^array\.(rest|slice|drop|push|pushFront)\.a/.test(x.fn)) from(f, x.args[0], used); return;
       default: return;
     }
   };

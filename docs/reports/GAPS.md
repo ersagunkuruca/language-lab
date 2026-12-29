@@ -6156,6 +6156,33 @@ round stops here. The JS by hand keeps stones as typed-array columns. A
 column layout for records lists in compiled JS would be the next real
 change, a row of its own once a program needs it.
 
+### The stones' last copies, natively (2026-12-29)
+
+`ters allocations compiler/gaps/hail` counts 1,089 copies of the 1,000
+stones (224 MB) in 100 ticks. `solved`, `pass` and `warmed` are folds, and
+a fold made a loop still carries the array it started from in an input
+nothing reads. That array has two holders until the loop ends, so the
+first stone replaced goes into a copy: one for the warm start and ten for
+the passes, in each of 99 ticks. Removed by hand in the C, all 1,089 are
+gone and the digits are the same. The median of 40 runs at 1,000 discs and
+15 at 5,000, the two builds in turns:
+
+| 100 ticks, ters native | 1,000 discs | 5,000 discs |
+|---|---|---|
+| one thread, as compiled | 431 ms | 2,290 ms |
+| one thread, no copies | 420 ms (-2.5%) | 2,167 ms (-5.4%) |
+| default, as compiled | 435 ms | 1,943 ms |
+| default, no copies | 425 ms (-2.3%) | 1,859 ms (-4.3%) |
+
+That is under 10%, so it isn't built. The same kind of input is in the C
+of 34 of the 115 programs and examples that built natively that day, most
+often in `array append onto front`. The report was run on the 19 of them
+that run on the command line, with their benches' inputs where they take
+any, and only hail copies an array because of it. The other 15 are pages,
+which the report can't run; shapes-page has hail's solver, for far fewer
+bodies. If a program ever pays for it, the change is to drop inputs that
+are only handed on to the loop's next turn.
+
 ## Game round 6: rain, compute and lights against WebGPU by hand (2026-11-29, G27)
 
 The round of stages 3 and 4, which had none

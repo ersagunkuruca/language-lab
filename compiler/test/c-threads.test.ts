@@ -404,3 +404,35 @@ __attribute__((destructor)) static void said(void) { fprintf(stderr, "clock read
   const reads = Number(/clock reads: (\d+)/.exec(r.stderr)?.[1]);
   assert.ok(reads > 0 && reads < steps, `${reads} reads in ${steps} steps`);
 });
+
+// I2016: spectral-norm makes a list of ones in no time and then maps forty
+// times over as many items, 7 ms a map. The quick map was remembered by its
+// types only, so fifteen of the forty stayed on one thread. The jobs given
+// to the threads are counted by a broadcast of the test's own.
+test("a quick map doesn't keep other functions' maps from the threads (I2016)", { skip: process.platform !== "linux" }, () => {
+  const to = mkdtempSync(join(tmpdir(), "jobs-")), shim = join(to, "jobs.c"), so = join(to, "jobs.so"), exe = join(to, "norm");
+  writeFileSync(shim, `#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdio.h>
+static long jobs;
+int pthread_cond_broadcast(pthread_cond_t *c) {
+  static int (*real)(pthread_cond_t *);
+  if (!real) real = (int (*)(pthread_cond_t *))dlsym(RTLD_NEXT, "pthread_cond_broadcast");
+  __atomic_fetch_add(&jobs, 1, __ATOMIC_RELAXED);
+  return real(c);
+}
+__attribute__((destructor)) static void said(void) { fprintf(stderr, "jobs shared: %ld\\n", jobs); }
+`);
+  const cc = spawnSync("cc", ["-shared", "-fPIC", "-o", so, shim, "-ldl", "-lpthread"], { encoding: "utf8" });
+  assert.equal(cc.status, 0, cc.stderr);
+  const b = spawnSync(process.execPath, [join(import.meta.dirname, "../../ters/cli/ters.ts"), "native", join(import.meta.dirname, "../gaps/kernels-spectral-norm"), "-o", exe], { encoding: "utf8" });
+  assert.equal(b.status, 0, b.stderr);
+  // Five runs: now and then the list of ones is slow, and nothing is remembered.
+  for (let k = 0; k < 5; k++) {
+    const r = spawnSync(exe, ["2500"], { encoding: "utf8", env: { ...process.env, LD_PRELOAD: so, TERS_WORKERS: "3" } });
+    assert.equal(r.stdout, "1.274224153\n");
+    const jobs = Number(/jobs shared: (\d+)/.exec(r.stderr)?.[1]);
+    assert.ok(jobs >= 40, `${jobs} jobs shared of 40 maps`);
+  }
+});

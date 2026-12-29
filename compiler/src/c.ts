@@ -5298,13 +5298,16 @@ static ${R} lab_par_map_${n}(${vi.view} xs, lab_cell *f${fold ? `, ${ty(tf.resul
 }
 // How many items a run of it did far quicker than is worth sharing: runs of
 // no more don't ask the clock, but for one in sixteen (I5001: a map over
-// five planets, 5,000,000 runs, asked it four times a run).
-static int64_t lab_par_quick_${n} = 0;
-static unsigned lab_par_tick_${n} = 0;
+// five planets, 5,000,000 runs, asked it four times a run). Kept by the
+// function mapped, as others map the same types (I2016: a list of ones made
+// in no time kept the next fifteen maps as long as it, 7 ms each, here).
+static struct { void (*code)(void); int64_t n; unsigned tick; } lab_par_quick_${n}[8];
 static ${R} lab_par_map_in_${n}(${vi.view} xs, lab_cell *f${fold ? `, ${ty(tf.result)} z` : ""}${tj ? ", lab_cell *jf" : ""}) {
   int always = lab_par_always, per = lab_par_runs ? lab_par_runs : 8;
   lab_par_always = 0; lab_par_runs = 0;
-  int quick = lab_in_par || (!always && xs.n <= lab_par_quick_${n} && (++lab_par_tick_${n} & 15));
+  void (*code)(void) = ((lab_closure *)f)->code;
+  int at = (int)((uintptr_t)code >> 4 & 7);
+  int quick = lab_in_par || (!always && lab_par_quick_${n}[at].code == code && xs.n <= lab_par_quick_${n}[at].n && (++lab_par_quick_${n}[at].tick & 15));
   ${vi.view} *v = &xs;
   ${vi.buf} *b = (${vi.buf} *)v->b;
   int64_t n = v->n, left = n, k;
@@ -5349,7 +5352,7 @@ ${job === "map" ? `  // Already on the threads (a map inside a map's item, moths
     if (!quick && left > 0 && !((n - left) & (n - left - 1)) && lab_par_ahead(&t0, n - left, n)) break;
   }
   // (Sixteen times the time taken still under the millisecond.)
-  if (!quick && !always) lab_par_quick_${n} = left == 0 && !lab_par_ahead(&t0, 1, 16) ? n : 0;
+  if (!quick && !always) { lab_par_quick_${n}[at].code = code; lab_par_quick_${n}[at].n = left == 0 && !lab_par_ahead(&t0, 1, 16) ? n : 0; }
   if (left > 0${fuelled ? " && lab_fuel == INFINITY" : ""} && lab_pool_ready()) {
     lab_share_no = 0;
     lab_share(f);

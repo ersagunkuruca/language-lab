@@ -46,3 +46,16 @@ test("a copy is counted and said with who still held the array, and a normal bui
   assert.equal(made.status, 0, made.stderr);
   assert.ok(!/lab__nt|LAB_NT_AT/.test(readFileSync(`${out}.c`, "utf8")));
 });
+
+// Hail's `pass` and `warmed` fold over the touches from an array of stones.
+// Each fold is a loop that still carries the array it started from, which
+// nothing reads, so its first change goes into a copy.
+test("an array held only by a loop's unused starting value is said to be", () => {
+  const hail = join(import.meta.dirname, "../../compiler/gaps/hail");
+  const r = spawnSync(process.execPath, [ters, "allocations", hail, "--all", "40", "200"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const copy = r.stderr.split(/\n(?=  \d)/).filter((x) => /array replace at replaces an item of Array Stone/.test(x) && /still held/.test(x));
+  assert.equal(copy.length, 1, r.stderr);
+  for (const f of ["pass", "warmed"]) assert.match(copy[0], new RegExp(`${f} starts a loop from it, which holds that starting array to its end without using it`));
+  assert.ok(!/may still hold it|uses it again/.test(copy[0]), copy[0]);
+});
