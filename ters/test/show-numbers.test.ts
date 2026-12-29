@@ -9,7 +9,7 @@ import type { Id } from "../src/model.ts";
 import { Lang } from "../src/lang/dsl.ts";
 import { infer } from "../src/lang/infer.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
-import { COMPLEX_V, LIBRARY, FIXED_V, RATIO_V as RATIO } from "../src/lang/library.ts";
+import { COMPLEX_V, LIBRARY, FIXED_V, FLOAT32_V, RATIO_V as RATIO } from "../src/lang/library.ts";
 import { equal, runMain, showerFor, showValue, type Value } from "../src/lang/run.ts";
 import { S, SHOW_ANY } from "../src/lang/std.ts";
 import { parseValue } from "../src/lang/values.ts";
@@ -78,5 +78,21 @@ test("a Rational, a Complex and a Fixed show by their Shown, and read back from 
     const text = showValue(v, code, names);
     const back = parseValue(text, code, names);
     assert.ok("value" in back && equal(back.value, v), `${text} reads back`);
+  }
+});
+
+// A Float32's text has the digits that tell it from the next one, not all
+// of its number: read back unrounded it was no Float32, and showed as
+// nothing (I4000: Liquid's `walls(, 192)`).
+test("a Float32 reads back from its text as the Float32 it was, and shows", () => {
+  const code = base(LIBRARY.code), names = baseNames(LIBRARY.names);
+  const show = showerFor(code, infer(code, names, undefined, checkOptions), names);
+  for (const [x, want] of [[0.1, "0.1"], [341.332000732, "341.332"], [0.997267783, "0.9972678"], [1.5, "1.5"], [-0.3, "-0.3"]] as const) {
+    const v: Value = { tag: FLOAT32_V, fields: [Math.fround(x)] };
+    const back = parseValue(showValue(v, code, names), code, names);
+    assert.ok("value" in back && equal(back.value, v), `${showValue(v, code, names)} reads back`);
+    assert.equal(show(back.value), want);
+    const typed = parseValue(`float32(${x})`, code, names);
+    assert.ok("value" in typed && equal(typed.value, v), `float32(${x}), typed`);
   }
 });
