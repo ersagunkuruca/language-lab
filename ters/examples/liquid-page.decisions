@@ -1,13 +1,12 @@
 # The compiler's decisions for main (L280a): picked again whenever their facts change.
-20ds60no5237a4gsfl5smlntjn place: main's workers: cores less one, at most 7; among 0 to 64; target JavaScript page
-3kkgiaphde0s94pr6hnqj1erie schedule: apart's first of a search: answers in the fair order, its choices interleaved; among fair order; target JavaScript
-7gpkudhh4ak9u6ufp47944gqae place: frame of's draw culling: GPU; among none, GPU; target JavaScript page
-chggsusognevasbtc79uv27mbe schedule: started's first of a search: answers in the fair order, its choices interleaved; among fair order; target JavaScript
-ffccftj69ue06q41han9ch55lq schedule: started's first of a search: answers in the fair order, its choices interleaved; among fair order; target JavaScript
-fn6ga4niqn0vbk5ibkh0kko5rg place: Tank's grains: GPU between ticks; among CPU, GPU between ticks; target JavaScript page
-held g60j3m5ot2g6t32atuubbni7h8 place: settled crowds's map: GPU close; among main thread, workers, GPU close; in 32 runs; target JavaScript page
-hfkf8jc1nu6i7coor4sh7too23 place: frame of's draw culling: GPU; among none, GPU; target JavaScript page
-j62svleerhflf70sled3r2suj5 schedule: moved grain's first of a search: answers in the fair order, its choices interleaved; among fair order; target JavaScript
-jod067qodita2f9ian1iq1k916 schedule: liquid colour's first of a search: answers in the fair order, its choices interleaved; among fair order; target JavaScript
-qh53jhftldl3jhasqrs4269gk9 place: start tank's map: workers when slow; among main thread, workers; in 32 runs; target JavaScript page
-held vr78p2i05unn9aohbhia80ucu3 place: moved grains's map: GPU close; among main thread, workers, GPU close; in 32 runs; target JavaScript page
+7nrjte9g36o45i0bu5cljrhbu8 schedule: light at's first of a search: answers in the fair order, its choices interleaved; among fair order; target JavaScript
+akfhgqmfh5h2ha9ib9e0bqk2e3 place: main's workers: cores less one, at most 7; among 0 to 64; target JavaScript page
+g29khamuvibhv89s9583h074m8 schedule: moved grain's first of a search: answers in the fair order, its choices interleaved; among fair order; target JavaScript
+h0krf6a4sgpl20jv8qf7l91sok place: frame of's draw culling: GPU; among none, GPU; target JavaScript page
+kf968gl7dcqdfevlops31rv9eb place: Tank's grains: GPU between ticks; among CPU, GPU between ticks; target JavaScript page
+n9ns8fb5h33mhue9vjvs9k7lee schedule: apart's first of a search: answers in the fair order, its choices interleaved; among fair order; target JavaScript
+held o5rjf65f3spo56so7gr2r0k2r7 place: settled crowds's map: GPU close; among main thread, workers, GPU close; in 32 runs; target JavaScript page
+qp12klj4o49o3pkt0nl62vk058 schedule: set down's first of a search: answers in the fair order, its choices interleaved; among fair order; target JavaScript
+r7l69pc360u44toirk7lm9tg7r place: start tank's map: workers when slow; among main thread, workers; in 32 runs; target JavaScript page
+held tnnqjtn4as3crlgmj2n170fnv7 place: moved grains's map: GPU close; among main thread, workers, GPU close; in 32 runs; target JavaScript page
+trp1ee04eeji9slva4lmn9uiqp schedule: set down's first of a search: answers in the fair order, its choices interleaved; among fair order; target JavaScript
