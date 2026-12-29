@@ -7,7 +7,7 @@ import type { Code, Id } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { DEF_VALUE, toList, type Value } from "./run.ts";
 import { EXTENDED_V } from "./std.ts";
-import { LIBRARY } from "./library.ts";
+import { FLOAT32_V, LIBRARY } from "./library.ts";
 
 // What a text's names may be, found once for each version of the code and
 // its names (T14g): the editor reads every port's text after each edit,
@@ -101,6 +101,10 @@ export function parseValue(text: string, code: Code, names: Names): { value: Val
     // together's done(1) read as that one (C412).
     const tag = fit.find((t) => !/^(std|builtin)\./.test(t) && !LIBRARY.code.nodes[t]) ?? fit.find((t) => !LIBRARY.hidden.has(t.split(":")[0])) ?? fit[0];
     if (!tag) return fail(`${name} takes ${arity(tags[0])} value${arity(tags[0]) === 1 ? "" : "s"}, not ${fields.length}`);
+    // A Float32 is rounded, as as float32 does: its text has fewer digits
+    // than the number (0.1), and one not rounded has no text of its own, so
+    // it printed as nothing (I4000).
+    if (tag === FLOAT32_V && typeof fields[0] === "number") return { tag, fields: [Math.fround(fields[0])] };
     return { tag, fields };
   };
   try {

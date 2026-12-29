@@ -6,10 +6,10 @@
 import type { Code } from "../ters/src/model.ts";
 import type { Names } from "../ters/src/presentation.ts";
 import type { Info } from "../ters/src/lang/infer.ts";
-import { showerFor, showValue, type Value } from "../ters/src/lang/run.ts";
+import { showerFor, showValue, type Room, type Value } from "../ters/src/lang/run.ts";
 import { shownImplementations } from "../ters/src/lang/std-values.ts";
 
-type Shower = (v: Value, asNumber?: boolean) => string;
+type Shower = (v: Value, asNumber?: boolean, room?: Room) => string;
 const kept = new WeakMap<Info, { code: Code; names: Names; show: Shower }>();
 
 // A value as the worker showed it (traceAsk.ts, E319e): its text as a
@@ -18,6 +18,15 @@ export class ShownText {
   readonly text: string; readonly plain: string; readonly kind: string | null;
   constructor(text: string, plain: string, kind: string | null) { this.text = text; this.plain = plain; this.kind = kind; }
 }
+
+// The start of a value's text, for where no more is looked at (I9005: a
+// tank of 32,768 grains written in full on each wire held the page 45 s).
+export const startOf = (show: Shower, v: Value, most: number, asNumber = false): string => {
+  const text = show(v, asNumber, { left: most + 1 });
+  return text.length > most ? `${text.slice(0, most)}…` : text;
+};
+// As much of a value's text as a wire can show (typedGraph.ts cuts it there).
+export const ON_WIRE = 100;
 
 export function shower(code: Code, info: Info, names: Names): Shower {
   const was = kept.get(info);
@@ -30,8 +39,8 @@ export function shower(code: Code, info: Info, names: Names): Shower {
     if (showns.has(info.owner.get(v.tag) ?? "")) return true;
     return v.fields.some((x) => holds(x as Value, depth + 1));
   };
-  const show: Shower = (v, asNumber = false) => ((v as unknown) instanceof ShownText ? (asNumber ? (v as unknown as ShownText).text : (v as unknown as ShownText).plain)
-    : showns.size && holds(v) ? (full ??= showerFor(code, info, names))(v, asNumber) : showValue(v, code, names, asNumber));
+  const show: Shower = (v, asNumber = false, room) => ((v as unknown) instanceof ShownText ? (asNumber ? (v as unknown as ShownText).text : (v as unknown as ShownText).plain)
+    : showns.size && holds(v) ? (full ??= showerFor(code, info, names))(v, asNumber, room) : showValue(v, code, names, asNumber, undefined, room));
   kept.set(info, { code, names, show });
   return show;
 }

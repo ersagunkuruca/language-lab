@@ -75,7 +75,7 @@ import { ofAlg, toAlg, tupleVariant } from "./std-values.ts";
 import * as Alg from "./algebraic.ts";
 import { realRoots, type Algebraic } from "./algebraic.ts";
 import { lowest, type Q as Frac } from "./poly.ts";
-import { CELL_OPS, COMPARE, CONS, FALSE, INT_OPS, IO, LIST, NIL, NONE, RANDOM_OP, S, SET, SHOW_ANY, CASE_NAME, SIGS, SOME, stdNames, TEXT_OPS, TRUE, VERDICT_V } from "./std.ts";
+import { CELL_OPS, COMPARE, CONS, FALSE, FRAME_OPS, INT_OPS, IO, LIST, NIL, NONE, RANDOM_OP, S, SET, SHOW_ANY, CASE_NAME, SIGS, SOME, stdNames, TEXT_OPS, TRUE, VERDICT_V } from "./std.ts";
 import { STD_IMPL, STD_MANY } from "./std-impl.ts";
 import { add as intAdd, divides, intLit, isInt, show as intShow, lowestTerms, mul as intMul, neg as intNeg, norm, ratioParts, squareRoots, sub as intSub, type Int } from "./int.ts";
 import { fieldIndex, fieldPath, setPath } from "./records.ts";
@@ -4598,6 +4598,10 @@ export function interpreter(given: Code, opts: Options = {}) {
         },
       });
     }
+    // A draw only keeps its four inputs, so it relates them as a constructor
+    // does, functions among them: a function made in this search is a term
+    // here, and never has to be a value of the evaluator's (I2002).
+    if (id === FRAME_OPS.draw) return eq(out, dataT(id, args));
     // compare runs forwards once both are known: which pairs are in order
     // isn't a search worth making.
     const many = STD_MANY[id] ?? (STD_IMPL[id] ? (...xs: Value[]) => [STD_IMPL[id](...xs)] : id === SHOW_ANY ? (x: Value) => [showValue(x, code, opts.names ?? stdNames, true, shownBy())]

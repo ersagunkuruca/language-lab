@@ -5,7 +5,7 @@
 // reads of the editor comes through `BackHost`.
 import { FIXED_V } from "../ters/src/lang/library.ts";
 import type { Code, Id } from "../ters/src/model.ts";
-import type { Presentation } from "../ters/src/presentation.ts";
+import type { Names, Presentation } from "../ters/src/presentation.ts";
 import { relationFor } from "../ters/src/lang/equations.ts";
 import { bodiesTyped } from "../ters/src/lang/infer.ts";
 import { analyze } from "../invertible/src/index.js";
@@ -117,6 +117,21 @@ export function backwards(host: BackHost) {
   }
 
   interface Backwards extends Found { stopped?: boolean; plan?: { status: string; needMore: number; steps: Step[] } }
+
+  // A run's result as text, once a run: its start where it's longer than
+  // the panel shows, and then the whole when it's asked for (I9005: a tank
+  // of 32,768 grains took 3 s to write, at each of a draw's two asks).
+  const START = 4000;
+  const results = new WeakMap<Trace, { names: Names; start: string; whole?: () => string }>();
+  function resultText(tr: Trace, info: T.Info) {
+    const names = pres().names, had = results.get(tr);
+    if (had && had.names === names) return had;
+    const show = shower(doc().code, info, names), room = { left: START }, v = tr.result!, text = show(v, false, room);
+    let all: string | undefined;
+    const got = room.left > 0 ? { names, start: text } : { names, start: text.slice(0, START), whole: () => (all ??= show(v)) };
+    results.set(tr, got);
+    return got;
+  }
 
   const backwardsCache = new Map<string, Backwards>();
   // The page's own share of opening a definition stays near 300 ms (QA9
@@ -261,9 +276,13 @@ export function backwards(host: BackHost) {
     // all: the search's setup (types, modes) took half a second on the page
     // for Spacetime's helpers (I101).
     const forwards = ports.every((p) => p === "out" || known.includes(p)) && !known.includes("out");
+    let whole: (() => string) | undefined;
     const forward = (): Backwards | null => {
       const tr = forwards && !missing.length ? traced(info) : null;
-      return tr?.result !== undefined && !tr.error ? { answers: [{ values: { out: shower(doc().code, info, pres().names)(tr.result) }, free: [], residual: [] }], more: false } : null;
+      if (tr?.result === undefined || tr.error) return null;
+      const t = resultText(tr, info);
+      whole = t.whole;
+      return { answers: [{ values: { out: t.start }, free: [], residual: [] }], more: false };
     };
     const dt = info.typeOf.get(ui.def), dz = dt ? info.subst.zonk(dt) : null;
     // An open row chooses only through a function it's given.
@@ -308,7 +327,7 @@ export function backwards(host: BackHost) {
       // A multivector result says what it is (L43d).
       const kind = p === "out" && !on && shown !== undefined && forwards ? (() => { const tr = traced(info); return tr?.result !== undefined ? kindOf(info, tr.result) : null; })() : null;
       box.append(h("label", { class: `port-row${on ? " known" : ""}` }, cb, h("span", { class: "pname" }, label), input, h("span", { class: "unit" }, unitOf(p), kind ? ` ${kind}` : "")));
-      if (!on && shown !== undefined && !any && part === undefined) longValue(input, nice(shown), `${ui.def}\u0000${p}`, box);
+      if (!on && shown !== undefined && !any && part === undefined) longValue(input, nice(shown), `${ui.def}\u0000${p}`, box, p === "out" && whole ? () => nice(whole!()) : undefined);
       if (part !== undefined) box.append(htmlPart(part, namer.name(ui.def)));
     }
     if (missing.length) box.append(h("p", { class: "status-line" }, `Give ${missing.map((k) => k === "out" ? "the result" : portName(k)).join(", ")} a value, or untick ${missing.length === 1 ? "it" : "them"} to solve for ${missing.length === 1 ? "it" : "them"}.`));
@@ -339,11 +358,13 @@ export function backwards(host: BackHost) {
       const acc = (savedOf(ui.def) ?? []).find((e) => e.answer !== undefined && e.inputs.length === inputs.length && e.inputs.every((x, i) => x === inputs[i]));
       const accept = (label: string) => {
         const b = h("button", { class: "btn", type: "button", title: "Keep this answer for these inputs: the program's tests check it from now on (ters test, on the command line)" }, label);
-        b.addEventListener("click", () => acceptAnswer(inputs, got));
+        b.addEventListener("click", () => acceptAnswer(inputs, whole?.() ?? got));
         return b;
       };
-      if (acc?.answer === got) box.append(h("p", { class: "status-line accepted" }, "✓ Accepted"));
-      else if (acc) box.append(h("p", { class: "status-line warn" }, `Accepted: ${nice(acc.answer!)}. Now: ${nice(got)}. `, accept("Accept the new answer")));
+      // A long one is written in full only where its start is the same.
+      const same = !!acc && (whole ? acc.answer!.startsWith(got) && acc.answer === whole() : acc.answer === got);
+      if (same) box.append(h("p", { class: "status-line accepted" }, "✓ Accepted"));
+      else if (acc) box.append(h("p", { class: "status-line warn" }, `Accepted: ${nice(acc.answer!)}. Now: ${nice(got)}${whole ? "…" : ""}. `, accept("Accept the new answer")));
       else box.append(h("div", { class: "acts" }, accept("Accept answer")));
     }
     const residual = r.answers[0]?.residual ?? [];
@@ -360,21 +381,22 @@ export function backwards(host: BackHost) {
 // shown, with Show all and Copy under it; shown all, it scrolls. The one a
 // person opened stays open across runs.
 const LONG = 400, opened = new Set<string>();
-function longValue(out: HTMLElement, text: string, key: string, box: HTMLElement) {
+// `whole`: where `text` is only its start, how to write all of it.
+function longValue(out: HTMLElement, text: string, key: string, box: HTMLElement, whole?: () => string) {
   if (text.length <= LONG && !text.includes("\n")) return;
   const all = () => opened.has(key);
   const fill = () => {
     out.classList.toggle("long", !all());
     out.classList.toggle("all", all());
     // Shut, only the start is put in: the whole of a long one is slow to lay out.
-    out.textContent = all() ? text : text.slice(0, 2000);
+    out.textContent = all() ? whole?.() ?? text : text.slice(0, 2000);
     toggle.textContent = all() ? "Show less" : "Show all";
   };
-  const toggle = h("button", { class: "btn mini", type: "button", title: `${text.length.toLocaleString("en")} characters` }) as HTMLButtonElement;
+  const toggle = h("button", { class: "btn mini", type: "button", title: `${whole ? "Over " : ""}${text.length.toLocaleString("en")} characters` }) as HTMLButtonElement;
   toggle.addEventListener("click", () => { if (all()) opened.delete(key); else opened.add(key); fill(); });
   const copy = h("button", { class: "btn mini", type: "button", title: "Copy the whole value" }, "Copy") as HTMLButtonElement;
   copy.addEventListener("click", () => {
-    void window.navigator.clipboard?.writeText(text).then(() => { copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1200); }, () => { copy.textContent = "Couldn't copy"; });
+    void window.navigator.clipboard?.writeText(whole?.() ?? text).then(() => { copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1200); }, () => { copy.textContent = "Couldn't copy"; });
   });
   fill();
   box.append(h("div", { class: "port-more" }, toggle, copy));
