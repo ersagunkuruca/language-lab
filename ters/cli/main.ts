@@ -52,7 +52,7 @@ import { execFileSync } from "node:child_process";
 import { appFolder } from "./app.ts";
 import { readWav, writeWav } from "./wav.ts";
 import { represented as representedOr, type Program } from "./represented.ts";
-import { HELD, choiceLines, choicesPath, oldChoicesPath, choicesText, readChoices, staleChoices, heldOf, heldAndPicked, heldPlaces, heldWarnings, type HeldPlaces, NONE_HELD, measuredIn, measuredOf, measuring, nearLines, bakeLines, heldBakes, placeLines, scheduleLines, withinLines, threadLines } from "./choices.ts";
+import { HELD, choiceLines, choicesPath, oldChoicesPath, choicesText, readChoices, staleChoices, heldOf, heldAndPicked, heldPlaces, heldWarnings, type HeldPlaces, NONE_HELD, measuredIn, measuredOf, measuring, nearLines, bakeLines, heldBakes, placeLines, scheduleLines, withinLines, threadLines, storageLines } from "./choices.ts";
 import { keepOutput, keepRun, keptOutput, keptRun, outputKey, runKey, type KeptOutput } from "./run-store.ts";
 import { keepDecisionsIn, storedRows, type DecidedStore } from "../src/lang/library-reps.ts";
 import { audioProblem, BLOCK, playBlocks, playStereoBlocks, RATE, soundStereo } from "../src/lang/audio.ts";
@@ -124,6 +124,9 @@ usage:
   ters compile <program> [-o out.mjs]    compile to a JavaScript module that runs main, through the core IR,
                                         as WebAssembly and C are
   ters native <program> [-o out]         compile to a native program through C, with $CC (default cc)
+  ters allocations <program> [args…]     run it once as ters native compiles it, on one thread, and print (on standard
+                                        error) where it made cells and copied arrays, how often, and why
+    [--all]                             every place, not only those with 1% or more
   ters wasi <program> [-o out.wasm]      compile to a WASI command: WebAssembly with GC (wasmtime, Node's WASI)
   ters check <program>                   type-check, and list the definitions and their types; with <program>.decisions
                                         beside it, its entries the compiler would now pick otherwise (stale) or adds (new)
@@ -506,7 +509,7 @@ function entry(p: Program, name: string, web = false): Id {
   // there (FOREIGN.md): hosts/c.c for a native program, else hosts/js.js.
   // A native app's main may ask hosts/c.c or hosts/android.java as it
   // builds its page (C204).
-  const files = command === "native" ? ["c.c"] : command === "build-native-app" ? ["c.c", "android.java"] : ["js.js"];
+  const files = asNative ? ["c.c"] : command === "build-native-app" ? ["c.c", "android.java"] : ["js.js"];
   const hasHosts = existsSync(path) && statSync(path).isDirectory() && files.some((f) => existsSync(join(path, "hosts", f)));
   const hosted = new Set(hasHosts ? ownOperations(p.code).flatMap((op) => effectOfOperation(p.code, op) ?? []) : []);
   const problem = web ? pageProblem(p.info, def, p.names, command === "build-native-app" ? hosted : new Set()) : mainProblem(p.info, def, p.names, hosted);
@@ -564,7 +567,12 @@ const replayed = (log: LogEntry[]): World => {
 const evalAt = argv.indexOf("--evaluator");
 if (evalAt >= 0) argv.splice(evalAt, 1);
 const world = () => (replay ? replayed(replay) : allow ? allowedOnly(nodeWorld(), allow) : nodeWorld());
+// `--all`: every place, not only those that made 1% or more.
+const everyPlace = argv[0] === "allocations" && argv.includes("--all");
+if (everyPlace) argv.splice(argv.indexOf("--all"), 1);
 const [command, path, ...rest] = argv;
+// Compiled as `ters native` compiles it, to be run here (cli/allocations.ts).
+const asNative = command === "native" || command === "allocations";
 // ters as one file (cli/bundle.ts, I272) runs, checks, tests, diffs and
 // merges, and compiles to C and WebAssembly; a JavaScript module or a page
 // bundles the runtime's own sources, which only a checkout has.
@@ -747,10 +755,10 @@ const hosts: Hosts | undefined = hostFile && existsSync(hostFile) ? (await impor
 // file yet, and hosts/js.js for the rest.
 // Only for what runs or builds: a check sees both branches.
 function answeredHere(q: Program): Program {
-  if (!["run", "compile", "native", "wasi", "build-web", "build-app", "build-native-app"].includes(command)) return q;
+  if (!["run", "compile", "native", "allocations", "wasi", "build-web", "build-app", "build-native-app"].includes(command)) return q;
   const hostText = (f: string) => { const at = existsSync(path) && statSync(path).isDirectory() ? join(path, "hosts", f) : ""; return at && existsSync(at) ? readFileSync(at, "utf8") : ""; };
   const app = command === "build-native-app" ? hostText("c.c") + (rest.includes("--windows") ? "" : "\n" + hostText(rest.includes("--ios") ? "ios.m" : rest.includes("--macos") ? "macos.m" : "android.java")) : "";
-  const has = command === "native" ? cHostHas(hostText("c.c"))
+  const has = asNative ? cHostHas(hostText("c.c"))
     : command === "build-native-app" ? cHostHas(app)
     : command === "wasi" ? () => false
     : jsHostHas(hosts);
@@ -775,7 +783,7 @@ const onMainThread = async (h: HeldPlaces) => { const s = await import("../../co
 if (holdsPlaces) await onMainThread(placesHeld);
 const answered = answeredHere(load(path)), measuredHere = (() => { try { return measuredOf(answered, writtenChoices); } catch (e) { fail((e as Error).message); } })();
 const loaded = { ...answered, ...(heldHere.size ? { held: heldHere } : {}), ...(measuredHere.size ? { measured: measuredHere } : {}) };
-const main = command === "run" || command === "compile" || command === "decisions" || command === "choices" || command === "native" || command === "wasi" || command === "build-web" || command === "build-app" || command === "build-native-app" ? entry(loaded, mainName, command.startsWith("build-")) : "";
+const main = command === "run" || command === "compile" || command === "decisions" || command === "choices" || asNative || command === "wasi" || command === "build-web" || command === "build-app" || command === "build-native-app" ? entry(loaded, mainName, command.startsWith("build-")) : "";
 // A run of a program lowered before reads it back (run-store.ts, I264):
 // lowering is most of a run, and the same program lowers the same way.
 const runKeyed = command === "run" && main && defined < 0 && !heldHere.size && !holdsPlaces && !staticPage && evalAt < 0 && !hosts && !valueMain(loaded.info, main) ? runKey(loaded.code, loaded.names, loaded.options, main) : "";
@@ -794,7 +802,7 @@ const outputKeyed = (command === "compile" || command === "native" || command ==
   return outputKey(runKey(loaded.code, loaded.names, loaded.options, main), [command, flags, writtenChoices, staticPage, hostFile ? host(hostFile) : null, dir ? host(join(dir, "hosts", "c.c")) : null, process.env.CC ?? null, esbuildHere, Object.keys(process.env).filter((k) => k.startsWith("TERS_")).sort().map((k) => [k, process.env[k]])]);
 })() : "";
 const keptOut: KeptOutput | undefined = outputKeyed ? keptOutput(outputKeyed) : undefined;
-const representedHere = () => represented(loaded, main, command !== "native" && command !== "wasi" && command !== "build-native-app", command === "native" || command === "wasi" || command === "build-native-app", false, command === "native" || command === "wasi" || command === "build-native-app", command === "native" || command === "build-native-app");
+const representedHere = () => represented(loaded, main, !asNative && command !== "wasi" && command !== "build-native-app", asNative || command === "wasi" || command === "build-native-app", false, asNative || command === "wasi" || command === "build-native-app", asNative || command === "build-native-app");
 const p = main && defined < 0 && !kept && !keptOut ? representedHere() : loaded;
 // A page or app bundles the same file into its script (L69a3).
 const pageHost = hostFile && existsSync(hostFile) ? resolve(hostFile) : undefined;
@@ -984,6 +992,22 @@ switch (command) {
       fail(`wrote ${out}.c, but ${cc} didn't build it; build it with: cc ${flags.join(" ")}`);
     }
     process.stderr.write(`ters: wrote ${out} (and ${out}.c); run it with: ${out.includes("/") ? out : `./${out}`} [arguments…]\n`);
+    break;
+  }
+  case "allocations": {
+    // The program as `ters native` compiles it, counters put in, run once
+    // with these arguments; then where it made cells and copied arrays.
+    if (staticPage) fail(`${mainName} is a page; ters allocations runs a command-line program`);
+    const cHost = existsSync(path) && statSync(path).isDirectory() ? join(path, "hosts", "c.c") : "";
+    const hosts = { ops: hostOpsOf(p.code, p.names), c: cHost && existsSync(cHost) ? readFileSync(cHost, "utf8") : undefined };
+    const { lowered, root } = nativeLowered(main);
+    let made: ReturnType<typeof emitC>;
+    try { made = emitC(lowered, { main: root, hosts, counted: true }); } catch (e) { fail((e as Error).message); }
+    const { allocationsReport, runCounted } = await import("./allocations.ts");
+    let ran: ReturnType<typeof runCounted>;
+    try { ran = runCounted(made.c, rest); } catch (e) { fail((e as Error).message); }
+    process.stderr.write(allocationsReport({ title: p.title, args: rest, counts: ran.counts, notes: made.notes!, arrays: lowered.arrays, names: p.names, own: new Set(loaded.own), picked: new Set((p.picks ?? []).map((x) => x.of)), storage: storageLines(loaded, main, p.picks ?? []), all: everyPlace }));
+    process.exitCode = ran.status;
     break;
   }
   case "wasi": {
