@@ -24,6 +24,11 @@
 // frame of 131,072 grains. The sort is Shell's, a third of the time there
 // of an insertion sort.
 //
+// A map that leaves alone what its list is filed by, as finding how crowded
+// each grain is leaves the grains where they are, answers with a list the
+// same grid serves: a next map filing by the same functions reads that
+// grid again (G35, `as` and `keeps`; branches-rt.ts `filed`).
+//
 // A cell given more than KERNEL_CAP items, or places that aren't finite,
 // reads every item, as a draw's does: slower, never another answer.
 //
@@ -31,6 +36,7 @@
 // Simulation using CUDA, NVIDIA, 2010).
 
 import type { Leaf } from "./gpu-draws.ts";
+import { kids, type CoreIR, type SExpr } from "./scalar.ts";
 
 export const KERNEL_CAP = 96;
 // Where a kernel binds its list and the list's grid; where the grid's
@@ -66,8 +72,73 @@ fn lab_grid${r}_item(c: i32, k: i32) -> i32 {
 }
 
 // The list a kernel reads: which of what its function captured it is, its
-// items' leaves, and its grid's passes, where a fold reads it by one.
-export interface KernelList { cap: number; item: Leaf[]; grid?: { cap: number } }
+// items' leaves, and its grid's passes, where a fold reads it by one: `as`
+// a number the same for grids filed by the same functions, `keeps` where
+// the kernel's answers would be filed as its items were.
+export interface KernelList { cap: number; item: Leaf[]; grid?: { cap: number; as: number; keeps?: true } }
+
+// Which of its item's parts a function answers with as they were given: a
+// place among the item's fields, a record's fields each, or null, not one.
+type Part = { path: number[] } | Part[] | null;
+const spread = (p: Part, n: number): Part[] => (p && "path" in p ? Array.from({ length: n }, (_, i) => ({ path: [...p.path, i] })) : p ?? Array.from({ length: n }, () => null));
+// What function fn answers with, given item as its first parameter, and
+// (`read`) the item's parts it looks into rather than hands on.
+function partsOf(ir: CoreIR, fn: number, read: (at: number[]) => void): Part {
+  const looked = (p: Part): void => { if (p && "path" in p) read(p.path); else p?.forEach(looked); };
+  // A choice between two answers: where they are the same part, that one;
+  // where not, both are looked into.
+  const either = (a: Part, b: Part): Part => {
+    if (a && b && "path" in a && "path" in b && a.path.join() === b.path.join()) return a;
+    if (a && b && !("path" in a && "path" in b)) { const n = "path" in a ? (b as Part[]).length : a.length, x = spread(a, n), y = spread(b, n); return x.map((p, i) => either(p, y[i])); }
+    looked(a); looked(b);
+    return null;
+  };
+  const going = new Set<string>(), done = new Map<string, Part>();
+  const called = (fn: number, xs: Part[]): Part => {
+    const key = `${fn}:${JSON.stringify(xs)}`;
+    if (done.has(key)) return done.get(key)!;
+    // Round again (a loop): what goes in is taken as looked into.
+    if (going.has(key) || going.size > 200) { xs.forEach(looked); return null; }
+    going.add(key);
+    const r = value(ir.funcs[fn].body, [...xs]);
+    going.delete(key);
+    done.set(key, r);
+    return r;
+  };
+  const value = (e: SExpr, env: Part[]): Part => {
+    switch (e.k) {
+      case "local": return env[e.i] ?? null;
+      case "let": env[e.i] = value(e.value, env); return value(e.body, env);
+      case "if": { looked(value(e.cond, env)); return either(value(e.then, [...env]), value(e.else, [...env])); }
+      case "make": return e.args.map((a) => value(a, env));
+      case "get": { const r = value(e.rec, env); return spread(r, e.t.fields.length)[e.i] ?? null; }
+      case "call": return called(e.fn, e.args.map((a) => value(a, env)));
+      default: for (const k of kids(e)) looked(value(k, [...env])); return null;
+    }
+  };
+  return called(fn, [{ path: [] }]);
+}
+// Whether a map's answers (function fn's) are filed as its items were:
+// what the place and the reach read of an item, the map leaves alone.
+export function keepsGrid(ir: CoreIR, fn: number, filing: number[]): boolean {
+  const reads: number[][] = [];
+  for (const f of filing) { const p = partsOf(ir, f, (at) => reads.push(at)); const all = (x: Part): void => { if (x && "path" in x) reads.push(x.path); else x?.forEach(all); }; all(p); }
+  const answer = partsOf(ir, fn, () => undefined);
+  return reads.every((at) => {
+    let p = answer;
+    for (const [d, i] of at.entries()) { if (p && "path" in p) return p.path.join() === at.slice(0, d).join(); p = p?.[i] ?? null; }
+    const same = (x: Part, at: number[]): boolean => !!x && ("path" in x ? x.path.join() === at.join() : x.every((y, i) => same(y, [...at, i])));
+    return same(p, at);
+  });
+}
+// A module's functions `roots` and all they name, named in the order they
+// are met: the same text where two modules file a grid the same way.
+export function filingText(wgsl: string, roots: string[]): string {
+  const parts = new Map([...wgsl.matchAll(/^(?:fn|struct) (\w+)[^]*?\n\}/gm)].map((m) => [m[1], m[0]]));
+  const met = [...roots], out: string[] = [];
+  for (let i = 0; i < met.length; i++) out.push((parts.get(met[i]) ?? "").replace(/\b[A-Za-z_]\w*/g, (w) => { if (!parts.has(w)) return w; if (!met.includes(w)) met.push(w); return `$${met.indexOf(w)}`; }));
+  return out.join("\n");
+}
 
 // The passes filing list 0 into its grid, entries of the kernel's own
 // module (each entry's layout has only what it binds). `place` and

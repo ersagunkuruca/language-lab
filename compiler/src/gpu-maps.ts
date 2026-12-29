@@ -22,7 +22,7 @@ import { lowerScalar, type CoreIR } from "./scalar.ts";
 import { emitWgsl } from "./wgsl.ts";
 import { withNodes } from "../../ters/src/model.ts";
 import { leavesOf, type Leaf } from "./gpu-draws.ts";
-import { GRID_AT, gridPasses, gridReads, KERNEL_CAP, LIST_AT, type KernelList } from "./gpu-lists.ts";
+import { GRID_AT, filingText, gridPasses, gridReads, keepsGrid, KERNEL_CAP, LIST_AT, type KernelList } from "./gpu-lists.ts";
 import type { MadeSite } from "./gpu-resident.ts";
 import { isArray, isFloat32, isRecord, kids, type LType, type RType, type SExpr } from "./scalar.ts";
 import { vectorWidth } from "./wgsl.ts";
@@ -214,7 +214,7 @@ export function inexact(ir: CoreIR, entry: number): string | null {
 // A map whose arithmetic is only close has one where `close` has its
 // function (those held, or "all" for the placements the compiler offers).
 export function gpuMaps(ir: CoreIR, close: "all" | ReadonlySet<Id> = closeHeld, made: MadeSite[] = []): Record<number, GpuMap> {
-  const out: Record<number, GpuMap> = {};
+  const out: Record<number, GpuMap> = {}, filings: string[] = [];
   const sites: { site: number; fn: Id; how: string; caps: Id[]; params?: Id[]; hows?: string[]; made?: true }[] = [...(ir.awayMaps ?? []), ...made.map((m) => ({ site: m.site, fn: m.fn, how: "map", caps: m.caps, made: true as const }))];
   for (const m of sites) {
     const node = ir.code.nodes[m.fn];
@@ -269,7 +269,9 @@ export function gpuMaps(ir: CoreIR, close: "all" | ReadonlySet<Id> = closeHeld, 
         const passes = filed ? gridPasses(g!.place, g!.reach, parts, start) : undefined;
         const reads = !g ? "" : filed ? gridReads(0, GRID_AT, "lab_gridr0", KERNEL_CAP, g.dims === 2, true, true) : null;
         if (reads === null) continue;
-        out[m.site] = { how: m.how, result: "words", caps: [], words: { item: leaves[0]!, caps: leaves.slice(1) as Leaf[][], out: outs, ...(list ? { list: { cap: list.cap, item: listLeaves!, ...(passes ? { grid: { cap: KERNEL_CAP } } : {}) } } : {}) }, wgsl: sh.wgsl + recordKernel(entry, fuel, none, item, caps, result, outs, sh.structs, m.made, list && list.item, reads) + (passes ?? ""), ...(why ? { close: why } : {}), ...(m.made ? { made: true as const } : {}), ...(!fuel && (!none || !f.partial) ? { sure: true as const } : {}) };
+        const by = filed ? filingText(sh.wgsl, [g!.place, g!.reach]) : "";
+        if (filed && !filings.includes(by)) filings.push(by);
+        out[m.site] = { how: m.how, result: "words", caps: [], words: { item: leaves[0]!, caps: leaves.slice(1) as Leaf[][], out: outs, ...(list ? { list: { cap: list.cap, item: listLeaves!, ...(passes ? { grid: { cap: KERNEL_CAP, as: filings.indexOf(by), ...(keepsGrid(l, fi, g!.fns) ? { keeps: true as const } : {}) } } : {}) } } : {}) }, wgsl: sh.wgsl + recordKernel(entry, fuel, none, item, caps, result, outs, sh.structs, m.made, list && list.item, reads) + (passes ?? ""), ...(why ? { close: why } : {}), ...(m.made ? { made: true as const } : {}), ...(!fuel && (!none || !f.partial) ? { sure: true as const } : {}) };
         continue;
       }
       // A record of Ints's fold (C42g): the rest and the answer that

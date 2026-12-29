@@ -241,6 +241,13 @@ grains. Now a kernel may capture one list too (gpu-lists.ts):
 
   The grains are the same bit for bit. Of the 6.4 ms, 2.8 sort, 1.0 file
   and 2.4 are the liquid's two maps.
+- **One grid for two maps (G35).** The liquid's first map finds how crowded
+  each grain is and leaves it where it is, so its answers would be filed
+  as its items were. The compiler sees that: it follows which of the item's
+  fields the kernel hands on as given, and which of them the grid's place
+  and reach read (gpu-lists.ts `keepsGrid`). Where the next map's grid is
+  filed by the same functions, it reads the one already there. On the same
+  card 131,072 grains take 4.5 ms a frame and 524,288 take 16.0.
 - **A cell holds 96 items.** One with more, or places that aren't finite,
   reads every item: slower, never another answer.
 - **Several runs a tick.** A tick may dispatch without waiting while at
