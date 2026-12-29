@@ -207,3 +207,62 @@ test("a program's own pins, made anew, don't check the library again (T14f)", ()
   const b = infer(p.code, p.pres.names, undefined, { ...checkOptions, pins: { ...checkOptions.pins } });
   assert.ok(a.layer && a.layer === b.layer);
 });
+
+// Whether a division has an answer is read off the divisor's definition,
+// whose type is the same at 0: a check kept by types alone said x / speed
+// had one once speed was 0, and its fallback was never taken (I3003).
+test("a division's check is kept only while the definitions its divisor reads are the same (I3003)", async () => {
+  const { Lang } = await import("../src/lang/dsl.ts"), { baseNames } = await import("../src/lang/load.ts"), { S } = await import("../src/lang/std.ts"), { B } = await import("../src/prelude.ts");
+  const k = new Lang();
+  const speed = k.def("speed"), limit = k.def("limit"), faster = k.def("faster"), over = k.def("over"), quick = k.def("quick"), other = k.def("other");
+  k.define(speed, k.call(B.mul, k.lit(5.5), k.lit(1.5)));
+  k.define(limit, k.lit(5.5));
+  k.define(faster, k.fn(["w"], (w) => k.call(B.mul, speed, k.call(B.exp, w))));
+  k.define(over, k.fn(["a", "b"], (a, b) => k.call(B.div, a, b)));
+  k.define(quick, k.fn(["v"], (v) => k.call(S.less, limit, v)));
+  const first = (f: () => Id) => k.call(S.first, k.thunk(f), k.thunk(() => k.lit(-1.5)));
+  // By its value, through a call, through a definition that divides, and
+  // under a test that reads it.
+  const by = [
+    (x: Id) => first(() => k.call(B.div, x, speed)),
+    (x: Id) => first(() => k.call(B.div, x, k.call(faster, x))),
+    (x: Id) => first(() => k.call(over, x, speed)),
+    (x: Id) => k.if(k.call(quick, x), first(() => k.call(B.div, k.lit(2.5), x)), k.lit(1.5)),
+  ].map((f, i) => { const d = k.def(`by ${i}`); k.define(d, k.fn(["x"], f)); return d; });
+  k.define(other, k.fn(["x"], (x) => first(() => k.call(B.div, x, k.lit(2.5)))));
+  const code = base(k.code), names = { ...baseNames(), ...k.names }, cache = new CheckCache();
+  const lit = (code.nodes[(code.nodes[speed] as Node & { body: Id }).body] as Node & { args: Id[] }).args[0], lit2 = (code.nodes[limit] as Node & { body: Id }).body;
+  const answered: string[] = [];
+  for (const value of [5.5, 0, 7.5, -2.5, 0]) {
+    const now = { ...code, nodes: withNodes(code.nodes, { [lit]: { ...code.nodes[lit], value } as Node, [lit2]: { ...code.nodes[lit2], value } as Node }) }, hits = cache.hits;
+    const kept = infer(now, names, undefined, { ...checkOptions, cache });
+    assert.deepEqual(seen(kept, names), seen(infer(now, names, undefined, checkOptions), names), `at ${value}`);
+    if (answered.length) assert.ok(cache.hits > hits, "other's check is kept");
+    answered.push(by.map((d) => (subtree(now, d).some((id) => kept.answered?.has(id)) ? "yes" : "no")).join(" "));
+  }
+  assert.deepEqual(answered, ["yes yes yes yes", "no no no yes", "yes yes yes yes", "yes yes yes no", "no no no yes"]);
+});
+
+// A call can lose its answer by a definition further down, though no body
+// the sign rules read has changed: at(1.5, 2.5) has none once inner's
+// callee may give none (I3003).
+test("a call's check is kept only while what its callee calls always has an answer (I3003)", async () => {
+  const { Lang } = await import("../src/lang/dsl.ts"), { baseNames } = await import("../src/lang/load.ts"), { S } = await import("../src/lang/std.ts"), { B } = await import("../src/prelude.ts");
+  const k = new Lang();
+  const deep = k.def("deep"), inner = k.def("inner"), at = k.def("at"), user = k.def("user");
+  k.define(deep, k.fn(["x"], (x) => k.call(B.div, x, k.lit(5.5))));
+  k.define(inner, k.fn(["x"], (x) => k.call(B.add, k.call(deep, x), k.lit(1.5))));
+  k.define(at, k.fn(["x", "y"], (x, y) => k.call(B.add, k.call(inner, x), k.call(B.div, x, y))));
+  k.define(user, k.thunk(() => k.call(S.first, k.thunk(() => k.call(at, k.lit(1.5), k.lit(2.5))), k.thunk(() => k.lit(-1.5)))));
+  const code = base(k.code), names = { ...baseNames(), ...k.names }, cache = new CheckCache();
+  const find = (d: Id, f: (n: Node) => boolean) => subtree(code, d).find((id) => f(code.nodes[id]))!;
+  const by = find(deep, (n) => n.kind === "lit"), call = find(user, (n) => n.kind === "call" && (code.nodes[n.fn] as { target?: Id }).target === at);
+  const says: boolean[] = [];
+  for (const value of [5.5, 0, 7.5]) {
+    const now = { ...code, nodes: withNodes(code.nodes, { [by]: { ...code.nodes[by], value } as Node }) };
+    const kept = infer(now, names, undefined, { ...checkOptions, cache });
+    assert.deepEqual(seen(kept, names), seen(infer(now, names, undefined, checkOptions), names), `by ${value}`);
+    says.push(!!kept.answered?.has(call));
+  }
+  assert.deepEqual(says, [true, false, true]);
+});
