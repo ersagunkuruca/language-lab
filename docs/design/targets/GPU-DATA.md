@@ -247,6 +247,12 @@ when what a grain feels is made to depend on its neighbours' order.
 Out for now: two captured lists (WebGPU promises eight storage buffers a
 stage, and one list uses seven), and places of three numbers.
 
+**With no GPU after all (I9006).** Where the browser gives none, a map held
+there is timed on the CPU for 10 ms. One that would take more than a tenth
+of a second doesn't run: its handler stops, its writes undone, and the
+page says why. Shorter ones run there with the same answers but for the
+last bits.
+
 **One map to the next (G32b).** A steadier liquid takes two maps a step:
 one finds how crowded each grain is, the next pushes them by it. The
 record written between them is gone in the lowered code, so the first's

@@ -1709,6 +1709,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // lowered again for it (its key ends `|trying`), so the same definition
   // called outside any search still stops.
   let trying = false;
+  // The function whose search's body, as written, is being lowered in the
+  // plain profile or a shader (I5005): an operation with no answer right
+  // there says so on the GPU too (noneThere).
+  let searchIn: SFunc | null = null;
   const diverges = (t: Type | undefined) => !!t && t.t === "fn" && info.subst.resolveRow(t.eff).effs.includes(DIVERGE);
 
   // A definition's type as its lambda is written. A definition with results
@@ -2193,7 +2197,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         // checker found this call always answered: then it can only stop.
         // Inside a search's body too: there the search gives the no answer
         // (optional's none, first's fallback).
-        if (scalarOp(target)) { const e = { k: "op" as const, op: scalarOp(target)!, args: args() }; return opts.shader ? e : checked(f, e, trying ? "flag" : !!opts.data && (!!f.partial || !!searching.get(f)) && !info.answered?.has(id)); }
+        if (scalarOp(target)) { const e = { k: "op" as const, op: scalarOp(target)!, args: args() }; return searchIn === f ? noneThere(f, e, !!opts.shader) : opts.shader ? e : checked(f, e, trying ? "flag" : !!opts.data && (!!f.partial || !!searching.get(f)) && !info.answered?.has(id)); }
         if (target === S.mapParts || target === S.zipParts || target === S.total) return parts(n, env, f);
         if (target === S.fail && opts.data) return { k: "fail" };
         if (target === S.fail && opts.shader) {
@@ -6945,10 +6949,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     if (!search || (target === S.first && !dflt)) throw new Refused(`uses ${nm(target)} on a search that isn't written in place (as () => …)`);
     const t = stype(zonk(id)), bt = stype(zonk(search));
     if (!t || !bt) throw new Refused(`searches for ${whyNot(zonk(t ? search : id))}`);
-    const res = f.locals.push(bt) - 1, was = trying;
+    const res = f.locals.push(bt) - 1, was = trying, wasIn = searchIn;
     trying = !opts.shader;
+    searchIn = f;
     let body: SExpr;
-    try { body = expr(search, env, f, false); } finally { trying = was; }
+    try { body = expr(search, env, f, false); } finally { trying = was; searchIn = wasIn; }
+    // One operation whose only way to no answer is asked first (`divided
+    // or`): an `if`, with no flag to keep.
+    const plain = target === S.first && opts.shader ? orElse(body, () => expr(dflt!, env, f, false)) : null;
+    if (plain) return plain;
     return target === S.first
       ? { k: "attempt", body, res, ok: { k: "local", i: res }, otherwise: expr(dflt!, env, f, false), t }
       : { k: "attempt", body, res, ok: countOf(t, 1), otherwise: countOf(t, 0), t };
@@ -8088,7 +8097,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           const ls = fnNode.params.map((p, k) => { const i = f.locals.push("f64") - 1; inner = new Map(inner).set(p, i); return { i, value: xs[k] }; });
           return ls.reduceRight<SExpr>((body, l) => ({ k: "let", i: l.i, value: l.value, body }), expr(fnNode.body, inner, f, false));
         }
-        if (fnNode.kind === "ref" && scalarOp(fnNode.target)) { const e = { k: "op" as const, op: scalarOp(fnNode.target)!, args: xs }; return opts.shader ? e : checked(f, e, trying ? "flag" : false); }
+        if (fnNode.kind === "ref" && scalarOp(fnNode.target)) { const e = { k: "op" as const, op: scalarOp(fnNode.target)!, args: xs }; return searchIn === f ? noneThere(f, e, !!opts.shader) : opts.shader ? e : checked(f, e, trying ? "flag" : false); }
         if (fnNode.kind === "ref" && code.nodes[fnNode.target]?.kind === "def") return { k: "call", fn: func(fnNode.target), args: xs, tail: false };
         throw new Refused("takes the parts with a function that isn't written here (that needs closures)");
       };
@@ -8395,6 +8404,51 @@ function checked(f: SFunc, r: Extract<SExpr, { k: "op" }>, none: boolean | "flag
     default: return LATE[r.op] ? { ...r, args: r.args.map((x) => fin(f, x)) } : r;
   }
 }
+
+// r right in a search's body in a shader or the plain profile (I5005): no
+// answer raises the flag, and no printer drops the question, so `divided
+// or(a, b, c)` is c on the GPU where b is 0. An operation in a definition
+// the search calls is still not asked there (C166b).
+function noneThere(f: SFunc, r: Extract<SExpr, { k: "op" }>, shader: boolean): SExpr {
+  const [a, b] = r.args, none: SExpr = { k: "zero", t: "f64", none: true };
+  const ask = (bad: (l: SExpr, m: SExpr) => SExpr, both = false): SExpr => {
+    const c = shader ? null : checked(f, r, "flag");
+    // The plain profile's, whose overflow stops stay checks.
+    if (c) return asked(c);
+    return held(f, a, (la) => (both ? held(f, b, (lb) => iff(bad(la, lb), none, op(r.op, la, lb))) : iff(bad(la, la), none, op(r.op, la))));
+  };
+  switch (r.op) {
+    case "div": case "mod": { const v = lit(b); return v !== null && v !== 0 ? r : ask((_, y) => op("equal", y, num(0)), true); }
+    case "sqrt": return neverBelow(a) ? (shader ? r : checked(f, r, "flag")) : ask((x) => op("less", x, num(0)));
+    case "log": return ask((x) => op("not", op("less", num(0), x)));
+    case "pow": {
+      const bad = (x: SExpr, y: SExpr) => op("or", op("and", op("equal", x, num(0)), op("less", y, num(0))), op("and", op("less", x, num(0)), op("not", op("equal", op("floor", y), y))));
+      if (shader) return ask(bad, true);
+      return held(f, a, (la) => held(f, b, (lb) => iff(bad(la, lb), overflowFirst(la, overflowFirst(lb, none)), checked(f, op("pow", la, lb) as typeof r, "flag"))));
+    }
+    default: return shader ? r : checked(f, r, "flag");
+  }
+}
+// checked's answer with its no answer asked for good: the `if` that gives
+// the flagged zero no longer a check, those that stop still ones.
+const asked = (e: SExpr): SExpr => (e.k === "let" ? { ...e, body: asked(e.body) } : e.k === "if" && e.check ? { k: "if", cond: e.cond, then: e.then, else: e.else, t: e.t } : e);
+// Whether x can't be below 0 by how it's written: a sum of squares.
+const neverBelow = (x: SExpr): boolean => {
+  const v = lit(x);
+  if (v !== null) return v >= 0;
+  if (x.k !== "op") return false;
+  if (x.op === "abs" || x.op === "sqrt" || x.op === "exp") return true;
+  if (x.op === "add") return x.args.every(neverBelow);
+  return x.op === "mul" && (x.args.every(neverBelow) || JSON.stringify(x.args[0]) === JSON.stringify(x.args[1]));
+};
+// first of e where all that has no answer in it is the `if` at its end:
+// that `if`, giving `otherwise`. Null where a flag is still needed.
+const orElse = (e: SExpr, otherwise: () => SExpr): SExpr | null => {
+  const quiet = (x: SExpr): boolean => x.k === "local" || x.k === "num" || (x.k === "op" && ["f64", "i32"].includes(OPS[x.op].t) && x.args.every(quiet)) || ((x.k === "get" || x.k === "field") && quiet(x.rec));
+  if (e.k === "let") { if (!quiet(e.value)) return null; const body = orElse(e.body, otherwise); return body && { ...e, body }; }
+  if (e.k !== "if" || e.check || e.then.k !== "zero" || !e.then.none || !quiet(e.cond) || !quiet(e.else)) return null;
+  return { ...e, then: otherwise() };
+};
 
 // A map of an array runs `by` on the items in order (array-list.ts,
 // C408). Where `by` does nothing but compute, the order can't be seen, and
