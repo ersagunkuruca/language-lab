@@ -61,6 +61,7 @@ ters check examples/wc             # types of every definition
 ters test examples/wc              # its tests
 ters compile examples/wc -o wc.mjs # a JavaScript module that runs main
 ters native examples/wc -o wc      # a native program through C
+ters allocations examples/wc a.md  # that program run once: where it copies and allocates, and why
 ters wasi examples/wc -o wc.wasm   # a WASI command (WebAssembly with GC)
 ters build-web examples/dice       # one HTML file running the page
 ters build-app examples/dice       # the page as a phone web app (PWA + Capacitor)
@@ -68,6 +69,28 @@ ters build-native-app examples/dice      # a native Android app, no web view (--
 ters render examples/pedal in.wav  # play a sound over a WAV file
 ters qasm <program> --main f --bits 4   # f as a reversible circuit of X, CNOT and Toffoli gates (OpenQASM 3)
 ```
+
+`ters allocations` compiles as `ters native` does, with counters put in, and
+runs the program once with the arguments after it, on one thread. The
+program prints as always; the report goes to standard error. For fannkuch
+(`compiler/gaps/kernels-fannkuch 10`) it says, among the rest:
+
+```
+Arrays copied
+  3,265,920 times, 32,659,200 items, 822.3 MB
+    flipped replaces an item of Array Int
+      why: something else still held the array, so it was changed in a copy: orders gives it to flips and uses it again afterwards; or orders from gives it to flips and uses it again afterwards
+```
+
+The counts, and the reason an array was copied, are what happened in that
+run. Who else held it is read from the program: each caller that gives the
+array away and uses it again, so where it names more than one, either may
+be the one. Places that made under 1% of the allocations and of the bytes
+are left out, unless you add `--all`. At the end it says how each library
+type is kept and the steps each job on it would take the other ways. It
+counts the cells, arrays and tables the program's values are kept in, not
+the runtime's own scratch memory, and it runs command-line programs, not
+pages.
 
 `main` gets the arguments as a list of texts and returns the exit code. An
 `Abort` nothing handles prints its reason and exits with 1.

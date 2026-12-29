@@ -117,6 +117,16 @@ export function signAnalysis(code: Code) {
   let parents: ((id: Id) => Id | undefined) | null = null;
   const parentOf = (id: Id) => (parents ??= parentLookup(code))(id);
   const target = (id: Id): Id | undefined => { const n = code.nodes[id]; return n?.kind === "ref" ? n.target : undefined; };
+  // The definitions whose bodies the answer being worked out has read: a
+  // check of a caller, kept by its callees' types, holds only while these
+  // bodies are the same (check-cache.ts, I3003).
+  let read: Set<Id> | undefined;
+  const bodyOf = (d: Id | undefined): Id | undefined => {
+    const n = d ? code.nodes[d] : undefined;
+    if (n?.kind !== "def" || !n.body) return undefined;
+    (read ??= new Set()).add(d!);
+    return n.body;
+  };
   // Two expressions that are the same value: the same name, or the same
   // field or arithmetic of the same values (rad(x) · rad(x) is a square).
   // Only calls that always give the same answer for the same inputs count.
@@ -145,7 +155,7 @@ export function signAnalysis(code: Code) {
     }
     if (n.kind !== "ref") return null;
     const t = code.nodes[n.target];
-    if (t?.kind === "def") return t.body ? numLit(t.body, NONE, depth + 1) : null;
+    if (t?.kind === "def") { const b = bodyOf(n.target); return b ? numLit(b, NONE, depth + 1) : null; }
     if (t?.kind !== "binder") return null;
     if (env.has(n.target)) return env.get(n.target)!.lit;
     const v = letValue(n.target);
@@ -231,7 +241,7 @@ export function signAnalysis(code: Code) {
       if (numLit(x, env) !== null) return over(y, (c) => (holds ? (c >= 0 ? POS : ANY) : (c < 0 ? NEG : c === 0 ? NEG | ZERO : ANY)));
       return ANY;
     }
-    const d = f ? code.nodes[f] : undefined, body = d?.kind === "def" && d.body ? code.nodes[d.body] : undefined;
+    const body = code.nodes[bodyOf(f) ?? ""];
     if (body?.kind === "lambda" && body.params.length === n.args.length) {
       const inner = new Map(body.params.map((p, i) => [p, sub(n.args[i])]));
       // Its inputs given by name stand for those names inside it too
@@ -258,8 +268,8 @@ export function signAnalysis(code: Code) {
     if (job === undefined || !ITEMWISE.has(originalOf(job))) return null;
     const from = code.nodes[call.args[0]];
     if (!isCall(from) || from.args.length !== 2 || originalOf(target(from.fn) ?? "") !== PRELUDE_DEFS.keep) return null;
-    const p = code.nodes[from.args[1]], d = p?.kind === "ref" ? code.nodes[p.target] : p;
-    const test = d?.kind === "def" && d.body ? code.nodes[d.body] : d;
+    const p = code.nodes[from.args[1]];
+    const test = p?.kind === "ref" ? code.nodes[bodyOf(p.target) ?? p.target] : p;
     if (test?.kind !== "lambda" || test.params.length !== 1) return null;
     return { test: test.body, as: new Map([[test.params[0], fn.params[0]]]) };
   };
@@ -320,16 +330,22 @@ export function signAnalysis(code: Code) {
   // entered: a let's value read through several names, a few lets deep, is
   // otherwise walked again for every path to it.
   let inside = "";
-  const memo = new Map<Env, Map<string, Signs>>();
+  // With the definitions it read.
+  const memo = new Map<Env, Map<string, { s: Signs; read: Set<Id> | undefined }>>();
   const of = (id: Id, env: Env = NONE, depth = 0): Signs => {
     if (depth > 40) return ANY;
     let m = memo.get(env);
     if (!m) memo.set(env, (m = new Map()));
     const key = `${inside}|${id}`, known = m.get(key);
-    if (known !== undefined) return known;
+    if (known !== undefined) { if (known.read) for (const d of known.read) (read ??= new Set()).add(d); return known.s; }
+    const outer = read;
+    read = undefined;
     let s = ofNode(id, env, depth);
     if (readOf(id)) s &= guarded(id, id, env);
-    m.set(key, s);
+    const mine = read as Set<Id> | undefined;
+    m.set(key, { s, read: mine });
+    if (!outer) read = mine && new Set(mine);
+    else { if (mine) for (const d of mine) outer.add(d); read = outer; }
     return s;
   };
   const ofNode = (id: Id, env: Env, depth: number): Signs => {
@@ -340,7 +356,7 @@ export function signAnalysis(code: Code) {
     if (n.kind === "ref") {
       const b = n.target, bn = code.nodes[b];
       // A definition's value.
-      if (bn?.kind === "def") return bn.body && code.nodes[bn.body]?.kind !== "lambda" && !entered.has(b) ? within(b, () => of(bn.body!, NONE, depth + 1)) : ANY;
+      if (bn?.kind === "def") { const v = bodyOf(b); return v && code.nodes[v]?.kind !== "lambda" && !entered.has(b) ? within(b, () => of(v, NONE, depth + 1)) : ANY; }
       if (bn?.kind !== "binder") return ANY;
       let s = ANY;
       if (env.has(b)) s = env.get(b)!.signs;
@@ -418,7 +434,7 @@ export function signAnalysis(code: Code) {
     }
     if (LENGTHS.has(originalOf(f)) && n.args.length === 1) return lengthOf(n.args[0], env);
     // A definition's call: its body, its inputs known from here.
-    const d = code.nodes[f], body = d?.kind === "def" && d.body ? code.nodes[d.body] : undefined;
+    const body = code.nodes[bodyOf(f) ?? ""];
     if (body?.kind === "lambda" && body.params.length === n.args.length && !entered.has(f)) {
       const as = aliases(env), first = (i: number) => n.args.findIndex((x, k) => k < i && alike(x, n.args[i], 0, as));
       const inner: Env = new Map(body.params.map((p, i) => [p, { signs: a(i), lit: numLit(n.args[i], env), ...(first(i) >= 0 ? { same: body.params[first(i)] } : {}) }]));
@@ -435,7 +451,7 @@ export function signAnalysis(code: Code) {
     if (n.kind === "ref") {
       if (n.target === NIL) return ZERO;
       const t = code.nodes[n.target];
-      if (t?.kind === "def") return t.body ? lengthOf(t.body, NONE, depth + 1) : NONNEG;
+      if (t?.kind === "def") { const b = bodyOf(n.target); return b ? lengthOf(b, NONE, depth + 1) : NONNEG; }
       if (t?.kind !== "binder" || env.has(n.target)) return NONNEG;
       const v = letValue(n.target);
       return v ? lengthOf(v, env, depth + 1) : NONNEG;
@@ -474,7 +490,7 @@ export function signAnalysis(code: Code) {
   // definitions it calls that are, in turn (period(1, 9.81) divides by
   // 9.81). `searches` says which other builtins may give no answer.
   const totalIn = (d: Id, env: Env, searches: (f: Id) => boolean, depth: number): boolean => {
-    const dn = code.nodes[d], body = dn?.kind === "def" && dn.body ? code.nodes[dn.body] : undefined;
+    const body = code.nodes[bodyOf(d) ?? ""];
     if (body?.kind !== "lambda" || depth > 6 || entered.has(d)) return false;
     return within(d, () => {
       const ids = subtreeOf(body.body);
@@ -491,7 +507,7 @@ export function signAnalysis(code: Code) {
         if (t?.kind === "binder") return false;
         if (PARTIAL[f]) { if (!answeredIn(id, env)) return false; continue; }
         if (t?.kind === "def") {
-          const callee = t.body ? code.nodes[t.body] : undefined;
+          const callee = code.nodes[bodyOf(f) ?? ""];
           if (callee?.kind !== "lambda" || !searches(f)) continue;
           const inner: Env = new Map(callee.params.map((p, i) => [p, { signs: n.args[i] ? of(n.args[i], env) : ANY, lit: n.args[i] ? numLit(n.args[i], env) : null }]));
           if (!totalIn(f, inner, searches, depth + 1)) return false;
@@ -516,7 +532,7 @@ export function signAnalysis(code: Code) {
   const totalCall = (call: Id, searches: (f: Id) => boolean): boolean => {
     const n = code.nodes[call];
     if (!isCall(n)) return false;
-    const f = target(n.fn), d = f ? code.nodes[f] : undefined, body = d?.kind === "def" && d.body ? code.nodes[d.body] : undefined;
+    const f = target(n.fn), body = code.nodes[bodyOf(f) ?? ""];
     if (body?.kind !== "lambda" || body.params.length !== n.args.length) return false;
     // What it is given: a function value may be called inside it (a
     // lambda's calls counted as if they were the body's).
@@ -527,5 +543,7 @@ export function signAnalysis(code: Code) {
     const env: Env = new Map(body.params.map((p, i) => [p, { signs: of(n.args[i]), lit: numLit(n.args[i]) }]));
     return totalIn(f!, env, searches, 0);
   };
-  return { of, answered, totalCall };
+  // What `f` asks, with the definitions whose bodies it read, if any.
+  const reading = <T>(f: () => T): { result: T; read: ReadonlySet<Id> | undefined } => { read = undefined; const result = f(); return { result, read }; };
+  return { of, answered, totalCall, reading };
 }

@@ -26,7 +26,7 @@
 import type { Code, Id, Node, NodeOf } from "../model.ts";
 import { conditionResults, isCall, isUse, subtree } from "../model.ts";
 import { EMBEDDING_V } from "./std.ts";
-import type { Info, Options } from "./infer.ts";
+import type { Info, SignsSaid, Options } from "./infer.ts";
 import type { Arith, Row, Scheme, Subst, Type } from "./types.ts";
 
 // A closed group: everything the check gave it, numbered from 0.
@@ -61,6 +61,11 @@ interface Closed {
   // The definitions a call's modes verdict read (infer.ts byBody), each by
   // its text: kept only while each is the same (I387).
   bodies?: [Id, string][];
+  // What the sign rules said of its calls by reading other definitions
+  // (infer.ts bySigns), with each one's text and whether each function met
+  // was said to search. Once either differs the calls are asked about
+  // again, and it is kept only while the answers are the same (I3003).
+  signs?: { calls: [Id, boolean][]; read: [Id, string][]; searches: [Id, boolean][] };
 }
 
 // Renumbers the variables of the types it is given, in the order they are
@@ -232,7 +237,7 @@ export class CheckCache {
 
   // One check's use of the cache: infer calls take(group) before it
   // checks each group, done() after the last, and end() before it returns.
-  begin(a: { code: Code; info: Info; s: Subst; deps: (d: Id) => Id[]; layer: Info | null; opts: Options; valueDefs: Id[]; typeDefs: Id[] }) {
+  begin(a: { code: Code; info: Info; s: Subst; deps: (d: Id) => Id[]; layer: Info | null; opts: Options; searches: (f: Id) => boolean; askSigns: (call: Id) => SignsSaid; valueDefs: Id[]; typeDefs: Id[] }) {
     const { code, info, s, deps, layer, opts } = a;
     // Only a check over the library's kept check (L216) uses the cache: a
     // check of everything is the library's own, made once, or the
@@ -299,6 +304,15 @@ export class CheckCache {
       // On disk the group's ids too: a kept result names its nodes by id.
       return { key: JSON.stringify([global, texts, pins, seen, ...ended]), stored: onDisk ? () => JSON.stringify([globalOnDisk(), group, texts.map(spelled), pins, seen, ...ended]) : null };
     };
+    // A definition's text, found once per check, and what the sign rules
+    // read for a group's calls (the kept layer's own never change).
+    const textsNow = new Map<Id, string>();
+    const textNow = (d: Id): string => { let t = textsNow.get(d); if (t === undefined) textsNow.set(d, (t = code.nodes[d] ? spelled(defText(code, d)) : "")); return t; };
+    const signsOf = (said: [Id, SignsSaid][]): Closed["signs"] => ({
+      calls: said.map(([id, x]) => [id, x.always]),
+      read: [...new Set(said.flatMap(([, x]) => [...x.read]))].filter((d) => !named?.schemes.has(d)).map((d) => [d, textNow(d)]),
+      searches: [...new Map(said.flatMap(([, x]) => [...x.searches]))].filter(([f]) => !named?.schemes.has(f)),
+    });
     const finish = () => { const last = missed[missed.length - 1]; if (last && last.to < 0) last.to = s.wanted.length; };
     return {
       // Copies the group's kept result in, or says it has none.
@@ -307,6 +321,11 @@ export class CheckCache {
         const k = keyOf(group);
         let c = k === null ? undefined : this.get(k.key, k.stored);
         if (c?.bodies && c.bodies.some(([d, t]) => !code.nodes[d] || spelled(defText(code, d)) !== t)) c = undefined;
+        if (c?.signs && !(c.signs.read.every(([d, t]) => textNow(d) === t) && c.signs.searches.every(([f, yes]) => a.searches(f) === yes))) {
+          const said = c.signs.calls.map(([id]): [Id, SignsSaid] => [id, a.askSigns(id)]);
+          if (said.every(([, x], i) => x.always === c!.signs!.calls[i][1])) c.signs = signsOf(said);
+          else c = undefined;
+        }
         if (!c) { this.misses++; if (k !== null) missed.push({ group, key: k.key, stored: k.stored, from: s.wanted.length, to: -1 }); return false; }
         this.hits++;
         const o = new Opener(s.next);
@@ -428,6 +447,8 @@ export class CheckCache {
           };
           const bodies = read.get(i);
           if (bodies?.size) c.bodies = [...bodies].sort().map((d) => [d, spelled(defText(code, d))]);
+          const signs = mine([...(info.bySigns ?? [])]);
+          if (signs.length) c.signs = signsOf(signs);
           const at = s.effectsAt.filter((e) => groupOf.get(e.at) === i);
           if (at.length) c.effectsAt = at.map((e) => ({ t: cl.type(e.t), iface: e.iface, field: e.field, row: cl.row(e.row), at: e.at }));
           for (const x of s.subs) {

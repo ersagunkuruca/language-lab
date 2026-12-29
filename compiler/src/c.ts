@@ -75,6 +75,7 @@ const U64OPS: Partial<Record<Op, string>> = { u64add: "+", u64sub: "-", u64mul: 
 import { SITES, STOPS } from "./stops.ts";
 import { fails, isDual, isFloat32, keyList, listSteps, isArray, isTable, isData, isFn, isRecord, kids, mapKids, OPS, poolHeld, type AType, type TType, type DType, type FType, type LType, type CoreIR, type Op, type RType, type SExpr, type SFunc } from "./scalar.ts";
 import { frames } from "./frames.ts";
+import { notesC, WHY_C, type Notes } from "./allocations.ts";
 import { gpuDraws, type DrawSite, type Leaf } from "./gpu-draws.ts";
 import { found } from "./sexpr.ts";
 
@@ -384,9 +385,10 @@ static lab_cell *lab_stack_push(lab_cell *c, lab_cell *x, uint16_t type) {
   return (lab_cell *)s;
 }`;
 
-const cellsC = (threads: boolean) => {
+// `notes`: the C that counts what is made and where (allocations.ts), or "".
+const cellsC = (threads: boolean, notes = "") => {
   const TL = threads ? "_Thread_local " : "";
-  return `typedef struct lab_cell { uint32_t rc; uint16_t type; uint8_t tag, size; } lab_cell;
+  return `${notes}typedef struct lab_cell { uint32_t rc; uint16_t type; uint8_t tag, size; } lab_cell;
 typedef struct { lab_cell h; void (*code)(void); } lab_closure;
 static ${TL}int lab_st = 0; // 1: no answer, 2: aborted, with lab_reason
 static ${TL}lab_cell *lab_reason = 0;
@@ -450,7 +452,7 @@ static int lab__take(size_t k) {
   }
   if (!c) lab_oom();
   c->rc = 1; c->type = type; c->tag = tag; c->size = (uint8_t)k;
-  lab_live++;
+  lab_live++;${notes ? "\n  lab__nt_new(size);" : ""}
   return c;
 }
 // A cell in its maker's frame (C327e, frames.ts): counted as any other,
@@ -793,7 +795,7 @@ static void lab_dc_finish(void) {
   pthread_mutex_unlock(&lab_dc_m);
 }`;
 
-export interface CProgram { c: string; names: Map<number, string>; refused: Map<number, string> }
+export interface CProgram { c: string; names: Map<number, string>; refused: Map<number, string>; notes?: Notes }
 
 // Where an answer that isn't there goes: the attempt's label, the locals
 // it keeps, and how many temporaries were waiting when it began.
@@ -1048,7 +1050,7 @@ function lastCallGroups(funcs: SFunc[]): Map<number, number[]> {
 // "headless" adds HEADLESS_C's host and main; "ui" adds c-layout.ts's
 // style and layout over a ters_ui (C199d), and "ui-headless" a ui that
 // prints where each box went.
-export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string; math?: "platform" | "fdlibm"; hosts?: { ops: HostOps; c?: string }; page?: "api" | "headless" | "ui" | "ui-headless" } = {}): CProgram {
+export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string; math?: "platform" | "fdlibm"; hosts?: { ops: HostOps; c?: string }; page?: "api" | "headless" | "ui" | "ui-headless"; counted?: boolean } = {}): CProgram {
   // The function types whose closures carry a derivative's maker (I245).
   const derived = lowered.derived ?? new Map<string, FType>();
   const LIBRARY = opts.math === "fdlibm" ? FDLIBM : PLATFORM;
@@ -1529,6 +1531,20 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   // gpu-draws.ts writes them for JavaScript, and the types each draw
   // that was printed gives its site.
   const drawsUsed = new Map<number, LType[]>();
+  // Counted (`ters allocations`): each expression that may make a cell or
+  // copy an array is a place, and the C written says which one it is at.
+  const notes: Notes | null = opts.counted ? { funcs, places: [], inFrame, again: new Set(), calls: [] } : null;
+  const placeOf = new Map<SExpr, number>();
+  let here: { e: SExpr; f: SFunc } | null = null;
+  const PLACED = new Set<SExpr["k"]>(["rt", "world", "make", "new", "list", "closure", "field"]);
+  const placeNo = (): number => {
+    const { e, f } = here!;
+    let n = placeOf.get(e);
+    if (n === undefined) { placeOf.set(e, (n = placeOf.size + 1)); notes!.places.push({ f, e }); }
+    return n;
+  };
+  // An expression of C (or a statement, `whole`), said to be at this place.
+  const noted = (c: string): string => (here && PLACED.has(here.e.k) ? `LAB_NT_AT(${placeNo()}, ${c})` : c);
   const text = kept.map((i) => func(funcs[i], i));
   // Each draw printed (G29f1): a function packing its mesh, instances
   // and captures as its site's words, each leaf a 4-byte word as
@@ -1804,7 +1820,7 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
     ...(entry || threads || shared ? ["#include <pthread.h>", PTHREAD_STACK] : []),
     ...(threads ? ["#include <string.h>", "#include <time.h>", "#include <unistd.h>"] : shared ? ["#include <unistd.h>"] : []),
     ...(math ? [FDLIBM_C] : []),
-    ...(cells ? [cellsC(threads)] : []),
+    ...(cells ? [cellsC(threads, notes ? notesC(notes.places.length) : "")] : []),
     ...(ints ? [BASE] : []),
     ...(threads ? [SHARE_C] : []),
     "",
@@ -1860,7 +1876,7 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
     ...(entry ? ["", entry] : []),
     "",
   ].join("\n").replace(/^static inline /gm, "static LAB_INLINE ");
-  return { c, names, refused };
+  return { c, names, refused, ...(notes ? { notes } : {}) };
 
   // The wrapper of a host's operation: the program's values to C's, the
   // host's answer back, checked as hosts.ts's border checks one from
@@ -2820,7 +2836,7 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
   lab__win_start(&argc, &argv);
 #endif
-  lab_argc = argc; lab_argv = argv;
+  lab_argc = argc; lab_argv = argv;${notes ? "\n  atexit(lab__nt_out);" : ""}
   pthread_attr_init(&a);
   if (LAB_STACK(&a, sizeof(void *) == 8 ? (size_t)1 << 30 : (size_t)1 << 28) || pthread_create(&t, &a, lab_run, 0)) lab_run(0);
   else pthread_join(t, 0);
@@ -3066,10 +3082,18 @@ int main(int argc, char **argv) {
     // A lent input isn't this function's to give on or drop, nor is a
     // local that holds it or a part of it without a count (C241).
     const mine = lent.get(i);
+    // A body written by hand here is one place, the function's.
+    const whole = (): string[] => {
+      if (!notes) return [];
+      here = { e: f.body, f };
+      const at = placeNo();
+      here = null;
+      return [`  int lab__was __attribute__((cleanup(lab__nt_back))) = lab__nt_at; lab__nt_at = ${at};`];
+    };
     const products = stridedProductsC(f);
     if (products) {
       const body = [...products.body, ...f.params.flatMap((t, j) => (counted(t) && !mine?.has(j) ? [`  ${drop(t, `p${j}`)}`] : [])), `  return lab__view_a${products.out}((lab_cell *)ob, ob->lo, n);`];
-      const text = [PRODUCTS_C, ...products.pre, `// ${f.name.replace(/\n/g, " ")}, eight sums at once`, `${header(i, !!mine)} {`, ...body, "}"].join("\n");
+      const text = [PRODUCTS_C, ...products.pre, `// ${f.name.replace(/\n/g, " ")}, eight sums at once`, `${header(i, !!mine)} {`, ...whole(), ...body, "}"].join("\n");
       if (!mine) return text;
       const ps = f.params.map((_, j) => `p${j}`);
       return [text, `${header(i)} {`, `  ${ty(f.result)} r = ${bnames.get(i)}(${ps.join(", ")});`, ...[...mine].map((j) => `  ${drop(f.params[j], `p${j}`)}`), "  return r;", "}"].join("\n");
@@ -3077,7 +3101,7 @@ int main(int argc, char **argv) {
     const grid = gridC(f, i);
     if (grid) {
       const body = [...grid.body, ...f.params.flatMap((t, j) => (counted(t) && !mine?.has(j) ? [`  ${drop(t, `p${j}`)}`] : [])), `  return lab__view_a${(f.result as AType).index}((lab_cell *)ob, ob->lo, n);`];
-      const text = [GRID_C, ...grid.pre, `// ${f.name.replace(/\n/g, " ")}, on a grid`, `${header(i, !!mine)} {`, ...body, "}"].join("\n");
+      const text = [GRID_C, ...grid.pre, `// ${f.name.replace(/\n/g, " ")}, on a grid`, `${header(i, !!mine)} {`, ...whole(), ...body, "}"].join("\n");
       if (!mine) return text;
       const ps = f.params.map((_, j) => `p${j}`);
       return [text, `${header(i)} {`, `  ${ty(f.result)} r = ${bnames.get(i)}(${ps.join(", ")});`, ...[...mine].map((j) => `  ${drop(f.params[j], `p${j}`)}`), "  return r;", "}"].join("\n");
@@ -3265,7 +3289,8 @@ int main(int argc, char **argv) {
       const fn = `array.putOpen.a${open.get(j)!.a}`;
       arrayFns.add(fn);
       if (!open.get(j)!.alone) pre.push(`${d}o${j}.own = 0;`);
-      pre.push(`${d}${cName(fn)}(&${local(j)}, &o${j}, ${xs.join(", ")});`);
+      const c = `${cName(fn)}(&${local(j)}, &o${j}, ${xs.join(", ")})`;
+      pre.push(`${d}${notes ? noted(`(${c}, 0)`) : c};`);
       return local(j);
     }
     // A field of rec (data, a record or a box): rec is borrowed, the field
@@ -3345,7 +3370,7 @@ int main(int argc, char **argv) {
     // argument beside it still reads (C runs those in any order).
     function stated(call: string, t: LType, pre: string[], d: string): string {
       const v = temp(t);
-      pre.push(`${d}${v} = ${call};`);
+      pre.push(`${d}${v} = ${noted(call)};`);
       return v;
     }
     // A wait till a moment (scalar.ts parkTill): the program sleeps till
@@ -3359,13 +3384,21 @@ int main(int argc, char **argv) {
     // A call of something with one answer or none: if it has none, out.
     function checked(call: string, t: LType, pre: string[], d: string, after: Set<number>): string {
       const v = temp(t);
-      pre.push(`${d}${v} = ${call};`, `${d}if (lab_st) {`, ...out(d + "  ", after), `${d}}`);
+      pre.push(`${d}${v} = ${noted(call)};`, `${d}if (lab_st) {`, ...out(d + "  ", after), `${d}}`);
       return v;
     }
 
     // An expression, with the statements it needs first. `after`: the
     // counted locals used after it.
     function ex(e: SExpr, pre: string[], d: string, after: Set<number>): string {
+      if (!notes) return exOf(e, pre, d, after);
+      const was = here;
+      here = { e, f };
+      const x = exOf(e, pre, d, after);
+      here = was;
+      return x;
+    }
+    function exOf(e: SExpr, pre: string[], d: string, after: Set<number>): string {
       switch (e.k) {
         case "num": return num(e.v);
         case "bool": return e.v ? "1" : "0";
@@ -3603,7 +3636,7 @@ int main(int argc, char **argv) {
           pre.push(`${d}lab_reason = ${r};`, `${d}lab_st = ${2 + (e.esc ?? 0)};`, ...out(d, after));
           return "0";
         }
-        case "local": return isCounted(e.i) && after.has(e.i) ? dup(f.locals[e.i], local(e.i)) : local(e.i);
+        case "local": if (after.has(e.i)) notes?.again.add(e); return isCounted(e.i) && after.has(e.i) ? dup(f.locals[e.i], local(e.i)) : local(e.i);
         case "let": {
           const rest = moved(e, pre, d, after);
           if (rest) return ex(rest, pre, d, after);
@@ -3624,7 +3657,7 @@ int main(int argc, char **argv) {
           const xs = args(movedOut(e.args, pre, d, after), pre, d, after);
           if (!e.t.mutable) return `((${ty(e.t)}){ ${xs.join(", ") || "0"} })`;
           const v = temp(e.t), n = sname.get(e.t.key)!;
-          pre.push(`${d}${v} = lab_new(sizeof(${n}), ${tnum.get(e.t.key)}, 0);`, ...xs.map((x, k) => `${d}((${n} *)${v})->f${k} = ${x};`));
+          pre.push(`${d}${v} = ${noted(`lab_new(sizeof(${n}), ${tnum.get(e.t.key)}, 0)`)};`, ...xs.map((x, k) => `${d}((${n} *)${v})->f${k} = ${x};`));
           return v;
         }
         case "get": {
@@ -3638,10 +3671,10 @@ int main(int argc, char **argv) {
           const c = e.t.cases[e.c];
           if (!c.fields.length) return `(&${cname(e.t, e.c)})`;
           const xs = args(e.args, pre, d, after);
-          if (stackOf(e.t)) return `lab_stack_push(${xs[1]}, ${xs[0]}, ${tnum.get(e.t.key)})`;
+          if (stackOf(e.t)) return noted(`lab_stack_push(${xs[1]}, ${xs[0]}, ${tnum.get(e.t.key)})`);
           const v = temp(e.t), n = cname(e.t, e.c);
           const r = tokens.findLast((x) => x.alive && x.fields === layout(c.fields));
-          const made = `${v} = lab_new(sizeof(${n}), ${tnum.get(e.t.key)}, ${e.c});`;
+          const cell = `lab_new(sizeof(${n}), ${tnum.get(e.t.key)}, ${e.c})`, made = `${v} = ${noted(r && notes ? `(lab__nt_why = 6, ${cell})` : cell)};`;
           if (r) { r.alive = false; r.used = true; }
           pre.push(r ? `${d}if (${r.v}) { ${v} = ${r.v}; ${v}->type = ${tnum.get(e.t.key)}; ${v}->tag = ${e.c}; } else ${made}` : `${d}${made}`, ...xs.map((x, k) => `${d}((${n} *)${v})->f${k} = ${x};`));
           return v;
@@ -3653,7 +3686,7 @@ int main(int argc, char **argv) {
           pre.push(`${d}${v} = (&${cname(e.t, e.t.cases.findIndex((x) => !x.fields.length))});`);
           const cell = temp(e.t);
           for (let k = xs.length - 1; k >= 0; k--) {
-            pre.push(`${d}${cell} = lab_new(sizeof(${n}), ${tnum.get(e.t.key)}, ${e.c}); ${c.fields.map((x, j) => `((${n} *)${cell})->f${j} = ${x.t === e.t ? v : xs[k]};`).join(" ")} ${v} = ${cell};`);
+            pre.push(`${d}${cell} = ${noted(`lab_new(sizeof(${n}), ${tnum.get(e.t.key)}, ${e.c})`)}; ${c.fields.map((x, j) => `((${n} *)${cell})->f${j} = ${x.t === e.t ? v : xs[k]};`).join(" ")} ${v} = ${cell};`);
           }
           return v;
         }
@@ -3682,6 +3715,7 @@ int main(int argc, char **argv) {
           }
           if (!ps) {
             const c = `${names.get(e.fn)}(${args(e.args, pre, d, after).join(", ")})`;
+            notes?.calls.push({ f, to: e.fn, args: e.args });
             return funcs[e.fn].partial ? checked(c, funcs[e.fn].result, pre, d, after) : stated(c, funcs[e.fn].result, pre, d);
           }
           // Lent inputs (C94): a local still used after the call, or one
@@ -3703,6 +3737,7 @@ int main(int argc, char **argv) {
           });
           pending.push(...held);
           const c = `${bnames.get(e.fn)}(${xs.join(", ")})`;
+          notes?.calls.push({ f, to: e.fn, args: e.args });
           const r = funcs[e.fn].partial ? checked(c, funcs[e.fn].result, pre, d, after) : stated(c, funcs[e.fn].result, pre, d);
           pending.splice(pending.length - held.length);
           for (const h of held) pre.push(`${d}${drop(h.t, h.v)}`);
@@ -3714,7 +3749,7 @@ int main(int argc, char **argv) {
           const v = temp(s.t);
           const room = inFrame.has(e) ? `fr${temps++}` : null;
           if (room) decls.push(`  ${n} ${room};`);
-          pre.push(room ? `${d}${v} = lab_framed(&${room}, ${tnum.get(`shape ${e.shape}`)});` : `${d}${v} = lab_new(sizeof(${n}), ${tnum.get(`shape ${e.shape}`)}, 0);`, `${d}((${n} *)${v})->code = (void (*)(void))${names.get(e.fn)};`, ...(derived.has(s.t.key) ? [`${d}((${n} *)${v})->d = ${e.d !== undefined ? `(void (*)(void))${names.get(e.d)}` : "0"};`] : []), ...xs.map((x, k) => `${d}((${n} *)${v})->c${k} = ${x};`));
+          pre.push(room ? `${d}${v} = lab_framed(&${room}, ${tnum.get(`shape ${e.shape}`)});` : `${d}${v} = ${noted(`lab_new(sizeof(${n}), ${tnum.get(`shape ${e.shape}`)}, 0)`)};`, `${d}((${n} *)${v})->code = (void (*)(void))${names.get(e.fn)};`, ...(derived.has(s.t.key) ? [`${d}((${n} *)${v})->d = ${e.d !== undefined ? `(void (*)(void))${names.get(e.d)}` : "0"};`] : []), ...xs.map((x, k) => `${d}((${n} *)${v})->c${k} = ${x};`));
           return v;
         }
         case "cap": return borrow({ k: "local", i: 0 }, shapes[e.shape].caps[e.i], (r) => `((${shapeName.get(e.shape)} *)${r})->c${e.i}`, pre, d, after);
@@ -4015,12 +4050,14 @@ int main(int argc, char **argv) {
       // The last call of one of its group (`groups`): every new value
       // computed before any is set.
       if (to === "return" && targets.length === 0 && e.k === "call" && e.tail && slotsOf.has(i) && groups.get(i) === groups.get(e.fn)) {
+        notes?.calls.push({ f, to: e.fn, args: e.args });
         const { at, nth } = slotsOf.get(e.fn)!, xs = args(e.args, pre, d, after), ts = xs.map((x, j) => { const v = temp(funcs[e.fn].params[j]); pre.push(`${d}${v} = ${x};`); return v; });
         return [...pre, ...ts.map((v, j) => `${d}in${at[j]} = ${v};`), `${d}lab_next = ${nth};`, `${d}goto lab_again;`];
       }
       // A tail call of something with one answer or none, from one: its
       // status is this function's.
       if (to === "return" && f.partial && targets.length === 0 && ((e.k === "call" && e.tail && funcs[e.fn].partial && !lent.has(e.fn)) || (e.k === "apply" && e.tail && e.t.partial))) {
+        if (e.k === "call") notes?.calls.push({ f, to: e.fn, args: e.args });
         const c = e.k === "call"
           ? `${names.get(e.fn)}(${args(e.args, pre, d, after).join(", ")})`
           : (() => { const [fn, ...xs] = args([e.fn, ...e.args], pre, d, after); const t = temp(e.t); pre.push(`${d}${t} = ${fn};`); return `((${fname.get(e.t.key)})((lab_closure *)${t})->code)(${[t, ...xs].join(", ")})`; })();
@@ -4274,7 +4311,7 @@ static inline ${S} *lab__store_t${i}(uint32_t cap) {
   ${S} *t = malloc(sizeof(${S}));
   if (!t) lab_oom();
   t->n = 0; t->used = 0; t->cap = cap; t->direct = ${int ? 1 : 0};
-  t->st = calloc(cap, 1); t->ks = malloc(cap * sizeof(${K})); t->vs = malloc(cap * sizeof(${V}));
+  t->st = calloc(cap, 1); t->ks = malloc(cap * sizeof(${K})); t->vs = malloc(cap * sizeof(${V}));${notes ? " lab__nt_new((size_t)cap * (1 + sizeof(*t->ks) + sizeof(*t->vs)));" : ""}
   if (!t->st || !t->ks || !t->vs) lab_oom();
   return t;
 }
@@ -4293,7 +4330,7 @@ static inline void lab__grow_t${i}(${S} *t) {
   uint32_t cap = (uint64_t)(t->n + 1) * 4 > t->cap ? t->cap * 2 : t->cap;
   if (cap < t->cap) lab_oom();
   uint8_t *st = t->st; ${K} *ks = t->ks; ${V} *vs = t->vs; uint32_t old = t->cap;
-  t->st = calloc(cap, 1); t->ks = malloc(cap * sizeof(${K})); t->vs = malloc(cap * sizeof(${V}));
+  t->st = calloc(cap, 1); t->ks = malloc(cap * sizeof(${K})); t->vs = malloc(cap * sizeof(${V}));${notes ? " lab__nt_new((size_t)cap * (1 + sizeof(*t->ks) + sizeof(*t->vs)));" : ""}
   if (!t->st || !t->ks || !t->vs) lab_oom();
   t->cap = cap; t->used = t->n;
   for (uint32_t j = 0; j < old; j++) if (st[j] == 1) { int f; uint32_t at = lab__find_t${i}(t, ks[j], &f); t->st[at] = 1; t->ks[at] = ks[j]; t->vs[at] = vs[j]; }
@@ -5387,6 +5424,7 @@ failed:${fold ? `
     // A view is a value (C327c): the buffer it reads, where it starts and
     // how many items; only the buffer is a counted cell.
     const buf = (v: string) => `((${B} *)${v}.b)`;
+    const why = (x: keyof typeof WHY_C) => (notes ? ` ${WHY_C[x]}` : "");
     const out = [`// Array ${i}: of ${T}.
 static inline ${V} lab__view_a${i}(lab_cell *b, uint32_t s, uint32_t n) { return (${V}){ b, s, n }; }${bytes ? `
 #define LAB_IS_BYTE(x) (LAB_IS_SMALL(x) && LAB_VAL(x) >= 0 && LAB_VAL(x) <= 255)
@@ -5403,7 +5441,8 @@ static ${B} *lab__buf_a${i}(uint32_t n, int small) {
 }
 // A copy of n items of buffer src from s (bytes still if \`small\`).
 static ${V} lab__copy_a${i}(${B} *src, uint32_t s, uint32_t n, int small) {
-  ${B} *b = lab__buf_a${i}(n, small);
+  ${notes ? `${WHY_C.copied}
+  ` : ""}${B} *b = lab__buf_a${i}(n, small);
   ${bytes ? `if (!small && !src->bytes) { lab_int *from = src->it + s, *to = b->it + b->lo; for (uint32_t k = 0; k < n; k++) to[k] = ${cp("from[k]")}; }
   else ` : ""}for (uint32_t k = 0; k < n; k++) ${wr("b", "b->lo + k", cp(rd("src", "s + k")))}
   return lab__view_a${i}((lab_cell *)b, b->lo, n);
@@ -5440,7 +5479,7 @@ static ${V} lab__copy_a${i}(${B} *src, uint32_t s, uint32_t n, int small) {
           out.push(`static inline ${V} lab_array_cset${m[3]}_a${i}(${V} a, lab_int k, ${ks.map((k, j) => `${ty(r.fields[k].t)} x${j}`).join(", ")}) {
   uint32_t at = (uint32_t)LAB_VAL(k);
   lab_int_drop(k);
-  if (a.b->rc != 1) { ${V} c = lab__copy_a${i}(${buf("a")}, a.s, a.n, 0); lab_drop(a.b); a = c; }
+  if (a.b->rc != 1) {${why("held")} ${V} c = lab__copy_a${i}(${buf("a")}, a.s, a.n, 0); lab_drop(a.b); a = c; }
   ${write(buf("a"), "a.s + at")}
   return a;
 }`);
@@ -5503,7 +5542,7 @@ static ${V} lab__copy_a${i}(${B} *src, uint32_t s, uint32_t n, int small) {
   if (!LAB_IS_SMALL(k) || LAB_VAL(k) < 0 || LAB_VAL(k) >= (int64_t)a.n) { lab_int_drop(k); ${dropX("x")} return a; }
   uint32_t at = (uint32_t)LAB_VAL(k);
   ${B} *b = ${buf("a")};
-  if (a.b->rc == 1${fits("b", "x")}) { ${T} old = ${rd("b", "a.s + at")}; ${wr("b", "a.s + at", "x")} ${dropX("old")} (void)old; return a; }
+  if (a.b->rc == 1${fits("b", "x")}) { ${T} old = ${rd("b", "a.s + at")}; ${wr("b", "a.s + at", "x")} ${dropX("old")} (void)old; return a; }${why("held")}
   ${V} r = lab__copy_a${i}(b, a.s, a.n, ${bytes ? "b->bytes && LAB_IS_BYTE(x)" : "0"});
   ${B} *c = ${buf("r")};
   ${T} old = ${rd("c", "r.s + at")};
@@ -5594,7 +5633,7 @@ static inline void lab_array_putOpen_a${i}(${V} *a, lab_open_a${i} *o, int64_t k
     // view has taken it, else a copy with room on both sides.
     if (has("pushFront")) out.push(`static ${V} lab_array_pushFront_a${i}(${V} a, ${T} x) {
   ${B} *b = ${buf("a")};
-  if (a.s == b->lo && a.s > 0${fits("b", "x")}) { --b->lo; ${wr("b", "b->lo", "x")} a.s--; a.n++; return a; }
+  if (a.s == b->lo && a.s > 0${fits("b", "x")}) { --b->lo; ${wr("b", "b->lo", "x")} a.s--; a.n++; return a; }${why("front")}
   ${V} r = lab__copy_a${i}(b, a.s, a.n, ${bytes ? "b->bytes && LAB_IS_BYTE(x)" : "0"});
   ${B} *c = ${buf("r")};
   --c->lo; ${wr("c", "c->lo", "x")} r.s--; r.n++;
@@ -5604,7 +5643,7 @@ static inline void lab_array_putOpen_a${i}(${V} *a, lab_open_a${i} *o, int64_t k
     if (has("push")) out.push(`static ${V} lab_array_push_a${i}(${V} a, ${T} x) {
   ${B} *b = ${buf("a")};
   uint32_t end = a.s + a.n;
-  if (end == b->hi && end < b->cap${fits("b", "x")}) { ${wr("b", "end", "x")} b->hi++; a.n++; return a; }
+  if (end == b->hi && end < b->cap${fits("b", "x")}) { ${wr("b", "end", "x")} b->hi++; a.n++; return a; }${why("end")}
   ${V} r = lab__copy_a${i}(b, a.s, a.n, ${bytes ? "b->bytes && LAB_IS_BYTE(x)" : "0"});
   ${B} *c = ${buf("r")};
   ${wr("c", "c->hi", "x")} c->hi++; r.n++;

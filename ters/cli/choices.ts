@@ -12,7 +12,7 @@ import type { Measure } from "../src/lang/run.ts";
 import type { Names } from "../src/presentation.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { S } from "../src/lang/std.ts";
-import { CARRIED, FOLD_OF_ITEMS, HEAD, looped, matchJob, uses, type Measured, type Representation } from "../src/lang/represent.ts";
+import { CARRIED, choose, FOLD_OF_ITEMS, HEAD, looped, matchJob, uses, type Measured, type Representation } from "../src/lang/represent.ts";
 import { storedRows, type Pick } from "../src/lang/library-reps.ts";
 import { COMPANIONS } from "../src/lang/together.ts";
 import type { Program } from "./represented.ts";
@@ -67,6 +67,21 @@ export function choiceLines(given: Program, main: Id, picks: readonly Pick[], ta
     return `${p.of} representation: ${names[p.of] ?? p.of} as ${p.rep}${from}; among ${rows.map((r) => r.name).join(", ")}; jobs ${jobList.join(", ") || "none"}; target ${target}`;
   });
   return [...new Set([...lines, ...wayLines(given, main, target), ...modeLines(given, main, target), ...searchLines(given, main, target)])].sort();
+}
+
+// Each pick's reason in words (`ters allocations`): the jobs main does on
+// the type whose cost is not the same in every way it could be kept, in
+// each, as the chooser weighed them (represent.ts choose).
+export function storageLines(given: Program, main: Id, picks: readonly Pick[]): string[] {
+  const names = { ...LIBRARY.names, ...given.names }, stored = storedRows(given.code, given.own, given.reps);
+  return picks.filter((p) => !COMPANIONS.has(p.of)).flatMap((p) => {
+    const own = stored.filter((r) => r.of === p.of), rows = own.length ? own : LIBRARY.reps.filter((r) => r.of === p.of);
+    if (!rows.some((r) => r.type === r.of && !Object.keys(r.impl).length)) return [];
+    const { jobs, table } = choose(given.code, main, rows), inLoop = looped(given.code, main, rows);
+    const said = jobs.filter((j) => new Set(table.map((t) => t.costs[j])).size > 1).map((j) => `    ${jobText(j, names)}${inLoop.has(j) ? " (in a loop)" : ""}: ${table.map((t) => `${t.rep} ${t.costs[j]}`).join(", ")}`);
+    const from = p.from?.length ? ` in ${p.from.map((d) => names[d] ?? d).join(", ")}` : "";
+    return [`  ${names[p.of] ?? p.of} is kept as ${p.rep}${from}${said.length ? (given.held?.has(p.of) ? ", held so in its decisions; the steps each job takes" : ", for the steps each job takes") : "; what the program does with it takes as many steps every way it could be kept"}`, ...said];
+  });
 }
 
 // The algorithm entries (CHOICES-2026-11-20.md's second kind): for each
