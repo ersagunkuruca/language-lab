@@ -50,7 +50,7 @@ import { parentsOf, selection, warmParents } from "./selection.ts";
 import { filesPanels, fnv, userCode } from "./filesPanel.ts";
 import { changesPanels } from "./changesPanel.ts";
 import { graphMenu as graphMenuOf } from "./graphMenu.ts";
-import { shower, ShownText } from "./shown.ts";
+import { ON_WIRE, shower, ShownText, startOf } from "./shown.ts";
 import { givesHtml, htmlPart } from "./htmlPart.ts";
 import { pagePanels } from "./pagePanel.ts";
 import { whereRuns } from "./whereRuns.ts";
@@ -2197,7 +2197,7 @@ function graphHooks(info: T.Info) {
     values: (() => {
       const tr = stepped(info);
       const show = shower(doc.code, info, pres().names);
-      return tr ? new Map([...tr.values].map(([id, v]) => [id, show(v, true)])) : undefined;
+      return tr ? new Map([...tr.values].map(([id, v]) => [id, startOf(show, v, ON_WIRE, true)])) : undefined;
     })(),
     kinds: (() => {
       const tr = stepped(info);

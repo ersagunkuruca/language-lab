@@ -8,7 +8,8 @@ import type { Namer } from "../ters/src/render/namer.ts";
 import type { Profile, Stuck } from "./runWorker.ts";
 import { h } from "./dom.ts";
 import type { Names } from "../ters/src/presentation.ts";
-import { fromList, showValue, type Value } from "../ters/src/lang/run.ts";
+import { startOf } from "./shown.ts";
+import { fromList, showValue, type Room, type Value } from "../ters/src/lang/run.ts";
 import { MAP_V, SET_V } from "../ters/src/lang/std.ts";
 import type { TestResult } from "../ters/src/lang/tests.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
@@ -149,8 +150,8 @@ export function answersView(all: LogEntry[], replayed = false, paused?: number):
 // A value as the Run panel shows it. A map or a set is a table, a row per
 // entry in key order, as the blocks draw one written out
 // (DATA-STRUCTURES.md); anything else is its text.
-export function valueView(v: Value, code: Code, names: Names, show: (x: Value, asNumber?: boolean) => string = (x, n) => showValue(x, code, names, n)): HTMLElement {
-  const text = (x: Value) => h("code", {}, show(x, true));
+export function valueView(v: Value, code: Code, names: Names, show: (x: Value, asNumber?: boolean, room?: Room) => string = (x, n, room) => showValue(x, code, names, n, undefined, room)): HTMLElement {
+  const text = (x: Value) => h("code", {}, startOf(show, x, 20000, true));
   const tag = typeof v === "object" && v !== null && "tag" in v ? v.tag : null;
   if ((tag === MAP_V || tag === SET_V) && fromList((v as { fields: Value[] }).fields[0]).length) {
     const rows = fromList((v as { fields: Value[] }).fields[0]).map((e) => (tag === MAP_V ? (e as { fields: Value[] }).fields : [e]));

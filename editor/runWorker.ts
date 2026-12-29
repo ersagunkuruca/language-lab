@@ -39,7 +39,7 @@ import type { RunCodeAsk, RunCodeSays } from "./runCodeAsk.ts";
 import { trace } from "../ters/src/lang/trace.ts";
 import { OutOfSteps, type Value } from "../ters/src/lang/run.ts";
 import { algebrasOf, describeMask, maskOfValue } from "../ters/src/lang/grades.ts";
-import { shower } from "./shown.ts";
+import { ON_WIRE, shower, startOf } from "./shown.ts";
 import { buildPicture } from "./picture.ts";
 import { colourOf, paintRows, type PaintAsk } from "./pictureDraw.ts";
 import { runTests, savedFrom, type Saved } from "../ters/src/lang/tests.ts";
@@ -244,7 +244,8 @@ function answer(e: MessageEvent<Ask>) {
         return alg ? describeMask(alg, maskOfValue(v)) : null;
       };
       const shown = (v: Value): [string, string, string | null] => [show(v, true), show(v), kind(v)];
-      return post({ values: [...tr.values].map(([id, v]) => [id, shown(v)]), ...(tr.result !== undefined ? { result: shown(tr.result) } : {}), ...(tr.error ? { error: tr.error } : {}) });
+      const onWire = (v: Value): [string, string, string | null] => [startOf(show, v, ON_WIRE, true), startOf(show, v, ON_WIRE), kind(v)];
+      return post({ values: [...tr.values].map(([id, v]) => [id, onWire(v)]), ...(tr.result !== undefined ? { result: shown(tr.result) } : {}), ...(tr.error ? { error: tr.error } : {}) });
     } catch (err) {
       return post({ error: (err as Error).message });
     }
