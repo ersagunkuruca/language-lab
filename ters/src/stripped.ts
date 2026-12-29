@@ -4,10 +4,12 @@
 // file's path and its text, so an edited file is stripped again and its
 // old copy goes. Imported first (cli/ters.ts), it changes how the rest
 // load; LAB_NO_LIBRARY_STORE=1 turns it off with the other kept things.
+// What V8 compiles of each is kept too, in .lab/compiled/ (Node's own
+// compile cache, one file a source, replaced when the source changes).
 
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { registerHooks, stripTypeScriptTypes } from "node:module";
+import { enableCompileCache, registerHooks, stripTypeScriptTypes } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,6 +17,7 @@ const DIR = join(import.meta.dirname, "..", ".lab", "stripped");
 const sha = (s: string) => createHash("sha1").update(s).digest("hex").slice(0, 16);
 
 if (!process.env.LAB_NO_LIBRARY_STORE) {
+  enableCompileCache(join(DIR, "..", "compiled"));
   let made = false;
   registerHooks({
     load(url, context, next) {

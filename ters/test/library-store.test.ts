@@ -3,8 +3,11 @@
 // problems, and every node of the program's own the same type.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { root } from "../src/io.ts";
+import { keptDir, root } from "../src/io.ts";
 import { loadProgram, checkOptions } from "../src/lang/load.ts";
 import { infer, keepLibraryChecks, type Info } from "../src/lang/infer.ts";
 import { checkerFiles, libraryStore } from "../src/lang/library-store.ts";
@@ -88,4 +91,31 @@ test("the files a kept check is named by are every file the checker imports", as
   const named = new Set(checkerFiles());
   assert.ok(imported.length > 20, `${imported.length} files`);
   assert.deepEqual(imported.filter((f) => !named.has(f)), []);
+});
+
+// The files' sizes and times stand for their text from one run to the next
+// (graphHash): a file it imports changed, or put back, and the next run says so.
+test("the sources' hash found by their sizes and times changes with any of them", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ters-sources-"));
+  try {
+    const entry = join(dir, `entry-${process.pid}.ts`), under = join(dir, "under.ts");
+    const store = JSON.stringify(join(root, "src", "lang", "library-store.ts"));
+    const hash = () => execFileSync(process.execPath, ["--input-type=module", "-e", `const { graphHash } = await import(${store}); console.log(graphHash(${JSON.stringify(entry)}));`], { encoding: "utf8" }).trim();
+    writeFileSync(entry, 'import "./under.ts";\n');
+    writeFileSync(under, "export const a = 1;\n");
+    const first = hash();
+    assert.match(first, /^[0-9a-f]{40}$/);
+    assert.equal(hash(), first);
+    writeFileSync(under, "export const a = 2;\n");
+    utimesSync(under, new Date(), new Date(Date.now() + 5000));
+    assert.notEqual(hash(), first);
+    writeFileSync(under, "export const a = 1;\n");
+    assert.equal(hash(), first);
+    // Another file imported.
+    writeFileSync(join(dir, "more.ts"), "export const b = 1;\n");
+    writeFileSync(under, 'import "./more.ts";\nexport const a = 1;\n');
+    const more = hash();
+    writeFileSync(join(dir, "more.ts"), "export const b = 12;\n");
+    assert.notEqual(hash(), more);
+  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(join(keptDir, `sources-entry-${process.pid}.ts.json`), { force: true }); }
 });

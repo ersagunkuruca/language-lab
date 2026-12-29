@@ -13,7 +13,7 @@
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { deserialize, serialize } from "node:v8";
 import type { Code, Id } from "../model.ts";
 import { nodeEntries, nodesUnder } from "../model.ts";
@@ -41,28 +41,47 @@ export function graphHash(entry: string): string {
   if (bundle) return bundleHash();
   const had = graphs.get(entry);
   if (had) return had;
-  const h = createHash("sha1");
-  for (const f of graphFiles(entry)) { h.update(f.slice(root.length)); h.update(readFileSync(f, "utf8")); }
-  const out = h.digest("hex");
+  // Its files, with their sizes and times, as the last run found them
+  // (reading and hashing them all took 60 ms of each start): none changed
+  // since, and the hash is the same.
+  const known = join(DIR, `sources-${basename(entry)}.json`), stamp = (f: string) => { const s = statSync(f); return `${s.size} ${s.mtimeMs}`; };
+  let out: string | undefined;
+  try {
+    const was = JSON.parse(readFileSync(known, "utf8")) as { entry: string; hash: string; files: [string, string][] };
+    if (was.entry === entry && was.files.every(([f, at]) => stamp(f) === at)) out = was.hash;
+  } catch { /* not kept yet, or a file is gone */ }
+  if (!out) {
+    // (Stamped before they are read: one written meanwhile is read again.)
+    const h = createHash("sha1"), files: [string, string][] = [];
+    for (const [f, { text, at }] of graphFiles(entry, stamp)) { h.update(f.slice(root.length)); h.update(text); files.push([f, at]); }
+    out = h.digest("hex");
+    try {
+      mkdirSync(DIR, { recursive: true });
+      const tmp = `${known}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ entry, hash: out, files }));
+      renameSync(tmp, known);
+    } catch { /* read again next time */ }
+  }
   graphs.set(entry, out);
   return out;
 }
 // The files a kept check depends on: the entry and what it imports, in turn
 // (test/library-store.test.ts holds them to esbuild's own import graph).
-export const checkerFiles = () => graphFiles(join(root, "src", "lang", "library-store.ts"));
-function graphFiles(entry: string): string[] {
-  const seen = new Set<string>();
+export const checkerFiles = () => [...graphFiles(join(root, "src", "lang", "library-store.ts")).keys()];
+// Each with its text, and `stamp` of it before it was read.
+function graphFiles(entry: string, stamp: (f: string) => string = () => ""): Map<string, { text: string; at: string }> {
+  const seen = new Map<string, { text: string; at: string }>();
   const go = (f: string) => {
     if (seen.has(f)) return;
-    seen.add(f);
-    const text = readFileSync(f, "utf8");
+    const at = stamp(f), text = readFileSync(f, "utf8");
+    seen.set(f, { text, at });
     for (const m of text.matchAll(/(?:from|import)\s*\(?\s*["'](\.[^"']+)["']/g)) {
       const t = resolve(dirname(f), m[1]);
       try { if (statSync(t).isFile()) go(t); } catch { /* not a file of ours */ }
     }
   };
   go(entry);
-  return [...seen];
+  return seen;
 }
 
 const codes = new WeakMap<Code, string>();
