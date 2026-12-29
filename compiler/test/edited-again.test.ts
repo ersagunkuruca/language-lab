@@ -9,6 +9,7 @@ import { loadProgram } from "../../ters/src/lang/load.ts";
 import { isCall, nodesOfKind, onLayer, parentOf, refsTo, replace, subtree, type Code, type Id } from "../../ters/src/model.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
 import { INT, NUMBER } from "../../ters/src/lang/types.ts";
+import { forgetLibraryChecks, typedBodies } from "../../ters/src/lang/infer.ts";
 import { forgetKept } from "../../ters/src/kept.ts";
 import { bodyEdited, compile, literalEdits } from "../../ters/bench/edits.ts";
 import { editedAgain } from "../src/edited-again.ts";
@@ -53,4 +54,26 @@ test("an edit after which a definition is no longer reached runs the whole progr
   const got = compile(next, p.pres.names, p.options, main, own, { code: p.code, info: first.info });
   assert.ok(whole() > was, JSON.stringify(editedAgain));
   assert.equal(got.text, fresh(next).text);
+});
+
+// A set of facts listed, as an edit's was where the edited definition
+// divides, typed every body in the library: 8 s, once in a session.
+test("an edit of a definition that divides types no more of the library's bodies", () => {
+  const q = loadProgram(join(import.meta.dirname, "../gaps/flock")), root = q.named("main"), mine = q.own.defs;
+  forgetKept();
+  forgetLibraryChecks();
+  let code = q.code, last = compile(code, q.pres.names, q.options, root, mine);
+  const layer = last.info.layer!, before = typedBodies(layer).size, all = LIBRARY.code.defs.length;
+  assert.ok(before > 0 && before < all / 3, `${before} of ${all} typed to compile it`);
+  const divides = new Set(mine.filter((d) => subtree(q.code, d).some((id) => last.info.answered?.has(id))));
+  const sites = literalEdits(q.code, mine).filter((l) => parentOf(q.code, l)), stood = editedAgain.stood;
+  const at = [...divides].flatMap((d) => { const under = new Set(subtree(q.code, d)); return sites.filter((l) => under.has(l)).slice(0, 1); }).slice(0, 3);
+  assert.ok(at.length, "a number to edit beside a division");
+  for (const [i, l] of at.entries()) {
+    const next = bodyEdited(code, l, `d${i}`);
+    last = compile(next, q.pres.names, q.options, root, mine, { code, info: last.info });
+    code = next;
+  }
+  assert.ok(editedAgain.stood > stood, JSON.stringify(editedAgain));
+  assert.ok(typedBodies(layer).size < before + 20, `${typedBodies(layer).size} of ${all} typed after the edits, ${before} before`);
 });

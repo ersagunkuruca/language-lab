@@ -181,6 +181,8 @@ export class OverSet<K> extends Set<K> {
   own(): SetIterator<K> { return super.values(); }
   // What it reads through to.
   get below(): ReadonlySet<K> { return this.under; }
+  // The same set, to change apart, over what this one reads through to.
+  copied(): OverSet<K> { const s = new OverSet<K>(this.under); for (const k of super.values()) s.add(k); if (this.gone) s.gone = new Set(this.gone); return s; }
   override has(k: K) { return super.has(k) || (!this.gone?.has(k) && this.under.has(k)); }
   override delete(k: K) { const had = this.has(k); super.delete(k); if (this.under.has(k)) (this.gone ??= new Set()).add(k); return had; }
   override get size() { let n = this.under.size; for (const k of super.values()) if (!this.under.has(k)) n++; if (this.gone) for (const k of this.gone) if (!super.has(k)) n--; return n; }
