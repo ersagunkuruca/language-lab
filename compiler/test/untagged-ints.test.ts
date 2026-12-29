@@ -101,10 +101,12 @@ test("a loop's counts go untagged to a function computing on them (spectral-norm
   assert.equal(made.status, 0, made.stderr);
   const c = readFileSync(`${out}.c`, "utf8");
   assert.match(c, /static LAB_INLINE double lab_entry_untagged\(int64_t p0, int64_t p1\) \{/);
-  for (const loop of ["row_times", "column_times"]) {
-    const at = c.search(new RegExp(`lab_${loop}_from_counted(_b)?\\([^)]*\\) \\{`)), body = c.slice(at, c.indexOf("\n}\n", at));
-    assert.ok(at > 0, loop);
-    assert.match(body, /lab_entry_untagged\(p\d, p\d\)/, loop);
+  // With small counts, its copy with nothing checked (I2005); past them the
+  // loop goes on as it was.
+  for (const loop of ["row_times", "column_times"]) for (const [as, entry] of [["", /lab_entry_untagged_small(_\d+)?\(p\d, p\d\)/], ["_as_counted", /lab_entry_untagged\(p\d, p\d\)/]] as const) {
+    const at = c.search(new RegExp(`lab_${loop}_from_counted${as}(_b)?\\([^)]*\\) \\{`)), body = c.slice(at, c.indexOf("\n}\n", at));
+    assert.ok(at > 0, loop + as);
+    assert.match(body, entry, loop + as);
   }
   const native = spawnSync(out, ["40"], { encoding: "utf8" }), run = spawnSync(process.execPath, [ters, "run", ex, "40"], { encoding: "utf8" });
   assert.equal(native.stdout, run.stdout);

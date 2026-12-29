@@ -7495,7 +7495,7 @@ the same within noise):
 | kernel | C | Blood | Ters, one core | Ters |
 |---|---|---|---|---|
 | nbody 5,000,000 | 0.28 s | 0.22 s | 0.30 s | 0.30 s |
-| spectral-norm 2,500 | 0.26 s | 0.26 s | 0.58 s | 0.31 s |
+| spectral-norm 2,500 | 0.27 s | 0.26 s | 0.28 s | **0.15 s** |
 | fannkuch 10 | 0.20 s | 0.19 s | 0.42 s | 0.42 s |
 | mandelbrot 4,000 | 0.78 s | 0.77 s | 1.06 s | **0.34 s** |
 | binary-trees 18 | 0.92 s | 0.92 s | **0.79 s** | **0.41 s** |
@@ -7507,6 +7507,8 @@ the same within noise):
   as the C and Blood versions do, replacing both bodies in an array
   (I2004). It is the program that changed. I2003 is worth 16% of it (0.37 s
   without). The version before is `kernels-nbody-map`.
+- spectral-norm was 0.58 s on one core and 0.31 s by default. While its
+  counts are below 2^30 the loop runs without overflow checks (I2005).
 
 Not run: Blood's figures for whole tools (its grep, jq and image decoders
 against others), which have no Ters twin, and its 0.2 s check after an edit
