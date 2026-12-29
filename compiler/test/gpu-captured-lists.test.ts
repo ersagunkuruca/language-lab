@@ -17,6 +17,7 @@ import { representationsIn } from "../../ters/src/lang/represent.ts";
 import { represented } from "../../ters/cli/represented.ts";
 import { Session } from "../../ters/mcp/session.ts";
 import { lowerCore } from "../src/core-js.ts";
+import { filingText } from "../src/gpu-lists.ts";
 import { gpuMaps } from "../src/gpu-maps.ts";
 import { keptOnGpu } from "../src/gpu-resident.ts";
 
@@ -285,4 +286,14 @@ test("with no GPU, a liquid too big for the CPU says why and its page still answ
     await page.locator("text=/^\\d+ frames a second$/").waitFor({ timeout: 10000 });
     await page.close();
   } } finally { await browser.close(); }
+});
+
+// Two kernels file a grid the same way whatever their functions are named,
+// and though one has a second name for a parameter (G38); not where a
+// number differs.
+test("two maps' filings are the same but for names (G38)", () => {
+  const module = (place: string, item: string, second: boolean, far = "2.5") => `struct ${item} {\n  x: f32,\n}\n\nfn ${place}(p0: ${item}) -> f32 {\n${second ? "  let l2 = p0;\n  return l2.x;" : "  return p0.x;"}\n}\n\nfn reach_9(p0: ${item}) -> f32 {\n  return ${far};\n}\n`;
+  const text = (place: string, item: string, second: boolean, far?: string) => filingText(module(place, item, second, far), [place, "reach_9"]);
+  assert.equal(text("place_6", "grain_1", true), text("place_4", "grain_2", false));
+  assert.notEqual(text("place_6", "grain_1", true), text("place_6", "grain_1", true, "3.5"));
 });
