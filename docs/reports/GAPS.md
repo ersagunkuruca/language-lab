@@ -7495,18 +7495,28 @@ the same within noise):
 | kernel | C | Blood | Ters, one core | Ters |
 |---|---|---|---|---|
 | nbody 5,000,000 | 0.28 s | 0.22 s | 0.30 s | 0.30 s |
-| spectral-norm 2,500 | 0.26 s | 0.26 s | 0.58 s | 0.31 s |
-| fannkuch 10 | 0.20 s | 0.19 s | 0.42 s | 0.42 s |
+| spectral-norm 2,500 | 0.27 s | 0.26 s | 0.28 s | **0.15 s** |
+| fannkuch 10 | 0.20 s | 0.19 s | 0.43 s | **0.17 s** |
 | mandelbrot 4,000 | 0.78 s | 0.77 s | 1.06 s | **0.34 s** |
 | binary-trees 18 | 0.92 s | 0.92 s | **0.79 s** | **0.41 s** |
 
 - fannkuch was 0.67 s that morning. An array a loop reads and replaces is
   kept open: where its items are and who else holds it is asked once
-  (I2003).
+  (I2003). `kernels-fannkuch` then counts the orders in ten parts and adds
+  them up, so four cores share them (I2006). The C and Blood programs go
+  through all of them on one core.
 - nbody was 0.68 s. `kernels-nbody` now works out each pair of bodies once,
   as the C and Blood versions do, replacing both bodies in an array
   (I2004). It is the program that changed. I2003 is worth 16% of it (0.37 s
   without). The version before is `kernels-nbody-map`.
+- spectral-norm was 0.58 s on one core and 0.31 s by default. While its
+  counts are below 2^30 the loop runs without overflow checks (I2005).
+- mandelbrot on one core was 1.10 s, and is 0.98 s since its loop asks
+  whether a sum is finite only when it isn't below the bound (I2007). C
+  took 0.78 s beside it. The table is from before that.
+- What is left of nbody is two checks a step: comparing its counts with the
+  array's length, and asking whether a divisor is 0 or infinite. Taken out
+  by hand they are worth 8% and 9%, which gives 0.26 s.
 
 Not run: Blood's figures for whole tools (its grep, jq and image decoders
 against others), which have no Ters twin, and its 0.2 s check after an edit
