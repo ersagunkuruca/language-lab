@@ -166,8 +166,13 @@ function sameNodesAsBefore(code: Code): void {
 // removed, a node removed, a copy of an edited definition, a node the
 // rewrite changed among those edited): chosen again.
 const lastChoice = keptMap<string, { code: Code; info: Info; options: LibraryOptions; r: Chosen & { reps: Representation[] }; ids: [number | null, number | null]; checked?: Info }>();
-// Options as text, to know the same ones made again.
-const optionsText = (o: object | undefined): string | undefined => { try { return JSON.stringify(o ?? null, (_, v) => (v instanceof Map ? [...v] : v instanceof Set ? [...v] : v)); } catch { return undefined; } };
+// Whether options made again are the same ones: each by object, else by
+// its text (the library's pins, 230 kB written out, are one object).
+function sameMade(a: object | undefined, b: object | undefined): boolean {
+  const text = (o: unknown) => JSON.stringify(o, (_, v) => (v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
+  const x = (a ?? {}) as Record<string, unknown>, y = (b ?? {}) as Record<string, unknown>;
+  try { return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => x[k] === y[k] || text(x[k]) === text(y[k])); } catch { return false; }
+}
 // How many choices were taken again so (the tests).
 export let choicesReplayed = 0;
 const REP_OF = new Set(LIBRARY.reps.map((r) => r.of));
@@ -181,13 +186,8 @@ function replayed(key: string, code: Code, info: Info, defs: Id[], options: Libr
   if (!r.reps.length || C.defs.length !== code.defs.length || C.defs.some((d, i) => d !== code.defs[i])) return null;
   const sameKeys = (a: object | undefined, b: object | undefined) => { const x = (a ?? {}) as Record<string, unknown>, y = (b ?? {}) as Record<string, unknown>; const ks = new Set([...Object.keys(x), ...Object.keys(y)]); return [...ks].every((k) => x[k] === y[k]); };
   if (!sameKeys(was.options, options)) return null;
-  const io = info.options as Record<string, unknown> | undefined, wo = I.options as Record<string, unknown> | undefined;
   // (Options made again for each round: insiders, pins, ends.)
-  if (!sameKeys(wo, io)) {
-    const text = (o: object | undefined) => { try { return JSON.stringify(o ?? null, (_, v) => (v instanceof Map ? [...v] : v instanceof Set ? [...v] : v)); } catch { return undefined; } };
-    const a = text(wo);
-    if (a === undefined || a !== text(io)) return null;
-  }
+  if (!sameMade(I.options, info.options)) return null;
   // Each definition's nodes as they were and are, by object: a node map
   // over another can hide what changed below it.
   // (Walked here without subtree's kept walks, which a walk of the last
@@ -327,7 +327,7 @@ export function withLibraryRepresentations(code: Code, info: Info, names: Names,
     const carried = carriedChoice(code, info, r.code, r.reps, defs);
     // A choice taken again is checked over the last one's check, as the
     // edit was (infer.ts inferEdited).
-    const lastCheck = again && last?.checked?.options && !carried && optionsText(last.checked.options) === optionsText(checkWith) ? inferEdited(last.r.code, r.code, r.names, last.checked, last.checked.options) : null;
+    const lastCheck = again && last?.checked?.options && !carried && sameMade(last.checked.options, checkWith) ? inferEdited(last.r.code, r.code, r.names, last.checked, last.checked.options) : null;
     let checked = carried ? { ...carried, options: checkWith } : lastCheck ?? infer(r.code, r.names, undefined, checkWith);
     if (kept) kept.checked = checked;
     // A pin that names a type stored now (the sounds module's on Bytes,
