@@ -186,6 +186,66 @@ test("the liquid's grains stay on the GPU through a frame's eight steps, nothing
   } } finally { await browser.close(); }
 });
 
+// A liquid's first map finds how crowded each grain is and leaves the
+// grains where they are, so the second reads the grid the first filed (G35).
+// Without it (a WeakRef that never answers) every grain is the same.
+test("a map that moves no grain leaves its grid to the next, which moves them the same (G35)", { skip: !exe && "no Chromium" }, async () => {
+  const page = join(import.meta.dirname, "../../ters/examples/liquid-page"), { kernels, resident } = kept(page);
+  const grids = resident.sites.map((s) => kernels[s].words!.list!.grid!);
+  assert.deepEqual(grids.map((g) => !!g.keeps).sort(), [false, true]);
+  assert.equal(grids[0].as, grids[1].as);
+  const out = join(dir, "kept.html"), r = spawnSync(process.execPath, [lab, "build-web", page, "-o", out], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const browser = await browsed();
+  try {
+    const run = async (filedAgain: boolean) => {
+      const tab = await browser.newPage(), wrong: string[] = [];
+      tab.on("console", (m: { type(): string; text(): string }) => { if (m.type() === "error") wrong.push(m.text()); });
+      await tab.addInitScript((filedAgain: boolean) => {
+        const w = window as any, RUNS = 48;
+        if (filedAgain) w.WeakRef = class { deref() { return undefined; } };
+        if (!w.GPUDevice) return;
+        // A map's run is the encoder after its kernel's bindings, the ones
+        // with a list (6). After the last run wanted, its answers (1) are
+        // copied out.
+        const d = w.GPUDevice.prototype, e = w.GPUCommandEncoder.prototype, c = w.GPUComputePassEncoder.prototype;
+        let runs = 0, passes = 0, map = false, outs: any = null, dev: any = null, copied: any = null;
+        const bind = d.createBindGroup, finish = e.finish, go = c.dispatchWorkgroups, submit = w.GPUQueue.prototype.submit;
+        d.createBindGroup = function (x: any) { const at = (i: number) => x.entries.find((y: any) => y.binding === i); if (at(1) && at(6)) { map = true; outs = at(1).resource.buffer; dev = this; } return bind.call(this, x); };
+        c.dispatchWorkgroups = function (...x: unknown[]) { if (map && runs >= RUNS / 2 && runs < RUNS) passes++; return go.apply(this, x); };
+        e.finish = function (...x: unknown[]) {
+          if (map && ++runs === RUNS) { copied = dev.createBuffer({ size: outs.size, usage: 9 }); this.copyBufferToBuffer(outs, 0, copied, 0, outs.size); }
+          map = false;
+          return finish.apply(this, x);
+        };
+        w.GPUQueue.prototype.submit = function (...x: unknown[]) {
+          submit.apply(this, x);
+          if (copied) { const b = copied; copied = null; void b.mapAsync(1).then(() => { w.end = { passes, words: Array.from(new Uint32Array(b.getMappedRange())) }; }); }
+        };
+        const ctx = HTMLCanvasElement.prototype.getContext as any;
+        (HTMLCanvasElement.prototype as any).getContext = function (t: string, ...x: unknown[]) {
+          if (t !== "webgpu") return ctx.call(this, t, ...x);
+          const canvas = this, k: any = { configure(cfg: any) { k.tex = cfg.device.createTexture({ size: [canvas.width, canvas.height], format: cfg.format, usage: 0x11 }); }, getCurrentTexture: () => k.tex, unconfigure() {} };
+          return k;
+        };
+      }, filedAgain);
+      await tab.goto(`file://${out}`);
+      if (!(await tab.evaluate(() => !!(navigator as { gpu?: unknown }).gpu))) return null;
+      await tab.waitForFunction(() => !!(window as unknown as { end?: unknown }).end, undefined, { timeout: 90000 });
+      const end = await tab.evaluate(() => (window as unknown as { end: { passes: number; words: number[] } }).end);
+      await tab.close();
+      assert.deepEqual(wrong, []);
+      return end;
+    };
+    const once = await run(false), twice = await run(true);
+    if (!once || !twice) return;
+    // Five passes file a grid and one maps: 24 runs, half of them filing.
+    assert.deepEqual([once.passes, twice.passes], [12 * 6 + 12, 24 * 6]);
+    assert.equal(once.words.length, 32768 * 7);
+    assert.ok(once.words.every((x, i) => x === twice.words[i]), "the grains moved otherwise");
+  } finally { await browser.close(); }
+});
+
 // Where there is no GPU after all (no WebGPU, or no adapter), a map held
 // there compares every pair on the page's thread. A tank too big for that
 // says so under its canvas and leaves the page answering, a smaller one
