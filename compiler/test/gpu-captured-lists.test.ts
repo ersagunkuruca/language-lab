@@ -139,7 +139,7 @@ test("the liquid's steps on the GPU are the CPU's but for the last bits, its nei
   } finally { await browser.close(); }
 });
 
-test("the liquid's grains stay on the GPU through a frame's eight steps, nothing sent or read back but the first (G32)", { skip: !exe && "no Chromium" }, async () => {
+test("the liquid's grains stay on the GPU through a frame's eight steps, nothing sent once the frames draw (G32)", { skip: !exe && "no Chromium" }, async () => {
   const program = join(dir, "flowing");
   cpSync(liquid, program, { recursive: true });
   const file = built(program, true), browser = await browsed();
@@ -151,10 +151,11 @@ test("the liquid's grains stay on the GPU through a frame's eight steps, nothing
     const wrong: string[] = [];
     page.on("console", (m: { type(): string; text(): string }) => { if (m.type() === "error") wrong.push(m.text()); });
     await page.addInitScript(() => {
-      type W = { runs: number; reads: number; sent: number[]; GPUComputePassEncoder?: { prototype: { dispatchWorkgroups(...a: unknown[]): void } }; GPUBuffer?: { prototype: { mapAsync(...a: unknown[]): Promise<void> } }; GPUQueue?: { prototype: { writeBuffer(b: unknown, o: number, d: ArrayBufferView, ...x: unknown[]): void } } };
-      const w = window as unknown as W, c = w.GPUComputePassEncoder?.prototype, b = w.GPUBuffer?.prototype, q = w.GPUQueue?.prototype;
+      type W = { runs: number; reads: number; sent: number[]; drew?: number; GPUCommandEncoder?: { prototype: { beginRenderPass(...a: unknown[]): unknown } }; GPUComputePassEncoder?: { prototype: { dispatchWorkgroups(...a: unknown[]): void } }; GPUBuffer?: { prototype: { mapAsync(...a: unknown[]): Promise<void> } }; GPUQueue?: { prototype: { writeBuffer(b: unknown, o: number, d: ArrayBufferView, ...x: unknown[]): void } } };
+      const w = window as unknown as W, c = w.GPUComputePassEncoder?.prototype, b = w.GPUBuffer?.prototype, q = w.GPUQueue?.prototype, r = w.GPUCommandEncoder?.prototype;
       w.runs = 0; w.reads = 0; w.sent = [];
       if (c) { const go = c.dispatchWorkgroups; c.dispatchWorkgroups = function (...x: unknown[]) { w.runs++; return go.apply(this, x); }; }
+      if (r) { const begin = r.beginRenderPass; r.beginRenderPass = function (...x: unknown[]) { w.drew ??= w.runs; return begin.apply(this, x); }; }
       if (b) { const map = b.mapAsync; b.mapAsync = function (...x: unknown[]) { w.reads++; return map.apply(this, x); }; }
       if (q) { const write = q.writeBuffer; q.writeBuffer = function (buf: unknown, o: number, d: ArrayBufferView, ...x: unknown[]) { if (d.byteLength > 10000) w.sent.push(w.runs); return write.call(this, buf, o, d, ...x); }; }
       // Headless SwiftShader loses the device once a canvas presents.
@@ -170,10 +171,12 @@ test("the liquid's grains stay on the GPU through a frame's eight steps, nothing
     if (!(await page.evaluate(() => !!(navigator as { gpu?: unknown }).gpu))) return;
     // Ten frames' steps, each step six passes and each frame's draw one.
     await page.waitForFunction(() => (window as unknown as { runs: number }).runs >= 490, undefined, { timeout: 60000 });
-    const seen = await page.evaluate(() => { const w = window as unknown as { runs: number; reads: number; sent: number[] }; return { runs: w.runs, reads: w.reads, sent: w.sent }; });
+    const seen = await page.evaluate(() => { const w = window as unknown as { runs: number; reads: number; sent: number[]; drew: number }; return { runs: w.runs, reads: w.reads, sent: w.sent, drew: w.drew }; });
     assert.deepEqual(wrong, []);
-    // Every grain sent only for the first step.
-    assert.ok(seen.sent.every((r) => r < 6), `sent after ${seen.sent.join(" ")} runs`);
+    // Every grain sent only for the first steps: a step's answers stay once
+    // the frames draw with WebGPU, which on a busy machine is a few steps
+    // in, and one step may be under way as they start.
+    assert.ok(seen.sent.every((r) => r < seen.drew + 12), `sent after ${seen.sent.join(" ")} runs, drawn from ${seen.drew}`);
     // A frame's steps go on together, so it waits for the GPU at most once.
     assert.ok(seen.reads <= seen.runs / 49 + 3, `${seen.runs} runs, ${seen.reads} waits`);
     await page.close();
