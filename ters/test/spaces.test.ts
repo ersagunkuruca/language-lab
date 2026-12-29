@@ -44,8 +44,11 @@ test("a space is narrowed to what all its conditions let through, and gives its 
   say("nothing", values(() => s.narrow(s.narrow(s.line(), apart(4)), apart(2))));
   say("line is empty", () => k.call(empty, s.line()));
   say("nothing is empty", () => k.call(empty, s.narrow(s.narrow(s.line(), apart(4)), apart(2))));
-  // Between fractions, a square under 3/2 isn't settled.
-  say("maybe empty", () => k.call(empty, k.call(where, k.fn(["x"], (x) => k.call(ARITH.less, k.call(ARITH.mul, x, x), k.lit(1.5))))));
+  // Between fractions 0 has a square under 3/2 (L444). None is under x − 1,
+  // but trying values doesn't show that.
+  const under = (limit: (x: Id) => Id) => () => k.call(empty, k.call(where, k.fn(["x"], (x) => k.call(ARITH.less, k.call(ARITH.mul, x, x), limit(x)))));
+  say("square is empty", under(() => k.lit(1.5)));
+  say("maybe empty", under((x) => k.call(ARITH.sub, x, k.lit(1))));
   for (const [way, call] of bothWays(k, defs)) {
     const points = (n: string) => (fromList(call(n)) as Data[]).map((p) => p.fields.map((v) => (typeof v === "object" ? (v as Data).fields.map(Number).join("/") : Number(v))));
     const verdict = (n: string) => (call(n) as Data).tag;
@@ -56,6 +59,7 @@ test("a space is narrowed to what all its conditions let through, and gives its 
     assert.deepEqual(points("nothing"), [], way);
     assert.equal(verdict("line is empty"), VERDICT_V.no, way);
     assert.equal(verdict("nothing is empty"), VERDICT_V.yes, way);
+    assert.equal(verdict("square is empty"), VERDICT_V.no, way);
     assert.equal(verdict("maybe empty"), VERDICT_V.unknown, way);
   }
 });

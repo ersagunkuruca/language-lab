@@ -1836,7 +1836,9 @@ Those are `examples/physics`. The pieces:
   equations, the function's parameters are fresh unknowns; run forward, it
   searches, and comparisons and linear equations the search leaves are
   decided (`decided` in `relate.ts`): no value is over 3.5 and under 2.5.
-  Where the solver can't tell (`x · x < 1.5` between fractions) it answers
+  Of products it tries values for one unknown until the rest is linear, so
+  `x · x < 1.5` is `yes`. Where the solver can't tell (`x · x < x − 1`
+  between fractions: none does, but trying values doesn't show it) it answers
   `unknown`, and `= yes` is then false, as it isn't known to hold
   (Ersagun, 2026-12-28). A `for some` around it doesn't count that as
   false: what the inner one can't tell, the outer one can't either. An existential is the honest name for an internal wire, and it scopes it:
