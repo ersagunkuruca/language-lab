@@ -8922,7 +8922,7 @@ export const runtime = (name: string): RtFn => {
   // a $huge; a value stepped past an i64 gives i64's least, which wasm.ts
   // takes as the round to start again as written. (Counts, i64.add and
   // i64.sub, aren't untagged on WebAssembly.)
-  const i64 = /^i64\.(eq|less|add|sub|addv|subv|mulv|and|shr|toNumber|box|unbox|small|lit|range|rangeSplit|muladdv|mod|walkIn|walkLen)$/.exec(name);
+  const i64 = /^i64\.(eq|less|add|sub|addv|subv|mulv|and|shr|toNumber|box|unbox|small|start|stride|lit|range|rangeSplit|muladdv|mod|walkIn|walkLen)$/.exec(name);
   if (i64) {
     const op = i64[1];
     // An array walk in range (C336, checked-once.ts; C336b here): n ≤ 0,
@@ -8994,6 +8994,11 @@ i64.lt_u`,
     if (op === "toNumber") return { name, params: [["a", "i64"]], result: "f64", locals: [], uses: [], native: true, body: "local.get $a\nf64.convert_i64_s" };
     if (op === "box") return { name, params: [["a", "i64"]], result: "int", locals: [], uses: ["int.of"], native: true, body: "local.get $a\ncall $int.of" };
     if (op === "unbox") return { name, params: [["x", "int"]], result: "i64", locals: [], uses: ["int.small"], native: true, body: "local.get $x\ncall $int.small" };
+    // One to count from, or by (untagged-ints.ts): within 2^61, or 2^31.
+    if (op === "start" || op === "stride") {
+      const m = op === "start" ? 1n << 61n : 1n << 31n;
+      return { name, params: [["x", "int"]], result: "i32", locals: [], uses: ["int.small"], native: true, body: `local.get $x\nref.test $huge\nif i32\ni32.const 0\nelse\nlocal.get $x\ncall $int.small\ni64.const ${m}\ni64.add\ni64.const ${2n * m}\ni64.lt_u\nend` };
+    }
     if (op === "small") return { name, params: [["x", "int"]], result: "i32", locals: [], uses: [], native: true, body: "local.get $x\nref.test $huge\ni32.eqz" };
     // a ± b past an i64: the answer's sign is neither's (as int.add).
     if (op === "addv" || op === "subv") return {
