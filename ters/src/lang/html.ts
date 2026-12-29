@@ -451,6 +451,7 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
               cells.event = event;
               try {
                 cells.attempt(() => budget(run), (e) => e instanceof Pending && !e.resume);
+                needsGpu(given, null);
               } catch (err) {
                 // A wait (C40) can't be asked again from the start (its
                 // timer would start again), so a run that can't go on from
@@ -471,6 +472,8 @@ function draw(v: Value, m: Mount, svg: boolean): Node_ {
                 // page, not in the console a frame at a time.
                 else if (err instanceof OutOfSteps && timedOut !== timed && m.stopped) m.stopped(err);
                 else if (err instanceof OutOfSteps) { if (!(err as { quiet?: boolean }).quiet) console.error(`${name} handler ${STUCK}`); }
+                // The same reason every frame: said once (I9006).
+                else if (err instanceof Error && err.name === "NeedsGpu") { if (needsGpu(given, err)) m.stopped ? m.stopped(err) : noteUnder(given, e, err.message); }
                 else { console.error(err); m.stopped?.(err); }
               } finally { cells.event = was; }
             };
@@ -624,6 +627,26 @@ function platformEvent(e: El, name: string, fire: () => void, w: Win = globalThi
     if ((d.visibilityState === "hidden") === (name === "pause")) fire();
   };
   d.addEventListener("visibilitychange", f);
+}
+
+// Why a handler can't go on without a GPU, said once for each reason, in a
+// line under its element where nothing else shows it; taken away once the
+// handler ends again (a smaller tank picked, I9006).
+const gpuSaid = new WeakMap<object, { why: Error; line?: El & { remove?: () => void } }>();
+function needsGpu(h: object, why: Error | null): boolean {
+  const was = gpuSaid.get(h);
+  if (was?.why === why) return false;
+  if (was) { was.line?.remove?.(); gpuSaid.delete(h); }
+  if (why) gpuSaid.set(h, { why });
+  return !!why;
+}
+function noteUnder(h: object, e: El, text: string) {
+  const line = (e as El & { ownerDocument?: { createElement(t: string): El } }).ownerDocument?.createElement("p");
+  if (!line) return;
+  line.setAttribute("role", "status");
+  line.textContent = text;
+  (e as El & { after?: (x: El) => void }).after?.(line);
+  gpuSaid.get(h)!.line = line;
 }
 
 // `halved`: on the editor's thread (the preview, whose updates have a time,

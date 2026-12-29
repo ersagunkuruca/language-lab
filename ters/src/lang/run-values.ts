@@ -3,7 +3,7 @@
 // (compiler/src/core-rt.ts), whose pages carry this and not the evaluator.
 // Nothing here reads a program's nodes.
 
-import { deadline, OutOfSteps } from "./over.ts";
+import { deadline, NeedsGpu, OutOfSteps } from "./over.ts";
 import type { Id } from "../model.ts";
 import { ArrayView, arrayOf, itemsIn } from "./array-view.ts";
 import { Table } from "./table.ts";
@@ -163,7 +163,7 @@ export interface Fuel { left: number; base?: number; over?: () => boolean }
 // couldn't prove ends), outside any `with fuel`. Running out isn't a
 // failure the program can catch, as `with fuel`'s is; the update stops and
 // the page says so. The compiled runtime spends from the same budget.
-export { OutOfSteps };
+export { NeedsGpu, OutOfSteps };
 export const PAGE_STEPS = 1_000_000;
 let page: Fuel | null = null;
 // Compiled code's count of deep calls (compiler/src/runtime.js, $rec):
