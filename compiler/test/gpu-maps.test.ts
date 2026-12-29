@@ -36,7 +36,7 @@ function collatzPage(first: number, then: number, keepTest = TEST, said?: string
   s.remove("main");
   s.define("main", "function", []);
   s.step("main", "said", 'cell("")');
-  const hole = /□#(\w+)/.exec(s.view("main"))![1];
+  const hole = /□(#\w+)/.exec(s.view("main"))![1];
   const count = said ?? '((n) => write(said, show(b) ++ ": " ++ show(length(n)) ++ " " ++ show(take(n, 3))))(keep(range(b), ' + keepTest + '))';
   s.replace(hole, `tag("main", [button("Count", (event) => ((b) => ${count})(if length(read(said)) = 0 then ${first} else ${then})), p([text(() => read(said))])])`);
   s.save();
@@ -151,7 +151,7 @@ function rainPage(close?: "offered" | "held", way: "at start" | "baked to a file
   s.remove("main");
   s.define("main", "function", []);
   s.step("main", "now", "cell(touched(start pane, 320.0, 240.0, 1.0))");
-  const hole = /□#(\w+)/.exec(s.view("main"))![1];
+  const hole = /□(#\w+)/.exec(s.view("main"))![1];
   s.replace(hole, 'tag("main", [button("Tick", (event) => write(now, ticked(read(now)))), p([text(() => show(sum(map(read(now).drops, (d) => as float64(d.x) + 2.0 * as float64(d.y) + 4.0 * as float64(d.speed) + as float64(d.seed)))))])])');
   s.save();
   const d = spawnSync(process.execPath, [lab, "decisions", program], { encoding: "utf8" });

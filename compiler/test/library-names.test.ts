@@ -20,7 +20,7 @@ test("a program's own function called clifford exp keeps every part it makes", (
   const file = join(dir, "names.default.json"), names = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
   writeFileSync(file, JSON.stringify(Object.fromEntries(Object.entries(names).map(([id, n]) => [id, n === "main" ? "page" : n]))));
   const s = new Session(dir);
-  const def = (name: string, params: string[], body: string) => { s.define(name, "function", params); s.replace(/□#(\w+)/.exec(s.view(name))![1], body); };
+  const def = (name: string, params: string[], body: string) => { s.define(name, "function", params); s.replace(/□(#\w+)/.exec(s.view(name))![1], body); };
   // A vector to a bivector, which e^b of a vector never has; it calls
   // itself, so it isn't put in place.
   def("clifford exp", ["m"], "if m.e1 > 100.0 then ‹clifford exp›(plane(0.0, m.e1 - 100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)) else plane(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, m.e1, 0.0)");

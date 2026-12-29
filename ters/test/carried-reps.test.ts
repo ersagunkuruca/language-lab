@@ -54,7 +54,7 @@ test("a WAV round trip: the Bytes choice carries the types of what only passes t
   const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); return r.text as string; };
   const fill = (name: string, params: string[], steps: string[]) => {
     ask("define", { name, kind: "function", params });
-    for (const text of steps) ask("replace", { at: /□#(\w+)/.exec(ask("view", { at: name, depth: 99 }))![1], text });
+    for (const text of steps) ask("replace", { at: /□(#\w+)/.exec(ask("view", { at: name, depth: 99 }))![1], text });
   };
   ask("open", { path: dir });
   fill("tone", [], ["sound(48000, [map(range(2400), (i) => 0.5 · sin(as float64(i) · 0.1)), map(range(2400), (i) => 0.25 · cos(as float64(i) · 0.07))])"]);
@@ -87,7 +87,7 @@ test("a WAV only written compiles: what names the library's Sound and isn't reac
   const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); return r.text as string; };
   ask("open", { path: dir });
   ask("define", { name: "main", kind: "function", params: [] });
-  ask("replace", { at: /□#(\w+)/.exec(ask("view", { at: "main", depth: 99 }))![1], text: "print(show(byte count(wav of(sound(8000, [map(range(100), (i) => 0.5 · sin(as float64(i)))]), 16))))" });
+  ask("replace", { at: /□(#\w+)/.exec(ask("view", { at: "main", depth: 99 }))![1], text: "print(show(byte count(wav of(sound(8000, [map(range(100), (i) => 0.5 · sin(as float64(i)))]), 16))))" });
   const c = compiled(dir, true);
   assert.equal(c.refused, undefined);
   assert.deepEqual(c.printed, [String(44 + 100 * 2)]);

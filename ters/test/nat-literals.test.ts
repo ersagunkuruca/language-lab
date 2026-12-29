@@ -30,5 +30,5 @@ test("a negative or fractional number isn't a Nat", () => {
   const s = session();
   assert.throws(() => s.eval("integer(2.5)"), /Nat is a whole number from 0: 2\.5 isn't one/);
   s.define("below", "function", []);
-  assert.throws(() => s.replace(/□#(\w+)/.exec(s.view("below"))![1], "integer(-1)"), /Nat is a whole number from 0: -1 isn't one/);
+  assert.throws(() => s.replace(/□(#\w+)/.exec(s.view("below"))![1], "integer(-1)"), /Nat is a whole number from 0: -1 isn't one/);
 });

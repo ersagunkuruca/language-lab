@@ -22,7 +22,7 @@ test("gradient of a function of an array: one pass back, in the evaluator and co
   writeFileSync(join(folder, "code.json"), JSON.stringify({ defs: [], nodes: {} }));
   writeFileSync(join(folder, "names.default.json"), "{}");
   const s = new Session(folder);
-  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□#(\w+)/.exec(s.view(name))![1], text); };
+  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□(#\w+)/.exec(s.view(name))![1], text); };
   const at = (a: string, i: string) => `first(item at(${a}, ${i}), else 0.0)`;
   fill("squares", ["p"], `sum(map(range(array length(p)), (i) => ${at("p", "i")} · ${at("p", "i")}))`);
   fill("soft", ["p"], `((e) => ${at("e", "0")} / sum(map(range(3), (i) => ${at("e", "i")})))(array of(map(range(array length(p)), (i) => exp(${at("p", "i")}))))`);
@@ -89,7 +89,7 @@ test("gradient through tensors: contracted, + − ·, tensor map (L285)", () => 
   writeFileSync(join(folder, "code.json"), JSON.stringify({ defs: [], nodes: {} }));
   writeFileSync(join(folder, "names.default.json"), "{}");
   const s = new Session(folder);
-  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□#(\w+)/.exec(s.view(name))![1], text); };
+  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□(#\w+)/.exec(s.view(name))![1], text); };
   fill("w", [], "tensor of(list of(3, 2), list of(1.0, −0.5, 0.25, 2.0, −1.5, 0.75))");
   fill("x", ["p"], "tensor of(list of(2, 3), map(range(6), (i) => first(item at(p, i), else 0.0)))");
   // A product, one with the axes paired the other way (its slopes put
@@ -141,7 +141,7 @@ test("gradient over a tensor: a tensor of its shape (L285)", () => {
   writeFileSync(join(folder, "code.json"), JSON.stringify({ defs: [], nodes: {} }));
   writeFileSync(join(folder, "names.default.json"), "{}");
   const s = new Session(folder);
-  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□#(\w+)/.exec(s.view(name))![1], text); };
+  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□(#\w+)/.exec(s.view(name))![1], text); };
   fill("w", [], "tensor of(list of(3, 2), list of(1.0, −0.5, 0.25, 2.0, −1.5, 0.75))");
   fill("squares", ["t"], "sum(tensor items(tensor map((v) => v · v, contracted(t, w(), list of((1, 0))))))");
   fill("t0", [], "tensor of(list of(2, 3), list of(1.0, −0.5, 2.0, 0.25, 1.5, −1.0))");

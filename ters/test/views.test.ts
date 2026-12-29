@@ -43,7 +43,7 @@ test("Steps, Nested and Lisp write a number's unit and a Float64's cast", async 
   writeFileSync(join(dir, "names.default.json"), "{}");
   const s = new Session(dir);
   s.define("f", "function", []);
-  s.replace(/□#(\w+)/.exec(s.view("f"))![1], "show(3 m + 1 m) ++ show(as float64(2) · 1.5)");
+  s.replace(/□(#\w+)/.exec(s.view("f"))![1], "show(3 m + 1 m) ++ show(as float64(2) · 1.5)");
   const id = s.resolve("f");
   assert.match(renderLet(s.code, s.pres(), id), /3 m \+ 1 m/);
   assert.match(renderNested(s.code, s.pres(), id), /3 m \+ 1 m.*as float64\(2\) · 1\.5/);

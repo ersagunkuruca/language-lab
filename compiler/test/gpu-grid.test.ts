@@ -33,7 +33,7 @@ function still(held?: (lines: string[]) => void): string {
   const s = new Session(program);
   s.remove("main");
   s.define("main", "function", []);
-  const hole = /□#(\w+)/.exec(s.view("main"))![1];
+  const hole = /□(#\w+)/.exec(s.view("main"))![1];
   s.replace(hole, `with([attribute("width", "320"), attribute("height", "240"), render(() => frame of(start room))], tag("canvas", nil))`);
   s.save();
   if (held) {
@@ -153,7 +153,7 @@ test("shapes-page's pile compiles to a module and ticks as the evaluator does (G
   s.replace("near sum", "fold range(k); nil → 0; cons(i, r) with c → c + length(neighbours(ss, shape place, 0.15))", "□");
   s.remove("main");
   s.define("main", "function", []);
-  const hole = /□#(\w+)/.exec(s.view("main"))![1];
+  const hole = /□(#\w+)/.exec(s.view("main"))![1];
   s.replace(hole, "print(show((near sum(pile after(80).stones, 3), map(pile after(80).stones, (t) => t.x + t.y))))");
   s.save();
   const out = join(dir, "shapes-pile.mjs");

@@ -34,7 +34,7 @@ function still(held: boolean): { html: string; decisions: string[] } {
   const s = new Session(program);
   s.remove("main");
   s.define("main", "function", []);
-  const hole = /□#(\w+)/.exec(s.view("main"))![1];
+  const hole = /□(#\w+)/.exec(s.view("main"))![1];
   s.replace(hole, `with([attribute("width", "320"), attribute("height", "240"), render(() => frame of(start room))], tag("canvas", nil))`);
   s.save();
   assert.equal(spawnSync(process.execPath, [lab, "decisions", program], { encoding: "utf8" }).status, 0);

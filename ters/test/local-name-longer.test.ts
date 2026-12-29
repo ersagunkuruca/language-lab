@@ -22,7 +22,7 @@ test("a case named comment line reads with a parameter named line in scope", () 
     ["binder", ["line"], "line"],
   ] as const) {
     s.define(name, "function", [...params]);
-    s.replace(/□#(\w+)/.exec(s.view(name))![1], text);
+    s.replace(/□(#\w+)/.exec(s.view(name))![1], text);
   }
   assert.match(s.view("alone"), /= ‹comment line›/);
   assert.match(s.eval(`alone("a", 1)`), /^= comment line : Row$/m);

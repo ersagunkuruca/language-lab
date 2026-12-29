@@ -98,7 +98,7 @@ function collatzPage(name = "collatz-page", count = '((n) => write(said, show(b)
   s.remove("main");
   s.define("main", "function", []);
   s.step("main", "said", 'cell("")');
-  const hole = () => /□#(\w+)/.exec(s.view("main"))![1];
+  const hole = () => /□(#\w+)/.exec(s.view("main"))![1];
   s.replace(hole(), `tag("main", [button("Count", (event) => ((b) => ${count})(if length(read(said)) = 0 then ${first} else ${second})), p([text(() => read(said))])])`);
   s.save();
   const out = join(dir, `${name}.html`);

@@ -20,7 +20,7 @@ cpSync(join(import.meta.dirname, "../examples/numbers"), dir, { recursive: true 
 const s = new Session(dir);
 s.define("Tally", "type", [], "tally(count: Nat, label: Text)");
 s.define("scaled", "function", ["t"]);
-s.replace(/□#(\w+)/.exec(s.view("scaled"))![1], 'tally(multiply(t.count, power(natural(10), natural(12))), t.label ++ " trillion")');
+s.replace(/□(#\w+)/.exec(s.view("scaled"))![1], 'tally(multiply(t.count, power(natural(10), natural(12))), t.label ++ " trillion")');
 s.replace("50f5", 'print(show(integer(scaled(tally(natural(7), "seven")).count)) ++ ", " ++ scaled(tally(natural(7), "seven")).label)');
 assert.equal(s.errors(), "ok");
 s.save();

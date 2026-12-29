@@ -20,7 +20,7 @@ test("a list of searches in a page's handler compiles, and the handler gives wha
   cpSync(join(import.meta.dirname, "../../ters/examples/collatz"), program, { recursive: true });
   const s = new Session(program);
   s.remove("main");
-  const fill = (d: string, text: string) => s.replace(/□#(\w+)/.exec(s.view(d))![1], text);
+  const fill = (d: string, text: string) => s.replace(/□(#\w+)/.exec(s.view(d))![1], text);
   // The first of 0 to 9 above n, by a search, else 0. Read from a cell,
   // so the compiler can't work the list out beforehand (C255).
   s.define("above", "function", ["n"]);

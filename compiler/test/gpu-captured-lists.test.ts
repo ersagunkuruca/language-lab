@@ -96,7 +96,7 @@ function stepping(held: boolean, ordered: boolean): string {
   s.remove("main");
   s.define("main", "function", []);
   s.step("main", "now", "cell(touched(start tank(0), 200, 300))");
-  const hole = /□#(\w+)/.exec(s.view("main"))![1];
+  const hole = /□(#\w+)/.exec(s.view("main"))![1];
   const all = (f: string) => `show(sum(map(read(now).grains, (g) => ${f})))`;
   s.replace(hole, `tag("main", [button("Step", (event) => write(now, ticked(read(now)))), p([text(() => ${all("as float64(g.x) + as float64(g.y)")} ++ " " ++ ${all("as float64(g.vx)")} ++ " " ++ ${all("as float64(g.vy)")} ++ " " ++ ${all("as float64(g.press)")} ++ " " ++ ${all("as float64(g.near)")})])])`);
   s.save();

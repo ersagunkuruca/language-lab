@@ -138,7 +138,7 @@ test("a division guarded by `if d > 0` or `if l.took > 0 s` has no Choice (L258)
   writeFileSync(join(dir, "names.default.json"), "{}");
   const s = new Session(dir);
   s.define("Leg", "type", [], "leg(length: Float64 m, took: Float64 s)");
-  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□#(\w+)/.exec(s.view(name))![1], text); return s.typeOf(s.resolve(name)); };
+  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□(#\w+)/.exec(s.view(name))![1], text); return s.typeOf(s.resolve(name)); };
   assert.equal(fill("over", ["x", "d"], "if d > 0.0 then x / d else 0.0"), "(a, a) -> a");
   assert.equal(fill("not under", ["x", "d"], "if d ≤ 0.0 then 0.0 else x / d"), "(a, a) -> a");
   assert.equal(fill("speed", ["l"], "if l.took > 0.0 s then l.length / l.took else 0.0 m/s"), "(Leg) -> Float64 m/s");
@@ -168,9 +168,9 @@ test("a function given the items `keep` kept divides by what its test showed isn
   writeFileSync(join(dir, "names.default.json"), "{}");
   const s = new Session(dir);
   s.define("Leg", "type", [], "leg(length: Float64 m, took: Float64 s, rise: Float64 m)");
-  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□#(\w+)/.exec(s.view(name))![1], text); return s.typeOf(s.resolve(name)); };
+  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□(#\w+)/.exec(s.view(name))![1], text); return s.typeOf(s.resolve(name)); };
   s.define("slowest", "value");
-  s.replace(/□#(\w+)/.exec(s.view("slowest"))![1], "0.3 m/s");
+  s.replace(/□(#\w+)/.exec(s.view("slowest"))![1], "0.3 m/s");
   assert.equal(fill("moving", ["l"], "if l.took > 0.0 s then l.length / l.took ≥ slowest else false"), "(Leg) -> Bool");
   assert.equal(fill("grades", ["ls"], "sum(map(keep(ls, moving), (l) => l.rise / l.length))"), "(List Leg) -> Float64");
   assert.equal(fill("speeds", ["ls"], "map(keep(ls, moving), (l) => l.length / l.took)"), "(List Leg) -> List (Float64 m/s)");
@@ -198,7 +198,7 @@ test("`and` and `or` skip their second side once the first decides (L259)", asyn
   writeFileSync(join(dir, "code.json"), JSON.stringify({ defs: [], nodes: {} }));
   writeFileSync(join(dir, "names.default.json"), "{}");
   const s = new Session(dir);
-  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□#(\w+)/.exec(s.view(name))![1], text); };
+  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); s.replace(/□(#\w+)/.exec(s.view(name))![1], text); };
   fill("f", ["d"], "d > 0.0 and 1.0 / d > 1.0");
   fill("h", ["x"], "x > 2 and one of([1, 2, 3, 4]) > x");
   fill("g", ["x"], "x > 2 or one of([1, 2, 3, 4]) > x");

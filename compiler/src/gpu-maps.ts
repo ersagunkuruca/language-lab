@@ -115,18 +115,18 @@ ${made ? "" : "@group(0) @binding(0) var<storage, read> lab_xs: array<u32>;\n"}@
 fn lab_list0_len() -> i32 { return i32(lab_job.list); }
 fn lab_list0_at(i: i32) -> ${wgslType(list, structs)} { return ${rebuilt(list, structs, (j) => `lab_list0[u32(i) * ${leavesOf(list)!.length}u + ${j}u]`)}; }${laid ? `\n@group(0) @binding(${ORDER_AT}) var<storage, read> lab_order: array<u32>;` : ""}${grid}` : ""}
 var<workgroup> lab_group: array<atomic<u32>, 2>;
-fn lab_item(i: u32, o: u32) -> f32 {
+fn lab_item(i: u32${laid ? ", o: u32" : ""}) -> f32 {
   lab_fuel = lab_job.budget;
   lab_none = false;
   let r = ${entry}(${[made ? "i32(i)" : rebuilt(item, structs, (j) => `lab_xs[i * ${size}u + ${j}u]`), ...capArgs].join(", ")});
   if (lab_fuel < 0.0 || lab_none) { return -1.0; }
-${out.map((l, k) => `  lab_out[o * ${out.length}u + ${k}u] = ${word(l)};`).join("\n")}
+${out.map((l, k) => `  lab_out[${laid ? "o" : "i"} * ${out.length}u + ${k}u] = ${word(l)};`).join("\n")}
   return lab_job.budget - lab_fuel;
 }
 @compute @workgroup_size(64) fn lab_main(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) t: u32) {
   let i = g.x + g.y * 65535u * 64u;
   if (i < lab_job.n) {
-${laid ? "    var o = i;\n    if (lab_job.spent == 2u) { o = lab_order[i]; }\n    let s = lab_item(i, o);" : "    let s = lab_item(i, i);"}
+${laid ? "    var o = i;\n    if (lab_job.spent == 2u) { o = lab_order[i]; }\n    let s = lab_item(i, o);" : "    let s = lab_item(i);"}
     if (lab_job.spent == 1u) { lab_spent[i] = s; }
     if (s < 0.0) { atomicAdd(&lab_group[0], 1u); } else { atomicAdd(&lab_group[1], u32(s)); }
   }

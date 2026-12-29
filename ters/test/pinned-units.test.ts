@@ -26,7 +26,7 @@ function program() {
   const s = new Session(dir);
   const def = (name: string, params: string[], body: string) => {
     s.define(name, params.length ? "function" : "value", params);
-    return s.replace(/□#(\w+)/.exec(s.view(name))![1], body);
+    return s.replace(/□(#\w+)/.exec(s.view(name))![1], body);
   };
   return { s, def };
 }

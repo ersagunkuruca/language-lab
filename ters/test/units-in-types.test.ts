@@ -31,7 +31,7 @@ test("kelvin and mole are base units: written, printed and checked", () => {
   assert.deepEqual(parseUnit("J/mol·K"), parseUnit("m²·kg/s²·mol·K"));
   const s = program(["sample(temp: Float64 K, amount: Float64 mol, size: Float64 m)"]);
   assert.match(s.view("Body"), /sample\(temp#\w+: Float64 K, amount#\w+: Float64 mol, size#\w+: Float64 m\)/);
-  const fill = (name: string, text: string) => { s.define(name, "function", ["b"]); return s.replace(/□#(\w+)/.exec(s.view(name))![1], text); };
+  const fill = (name: string, text: string) => { s.define(name, "function", ["b"]); return s.replace(/□(#\w+)/.exec(s.view(name))![1], text); };
   fill("warmer", "b.temp + b.temp");
   assert.equal(s.errors(), "ok");
   assert.throws(() => fill("wrong", "b.temp + b.size"), /units don't agree here: temp\(…\) is K, size\(…\) is m/);
@@ -49,7 +49,7 @@ function program(text: string[]) {
 test("a field's unit is written, printed and checked where the field is read or taken out", () => {
   const s = program(["body(position: Float64 m, speed: Float64 m/s, time: Float64 s)"]);
   assert.match(s.view("Body"), /body\(position#\w+: Float64 m, speed#\w+: Float64 m\/s, time#\w+: Float64 s\)/);
-  const fill = (name: string, text: string) => { s.define(name, "function", ["b"]); return s.replace(/□#(\w+)/.exec(s.view(name))![1], text); };
+  const fill = (name: string, text: string) => { s.define(name, "function", ["b"]); return s.replace(/□(#\w+)/.exec(s.view(name))![1], text); };
   // speed · time is a length, so it adds to a position.
   fill("ahead", "b.position + b.speed · b.time");
   assert.equal(s.errors(), "ok");
@@ -79,7 +79,7 @@ test("a value made with a field takes its unit, and the unit is part of the type
 // unit and names nothing in scope is a number with that unit, a Float64.
 test("a number's unit is read from text, and a name in scope is still the name", () => {
   const s = program(["body(position: Float64 m)"]);
-  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); return s.replace(/□#(\w+)/.exec(s.view(name))![1], text); };
+  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); return s.replace(/□(#\w+)/.exec(s.view(name))![1], text); };
   fill("fallen", ["x"], "x + 9.81 m/s² · 2 s · 3 s");
   assert.match(s.view("fallen"), /= x \+ 9\.81 m\/s² · 2 s · 3 s$/m);
   assert.equal(s.errors(), "ok");
@@ -102,9 +102,9 @@ test("a definition's signature shows its known units, and a unit-generic one sho
   assert.match(s.view("period"), /^\s*period#\w+ : \(Float64 m, Float64 m\/s²\) -\[Choice\]-> Float64 s$/m);
   const p = program(["body(position: Float64 m)"]);
   p.define("twice", "function", ["x"]);
-  p.replace(/□#(\w+)/.exec(p.view("twice"))![1], "x + x");
+  p.replace(/□(#\w+)/.exec(p.view("twice"))![1], "x + x");
   p.define("lifted", "function", ["b"]);
-  p.replace(/□#(\w+)/.exec(p.view("lifted"))![1], "b.position + 1.5 m");
+  p.replace(/□(#\w+)/.exec(p.view("lifted"))![1], "b.position + 1.5 m");
   assert.equal(p.typeOf(p.resolve("lifted")), "(Body) -> Float64 m");
   assert.doesNotMatch(p.typeOf(p.resolve("twice")), /Float64 \S*m/);
 });
@@ -114,9 +114,9 @@ test("a definition's signature shows its known units, and a unit-generic one sho
 test("a constant's unit, first's and the transcendental functions' are checked", () => {
   const s = program(["body(position: Float64 m, time: Float64 s)"]);
   s.define("limit", "value", []);
-  s.replace(/□#(\w+)/.exec(s.view("limit"))![1], "3.0 s");
+  s.replace(/□(#\w+)/.exec(s.view("limit"))![1], "3.0 s");
   // b is a Body (`as`: time names other fields too).
-  const fill = (name: string, text: string) => { s.define(name, "function", ["b"]); return s.replace(/□#(\w+)/.exec(s.view(name))![1], text, undefined, undefined, "Body"); };
+  const fill = (name: string, text: string) => { s.define(name, "function", ["b"]); return s.replace(/□(#\w+)/.exec(s.view(name))![1], text, undefined, undefined, "Body"); };
   assert.throws(() => fill("wrong constant", "1.0 m + limit"), /units don't agree here/);
   // (refused for its units: the same without `+ 1.0 s` reads, below)
   assert.throws(() => fill("wrong first", "first(b.position / b.time, else 0.0 m/s) + 1.0 s"), /m\/s can't meet s|nothing fits/);
@@ -128,7 +128,7 @@ test("a constant's unit, first's and the transcendental functions' are checked",
   assert.equal(s.typeOf(s.resolve("speed")), "(Body) -> Float64 m/s");
   // A value whose own body disagrees is refused too.
   s.define("mixed", "value", []);
-  assert.throws(() => s.replace(/□#(\w+)/.exec(s.view("mixed"))![1], "1.0 m + 1.0 s"), /units don't agree here/);
+  assert.throws(() => s.replace(/□(#\w+)/.exec(s.view("mixed"))![1], "1.0 m + 1.0 s"), /units don't agree here/);
 });
 
 // A program that writes no unit shows none, and asks nothing of units.ts
@@ -149,7 +149,7 @@ test("signatures of a program with no units of its own cost nothing (tumble)", (
 // field typed List (Float64 m); a signature shows List (Float64 m).
 test("units inside lists are checked and shown", () => {
   const s = program(["track(heights: List (Float64 m))"]);
-  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); return s.replace(/□#(\w+)/.exec(s.view(name))![1], text); };
+  const fill = (name: string, params: string[], text: string) => { s.define(name, "function", params); return s.replace(/□(#\w+)/.exec(s.view(name))![1], text); };
   assert.throws(() => fill("wrong sum", ["x"], "sum([1.0 m, 2.0 m]) + 1.0 s"), /m can't meet s/);
   assert.throws(() => fill("wrong map", ["x"], "sum(map([1.0, 2.0], (y) => y · 1.0 m)) + 1.0 s"), /m can't meet s/);
   assert.throws(() => fill("wrong field", ["t"], "sum(t.heights) + 1.0 s"), /m can't meet s/);
@@ -171,7 +171,7 @@ test("units inside lists are checked and shown", () => {
 // signature shows Map Int (Float64 s) and (a, Float64 s).
 test("units in a map's values and a tuple's parts are checked and shown", () => {
   const s = program(["track(times: Map Int (Float64 s), wait: Float64 s)"]);
-  const fill = (name: string, params: string[], text: string, as?: string) => { s.define(name, "function", params); return s.replace(/□#(\w+)/.exec(s.view(name))![1], text, undefined, undefined, as); };
+  const fill = (name: string, params: string[], text: string, as?: string) => { s.define(name, "function", params); return s.replace(/□(#\w+)/.exec(s.view(name))![1], text, undefined, undefined, as); };
   assert.throws(() => fill("wrong put", ["ts"], "first(value at(put(ts, 1, 2.0 m), 1), else 0.0 s)"), /s can't meet m|m can't meet s/);
   assert.throws(() => fill("wrong update", ["ts"], "first(value at(update at(ts, 1, 0.0 s, (d) => d + 1.0 s), 1), else 0.0 m)"), /s can't meet m|m can't meet s/);
   assert.throws(() => fill("wrong field", ["t"], "first(value at(t.times, 1), else 0.0 m)"), /s can't meet m|m can't meet s/);

@@ -63,7 +63,7 @@ test("edits: each is type-checked, saved, and answered with the changed lines", 
   cpSync("examples/tumble", dir, { recursive: true });
   text("open", { path: dir });
   // A new function, its hole filled, taken apart, given a body.
-  const hole = /□#(\w+)/.exec(text("define", { name: "holes left", kind: "function", params: ["board"] }))![1];
+  const hole = /□(#\w+)/.exec(text("define", { name: "holes left", kind: "function", params: ["board"] }))![1];
   assert.match(text("replace", { at: hole, text: "total(board)" }), /^\+ .*: \(Board\) -> Float64$/m);
   assert.match(text("split", { at: "holes left", find: "total(board)", on: "board" }), /board\(columns#\w+\) = board/);
   text("replace", { at: "holes left", find: "total(board)", text: "length(keep(flatten(columns), (x) => x < 0))" });
@@ -90,7 +90,7 @@ test("a split's cases show folded as otherwise; case= changes one, otherwise cha
   const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "tumble");
   cpSync("examples/tumble", dir, { recursive: true });
   text("open", { path: dir });
-  const hole = /□#(\w+)/.exec(text("define", { name: "loud", kind: "function", params: ["m"] }))![1];
+  const hole = /□(#\w+)/.exec(text("define", { name: "loud", kind: "function", params: ["m"] }))![1];
   text("replace", { at: hole, text: "moment name(m)" });
   const split = text("split", { at: "loud", find: "moment name(m)", on: "m" });
   const m = /^\+ (\w+)\s+match m$/m.exec(split)![1];
@@ -159,7 +159,7 @@ test("types with fields and cases, an interface with ports, a way at a cost, and
   const brk = join(root, "break");
   cpSync("../compiler/gaps/break", brk, { recursive: true });
   text("open", { path: brk });
-  const hole = /□#(\w+)/.exec(text("replace", { at: "pocket toucher", find: "by its ways", text: "□" }))![1];
+  const hole = /□(#\w+)/.exec(text("replace", { at: "pocket toucher", find: "by its ways", text: "□" }))![1];
   assert.match(text("replace", { at: hole, text: "by its ways" }), /^\+ .*‹first touch›#\w+: ‹by its ways›$/m);
 });
 
@@ -177,10 +177,10 @@ test("a match's cases are written through the MCP: a split by a type named, a ca
   text("define", { name: "Event", kind: "type", first: "meets(time: Float64, first: Int, second: Int)" });
   text("add_case", { at: "Event", case: "drops(time: Float64, ball: Int)" });
   text("add_case", { at: "Event", case: "never" });
-  const hole = /□#(\w+)/.exec(text("define", { name: "when", kind: "function", params: ["e"] }))![1];
+  const hole = /□(#\w+)/.exec(text("define", { name: "when", kind: "function", params: ["e"] }))![1];
   // Nothing fixes e's type yet: the split is told it.
   assert.equal(call("split", { at: hole, on: "e" }).text, "that variable's type has no cases");
-  const holes = [...text("split", { at: hole, on: "e", as: "Event" }).matchAll(/→ □#(\w+)/g)].map((m) => m[1]);
+  const holes = [...text("split", { at: hole, on: "e", as: "Event" }).matchAll(/→ □(#\w+)/g)].map((m) => m[1]);
   assert.equal(holes.length, 3);
   // Each arm's `time` is its own.
   text("replace", { at: holes[0], text: "time" });
@@ -376,7 +376,7 @@ test("a step at the hole after the steps goes after them (I229)", async () => {
   text("open", { path: dir });
   text("define", { name: "pairs", kind: "value" });
   text("replace", { at: "pairs", find: "□", text: "all(() => □)" });
-  const hole = /□#(\w+)/.exec(text("view", { at: "pairs" }))![1];
+  const hole = /□(#\w+)/.exec(text("view", { at: "pairs" }))![1];
   text("step", { at: hole, name: "a", value: "one of(range from(1, 5))" });
   text("step", { at: hole, name: "b", value: "one of(range from(a + 1, 5))" });
   const first = /^(\w+) +a#/m.exec(text("view", { at: "pairs" }))![1];
@@ -776,7 +776,7 @@ test("replace: a match in parentheses or after else, and a tuple by its fields",
   const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
   cpSync("examples/wc", dir, { recursive: true });
   text("open", { path: dir });
-  const define = (name: string, params: string[]) => /□#(\w+)/.exec(text("define", { name, kind: "function", params }))![1];
+  const define = (name: string, params: string[]) => /□(#\w+)/.exec(text("define", { name, kind: "function", params }))![1];
   text("replace", { at: define("first two", ["xs"]), text: "match xs\n  nil → 0\n  cons(a, r) → a + (match r; nil → 1; cons(c, s) → c)" });
   assert.equal(text("eval", { text: "first two([5, 7])" }), "= 12 : a where a is a Number");
   text("replace", { at: define("first or", ["xs", "b"]), text: "if b then 0 else match xs\n  nil → 1\n  cons(a, r) → a" });
@@ -799,7 +799,7 @@ test("replace: a match after and or not, and as a function's body in a call", as
   const dir = join(mkdtempSync(join(tmpdir(), "ters-mcp-")), "wc");
   cpSync("examples/wc", dir, { recursive: true });
   text("open", { path: dir });
-  const define = (name: string, params: string[]) => /□#(\w+)/.exec(text("define", { name, kind: "function", params }))![1];
+  const define = (name: string, params: string[]) => /□(#\w+)/.exec(text("define", { name, kind: "function", params }))![1];
   text("replace", { at: define("long head", ["xs", "b"]), text: "b and (match xs\n  nil → false\n  cons(a, r) → a > 4)" });
   assert.equal(text("eval", { text: "long head([5, 7], true)" }), "= true : Bool");
   text("replace", { at: define("short head", ["xs"]), text: "not (match xs; nil → false; cons(a, r) → a > 4)" });

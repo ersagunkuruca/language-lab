@@ -33,7 +33,7 @@ function still(zoom: number, held?: (lines: string[]) => void): string {
   const s = new Session(program);
   s.remove("main");
   s.define("main", "function", []);
-  const hole = /□#(\w+)/.exec(s.view("main"))![1];
+  const hole = /□(#\w+)/.exec(s.view("main"))![1];
   s.replace(hole, `with([attribute("width", "640"), attribute("height", "480"), render(() => frame of(start pane, ${zoom.toFixed(1)}))], tag("canvas", nil))`);
   s.save();
   if (held) {

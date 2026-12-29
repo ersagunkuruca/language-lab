@@ -843,7 +843,7 @@ test("a name typed as it is named is that name, before ' is read as a prime (I90
   const s = new Session(dir);
   for (const [name, v] of [["tail′", "1"], ["my tail'", "2"], ["my tail′", "3"], ["Bob's tail'", "5"], ["probe", "0"]] as const) {
     s.define(name, "value");
-    s.replace(/□#(\w+)/.exec(s.view(name))![1], v);
+    s.replace(/□(#\w+)/.exec(s.view(name))![1], v);
   }
   const p = loadProgram(dir);
   const names = p.pres.names, probe = p.named("probe");

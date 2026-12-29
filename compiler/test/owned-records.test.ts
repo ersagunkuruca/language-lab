@@ -109,7 +109,7 @@ test("a record read out of a map and rebuilt leaves the map's as it was", () => 
   const dir = join(mkdtempSync(join(tmpdir(), "alias-")), "alias");
   cpSync(join(import.meta.dirname, "../../ters/examples/swarm"), dir, { recursive: true });
   const s = new Session(dir);
-  const fill = (def: string, text: string) => s.replace(/□#(\w+)/.exec(s.view(def))![1], text);
+  const fill = (def: string, text: string) => s.replace(/□(#\w+)/.exec(s.view(def))![1], text);
   s.define("bump", "function", ["motes", "id"]);
   fill("bump", "m = first(‹value at›(motes, id), else mote(0.0, 0, 0))\nmote(m.x + 1.0, m.life, m.follows)");
   s.define("alive", "function", ["m"]);
@@ -156,7 +156,7 @@ test("items taken out of an array and put back are written in place, both where 
   const dir = join(mkdtempSync(join(tmpdir(), "taken-")), "taken");
   cpSync(join(import.meta.dirname, "../../ters/examples/swarm"), dir, { recursive: true });
   const s = new Session(dir);
-  const fill = (def: string, text: string) => s.replace(/□#(\w+)/.exec(s.view(def))![1], text);
+  const fill = (def: string, text: string) => s.replace(/□(#\w+)/.exec(s.view(def))![1], text);
   s.define("kick", "function", ["m", "d"]);
   fill("kick", "mote(m.x + d, m.life, m.follows)");
   s.define("both", "function", ["ms", "i", "j"]);

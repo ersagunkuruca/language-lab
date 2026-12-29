@@ -13,7 +13,7 @@ export function session() {
   // A function's body from text: its view without ids, or why not.
   const fill = (name: string, params: string[], text: string) => {
     s.define(name, "function", params);
-    try { s.replace(/□#(\w+)/.exec(s.view(name))![1], text); } catch (e) { return `refused: ${(e as Error).message}`; }
+    try { s.replace(/□(#\w+)/.exec(s.view(name))![1], text); } catch (e) { return `refused: ${(e as Error).message}`; }
     // Without its signature, ids and the step ids in the left column.
     return s.view(name).replace(/#\w+/g, "").split("\n").filter((l) => !/ : /.test(l)).map((l) => l.replace(/^[0-9a-v]{4,5}\s+/, "").trim()).join("\n");
   };
