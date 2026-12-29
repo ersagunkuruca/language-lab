@@ -18,6 +18,12 @@ results and what they show are in GAPS.md, "Blood's kernels (2026-12-28)".
     node ters/cli/ters.ts native compiler/gaps/kernels-nbody -o nbody && ./nbody 5000000
     BLOOD_BENCHMARKS=<a clone of blood-benchmarks> node compiler/gaps/bench-kernels.ts
 
+The last one times C, Blood and Ters on one core, and Blood and Ters on
+four. Blood's programs use one core as published. `blood-parallel.ts`
+changes four of them to share their work: the idea of timing such versions,
+and how each is cut, are from Astra's comparison of the two languages
+(2026-12-29).
+
 Credits: the kernels, their constants and their output are the Benchmarks
 Game's (n-body after Mark C. Lewis, fannkuch after Kenneth R. Anderson and
 Duane Rettig, spectral-norm after a problem of Lloyd N. Trefethen's,
