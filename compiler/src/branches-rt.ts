@@ -1294,17 +1294,22 @@ function listed(g: Gpu, site: number, f: Fn, m: GpuMap, given: { items: unknown[
   }
   if (!l.grid) return { n, bound: [[6, b]], mine, file: () => undefined };
   // A cell an item, as many as the 128 MiB every WebGPU device binds hold.
-  const cells = Math.min(Math.max(64, n), Math.floor((134217728 / 4 - 8) / (l.grid.cap + 1)));
-  const grid = bufferOf(g, site, (8 + cells * (l.grid.cap + 1)) * 4, STORAGE), span = bufferOf(g, site, 24, STORAGE | COPY_DST);
+  // Its items are bound by themselves (gpu-lists.ts), so they start where a
+  // binding may, at a multiple of 256 bytes: `cut`.
+  const most = Math.floor((134217728 / 4 - 8) / (l.grid.cap + 1)), cells = Math.min(Math.ceil((n + 72) / 64), Math.floor((most + 8) / 64)) * 64 - 8, cut = (8 + cells) * 4;
+  const grid = bufferOf(g, site, (8 + cells * (l.grid.cap + 1)) * 4, STORAGE), span = bufferOf(g, site, 48, STORAGE | COPY_DST);
   mine.push(grid, span);
   return { n, bound: [[6, b], [7, grid]], mine, file: (enc, job) => {
     enc.clearBuffer(span);
-    const all: [number, GpuBuf][][] = [[[3, job], [6, b], [9, span]], [[3, job], [8, grid], [9, span]], [[8, grid]], [[3, job], [6, b], [8, grid]], [[8, grid]]];
+    type Bound = [number, { buffer: GpuBuf; offset?: number; size?: number }];
+    const at = (binding: number, buffer: GpuBuf): Bound => [binding, { buffer }];
+    const counts: Bound = [8, { buffer: grid, size: cut }], rows: Bound = [10, { buffer: grid, offset: cut }];
+    const all: Bound[][] = [[at(3, job), at(6, b), at(9, span)], [at(3, job), at(8, grid), at(9, span)], [counts, at(9, span)], [at(3, job), at(6, b), counts, at(9, span), rows], [counts, at(9, span), rows]];
     const an = Math.ceil(n / 64), ac = Math.ceil(cells / 64), size = [an, 1, ac, an, ac];
     const p = enc.beginComputePass();
     passes.forEach((pipe, j) => {
       p.setPipeline(pipe);
-      p.setBindGroup(0, dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: all[j].map(([binding, buffer]) => ({ binding, resource: { buffer } })) }));
+      p.setBindGroup(0, dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: all[j].map(([binding, resource]) => ({ binding, resource })) }));
       p.dispatchWorkgroups(Math.min(size[j], 65535), Math.ceil(size[j] / 65535));
     });
     p.end();

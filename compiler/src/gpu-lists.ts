@@ -17,6 +17,13 @@
 //           cell's atomic count says;
 //   sort    each cell's items back into the list's order, which the
 //           counts, taken in any order, lost.
+// The counts lie side by side, then each cell's items: the two are bound
+// apart, so that only the counts are atomics, and so is a copy of the
+// grid's header. An atomic load every thread makes of one word waits its
+// turn: on a graphics card (an RTX 40) those took two thirds of a liquid's
+// frame of 131,072 grains. The sort is Shell's, a third of the time there
+// of an insertion sort.
+//
 // A cell given more than KERNEL_CAP items, or places that aren't finite,
 // reads every item, as a draw's does: slower, never another answer.
 //
@@ -26,16 +33,18 @@
 import type { Leaf } from "./gpu-draws.ts";
 
 export const KERNEL_CAP = 96;
-// Where a kernel binds its list and the list's grid, and where the grid's
-// passes bind it to write, and the items' span.
-export const LIST_AT = 6, GRID_AT = 7, FILED_AT = 8, SPAN_AT = 9;
+// Where a kernel binds its list and the list's grid; where the grid's
+// passes bind its header and counts to write (the size pass, all of it),
+// the items' span with the header's copy, and the cells' items.
+export const LIST_AT = 6, GRID_AT = 7, FILED_AT = 8, SPAN_AT = 9, ITEMS_AT = 10;
 
 // WGSL reading a grid over list r: the cell of a place, how many items it
 // has, and its k-th. Its header is the columns and rows (0 columns: no
 // grid), the low corner and the cells per unit, words 0 to 5; from word 8
-// each cell's count, then up to `cap` items' places in the list.
-export function gridReads(r: number, binding: number, name: string, cap: number, two: boolean, ok = true): string {
-  const C = cap + 1, word = (k: number) => `bitcast<f32>(${name}[${k}u])`;
+// each cell's count, then up to `cap` items' places in the list; or,
+// `apart`, every cell's count and then every cell's items.
+export function gridReads(r: number, binding: number, name: string, cap: number, two: boolean, ok = true, apart = false): string {
+  const C = cap + 1, count = apart ? `${name}[8u + u32(c)]` : `${name}[8u + u32(c) * ${C}u]`, word = (k: number) => `bitcast<f32>(${name}[${k}u])`;
   const cellOf = (x: string, j: number) => `clamp(i32(floor((${x} - ${word(2 + j)}) * ${word(4 + j)})), 0i, i32(${name}[${j}u]) - 1i)`;
   return `
 @group(0) @binding(${binding}) var<storage, read> ${name}: array<u32>;
@@ -45,14 +54,14 @@ fn lab_grid${r}_cell(x: f32${two ? ", y: f32" : ""}) -> i32 {
 }
 fn lab_grid${r}_count(c: i32) -> i32 {
   if (c < 0i) { return lab_list${r}_len(); }
-  let n = ${name}[8u + u32(c) * ${C}u];
+  let n = ${count};
   if (n > ${cap}u) { return lab_list${r}_len(); }
   return i32(n);
 }
 fn lab_grid${r}_item(c: i32, k: i32) -> i32 {
   if (c < 0i) { return k; }
-  if (${name}[8u + u32(c) * ${C}u] > ${cap}u) { return k; }
-  return i32(${name}[8u + u32(c) * ${C}u + 1u + u32(k)]);
+  if (${count} > ${cap}u) { return k; }
+  return i32(${name}[${apart ? `8u + (arrayLength(&${name}) - 8u) / ${C}u + u32(c) * ${cap}u + u32(k)` : `8u + u32(c) * ${C}u + 1u + u32(k)`}]);
 }`;
 }
 
@@ -61,15 +70,20 @@ fn lab_grid${r}_item(c: i32, k: i32) -> i32 {
 export interface KernelList { cap: number; item: Leaf[]; grid?: { cap: number } }
 
 // The passes filing list 0 into its grid, entries of the kernel's own
-// module (each entry's layout has only what it binds; there the grid's
-// words are atomics). `place` and `reach`: the program's functions of an
-// item; `parts`: a place's numbers as WGSL reads of `q`. The buffer's
+// module (each entry's layout has only what it binds). `place` and
+// `reach`: the program's functions of an item; `parts`: a place's numbers
+// as WGSL reads of `q`. The buffer's
 // length says how many cells fit.
 export function gridPasses(place: string, reach: string, parts: string[], start: string): string {
   const two = parts.length === 2, C = KERNEL_CAP + 1;
   return `
 @group(0) @binding(${FILED_AT}) var<storage, read_write> lab_grid: array<atomic<u32>>;
-@group(0) @binding(${SPAN_AT}) var<storage, read_write> lab_span: array<atomic<u32>, 6>;
+@group(0) @binding(${SPAN_AT}) var<storage, read_write> lab_span: array<atomic<u32>, 12>;
+// The same words as an entry that shares none of them reads them: the
+// header from word 6 of the span's, and the counts.
+@group(0) @binding(${SPAN_AT}) var<storage, read> lab_head: array<u32, 12>;
+@group(0) @binding(${FILED_AT}) var<storage, read_write> lab_counts: array<u32>;
+@group(0) @binding(${ITEMS_AT}) var<storage, read_write> lab_items: array<u32>;
 // A number as a u32 in the same order, 0 below them all: so a maximum
 // starts from a cleared buffer.
 fn lab_key(x: f32) -> u32 { let b = bitcast<u32>(x); return select(b | 0x80000000u, ~b, (b >> 31u) == 1u); }
@@ -81,7 +95,8 @@ ${start}  let it = lab_list0_at(i32(i));
   let p = vec2f(${parts[0]}, ${two ? parts[1] : "0.0"});
   return LabReach(p, abs(${reach}(it)) * 1.0001 + 1.0e-7);
 }
-fn lab_word(k: u32) -> f32 { return bitcast<f32>(atomicLoad(&lab_grid[k])); }
+fn lab_word(k: u32) -> f32 { return bitcast<f32>(lab_head[6u + k]); }
+fn lab_header(k: u32, x: u32) { atomicStore(&lab_grid[k], x); atomicStore(&lab_span[6u + k], x); }
 @compute @workgroup_size(64) fn lab_bounds(@builtin(global_invocation_id) g: vec3u) {
   let i = g.x + g.y * 65535u * 64u;
   if (i >= lab_job.list) { return; }
@@ -94,7 +109,7 @@ fn lab_word(k: u32) -> f32 { return bitcast<f32>(atomicLoad(&lab_grid[k])); }
   atomicMax(&lab_span[4], lab_key(a.r));
 }
 @compute @workgroup_size(1) fn lab_size() {
-  if (lab_job.list == 0u || atomicLoad(&lab_span[5]) != 0u) { atomicStore(&lab_grid[0], 0u); return; }
+  if (lab_job.list == 0u || atomicLoad(&lab_span[5]) != 0u) { lab_header(0u, 0u); return; }
   let lo = vec2f(-lab_unkey(atomicLoad(&lab_span[0])), -lab_unkey(atomicLoad(&lab_span[1])));
   let hi = vec2f(lab_unkey(atomicLoad(&lab_span[2])), lab_unkey(atomicLoad(&lab_span[3])));
   let span = max(hi - lo, vec2f(1.0e-30));
@@ -102,48 +117,54 @@ fn lab_word(k: u32) -> f32 { return bitcast<f32>(atomicLoad(&lab_grid[k])); }
   let side = max(lab_unkey(atomicLoad(&lab_span[4])), ${two ? "sqrt(span.x) * sqrt(span.y / most)" : "span.x / most"});
   let sx = clamp(floor(span.x / side), 1.0, most);
   let sy = ${two ? "clamp(floor(span.y / side), 1.0, floor(most / sx))" : "1.0"};
-  atomicStore(&lab_grid[0], u32(sx));
-  atomicStore(&lab_grid[1], u32(sy));
-  atomicStore(&lab_grid[2], bitcast<u32>(lo.x));
-  atomicStore(&lab_grid[3], bitcast<u32>(lo.y));
-  atomicStore(&lab_grid[4], bitcast<u32>(sx / span.x));
-  atomicStore(&lab_grid[5], bitcast<u32>(${two ? "sy / span.y" : "0.0"}));
+  lab_header(0u, u32(sx));
+  lab_header(1u, u32(sy));
+  lab_header(2u, bitcast<u32>(lo.x));
+  lab_header(3u, bitcast<u32>(lo.y));
+  lab_header(4u, bitcast<u32>(sx / span.x));
+  lab_header(5u, bitcast<u32>(${two ? "sy / span.y" : "0.0"}));
 }
-fn lab_cells() -> u32 { return atomicLoad(&lab_grid[0]) * atomicLoad(&lab_grid[1]); }
+fn lab_cells() -> u32 { return lab_head[6] * lab_head[7]; }
 @compute @workgroup_size(64) fn lab_clear(@builtin(global_invocation_id) g: vec3u) {
-  if (g.x < lab_cells()) { atomicStore(&lab_grid[8u + g.x * ${C}u], 0u); }
+  if (g.x < lab_cells()) { lab_counts[8u + g.x] = 0u; }
 }
 @compute @workgroup_size(64) fn lab_file(@builtin(global_invocation_id) g: vec3u) {
   let i = g.x + g.y * 65535u * 64u;
-  let sx = i32(atomicLoad(&lab_grid[0]));
+  let sx = i32(lab_head[6]);
   if (i >= lab_job.list || sx == 0i) { return; }
   let a = lab_reach(i);
-  let last = vec2i(sx - 1i, i32(atomicLoad(&lab_grid[1])) - 1i);
+  let last = vec2i(sx - 1i, i32(lab_head[7]) - 1i);
   let lo = vec2f(lab_word(2u), lab_word(3u));
   let scale = vec2f(lab_word(4u), lab_word(5u));
   let first = clamp(vec2i(floor((a.p - a.r - lo) * scale)), vec2i(0i), last);
   let past = clamp(vec2i(floor((a.p + a.r - lo) * scale)), vec2i(0i), last);
   for (var y = first.y; y <= past.y; y++) {
     for (var x = first.x; x <= past.x; x++) {
-      let c = 8u + u32(y * sx + x) * ${C}u;
-      let k = atomicAdd(&lab_grid[c], 1u);
-      if (k < ${KERNEL_CAP}u) { atomicStore(&lab_grid[c + 1u + k], i); }
+      let c = u32(y * sx + x);
+      let k = atomicAdd(&lab_grid[8u + c], 1u);
+      if (k < ${KERNEL_CAP}u) { lab_items[c * ${KERNEL_CAP}u + k] = i; }
     }
   }
 }
 @compute @workgroup_size(64) fn lab_sort(@builtin(global_invocation_id) g: vec3u) {
   if (g.x >= lab_cells()) { return; }
-  let c = 8u + g.x * ${C}u;
-  let n = atomicLoad(&lab_grid[c]);
-  if (n > ${KERNEL_CAP}u) { return; }
+  let c = g.x * ${KERNEL_CAP}u;
+  let n = lab_counts[8u + g.x];
+  if (n < 2u || n > ${KERNEL_CAP}u) { return; }
   var xs: array<u32, ${KERNEL_CAP}>;
-  for (var i = 0u; i < n; i++) {
-    let x = atomicLoad(&lab_grid[c + 1u + i]);
+  for (var i = 0u; i < n; i++) { xs[i] = lab_items[c + i]; }
+${[23, 10, 4, 1].map((h) => `  for (var i = ${h}u; i < n; i++) {
+    let x = xs[i];
     var j = i;
-    while (j > 0u && xs[j - 1u] > x) { xs[j] = xs[j - 1u]; j--; }
+    while (j >= ${h}u) {
+      let y = xs[j - ${h}u];
+      if (y < x) { break; }
+      xs[j] = y;
+      j -= ${h}u;
+    }
     xs[j] = x;
   }
-  for (var i = 0u; i < n; i++) { atomicStore(&lab_grid[c + 1u + i], xs[i]); }
+`).join("")}  for (var i = 0u; i < n; i++) { lab_items[c + i] = xs[i]; }
 }
 `;
 }

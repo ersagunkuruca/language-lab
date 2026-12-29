@@ -226,6 +226,21 @@ grains. Now a kernel may capture one list too (gpu-lists.ts):
   the items in the list's order, and a fold may depend on it. Filing by
   atomic counts is Simon Green's (*Particle Simulation using CUDA*,
   NVIDIA, 2010).
+- **What filing costs (G34, 2026-12-29).** Timed pass by pass on an RTX 40
+  card, 131,072 grains took 20 ms a frame of eight steps (43 frames a
+  second on the page), 16 of them filing the grid. Every thread read the
+  grid's header with atomic loads, which wait for one another on one word.
+  Now the passes read a copy of the header that isn't atomic, only the
+  cells' counts are atomics, side by side, and Shell's sort (Donald Shell,
+  1959) orders a cell instead of an insertion sort:
+
+  | ms a frame | before | plain loads | and Shell's sort |
+  | --- | --- | --- | --- |
+  | 131,072 grains | 20.0 | 8.7 | 6.4 |
+  | 524,288 grains | 122.7 | 31.3 | 24.9 |
+
+  The grains are the same bit for bit. Of the 6.4 ms, 2.8 sort, 1.0 file
+  and 2.4 are the liquid's two maps.
 - **A cell holds 96 items.** One with more, or places that aren't finite,
   reads every item: slower, never another answer.
 - **Several runs a tick.** A tick may dispatch without waiting while at

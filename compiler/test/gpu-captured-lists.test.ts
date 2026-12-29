@@ -47,6 +47,9 @@ test("the liquid's step is a sure kernel reading the grains it captured by a gri
   const k = kernels[resident.sites[0]];
   assert.equal(k.sure, true);
   assert.ok(k.words?.list?.grid);
+  // No thread an item or a cell reads the grid with an atomic load: on a
+  // graphics card those took most of a liquid's frame (G34).
+  assert.doesNotMatch(k.wgsl, /atomicLoad\(&lab_grid/);
   // The captured list crosses as no words of the captures.
   assert.deepEqual(k.words.caps[k.words.list.cap], []);
   // Its square roots are only close to the CPU's, so it is a person's to hold.
