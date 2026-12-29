@@ -110,6 +110,10 @@ export function answeredStill(given: Prepared, out: Prepared & Told, of: Iterabl
 const under = (code: Code, d: Id): Node[] => subtreeKept(code, d).map((id) => code.nodes[id]);
 const sameNodes = (a: Node[], b: Node[]) => a.length === b.length && a.every((n, i) => n === b[i] || sameValue(n, b[i]));
 
+// Stages and definitions whose last small run wasn't used, and for how many
+// more edits none is tried.
+const inVain = keptMap<string, number>();
+
 // The answer for `now`, given the one for `was`; or why not.
 function again(place: string, { given: was, out, firsts, read }: Kept, now: Prepared, roots: Id[], run: (p: Prepared, roots: Id[]) => Prepared & Told, how: How): (Prepared & Told) | string {
   const { code, info } = now;
@@ -147,6 +151,11 @@ function again(place: string, { given: was, out, firsts, read }: Kept, now: Prep
   // taken now (below).
   if (firsts.takenRead.has(at)) return "a first taken read it";
   const holding = firsts.read.has(at) ? [...firsts.holding].filter((d) => d !== at && code.nodes[d] && dependenciesOfAll(code, [d]).has(at)) : [];
+  // (A small run whose answer couldn't be used: the definition's next few
+  // edits don't pay for another, and then one tries again.)
+  const tried = `${place} ${at}`, left = inVain.get(tried);
+  if (left) { inVain.set(tried, left - 1); return "in vain the last time"; }
+  inVain.set(tried, 3);
   const r = onSmall(place, now, [at, ...holding], run);
   if (!r) return "a step stopped";
   if (firstsRead.whole) return "a first left for a problem elsewhere";
@@ -164,7 +173,7 @@ function again(place: string, { given: was, out, firsts, read }: Kept, now: Prep
   // What it no longer refers to: reached some other way, or gone.
   const gone = wasTo.filter((t) => !wasOwn.has(t) && !to.has(t));
   if (gone.length && typeof made !== "string") { const reached = dependenciesOfAll(made.code, roots), owner = ownerOfTypeParts(made.code); if (gone.some((t) => !reached.has(owner.get(t) ?? t))) return "it reaches less"; }
-  if (typeof made !== "string") tracks.set(made.code, { over: out.code, edited });
+  if (typeof made !== "string") { tracks.set(made.code, { over: out.code, edited }); inVain.delete(tried); }
   return made;
 }
 
