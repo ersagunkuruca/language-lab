@@ -593,6 +593,12 @@ or `red`, `green` and `blue`. The parts map like this:
   the ray marcher's `march` and `shadow` count their steps in Ints and have
   no `Diverge`; since C166 `colour` is `first(trace(…), else magenta)`
   with no budget at all.
+- A division by 0, a root of a negative number and a logarithm of 0 give an
+  infinity or NaN on a GPU. Written right in a `first`'s search they are
+  asked about, so `divided or(a, b, c)` is c where b is 0 (I5005): an `if`
+  where there is one of them, the flag where there are more. In a definition
+  the search calls they aren't (C166b), which keeps WGSL's `length` and
+  `normalize`; a program that needs the fallback writes it at the division.
 - `pow` goes through a small function, because WGSL's `pow` is undefined
   for a negative base. GPUs compute in f32, and WGSL promises `sin` and
   `cos` only to within 2⁻¹¹, so results are close to the evaluator's

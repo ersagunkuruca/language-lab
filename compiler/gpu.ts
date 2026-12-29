@@ -30,7 +30,7 @@ import { represent } from "../ters/src/lang/represent.ts";
 import { infer } from "../ters/src/lang/infer.ts";
 import { emitWgsl, type ShaderFunc } from "./src/wgsl.ts";
 import { load } from "./src/program.ts";
-import { area, corners, ints, parts, pga, shaderArrays, vectors } from "./src/fixtures.ts";
+import { area, corners, ints, noAnswers, parts, pga, shaderArrays, vectors } from "./src/fixtures.ts";
 
 const first = (xs: Iterable<Value>) => { for (const x of xs) return x; };
 const TRUE = "std.bool.true", FALSE = "std.bool.false";
@@ -93,6 +93,11 @@ const cases: Case[] = [
     const p = shaderArrays();
     const at = [[-1], [0], [1], [2], [3], [4], [5]];
     return { label: "arrays of a fixed size", code: p.code, info: p.info, names: p.names, roots: [p.palette, p.grow, p.pick, p.nothing], shader: true, inputs: (f) => (f.name === "grow" ? [[0], [1.5], [-3]] : at) };
+  })(),
+  (() => {
+    // Divisions by 0, roots and logarithms with no answer (I5005): the fallback.
+    const p = noAnswers();
+    return { label: "no answer in a search", code: p.code, info: p.info, names: p.names, roots: p.roots, shader: true };
   })(),
 ];
 
