@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { loadProgram } from "../../ters/src/lang/load.ts";
-import { isCall, nodesOfKind, onLayer, parentOf, refsTo, replace, subtree, type Code, type Id } from "../../ters/src/model.ts";
+import { copyNodes, holdsAll, isCall, nodesCutFrom, nodesOfKind, onLayer, parentOf, refsTo, replace, subtree, type Code, type Id } from "../../ters/src/model.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
 import { INT, NUMBER } from "../../ters/src/lang/types.ts";
 import { forgetLibraryChecks, typedBodies } from "../../ters/src/lang/infer.ts";
@@ -76,4 +76,15 @@ test("an edit of a definition that divides types no more of the library's bodies
   }
   assert.ok(editedAgain.stood > stood, JSON.stringify(editedAgain));
   assert.ok(typedBodies(layer).size < before + 20, `${typedBodies(layer).size} of ${all} typed after the edits, ${before} before`);
+});
+
+// Asked for each of the library's nodes, the edited definition's program was
+// made again with all 53,000 in it, and stayed so for every later edit
+// (typeset, notebook).
+test("whether a cut-out program holds the library is known without asking for the library", () => {
+  const missed = new Set<Id>(), d = own.find((x) => p.code.nodes[x]?.kind === "def")!;
+  const cut = nodesCutFrom(p.code.nodes, subtree(p.code, d), (id) => void missed.add(id));
+  assert.equal(holdsAll(p.code.nodes, LIBRARY.code.nodes), true);
+  for (const nodes of [cut, copyNodes(cut)]) assert.equal(holdsAll(nodes, LIBRARY.code.nodes), false);
+  assert.equal(missed.size, 0);
 });
