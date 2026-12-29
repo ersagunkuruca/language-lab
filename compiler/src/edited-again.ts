@@ -11,7 +11,8 @@
 // not, off the whole program. A search that reaches the edited definition is
 // in the small program too. A stage that made one definition of another's
 // body says so (bodies-read.ts). The whole program is run again when: the
-// edited definition's body was so read; a first was taken, or may be; the edited
+// edited definition's body was so read; a first taken read it, one is taken
+// now, or the searches that reach it reach most of the program; the edited
 // definition's type differs, or lets it choose, or a number type in it is
 // open (others may use copies of it at their types); the steps made a
 // definition for it; or it refers to other things than before, so that
