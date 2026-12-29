@@ -267,7 +267,7 @@ export function gpuMaps(ir: CoreIR, close: "all" | ReadonlySet<Id> = closeHeld, 
         const start = `${fuel ? "  lab_fuel = 1.0e30;\n" : ""}${none ? "  lab_none = false;\n" : ""}`;
         const parts = g ? (g.dims === 2 ? [0, 1].map((j) => leafAt("q", g.at, [j], sh.structs)) : ["q"]) : [];
         const passes = filed ? gridPasses(g!.place, g!.reach, parts, start) : undefined;
-        const reads = !g ? "" : filed ? gridReads(0, GRID_AT, "lab_gridr0", KERNEL_CAP, g.dims === 2) : null;
+        const reads = !g ? "" : filed ? gridReads(0, GRID_AT, "lab_gridr0", KERNEL_CAP, g.dims === 2, true, true) : null;
         if (reads === null) continue;
         out[m.site] = { how: m.how, result: "words", caps: [], words: { item: leaves[0]!, caps: leaves.slice(1) as Leaf[][], out: outs, ...(list ? { list: { cap: list.cap, item: listLeaves!, ...(passes ? { grid: { cap: KERNEL_CAP } } : {}) } } : {}) }, wgsl: sh.wgsl + recordKernel(entry, fuel, none, item, caps, result, outs, sh.structs, m.made, list && list.item, reads) + (passes ?? ""), ...(why ? { close: why } : {}), ...(m.made ? { made: true as const } : {}), ...(!fuel && (!none || !f.partial) ? { sure: true as const } : {}) };
         continue;
