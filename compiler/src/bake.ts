@@ -49,6 +49,11 @@ const AGAIN = 16;
 // numbers, Peano Nat, spent 2 s at 4M, I315),
 // counted as a page's budget is (OutOfSteps).
 const BUDGET = 250_000, TOTAL = 1_000_000;
+// How deep a run may go before the machine takes over (run.ts deepest):
+// well before JavaScript's stack is full, so the same run is the same work
+// each time (I3001: waiting's list was one time worked out in 48,571, one
+// time not in 250,000).
+const DEEPEST = 400;
 
 // `reads`: the nodes whose values the runs could read, each candidate's and
 // those of every definition it reaches (an edit of a number elsewhere
@@ -131,24 +136,67 @@ export function bakeCalls(code: Code, info: Info, names: Names): { code: Code; b
   for (const { id } of found) for (const x of subtree(code, id)) reads.add(x);
   for (const d of dependenciesOfAll(code, found.map((f) => f.id))) if (nodes[d]?.kind === "def") { readBody(d); for (const x of subtreeKept(code, d)) reads.add(x); }
 
-  let work = 0;
-  const runner = makeRunner(code, info, { print: () => {}, names, entered: () => { if (++work > limit) throw new OutOfSteps(); } });
-  let limit = 0, spent = 0;
+  // Each by an evaluator of its own, and each charged in full for every
+  // definition's value it uses, once: one asking for a value another had
+  // made would else count less, and an edit runs only those it reaches, so
+  // what is baked would differ from a fresh compile's (I3001). The values
+  // are made once: what one took itself (`took`) and the others it uses
+  // are kept with it.
+  type Made = { took: number; uses: Set<Made>; value?: Value };
+  const values = new Map<Id, Made>();
+  let work = 0, t0 = 0, charged = 0, limit = 0, spent = 0;
+  let paid = new Set<Made>();
+  const did = () => work + evaluatorTicks() - t0;
+  // The values being made, innermost last: the count as each was begun, and
+  // how much of the count since is of the values it uses.
+  type Making = { from: number; others: number; uses: Set<Made> };
+  let making: Making[] = [];
+  const pay = (m: Made) => { if (paid.has(m)) return; paid.add(m); charged += m.took; if (making.length) making.at(-1)!.others += m.took; for (const u of m.uses) pay(u); };
+  const valuing = (d: Id, on: boolean) => {
+    if (on) { making.push({ from: did() + charged, others: 0, uses: new Set() }); return; }
+    const { from, others, uses } = making.pop()!, up = making.at(-1), all = did() + charged - from;
+    if (did() + charged > limit) return; // stopped in it, or about to be
+    const m = values.get(d) ?? { took: all - others, uses };
+    values.set(d, m);
+    // (Made again for a use of its own, as one with a function in it is,
+    // after a value that uses it was charged for it.)
+    const again = paid.has(m) ? all - others : 0;
+    charged -= again;
+    paid.add(m);
+    if (up) { up.others += all - again; up.uses.add(m); }
+  };
+  const shared = {
+    get: (t: NodeOf<"def">) => {
+      const m = values.get(t.id);
+      if (m?.value === undefined) return undefined;
+      making.at(-1)?.uses.add(m);
+      pay(m);
+      if (did() + charged > limit) throw new OutOfSteps();
+      return m.value;
+    },
+    set(t: NodeOf<"def">, value: Value) { const m = values.get(t.id); if (m) m.value = value; return this as never; },
+  };
+  const runner = () => makeRunner(code, info, { print: () => {}, names, deepest: DEEPEST, shared, valuing, entered: () => { if (++work + charged > limit) throw new OutOfSteps(); } });
   const out: Code = { nodes: copyNodes(nodes), defs: code.defs };
   const baked: Id[] = [];
   for (const { id, again } of found) {
     if (spent >= TOTAL) break;
-    const t0 = evaluatorTicks();
-    work = 0;
+    t0 = evaluatorTicks();
+    work = charged = 0;
+    paid = new Set();
+    making = [];
     limit = Math.min(BUDGET, TOTAL - spent);
     let v: Value;
     try {
-      v = withSteps(Number.MAX_SAFE_INTEGER, () => runner.ev(id, new Map()).next().value as Value, () => work + evaluatorTicks() - t0 > limit);
+      v = withSteps(Number.MAX_SAFE_INTEGER, () => runner().ev(id, new Map()).next().value as Value, () => did() + charged > limit);
     } catch { spent += limit; continue; }
-    const did = work + evaluatorTicks() - t0;
-    spent += did;
+    const whole = did() + charged;
+    // (The limit is asked every so many steps of a count that goes on from
+    // run to run, so one just past it may have ended first.)
+    if (whole > limit) { spent += limit; continue; }
+    spent += did();
     const made = written(v, nodes);
-    const saved = did * (again ? AGAIN : 1);
+    const saved = whole * (again ? AGAIN : 1);
     if (!made || made.size > MAX_SIZE || saved < LEAST || saved < WORK_PER_NODE * made.size) continue;
     for (const n of made.nodes) out.nodes[n.id] = n;
     out.nodes[id] = { ...made.root, id } as Node;

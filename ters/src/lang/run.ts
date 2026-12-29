@@ -279,6 +279,12 @@ export interface Runtime {
   // values it's called with (the editor seeds a definition's Run with them).
   // `copy`: the lambda entered, when it's a copy at another number type.
   entered?: (lambda: Id, args: Value[], copy: Id) => void;
+  // How many calls and levels of a fold deep a run may go on JavaScript's
+  // stack before the machine takes over. Without one it goes until the
+  // stack is full, which comes sooner or later as the engine has optimized
+  // the code, so the work a run takes differs from one time to the next
+  // (bake.ts weighs it).
+  deepest?: number;
   // Told when a definition's value starts and stops being worked out, the
   // first time it is asked for (a constant: mnist-page's digits, made from
   // 74 KB of text once and kept).
@@ -306,7 +312,7 @@ export interface Runtime {
 // run that made it. relate takes it too, for the evaluator it runs known
 // calls with. agreement.test.ts gives one to both (glider-page's `land`
 // takes over a minute to make).
-export type Shared = Map<NodeOf<"def">, Value>;
+export type Shared = Pick<Map<NodeOf<"def">, Value>, "get" | "set">;
 // Whether a value is data all through, with no function in it. With a stack
 // of its own, as a long list is (I357).
 const onlyData = (v: Value): boolean => {
@@ -794,6 +800,10 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
   // either, so its world builtins and operations stop the run too, before
   // they act.
   let directDepth = 0;
+  // How many calls and levels of a fold deep on JavaScript's stack, and how
+  // many it may be (Runtime.deepest).
+  let deep = 0;
+  const deepest = rt.deepest ?? Infinity;
   // The `with fuel` a direct run spends from (L281c): each call into a
   // definition that may not end spends one, as on the machine. Running out
   // stops the run, and the machine runs the call again from the fuel there
@@ -832,7 +842,9 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
     // What the call gives, and the part still to fill in it, if any.
     let result: Value = 0, hole: Data | null = null, at = 0, moved = false;
     directDepth++;
+    deep++;
     try {
+      if (deep > deepest) throw NEED;
       while (true) {
         // A page's deadline, where no step is spent: a definition that
         // ends (no steps to count) still asks it every so many calls, as
@@ -873,7 +885,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
       if (stops && moved && resumable && !hole) throw new ResumeAt(c, args);
       throw e;
     }
-    finally { directDepth--; }
+    finally { directDepth--; deep--; }
   };
   // Whether a lambda's row has Abort (an abort in its direct run goes to the machine).
   const aborting = new Map<Id, boolean>();
@@ -1102,6 +1114,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
         return (env) => {
           const arms = foldArms(n);
           const go = (d: Data): Value => {
+            if (++deep > deepest) throw NEED;
             const arm = arms.get(d.tag)!, kids = kidsOf(arm, d), m = kids.kids.length;
             const rs = new Array<Value>(m);
             for (let i = 0; i < m; i++) rs[i] = go(kids.kids[i]);
@@ -1110,11 +1123,13 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
             for (let k = 0; k < arm.rec.length; k++) inner = { b: arm.arm.results[arm.rec[k]]!, v: folded[k], up: inner };
             let body = bodies.get(arm.arm.id);
             if (!body) bodies.set(arm.arm.id, (body = compiledOf(arm.arm.body)));
-            return body(inner);
+            const v = body(inner);
+            deep--;
+            return v;
           };
-          const d = (scrutinee ??= compiledOf(n.scrutinee))(env) as Data;
+          const d = (scrutinee ??= compiledOf(n.scrutinee))(env) as Data, at = deep;
           seen?.([d]);
-          return go(d);
+          try { return go(d); } finally { deep = at; }
         };
       }
       default: return (env) => single(run((m) => m.eval(id, env)));
@@ -1149,6 +1164,11 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
   };
   // The values of a call, each given to k in the order the machine finds them.
   const callSearch = (f: Value, args: Value[], k: K): boolean => {
+    if (deepest === Infinity) return searchCall(f, args, k);
+    deep++;
+    try { if (deep > deepest) throw NEED; return searchCall(f, args, k); } finally { deep--; }
+  };
+  const searchCall = (f: Value, args: Value[], k: K): boolean => {
     // A page's deadline here too: a search through definitions that end
     // spends no step and runs no machine (Countdown's view, 0.5 s before
     // its first ask; Check main 11-23 saw 2.4 s).
@@ -1979,10 +1999,12 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
           // spends none, and what may fail runs directly only without one.
           // First asked for inside a fuel, glider-page's land took twice as
           // long (I9070). One that may not end is still the fuel's to stop.
-          const around = ambient, was = directFuel;
+          // (As deep as if asked for from outside, wherever it is: Runtime.deepest.)
+          const around = ambient, was = directFuel, at = deep;
+          deep = 0;
           if (!info.divergent.has(target)) { ambient = null; directFuel = null; }
           rt.valuing?.(target, true);
-          try { for (const v of run((m) => m.eval(t.body!, null))) { defs.set(target, v); if (typeof v === "function") defOf.set(v, target); break; } } finally { rt.valuing?.(target, false); ambient = around; directFuel = was; }
+          try { for (const v of run((m) => m.eval(t.body!, null))) { defs.set(target, v); if (typeof v === "function") defOf.set(v, target); break; } } finally { rt.valuing?.(target, false); deep = at; ambient = around; directFuel = was; }
           // A library definition with a host way runs it (library/hosts.ts).
           const jet = rt.libraryHosts === false ? undefined : pureHosts[target], self = defs.get(target);
           if (jet && typeof self === "function") { const j = jet(self as Fn); defs.set(target, j); defOf.set(j, target); pureJets.add(j); }
