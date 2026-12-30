@@ -3079,7 +3079,7 @@ int main(int argc, char **argv) {
   function opened(f: SFunc, i: number, isCounted: (j: number) => boolean): Map<number, Open> {
     const all = new Map<number, Open>();
     f.params.forEach((t, j) => {
-      if (!isArray(t) || !isCounted(j)) return;
+      if (!isArray(t)) return;
       let puts = 0, reads = 0, kept = true, alone = true;
       const mine = (e: SExpr) => e.k === "local" && e.i === j;
       // The array replaced any number of times, from j.
@@ -3119,7 +3119,8 @@ int main(int argc, char **argv) {
         return ks.some((k, n) => again(k, uses(...ks.filter((_, m) => m !== n))));
       };
       if (alone && again(f.body, false)) alone = false;
-      if (puts || (reads && kept && t.item === "int")) all.set(j, { a: t.index, alone });
+      // (One the loop was lent is only read: a replace of it copies.)
+      if (isCounted(j) ? puts || (reads && kept && t.item === "int") : !puts && reads && kept && t.item === "int") all.set(j, { a: t.index, alone });
     });
     return all;
   }
@@ -3648,12 +3649,13 @@ int main(int argc, char **argv) {
             const j = e.args[0].i;
             // The position checked here, so that a read past the end leaves
             // at once and the others ask nothing of lab_st (fannkuch).
-            if (get[1] === "at" && !lowered.int32) {
+            // (A get's position is known to be inside.)
+            if ((get[1] === "at" || (get[1] === "get" && open.has(j) && (!isCounted(j) || after.has(j)))) && !lowered.int32) {
               const fn = `array.${open.has(j) ? "itemOpen" : "itemb"}.a${get[2]}`, t = rtType(e.fn);
               arrayFns.add(fn);
               let k = index(e.args[1], pre, d, after);
               if (!/^(p\d+|l\d+|INT64_C\(-?\d+\))$/.test(k)) { const v = temp("i64"); pre.push(`${d}${v} = ${k};`); k = v; }
-              pre.push(`${d}if (LAB_RARE((uint64_t)${k} >= ${local(j)}.n)) {`, ...none(d + "  ", after), `${d}}`);
+              if (get[1] === "at") pre.push(`${d}if (LAB_RARE((uint64_t)${k} >= ${local(j)}.n)) {`, ...none(d + "  ", after), `${d}}`);
               return stated(`${cName(fn)}(${[local(j), ...(open.has(j) ? [`o${j}`] : []), k].join(", ")})`, t, pre, d);
             }
             const fb = `array.${get[1] === "get" ? "getb" : get[1] === "at" ? "atb" : "lengthb"}.a${get[2]}`;
@@ -4109,7 +4111,10 @@ int main(int argc, char **argv) {
       if (to === "return" && e.k === "call" && e.fn === i && e.tail) {
         // The loop's next round: every new value computed before any is set.
         const xs = args(e.args, pre, d, after);
-        const ts = xs.map((x, j) => (x === `p${j}` ? null : { t: temp(f.params[j]), x, j }));
+        // (One the loop was lent, handed on as it is, is where it was, also
+        // where it was read into a temp before the others.)
+        const same = (x: string, j: number) => x === `p${j}` || (!isCounted(j) && e.args[j].k === "local" && (e.args[j] as { i: number }).i === j);
+        const ts = xs.map((x, j) => (same(x, j) ? null : { t: temp(f.params[j]), x, j }));
         for (const t of ts) if (t) pre.push(`${d}${t.t} = ${t.x};`);
         for (const t of ts) if (t) pre.push(`${d}p${t.j} = ${t.t};`);
         for (const t of ts) if (t && open.has(t.j)) pre.push(`${d}o${t.j} = lab_array_open_a${open.get(t.j)!.a}(p${t.j});`);

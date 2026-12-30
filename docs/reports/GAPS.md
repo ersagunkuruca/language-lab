@@ -7650,6 +7650,7 @@ As causes are taken out in the compiler itself (Ters, one core):
 | and RP5 (I2023) | 0.72 s | 19 s |
 | and RP7 (I2025) | 0.67 s | |
 | and RP4's calls (I2027), RP3 (I3006) | 0.33 s | 2.5 s (1.3 s on four cores) |
+| and Ints asked about once (I2028) | 0.23 s | 1.6 s (0.98 s on four cores) |
 
 (Sized on another input of the same shape, in a version of the program that
 writes its zeros as the map in RP5 and its answers through an array. Its
@@ -7679,8 +7680,15 @@ search took as long.)
   array that something else still held, though nothing read it again, so
   all the counts were copied for each tag. Now the Map keeps its lists as
   arrays too, and nothing is copied.
-- **RP4. The loop over the counts** is two functions calling each other last,
-  and at each place counts the array up and down and checks every Int's kind.
+- **RP4 (I2027, done). The loop over the counts** is functions calling each
+  other last, each kept apart because its type says it may run for ever. C
+  now asks what they do instead, and makes them one loop. What is left in it
+  and in the counting is asking of each Int whether it is a small one. A loop
+  now asks once how an array's Ints are kept (I2028). Both loops over plain
+  bytes, by hand, would take the whole run from 1.9 to 1.2 s, where I2028
+  gets to 1.57: that needs loops made twice, for small Ints and for any.
+- **Zeros again (I2026, done).** With the lists of RP3 kept as arrays, `copies`
+  made an array an item at a time, past RP5: 4.2 to 2.9 s.
 - **RP5 (I2023, done). `array of(copies(n, 0))`** and `array of(map(range(n), (i) => 0))`
   add one item at a time, though the length is known.
 - **RP6 (I2024, done by I3006). A map that gives a list is never shared among the cores** (scalar.ts:
