@@ -7703,6 +7703,52 @@ search took as long.)
   list (compiler/src/character-maps.ts leaves the library's own maps alone)
   gave 1 to 2% on C and WebAssembly and wasn't kept.
 
+**What is left (2026-12-30, after RP1 to RP7).** At 20,000 posts on one core
+Ters takes 1.65 s and the C by hand 0.29 s. A clock around each stage of
+both, with the bytes that come out the same in every run below:
+
+| stage | Ters | C by hand |
+|---|---|---|
+| reading the JSON | 0.16 s | 0.006 s |
+| the posts out of it | 0.01 s | |
+| counting shared tags (358 million counts) | 0.54 s | 0.14 s |
+| the best five of each | 0.34 s | 0.11 s |
+| the answers as JSON values | 0.05 s | |
+| writing them (17 MB) | 0.44 s | 0.005 s |
+| freeing that JSON | 0.04 s | |
+
+Each cause taken out by hand in the C that Ters makes:
+
+| cause | stage before | after | of the whole run |
+|---|---|---|---|
+| RP8. Writing JSON looks at each character through a list | 0.44 s | 0.17 s | 16% |
+| RP9. and joins each value's text into the one around it | 0.17 s | 0.06 s | 7% |
+| RP10. Counting asks at each step how both arrays are kept and whether each Int is small | 0.54 s | 0.26 s | 18% |
+| RP11. The best five asks the same | 0.34 s | 0.19 s | 9% |
+| RP12. Reading a JSON text puts it together from its characters | 0.16 s | 0.075 s | 5% |
+| RP13. Each place where blanks may stand makes a cell | 0.075 s | 0.057 s | 1% |
+| RP14. The JSON is freed before the program ends | 0.04 s | 0 | 3% |
+
+All of them together: 1.65 to 0.68 s, 2.4 times the C.
+
+- **RP8** corrects what RP7 says above, that little more is to be had. The walk
+  tried there still made a call and joined a text for each character. Here a
+  text with nothing to escape is copied whole. Keeping the walk but adding
+  each answer to one buffer with no list gets to 0.21 s, half of the stage.
+- **RP10 and RP11, loops made twice.** One loop for arrays of small Ints and
+  one for any would do it. To see who else would gain, every program was
+  built with each Int taken to be small, which is more than such loops could
+  give. Of the 112 that build natively and still print the same, 13 run at
+  least 10% fewer instructions. Of the 13 programs timed, 7 were 10% faster
+  or more: fannkuch 26%, pond 25%, scan 17%, swarm and pack 13%, greenhouse
+  11%, typeset 10%. With the questions taken out of loops
+  only, and those loops split by how the array is kept (gcc's
+  -funswitch-loops), related posts gains 11% and fannkuch 20%, scan 5%,
+  greenhouse 3%, pond 2% and swarm nothing: their questions are in calls, not
+  in the loops. Loops that ask about whole numbers are 5% of the machine code
+  of all the programs together, and 40% of fannkuch's, so that is about how
+  much would be added. Not built: two programs of ours gain.
+
 Writing the program also showed two messages that point the wrong way. When
 `first(x)` was meant as a search, with its `else` left out, it was read as a
 pair's first, and the error came two definitions later as "nothing fits
