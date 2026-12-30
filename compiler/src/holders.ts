@@ -307,6 +307,11 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   // And which it only reads or gives back part of (lends to its answer):
   // the caller still holds it, and the answer shares it.
   const lends = reads.map((r) => [...r]);
+  // And of a record it lends, which fields the answer may hold (null: it
+  // may hold the record itself, or it isn't known which): the others are
+  // still only the caller's (OB1: `side of(b, s)` gives one of an order
+  // book's sides, and the table of live orders beside them isn't shared).
+  const lentFields: (Set<number> | null)[][] = reads.map((r) => r.map(() => new Set<number>()));
   // Each function's locals (whole) and record locals' fields used once.
   const once = funcs.map((g) => g.locals.map(() => true));
   const fieldOnce = funcs.map(() => new Map<string, boolean>());
@@ -328,12 +333,12 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   // What callers read of a function, as text, until it changes.
   const lentAs: (string | undefined)[] = [];
   const bits = (xs: boolean[]) => xs.map(Number).join("");
-  const lending = (c: number): string => (lentAs[c] ??= funcs[c] ? `${bits(dead[c])}.${bits(reads[c])}.${bits(lends[c])}.${[...capGiven[c]].sort((a, b) => a - b).join("+")}` : "");
+  const lending = (c: number): string => (lentAs[c] ??= funcs[c] ? `${bits(dead[c])}.${bits(reads[c])}.${bits(lends[c])}.${lentFields[c].map((x) => (x ? [...x].sort((a, b) => a - b).join("+") : "*")).join()}.${[...capGiven[c]].sort((a, b) => a - b).join("+")}` : "");
   // One function's uses, from its body and what the functions it calls do
   // with what they are given: its locals (and fields) used more than once,
   // the makes giving their record away, its captures given away, and its
   // locals given away or lent to its answer.
-  type Uses = { off: Set<number>; offF: Set<string>; made: Set<SExpr>; caps: Set<number>; given: Set<number>; lent: Set<number> };
+  type Uses = { off: Set<number>; offF: Set<string>; made: Set<SExpr>; caps: Set<number>; given: Set<number>; lent: Set<number>; lentOf: Map<number, Set<number>> };
   const linear = (self: number) => {
     const f = facts(self), u = f.at(`uses ${f.named.fns.map(lending).join()}`, () => usesOf(self));
     u.off.forEach((i) => { once[self][i] = false; });
@@ -341,13 +346,16 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
     u.made.forEach((e) => madeGiven.add(e));
     u.caps.forEach((i) => { if (!capGiven[self].has(i)) { capGiven[self].add(i); spread = true; } });
     funcs[self].params.forEach((_, j) => {
-      if (reads[self][j] && (u.given.has(j) || u.lent.has(j))) { reads[self][j] = false; spread = true; }
+      if (reads[self][j] && (u.given.has(j) || u.lent.has(j) || u.lentOf.has(j))) { reads[self][j] = false; spread = true; }
       if (lends[self][j] && u.given.has(j)) { lends[self][j] = false; spread = true; }
+      const known = lentFields[self][j], now = u.lentOf.get(j);
+      if (known && u.lent.has(j)) { lentFields[self][j] = null; spread = true; }
+      else if (known && now) for (const f of now) if (!known.has(f)) { known.add(f); spread = true; }
     });
     if (spread) lentAs[self] = undefined;
   };
   const usesOf = (self: number): Uses => {
-    const g = funcs[self], u: Uses = { off: new Set(), offF: new Set(), made: new Set(), caps: new Set(), given: new Set(), lent: new Set() };
+    const g = funcs[self], u: Uses = { off: new Set(), offF: new Set(), made: new Set(), caps: new Set(), given: new Set(), lent: new Set(), lentOf: new Map() };
     // State on a path: locals given away whole, and fields given away.
     // What a path added is logged, so the arms of a match each start from
     // the state before it without copying it.
@@ -459,11 +467,13 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
     // and a number, a Bool or a text never: `first` of a set of texts only
     // reads the set; of a set of records, it lends it to its answer.
     const gives = (e: SExpr, m: 0 | 1 | 2): void => {
-      const by = (x: number): 0 | 1 | 2 => (given.has(x) ? 2 : lent.has(x) ? 1 : 0);
+      const by = (x: number): 0 | 1 | 2 => (given.has(x) ? 2 : lent.has(x) || u.lentOf.has(x) ? 1 : 0);
+      const lentPart = (x: number, f: number) => { let fs = u.lentOf.get(x); if (!fs) u.lentOf.set(x, (fs = new Set())); fs.add(f); };
       switch (e.k) {
         case "local": if (m && !plain(g.locals[e.i])) (m === 2 ? given : lent).add(e.i); return;
         case "get": case "field": {
           const t = e.k === "get" ? e.t.fields[e.i]?.t : e.t.cases[e.c]?.fields[e.i]?.t;
+          if (e.k === "get" && e.rec.k === "local" && m === 1) { if (!plain(t)) lentPart(e.rec.i, e.i); return; }
           return gives(e.rec, plain(t) ? 0 : m);
         }
         // A record made from fields of y may be written into y (owned-
@@ -473,6 +483,9 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
         case "make": { const y = rebuilds(e); if (y !== null && m) { given.add(y); u.made.add(e); } for (const a of e.args) gives(a, m); return; }
         case "new": for (const a of e.args) gives(a, m); return;
         case "let": gives(e.body, m); return gives(e.value, by(e.i));
+        // An attempt's answer is used as its local is, a let's value (OB1:
+        // `first(smallest key(m), else …)` only reads m).
+        case "attempt": gives(e.ok, m); gives(e.otherwise, m); return gives(e.body, by(e.res));
         case "case": e.arms.forEach((a) => a && gives(a, m)); return gives(e.scrut, by(e.s));
         case "if": gives(e.cond, 0); gives(e.then, m); gives(e.else, m); return;
         case "op": for (const a of e.args) gives(a, 0); return;
@@ -483,7 +496,11 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
         case "apply": gives(e.fn, 0); for (const a of e.args) gives(a, 2); return;
         case "cap": if (m && !plain(ir.shapes[e.shape]?.caps[e.i]) && !capGiven[self].has(e.i)) u.caps.add(e.i); return;
         case "rt": { const o = op(e), r = (o !== null && READS.has(o)) || READS_RT.test(e.fn); e.args.forEach((a) => gives(a, r ? 0 : 2)); return; }
-        case "call": e.args.forEach((a, j) => gives(a, reads[e.fn]?.[j] ? 0 : lends[e.fn]?.[j] ? m : 2)); return;
+        case "call": e.args.forEach((a, j) => {
+          const fs = lentFields[e.fn]?.[j];
+          if (m === 1 && a.k === "local" && fs && lends[e.fn]?.[j] && !reads[e.fn]?.[j] && isRecord(g.locals[a.i])) { fs.forEach((f) => lentPart(a.i, f)); return; }
+          gives(a, reads[e.fn]?.[j] ? 0 : lends[e.fn]?.[j] ? m : 2);
+        }); return;
         default: for (const k of kids(e)) gives(k, 2);
       }
     };
@@ -514,6 +531,22 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   };
   // What the function being looked at gives others as inputs.
   let gave: [number, number, AV][] = [];
+  // Calls whose answer is only read where it is given and gone after
+  // (`value at(side of(b, s), i)`): what they are lent is shared no longer
+  // than that (OB1). Read by a function that lends nothing on, or by the
+  // runtime where what is inside is nothing written in place.
+  const inside = (t: LType | undefined) => (t !== undefined && isArray(t) ? plain(t.item) : t !== undefined && isTable(t) && plain(t.keyT as LType) && plain(t.value as LType));
+  const brief = (e: SExpr): Set<SExpr> => {
+    const out = new Set<SExpr>();
+    const look = (x: SExpr): void => {
+      if (x.k === "call") x.args.forEach((a, j) => { if (a.k === "call" && reads[x.fn]?.[j] && !outside.has(x.fn)) out.add(a); });
+      if (x.k === "rt" && READS.has(op(x) ?? "") && !["rest", "drop", "slice"].includes(op(x)!)) { const a = x.args[0]; if (a?.k === "call" && inside(funcs[a.fn]?.result)) out.add(a); }
+      kids(x).forEach(look);
+    };
+    look(e);
+    return out;
+  };
+  let briefly = new Set<SExpr>();
   // The holders of e's value, with env the locals'.
   const av = (self: number, e: SExpr, env: AV[], at: (e: SExpr, v: AV, env: AV[]) => void): AV => {
     const whole = once[self], fields = fieldOnce[self];
@@ -598,8 +631,15 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
           // What it lent its answer is shared with the answer from here on:
           // a local, or a local's field.
           e.args.forEach((a, j) => {
-            if (reads[e.fn]?.[j] || !lends[e.fn]?.[j] || dies(a) || items.quiet.has(e)) return;
-            if (a.k === "local") env[a.i] = "S";
+            if (reads[e.fn]?.[j] || !lends[e.fn]?.[j] || dies(a) || items.quiet.has(e) || briefly.has(e)) return;
+            const part = lentFields[e.fn]?.[j];
+            if (a.k === "local") {
+              // Only the fields it lent, where those are known (a record not
+              // looked at yet is looked at again when it is).
+              const r = env[a.i], fs = fieldsOf(r);
+              if (part && fs) env[a.i] = { f: fs.map((y, i) => (part.has(i) ? "S" : y)) };
+              else if (!(part && r === "T")) env[a.i] = "S";
+            }
             else if (a.k === "get" && a.rec.k === "local") { const r = env[a.rec.i], fs = fieldsOf(r); if (fs) env[a.rec.i] = { f: fs.map((y, i) => (i === a.i ? "S" : y)) }; }
             else if (a.k === "field" && a.rec.k === "local") env[a.rec.i] = "S";
           });
@@ -661,6 +701,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
       const g: SFunc = funcs[i], asked = askedOf(i), vals: [SExpr, AV][] = [], into: SExpr[] = [];
       const env: AV[] = g.locals.map((_, j) => (j < g.params.length ? params[i][j] : "S"));
       gave = [];
+      briefly = brief(g.body);
       const r = av(i, g.body, env, (e, v, env) => {
         if (asked.has(e)) vals.push([e, v]);
         if (e.k !== "make") return;

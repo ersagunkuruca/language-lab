@@ -7948,6 +7948,23 @@ writes, one on top of the other, with the same line printed:
   optional answer (0%). They are 340,000 of the 2.2 million cells made at
   200,000 messages. The trees' nodes are 1.6 million.
 
+**OB1 is done (I2033).** At 2,000,000 messages, least of 7 to 3: native 0.97
+to 0.83 s, JavaScript 2.6 to 2.0 s and 284 to 122 MB. WebAssembly at 200,000:
+0.32 to 0.26 s. Two things made the Maps count as shared. Reading a side and
+writing it back were two functions, and the record went whole into the
+second while the first's Map was changed; record-updates.ts now makes the
+choice of side once, around both. And a call that hands back one field of a
+record was taken to share all of it, so the table of live orders beside the
+sides counted as shared too; holders.ts now knows which fields may come back.
+24 of the 135 programs pass along a record with a Map in it. Only this one
+gains: most of the others already changed theirs in place, and where one
+still copies, an older version is held (or it isn't seen that none is). 20
+programs compile differently on some target, all print the same, and none is
+slower. No update in place of a Map somebody holds was found in 60 random
+programs with such records on the four targets
+(compiler/test/record-updates.test.ts), which do find it when the analysis is
+broken on purpose.
+
 All of it by hand: native 0.99 to 0.63 s, JavaScript 2.9 to 1.4 s. What is
 left natively, against 0.22 s in C++, isn't one cause. About a quarter is
 making the messages and the checksum, and most of the rest is the trees:
