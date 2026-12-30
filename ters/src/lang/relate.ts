@@ -1439,7 +1439,7 @@ const prepared = new WeakMap<Code, { code: Code; owner: Map<Id, Id>; recursive: 
 // 2024 listed nothing (I427). Those are brought in from the library.
 const COMPANIONS: [string, string[]][] = [
   ["date year", ["date of day number"]], ["instant at", ["date of day number", "time of seconds"]], ["json printed", ["json read"]],
-  ["show decimals of fraction", ["read fraction"]], ["show decimals of int", ["read int"]], ["show decimals of algebraic", ["read algebraic"]],
+  ["show decimals of fraction", ["read fraction"]], ["show decimals of algebraic", ["read algebraic"]],
   ...([["date text", "date read"], ["time text", "time read"], ["seconds of day", "time of seconds"], ["day number", "date of day number"], ["hex of", "bytes of hex"],
     ["base64 of", "bytes of base64"], ["utf8 of", "text of utf8"], ["instant text", "instant read"], ["duration text", "duration read"], ["csv printed", "csv rows"]] as const)
     .flatMap(([a, b]): [string, string[]][] => [[a, [b]], [b, [a]]]),
@@ -1527,11 +1527,6 @@ export function interpreter(given: Code, opts: Options = {}) {
   const flatMapDef = bodyOf("flat map");
   // flatten (L391): its lambda.
   const flattenDef = bodyOf("flatten");
-  // matrix of rows (L392b): its lambda.
-  const matrixOfRowsDef = bodyOf("matrix of rows");
-  // The matrix's case: the one case matrix of rows makes that takes a row
-  // count, a column count and the items.
-  const matrixCase = matrixOfRowsDef ? subtree(code, matrixOfRowsDef).flatMap((x) => { const n = nodes[x]; const t = n.kind === "ref" ? nodes[n.target] : undefined; return t?.kind === "variant" && t.fields.length === 3 ? [n.kind === "ref" ? n.target : x] : []; })[0] : undefined;
   // length (L359a): its lambda.
   const lengthDef = bodyOf("length");
   // item at (L342): its lambda.
@@ -1619,8 +1614,6 @@ export function interpreter(given: Code, opts: Options = {}) {
   const paddedDefs = [bodyOf("padded start"), bodyOf("padded end")];
   // contains text (L366): its lambda.
   const containsTextDef = bodyOf("contains text");
-  // remove key and remove item (L361): their lambdas.
-  const removeKeyDef = bodyOf("remove key"), removeItemDef = bodyOf("remove item");
   // map size and set size (L362): their lambdas.
   const mapSizeDef = bodyOf("map size"), setSizeDef = bodyOf("set size");
   const asSetDef = bodyOf("as set");
@@ -1632,7 +1625,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // floor at a fraction and at an Algebraic, and round (L349): their
   // lambdas.
   const wholeDown = [bodyOf("floor of fraction"), bodyOf("floor of algebraic"), bodyOf("round")].filter((d) => d !== undefined);
-  const roundDef = bodyOf("round"), asFractionDef = bodyOf("as fraction");
+  const roundDef = bodyOf("round");
   // The span said of an unknown, and saying one: a known fraction is
   // checked to be in it.
   const spanOf = (t: Term, s: State): Span | undefined => {
@@ -1654,8 +1647,9 @@ export function interpreter(given: Code, opts: Options = {}) {
   // (L350): their lambdas.
   const readers = [bodyOf("read fraction"), bodyOf("read int"), bodyOf("read float32"), bodyOf("read algebraic")].filter((d) => d !== undefined);
   // show decimals at each number type, with the reader of its type
-  // (L350; a Float64's is the builtin's, so none here).
-  const decimalsDefs: [Id | null | undefined, Id | null | undefined][] = [[bodyOf("show decimals of fraction"), bodyOf("read fraction")], [bodyOf("show decimals of int"), bodyOf("read int")],
+  // (L350; a Float64's is the builtin's and an Int's search needs no help,
+  // so none here).
+  const decimalsDefs: [Id | null | undefined, Id | null | undefined][] = [[bodyOf("show decimals of fraction"), bodyOf("read fraction")],
     [bodyOf("show decimals of algebraic"), bodyOf("read algebraic")], [bodyOf("show decimals"), null]];
   // whole part at an exact fraction and at an Algebraic (L351): their
   // lambdas, and the fraction a whole number is.
@@ -2064,11 +2058,11 @@ export function interpreter(given: Code, opts: Options = {}) {
   // unknown it is an equation as Int's are (L299j).
   const isFlatten = (id: Id) => {
     const h = nodes[(nodes[id] as Call).fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
-    return t?.kind === "def" && !!t.body && (t.body === flattenDef || t.body === matrixOfRowsDef);
+    return t?.kind === "def" && !!t.body && t.body === flattenDef;
   };
   const isBuiltinCall = (id: Id) => {
     const h = nodes[(nodes[id] as Call).fn], t = h.kind === "ref" ? nodes[h.target] : undefined;
-    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && (fractionOps.has(t.body) || t.body === fractionPower || t.body === lengthDef || t.body === flattenDef || t.body === matrixOfRowsDef || t.body === asMapDef || t.body === asSetDef || t.body === mapSizeDef || t.body === setSizeDef));
+    return t?.kind === "builtin" || (t?.kind === "def" && !!t.body && (fractionOps.has(t.body) || t.body === fractionPower || t.body === lengthDef || t.body === flattenDef || t.body === asMapDef || t.body === asSetDef || t.body === mapSizeDef || t.body === setSizeDef));
   };
 
   // What a waiting goal needs: a call its inputs or its value, a solve
@@ -2607,38 +2601,6 @@ export function interpreter(given: Code, opts: Options = {}) {
       return wait({
         k: "later", text: "flatten", on: [args[0], out], ready: (s) => items(s) !== null || !(walk(out, s) instanceof LVar),
         then: (s) => { const all = items(s); return all === null ? usual(s) : eq(out, list(all))(s); },
-      });
-    }
-    // matrix of rows whose entries aren't all known (L392b): the matrix
-    // is known once every row's shape is, its items the rows' in order
-    // (none where the rows aren't all one length). As its own code its
-    // check of the rows' lengths waited for every entry, so the matrix was
-    // never made and what read it listed nothing.
-    if (f.k === "closure" && f.lambda === matrixOfRowsDef && !!matrixOfRowsDef && args.length === 1) {
-      const usual = called(f);
-      const rows = (s: State): Term[][] | null => {
-        const all: Term[][] = [];
-        for (let ls = walk(args[0], s); ; ls = walk(ls.fields[1] as Term, s)) {
-          if (isData(ls) && ls.tag === NIL) return all;
-          if (!isData(ls) || ls.tag !== CONS) return null;
-          const row: Term[] = [];
-          for (let l = walk(ls.fields[0] as Term, s); ; l = walk(l.fields[1] as Term, s)) {
-            if (isData(l) && l.tag === NIL) break;
-            if (!isData(l) || l.tag !== CONS) return null;
-            row.push(l.fields[0] as Term);
-          }
-          all.push(row);
-        }
-      };
-      return wait({
-        k: "later", text: "matrix of rows", on: [args[0], out], ready: (s) => rows(s) !== null || !(walk(out, s) instanceof LVar),
-        then: (s) => {
-          const all = rows(s);
-          if (!all || !matrixCase) return usual(s);
-          const wide = all[0]?.length ?? 0;
-          if (all.some((r) => r.length !== wide)) return null;
-          return eq(out, dataT(matrixCase, [norm(BigInt(all.length)) as Term, norm(BigInt(wide)) as Term, list(all.flat())]))(s);
-        },
       });
     }
     // flat map over a list whose items aren't all known, backwards
@@ -3374,29 +3336,6 @@ export function interpreter(given: Code, opts: Options = {}) {
       };
       return go;
     }
-    // remove key and remove item run backwards for what was removed
-    // (L361): the map's keys (the set's items), each in turn in its order,
-    // kept where the map without it is the answer. Run as their own code
-    // they listed nothing: the comparisons waited for the key. (Where the
-    // answer is the map as it was, every key it hasn't got fits, and
-    // stays unlisted.)
-    if (f.k === "closure" && (f.lambda === removeKeyDef || f.lambda === removeItemDef) && f.lambda !== undefined && args.length === 2) {
-      const usual = called(f), map = f.lambda === removeKeyDef;
-      return (s) => {
-        const m = walk(args[0], s);
-        if (!(walk(args[1], s) instanceof LVar) || !known(args[0], s) || !known(out, s) || !isData(m) || m.tag !== (map ? MAP_V : SET_V)) return usual(s);
-        const held: Term[] = [];
-        for (let d = walk(m.fields[0], s); ; d = walk(d.fields[1], s)) {
-          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
-          if (d.tag === NIL) break;
-          const x = walk(d.fields[0], s);
-          if (map && (!isData(x) || x.tag !== PAIR_V)) return usual(s);
-          held.push(map ? (x as DataT).fields[0] : x);
-        }
-        const from = (i: number): Stream => (i >= held.length ? null : mplus(conj(eq(args[1], held[i]), usual)(s), () => from(i + 1)));
-        return from(0);
-      };
-    }
     // floor at a fraction and at an Algebraic, and round, run backwards
     // (L349, Ersagun's card 2026-12-02): every number from the answer up
     // to the next whole one rounds down to it, and the whole one is
@@ -3421,20 +3360,6 @@ export function interpreter(given: Code, opts: Options = {}) {
             : { lo: bAdd([w, 1n], bNeg(half)), hi: bAdd([w, 1n], half), loIn: w > 0n, hiIn: w < 0n };
           const other = wait({ k: "test", args: [args[0], out], f: (a, b) => !valueEqual(a, b), text: "not the whole one" });
           return disj(whole, conj(spanned(args[0], sp), other, usual))(s);
-        },
-      });
-    }
-    // as fraction run backwards with its answer between two fractions
-    // (the spans above): each whole number in it.
-    if (f.k === "closure" && f.lambda === asFractionDef && asFractionDef !== undefined && args.length === 1) {
-      const usual = called(f);
-      return wait({
-        k: "later", text: "as fraction", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s) || !!spanOf(out, s),
-        then: (s) => {
-          const sp = known(args[0], s) || known(out, s) ? undefined : spanOf(out, s), wholes = sp && spanWholes(sp);
-          // Too many to try: as it was, waiting for one side.
-          if (sp && !wholes) return conj(usual, succeed)(s);
-          return wholes ? disj(...wholes.map((k) => conj(eq(args[0], norm(k)), usual)))(s) : usual(s);
         },
       });
     }

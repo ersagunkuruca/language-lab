@@ -1543,6 +1543,22 @@ test("remove key and remove item run backwards find what was removed", () => {
   assert.deepEqual(run("as it was"), []);
 });
 
+// I9093: a rule of its own for remove key tried only the keys the map has,
+// so an empty map less any key read as having no answer. Every key fits,
+// and x is left free.
+test("a map without the key is itself less that key, run backwards", () => {
+  const find = (name: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === name && LIBRARY.code.nodes[d]?.kind === "def")!;
+  const c = program((k) => {
+    k.define(k.def("no entries"), k.fn([], () => k.call(find("as map"), k.call(S.listOf))));
+    k.define(k.def("less"), k.fn(["m", "x"], (m, x) => k.call(find("remove key"), m, x)));
+  }, LIBRARY.code);
+  assert.deepEqual(c.info.errors.map((e) => e.message), []);
+  const r = makeRunner(c.code, c.info, { print: () => {} });
+  const [none] = [...r.call(r.value(c.named("no entries")))];
+  const less = c.named("less"), [m, x] = params(c.code, less);
+  assert.deepEqual([...relate(c.code, less, { [m]: none, out: none })].map((a) => a.free), [[x]]);
+});
+
 // L362: a map with a value not yet known in it. map size and set size run
 // backwards never ended (the search made maps of unknowns); as map waited
 // for every value, so value at searched for a map without end. The map is
