@@ -1,6 +1,6 @@
-// related-posts built native, timed as a process against the C by hand
-// (related-posts.ideal.c) and Blood's version of the benchmark, on one core
-// and as each runs by itself. Every output is checked against the C's.
+// related-posts built native and as JavaScript, timed as a process against the
+// C and the JavaScript by hand (related-posts.ideal.c, .js) and Blood's version
+// of the benchmark, on one core and as each runs by itself. Every output is checked against the C's.
 // Run: BLOOD_BENCHMARKS=<clone> node gaps/bench-related-posts.ts [posts, 5000] [runs, 5]
 // Needs `blood` on the PATH and the clone for its column, else it's left out.
 
@@ -15,22 +15,25 @@ const dir = mkdtempSync(join(tmpdir(), "related-posts-")), here = import.meta.di
 writeFileSync(at("posts.json"), JSON.stringify(posts(n)));
 execFileSync("cc", ["-O2", "-o", at("c"), join(here, "related-posts.ideal.c")]);
 execFileSync(process.execPath, [join(here, "../../ters/cli/ters.ts"), "native", join(here, "related-posts"), "-o", at("ters")], { stdio: "ignore" });
+execFileSync(process.execPath, [join(here, "../../ters/cli/ters.ts"), "compile", join(here, "related-posts"), "-o", at("ters.mjs")], { stdio: "ignore" });
 const blood = !!clone && spawnSync("blood", ["--version"]).status === 0;
 if (blood) {
   cpSync(join(clone, "benches/related-post-gen/blood"), at("blood-src"), { recursive: true });
   execFileSync("blood", ["--db", at("blood-db"), "build", "--release", "related_post_gen.main", "-o", at("blood")], { cwd: at("blood-src"), env: { ...process.env, BLOOD_CPU: "x86-64-v3" }, stdio: "ignore" });
 }
-type Way = [name: string, command: string, args: string[], env?: Record<string, string>];
+type Way = [name: string, command: string[], args: string[], env?: Record<string, string>];
 const ways: Way[] = [
-  ["C by hand, one core", "c", []],
-  ...(blood ? [["Blood, one core", "blood", ["--seq"]], ["Blood", "blood", []]] as Way[] : []),
-  ["Ters, one core", "ters", [], { TERS_WORKERS: "0" }], ["Ters", "ters", []],
+  ["C by hand, one core", [at("c")], []],
+  ...(blood ? [["Blood, one core", [at("blood")], ["--seq"]], ["Blood", [at("blood")], []]] as Way[] : []),
+  ["Ters, one core", [at("ters")], [], { TERS_WORKERS: "0" }], ["Ters", [at("ters")], []],
+  ["JavaScript by hand", [process.execPath, join(here, "related-posts.ideal.js")], []],
+  ["Ters in JavaScript, one core", [process.execPath, at("ters.mjs")], [], { TERS_WORKERS: "0" }], ["Ters in JavaScript", [process.execPath, at("ters.mjs")], []],
 ];
 const times = new Map(ways.map(([w]) => [w, [] as number[]]));
 let want = "";
 for (let r = 0; r < runs; r++) for (const [name, command, args, env] of ways) {
   const t = performance.now();
-  execFileSync(at(command), ["posts.json", "out.json", ...args], { cwd: dir, env: { ...process.env, ...env }, stdio: "ignore" });
+  execFileSync(command[0], [...command.slice(1), "posts.json", "out.json", ...args], { cwd: dir, env: { ...process.env, ...env }, stdio: "ignore" });
   times.get(name)!.push(performance.now() - t);
   const out = readFileSync(at("out.json"), "utf8");
   want ||= out;

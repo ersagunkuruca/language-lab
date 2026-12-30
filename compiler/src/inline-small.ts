@@ -51,7 +51,7 @@ const readTree = (e: SExpr, pure: Set<number>, tried = false): boolean => {
 };
 const loops = (e: SExpr, fi: number): boolean => (e.k === "call" && e.fn === fi && e.tail) || kids(e).some((k) => loops(k, fi));
 
-const stops = (e: SExpr): boolean => (e.k === "call" && !!e.cps) || e.k === "handle" || kids(e).some(stops);
+export const stops = (e: SExpr): boolean => (e.k === "call" && !!e.cps) || e.k === "handle" || kids(e).some(stops);
 // `inLoops`: only those using the runtime, only into loops, run after
 // the passes that read a loop's calls as they are written (columns.ts,
 // the flock's and greenhouse's loops over arrays of records).

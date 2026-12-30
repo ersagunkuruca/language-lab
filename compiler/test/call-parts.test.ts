@@ -10,7 +10,8 @@ import { load } from "../src/program.ts";
 import { represented } from "../../ters/cli/represented.ts";
 import { representationsIn } from "../../ters/src/lang/represent.ts";
 import { lowerCore } from "../src/core-js.ts";
-import { kids, type SExpr } from "../src/scalar.ts";
+import { kids, type CoreIR, type LType, type RType, type SExpr, type SFunc } from "../src/scalar.ts";
+import { callParts } from "../src/call-parts.ts";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,4 +76,34 @@ test("the flock's (bird, neighbours) pairs: no array of them, none made (C403)",
   const loop = ir.funcs.find((f) => /·zipped$/.test(f.name) && /fold/.test(f.name));
   assert.ok(loop, ir.funcs.map((f) => f.name).join(", "));
   assert.ok(!makes(loop.body).includes("Tuple2"), makes(loop.body).join(", "));
+});
+
+test("a record written in place stays whole in a function that takes another as its parts (I2032)", () => {
+  // `work` takes p as its parts and writes a field of what `pair` gave it.
+  // `main` reads another answer of `pair` by its parts, so pair gives parts.
+  const P: RType = { key: "P", name: "P", def: "P", variant: "P", fields: [{ name: "a", t: "f64" }, { name: "b", t: "f64" }] };
+  const local = (i: number): SExpr => ({ k: "local", i }), num = (v: number): SExpr => ({ k: "num", v });
+  const get = (rec: number, i: number): SExpr => ({ k: "get", rec: local(rec), t: P, i });
+  const add = (a: SExpr, b: SExpr): SExpr => ({ k: "op", op: "f64.add", args: [a, b] } as SExpr);
+  const callOf = (fn: number, ...args: SExpr[]): SExpr => ({ k: "call", fn, args, tail: false } as SExpr);
+  const fn = (name: string, params: LType[], result: LType, more: LType[], body: SExpr) => ({ def: name, name, params, result, locals: [...params, ...more], body }) as SFunc;
+  const ir = { shapes: [], funcs: [
+    fn("main", ["f64"], "f64", [P], { k: "let", i: 1, value: callOf(2, local(0)), body: add(add(get(1, 0), get(1, 1)), callOf(1, { k: "make", t: P, args: [local(0), num(1)] })) }),
+    fn("work", [P], "f64", [P, P], { k: "let", i: 1, value: callOf(2, get(0, 0)), body: { k: "let", i: 2, value: { k: "make", t: P, args: [get(1, 0), get(0, 1)], into: 1, same: [0] }, body: add(get(2, 0), get(2, 1)) } }),
+    fn("pair", ["f64"], P, [], { k: "make", t: P, args: [local(0), add(local(0), num(1))] }),
+  ] } as unknown as CoreIR;
+  callParts(ir, true);
+  assert.ok(ir.funcs.some((f) => f.name === "work.parts") && ir.funcs.some((f) => f.name === "pair.parts"), ir.funcs.map((f) => f.name).join());
+  let written = 0;
+  for (const f of ir.funcs) {
+    const set = new Set(f.params.map((_, i) => i));
+    const look = (e: SExpr): void => {
+      if (e.k === "let") { look(e.value); set.add(e.i); return look(e.body); }
+      if (e.k === "local") assert.ok(set.has(e.i), `${f.name} reads local ${e.i}, never set`);
+      if (e.k === "make" && e.into !== undefined) { written++; assert.ok(set.has(e.into), `${f.name} writes into local ${e.into}, never set`); }
+      kids(e).forEach(look);
+    };
+    look(f.body);
+  }
+  assert.ok(written > 0);
 });

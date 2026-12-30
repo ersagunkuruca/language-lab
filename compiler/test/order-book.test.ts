@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { dir, skip } from "./c-harness.ts";
 
@@ -22,4 +23,16 @@ test("order-book: the same reports native, evaluated and by hand", { skip }, () 
   }
   assert.equal(says(process.execPath, cli, "run", "--evaluator", program, "50"), says(byHand, "50"));
   assert.equal(says(byHand, "200000"), "messages 200000, reports 272622, checksum 489619232, bid 100849 x 111, ask 100853 x 3");
+});
+
+// OB1: the orders alive and the two sides are Maps in a record that each
+// message passes on, and nothing holds the older one.
+test("order-book: its Maps are changed in place", () => {
+  const out = join(dir, "order-book.mjs");
+  says(process.execPath, cli, "compile", program, "-o", out);
+  const text = readFileSync(out, "utf8");
+  for (const change of ["put", "remove"]) {
+    assert.match(text, new RegExp(`table\\.${change}Owned`));
+    assert.doesNotMatch(text, new RegExp(`"table\\.${change}[."]`));
+  }
 });

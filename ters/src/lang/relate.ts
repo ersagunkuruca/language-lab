@@ -330,6 +330,22 @@ const walk = (t: Term, s: State): Term => {
   }
   return t;
 };
+// A list's items once its shape is known, whatever is known of them; null
+// while its end isn't, or where it is no list.
+const spine = (t: Term, s: State): Term[] | null => {
+  const xs: Term[] = [];
+  for (let d = walk(t, s); isData(d); d = walk(d.fields[1], s)) {
+    if (d.tag === NIL) return xs;
+    if (d.tag !== CONS) return null;
+    xs.push(d.fields[0]);
+  }
+  return null;
+};
+// The same for a list of tuples of two, each a tuple by now.
+const pairsOf = (t: Term, s: State): DataT[] | null => {
+  const ps = spine(t, s)?.map((p) => walk(p, s));
+  return ps?.every((p): p is DataT => isData(p) && p.tag === PAIR_V) ? ps : null;
+};
 
 // Whether two terms are the same: the same unknown, or the same value.
 function same(a: Term, b: Term, s: State): boolean {
@@ -2187,18 +2203,9 @@ export function interpreter(given: Code, opts: Options = {}) {
     // tried from 0 to 255 at the end where nothing else pins it, so byte
     // count(x) = 1 lists bytes([0]) to bytes([255]).
     const items = made.tag === BYTES_V ? made.fields[0] : undefined;
-    const spine = (s: State): Term[] | undefined => {
-      const xs: Term[] = [];
-      for (let d = walk(items!, s); ; d = walk((d as DataT).fields[1], s)) {
-        if (!isData(d)) return undefined;
-        if (d.tag === NIL) return xs;
-        if (d.tag !== CONS) return undefined;
-        xs.push(d.fields[0]);
-      }
-    };
-    const each: Goal | undefined = items === undefined ? undefined : wait({ k: "later", text: "the bytes' count", on: [items], ready: (s) => spine(s) !== undefined, then: (s) => {
+    const each: Goal | undefined = items === undefined ? undefined : wait({ k: "later", text: "the bytes' count", on: [items], ready: (s) => !!spine(items, s), then: (s) => {
       let st: State | null = s;
-      for (const x of spine(s)!) if (st) st = bounding(x, 0n, 255n, st);
+      for (const x of spine(items, s)!) if (st) st = bounding(x, 0n, 255n, st);
       return st ? succeed(st) : null;
     } });
     const rules = each ? conj(kept, each) : kept;
@@ -2505,17 +2512,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (f.k === "closure" && f.lambda === reverseDef && reverseDef !== undefined && args.length === 1) {
       const usual = called(f);
       return (s) => {
-        const items = (t: Term): Term[] | null => {
-          const xs: Term[] = [];
-          for (;;) {
-            const w = walk(t, s);
-            if (isData(w) && w.tag === NIL) return xs;
-            if (!isData(w) || w.tag !== CONS) return null;
-            xs.push(w.fields[0]);
-            t = w.fields[1];
-          }
-        };
-        const answer = items(args[0]) ? null : items(out);
+        const answer = spine(args[0], s) ? null : spine(out, s);
         return answer ? eq(args[0], list(answer.reverse()))(s) : usual(s);
       };
     }
@@ -2527,17 +2524,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (f.k === "closure" && f.lambda === reverseOntoDef && reverseOntoDef !== undefined && args.length === 2) {
       const usual = called(f);
       return (s) => {
-        const spine = (t: Term): Term[] | null => {
-          const xs: Term[] = [];
-          for (;;) {
-            const w = walk(t, s);
-            if (isData(w) && w.tag === NIL) return xs;
-            if (!isData(w) || w.tag !== CONS) return null;
-            xs.push(w.fields[0]);
-            t = w.fields[1];
-          }
-        };
-        const answer = spine(args[0]) ? null : spine(out);
+        const answer = spine(args[0], s) ? null : spine(out, s);
         if (!answer) return usual(s);
         const from = (k: number): Stream => (k > answer.length ? null : mplus(conj(eq(args[0], list(answer.slice(0, k).reverse())), eq(args[1], list(answer.slice(k))))(s), () => from(k + 1)));
         return from(0);
@@ -2551,14 +2538,8 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (f.k === "closure" && f.lambda === keepDef && keepDef !== undefined && args.length === 2) {
       const usual = called(f);
       return (s) => {
-        const xs: Term[] = [];
-        for (let t = args[0]; ; ) {
-          const w = walk(t, s);
-          if (isData(w) && w.tag === NIL) break;
-          if (!isData(w) || w.tag !== CONS) return usual(s);
-          xs.push(w.fields[0] as Term);
-          t = w.fields[1] as Term;
-        }
+        const xs = spine(args[0], s);
+        if (!xs) return usual(s);
         const fn = walk(args[1], s);
         // So is a known list whose test reads an unknown (L404): its own
         // code's if waited for the test, which waited for the unknown.
@@ -2587,16 +2568,8 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (f.k === "closure" && f.lambda === flattenDef && !!flattenDef && args.length === 1) {
       const usual = called(f);
       const items = (s: State): Term[] | null => {
-        const all: Term[] = [];
-        for (let ls = walk(args[0], s); ; ls = walk(ls.fields[1] as Term, s)) {
-          if (isData(ls) && ls.tag === NIL) return all;
-          if (!isData(ls) || ls.tag !== CONS) return null;
-          for (let l = walk(ls.fields[0] as Term, s); ; l = walk(l.fields[1] as Term, s)) {
-            if (isData(l) && l.tag === NIL) break;
-            if (!isData(l) || l.tag !== CONS) return null;
-            all.push(l.fields[0] as Term);
-          }
-        }
+        const lists = spine(args[0], s)?.map((l) => spine(l, s));
+        return lists?.every((l) => l !== null) ? lists.flat() : null;
       };
       return wait({
         k: "later", text: "flatten", on: [args[0], out], ready: (s) => items(s) !== null || !(walk(out, s) instanceof LVar),
@@ -2611,17 +2584,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (f.k === "closure" && f.lambda === flatMapDef && flatMapDef !== undefined && args.length === 2) {
       const usual = called(f);
       return (s) => {
-        const spine = (t: Term): Term[] | null => {
-          const xs: Term[] = [];
-          for (;;) {
-            const w = walk(t, s);
-            if (isData(w) && w.tag === NIL) return xs;
-            if (!isData(w) || w.tag !== CONS) return null;
-            xs.push(w.fields[0] as Term);
-            t = w.fields[1] as Term;
-          }
-        };
-        const xs = known(args[0], s) ? null : spine(args[0]), ys = xs && spine(out), fn = walk(args[1], s);
+        const xs = known(args[0], s) ? null : spine(args[0], s), ys = xs && spine(out, s), fn = walk(args[1], s);
         if (!xs || !ys || fn instanceof LVar) return usual(s);
         const runs = (i: number, from: number): Goal => (st) => {
           if (i === xs.length) return from === ys.length ? unit(st) : null;
@@ -2640,14 +2603,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // that many unknown items (L389).
     if (f.k === "closure" && f.lambda === lengthDef && lengthDef !== undefined && args.length === 1) {
       const usual = called(f);
-      const count = (s: State): number | null => {
-        let n = 0;
-        for (let t = walk(args[0], s); ; n++) {
-          if (isData(t) && t.tag === NIL) return n;
-          if (!isData(t) || t.tag !== CONS) return null;
-          t = walk(t.fields[1] as Term, s);
-        }
-      };
+      const count = (s: State) => spine(args[0], s)?.length ?? null;
       return wait({
         k: "later", text: "length", on: [args[0], out], ready: (s) => count(s) !== null || known(out, s),
         then: (s) => {
@@ -2678,19 +2634,9 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (f.k === "closure" && f.lambda !== undefined && ((f.lambda === sortDef && args.length === 1) || (f.lambda === sortByDef && args.length === 2))) {
       const usual = called(f);
       return (s) => {
-        const items = (t: Term): Term[] | null => {
-          const xs: Term[] = [];
-          for (;;) {
-            const w = walk(t, s);
-            if (isData(w) && w.tag === NIL) return xs;
-            if (!isData(w) || w.tag !== CONS) return null;
-            xs.push(w.fields[0]);
-            t = w.fields[1];
-          }
-        };
         // A list with an item not yet known is searched for too (L358):
         // each order is tried against what is known of it.
-        const answer = known(args[0], s) || (args.length === 2 && walk(args[1], s) instanceof LVar) ? null : items(out)?.map((x) => ground(x, s));
+        const answer = known(args[0], s) || (args.length === 2 && walk(args[1], s) instanceof LVar) ? null : spine(out, s)?.map((x) => ground(x, s));
         if (!answer || answer.some((x) => x === undefined)) return usual(s);
         const keys = answer.map((x) => JSON.stringify(x, (_, v) => (typeof v === "bigint" ? `${v}n` : v)));
         // The orders after `taken`, each place's item one not taken yet and
@@ -2759,11 +2705,8 @@ export function interpreter(given: Code, opts: Options = {}) {
         // Its own code counted down from the unknown without end
         // (sum(copies(x, 3)) = 12).
         if (walk(out, s) instanceof LVar) return wait({ k: "later", text: "copies", on: [args[0], out], ready: (st) => !(walk(args[0], st) instanceof LVar) || !(walk(out, st) instanceof LVar), then: go })(counting(args[0], s));
-        let length = 0;
-        for (let d = walk(out, s); ; d = walk(d.fields[1], s), length++) {
-          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
-          if (d.tag === NIL) break;
-        }
+        const length = spine(out, s)?.length;
+        if (length === undefined) return usual(s);
         if (length > 0) return conj(eq(args[0], norm(BigInt(length)) as Term), usual)(s);
         const from = (k: number): Stream => (k > PERIODS ? null : mplus(eq(args[0], norm(BigInt(-k)) as Term)(s), () => from(k + 1)));
         return from(0);
@@ -2780,11 +2723,8 @@ export function interpreter(given: Code, opts: Options = {}) {
       const go: Goal = (s) => {
         if (!(walk(args[0], s) instanceof LVar)) return usual(s);
         if (walk(out, s) instanceof LVar) return wait({ k: "later", text: "copies onto", on: [args[0], out], ready: (st) => !(walk(args[0], st) instanceof LVar) || !(walk(out, st) instanceof LVar), then: go })(s);
-        let length = 0;
-        for (let d = walk(out, s); ; d = walk(d.fields[1], s), length++) {
-          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
-          if (d.tag === NIL) break;
-        }
+        const length = spine(out, s)?.length;
+        if (length === undefined) return usual(s);
         const from = (k: number): Stream => (k > length + PERIODS ? null : mplus(conj(eq(args[0], norm(BigInt(k <= length ? k : length - k)) as Term), usual)(s), () => from(k + 1)));
         return from(0);
       };
@@ -2817,11 +2757,8 @@ export function interpreter(given: Code, opts: Options = {}) {
       const usual = called(f);
       return (s) => {
         if (!(walk(args[1], s) instanceof LVar)) return usual(s);
-        let length = 0;
-        for (let d = walk(args[0], s); ; d = walk(d.fields[1], s), length++) {
-          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
-          if (d.tag === NIL) break;
-        }
+        const length = spine(args[0], s)?.length;
+        if (length === undefined) return usual(s);
         const places = Array.from({ length }, (_, i) => i);
         for (let k = 1; k <= PERIODS; k++) places.push(-k, length + k - 1);
         const from = (i: number): Stream => (i >= places.length ? null : mplus(conj(eq(args[1], norm(BigInt(places[i])) as Term), usual)(s), () => from(i + 1)));
@@ -2838,14 +2775,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       const usual = called(f), taking = f.lambda === takeDef;
       return (s) => {
         if (!(walk(args[1], s) instanceof LVar)) return usual(s);
-        const lengthOf = (t: Term): number | null => {
-          let n = 0;
-          for (let d = walk(t, s); ; d = walk(d.fields[1], s), n++) {
-            if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return null;
-            if (d.tag === NIL) return n;
-          }
-        };
-        const all = lengthOf(args[0]), left = lengthOf(out);
+        const all = spine(args[0], s)?.length ?? null, left = spine(out, s)?.length ?? null;
         // The answer open too (L398): each count from none to all, then
         // those past either end, nearer first, PERIODS of each.
         if (all !== null && left === null && walk(out, s) instanceof LVar) {
@@ -2878,15 +2808,8 @@ export function interpreter(given: Code, opts: Options = {}) {
       return (s) => {
         const side = walk(args[0], s) instanceof LVar ? 0 : walk(args[1], s) instanceof LVar ? 1 : -1;
         if (side < 0) return usual(s);
-        const sides: Term[] = [];
-        for (let d = walk(out, s); ; d = walk(d.fields[1], s)) {
-          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
-          if (d.tag === NIL) break;
-          const pair = walk(d.fields[0], s);
-          if (!isData(pair) || pair.tag !== PAIR_V) return usual(s);
-          sides.push(pair.fields[side]);
-        }
-        return conj(eq(args[side], list(sides)), usual)(s);
+        const both = pairsOf(out, s);
+        return both ? conj(eq(args[side], list(both.map((p) => p.fields[side]))), usual)(s) : usual(s);
       };
     }
     // as map of a list whose tuples aren't all known, backwards (L360):
@@ -2905,12 +2828,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           // Its keys all known, the map is made around the values: the
           // keys' map is made with each tuple's place for its value, and
           // the values put where their places came out.
-          const given: Term[] = [];
-          for (let d = walk(args[0], s); ; d = walk(d.fields[1] as Term, s)) {
-            if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) { given.length = 0; break; }
-            if (d.tag === NIL) break;
-            given.push(d.fields[0] as Term);
-          }
+          const given = spine(args[0], s) ?? [];
           const pairs = given.map((t) => walk(t, s));
           if (given.length && pairs.every((p) => isData(p) && p.tag === PAIR_V && known(p.fields[0] as Term, s))) {
             const placed = list(pairs.map((p, i) => dataT(PAIR_V, [(p as DataT).fields[0] as Term, norm(BigInt(i)) as Term])));
@@ -2954,17 +2872,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           return wait({ k: "later", text: "as map", on: [args[0], out], ready: (st) => known(args[0], st) || !(walk(out, st) instanceof LVar), then: go })(s);
         }
         if (known(args[0], s) || !isData(m) || m.tag !== MAP_V) return usual(s);
-        const spine = (t: Term): Term[] | null => {
-          const xs: Term[] = [];
-          for (;;) {
-            const w = walk(t, s);
-            if (isData(w) && w.tag === NIL) return xs;
-            if (!isData(w) || w.tag !== CONS) return null;
-            xs.push(w.fields[0] as Term);
-            t = w.fields[1] as Term;
-          }
-        };
-        const tuples = spine(args[0]), entries = spine(m.fields[0] as Term);
+        const tuples = spine(args[0], s), entries = spine(m.fields[0], s);
         if (!tuples || !entries) return usual(s);
         // Or it is written over: its key is a later tuple's.
         const keyOf = (t: Term): Term | null => { const w = walk(t, s); return isData(w) && w.tag === PAIR_V ? w.fields[0] as Term : null; };
@@ -2986,14 +2894,8 @@ export function interpreter(given: Code, opts: Options = {}) {
       return whenHeld(args[0], "value at", (s) => {
         const m = walk(args[0], s);
         if (!(walk(args[1], s) instanceof LVar) || !isData(m) || m.tag !== MAP_V) return usual(s);
-        const entries: DataT[] = [];
-        for (let d = walk(m.fields[0], s); ; d = walk(d.fields[1], s)) {
-          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
-          if (d.tag === NIL) break;
-          const pair = walk(d.fields[0], s);
-          if (!isData(pair) || pair.tag !== PAIR_V) return usual(s);
-          entries.push(pair);
-        }
+        const entries = pairsOf(m.fields[0], s);
+        if (!entries) return usual(s);
         const from = (i: number): Stream => (i >= entries.length ? null : mplus(conj(eq(args[1], entries[i].fields[0]), eq(out, entries[i].fields[1]))(s), () => from(i + 1)));
         return from(0);
       });
@@ -3008,12 +2910,8 @@ export function interpreter(given: Code, opts: Options = {}) {
       return whenHeld(args[0], "has item", (s) => {
         const set = walk(args[0], s), o = walk(out, s);
         if (!(walk(args[1], s) instanceof LVar) || !isData(set) || set.tag !== SET_V || !isData(o) || o.tag !== TRUE) return usual(s);
-        const items: Term[] = [];
-        for (let d = walk(set.fields[0], s); ; d = walk(d.fields[1], s)) {
-          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
-          if (d.tag === NIL) break;
-          items.push(d.fields[0]);
-        }
+        const items = spine(set.fields[0], s);
+        if (!items) return usual(s);
         const from = (i: number): Stream => (i >= items.length ? null : mplus(eq(args[1], items[i])(s), () => from(i + 1)));
         return from(0);
       });
@@ -3159,14 +3057,8 @@ export function interpreter(given: Code, opts: Options = {}) {
       return whenHeld(args[0], "has key", (s) => {
         const m = walk(args[0], s), o = walk(out, s);
         if (!(walk(args[1], s) instanceof LVar) || !isData(m) || m.tag !== MAP_V || !isData(o) || o.tag !== TRUE) return usual(s);
-        const keys: Term[] = [];
-        for (let d = walk(m.fields[0], s); ; d = walk(d.fields[1], s)) {
-          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
-          if (d.tag === NIL) break;
-          const pair = walk(d.fields[0], s);
-          if (!isData(pair) || pair.tag !== PAIR_V) return usual(s);
-          keys.push(pair.fields[0]);
-        }
+        const keys = pairsOf(m.fields[0], s)?.map((p) => p.fields[0]);
+        if (!keys) return usual(s);
         const from = (i: number): Stream => (i >= keys.length ? null : mplus(eq(args[1], keys[i])(s), () => from(i + 1)));
         return from(0);
       });
@@ -3184,11 +3076,8 @@ export function interpreter(given: Code, opts: Options = {}) {
           // How many it holds is known once its keys are, whatever their
           // values (as a list's length is from its shape, L359a).
           if (!isData(held) || held.tag !== tag) return usual(s);
-          let n = 0;
-          for (let d = walk(held.fields[0] as Term, s); ; d = walk(d.fields[1] as Term, s), n++) {
-            if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
-            if (d.tag === NIL) return eq(out, norm(BigInt(n)) as Term)(s);
-          }
+          const n = spine(held.fields[0], s)?.length;
+          return n === undefined ? usual(s) : eq(out, norm(BigInt(n)) as Term)(s);
         }
         const o = walk(out, s);
         if (!(o instanceof LVar) && !isData(o) && typeof o !== "string" && BigInt(o as Int) === 0n) return eq(args[0], dataT(tag, [dataT(NIL)]))(s);
@@ -3208,10 +3097,9 @@ export function interpreter(given: Code, opts: Options = {}) {
       // set finds the item: has item(as set([1, x]), 5) = true lists 5.
       const cases = (s: State): Stream | undefined => {
         const have: Term[] = [], open: Term[] = [];
-        for (let l = walk(args[0], s); ; l = walk(l.fields[1] as Term, s)) {
-          if (!isData(l) || (l.tag !== NIL && l.tag !== CONS)) return undefined;
-          if (l.tag === NIL) break;
-          const item = l.fields[0] as Term;
+        const items = spine(args[0], s);
+        if (!items) return undefined;
+        for (const item of items) {
           if (known(item, s)) have.push(deep(item, s));
           else if (walk(item, s) instanceof LVar) { if (!open.includes(walk(item, s))) open.push(walk(item, s)); }
           else return undefined;
@@ -3273,12 +3161,8 @@ export function interpreter(given: Code, opts: Options = {}) {
         }
         if (walk(args[1], s) instanceof LVar && !known(out, s)) return wait({ k: "later", text: "add item", on: [args[1], out], ready: (st) => !(walk(args[1], st) instanceof LVar) || known(out, st), then: go })(s);
         if (!(walk(args[1], s) instanceof LVar) || !known(args[0], s) || !known(out, s) || !isData(o) || o.tag !== SET_V) return usual(s);
-        const held: Term[] = [];
-        for (let d = walk(o.fields[0], s); ; d = walk(d.fields[1], s)) {
-          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
-          if (d.tag === NIL) break;
-          held.push(d.fields[0]);
-        }
+        const held = spine(o.fields[0], s);
+        if (!held) return usual(s);
         const from = (i: number): Stream => (i >= held.length ? null : mplus(conj(eq(args[1], held[i]), usual)(s), () => from(i + 1)));
         return from(0);
       };
@@ -3802,11 +3686,8 @@ export function interpreter(given: Code, opts: Options = {}) {
       return (s) => {
         if (!(walk(args[0], s) instanceof LVar)) return usual(s);
         if (walk(out, s) instanceof LVar) return usual(counting(args[0], s));
-        let length = 0;
-        for (let d = walk(out, s); ; d = walk(d.fields[1], s), length++) {
-          if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return usual(s);
-          if (d.tag === NIL) break;
-        }
+        const length = spine(out, s)?.length;
+        if (length === undefined) return usual(s);
         if (length > 0) return conj(eq(args[0], norm(BigInt(length)) as Term), usual)(s);
         const from = (k: number): Stream => (k > PERIODS ? null : mplus(eq(args[0], norm(BigInt(-k)) as Term)(s), () => from(k + 1)));
         return from(0);
@@ -4488,10 +4369,9 @@ export function interpreter(given: Code, opts: Options = {}) {
       });
       // With the list there in shape and an item not known (L392), the
       // array is held as its list, and its items are that list.
-      const shaped = (t: Term, s: State) => { for (let d = walk(t, s); ; d = walk(d.fields[1], s)) { if (!isData(d) || (d.tag !== NIL && d.tag !== CONS)) return false; if (d.tag === NIL) return true; } };
       return (s) => {
         if (id === ARRAY_OPS.items && isHeld(walk(a, s))) return eq(out, (walk(a, s) as DataT).fields[0])(s);
-        if (id === ARRAY_OPS.of && walk(out, s) instanceof LVar && ground(a, s) === undefined && shaped(a, s)) return eq(out, dataT(ARRAY_HELD, [a]))(s);
+        if (id === ARRAY_OPS.of && walk(out, s) instanceof LVar && ground(a, s) === undefined && spine(a, s)) return eq(out, dataT(ARRAY_HELD, [a]))(s);
         return whole(s);
       };
     }

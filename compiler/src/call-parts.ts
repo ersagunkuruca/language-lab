@@ -51,6 +51,7 @@ const binds = (e: SExpr): number[] => {
     default: return [];
   }
 };
+const callsIn = (e: SExpr, out: SExpr[] = []): SExpr[] => { if (e.k === "call") out.push(e); kids(e).forEach((k) => callsIn(k, out)); return out; };
 const tailIn = (e: SExpr): boolean => ((e.k === "call" || e.k === "apply") && e.tail) || kids(e).some(tailIn);
 
 // Where a record comes from inside a function: an input taken apart, or
@@ -167,7 +168,12 @@ function callPartsIn(ir: CoreIR, handedToo: boolean): number {
       const t = f.params[p] as RType;
       sources.set(re(p), { t, leaf: new Map(leafPaths(t).map((q, j) => [q.join("."), ls[j]])) });
     }
-    wf.body = rewrite(fs, wf, mapLocals(f.body, re), S.has(g), PS, S, workers, sources, f.result, whole);
+    // Its calls are new ones: those needed whole are so here too, else one
+    // whose record is written in place would be taken apart, and the write
+    // would find no record (I2032).
+    const own = mapLocals(f.body, re), were = callsIn(f.body);
+    callsIn(own).forEach((c, j) => { if (whole.has(were[j])) whole.add(c); });
+    wf.body = rewrite(fs, wf, own, S.has(g), PS, S, workers, sources, f.result, whole);
     made.push(wf);
     // The wrapper, for calls from outside.
     const args: SExpr[] = f.params.flatMap((t, p): SExpr[] => (leafOf.has(p) ? leafPaths(t as RType).map((q) => getAt({ k: "local", i: p }, t, q)) : [{ k: "local", i: p }]));

@@ -7781,6 +7781,70 @@ and about 30 s in WebAssembly at 20,000 posts.
   same, and of the 19 that run longest 18 take as long as before and
   swarm-pool 3% longer.
 
+**JavaScript, what is left (2026-12-30).** `related-posts.ideal.js` is the C
+in plain JavaScript, with the engine's own JSON. It takes 0.14 s at 5,000
+posts and 1.25 s at 20,000, where Ters takes 1.9 and 24.6 s on one core
+(this machine was slower in this hour than for the tables above; compare
+within a table). By stage at 20,000 posts, one core: reading 1.9 s, the
+search 25 s, writing 1.0 s. By hand they take 0.02, 1.1 and 0.12 s.
+
+Each cause taken out by hand in the JavaScript Ters writes, one on top of
+the other, with the same bytes out, least of 3:
+
+| cause taken out | 20,000 posts |
+|---|---|
+| none | 24.6 s |
+| JS1. `array of(copies(n, x))` fills an array, asks of every item whether it is a byte, and copies it to an array of bytes | 14.6 s |
+| JS2. each item read asks what the array is and which version its buffer holds | 12.4 s |
+| JS3. and the arrays opened once before the loop, the counts written in place | 7.0 s |
+| the search's position moved in a loop of its own | 6.2 s |
+
+What is left is mostly JSON, 2.9 s of the 6.2.
+
+Then the patterns our JavaScript repeats, each taken out of the whole of a
+program's output, against heavy programs of ours. Least of 4 or 5 runs, one
+core, the same output. Differences under about 8% are noise here. JS2 is
+the share of the run it takes:
+
+| | JS2 | | JS2 |
+|---|---|---|---|
+| typeset | 21%, 19% | moths | 9%, 0% |
+| greenhouse | 12%, 15% | order-book | 8%, 0% |
+| related posts, 5,000 | 12%, 23% | pond | 1%, 8% |
+| pack | 10%, 9% | strings, scan, flock, glider | nothing |
+| hail | 2%, 9% | | |
+
+(Two rounds. The second also has JS1 out, 13% of related posts at 5,000 and
+nothing elsewhere, and the room left in new arrays, below. Mini gained 13%
+there, but 11% of it is that room. Bazaar gained 4%, 13% and, in a third
+round, nothing.)
+
+- **JS1 is one line**, and is worth 40% of related posts at 20,000. No other
+  program measured gains from it.
+- **JS2 and JS3 are the only cause several programs share.** A loop opens
+  its arrays once already (C303, kept-arrays.ts), but only when it does
+  nothing else with any array: one that also calls a function which reads
+  an array, or writes one, asks again for every item. The search and the
+  count here are both such loops. The rule guards against a real danger:
+  reading an old version of an array turns the shared buffer away from the
+  new one. A loop could open its arrays again after anything that may do
+  that. JS3 was only tried by hand here. What it would give the others, on
+  top of JS2, isn't known.
+- **Room left in new arrays.** `array of` leaves room at both ends, three times
+  what the items need. Without it mini takes 11% less and no other program
+  changes.
+- **Worth nothing by itself, or under 7%, in the six programs tried:** fields
+  read two ways (`x.f3 ?? x.fields[3]`, which related posts and typeset need
+  as it is), Ints asked whether they are small, steps counted, the depth of
+  calls counted, a position asked whether it is whole.
+- **Against JavaScript by hand**, as processes on one core, with the same
+  output: flock (100 ticks, 5,000 birds) 1.8 times as long, glider (36,000
+  ticks) 2.5, greenhouse (900 ticks, 2,000 moths) 4.6, hail (100 ticks,
+  5,000 discs) 4.5. Flock spends 71% in the grid's list of neighbours,
+  already written by hand in the runtime. Hail spends 17% in the garbage
+  collector, bazaar 38%, strings 27% and pack 24%, each for reasons of its
+  own.
+
 **Where this round ends (2026-12-30).** The same machine and hour, all with
 the same bytes out:
 
@@ -7883,6 +7947,23 @@ writes, one on top of the other, with the same line printed:
 - Worth nothing natively: the cell for each message (1%) and for each
   optional answer (0%). They are 340,000 of the 2.2 million cells made at
   200,000 messages. The trees' nodes are 1.6 million.
+
+**OB1 is done (I2033).** At 2,000,000 messages, least of 7 to 3: native 0.97
+to 0.83 s, JavaScript 2.6 to 2.0 s and 284 to 122 MB. WebAssembly at 200,000:
+0.32 to 0.26 s. Two things made the Maps count as shared. Reading a side and
+writing it back were two functions, and the record went whole into the
+second while the first's Map was changed; record-updates.ts now makes the
+choice of side once, around both. And a call that hands back one field of a
+record was taken to share all of it, so the table of live orders beside the
+sides counted as shared too; holders.ts now knows which fields may come back.
+24 of the 135 programs pass along a record with a Map in it. Only this one
+gains: most of the others already changed theirs in place, and where one
+still copies, an older version is held (or it isn't seen that none is). 20
+programs compile differently on some target, all print the same, and none is
+slower. No update in place of a Map somebody holds was found in 60 random
+programs with such records on the four targets
+(compiler/test/record-updates.test.ts), which do find it when the analysis is
+broken on purpose.
 
 All of it by hand: native 0.99 to 0.63 s, JavaScript 2.9 to 1.4 s. What is
 left natively, against 0.22 s in C++, isn't one cause. About a quarter is
