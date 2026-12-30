@@ -21,7 +21,7 @@ import type { Cells } from "../ters/src/lang/cells.ts";
 import { prebuilt, prebuiltHas, prebuiltIndex, prebuiltKey } from "./prebuilt.ts";
 import type { CompiledPage } from "./pageCompile.ts";
 import { runCodeInWorker } from "./runCodeAsk.ts";
-import { infer } from "./typed.ts";
+import { infer, sentence } from "./typed.ts";
 import { PAGE_BASE, hasSound, NeedsSolver, pageMain, pageRuntime, savedPageFile, showPage, TooSlow, type Preview, type SavedScripts } from "../ters/src/lang/page.ts";
 import type { Doc as PageDoc, Node_ } from "../ters/src/lang/html.ts";
 import { scriptSolves } from "../compiler/src/core-js.ts";
@@ -98,7 +98,7 @@ export function pagePanels(host: PageHost) {
       pic.making = null;
       pic.canvas.hidden = false;
       pic.status.textContent = "Drawing…";
-      const shown = (e: unknown) => { pic.canvas.hidden = true; pic.status.textContent = `Can't draw the picture: ${e instanceof Error ? e.message : String(e)}.`; };
+      const shown = (e: unknown) => { pic.canvas.hidden = true; pic.status.textContent = `Can't draw the picture: ${sentence(e instanceof Error ? e.message : String(e))}`; };
       if (errorsIn(info)) shown(new Error("the program has errors; fix them first"));
       // As shipped, the picture was compiled when the site was built
       // (prebuilt.ts, E245): drawn from that, with no compiling here.
@@ -646,7 +646,7 @@ export function pagePanels(host: PageHost) {
     if (e instanceof Error && e.name === "PictureLate") { page.status.title = "", page.status.replaceChildren(e.message); return; }
     const at = e && typeof e === "object" ? e as { node?: unknown; def?: unknown; reason?: unknown } : {};
     const why = e instanceof Error ? e.message : at.reason !== undefined ? `aborted: ${String(at.reason)}` : String(e);
-    page.status.title = "", page.status.replaceChildren(`${what}: ${why}.`);
+    page.status.title = "", page.status.replaceChildren(`${what}: ${sentence(why)}`);
     if (typeof at.node === "string" && typeof at.def === "string" && doc().code.nodes[at.def])
       page.status.append(" ", h("button", { class: "btn mini", type: "button", "data-act": "goto-stop", "data-def": at.def, "data-target": at.node }, "Show where it stopped"));
   }
@@ -1033,7 +1033,7 @@ export function pagePanels(host: PageHost) {
     const info = typesOf();
     const main = info && pageMain(ownDefs(), info, pres().names);
     if (!info || !main) return;
-    const failed = (why: string) => { ui.note = `The page couldn't be compiled: ${why}.`; ui.refused = true; render(); };
+    const failed = (why: string) => { ui.note = `The page couldn't be compiled: ${sentence(why)}`; ui.refused = true; render(); };
     if (!hasCoreRuntime()) return failed("this editor has no core IR runtime");
     const code = prog(), title = titleOf(doc()), name = `${slug(title)}.html`;
     // The tab opened now, while the click allows it: one opened when the
@@ -1056,7 +1056,7 @@ export function pagePanels(host: PageHost) {
       a.click();
       ui.note = `Saved ${name}`;
       render();
-    }, (e: unknown) => { const why = e instanceof Error ? e.message : String(e); tab?.fail(`The page couldn't be compiled: ${why}.`); failed(why); });
+    }, (e: unknown) => { const why = e instanceof Error ? e.message : String(e); tab?.fail(`The page couldn't be compiled: ${sentence(why)}`); failed(why); });
   }
   // A tab of its own for a page, saying it is compiling until the page
   // comes; one that never says it's there (a blocked popup) is opened
