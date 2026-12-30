@@ -7971,11 +7971,23 @@ call the rotation only when it isn't. The old node was taken apart in the
 same function, so the new one is made in its place. The order book goes from
 0.79 to 0.72 s natively and tally from 0.79 to 0.70 s (0.23 to 0.21 s on four
 cores); tally in JavaScript from 0.94 to 0.85 s, for the call saved. 18 of the
-135 programs compile differently, all print the same and none is slower. Handing the old node down to whichever
-function makes the next one, which would work for any program, was tried by
-hand: nothing natively, 7% in JavaScript. JavaScript still makes a new node
-each time, worth about 5 to 10% here, as nothing there proves the old one is
-free.
+135 programs compile differently, all print the same and none is slower.
+Handing the old node down to whichever function makes the next one, which
+would work for any program, was tried by hand: nothing natively, 7% in
+JavaScript. JavaScript still makes a new node each time, worth about 5 to 10%
+here, as nothing there proves the old one is free.
+
+After both, at 2,000,000 messages, median of 5 (Blood wasn't run again):
+
+| | first | after OB1 and OB3 |
+|---|---|---|
+| C by hand | 0.070 s | 0.069 s |
+| Blood | 0.083 s | |
+| Ters native | 0.99 s | 0.76 s |
+| Ters in JavaScript | 2.7 s | 1.94 s |
+| Ters in WebAssembly | 2.9 s | 2.60 s |
+
+Ters native is now 11 times slower than the C and 9 times slower than Blood.
 
 All of it by hand: native 0.99 to 0.63 s, JavaScript 2.9 to 1.4 s. What is
 left natively, against 0.22 s in C++, isn't one cause. About a quarter is
