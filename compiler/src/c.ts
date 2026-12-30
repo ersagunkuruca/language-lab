@@ -21,6 +21,7 @@
 // static cell whose count is 0, which means it is never counted or freed.
 import { TICKET_V } from "../../ters/src/lang/std.ts";
 import { writtenArrays } from "./written-arrays.ts";
+import { comparedPieces } from "./text-pieces.ts";
 import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 // Values are owned: whoever holds one gives it on (to a call, a field, a
 // let) or drops it, so a function owns its inputs. Each use of a local is
@@ -1099,6 +1100,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   };
   if (byteItems.size) for (const f of funcs) f.body = ofItems(f.body);
   writtenArrays({ funcs });
+  for (const f of funcs) f.body = comparedPieces(f.body);
   // The Int-in-32-bits helpers the code calls (INT32_C).
   const int32Used = new Set<Op>();
   let i64Used = false; let i64vUsed = false; let i64RangeUsed = false;

@@ -8748,6 +8748,65 @@ const V: Record<string, Omit<RtFn, "name">> = {
   // Bytes a up to b.
   "text.bytes": { params: [["t", "text"], ["a", "i32"], ["b", "i32"]], result: "text", locals: [], uses: ["text.part"], body: "local.get $t\nlocal.get $a\nlocal.get $b\ni32.const -1\ncall $text.part" },
   // The same bytes.
+  // Whether the characters from up to, not including, to are p
+  // (text-pieces.ts), read where they lie.
+  "text.pieceIs": {
+    params: [["t", "text"], ["first", "int"], ["past", "int"], ["p", "text"]], result: "i32", locals: [["a", "i32"], ["z", "i32"], ["i", "i32"], ["j", "i32"], ...opened("t"), ...opened("p")], uses: ["text.clamp", "text.offset"],
+    body: `${openText("t")}
+      ${openText("p")}
+      local.get $first
+      local.get $tn
+      call $text.clamp
+      local.set $a
+      local.get $past
+      local.get $tn
+      call $text.clamp
+      local.tee $z
+      local.get $a
+      i32.gt_u
+      if void
+        local.get $t
+        local.get $a
+        call $text.offset
+        local.set $i
+        local.get $t
+        local.get $z
+        call $text.offset
+        local.set $j
+      end
+      local.get $j
+      local.get $i
+      i32.sub
+      local.get $pn
+      i32.ne
+      if void
+        i32.const 0
+        return
+      end
+      i32.const 0
+      local.set $z
+      block void
+      loop void
+        local.get $z
+        local.get $pn
+        i32.ge_u
+        br_if 1
+        ${byteOf("t", "local.get $i\nlocal.get $z\ni32.add")}
+        ${byteOf("p", "local.get $z")}
+        i32.ne
+        if void
+          i32.const 0
+          return
+        end
+        local.get $z
+        i32.const 1
+        i32.add
+        local.set $z
+        br 0
+      end
+      end
+      i32.const 1`,
+  },
   "text.equal": {
     params: [["a", "text"], ["b", "text"]], result: "i32", locals: [["i", "i32"], ...opened("a"), ...opened("b")], uses: [],
     body: `${openText("a")}
