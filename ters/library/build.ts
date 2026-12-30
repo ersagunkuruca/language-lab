@@ -15,6 +15,8 @@ import { merge } from "../src/model.ts";
 import { prelude } from "../src/prelude.ts";
 import { std } from "../src/lang/std.ts";
 import { addVersions } from "../src/lang/modules.ts";
+import { PRELUDE_DEFS } from "../src/lang/prelude-ids.ts";
+import { staleIds } from "./known-ids.ts";
 import { buildModules } from "./modules.ts";
 import { parseSaved, printSaved } from "../src/saved.ts";
 
@@ -46,13 +48,20 @@ for (const b of built) {
   save(join(here, `${b.name}.json`), b.module);
   console.log(b.line);
 }
+// The ids the passes know definitions by (I2035): said here, as a pass whose
+// id is old only stops applying.
+const stale = staleIds(PRELUDE_DEFS, built.filter((b) => ["prelude", "numbers", "trees"].includes(b.name)).map((b) => b.module));
+if (stale.length) {
+  console.error(`library: ters/src/lang/prelude-ids.ts knows ids the library no longer has. Write the new ones there:\n  ${stale.join("\n  ")}`);
+  process.exitCode = 1;
+}
 if (check) {
   if (differs.length) {
     console.error(`library: a rebuild changes ${differs.join(", ")}: run node library/build.ts and commit what it writes`);
     process.exit(1);
   }
   console.log("library: the kept modules are what the sources build");
-  process.exit(0);
+  process.exit();
 }
 
 // Definitions whose content changed: old id to new, by name. The saved
