@@ -22,6 +22,7 @@ import { shower, ShownText } from "./shown.ts";
 import { givesHtml, htmlPart } from "./htmlPart.ts";
 import { declaresUnits } from "./selectedParts.ts";
 import { newWorker } from "./runViews.ts";
+import { isHeld } from "./firstAsk.ts";
 import { searchBackwards, sendable, type BackAsk, type Found } from "./backSearch.ts";
 import { sendCode } from "./runCode.ts";
 import { programText, type Step } from "./solverText.ts";
@@ -169,9 +170,9 @@ export function backwards(host: BackHost) {
       return { answers: [], more: false, error: number ? `${who} needs a Float64, like 3 or 2.5.` : `${who}: ${(bad[1] as { error: string }).error}.` };
     }
     const values = Object.fromEntries(read.map(([k, r]) => [k, (r as { value: Value }).value]));
-    // A function main passed in (PASSED) runs only forwards, on the page:
-    // the search's equations can't take it in.
-    if (Object.values(values).some((v) => typeof v === "function")) return { answers: [], more: false };
+    // A function main passed in (PASSED) runs only forwards: the search's
+    // equations can't take it in. So does a value kept in main's worker.
+    if (Object.values(values).some((v) => typeof v === "function" || isHeld(v))) return { answers: [], more: false };
     // When it reads as equations, the solver's plan for this direction is
     // the program it derives, shown as text.
     try {

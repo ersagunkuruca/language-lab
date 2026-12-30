@@ -74,6 +74,7 @@ import { LIBRARY } from "../ters/src/lang/library.ts";
 import { addGroups, loadChecks, shippedFor, shippedKeptByWorker } from "./checkStore.ts";
 import { checkInWorker } from "./checkAsk.ts";
 import { traceInWorker } from "./traceAsk.ts";
+import { isHeld, traceHeld } from "./firstAsk.ts";
 import { flatten } from "./flatValues.ts";
 import { testInWorker, type Testing } from "./testAsk.ts";
 import { exampleHere, forgetExample, readExamples } from "./exampleFiles.ts";
@@ -1233,7 +1234,7 @@ const returnsBool = (info: T.Info, d: Id) => {
 
 // The values a definition opens with (editor/seeds.ts, E228j).
 const { mainCopies, pixelSeed, readPort, seeded, warmCalls } = seeds({
-  doc: () => doc, ui, pres: () => pres(), ownDefs: () => ownDefs(), defBody: (d) => defBody(d), defNamed, render: () => renderWhenDrawn(),
+  doc: () => doc, ui, pres: () => pres(), pins: () => heldPins?.all ?? doc.signatures ?? NO_PINS, ownDefs: () => ownDefs(), defBody: (d) => defBody(d), defNamed, render: () => renderWhenDrawn(),
 });
 
 // Run backwards (editor/backwards.ts, E228k).
@@ -2500,6 +2501,12 @@ function boundedTrace(info: T.Info, args: Value[], later: (tr: Trace) => void): 
   const given = !!givenOf(ui.def) || !(body as NodeOf<"lambda">).params.length;
   const ms = given ? GIVEN_MS : TRACE_MS;
   const says = `it runs longer than the ${given ? `${ms / 1000} s` : `${ms} ms`} the graph waits; Run main runs it in full`;
+  // What main passes, kept in the worker that found it (I4001): run there.
+  if (args.some(isHeld)) {
+    const slow = `it runs longer than the ${GIVEN_MS / 1000} s the graph waits; Run main runs it in full`;
+    void traceHeld({ code: doc.code, names: pres().names, pins: heldPins?.all ?? doc.signatures ?? NO_PINS, shipped: shippedFor(doc.program), def: ui.def, args, ms: GIVEN_MS, slow, copied: !!copy, title: titleOf(doc) }).then(later);
+    return { values: new Map(), error: { id: ui.def, message: WORKING } };
+  }
   // Where there's no worker (a test's page), all of it here, as before.
   const here = typeof Worker === "undefined";
   if (here && given && info.divergent.has(ui.def)) return trace(doc.code, info, ui.def, args, quietWorld(), undefined, !!copy);
