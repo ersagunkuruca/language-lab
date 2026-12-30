@@ -709,10 +709,10 @@ static double lab_rand_restore(double a, double b, double c, double d) { lab__r[
   return r;
 }` },
   "text.length": { uses: [], c: `static lab_int lab_text_length(lab_cell *t) { int64_t k = lab__chars(t); lab_drop(t); return LAB_SMALL(k); }` },
-  "text.size": { uses: [], c: `static int32_t lab_text_size(lab_cell *t) { int32_t n = (int32_t)LAB_TN(t); lab_drop(t); return n; }` },
-  "text.after": { uses: [], c: `static int32_t lab_text_after(lab_cell *t, int32_t i) { const uint8_t *b = LAB_TB(t); uint32_t n = LAB_TN(t); do i++; while ((uint32_t)i < n && (b[i] & 0xc0) == 0x80); lab_drop(t); return i; }` },
+  "text.size": { uses: [], c: `static LAB_INLINE int32_t lab_text_size(lab_cell *t) { int32_t n = (int32_t)LAB_TN(t); lab_drop(t); return n; }` },
+  "text.after": { uses: [], c: `static LAB_INLINE int32_t lab_text_after(lab_cell *t, int32_t i) { const uint8_t *b = LAB_TB(t); uint32_t n = LAB_TN(t); do i++; while ((uint32_t)i < n && (b[i] & 0xc0) == 0x80); lab_drop(t); return i; }` },
   "text.before": { uses: [], c: `static int32_t lab_text_before(lab_cell *t, int32_t i) { int32_t r = (int32_t)lab__back(LAB_TB(t), (uint32_t)i); lab_drop(t); return r; }` },
-  "text.bytes": { uses: [], c: `static lab_cell *lab_text_bytes(lab_cell *t, int32_t a, int32_t b) { return lab__part(t, (uint32_t)a, (uint32_t)b, LAB_UNCOUNTED); }` },
+  "text.bytes": { uses: [], c: `static LAB_INLINE lab_cell *lab_text_bytes(lab_cell *t, int32_t a, int32_t b) { uint8_t x; if (b - a == 1 && (x = LAB_TB(t)[a]) < 128) { lab_drop(t); return (lab_cell *)&lab__letters[x]; } return lab__part(t, (uint32_t)a, (uint32_t)b, LAB_UNCOUNTED); }` },
   // Characters from up to, not including, to, clamped: it never fails.
   "text.slice": {
     uses: [],
@@ -746,7 +746,9 @@ static double lab_rand_restore(double a, double b, double c, double d) { lab__r[
   lab_drop(t); lab_drop(p);
   return r;
 }` },
-  "text.equal": { uses: [], c: `static int32_t lab_text_equal(lab_cell *a, lab_cell *b) { int r = a == b || (LAB_TN(a) == LAB_TN(b) && !memcmp(LAB_TB(a), LAB_TB(b), LAB_TN(a))); lab_drop(a); lab_drop(b); return r; }` },
+  "text.equal": { uses: [], c: `static LAB_APART int32_t lab__text_equal(lab_cell *a, lab_cell *b) { int r = a == b || (LAB_TN(a) == LAB_TN(b) && !memcmp(LAB_TB(a), LAB_TB(b), LAB_TN(a))); lab_drop(a); lab_drop(b); return r; }
+// One letter is one text (lab__letters), so two of them are most often told by where they lie.
+static LAB_INLINE int32_t lab_text_equal(lab_cell *a, lab_cell *b) { return a == b && !LAB_RC(a) ? 1 : lab__text_equal(a, b); }` },
   "text.less": {
     uses: [],
     c: `static int32_t lab_text_less(lab_cell *a, lab_cell *b) {
