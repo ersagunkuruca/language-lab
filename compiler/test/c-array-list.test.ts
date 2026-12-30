@@ -74,3 +74,32 @@ test("arrays of a written list, and of two arrays' items, make no list between",
   assert.match(c, /lab_array_ofItems_a\d+\(\(/);
   assert.match(c, /= lab_array_concat_a\d+\(/);
 });
+
+// I2019: a list or a value whose every part is written out is laid down in
+// the program once, where each call made it again. Lists made from it are
+// their own: what is laid down stays as it was, call after call.
+test("written lists and values are laid down once, and stay as they are", () => {
+  const ters = join(import.meta.dirname, "../../ters/cli/ters.ts"), dir = mkdtempSync(join(tmpdir(), "laid-down-")), program = join(dir, "laid");
+  mkdirSync(program);
+  writeFileSync(join(program, "code.json"), '{"nodes": {}, "defs": []}\n');
+  writeFileSync(join(program, "names.default.json"), "{}\n");
+  const s = new Session(program);
+  const fill = (name: string, params: string[], body: string) => { s.define(name, "function", params); s.replace(name, body, "□"); };
+  s.define("Spot", "type", [], "spot(word: Text, x: Float64)");
+  fill("vowel", ["c"], "contains([\"a\", \"e\", \"i\", \"o\", \"u\"], c)");
+  fill("three", ["n"], "map([1, 2, 3], (x) => x * n)");
+  fill("longer", ["w"], "cons(w, append([\"b\", \"c\"], cons(w, nil)))");
+  fill("spots", ["b"], "if b then [spot(\"deep\", as float64(2.5)), spot(\"d\", as float64(-1))] else nil");
+  fill("nested", ["n"], "append([[4, 5], [6]], [[n]])");
+  fill("line", ["w"], "[show(vowel(w)), show(three(length(w))), show(longer(w)), show(map(spots(vowel(w)), (s) => s.x)), show(nested(length(w)))]");
+  fill("main", ["arguments"], "print(joined(flatten(map(arguments, line)), \"; \"))");
+  s.save();
+  const exe = join(dir, "laid.exe"), made = spawnSync(process.execPath, [ters, "native", program, "-o", exe], { encoding: "utf8" });
+  assert.match(made.stdout + made.stderr, /wrote \S+ \(and/, made.stderr);
+  const words = ["a", "xy", "u", "a"], said = spawnSync(process.execPath, [ters, "run", program, ...words], { encoding: "utf8" });
+  assert.match(said.stdout, /^true; \[1, 2, 3\]; \["a", "b", "c", "a"\]; \[2.5, -1\]; \[\[4, 5\], \[6\], \[1\]\]; false; \[2, 4, 6\]/, said.stderr);
+  assert.equal(spawnSync(exe, words, { encoding: "utf8" }).stdout, said.stdout);
+  const c = readFileSync(`${exe}.c`, "utf8");
+  // As the lists are kept: cells or arrays, of letters, numbers and records.
+  assert.ok((c.match(/^static .*\blab_c\d+ = \{ \{ 0, /gm) ?? []).length >= 4);
+});

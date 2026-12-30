@@ -122,6 +122,14 @@ in the ones that spend the most and were looked into, it isn't whole trees:
 shape, and it is a benchmark. Lists that needn't have been made are the
 larger cost, and removing those saves the making as well.
 
+**Since then (2026-12-30).** Lists and values written out whole are laid
+down once (I2019), which took binary-trees from 0.79 to 0.53 s. So a region
+is now worth less than the table above says: at most 0.53 to about 0.4 s.
+And arrays made only to be read at written places, as `corners` is in
+agent's `inside`: read straight from the three points, by hand, agent takes
+96 ms and not 115. No other program of the 128 does this in a hot loop, so
+it wasn't built.
+
 ## Prior art
 
 - Tofte and Talpin, "Region-based memory management" (1997), and the
