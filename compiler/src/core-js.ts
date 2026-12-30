@@ -70,7 +70,7 @@ import { rangeArrays, rangeChoices } from "./range-choices.ts";
 import { originalOf, PRELUDE_DEFS, typedOriginalOf, writtenAs } from "../../ters/src/lang/prelude-ids.ts";
 import { markZipped, zippedArrays } from "./zipped-arrays.ts";
 import { earlyAnd } from "./early-and.ts";
-import { writtenArrays } from "./written-arrays.ts";
+import { copiedArrays, writtenArrays } from "./written-arrays.ts";
 import { intArgs } from "./int-args.ts";
 import { ARRAY_RT, emptyArray, isArray, isDual, isTable, endsAsBefore, fails, keyList, kids, listSteps, mapKids, RT, isData, isFloat32, isFn, isRecord, lowerScalar, branchesIn, mapsFromBack, poolHeld, type AType, type CoreIR, type FType, type LType, type Op, type RType, type SExpr, type SFunc, type TType } from "./scalar.ts";
 import type { Type } from "../../ters/src/lang/types.ts";
@@ -1206,6 +1206,7 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
     // An array of a written list made from its items, with no list between
     // (C196: agent's triangle corners, three points an array each call).
     writtenArrays(ir);
+    copiedArrays(ir);
     // contracted's one pair of axes at Float64, several sums at once (C351a).
     if (!envSet("NO_PRODUCTS")) stridedProducts(ir);
     // A replace in an array of a type whose every value has one holder,

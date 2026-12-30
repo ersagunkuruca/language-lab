@@ -170,6 +170,7 @@ const OWN: Record<string, (...xs: never[]) => unknown> = {
   // as `array of` makes it, a byte a slot where 16 or more are bytes.
   // `array of range(n)` of Ints with no list between (C228).
   "array.range": (n: I.Int) => rangeArray(Number(n)),
+  "array.copies": (n: I.Int, x: unknown) => { const c = Math.max(0, Number(n)); const xs = new Array<unknown>(c).fill(x); return c >= 16 ? arrayOfItems(new ItemsList(xs, 0) as never) : arrayOf(xs); },
   "array.ofItems": (...xs: unknown[]) => (xs.length >= 16 ? arrayOfItems(wholeList(xs)) : arrayOf(xs)),
   // `array of(append(items of a, items of b))` (written-arrays.ts,
   // C324): the two arrays' items copied into one, made as `array of`

@@ -9,9 +9,26 @@
 // And `array of(items of a)` is a itself, an array being a value (C304c:
 // mnist's Newton weights, made by a map on workers, then read back as a
 // list into an array of Duals that columns can't make, so kept as rows).
+// And `array of(copies(n, x))` is `array.copies`, the array filled with x
+// at once (I2023: related-posts' counts, 0 for each post, made a cell for
+// each). WebAssembly has this one too.
 
-import { originalOf, PRELUDE_DEFS } from "../../ters/src/lang/prelude-ids.ts";
-import { mapKids, type CoreIR, type SExpr } from "./scalar.ts";
+import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
+import { isRecord, mapKids, type CoreIR, type SExpr } from "./scalar.ts";
+
+export function copiedArrays(ir: Pick<CoreIR, "funcs" | "arrays">): void {
+  const copies = new Set(ir.funcs.flatMap((f, i) => (typedOriginalOf(f.def) === PRELUDE_DEFS.copies && !f.inner && !f.budgeted && !f.multi && f.params.length === 2 ? [i] : [])));
+  if (!copies.size) return;
+  const go = (e: SExpr): SExpr => {
+    const x = mapKids(e, go);
+    const m = x.k === "rt" ? /^array\.of\.a(\d+)$/.exec(x.fn) : null;
+    const l = m && x.k === "rt" && x.args.length === 1 ? x.args[0] : null;
+    // (An array of records may be kept as columns, which this can't fill.)
+    if (!m || !l || l.k !== "call" || !copies.has(l.fn) || l.cps || isRecord(ir.arrays[Number(m[1])].item)) return x;
+    return { ...x, fn: `array.copies.a${m[1]}`, args: l.args } as SExpr;
+  };
+  for (const f of ir.funcs) f.body = go(f.body);
+}
 
 export function writtenArrays(ir: Pick<CoreIR, "funcs">): void {
   const append = new Set(ir.funcs.flatMap((f, i) => (originalOf(f.def) === PRELUDE_DEFS.append ? [i] : [])));
