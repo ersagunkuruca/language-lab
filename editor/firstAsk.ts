@@ -21,7 +21,7 @@ import { traceOf, type TraceAsk, type TraceSays } from "./traceAsk.ts";
 
 // main's time, and as much again for its page's drawing and handlers.
 export const FIRST_MS = 10_000;
-export type FirstAsk = { shipped?: Record<string, unknown>; firstCalls: true; code: SentCode; names: Names; pins: Pins; main: Id; want: Id };
+export type FirstAsk = { shipped?: Record<string, unknown>; firstCalls: true; code: SentCode; names: Names; pins: Pins; main: Id; want: Id; ms: number };
 // `texts` null: main doesn't call it in that time; one null: no text to type
 // (mainRun.ts argText). `copy`: the copy at other number types main ran (arith.ts).
 export type FirstSays = { want: Id; texts: (string | null)[] | null; copy?: Id };
@@ -72,11 +72,12 @@ function worker(code: Code): Kept {
   return kept;
 }
 
-export async function firstCallInWorker(a: From & { main: Id; want: Id }): Promise<FirstCall | null> {
+// `ms`: a test's own time, as a busy machine can take longer than the page waits.
+export async function firstCallInWorker(a: From & { main: Id; want: Id; ms?: number }): Promise<FirstCall | null> {
   const k = worker(a.code);
   const s = await new Promise<FirstSays | null>((ok) => {
     k.asked.set(a.want, ok);
-    const ask: FirstAsk = { ...(a.shipped ? { shipped: a.shipped } : {}), firstCalls: true, code: sendCode(a.code), names: a.names, pins: a.pins, main: a.main, want: a.want };
+    const ask: FirstAsk = { ...(a.shipped ? { shipped: a.shipped } : {}), firstCalls: true, code: sendCode(a.code), names: a.names, pins: a.pins, main: a.main, want: a.want, ms: a.ms ?? FIRST_MS };
     k.w.postMessage(ask);
   });
   return s?.texts ? { args: s.texts.map((t, i) => new Held(a.want, a.main, i, t) as unknown as Value), ...(s.copy ? { copy: s.copy } : {}) } : null;

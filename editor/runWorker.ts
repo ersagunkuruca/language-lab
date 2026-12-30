@@ -102,14 +102,14 @@ let lastSearch: { key: string; code: Code } | null = null;
 let lastFirst: { key: string; code: Code; info: Info; got: Map<Id, Value[]>; copies: Map<Id, Id>; whole: boolean } | null = null;
 // main run until it calls `want`, or for its whole time once: a function it
 // didn't reach then isn't looked for again.
-function reached(given: SentCode, names: Names, pins: Pins, main: Id, want: Id): NonNullable<typeof lastFirst> {
+function reached(given: SentCode, names: Names, pins: Pins, main: Id, want: Id, ms = FIRST_MS): NonNullable<typeof lastFirst> {
   const key = askKey(given, names, pins, []);
   setDisplayNames(names);
   setProgramPins(pins);
   if (lastFirst?.key !== key) { const code = receivedCode(given); lastFirst = { key, code, info: infer(code, names), got: new Map(), copies: new Map(), whole: false }; }
   const f = lastFirst;
   if (f.got.has(want) || f.whole) return f;
-  const rest = runFrom(f.code, f.info, main, [], [NO_LIMIT, FIRST_MS, FIRST_MS], f.got, f.copies, { cut: false }, (l) => l === want, PIECE_MS);
+  const rest = runFrom(f.code, f.info, main, [], [NO_LIMIT, ms, ms], f.got, f.copies, { cut: false }, (l) => l === want, ms / PIECES);
   if (rest) for (const _ of rest);
   f.whole = !f.got.has(want);
   return f;
@@ -118,9 +118,10 @@ function reached(given: SentCode, names: Names, pins: Pins, main: Id, want: Id):
 // Steps that never run out. Infinity asks for the time at every step
 // (run-values.ts spendStep), four times as slow on Liquid.
 const NO_LIMIT = 1e12;
-// The longest one handler or view runs: a frame of Liquid's takes over 40 s
-// in the evaluator, and what is pressed after it is reached all the same.
-const PIECE_MS = 250;
+// One handler or view runs for a 40th of the time at most, 250 ms of the
+// page's 10 s: a frame of Liquid's takes over 40 s in the evaluator, and what
+// is pressed after it is reached all the same.
+const PIECES = 40;
 const MOST_SHOWN = 200_000;
 
 // The run's log of the world's answers (worldlog.ts), sent with its end.
@@ -291,9 +292,9 @@ function answer(e: MessageEvent<Ask>) {
   // What main first calls a function with, for a main too slow for the
   // editor's own look (firstAsk.ts, I4001).
   if ("firstCalls" in e.data) {
-    const { names, pins, main, want } = e.data;
+    const { names, pins, main, want, ms } = e.data;
     try {
-      const f = reached(e.data.code, names, pins, main, want), copy = f.copies.get(want);
+      const f = reached(e.data.code, names, pins, main, want, ms), copy = f.copies.get(want);
       return post({ want, texts: f.got.get(want)?.map((v) => argText(v, f.code, names)) ?? null, ...(copy ? { copy } : {}) });
     } catch { return post({ want, texts: null }); }
   }
