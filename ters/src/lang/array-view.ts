@@ -96,6 +96,12 @@ export const arrayOfItems = (l: { tag: Id; fields: unknown[] }): ArrayView => {
   const xs = l instanceof ItemsList && l.i === 0 && Array.isArray(l.b) ? l.b : itemsOf(l);
   return xs.length >= 16 && xs.every(isByte) ? byteArray(Uint8Array.from(xs as number[])) : arrayOf(xs);
 };
+// `array of(copies(n, x))`, what arrayOfItems makes of that list: x is
+// asked once whether it is a byte, and the bytes filled in place (I3008).
+export const copiesArray = (n: number, x: unknown): ArrayView => {
+  const k = Math.max(0, n);
+  return k >= 16 && isByte(x) ? byteArray(new Uint8Array(k).fill(x as number)) : arrayOf(new Array<unknown>(k).fill(x));
+};
 // `array of range(n)`, filled with no list made (the core IR's
 // JavaScript, range-choices.ts rangeArrays, C228): what arrayOfItems
 // makes of that list, a byte a slot from 16 to 256 items.
