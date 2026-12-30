@@ -36,7 +36,7 @@ import { skip } from "./c-harness.ts";
 const ters = join(import.meta.dirname, "../../ters/cli/ters.ts");
 // Each seed and the shapes it picks from.
 const KINDS = process.env.KINDS ?? "aaannff";
-const SEEDS: [number, string][] = process.env.SEED ? [[Number(process.env.SEED), KINDS]] : [[7, KINDS], [11, KINDS], [3009, "k"]];
+const SEEDS: [number, string][] = process.env.SEED ? [[Number(process.env.SEED), KINDS]] : [[7, KINDS], [11, KINDS], [5001, "k"]];
 const TARGETS = process.env.TARGETS?.split(",");
 
 // The seed's loops, each a name, its inputs and its body, and the calls.
