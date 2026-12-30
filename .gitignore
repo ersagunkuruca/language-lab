@@ -16,6 +16,9 @@
 /example-checks/
 /ters.mjs
 
+# Examples compiled for reading (compiler/build.ts), and wasi.ts's output.
+/compiler/out/
+
 # Scratch scripts (REVIEW-2026-10-26.md §4): keep them out of commits.
 *.tmp.ts
 

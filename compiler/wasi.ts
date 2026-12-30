@@ -8,7 +8,8 @@
 // It also writes the text version next to it (out/wc.wat). Paths the
 // program uses are relative to the folder it's given (--dir).
 
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { load } from "./src/program.ts";
 import { lowerScalar } from "./src/scalar.ts";
 import { emitWasm } from "./src/wasm.ts";
@@ -20,6 +21,7 @@ const lowered = lowerScalar(p.code, p.info, p.pres.names, p.own.defs, { data: tr
 const main = p.named("main");
 if (!lowered.funcs.some((f) => f.def === main)) throw new Error(`${name}'s main doesn't compile: ${lowered.refused.get(main)}`);
 const m = emitWasm(lowered, { wasi: true });
+mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, m.bytes);
 writeFileSync(out.replace(/\.wasm$/, ".wat"), m.wat);
 console.log(`wrote ${out} (${m.bytes.length} bytes)`);

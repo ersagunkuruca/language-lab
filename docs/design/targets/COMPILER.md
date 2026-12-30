@@ -16,7 +16,7 @@ core IR (core-js.ts, core-rt.ts). The decisions themselves stand.
 
 ```sh
 cd compiler
-npm run build   # compiles the five typed examples to compiler/out/*.js
+npm run build   # compiles nine examples to compiler/out/*.js, for reading (git ignores them)
 npm test        # the compiled programs must print exactly what the evaluator prints
 npm run bench   # evaluator vs compiled
 ```
@@ -82,7 +82,8 @@ stage 1b below).
 Eight queens shows what the effect types buy. Its source has no search
 code: each row does `one of(range(size))` and fails if the column isn't
 safe. The compiler turns that into the backtracking loop you would write by
-hand (from `compiler/out/queens.js`):
+hand (as compiled when this was written; `npm run build` in compiler/ writes
+today's to `compiler/out/queens.js`):
 
 ```js
 // queens
@@ -821,7 +822,7 @@ compiler/src/relation.ts     a solve plan, written out as code; modes.ts the rel
 compiler/src/*.ts            the passes (RUNNING.md lists them)
 compiler/src/fixtures.ts     small programs for the tests and the benchmark
 compiler/src/program.ts      load, check and compile an example
-compiler/build.ts            writes compiler/out/*.js
+compiler/build.ts            writes compiler/out/*.js, which git ignores
 compiler/bench.ts            evaluator vs compiled
 compiler/test/               compiled vs evaluated, on every example and target
 docs/reports/GAPS.md         the bigger programs' compiled output vs a hand-written ideal, gaps ranked
