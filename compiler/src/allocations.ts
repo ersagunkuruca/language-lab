@@ -195,7 +195,7 @@ export function workFor(funcs: SFunc[], own: (f: SFunc) => boolean): (f: SFunc) 
 // What a place does, in words.
 const RT_SAID: [RegExp, string][] = [
   [/^array\.(replaceAt|replaceOwned|cset[\d_]+)\./, "replaces an item of"], [/^array\.push(Owned)?\./, "adds an item at the end of"], [/^array\.pushFront(Owned)?\./, "adds an item at the front of"],
-  [/^array\.(of|ofBytes|ofItems)\./, "makes an array of a list:"], [/^array\.items\./, "makes a list of the items of"], [/^array\.(empty|cnew)\./, "makes a new"], [/^array\.rangeF?\./, "makes a range:"],
+  [/^array\.(of|ofBytes|ofItems)\./, "makes an array of a list:"], [/^array\.items\./, "makes a list of the items of"], [/^array\.(empty|cnew)\./, "makes a new"], [/^array\.rangeF?\./, "makes a range:"], [/^array\.copies\./, "makes an array of copies:"],
   [/^array\./, "makes"],
 ];
 const SAID: Record<string, string> = {

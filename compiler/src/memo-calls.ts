@@ -46,7 +46,7 @@ const READS = /^array\.(get|getb|at|atb|length|lengthb|cget\d+|clength|cin|has|s
 // (owned): no input is an array of a kind any such write goes into
 // (writtenArrays below), so only what the function made is written. None
 // calls a closure.
-const BUILDS = /^array\.(push|pushFront|pushOwned|pushFrontOwned|replaceOwned|ofItems|concat|range|stridedProducts|stridedProductsDual)\.a\d+$/;
+const BUILDS = /^array\.(push|pushFront|pushOwned|pushFrontOwned|replaceOwned|ofItems|concat|copies|range|stridedProducts|stridedProductsDual)\.a\d+$/;
 
 // How many calls are kept: a check of each is an Object.is an input.
 export const MEMO_SIZE = 8;

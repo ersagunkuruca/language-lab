@@ -14,6 +14,9 @@
 // is a call of `byte array bytes of`, which reads its list only as
 // `array of` it: its copy given the filled array is called instead. The
 // program is checked again only when one was found.
+// Where f gives the same written value for each, `array of(map(range(n),
+// (i) => 0))` is `array of(copies(n, 0))`, which every target fills at once
+// (written-arrays.ts, I2023).
 // (Fusion: Wadler's deforestation, 1990; CREDITS.md.)
 
 import type { Code, Id, Node } from "../../ters/src/model.ts";
@@ -68,6 +71,9 @@ export function fillArrays(code: Code, names: Names): { code: Code; names: Names
     takers.set(d, r);
     return r;
   };
+  // f's body, where it is one written value whatever it is given.
+  const same = (f: Id) => { const l = code.nodes[f], b = l?.kind === "lambda" && l.params.length === 1 ? code.nodes[l.body] : undefined; return b?.kind === "lit" ? b.id : null; };
+  const alike: { m: Id; n: Id; x: Id }[] = [];
   const sites: { id: Id; by: Id | null; before: Id | null; beforeArray: boolean; n: Id; f: Id }[] = [];
   for (const [id, n] of nodeEntries(code.nodes)) {
     if (!isCall(n) || n.args?.length !== 1) continue;
@@ -80,16 +86,35 @@ export function fillArrays(code: Code, names: Names): { code: Code; names: Names
     if (by && !taker(by)) continue;
     const g = givenOf(n.args[0]);
     const m = mapped(g.id);
+    const x = m && !by && !g.array && calls(m && g.id, isMap, 2) ? same(m.f) : null;
+    if (m && x) { alike.push({ m: g.id, n: m.n, x }); continue; }
     if (m) { sites.push({ id, by, before: null, beforeArray: false, ...m }); continue; }
     const a = calls(g.id, isAppend, 2), m2 = a && mapped(a[1]);
     if (a && m2) sites.push({ id, by, before: a[0], beforeArray: g.array, ...m2 });
   }
-  if (!sites.length) return { code, names, made: [], gone: [] };
+  if (!sites.length && !alike.length) return { code, names, made: [], gone: [] };
   const k = new Lang(code), nodes = copyNodes(code.nodes), gone: Id[] = [];
   const drop = (id: Id) => { dropNode(nodes, id); gone.push(id); };
-  const fill = k.def("filled");
-  FILLED.add(fill);
-  k.define(fill, k.fn(["array", "at", "count", "f"], (a, i, n, f) =>
+  // The library's `copies`, with what it calls, where the program has none
+  // (only what it reaches is here).
+  const brought: Id[] = [];
+  const bring = (d: Id) => {
+    if (code.nodes[d] || brought.includes(d)) return;
+    brought.push(d);
+    for (const x of subtree(LIBRARY.code, d)) { nodes[x] = LIBRARY.code.nodes[x]; const n = LIBRARY.code.nodes[x]; if (n.kind === "ref" && LIBRARY.code.nodes[n.target]?.kind === "def") bring(n.target); }
+  };
+  const ref = (target: Id) => { const id = freshId(); nodes[id] = { id, kind: "ref", target } as Node; return id; };
+  if (alike.length) bring(PRELUDE_DEFS.copies);
+  for (const { m, n, x } of alike) {
+    const c = code.nodes[m] as { fn: Id; args: Id[] };
+    for (let y = c.args[0]; y !== n; y = (code.nodes[y] as { args: Id[] }).args[0]) { drop((code.nodes[y] as { fn: Id }).fn); drop(y); }
+    const f = code.nodes[c.args[1]] as { params: Id[] };
+    drop(c.fn); drop(c.args[1]); f.params.forEach(drop);
+    nodes[m] = { id: m, kind: "call", fn: ref(PRELUDE_DEFS.copies), args: [n, x] } as Node;
+  }
+  const fill = sites.length ? k.def("filled") : "";
+  if (fill) FILLED.add(fill);
+  if (fill) k.define(fill, k.fn(["array", "at", "count", "f"], (a, i, n, f) =>
     k.if(k.call(INT_OPS.less, i, n), k.call(fill, k.call(ARRAY_OPS.push, a, k.call(f, i)), k.call(INT_OPS.add, i, k.int(1)), n, f), a)));
   // A taker given the array instead: a copy of it whose `array of` its
   // parameter is the parameter.
@@ -130,7 +155,7 @@ export function fillArrays(code: Code, names: Names): { code: Code; names: Names
     }
   }
   Object.assign(nodes, k.code.nodes);
-  return { code: { nodes, defs: [...code.defs, ...k.code.defs] }, names: { ...names, ...k.names }, made: sites.map((s) => s.id), gone };
+  return { code: { nodes, defs: [...code.defs, ...brought, ...k.code.defs] }, names: { ...names, ...Object.fromEntries(brought.map((d) => [d, LIBRARY.names[d]])), ...k.names }, made: [...sites.map((s) => s.id), ...alike.map((s) => s.m)], gone };
 }
 
 export function withFilledArrays(code: Code, info: Info, names: Names): { code: Code; info: Info; names: Names } {

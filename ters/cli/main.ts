@@ -96,6 +96,7 @@ const { lateChecks } = compiles ? await import("../../compiler/src/late-checks.t
 const { checkedOnce } = compiles ? await import("../../compiler/src/checked-once.ts") : ({} as typeof import("../../compiler/src/checked-once.ts"));
 const { untaggedLoops, untaggedFunctions } = compiles ? await import("../../compiler/src/untagged-ints.ts") : ({} as typeof import("../../compiler/src/untagged-ints.ts"));
 const { earlyAnd } = compiles ? await import("../../compiler/src/early-and.ts") : ({} as typeof import("../../compiler/src/early-and.ts"));
+const { copiedArrays } = compiles ? await import("../../compiler/src/written-arrays.ts") : ({} as typeof import("../../compiler/src/written-arrays.ts"));
 const { rangeChoices, rangeArrays } = compiles ? await import("../../compiler/src/range-choices.ts") : ({} as typeof import("../../compiler/src/range-choices.ts"));
 const { parallelColumnMaps } = compiles ? await import("../../compiler/src/par-columns.ts") : ({} as typeof import("../../compiler/src/par-columns.ts"));
 const { intoAsSets, ownedRecords } = compiles ? await import("../../compiler/src/owned-records.ts") : ({} as typeof import("../../compiler/src/owned-records.ts"));
@@ -472,6 +473,7 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
     if (!process.env.NO_RANGE_CHOICES) rangeChoices(lowered);
     // And `array of range x` of Ints filled with no list (C207v).
     if (!process.env.NO_RANGE_ARRAYS) rangeArrays(lowered);
+    copiedArrays(lowered);
     // A table nobody else holds changed in place, no version made, as on
     // JavaScript (owned-tables.ts, C58p).
     if (!process.env.NO_OWN_TABLES) ownedTables(lowered, root);

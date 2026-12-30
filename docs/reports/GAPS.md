@@ -7637,6 +7637,16 @@ other, with the same output:
 | write | 0.6 s | not looked into (RP7) | |
 
 All of it by hand: about 32 s to 1.6 s, on one core.
+
+As causes are taken out in the compiler itself (Ters, one core):
+
+| | 5,000 posts | 20,000 posts |
+|---|---|---|
+| first measured | 2.6 s | 32 to 45 s |
+| RP1 (I2021) | 1.5 s | |
+| and RP2 (I2022) | 1.0 s | |
+| and RP5 (I2023) | 0.72 s | 19 s |
+
 (Sized on another input of the same shape, in a version of the program that
 writes its zeros as the map in RP5 and its answers through an array. Its
 search took as long.)
@@ -7648,11 +7658,11 @@ search took as long.)
   remembers the last place looked for. At 100 posts native went from 5.0 to
   0.07 s and WebAssembly from 16.5 to 0.1 s; 1,000 take 0.64 and 0.89 s.
   JavaScript never had this.
-- **RP1 (I2021). `slice(t, i, j) = "…"` makes a text to compare it.** A cell for
+- **RP1 (I2021, done). `slice(t, i, j) = "…"` makes a text to compare it.** A cell for
   each, freed at once: 19.5 million of the 21.7 million allocations at
   1,000 posts. Comparing in place needs no proof. Any program that looks
   for a word at a place in a text gains.
-- **RP2 (I2022). `json read` tries about 209 texts at each character.** It is
+- **RP2 (I2022, done). `json read` tries about 209 texts at each character.** It is
   `json spelled` run backwards, and a character may be spelled as itself or
   as an escape, so every escape is a branch. All of them start with `\`.
   One look at the first character would skip them all: a choice between
@@ -7667,7 +7677,7 @@ search took as long.)
   made of a list and the copy, with the reason.
 - **RP4. The loop over the counts** is two functions calling each other last,
   and at each place counts the array up and down and checks every Int's kind.
-- **RP5 (I2023). `array of(copies(n, 0))`** and `array of(map(range(n), (i) => 0))`
+- **RP5 (I2023, done). `array of(copies(n, 0))`** and `array of(map(range(n), (i) => 0))`
   add one item at a time, though the length is known.
 - **RP6 (I2024). A map that gives a list is never shared among the cores** (scalar.ts:
   "A list's map stays as compiled"). Only one that gives an array is. Not

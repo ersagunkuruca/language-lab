@@ -20,7 +20,7 @@
 // then the fields, one C struct per case. A case with no fields is one
 // static cell whose count is 0, which means it is never counted or freed.
 import { TICKET_V } from "../../ters/src/lang/std.ts";
-import { writtenArrays } from "./written-arrays.ts";
+import { copiedArrays, writtenArrays } from "./written-arrays.ts";
 import { comparedPieces } from "./text-pieces.ts";
 import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 // Values are owned: whoever holds one gives it on (to a call, a field, a
@@ -1100,6 +1100,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   };
   if (byteItems.size) for (const f of funcs) f.body = ofItems(f.body);
   writtenArrays({ funcs });
+  copiedArrays({ funcs, arrays: lowered.arrays });
   for (const f of funcs) f.body = comparedPieces(f.body);
   // The Int-in-32-bits helpers the code calls (INT32_C).
   const int32Used = new Set<Op>();
@@ -5605,6 +5606,18 @@ static ${V} lab__copy_a${i}(${B} *src, uint32_t s, uint32_t n, int small) {
   if (n > UINT32_MAX) lab_oom();
   ${B} *b = lab__buf_a${i}((uint32_t)n, ${bytes ? "n >= 16 && n <= 256" : "0"});
   for (uint32_t k = 0; k < (uint32_t)n; k++) ${wr("b", "b->lo + k", "LAB_SMALL((int64_t)k)")}
+  return lab__view_a${i}((lab_cell *)b, b->lo, (uint32_t)n);
+}`);
+    // n copies of x (written-arrays.ts), which it takes.
+    if (has("copies")) out.push(`static ${V} lab_array_copies_a${i}(lab_int c, ${T} x) {
+  int64_t n = lab__clamp(c);
+  lab_int_drop(c);
+  if (n < 0) n = 0;
+  if (n > UINT32_MAX) lab_oom();
+  ${B} *b = lab__buf_a${i}((uint32_t)n, ${bytes ? "n >= 16 && LAB_IS_BYTE(x)" : "0"});
+  ${bytes ? `if (b->bytes) memset((uint8_t *)b->it + b->lo, (int)LAB_VAL(x), (size_t)n);
+  else ` : ""}for (uint32_t k = 0; k < (uint32_t)n; k++) { ${wr("b", "b->lo + k", cp("x"))} }
+  ${counted(a.item) ? drop(a.item, "x") : ""}
   return lab__view_a${i}((lab_cell *)b, b->lo, (uint32_t)n);
 }`);
     if (has("rangeF")) out.push(`static ${V} lab_array_rangeF_a${i}(double x) {
