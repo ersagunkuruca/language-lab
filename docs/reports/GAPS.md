@@ -7634,7 +7634,7 @@ other, with the same output:
 | | | RP4, a call for each place looked at | 17.5 s (at 5,000 posts 0.49 to 0.27 s) |
 | | | RP3, each tag's places kept as an array from the start | 3.9 s |
 | | | RP5, zeros added to an array one at a time | 0.86 s |
-| write | 0.6 s | not looked into (RP7) | |
+| write | 0.6 s | RP7, a cell for each character | not timed by itself |
 
 All of it by hand: about 32 s to 1.6 s, on one core.
 
@@ -7646,6 +7646,7 @@ As causes are taken out in the compiler itself (Ters, one core):
 | RP1 (I2021) | 1.5 s | |
 | and RP2 (I2022) | 1.0 s | |
 | and RP5 (I2023) | 0.72 s | 19 s |
+| and RP7 (I2025) | 0.67 s | |
 
 (Sized on another input of the same shape, in a version of the program that
 writes its zeros as the map in RP5 and its answers through an array. Its
@@ -7682,8 +7683,14 @@ search took as long.)
 - **RP6 (I2024). A map that gives a list is never shared among the cores** (scalar.ts:
   "A list's map stays as compiled"). Only one that gives an array is. Not
   measured by hand.
-- **RP7. Writing** makes a list of each text's characters to look for
-  escapes: 1.2 million cells at 1,000 posts.
+- **RP7 (I2025, done). Writing** makes a list of each text's characters to
+  look for escapes: 1.2 million cells at 1,000 posts. The cells for the
+  characters themselves are gone in C, where a text of one plain letter is
+  laid down once, and a text nothing else holds is added to in place: 7% off
+  the whole run at 5,000 posts. Copying a text that needs no escape whole, by
+  hand, takes off 9%, so little more is to be had. Walking the text with no
+  list (compiler/src/character-maps.ts leaves the library's own maps alone)
+  gave 1 to 2% on C and WebAssembly and wasn't kept.
 
 Writing the program also showed two messages that point the wrong way. When
 `first(x)` was meant as a search, with its `else` left out, it was read as a
