@@ -30,11 +30,12 @@ const AT_READ = /^array\.(at|get|cin|cget\d+)\.a\d+$/, LENGTH = /^array\.c?lengt
 // What a loop's body may do besides reading its arrays: numbers' and
 // Ints' runtime functions read no array, nor do the registers a
 // record is given back in (call-parts.ts).
-const NUMBERS_RT = /^(int\.|number\.|parts\.)/;
+export const NUMBERS_RT = /^(int\.|number\.|parts\.)/;
 
 // Functions that never touch an array: they compute on numbers, branch
-// and call functions like them.
-function arrayFree(ir: CoreIR): boolean[] {
+// and call functions like them. `also`: other runtime functions allowed
+// (open-arrays.ts).
+export function arrayFree(ir: CoreIR, also?: RegExp): boolean[] {
   const free = ir.funcs.map(() => true);
   for (let changed = true; changed; ) {
     changed = false;
@@ -42,7 +43,7 @@ function arrayFree(ir: CoreIR): boolean[] {
       if (!free[i]) return;
       const ok = (e: SExpr): boolean => {
         switch (e.k) {
-          case "rt": if (e.host || !NUMBERS_RT.test(e.fn)) return false; break;
+          case "rt": if (e.host || !(NUMBERS_RT.test(e.fn) || also?.test(e.fn))) return false; break;
           case "call": if (e.cps || !free[e.fn]) return false; break;
           case "attempt": if (e.spent || e.resumes) return false; break;
           case "num": case "int": case "bool": case "text": case "local": case "let": case "if": case "op": case "get": case "field": case "make": case "new": case "tag": case "fail": case "zero": case "case": break;
