@@ -7752,6 +7752,19 @@ All of them together: 1.65 to 0.68 s, 2.4 times the C.
   of all the programs together, and 40% of fannkuch's, so that is about how
   much would be added. Not built: two programs of ours gain.
 
+**JavaScript and WebAssembly (2026-12-30).** The same program compiled for
+the other two targets, when it took 1.65 s natively, took 51 s in JavaScript
+and 28 s in WebAssembly at 20,000 posts.
+
+- **JavaScript (I2030, done): 51 to 8.0 s** (5,000 posts: 2.8 to 1.25 s). The
+  search for the best five is two functions calling each other last. Their
+  types say they may run for ever, so JavaScript called them as ones that may
+  have no answer, and once the calls were deep each round went through a
+  generator. That made the garbage too: 24 of the 51 s were its collection.
+  The rule C has since RP4 now holds there as well, and they are one loop.
+  Every example and gap program was compiled and run before and after: the
+  same output, and the 18 that run longest take as long as before.
+
 Writing the program also showed two messages that point the wrong way. When
 `first(x)` was meant as a search, with its `else` left out, it was read as a
 pair's first, and the error came two definitions later as "nothing fits
