@@ -33,6 +33,7 @@
 // (https://webassembly.github.io/spec/core/binary/), and a text version is
 // printed alongside it for reading.
 
+import { comparedPieces } from "./text-pieces.ts";
 import { bordered } from "../../ters/src/lang/border.ts";
 import { Aborted, type Runtime, type World } from "../../ters/src/lang/run.ts";
 import { MATH_DATA, MATH_DATA_AT } from "./wasm-math.ts";
@@ -234,7 +235,8 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
     if (e.k === "get" && e.t.key === BYTES_T && e.i === 0) return { k: "rt", fn: "bytes.list", args: [bytesIn(e.rec)] };
     return mapKids(e, bytesIn);
   };
-  const funcs = funcs0.map((f) => rawBytes ? { ...f, body: bytesIn(f.body) } : f).map((f) => onlyRead(longIn(f.body) ? { ...f, body: pieces(f.body) } : f));
+  // (text-pieces.ts)
+  const funcs = funcs0.map((f) => (shader ? f : { ...f, body: comparedPieces(f.body) })).map((f) => rawBytes ? { ...f, body: bytesIn(f.body) } : f).map((f) => onlyRead(longIn(f.body) ? { ...f, body: pieces(f.body) } : f));
   // Host functions used, in a fixed order: they take the first indices.
   // A WASI host has no Math: there sin and the rest are V8's fdlibm,
   // compiled to WebAssembly (wasm-math.ts), their tables and stack in

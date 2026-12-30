@@ -708,6 +708,22 @@ static double lab_rand_restore(double a, double b, double c, double d) { lab__r[
   if (i == 0 && j == n) return t;
   return lab__part(t, i, j, j < n ? (uint32_t)(b - a) : k == LAB_UNCOUNTED ? LAB_UNCOUNTED : k - (uint32_t)a);
 }` },
+  // Whether the characters from up to, not including, to are p, clamped as
+  // slice is (text-pieces.ts).
+  "text.pieceIs": {
+    uses: [],
+    c: `static int32_t lab_text_pieceIs(lab_cell *t, lab_int from, lab_int to, lab_cell *p) {
+  int64_t a = lab__clamp(from), b = lab__clamp(to);
+  uint32_t n = LAB_TN(t), m = LAB_TN(p), i, j;
+  lab_int_drop(from); lab_int_drop(to);
+  if (a < 0) a = 0;
+  if (b <= a) i = j = 0;
+  else if (((lab_text *)t)->chars == n) { i = a < n ? (uint32_t)a : n; j = b < n ? (uint32_t)b : n; }
+  else { i = lab__at((lab_text *)t, a); j = lab__at((lab_text *)t, b); }
+  int32_t r = j - i == m && !memcmp(LAB_TB(t) + i, LAB_TB(p), m);
+  lab_drop(t); lab_drop(p);
+  return r;
+}` },
   "text.equal": { uses: [], c: `static int32_t lab_text_equal(lab_cell *a, lab_cell *b) { int r = a == b || (LAB_TN(a) == LAB_TN(b) && !memcmp(LAB_TB(a), LAB_TB(b), LAB_TN(a))); lab_drop(a); lab_drop(b); return r; }` },
   "text.less": {
     uses: [],
