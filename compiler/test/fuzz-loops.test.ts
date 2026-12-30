@@ -5,11 +5,15 @@
 // loops of the shapes those passes rewrite:
 //   a  arrays replaced in place, held outside the loop or not, read and
 //      replaced at and past their ends;
+//   k  the same, but older versions of the arrays are kept in a list and
+//      read again while the newest is written, among slices, pushes and
+//      arrays kept a byte an item (I3009, compiled JavaScript's open arrays);
 //   n  counts and sums of counts near the overflow limits;
 //   f  Float64s going to infinity or NaN, sums of squares against a bound.
 // The evaluator's text is the meaning; compiled JavaScript, C and
 // WebAssembly must give the same. A program is 8 loops and some 70 calls,
-// about 30 s. SEED=n runs another one, KINDS=a (or n, f) only that shape.
+// about 30 s. SEED=n runs another one, KINDS=a (or k, n, f) only that shape,
+// TARGETS=compile (or native, wasi) only that target.
 //
 // Not a difference: a call the evaluator stops at and compiled code answers,
 // or one all three stop at and the evaluator answers. Which numbers nobody
@@ -30,10 +34,13 @@ import { makeRunner } from "../../ters/src/lang/run.ts";
 import { skip } from "./c-harness.ts";
 
 const ters = join(import.meta.dirname, "../../ters/cli/ters.ts");
-const SEEDS = process.env.SEED ? [Number(process.env.SEED)] : [7, 11];
+// Each seed and the shapes it picks from.
+const KINDS = process.env.KINDS ?? "aaannff";
+const SEEDS: [number, string][] = process.env.SEED ? [[Number(process.env.SEED), KINDS]] : [[7, KINDS], [11, KINDS], [5001, "k"]];
+const TARGETS = process.env.TARGETS?.split(",");
 
 // The seed's loops, each a name, its inputs and its body, and the calls.
-function program(seed: number): { defs: [string, string[], string][]; cases: string[] } {
+function program(seed: number, shapes: string): { defs: [string, string[], string][]; cases: string[] } {
   let a = (seed * 7919) >>> 0;
   const rnd = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const pick = <T,>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)], chance = (p: number) => rnd() < p;
@@ -56,7 +63,7 @@ function program(seed: number): { defs: [string, string[], string][]; cases: str
   const FL = ["0.0", "2.0", "1.0", "0.1", "0.0 - 2.0", "1.9999999999999998", "2.0000000000000004", "1000000.0", "10 ^ 160", "10 ^ 200", "0.0 - 10 ^ 200", "10 ^ 154", "1 / 10 ^ 200"].map((x) => `as float64(${x})`);
   const list = (k: string) => { const n = pick([0, 1, 2, 3, 5, 8, 17]); const xs = Array.from({ length: n }, () => (k === "f" ? pick(FL) : chance(0.8) ? pick(SMALL) : pick(INTS))); return n ? `array of([${xs.join(", ")}])` : `array of(map(range(0), (z) => ${k === "f" ? "as float64(z)" : "z"}))`; };
 
-  const kinds = (process.env.KINDS ?? "aaannff").split("");
+  const kinds = shapes.split("");
   for (let f = 0; f < 8; f++) {
     const kind = pick(kinds), name = `loop ${"abcdefgh"[f]}`;
     if (kind === "a") {
@@ -79,6 +86,39 @@ function program(seed: number): { defs: [string, string[], string][]; cases: str
         const same = chance(0.35), i = chance(0.75) ? pick(SMALL) : pick(INTS), j = chance(0.75) ? pick(SMALL) : pick(INTS);
         cases.push(`x = ${list(k)}; y = ${same ? "x" : list(k)}; r = ${name}(x, y, ${i}, ${j}, ${pick(["0", "1", "3", "8", "12"])}, ${k === "i" ? "1" : "as float64(1.0)"}); show(r) ++ show(x) ++ show(y)`);
       }
+    } else if (kind === "k") {
+      // An item of p, q, an older version or a slice; what is written goes
+      // past a byte now and then.
+      // Most loops do little else than read and write, which is what opens
+      // their arrays; a round now and then does something that moves them.
+      let quiet = chance(0.7);
+      const calm = quiet, twins = calm && chance(0.25), lent = calm && chance(0.75) ? "q" : "p";
+      const arr = (d: number): string => quiet ? pick(["p", "p", "q"]) : pick([() => "p", () => "p", () => "q", () => `item at(held, first(remainder(${pick(["i", "j", "n"])}, 3), else 0), ${pick([lent, "q"])})`, () => (d ? `slice of array(${lent === "q" ? "q" : arr(0)}, ${pick(["1", "i", "j"])}, ${pick(["4", "9", "n"])})` : "p")])();
+      const at = (from: string) => `first(item at(${from}, ${chance(0.7) ? pick(["i", "j", "n"]) : int(["i", "j", "n"], 1)}), else 0)`;
+      const val = () => pick([() => `first(remainder(${int(["i", "j", "n"], 1)} * 37, 300), else 0)`, () => at("p"), () => `${at("p")} + 1`, () => `(${at(arr(1))} + ${at("p")})`, () => `first(remainder(${int(["i", at("p"), at(arr(1))], 1)}, 256), else 0)`, () => int(["i", "j", at("q"), at(arr(1))], 1)])();
+      const put = (from: string, d: number): string => pick([() => `replace in array(${from}, ${pick(["i", "j", "i", "n"])}, ${val()})`, () => `replace in array(${from}, ${pick(["i", "j"])}, ${val()})`, () => (d ? `replace in array(${put(from, 0)}, ${pick(["i", "n"])}, ${val()})` : from), () => `push(${from}, ${val()})`])();
+      const some = (e: string, other: string, p: number) => (chance(p) ? `(if ${pick([`${at("p")} < ${at(arr(1))}`, `first(remainder(${pick(["i", "n"])}, ${pick(["2", "3"])}), else 0) = 0`, "p = q"])} then ${e} else ${other})` : e);
+      quiet = false;
+      const swap = !calm && chance(0.2), P = some(calm || chance(0.85) ? put("p", 1) : pick(["q", "slice of array(p, 1, 20)", put("q", 0)]), "p", 0.4), Q = swap ? "p" : chance(0.35) ? some(put("q", 0), "q", 0.4) : "q";
+      const H = chance(0.8) ? some(`append([${pick(calm ? [`slice of array(${lent}, 1, 9)`, "slice of array(q, 0, 9)", "replace in array(p, 2, 7)"] : ["p", "p", "q", "slice of array(p, 1, 9)"])}], held)`, "held", 0.75) : "held";
+      const next = `${name}(${P}, ${Q}, ${H}, ${pick(["i + 1", "i + 1", "j", "i - 1"])}, ${pick(["j + 1", "j - 1", "j", "i"])}, n - 1, first(remainder(t * 3 + ${at(arr(1))} + ${at("p")}, 1000003), else 0))`;
+      quiet = calm;
+      // t's new value first: a read of p after its write keeps the old p.
+      const step = (a: string, b: string, h: string, t: string) => `(s = ${t}; ${name}(${a}, ${b}, ${h}, ${pick(["i + 1", "i + 1", "j"])}, ${pick(["j + 1", "j - 1", "i"])}, n - 1, s))`;
+      const one = () => step(`replace in array(p, ${pick(["i", "j", "n"])}, ${val()})`, chance(0.3) ? `replace in array(q, ${pick(["i", "j"])}, ${val()})` : "q", "held", `first(remainder(t * 3 + ${at("p")} + ${at("q")}, 1000003), else 0)`);
+      const reads = () => step("p", "q", "held", `t + ${at("p")}`);
+      const calls = twins ? `if ${at("p")} < ${at("q")} then ${reads()} else ${chance(0.5) ? next : reads()}` : calm ? `if ${at("p")} < ${at("q")} then ${one()} else ${chance(0.5) ? `if first(remainder(n, 4), else 0) = 0 then ${next} else ` : ""}${chance(0.5) ? one() : reads()}` : next;
+      defs.push([name, ["p", "q", "held", "i", "j", "n", "t"], `if n < 1 then (t, append([p, q], held)) else ${chance(0.3) ? `if ${at(arr(1))} = 77 then (t, append([q], held)) else ` : ""}${calls}`]);
+      const start = (own = false) => pick([() => `array of(copies(${pick(["17", "20", "40"])}, ${pick(["0", "3", "250", "255"])}))`, () => list("i"), () => `array of(map(range(${pick(["5", "18"])}), (z) => z * 9))`, () => `slice of array(array of(map(range(30), (z) => z)), 3, ${pick(["6", "20"])})`].slice(0, own ? 3 : 4))();
+      // A calm loop's first array is nobody else's: one call that gives it
+      // another's, and none of its items is written in place. Its second is
+      // often a version or a slice of an array still held, or of the first,
+      // and a slice of the first may be kept too. One that only reads is
+      // given two versions of one array.
+      if (twins) for (let c = 0; c < 9; c++) cases.push(`y = ${start()}; x = replace in array(y, ${pick(["0", "1"])}, ${pick(["9", "300"])}); r = ${name}(${pick(["x, y", "y, x", "x, replace in array(x, 2, 8)", "slice of array(x, 1, 9), y"])}, ${pick(["[]", "[y]"])}, ${pick(SMALL)}, ${pick(SMALL)}, ${pick(["1", "4", "9", "20"])}, 1); show(r) ++ show(x) ++ show(y)`);
+      else if (calm) for (let c = 0; c < 5; c++) cases.push(`x = ${start(true)}; y = ${pick(["slice of array(x, 1, 9)", "rest of array(x)", "slice of array(x, 0, 30)"])}; r = ${name}(x, ${pick(["y", "y", start()])}, [], ${pick(SMALL)}, ${pick(SMALL)}, ${pick(["1", "4", "9", "20"])}, 1); show(r) ++ show(y)`);
+      if (twins) {} else if (calm) for (let c = 0; c < 6; c++) cases.push(`y = ${start()}; r = ${name}(${pick([start(true), start(true), `replace in array(${start(true)}, 1, 300)`, `push(${start(true)}, 4)`])}, ${pick(["y", "y", start(), "replace in array(y, 3, 5)", "slice of array(y, 0, 20)"])}, ${pick(["[]", "[y]"])}, ${pick(SMALL)}, ${pick(SMALL)}, ${pick(["1", "4", "9", "20"])}, 1); show(r) ++ show(y)`);
+      else for (let c = 0; c < 9; c++) cases.push(`x = ${start()}; y = ${pick(["x", "x", start(), start(), "replace in array(x, 1, 9)", "slice of array(x, 1, 30)"])}; r = ${name}(x, y, ${pick(["[]", "[x]", "[y, x]"])}, ${pick(SMALL)}, ${pick(SMALL)}, ${pick(["1", "4", "9", "20"])}, 1); show(r) ++ show(x) ++ show(y)`);
     } else if (kind === "n") {
       const of = `entry ${"abcdefgh"[f]}`, fl = chance(0.65);
       const e = fl ? pick([() => `divided or(${pick(["1.0", "2.5"])}, as float64(${int(["i", "j"], 3)}), ${pick(["0.0", "100.0"])})`, () => `as float64(${int(["i", "j"], 3)}) * 0.5`, () => `abs(as float64(${int(["i", "j"], 2)}))`])() : int(["i", "j"], 3);
@@ -101,8 +141,8 @@ function program(seed: number): { defs: [string, string[], string][]; cases: str
 
 const word = (i: number) => `case ${String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))}`;
 
-for (const seed of SEEDS) test(`generated loops, built by the command line: the evaluator, JavaScript, C and WebAssembly give the same text (I2011, seed ${seed})`, { skip }, () => {
-  const { defs, cases } = program(seed), top = mkdtempSync(join(tmpdir(), "fuzz-loops-")), dir = join(top, "p");
+for (const [seed, shapes] of SEEDS) test(`generated loops, built by the command line: the evaluator, JavaScript, C and WebAssembly give the same text (I2011, seed ${seed})`, { skip }, () => {
+  const { defs, cases } = program(seed, shapes), top = mkdtempSync(join(tmpdir(), "fuzz-loops-")), dir = join(top, "p");
   mkdirSync(dir);
   writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
   writeFileSync(join(dir, "names.default.json"), "{}\n");
@@ -132,7 +172,7 @@ const w = new WASI({ version: "preview1", args: ["p", ...process.argv.slice(3)],
 const { instance } = await WebAssembly.instantiate(readFileSync(process.argv[2]), w.getImportObject());
 process.exitCode = w.start(instance);
 `);
-  const said = ([["compile", js, [process.execPath, js]], ["native", exe, [exe]], ["wasi", wasm, [process.execPath, "--no-warnings", host, wasm]]] as const).map(([how, out, run]) => {
+  const said = ([["compile", js, [process.execPath, js]], ["native", exe, [exe]], ["wasi", wasm, [process.execPath, "--no-warnings", host, wasm]]] as const).filter(([how]) => !TARGETS || TARGETS.includes(how)).map(([how, out, run]) => {
     const b = spawnSync(process.execPath, [ters, how, dir, "-o", out], { env, encoding: "utf8" });
     assert.equal(b.status, 0, `seed ${seed}, ${how}: ${b.stderr}`);
     return cases.map((_, i) => {
@@ -145,7 +185,7 @@ process.exitCode = w.start(instance);
   const differ = cases.flatMap((c, i) => {
     const got = said.map((s) => s[i]);
     if (got.every((g) => g === "stop")) return [];
-    return got.flatMap((g, t) => (g === wanted[i] || (wanted[i] === "stop" && !g.startsWith("crashed")) ? [] : [`seed ${seed}, ${["JavaScript", "C", "WebAssembly"][t]}: ${c}\n  is ${wanted[i]}\n  gave ${g}`]));
+    return got.flatMap((g, t) => (g === wanted[i] || (wanted[i] === "stop" && !g.startsWith("crashed")) ? [] : [`seed ${seed}, ${(TARGETS ?? ["JavaScript", "C", "WebAssembly"])[t]}: ${c}\n  is ${wanted[i]}\n  gave ${g}`]));
   });
   assert.deepEqual(differ, [], defs.map(([n, ps, b]) => `${n}(${ps.join(", ")}) = ${b}`).join("\n"));
 });

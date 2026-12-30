@@ -38,7 +38,7 @@ test("mnist's dot reads its two arrays from their buffers and steps its position
   assert.match(t, /return f\d+\$c\(/, "with its checks where a read may fall outside");
   assert.match(js.slice(js.indexOf(`function ${names[dot!]}$c(`)), /Number\.isInteger\(t\d+\) && t\d+ >= 0 && t\d+ < w0\$n/);
   assert.match(t, /= \(l1 \+ l2\);/);
-  assert.doesNotMatch(t, /\.buf\.items\[/, "no buffer looked up in the loop");
+  assert.doesNotMatch(t, /\.buf\)?\.items\[/, "no buffer looked up in the loop");
 });
 
 test("dot's answers are the definition's: in and out of range, two versions of one buffer, big Ints", () => {
