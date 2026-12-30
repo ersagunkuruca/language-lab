@@ -27,11 +27,13 @@
 // again, so JavaScript, C and WebAssembly all take the same.
 
 import { readBody } from "../../ters/src/lang/bodies-read.ts";
-import { freshId, isCall, nodesOfKind, children, copyNodes, mapIds, dependenciesOfAll, subtree, type Code, type Id, type Node, type NodeOf } from "../../ters/src/model.ts";
+import { freshId, isCall, nodesOfKind, children, copyNodes, dependenciesOfAll, subtree, type Code, type Id, type Node, type NodeOf } from "../../ters/src/model.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { laterOps } from "../../ters/src/lang/later-ops.ts";
 import { RELEASE_V, SIGS } from "../../ters/src/lang/std.ts";
 import { BUILTIN_EFFECTS, CHOICE, DIVERGE, Subst, type Type } from "../../ters/src/lang/types.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
+import { caseGiver, copier, namesEffect, typesOf } from "./effect-code.ts";
 import { envSet } from "./zero-parts.ts";
 import { withRests } from "./rests.ts";
 
@@ -213,16 +215,10 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
       }
       if (n.kind === "ref" && code.nodes[n.target]?.kind === "builtin") {
         const sig = SIGS[n.target]?.(new Subst());
-        if (sig && named(sig)) throw new Left(`a builtin that performs it (${n.target})`);
+        if (sig && namesEffect(sig, e)) throw new Left(`a builtin that performs it (${n.target})`);
       }
       if (n.kind === "tfun" && n.effects?.includes(e)) throw new Left("a written type that names it");
     }
-  }
-  // A builtin's own type (its variables its own) naming the effect.
-  function named(t: Type): boolean {
-    if (t.t === "con") return t.args.some(named);
-    if (t.t !== "fn") return false;
-    return t.eff.effs.includes(e) || t.params.some(named) || named(t.ret);
   }
   function handles(n: NodeOf<"match">): boolean {
     return n.arms.some((a) => info.owner.get((code.nodes[a] as NodeOf<"arm">).variant) === e);
@@ -277,9 +273,7 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
     rows(sc.type, true);
     return new Set([...out].filter((v) => own.has(v)));
   }
-  // A node's type, from the library's check where the node is the
-  // library's (map, sum).
-  const typeOf = (id: Id): Type | undefined => { for (let i: Info | undefined = info; i; i = i.layer) { const t = i.typeOf.get(id); if (t) return t; } return undefined; };
+  const typeOf = typesOf(info);
   const typeAt = (id: Id, orig: Map<Id, Id>) => typeOf(orig.get(id) ?? id);
   const isOp = (id: Id) => { const n = nodes[id]; return n?.kind === "ref" && ops.includes(n.target) ? ops.indexOf(n.target) : -1; };
 
@@ -362,34 +356,9 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
     nodes[lam.id] = { ...lam, body: worldLet((mine) => { rewrite(lam.body, σ, mine, orig); return lam.body; }) };
   }
 
-  // A copy with fresh ids, `orig` mapping them to the ones checked.
-  // Copied from the program as checked: a definition rewritten in place
-  // may be copied too.
-  function copy(root: Id, orig: Map<Id, Id>): Id {
-    const inside = subtree(code, root);
-    const fresh = new Map<Id, Id>();
-    for (const id of inside) { const f = freshId(); fresh.set(id, f); orig.set(f, id); if (names[id]) newNames[f] = names[id]; }
-    for (const id of inside) { const m = mapIds(code.nodes[id], (x) => fresh.get(x) ?? x); nodes[m.id] = m; }
-    return fresh.get(root)!;
-  }
-  // The cases given to the code: through a definition, not a lambda
-  // called where it is written, which the checker reads as a let and
-  // generalizes (a case answering 12 for a Float64 would be an Int).
-  const helpers = new Map<number, Id>();
-  const given = (body: Id, cases: Id[]): Id => {
-    if (!helpers.has(cases.length)) {
-      const d = freshId(), f = binder("code"), xs = cases.map(() => binder("case"));
-      nodes[d] = { id: d, kind: "def", body: lambda([f, ...xs], call(ref(f), xs.map(ref))) } as Node;
-      defs.push(d);
-      newNames[d] = `given ${effName} cases`;
-      helpers.set(cases.length, d);
-    }
-    return call(ref(helpers.get(cases.length)!), [body, ...cases]);
-  };
-  const binder = (name: string): Id => { const id = freshId(); nodes[id] = { id, kind: "binder" }; newNames[id] = name; return id; };
-  const ref = (target: Id): Id => { const id = freshId(); nodes[id] = { id, kind: "ref", target }; return id; };
-  const call = (fn: Id, args: Id[]): Id => { const id = freshId(); nodes[id] = { id, kind: "call", fn, args }; return id; };
-  const lambda = (params: Id[], body: Id): Id => { const id = freshId(); nodes[id] = { id, kind: "lambda", params, body }; return id; };
+  const { binder, ref, call, lambda } = makeNodes(nodes, newNames);
+  const copy = copier(code, names, { nodes, defs, names: newNames });
+  const given = caseGiver(effName, { nodes, defs, names: newNames });
 
   // The code under id, ev the cases it is given (null: none here).
   // `top`: a definition's own lambda, which takes the cases if its type

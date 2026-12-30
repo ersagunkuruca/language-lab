@@ -19,13 +19,13 @@
 // keep each case's fields apart, as the language did before.
 
 import type { Code, Id, Node, NodeOf } from "../model.ts";
-import { nodesWhere, freshId, isCall, type Call, copyNodes, nodesOfKind, nodesOfKindIn, ownerOfTypeParts } from "../model.ts";
+import { nodesWhere, isCall, type Call, copyNodes, nodesOfKind, nodesOfKindIn, ownerOfTypeParts } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { inferRewritten, type Info } from "./infer.ts";
 import { S, SET } from "./std.ts";
 import { fieldPath } from "./records.ts";
+import { makeNodes } from "./make-nodes.ts";
 
-type Bare = Node extends infer N ? (N extends Node ? Omit<N, "id"> : never) : never;
 
 // The cases that hold a field shared with `field`, each with its own field
 // node, the first case's first; null when the field isn't shared. A
@@ -63,8 +63,7 @@ export function sharedFields(code: Code, info: Info, names: Names): { code: Code
   const nodes: Record<Id, Node> = copyNodes(code.nodes);
   const defs = [...code.defs];
   const out: Names = { ...names };
-  const add = (n: Bare): Id => { const id = freshId(); nodes[id] = { ...n, id } as Node; return id; };
-  const ref = (target: Id) => add({ kind: "ref", target });
+  const { add, ref } = makeNodes(nodes);
   const made = new Map<Id, Id>();
   let changed = false;
   const touched: Id[] = [];

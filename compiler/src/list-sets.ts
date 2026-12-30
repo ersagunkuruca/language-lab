@@ -17,13 +17,14 @@
 
 import type { Code, Id, Node, NodeOf } from "../../ters/src/model.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
-import { freshId, idsOver, isCall, copyNodes, nodesOfKind, parentLookup, refsTo, subtreeKept } from "../../ters/src/model.ts";
+import { idsOver, isCall, copyNodes, nodesOfKind, parentLookup, refsTo, subtreeKept } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { preludeDef } from "../../ters/src/lang/arith.ts";
 import { originalOf } from "../../ters/src/lang/prelude-ids.ts";
 import { CONS, NIL } from "../../ters/src/lang/std.ts";
 import { envSet } from "./zero-parts.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
 
 const LIST_T = "std.list", SET_T = "std.set";
 // Items a set can hold as a list compares them: plain texts and whole numbers.
@@ -69,7 +70,7 @@ export function listsAsSets(code: Code, info: Info, names: Names, ownDefs: reado
   }
   const observed = observing(code, info, parent);
   const out: Code = { nodes: copyNodes(nodes), defs: [...code.defs] };
-  const add = (x: Omit<Node, "id">) => { const nid = freshId(); out.nodes[nid] = { id: nid, ...x } as Node; return nid; };
+  const { add } = makeNodes(out.nodes);
   // The variants the program matches on. The library can't match on one of
   // the program's, so its arms are left out where the nodes sit over its.
   let on: Set<Id> | undefined;
@@ -146,8 +147,8 @@ export function listsAsSets(code: Code, info: Info, names: Names, ownDefs: reado
     for (const [e, how] of [...rewrites].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
       const n = nodes[e];
       if (how === "empty") out.nodes[e] = { ...n, target: EMPTY } as Node;
-      else if (how === "add" && isCall(n) && n.args) out.nodes[e] = { ...n, fn: add({ kind: "ref", target: ADD } as Omit<Node, "id">), args: [n.args[1], n.args[0]] } as Node;
-      else if (how === "has" && isCall(n)) out.nodes[e] = { ...n, fn: add({ kind: "ref", target: HAS } as Omit<Node, "id">) } as Node;
+      else if (how === "add" && isCall(n) && n.args) out.nodes[e] = { ...n, fn: add({ kind: "ref", target: ADD }), args: [n.args[1], n.args[0]] } as Node;
+      else if (how === "has" && isCall(n)) out.nodes[e] = { ...n, fn: add({ kind: "ref", target: HAS }) } as Node;
     }
     made++;
   }

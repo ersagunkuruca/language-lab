@@ -33,7 +33,7 @@
 
 import { readAllBodies, readBody } from "./bodies-read.ts";
 import type { Code, Id, Node, NodeData, NodeOf } from "../model.ts";
-import { nodesOfKindIn, conditionResults, fieldWayOf, isUse, isCall, bindsOf, copyNodes, nodeEntries, nodeIds, nodeValues } from "../model.ts";
+import { nodesOfKindIn, conditionResults, fieldWayOf, isUse, isCall, bindsOf, copyNodes, nodeEntries, nodeIds } from "../model.ts";
 import { children, freshId, subtree } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { impl, type Op } from "../prelude.ts";
@@ -47,6 +47,7 @@ import { recordVariant } from "./derive.ts";
 import { valueMasks, type Algebra } from "./grades.ts";
 import { readLit } from "./literals-again.ts";
 import { STAGED_FROM } from "./prelude-ids.ts";
+import { makeNodes } from "./make-nodes.ts";
 
 class Stop extends Error {}
 const stop = (): never => { throw new Stop(); };
@@ -440,7 +441,7 @@ export function specialiseCalls(code: Code, info: Info, names: Names, calls: Id[
   };
   const copies = new Map<string, Id>(), perDef = new Map<Id, number>();
   const made: Id[] = [];
-  const add = (n: NodeData): Id => { const id = freshId(); nodes[id] = { id, ...n } as Node; return id; };
+  const { add } = makeNodes(nodes);
   const whole = (count: number, keys: (string | null)[]) => count > 0 && keys.every((k) => k);
   const pure = (fn: Id) => { const t = ty(fn); return t.t === "fn" && t.eff.effs.length === 0; };
   const inner: Id[] = [];

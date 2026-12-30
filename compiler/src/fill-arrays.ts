@@ -27,6 +27,7 @@ import { Lang } from "../../ters/src/lang/dsl.ts";
 import { PRELUDE_DEFS, STANDS_IN, originalOf } from "../../ters/src/lang/prelude-ids.ts";
 import { ARRAY_OPS, INT_OPS, LIST } from "../../ters/src/lang/std.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
 
 const MAP = PRELUDE_DEFS["map"], APPEND = PRELUDE_DEFS["append"];
 // Where the program's lists are arrays (library-reps.ts), its map and
@@ -103,7 +104,7 @@ export function fillArrays(code: Code, names: Names): { code: Code; names: Names
     brought.push(d);
     for (const x of subtree(LIBRARY.code, d)) { nodes[x] = LIBRARY.code.nodes[x]; const n = LIBRARY.code.nodes[x]; if (n.kind === "ref" && LIBRARY.code.nodes[n.target]?.kind === "def") bring(n.target); }
   };
-  const ref = (target: Id) => { const id = freshId(); nodes[id] = { id, kind: "ref", target } as Node; return id; };
+  const { ref } = makeNodes(nodes);
   if (alike.length) bring(PRELUDE_DEFS.copies);
   for (const { m, n, x } of alike) {
     const c = code.nodes[m] as { fn: Id; args: Id[] };

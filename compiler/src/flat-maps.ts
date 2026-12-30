@@ -17,13 +17,14 @@
 // program is checked again, left as it was where it doesn't check.
 
 import type { Code, Id, Node } from "../../ters/src/model.ts";
-import { freshId, isCall, copyNodes, subtree } from "../../ters/src/model.ts";
+import { isCall, copyNodes, subtree } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { preludeDef } from "../../ters/src/lang/arith.ts";
 import { originalOf } from "../../ters/src/lang/prelude-ids.ts";
 import { parallelLists } from "../../ters/src/lang/pure-branches.ts";
 import { envSet } from "./zero-parts.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
 
 // The functions of the flat maps so written: fuse-steps.ts leaves their
 // maps maps, not made one fold with flatten.
@@ -36,7 +37,7 @@ export function flatMapsShared(code: Code, info: Info, names: Names, own: readon
   const FLAT_MAP = preludeDef("flat map"), FLATTEN = preludeDef("flatten"), MAP = preludeDef("map");
   if (!FLAT_MAP || !FLATTEN || !MAP || !code.nodes[FLATTEN] || !code.nodes[MAP]) return { code, info, names };
   const out: Code = { nodes: copyNodes(code.nodes), defs: [...code.defs] };
-  const add = (x: Omit<Node, "id">) => { const nid = freshId(); out.nodes[nid] = { id: nid, ...x } as Node; return nid; };
+  const { add } = makeNodes(out.nodes);
   const refTo = (f: Id, d: Id) => { const r = code.nodes[f]; return r?.kind === "ref" && originalOf(r.target) === d; };
   // Each call of flat map given a lambda written in place: its map, a new
   // node, the call itself made flatten's below.
@@ -47,7 +48,7 @@ export function flatMapsShared(code: Code, info: Info, names: Names, own: readon
     if (!refTo(n.fn, FLAT_MAP)) continue;
     const l = code.nodes[n.args[1]];
     if (l?.kind !== "lambda" || l.params.length !== 1) continue;
-    maps.set(id, add({ kind: "call", fn: add({ kind: "ref", target: MAP } as Omit<Node, "id">), args: [...n.args] } as Omit<Node, "id">));
+    maps.set(id, add({ kind: "call", fn: add({ kind: "ref", target: MAP }), args: [...n.args] }));
   }
   // The flatten of a map as the program wrote it (I5003): nothing to
   // rewrite, only its map to be left one where a target shares it.
@@ -85,7 +86,7 @@ export function flatMapsShared(code: Code, info: Info, names: Names, own: readon
     if (shared.get(mapped) !== "map") { delete out.nodes[mapped]; continue; }
     const n = code.nodes[id];
     if (!isCall(n)) continue;
-    out.nodes[id] = { ...n, fn: add({ kind: "ref", target: FLATTEN } as Omit<Node, "id">), args: [mapped] } as Node;
+    out.nodes[id] = { ...n, fn: add({ kind: "ref", target: FLATTEN }), args: [mapped] } as Node;
     FLAT_MAP_ITEMS.add(n.args[1]);
     made++;
   }

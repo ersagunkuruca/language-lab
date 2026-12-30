@@ -17,6 +17,7 @@ import type { Names } from "../presentation.ts";
 import { infer, type Info } from "./infer.ts";
 import { TRUE } from "./std.ts";
 import { tupleVariant } from "./std-values.ts";
+import { makeNodes } from "./make-nodes.ts";
 
 type Bare = Node extends infer N ? (N extends Node ? Omit<N, "id"> : never) : never;
 
@@ -79,7 +80,7 @@ export function liftRelations(code: Code, names: Names, lifted?: Map<Id, Id>): {
   if (!inlineRelation(code)) return { code, names };
   const nodes: Record<Id, Node> = copyNodes(code.nodes), defs = [...code.defs], out: Names = { ...names };
   const binder = (like: Id): Id => { const id = freshId(); nodes[id] = { ...(nodes[like] as NodeOf<"binder">), id }; out[id] = out[like] ?? "x"; return id; };
-  const ref = (target: Id): Id => { const id = freshId(); nodes[id] = { id, kind: "ref", target }; return id; };
+  const { ref } = makeNodes(nodes);
   for (let fn = inlineRelation({ nodes, defs }); fn; fn = inlineRelation({ nodes, defs })) {
     const inside = subtree({ nodes, defs }, fn.id);
     const bound = new Set(inside.filter((x) => nodes[x]?.kind === "binder"));
@@ -115,7 +116,7 @@ export function resultsAsFunctions(code: Code, info: Info, names: Names): { code
   const todo = refsToRewrite(code);
   if (!todo.length) return { code, info, names };
   const nodes: Record<Id, Node> = copyNodes(code.nodes);
-  const add = (n: Bare): Id => { const id = freshId(); nodes[id] = { ...n, id } as Node; return id; };
+  const { add } = makeNodes(nodes);
   // The use of `target` given `args`, its results gathered.
   const use = (target: Id, ports: { ins: string[]; outs: string[] }, args: Id[]): Bare => {
     const binds = Object.fromEntries(ports.outs.map((k) => [k, add({ kind: "binder" })]));

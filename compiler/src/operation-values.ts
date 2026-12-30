@@ -8,11 +8,12 @@
 // again only when something changed.
 
 import type { Code, Id, Node, NodeOf } from "../../ters/src/model.ts";
-import { freshId, isCall, copyNodes, nodeEntries, nodeValues } from "../../ters/src/model.ts";
+import { isCall, copyNodes, nodeEntries, nodeValues } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
 import { leftToWays } from "../../ters/src/lang/ways.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
 
 // The uses rewritten, and the program with them.
 export function operationLambdas(code: Code, info: Info, names: Names): { code: Code; names: Names; made: Id[] } {
@@ -31,9 +32,9 @@ export function operationLambdas(code: Code, info: Info, names: Names): { code: 
     if (t?.t !== "fn" || t.eff.effs.length === 0) continue;
     out ??= { nodes: copyNodes(code.nodes), defs: [...code.defs] };
     const o = out;
-    const add = (x: Omit<Node, "id">) => { const nid = freshId(); o.nodes[nid] = { id: nid, ...x } as Node; return nid; };
-    const params = t.params.map((_, i) => { const b = add({ kind: "binder" } as Omit<Node, "id">); more[b] = `x${i + 1}`; return b; });
-    const call = add({ kind: "call", fn: add({ kind: "ref", target: n.target } as Omit<Node, "id">), args: params.map((b) => add({ kind: "ref", target: b } as Omit<Node, "id">)) } as Omit<Node, "id">);
+    const { add } = makeNodes(o.nodes);
+    const params = t.params.map((_, i) => { const b = add({ kind: "binder" }); more[b] = `x${i + 1}`; return b; });
+    const call = add({ kind: "call", fn: add({ kind: "ref", target: n.target }), args: params.map((b) => add({ kind: "ref", target: b })) });
     o.nodes[id] = { id, kind: "lambda", params, body: call } as NodeOf<"lambda">;
     made.push(id);
   }

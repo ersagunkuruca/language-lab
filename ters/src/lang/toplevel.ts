@@ -14,10 +14,11 @@
 
 import type { Code, Id, Node, NodeData, NodeOf, Use } from "../model.ts";
 import { nodesOfKindIn, conditionResults, directionOf, fieldWayOf, portNames, isUse, useTarget, isCall, type Call, bindsOf, copyNodes, dropNode, nodeValues, withNodes } from "../model.ts";
-import { children, collect, freshId, layerOf, nodesWhere, offLayer, ownerOfTypeParts, parentAt, parentOf, replace, scanningOnLayer, subtree } from "../model.ts";
+import { children, collect, freshId, layerOf, nodesWhere, offLayer, ownerOfTypeParts, parentAt, replace, scanningOnLayer, subtree } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { Lang } from "./dsl.ts";
 import { cantStep, stepsOf } from "./steps.ts";
+import { makeNodes } from "./make-nodes.ts";
 
 export type Top = { ok: true; code: Code; names: Names; select: Id; note: string } | { ok: false; reason: string };
 
@@ -27,7 +28,7 @@ export interface TypeSpec { target: Id; args: TypeSpec[] }
 
 function builder(code: Code) {
   const nodes = copyNodes(code.nodes);
-  const add = (n: NodeData): Id => { const id = freshId(); nodes[id] = { id, ...n } as Node; return id; };
+  const { add } = makeNodes(nodes);
   return { nodes, add };
 }
 

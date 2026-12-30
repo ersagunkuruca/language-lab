@@ -14,12 +14,13 @@
 // deforestation, 1990; CREDITS.md.)
 
 import type { Code, Id, Node, NodeOf } from "../../ters/src/model.ts";
-import { freshId, isCall, copyNodes, nodeEntries } from "../../ters/src/model.ts";
+import { isCall, copyNodes, nodeEntries } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
 import { PRELUDE_DEFS } from "../../ters/src/lang/prelude-ids.ts";
 import { CONS, NIL, TEXT_OPS } from "../../ters/src/lang/std.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
 
 const MAP = PRELUDE_DEFS["map"];
 
@@ -34,13 +35,11 @@ export function characterMaps(code: Code, names: Names): { code: Code; names: Na
     if (!xs || !isCall(xs) || target(xs.fn) !== TEXT_OPS.characters || xs.args?.length !== 1) continue;
     out ??= { nodes: copyNodes(code.nodes), defs: [...code.defs] };
     const o = out;
-    const add = (x: Omit<Node, "id">) => { const nid = freshId(); o.nodes[nid] = { id: nid, ...x } as Node; return nid; };
-    const ref = (t: Id) => add({ kind: "ref", target: t } as Omit<Node, "id">);
-    const binder = (name: string) => { const b = add({ kind: "binder" } as Omit<Node, "id">); more[b] = name; return b; };
+    const { add, ref, binder } = makeNodes(o.nodes, more);
     const c = binder("character"), tail = binder("others"), rest = binder("mapped");
-    const each = add({ kind: "call", fn: n.args[1], args: [ref(c)] } as Omit<Node, "id">);
-    const nil = add({ kind: "arm", variant: NIL, binds: [], results: [], body: ref(NIL) } as Omit<Node, "id">);
-    const cons = add({ kind: "arm", variant: CONS, binds: [c, tail], results: [null, rest], body: add({ kind: "call", fn: ref(CONS), args: [each, ref(rest)] } as Omit<Node, "id">) } as Omit<Node, "id">);
+    const each = add({ kind: "call", fn: n.args[1], args: [ref(c)] });
+    const nil = add({ kind: "arm", variant: NIL, binds: [], results: [], body: ref(NIL) });
+    const cons = add({ kind: "arm", variant: CONS, binds: [c, tail], results: [null, rest], body: add({ kind: "call", fn: ref(CONS), args: [each, ref(rest)] }) });
     o.nodes[id] = { id, kind: "fold", scrutinee: n.args[0], arms: [nil, cons] } as NodeOf<"fold">;
     made.push(id);
   }
