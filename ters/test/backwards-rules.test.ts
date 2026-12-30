@@ -35,6 +35,11 @@ const asks: Ask[] = [
   { rule: "set intersection", ask: "items of(set intersection(s, as set([4, 2, 0])))", inputs: ["s"], gives: "[0, 4]", answers: ["_a if a set"] },
   { rule: "map size", ask: "map size(m)", inputs: ["m"], gives: "2", answers: ["_a if map size"] },
   { rule: "smallest key", ask: "first(smallest key(m), else 9) + 4", inputs: ["m"], gives: "4", answers: ["_a if a set, first"] },
+  // Whichever rule finds it, no set or map a program couldn't make: 4 put
+  // first or second in the set is none, and the last map says its unknown
+  // key can't be any (I4003).
+  { rule: "remove item", ask: "remove item(s, 4)", inputs: ["s"], gives: "as set([2, 3])", answers: ["set of([2, 3])", "set of([2, 3, 4])"] },
+  { rule: "put", ask: "values of(put(m, 0, 0))", inputs: ["m"], gives: "[0, 1]", answers: ["map of([tuple(_a, 1)]) if builtin.compare", "map of([tuple(0, _a), tuple(_b, 1)]) if keys in order"] },
 ];
 
 // One program for them all, as reading and checking it takes the time.
@@ -47,7 +52,7 @@ assert.deepEqual(info.errors.map((e) => e.message), []);
 const run = makeRunner(code, info, { print: () => {}, names });
 const def = (name: string) => code.defs.find((d) => names[d] === name)!;
 
-asks.forEach(({ rule, ask, gives, answers, most = Infinity }, i) => test(`${rule} run backwards by its rule: ${ask} = ${gives}`, () => {
+asks.forEach(({ rule, ask, gives, answers, most = Infinity }, i) => test(`${rule} run backwards: ${ask} = ${gives}`, () => {
   const [out] = run.call(run.value(def(`gives ${i}`)));
   const ids = get(code, get(code, def(`ask ${i}`), "def").body!, "lambda").params;
   let steps = 0;
