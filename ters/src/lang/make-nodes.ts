@@ -2,10 +2,11 @@
 // its own, which is given back. A binder's name goes in `names`. The id is
 // the first field: stable-ids.ts names a definition by its nodes' JSON, so
 // another order gives other ids, and choices kept under them go stale.
+// `n` may be a copy of another node, whose own id is not kept.
 import { freshId, type Id, type Node, type NodeData } from "../model.ts";
 
 export function makeNodes(nodes: Record<Id, Node>, names: Record<Id, string> = {}) {
-  const add = (n: NodeData, id: Id = freshId()): Id => { nodes[id] = { id, ...n } as Node; return id; };
+  const add = (n: NodeData, id: Id = freshId()): Id => { const made = { id, ...n } as Node; made.id = id; nodes[id] = made; return id; };
   const binder = (name: string): Id => { const b = add({ kind: "binder" }); names[b] = name; return b; };
   const ref = (target: Id): Id => add({ kind: "ref", target });
   const call = (fn: Id, args: Id[]): Id => add({ kind: "call", fn, args });
