@@ -635,7 +635,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
     return { name, array: a, params: [["b", "Bytes" as VT]], result: "array", locals: [["y", "raw"], ["n", "i32"]], uses: ["bytes.list", of], types: { Bytes: b }, body: [
       "local.get $b", "struct.get $Bytes 1", "local.tee $y", "ref.is_null", "if void", listed, "end",
       "local.get $y", "array.len", "local.tee $n", "i32.const 16", "i32.lt_u", "if void", listed, "end",
-      "ref.null $items", "i32.const 0", "local.get $n", "i32.const 0", "local.get $y", "struct.new $buf", "i32.const 0", "local.get $n", "struct.new $arr"].join("\n") };
+      "ref.null $items", "i32.const 0", "local.get $n", "i32.const 2", "local.get $y", "struct.new $buf", "i32.const 0", "local.get $n", "struct.new $arr"].join("\n") };
   };
   // With TERS_COUNT_VIEWS (wasi), each view made is counted in memory at
   // 120, an i64 a runner reads after (C327c2: structs made, not time).
