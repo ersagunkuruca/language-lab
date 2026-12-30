@@ -116,3 +116,29 @@ test("a divisor's definition edited to 0 and back is a division that may have no
   assert.deepEqual(falls, [false, true, false, true], "the fallback is there only at 0");
   for (const [i, v] of values.entries()) assert.equal(texts[i], made(at(v)).text, `speed at ${v}`);
 });
+
+// A first taken holds a copy of what its search reaches: an edit there runs
+// the whole program again, one anywhere else doesn't (typeset, flock and
+// depot were prepared whole after every edit).
+test("a first taken as its first way runs the whole program again only for an edit its search reads", () => checking(() => {
+  const k = new Lang(), speed = k.def("speed"), share = k.def("share"), far = k.def("far"), root = k.def("main");
+  let read = "", unread = "";
+  const wave = (w: Id, n: () => Id) => k.if(k.call(S.less, k.call(B.sin, w), k.lit(0.5)), k.call(B.mul, n(), k.call(B.exp, w)), k.call(B.exp, k.call(B.sin, w)));
+  k.define(speed, k.fn(["w"], (w) => wave(w, () => (read = k.lit(5.5)))));
+  k.define(far, k.fn(["w"], (w) => wave(w, () => (unread = k.lit(3.5)))));
+  k.define(share, k.fn(["x"], (x) => k.call(S.first, k.thunk(() => k.call(B.div, x, k.call(speed, x))), k.thunk(() => k.lit(-1.5)))));
+  k.define(root, k.fn(["y"], (y) => k.list(k.call(share, y), k.call(far, y))));
+  let code = base(k.code);
+  const names = { ...baseNames(), ...k.names }, mine = [speed, share, far, root], reason = "a first taken read it";
+  onLayer(code, LIBRARY.code);
+  forgetKept();
+  let last = compile(code, names, {}, root, mine);
+  for (const [i, [lit, whole]] of ([[unread, false], [read, true], [unread, false]] as const).entries()) {
+    const was = editedAgain.whole[reason] ?? 0, next = bodyEdited(code, lit, `f${i}`);
+    last = compile(next, names, {}, root, mine, { code, info: last.info });
+    code = next;
+    assert.equal((editedAgain.whole[reason] ?? 0) > was, whole, JSON.stringify(editedAgain));
+  }
+  forgetKept();
+  assert.equal(last.text, compile(code, names, {}, root, mine).text);
+}));

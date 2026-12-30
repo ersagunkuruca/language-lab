@@ -20,6 +20,7 @@
 // then the fields, one C struct per case. A case with no fields is one
 // static cell whose count is 0, which means it is never counted or freed.
 import { TICKET_V } from "../../ters/src/lang/std.ts";
+import { writtenArrays } from "./written-arrays.ts";
 import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 // Values are owned: whoever holds one gives it on (to a call, a field, a
 // let) or drops it, so a function owns its inputs. Each use of a local is
@@ -1097,6 +1098,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
     return mapKids(e, ofItems);
   };
   if (byteItems.size) for (const f of funcs) f.body = ofItems(f.body);
+  writtenArrays({ funcs });
   // The Int-in-32-bits helpers the code calls (INT32_C).
   const int32Used = new Set<Op>();
   let i64Used = false; let i64vUsed = false; let i64RangeUsed = false;
@@ -3452,6 +3454,12 @@ int main(int argc, char **argv) {
               return stated(`lab__keys_t${at[0]}_e${at[1]}_a${at[2]}(${args(r0.args, pre, d, after).join(", ")})`, a, pre, d);
             }
           }
+          // A written list's items put straight in (written-arrays.ts, I2017).
+          if (ofRange?.[1] === "ofItems") {
+            const a = lowered.arrays[Number(ofRange[2])], xs = args(e.args, pre, d, after);
+            arrayFns.add(e.fn);
+            return stated(`${cName(e.fn)}(${xs.length ? `(${ty(a.item)}[]){ ${xs.join(", ")} }` : "0"}, ${xs.length})`, a, pre, d);
+          }
           if (ofRange?.[1] === "of" && r0?.k === "rt" && (r0.fn === "int.range" && lowered.arrays[Number(ofRange[2])].item === "int" || r0.fn === "number.range" && lowered.arrays[Number(ofRange[2])].item === "f64")) {
             const fn = `array.${r0.fn === "int.range" ? "range" : "rangeF"}.a${ofRange[2]}`;
             arrayFns.add(fn);
@@ -5490,6 +5498,24 @@ static ${V} lab__copy_a${i}(${B} *src, uint32_t s, uint32_t n, int small) {
       }
     }
     if (has("empty")) out.push(`static ${V} lab_array_empty_a${i}(void) { return lab__view_a${i}((lab_cell *)lab__buf_a${i}(0, 0), 4, 0); }`);
+    if (has("ofItems")) out.push(`static ${V} lab_array_ofItems_a${i}(${T} const *xs, uint32_t n) {
+  int small = 1;${bytes ? `
+  for (uint32_t k = 0; k < n; k++) if (!LAB_IS_BYTE(xs[k])) small = 0;` : ""}
+  ${B} *b = lab__buf_a${i}(n, ${bytes ? "small && n >= 16" : "0"});
+  (void)small;
+  for (uint32_t k = 0; k < n; k++) { ${wr("b", "b->lo + k", "xs[k]")} }
+  return lab__view_a${i}((lab_cell *)b, b->lo, n);
+}`);
+    if (has("concat")) out.push(`static ${V} lab_array_concat_a${i}(${V} a, ${V} c) {
+  if (!c.n) { lab_drop(c.b); return a; }
+  if (!a.n) { lab_drop(a.b); return c; }
+  if ((uint64_t)a.n + c.n > UINT32_MAX) lab_oom();
+  ${B} *x = ${buf("a")}, *y = ${buf("c")}, *b = lab__buf_a${i}(a.n + c.n, ${bytes ? "x->bytes && y->bytes" : "0"});
+  for (uint32_t k = 0; k < a.n; k++) { ${wr("b", "b->lo + k", cp(rd("x", "a.s + k")))} }
+  for (uint32_t k = 0; k < c.n; k++) { ${wr("b", "b->lo + a.n + k", cp(rd("y", "c.s + k")))} }
+  lab_drop(a.b); lab_drop(c.b);
+  return lab__view_a${i}((lab_cell *)b, b->lo, a.n + c.n);
+}`);
     if (has("of") || has("ofBytes")) out.push(`static ${V} lab_array_of_a${i}(lab_cell *l) {
   uint32_t n = 0;
   int small = 1;
@@ -5898,7 +5924,7 @@ function readFirst(f: SFunc, funcs: SFunc[]): SExpr {
         if (!["make", "call", "new", "rt", "op", "get", "local", "num", "int", "text", "bool"].includes(n.k)) { pure = false; return; }
         if (n.k === "call" && n.args.some((a) => a.k === "local" && a.i === x) && n.args.every((a) => a.k === "local" || !kids(a).length)) { first.push(n); return; }
         for (const k of kids(n)) order(k);
-        if (n.k === "call" || n.k === "apply" || n.k === "world" || n.k === "fail" || (n.k === "rt" && n.fn !== "derived" && (isPerform(n.fn) || isStack(n.fn) || isPark(n.fn) || isPar(n.fn) || isSplit(n.fn) || (!COL_FN.test(n.fn) && runtime(n.fn).partial)))) pure = false;
+        if (n.k === "call" || n.k === "apply" || n.k === "world" || n.k === "fail" || (n.k === "rt" && n.fn !== "derived" && (isPerform(n.fn) || isStack(n.fn) || isPark(n.fn) || isPar(n.fn) || isSplit(n.fn) || n.fn.startsWith("frame.draw:") || (!COL_FN.test(n.fn) && runtime(n.fn).partial)))) pure = false;
       };
       order(t);
       const ls: { i: number; value: SExpr }[] = [];

@@ -11,7 +11,8 @@
 // not, off the whole program. A search that reaches the edited definition is
 // in the small program too. A stage that made one definition of another's
 // body says so (bodies-read.ts). The whole program is run again when: the
-// edited definition's body was so read; a first was taken, or may be; the edited
+// edited definition's body was so read; a first taken read it, one is taken
+// now, or the searches that reach it reach most of the program; the edited
 // definition's type differs, or lets it choose, or a number type in it is
 // open (others may use copies of it at their types); the steps made a
 // definition for it; or it refers to other things than before, so that
@@ -76,7 +77,8 @@ export function onEdited<T extends Told>(place: string, given: Prepared, roots: 
     read = a.read;
     firsts = firstsRead;
   } else {
-    firsts = { holding: new Set([...was!.firsts.holding, ...firstsRead.holding]), read: new Set([...was!.firsts.read, ...firstsRead.read]), whole: false };
+    const a = was!.firsts, b = firstsRead, both = (x: ReadonlySet<Id>, y: ReadonlySet<Id>) => (y.size ? new Set([...x, ...y]) : x);
+    firsts = { holding: both(a.holding, b.holding), read: both(a.read, b.read), taken: both(a.taken, b.taken), takenRead: both(a.takenRead, b.takenRead), whole: false };
     editedAgain.stood++;
     if (checking()) {
       const to = idsPlace();
@@ -109,10 +111,14 @@ export function answeredStill(given: Prepared, out: Prepared & Told, of: Iterabl
 const under = (code: Code, d: Id): Node[] => subtreeKept(code, d).map((id) => code.nodes[id]);
 const sameNodes = (a: Node[], b: Node[]) => a.length === b.length && a.every((n, i) => n === b[i] || sameValue(n, b[i]));
 
+// Stages and definitions whose last small run wasn't used, and for how many
+// more edits none is tried.
+const inVain = keptMap<string, number>();
+
 // The answer for `now`, given the one for `was`; or why not.
 function again(place: string, { given: was, out, firsts, read }: Kept, now: Prepared, roots: Id[], run: (p: Prepared, roots: Id[]) => Prepared & Told, how: How): (Prepared & Told) | string {
   const { code, info } = now;
-  if (firsts.whole) return "a first read off the whole program";
+  if (firsts.whole) return "a first left for a problem elsewhere";
   if (read.all) return "any body may have been read";
   if (info.errors.length || was.info.errors.length || out.info.errors.length) return "errors";
   if (code.defs.length !== was.code.defs.length || code.defs.some((d, i) => d !== was.code.defs[i])) return "other definitions";
@@ -141,12 +147,21 @@ function again(place: string, { given: was, out, firsts, read }: Kept, now: Prep
   if (answersElsewhere(was, now, edited)) return "another's call answers or not by its body";
   if (how.others && (how.others(was, edited) || how.others(now, edited) || how.others(out, edited))) return "others read its body";
   const at = edited;
-  // The definitions whose searches read it are tried again with it: none
-  // was taken before (`firsts.whole`), and none may be now (below).
+  // A first taken holds a copy of what was written there. The definitions
+  // whose other searches read it are tried again with it, and none may be
+  // taken now (below).
+  if (firsts.takenRead.has(at)) return "a first taken read it";
   const holding = firsts.read.has(at) ? [...firsts.holding].filter((d) => d !== at && code.nodes[d] && dependenciesOfAll(code, [d]).has(at)) : [];
-  const r = onSmall(place, now, [at, ...holding], run);
+  // (A small run whose answer couldn't be used: the definition's next few
+  // edits don't pay for another, and then one tries again.)
+  const tried = `${place} ${at}`, left = inVain.get(tried);
+  if (left) { inVain.set(tried, left - 1); return "in vain the last time"; }
+  const r = onSmall(place, now, [at, ...holding], run, holding.length ? 0.75 : 1);
+  if (r === "too much") return "its searches reach most of the program";
+  inVain.set(tried, 3);
   if (!r) return "a step stopped";
-  if (firstsRead.whole) return "a first read off the whole program";
+  if (firstsRead.whole) return "a first left for a problem elsewhere";
+  if ([at, ...holding].some((d) => firstsRead.taken.has(d))) return "a first taken now";
   if (r.info.errors.length) return "errors after";
   if (how.others?.(r, edited)) return "others read its body";
   // What it refers to: the same, all in the last answer.
@@ -160,7 +175,7 @@ function again(place: string, { given: was, out, firsts, read }: Kept, now: Prep
   // What it no longer refers to: reached some other way, or gone.
   const gone = wasTo.filter((t) => !wasOwn.has(t) && !to.has(t));
   if (gone.length && typeof made !== "string") { const reached = dependenciesOfAll(made.code, roots), owner = ownerOfTypeParts(made.code); if (gone.some((t) => !reached.has(owner.get(t) ?? t))) return "it reaches less"; }
-  if (typeof made !== "string") tracks.set(made.code, { over: out.code, edited });
+  if (typeof made !== "string") { tracks.set(made.code, { over: out.code, edited }); inVain.delete(tried); }
   return made;
 }
 
@@ -200,8 +215,10 @@ function schemeText(t: Type, s: Subst): string {
 const asked = keptMap<string, Set<Id>>();
 
 // The stage run on the program of `roots` and what they reach. Where it
-// asks for more that the whole program has, again with that.
-function onSmall(place: string, { code, info, names }: Prepared, roots: Id[], run: (p: Prepared, roots: Id[]) => Prepared & Told): (Prepared & Told) | null {
+// asks for more that the whole program has, again with that. Not run where
+// that is more than `share` of the program: typeset's searches reach 87% of
+// it, and the small run took as long as the whole one.
+function onSmall(place: string, { code, info, names }: Prepared, roots: Id[], run: (p: Prepared, roots: Id[]) => Prepared & Told, share: number): (Prepared & Told) | null | "too much" {
   let more = asked.get(place);
   if (!more) asked.set(place, (more = new Set()));
   const owner = ownerOfTypeParts(code), parent = parentLookup(code);
@@ -219,6 +236,7 @@ function onSmall(place: string, { code, info, names }: Prepared, roots: Id[], ru
       for (const x of own) ids.push(x);
       for (const t of targetsUnder(code, id)) if (!mine.has(t)) take.push(t);
     }
+    if (share < 1 && ids.length > share * code.defs.reduce((n, d) => n + (code.nodes[d] ? subtreeKept(code, d).length : 0), 0)) return "too much";
     const missed = new Set<Id>();
     const nodes = nodesCutFrom(code.nodes, ids, (id) => void missed.add(id));
     const defs = code.defs.filter((d) => tops.has(d));
