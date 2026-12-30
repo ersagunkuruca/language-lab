@@ -107,12 +107,12 @@ two halves are shared, and a stop has to reset the block too.
 
 **Who else would gain.** Instructions spent letting cells go (callgrind, one
 thread, no input), for the 96 native programs that could be counted: of the
-49 that run more than 10 million instructions, 31 spend over 10% on it. But
+39 that run more than 10 million instructions, 14 spend over 10% on it. But
 in the ones that spend the most and were looked into, it isn't whole trees:
 
 | program | letting go | mostly |
 |---|---|---|
-| agent | 29% | written lists of three made as cells, then copied to an array |
+| agent | 29% | written lists of three made as cells, then copied to an array (gone since I2017) |
 | countdown | 34% | the steps of a search, one at a time |
 | bazaar | 29% | lists copied to arrays, and appending |
 | queens | 21% | one cell a round of a fold |

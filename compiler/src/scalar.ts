@@ -328,8 +328,8 @@ export function fails(e: SExpr, funcs: SFunc[]): boolean {
     // search keeps and gives back (handled, I9086) always answers.
     // Small Ints' sums, products and remainders (int-ranges.ts) have an
     // answer: the ranges said so, and no runtime function stands for them.
-    // core-js.ts's own array makers (writtenArrays), which C and
-    // WebAssembly's runtime don't have: an array of the items, always.
+    // Arrays made with no list between (written-arrays.ts), which
+    // WebAssembly's runtime doesn't have: an array of the items, always.
     // neighbours on a grid (core-rt.ts) gives up where it can't take the
     // places, for the definition as compiled to answer (G19e).
     case "rt": return !!(e.host ? e.host.partial : e.fn === "neighbours.grid" ? true : /^array\.(ofItems|concat|stridedProducts|stridedProductsDual)\.a\d+$/.test(e.fn) || e.fn === "map.worth" || e.fn.startsWith("parts.") || e.fn === "both.on" || e.fn === "both.second" || /^(choose\.split|split\.(hold|give))$/.test(e.fn) || /^int\.\w+Small(Up)?$/.test(e.fn) ? false : /\.(pure|search)$/.test(e.fn) || runtime(e.fn).partial) || e.args.some((a) => fails(a, funcs));
