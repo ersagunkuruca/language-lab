@@ -42,8 +42,10 @@ export const CASES = readSaved(cases0) as unknown as Module;
 // Dual so far.
 export const NUMBERS = readSaved(numbers0) as unknown as Module;
 // The numbers module's types and their one case, by name (their ids are
-// their hashes).
-const numbersNode = (kind: string, name: string) => nodeIds(NUMBERS.code.nodes).find((d) => NUMBERS.code.nodes[d].kind === kind && NUMBERS.names[d] === name)!;
+// their hashes): the first of each kind and name.
+const numbersNamed = new Map<string, Id>();
+for (const d of nodeIds(NUMBERS.code.nodes)) { const k = `${NUMBERS.code.nodes[d].kind} ${NUMBERS.names[d]}`; if (NUMBERS.names[d] !== undefined && !numbersNamed.has(k)) numbersNamed.set(k, d); }
+const numbersNode = (kind: string, name: string) => numbersNamed.get(`${kind} ${name}`)!;
 export const DUAL_V = numbersNode("variant", "dual"), DUAL_TYPE = numbersNode("def", "Dual");
 export const COMPLEX_V = numbersNode("variant", "complex");
 export const COMPLEX_TYPE = numbersNode("def", "Complex");

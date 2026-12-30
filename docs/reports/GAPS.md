@@ -7596,3 +7596,81 @@ core. The other four were run again and are as above, within the noise.
 Not run: Blood's figures for whole tools (its grep, jq and image decoders
 against others), which have no Ters twin, and its 0.2 s check after an edit
 in 3.6 million lines.
+
+## Related posts, a larger program of Blood's (2026-12-30)
+
+Astra's comparison ended by saying that coming near Blood on realistic
+programs would mean more than the five kernels. `gaps/related-posts` is the
+first of those: Blood's `related-post-gen`, after Jinyus's
+[related_post_gen](https://github.com/jinyus/related_post_gen) (both MIT).
+It reads posts as JSON, finds for each the five others that share the most
+tags, and writes that as JSON. In Ters it is 18 short definitions over
+records, a Map, Texts and the library's JSON. Blood's is 1,027 lines, with
+a JSON reader for exactly this shape and SIMD for the search. The third
+program, `related-posts.ideal.c`, is plain C by hand: the same algorithm,
+one thread, no SIMD. All three write the same bytes.
+
+Whole processes, `bench-related-posts.ts`, median of 5 (5,000 posts) and of
+3 (20,000):
+
+| | 5,000 posts | 20,000 posts |
+|---|---|---|
+| Blood, four cores | 0.010 s | 0.047 s |
+| Blood, one core | 0.016 s | 0.12 s |
+| C by hand, one core | 0.023 s | 0.28 s |
+| Ters, one core | 2.6 s | 32 to 45 s |
+| Ters, four cores | 2.6 s | the same: no core is shared |
+
+**So on this program Ters is over a hundred times slower than plain C.** By
+stage on one core, 20,000 posts, and what each cause is worth. Each was
+taken out by hand in the C that `ters native` writes, one on top of the
+other, with the same output:
+
+| stage | now | cause taken out | then |
+|---|---|---|---|
+| read | 6.9 s | RP1, a text cut out to compare it | about 1.9 s (from 5,000 posts) |
+| | | RP2, every escape tried for every character | 0.16 s |
+| search | 23.7 s | RP3, a list made an array at every use, and the array copied | 17.8 s |
+| | | RP4, a call for each place looked at | 17.5 s (at 5,000 posts 0.49 to 0.27 s) |
+| | | RP3, each tag's places kept as an array from the start | 3.9 s |
+| | | RP5, zeros added to an array one at a time | 0.86 s |
+| write | 0.6 s | not looked into (RP7) | |
+
+All of it by hand: about 32 s to 1.6 s, on one core.
+(Sized on another input of the same shape, in a version of the program that
+writes its zeros as the map in RP5 and its answers through an array. Its
+search took as long.)
+
+- **RP1. `slice(t, i, j) = "…"` makes a text to compare it.** A cell for
+  each, freed at once: 19.5 million of the 21.7 million allocations at
+  1,000 posts. Comparing in place needs no proof. Any program that looks
+  for a word at a place in a text gains.
+- **RP2. `json read` tries about 209 texts at each character.** It is
+  `json spelled` run backwards, and a character may be spelled as itself or
+  as an escape, so every escape is a branch. All of them start with `\`.
+  One look at the first character would skip them all: a choice between
+  written texts, made by what they begin with.
+- **RP3. One list kept in two ways.** `counted` keeps its list as an array,
+  but the Map keeps the same lists as linked cells, so each lookup turns a
+  whole list into an array and drops it again. The cells of one tag also lie
+  scattered, so walking them waits on memory: from 5,000 to 20,000 posts it
+  takes 64 times as long, not 16. And `counted` begins its loop from an
+  array that something else still holds, though nothing reads it again, so
+  all the counts are copied for each tag. `ters allocations` names the array
+  made of a list and the copy, with the reason.
+- **RP4. The loop over the counts** is two functions calling each other last,
+  and at each place counts the array up and down and checks every Int's kind.
+- **RP5. `array of(copies(n, 0))`** and `array of(map(range(n), (i) => 0))`
+  add one item at a time, though the length is known.
+- **RP6. A map that gives a list is never shared among the cores** (scalar.ts:
+  "A list's map stays as compiled"). Only one that gives an array is. Not
+  measured by hand.
+- **RP7. Writing** makes a list of each text's characters to look for
+  escapes: 1.2 million cells at 1,000 posts.
+
+Writing the program also showed two messages that point the wrong way. When
+`first(x)` was meant as a search, with its `else` left out, it was read as a
+pair's first, and the error came two definitions later as "nothing fits
+whichever second or first is meant: first needs (a, b, c) or …". And where
+two types both have a field `_id`, `np.second._id` gives the same kind of
+message, with no word about the two types.

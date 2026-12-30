@@ -350,7 +350,9 @@ function libraryLater(lib: Code, skeleton: Info, bodies: (d: Id) => boolean, che
   // back in a run that hasn't typed them: the kept types name their
   // variables.
   const joined = new Subst();
-  const inBody = (k: Id) => { const d = (defOf ??= ofDef()).get(k); if (d === undefined) return false; type(d); return true; };
+  // (A program's own node, or a definition's, is in no body: said without
+  // finding every body's nodes, 40 ms of a cold `ters check`.)
+  const inBody = (k: Id) => { const n = lib.nodes[k]; if (!n || n.kind === "def") return false; const d = (defOf ??= ofDef()).get(k); if (d === undefined) return false; type(d); return true; };
   const every = () => { for (const d of pinned()) type(d); };
   const map = <V,>(base: Map<Id, V> | undefined, k: (typeof maps)[number]) => new LaterMap<Id, V>(base ?? new Map(), got[k] as Map<Id, V>, inBody, every);
   const set = (base: Set<Id> | undefined, k: "answered" | "spread") => new LaterSet<Id>(base ?? new Set(), got[k], inBody, every);
