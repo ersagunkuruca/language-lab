@@ -60,7 +60,8 @@ answer and are turned into Aborts with `first`, and through the prelude's
 
 Files:
 
-- `compiler/out/calc.js` is what the compiler emits (`npm run build`).
+- `compiler/out/calc.js` is what the compiler emits (`npm run build` in
+  compiler/ writes it, and git ignores it).
 - `compiler/gaps/calc.ideal.js` is the hand-written ideal. Each place where it
   differs is marked with the gap's number.
 - `compiler/gaps/bench.ts` (`npm run gaps`) runs the evaluator, the compiled
@@ -330,7 +331,8 @@ It has 17 definitions: four data types and 13 functions. Unlike calc,
 `all` collects the answers. `results` recurses on the halves `split` gives,
 so the checker can't see it end and it carries `Diverge`.
 
-Files: `compiler/out/countdown.js` (what the compiler emits),
+Files: `compiler/out/countdown.js` (what the compiler emits; `npm run build`
+writes it),
 `compiler/gaps/countdown.ideal.js` (the ideal, marked with gap numbers),
 `compiler/gaps/bench-countdown.ts` (`npm run gaps` runs it after calc's),
 `compiler/test/countdown.test.ts`.
@@ -497,7 +499,7 @@ This one was generated from TypeScript with the DSL, not built by clicks:
 `Chapter` has `Int` fields (its number and word count), and the editor's
 field form can't make one (Countdown's item 1 below).
 
-Files: `compiler/out/chapters.js`, `compiler/gaps/chapters.ideal.js` (the
+Files: `compiler/out/chapters.js` (`npm run build` writes it), `compiler/gaps/chapters.ideal.js` (the
 ideal, marked with gap numbers), `compiler/gaps/chapters.ts` (the three
 ways, on files kept in memory), `compiler/gaps/bench-chapters.ts` (`npm run
 gaps` runs it last), `compiler/test/chapters.test.ts`.

@@ -1,8 +1,9 @@
 // Prints the example programs of ters/examples to out/*.js, as the core
-// IR's JavaScript (the functions, without the runtime), for reading.
+// IR's JavaScript (the functions, without the runtime), for reading. Git
+// ignores out/.
 // Run: node build.ts   (or npm run build)
 
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { load } from "./src/program.ts";
 import { emitCoreJs, lowerCore } from "./src/core-js.ts";
@@ -22,6 +23,7 @@ const programs: Record<string, string[]> = {
   ledger: ["main"],
 };
 
+mkdirSync(join(import.meta.dirname, "out"), { recursive: true });
 for (const [name, exports] of Object.entries(programs)) {
   const p = load(name);
   const source = emitCoreJs(lowerCore(p.code, p.info, p.pres.names, exports.map((e) => p.named(e)))).js;
