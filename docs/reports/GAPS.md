@@ -7647,6 +7647,7 @@ As causes are taken out in the compiler itself (Ters, one core):
 | and RP2 (I2022) | 1.0 s | |
 | and RP5 (I2023) | 0.72 s | 19 s |
 | and RP7 (I2025) | 0.67 s | |
+| and RP4's calls (I2027), RP3 (I3006) | 0.33 s | 2.5 s (1.3 s on four cores) |
 
 (Sized on another input of the same shape, in a version of the program that
 writes its zeros as the map in RP5 and its answers through an array. Its
@@ -7668,19 +7669,19 @@ search took as long.)
   as an escape, so every escape is a branch. All of them start with `\`.
   One look at the first character would skip them all: a choice between
   written texts, made by what they begin with.
-- **RP3 (I3006). One list kept in two ways.** `counted` keeps its list as an array,
-  but the Map keeps the same lists as linked cells, so each lookup turns a
-  whole list into an array and drops it again. The cells of one tag also lie
-  scattered, so walking them waits on memory: from 5,000 to 20,000 posts it
-  takes 64 times as long, not 16. And `counted` begins its loop from an
-  array that something else still holds, though nothing reads it again, so
-  all the counts are copied for each tag. `ters allocations` names the array
-  made of a list and the copy, with the reason.
+- **RP3 (I3006, done). One list kept in two ways.** `counted` kept its list as an array,
+  but the Map kept the same lists as linked cells, so each lookup turned a
+  whole list into an array and dropped it again. The cells of one tag also lay
+  scattered, so walking them waited on memory: from 5,000 to 20,000 posts it
+  took 64 times as long, not 16. And `counted` began its loop from an
+  array that something else still held, though nothing read it again, so
+  all the counts were copied for each tag. Now the Map keeps its lists as
+  arrays too, and nothing is copied.
 - **RP4. The loop over the counts** is two functions calling each other last,
   and at each place counts the array up and down and checks every Int's kind.
 - **RP5 (I2023, done). `array of(copies(n, 0))`** and `array of(map(range(n), (i) => 0))`
   add one item at a time, though the length is known.
-- **RP6 (I2024). A map that gives a list is never shared among the cores** (scalar.ts:
+- **RP6 (I2024, done by I3006). A map that gives a list is never shared among the cores** (scalar.ts:
   "A list's map stays as compiled"). Only one that gives an array is. Not
   measured by hand.
 - **RP7 (I2025, done). Writing** makes a list of each text's characters to
