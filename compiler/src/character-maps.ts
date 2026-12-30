@@ -28,8 +28,15 @@ export function characterMaps(code: Code, names: Names): { code: Code; names: Na
   let out: Code | null = null;
   const more: Names = {};
   const target = (id: Id | undefined) => { const n = id ? code.nodes[id] : undefined; return n?.kind === "ref" ? n.target : null; };
+  // One whose texts are only joined again is a walk of its own, which keeps
+  // the text as it was between the changes (scalar.ts characterJoins, I2029).
+  const joined = new Set<Id>();
+  for (const [, n] of nodeEntries(code.nodes)) {
+    const by = isCall(n) && n.args?.length === 2 && target(n.fn) === TEXT_OPS.joinAll ? code.nodes[n.args[1]] : undefined;
+    if (by?.kind === "lit" && by.value === "") joined.add((n as NodeOf<"call">).args![0]);
+  }
   for (const [id, n] of nodeEntries(code.nodes)) {
-    if (!isCall(n) || !n.args || n.args.length !== 2 || LIBRARY.code.nodes[id] || target(n.fn) !== MAP) continue;
+    if (joined.has(id) || !isCall(n) || !n.args || n.args.length !== 2 || LIBRARY.code.nodes[id] || target(n.fn) !== MAP) continue;
     const xs = code.nodes[n.args[0]];
     if (!xs || !isCall(xs) || target(xs.fn) !== TEXT_OPS.characters || xs.args?.length !== 1) continue;
     out ??= { nodes: copyNodes(code.nodes), defs: [...code.defs] };

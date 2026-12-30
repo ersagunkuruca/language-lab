@@ -7774,6 +7774,54 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     })) };
     return gi;
   }
+  // `join all(map(characters(t), f), "")`, a text with each character
+  // changed, as json printed writes a text with its escapes (I2029, GAPS
+  // RP8). It made a list of the characters, a list of what f gave for each,
+  // and joined that. It is one walk of the text instead, that joins only
+  // where f changed a character: what lies between is copied at once, and a
+  // text that f leaves as it was is given back itself.
+  //
+  //   joined(t, f, at, from, so far) =
+  //     if at = size(t) then (if from = 0 then t else so far ++ t[from to at])
+  //     else (next = after(t, at); c = t[at to next]; r = f(c)
+  //       if r = c then joined(t, f, next, from, so far)
+  //       else joined(t, f, next, next, so far ++ t[from to at] ++ r))
+  //
+  // f is asked in the same order, and once for each.
+  function characterJoins() {
+    const made = new Map<number, number>();
+    const joinedOf = (mi: number): number => {
+      const m = funcs[mi], had = made.get(mi);
+      if (had !== undefined) return had;
+      const ft = m.params[1] as FType, params: LType[] = ["text", ft, "i32", "i32", "text"];
+      const l = (i: number): SExpr => ({ k: "local", i }), rt = (fn: string, ...args: SExpr[]): SExpr => ({ k: "rt", fn, args });
+      const [t, f, at, from, sofar, next, c, r, tmp] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+      const gi = funcs.length, on = (from: number, so: SExpr): SExpr => ({ k: "call", fn: gi, tail: true, args: [l(t), l(f), l(next), l(from), so] });
+      const eq = (x: SExpr, y: SExpr): SExpr => ({ k: "op", op: "beq", args: [x, y] }), kept = rt("text.concat", l(sofar), rt("text.bytes", l(t), l(from), l(at)));
+      const step: SExpr = { k: "if", t: "text", cond: rt("text.equal", l(r), l(c)), then: on(from, l(sofar)), else: on(next, rt("text.concat", kept, l(r))) };
+      funcs.push({
+        ...m, name: "joined characters", params, result: "text", locals: [...params, "i32", "text", "text", ft], inner: true, binders: undefined,
+        body: {
+          k: "if", t: "text", cond: eq(l(at), rt("text.size", l(t))),
+          then: { k: "if", t: "text", cond: eq(l(from), { k: "zero", t: "int32" }), then: l(t), else: kept },
+          else: { k: "let", i: next, value: rt("text.after", l(t), l(at)), body: { k: "let", i: c, value: rt("text.bytes", l(t), l(at), l(next)), body: { k: "let", i: r, value: { k: "apply", fn: l(f), t: ft, args: [l(c)], tail: false, tmp }, body: step } } },
+        },
+      });
+      made.set(mi, gi);
+      return gi;
+    };
+    const sites = (e: SExpr): SExpr => {
+      const r = mapKids(e, sites);
+      if (r.k !== "rt" || r.fn !== "text.joinAll" || r.args[1].k !== "text" || r.args[1].v !== "") return r;
+      const m = r.args[0], w = m.k === "call" && !m.cps ? funcs[m.fn] : undefined;
+      if (m.k !== "call" || !w || w.multi || originalOf(w.def) !== PRELUDE_DEFS.map || w.params.length !== 2 || m.args.length !== 2) return r;
+      const cs = m.args[0], ft = w.params[1];
+      if (cs.k !== "rt" || cs.fn !== "text.characters" || typeof ft !== "object" || !("params" in ft) || ft.result !== "text") return r;
+      const zero: SExpr = { k: "zero", t: "int32" };
+      return { k: "call", fn: joinedOf(m.fn), tail: false, args: [cs.args[0], m.args[1], zero, zero, { k: "text", v: "" }] };
+    };
+    for (let i = 0, n = funcs.length; i < n; i++) funcs[i].body = sites(funcs[i].body);
+  }
   // A walk down a text's characters, read in place (C281, GAPS round 21
   // MN2): mini's `item at(characters(t), 0, "")` and `all pass(characters(t),
   // p)` made a list of one-character texts to read the first, or each in
@@ -8150,7 +8198,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   }
   for (const [r, why] of unstarted) if (!refused.has(r)) refused.set(r, why);
   finishStreams();
-  if (opts.data) textWalks();
+  if (opts.data) { characterJoins(); textWalks(); }
   funcs.forEach((g, j) => { g.body = tidied(g, j).body; });
   // A definition whose type has no Choice may still have no answer where
   // it is lowered: a generic one at a type whose divide has none at 0, as

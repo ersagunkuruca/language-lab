@@ -7735,6 +7735,9 @@ All of them together: 1.65 to 0.68 s, 2.4 times the C.
   tried there still made a call and joined a text for each character. Here a
   text with nothing to escape is copied whole. Keeping the walk but adding
   each answer to one buffer with no list gets to 0.21 s, half of the stage.
+  Built (I2029) as one walk for every target, which joins only where a
+  character changed: the stage takes 0.26 s and the run 1.47 s. RP9 would
+  then take off about 7%, so it is left, as are RP12 to RP14.
 - **RP10 and RP11, loops made twice.** One loop for arrays of small Ints and
   one for any would do it. To see who else would gain, every program was
   built with each Int taken to be small, which is more than such loops could
