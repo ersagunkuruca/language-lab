@@ -60,7 +60,8 @@ answer and are turned into Aborts with `first`, and through the prelude's
 
 Files:
 
-- `compiler/out/calc.js` is what the compiler emits (`npm run build`).
+- `compiler/out/calc.js` is what the compiler emits (`npm run build` in
+  compiler/ writes it, and git ignores it).
 - `compiler/gaps/calc.ideal.js` is the hand-written ideal. Each place where it
   differs is marked with the gap's number.
 - `compiler/gaps/bench.ts` (`npm run gaps`) runs the evaluator, the compiled
@@ -330,7 +331,8 @@ It has 17 definitions: four data types and 13 functions. Unlike calc,
 `all` collects the answers. `results` recurses on the halves `split` gives,
 so the checker can't see it end and it carries `Diverge`.
 
-Files: `compiler/out/countdown.js` (what the compiler emits),
+Files: `compiler/out/countdown.js` (what the compiler emits; `npm run build`
+writes it),
 `compiler/gaps/countdown.ideal.js` (the ideal, marked with gap numbers),
 `compiler/gaps/bench-countdown.ts` (`npm run gaps` runs it after calc's),
 `compiler/test/countdown.test.ts`.
@@ -497,7 +499,7 @@ This one was generated from TypeScript with the DSL, not built by clicks:
 `Chapter` has `Int` fields (its number and word count), and the editor's
 field form can't make one (Countdown's item 1 below).
 
-Files: `compiler/out/chapters.js`, `compiler/gaps/chapters.ideal.js` (the
+Files: `compiler/out/chapters.js` (`npm run build` writes it), `compiler/gaps/chapters.ideal.js` (the
 ideal, marked with gap numbers), `compiler/gaps/chapters.ts` (the three
 ways, on files kept in memory), `compiler/gaps/bench-chapters.ts` (`npm run
 gaps` runs it last), `compiler/test/chapters.test.ts`.
@@ -7647,6 +7649,8 @@ As causes are taken out in the compiler itself (Ters, one core):
 | and RP2 (I2022) | 1.0 s | |
 | and RP5 (I2023) | 0.72 s | 19 s |
 | and RP7 (I2025) | 0.67 s | |
+| and RP4's calls (I2027), RP3 (I3006) | 0.33 s | 2.5 s (1.3 s on four cores) |
+| and Ints asked about once (I2028) | 0.23 s | 1.6 s (0.98 s on four cores) |
 
 (Sized on another input of the same shape, in a version of the program that
 writes its zeros as the map in RP5 and its answers through an array. Its
@@ -7668,19 +7672,26 @@ search took as long.)
   as an escape, so every escape is a branch. All of them start with `\`.
   One look at the first character would skip them all: a choice between
   written texts, made by what they begin with.
-- **RP3 (I3006). One list kept in two ways.** `counted` keeps its list as an array,
-  but the Map keeps the same lists as linked cells, so each lookup turns a
-  whole list into an array and drops it again. The cells of one tag also lie
-  scattered, so walking them waits on memory: from 5,000 to 20,000 posts it
-  takes 64 times as long, not 16. And `counted` begins its loop from an
-  array that something else still holds, though nothing reads it again, so
-  all the counts are copied for each tag. `ters allocations` names the array
-  made of a list and the copy, with the reason.
-- **RP4. The loop over the counts** is two functions calling each other last,
-  and at each place counts the array up and down and checks every Int's kind.
+- **RP3 (I3006, done). One list kept in two ways.** `counted` kept its list as an array,
+  but the Map kept the same lists as linked cells, so each lookup turned a
+  whole list into an array and dropped it again. The cells of one tag also lay
+  scattered, so walking them waited on memory: from 5,000 to 20,000 posts it
+  took 64 times as long, not 16. And `counted` began its loop from an
+  array that something else still held, though nothing read it again, so
+  all the counts were copied for each tag. Now the Map keeps its lists as
+  arrays too, and nothing is copied.
+- **RP4 (I2027, done). The loop over the counts** is functions calling each
+  other last, each kept apart because its type says it may run for ever. C
+  now asks what they do instead, and makes them one loop. What is left in it
+  and in the counting is asking of each Int whether it is a small one. A loop
+  now asks once how an array's Ints are kept (I2028). Both loops over plain
+  bytes, by hand, would take the whole run from 1.9 to 1.2 s, where I2028
+  gets to 1.57: that needs loops made twice, for small Ints and for any.
+- **Zeros again (I2026, done).** With the lists of RP3 kept as arrays, `copies`
+  made an array an item at a time, past RP5: 4.2 to 2.9 s.
 - **RP5 (I2023, done). `array of(copies(n, 0))`** and `array of(map(range(n), (i) => 0))`
   add one item at a time, though the length is known.
-- **RP6 (I2024). A map that gives a list is never shared among the cores** (scalar.ts:
+- **RP6 (I2024, done by I3006). A map that gives a list is never shared among the cores** (scalar.ts:
   "A list's map stays as compiled"). Only one that gives an array is. Not
   measured by hand.
 - **RP7 (I2025, done). Writing** makes a list of each text's characters to

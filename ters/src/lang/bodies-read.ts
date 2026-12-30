@@ -9,7 +9,6 @@ import type { Id } from "../model.ts";
 
 let into: { ids: Set<Id>; all: boolean } | null = null;
 export const readBody = (d: Id): void => void into?.ids.add(d);
-export const readBodies = (ds: Iterable<Id>): void => { if (into) for (const d of ds) into.ids.add(d); };
 // What was made may depend on any of the program's.
 export const readAllBodies = (): void => { if (into) into.all = true; };
 export interface BodiesRead { ids: ReadonlySet<Id>; all: boolean }

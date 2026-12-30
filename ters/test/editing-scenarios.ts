@@ -666,6 +666,24 @@ async function searchKept() {
   await p.close();
 }
 
+// The outline's `draw item` opened first (I9007): its example item is a row
+// of the page main draws, which the page's own buttons then delete, so the
+// value is copied as it's caught. Held as a view, it took the editor away.
+async function rowDeleted() {
+  where = "an example value whose row is deleted";
+  const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator('[data-set="program"]', { hasText: "Nested to-do outline" }).first().click();
+  await p.locator("[data-def]", { hasText: /^draw item$/ }).first().click();
+  const all = async () => (await p.locator("body").innerText()).replace(/\s+/g, " ");
+  const given = () => p.locator('.port-row input[type="text"]').evaluateAll((xs) => xs.map((x) => (x as HTMLInputElement).value));
+  for (let i = 0; i < 100 && !(await given()).some((v) => v.includes("plan the trip")) && !(await all()).includes("failed to draw"); i++) await p.waitForTimeout(100);
+  if ((await all()).includes("failed to draw")) errors.push(`${where}: the editor failed to draw draw item`);
+  else if (!(await given()).some((v) => v.includes('item(1, "plan the trip"'))) errors.push(`${where}: draw item opens with ${JSON.stringify(await given())}`);
+  await p.close();
+}
+
 // Undo of + New definition goes back to the definition open before, and
 // Redo to the new one (E193): not to the library's first type.
 async function undoNewDefinition() {
@@ -1013,12 +1031,12 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs"],
-  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
+  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];
 const grouped = GROUPS.flat();

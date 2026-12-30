@@ -124,7 +124,6 @@ export function carriedFolds(code: Code, names: Names): { code: Code; names: Nam
 }
 
 export function withCarriedFolds(code: Code, info: Info, names: Names): { code: Code; info: Info; names: Names } {
-  if (envSet("TERS_NO_CARRIED_FOLDS")) return { code, info, names };
   const r = carriedFolds(code, names);
   if (!r.made.length) return { code, info, names };
   const checked = infer(r.code, r.names, undefined, info.options);

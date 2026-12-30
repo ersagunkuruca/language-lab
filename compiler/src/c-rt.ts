@@ -430,7 +430,7 @@ static inline lab_int lab_int_mul(lab_int x, lab_int y) {
   lab_int_drop(x); lab_int_drop(y);
   return r;
 }
-static inline int32_t lab_int_less(lab_int x, lab_int y) { return LAB_IS_SMALL(x) && LAB_IS_SMALL(y) ? LAB_VAL(x) < LAB_VAL(y) : lab__less_big(x, y); }` },
+static inline int32_t lab_int_less(lab_int x, lab_int y) { return LAB_IS_SMALL(x) && LAB_IS_SMALL(y) ? x < y : lab__less_big(x, y); }` },
   "int.equal": {
     uses: [],
     c: `static int32_t lab__equal_big(lab_int x, lab_int y) {

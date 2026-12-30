@@ -50,7 +50,7 @@ import { keyGroups, trefGroup, type Groups } from "./map-groups.ts";
 import { ownLibraryHolders } from "./own-holders.ts";
 import { keptMap } from "../kept.ts";
 import { ARRAY_OPS, BYTES, CELL_OPS, COMPARE, CONS, LIST, MAP, MAP_V, NIL, PAIR_V, POOL, S, SET, SET_TYPE, SHOW_ANY, SIGS, TABLE_OPS } from "./std.ts";
-import { ARRAY, INT, STRING, Subst, freeVars, type Type } from "./types.ts";
+import { ARRAY, INT, STRING, Subst, TABLE, freeVars, type Type } from "./types.ts";
 import type { Pins } from "./signatures.ts";
 
 // What equal, show and compare see of a value: these, given a stored one,
@@ -368,6 +368,10 @@ export function withLibraryRepresentations(code: Code, info: Info, names: Names,
     }
     // A type chosen per group that doesn't check is chosen whole.
     if ((r as { split?: boolean }).split) { for (const x of r.reps) skip.add("split " + x.of); continue; }
+    // A split with tables of lists on the arrays' side that doesn't check
+    // (`json of` a record whose lists it stores, not yet written out by its
+    // type) is made without them.
+    if ((r as { wide?: boolean }).wide) { skip.add(WIDE_SPLIT); continue; }
     const list = r.reps.find((x) => x.of === LIST);
     // Lists as arrays for the whole that don't check (a sound's function
     // given to `listen`, which takes lists, C354): split, as where the
@@ -447,6 +451,8 @@ function typesIn(code: Code, info: Info, d: Id): Type[] {
 
 // A choice that didn't check, so lists aren't held one way for the whole.
 const WHOLE_LISTS = "whole " + LIST;
+// A split with tables of lists on its arrays' side (splitByHolders): not again.
+const WIDE_SPLIT = "wide split of List";
 function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], asked: Representation[], skip: Set<Id>, options: LibraryOptions): Chosen & { reps: Representation[] } {
   const chosen: Representation[] = [];
   // Where a type's rows are chosen per group (C358): each row's groups,
@@ -458,7 +464,7 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
   const keep = (d: Decided) => { if (!key) return; if (decidedKept.size >= 16) decidedKept.clear(); decidedKept.set(key, d); decidedStore?.save(key, d); };
   let replayed = false;
   if (was && "split" in was) {
-    const s = was.split === "groups" ? splitByGroups(code, info, names, main, defs, was.made) : splitByHolders(code, info, names, main, defs, LIBRARY.reps[was.tree]);
+    const s = was.split === "groups" ? splitByGroups(code, info, names, main, defs, was.made) : splitByHolders(code, info, names, main, defs, LIBRARY.reps[was.tree], !skip.has(WIDE_SPLIT));
     if (s) return s;
   } else if (was) {
     chosen.push(...was.chosen.map((i) => LIBRARY.reps[i]));
@@ -714,7 +720,7 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
       // (a page's Html) takes them, and the rest keep lists as written,
       // converted where they cross (C196: the pedal's sound beside its page).
       if (tree.of === LIST && !chosen.length && (skip.has(WHOLE_LISTS) || !listBoundary(withTrees(code, [tree]), info, defs, tree, asked))) {
-        const s = options.split !== false ? splitByHolders(code, info, names, main, defs, tree) : null;
+        const s = options.split !== false ? splitByHolders(code, info, names, main, defs, tree, !skip.has(WIDE_SPLIT)) : null;
         // Only if the definitions split off pick it by their own jobs: the
         // jobs that picked it for the whole may be the rest's, which keeps
         // its lists as written (rain-page's attributes appended in main
@@ -1062,21 +1068,30 @@ function heldSplit(code: Code, info: Info, names: Names, main: Id, defs: Id[], h
 // that isn't data with lists among its arguments (a Cell of lists): the
 // seeds of a split (rep-split.ts), main and the rest keeping lists as
 // written. Null where the split is refused.
-export function splitByHolders(code: Code, info: Info, names: Names, main: Id, defs: Id[], rep: Representation): (Chosen & { reps: Representation[] }) | null {
+export function splitByHolders(code: Code, info: Info, names: Names, main: Id, defs: Id[], rep: Representation, widely = true): (Chosen & { reps: Representation[]; wide?: true }) | null {
   const own = new Set(defs), holds = holdsType(code, LIST);
   const isData = (id: Id) => code.nodes[(code.nodes[id] as NodeOf<"def"> | undefined)?.body ?? ""]?.kind === "typedef";
   const lists = (t: Type): boolean => { t = info.subst.zonk(t); return t.t === "con" ? t.id === LIST || t.args.some(lists) : t.t === "fn" ? [...t.params, t.ret].some(lists) : false; };
-  const held = (t: Type): boolean => {
-    t = info.subst.zonk(t);
-    if (t.t === "fn") return [...t.params, t.ret].some(held);
-    if (t.t !== "con") return false;
-    return (t.id !== LIST && !own.has(t.id) && (holds(t.id) || (!isData(t.id) && t.args.some(lists)))) || t.args.some(held);
+  // `within`: an array or a hash table of lists is no such value, as its
+  // builtins only move what it holds (MOVES). It can't be converted, so the
+  // split is refused where one crosses.
+  const seedsOf = (within: boolean): Id[] => {
+    const held = (t: Type): boolean => {
+      t = info.subst.zonk(t);
+      if (t.t === "fn") return [...t.params, t.ret].some(held);
+      if (t.t !== "con") return false;
+      const moved = within && rep.type === ARRAY && (t.id === ARRAY || (t.id === TABLE && !!t.args[0] && !lists(t.args[0])));
+      return (t.id !== LIST && !moved && !own.has(t.id) && (holds(t.id) || (!isData(t.id) && t.args.some(lists)))) || t.args.some(held);
+    };
+    return defs.filter((d) => d !== main && !isData(d) && code.nodes[d]?.kind === "def" && !subtree(code, d).some((x) => { const t = info.typeOf.get(x); return !!t && held(t); }));
   };
-  const seeds = defs.filter((d) => d !== main && !isData(d) && code.nodes[d]?.kind === "def" && !subtree(code, d).some((x) => { const t = info.typeOf.get(x); return !!t && held(t); }));
-  if (!seeds.length) return null;
-  const s = splitLists(code, info, names, defs, main, seeds, rep, true);
+  // With the tables of lists kept with their makers and readers where that
+  // can be had (I3006: related-posts' places by tag), else without.
+  const narrow = seedsOf(false), wide = widely ? seedsOf(true) : narrow;
+  let seeds = wide, s = wide.length > narrow.length ? splitLists(code, info, names, defs, main, wide, rep, true) : null;
+  if (!s) { seeds = narrow; s = narrow.length ? splitLists(code, info, names, defs, main, narrow, rep, true) : null; }
   if (!s) return null;
-  return { code: s.code, names: s.names, chosen: [`List as ${rep.name} beside ${names[main] ?? "main"}'s lists as written`], insiders: [], reps: [rep], picks: [{ of: LIST, rep: rep.name, from: seeds }] };
+  return { code: s.code, names: s.names, chosen: [`List as ${rep.name} beside ${names[main] ?? "main"}'s lists as written`], insiders: [], reps: [rep], picks: [{ of: LIST, rep: rep.name, from: seeds }], ...(seeds === wide && wide !== narrow ? { wide: true } : {}) };
 }
 
 // A list as written, stored: the row's own way (`store by`), else one
@@ -1451,6 +1466,11 @@ const STRUCTURAL = new Set<Id>([S.oneOf, S.fail, ...Object.values(ARRAY_OPS), CE
 // values as they are given (C363): a list held in its values (depot's
 // routes, crew's needs by name) may stay an array.
 const TABLE_BUILTINS = new Set<Id>(Object.values(TABLE_OPS));
+// An array's or a hash table's builtins only move the items and values they
+// are given, whatever lists those hold (I3006): related-posts' posts, each
+// with its tags, in an array, and the places of each tag in a table. All but
+// `sorted array`, which compares them, and a table's whose keys hold a list.
+const MOVES = new Set<Id>([...Object.values(ARRAY_OPS).filter((d) => d !== ARRAY_OPS.sorted), ...TABLE_BUILTINS]);
 // Builtins that hand on what they're given as it is: an array written into
 // a cell is read back the same array, and `value of` answers what an
 // optional holds (C354: board's cards). Arrays only: a page carries its
@@ -1530,6 +1550,9 @@ export function listBoundary(code: Code, info: Info, defs: Id[], rep: Representa
     return (back = d);
   };
   // `List x` with no list in x: the boundary can turn it into an array.
+  // One whose items a builtin only moves (MOVES) is turned as it is, its
+  // items left.
+  const outerList = (p: Type, t: Type) => p.t === "con" && p.id === LIST && (t = info.subst.zonk(t)).t === "con" && t.id === LIST;
   const plainList = (p: Type, t: Type) => p.t === "con" && p.id === LIST && (t = info.subst.zonk(t)).t === "con" && t.id === LIST && !t.args.some(hasList);
   const calledBy = new Map<Id, Call>();
   for (const d of reached) for (const id of subtree(code, d)) { const n = code.nodes[id]; if (isCall(n)) calledBy.set(n.fn, n); }
@@ -1598,20 +1621,22 @@ export function listBoundary(code: Code, info: Info, defs: Id[], rep: Representa
     // list of them as they are: its answer is stored whole, its items
     // already the row's (L271c).
     const ofLists = target === S.listOf && c.args.length > 0;
-    const passes = PASSES_ON.has(target) || (AS_GIVEN.has(target) && rep.type === ARRAY) || target === S.oneOf || target === S.fail || setPasses || ofLists;
+    const tb = TABLE_BUILTINS.has(target) && at.t === "fn" ? info.subst.zonk(at.params[0] ?? at.ret) : undefined;
+    const moves = MOVES.has(target) && !(tb?.t === "con" && tb.args[0] && hasList(tb.args[0]));
+    const passes = moves || PASSES_ON.has(target) || (AS_GIVEN.has(target) && rep.type === ARRAY) || target === S.oneOf || target === S.fail || setPasses || ofLists;
     const sig = edgeOf ?? SIGS[target](new Subst());
     if (sig.t !== "fn") return null;
     const args = c.args.map((a, i) => {
       const t = info.typeOf.get(a);
       if (!t || !hasList(t) || closed(info.subst.zonk(t))) return a;
       // `list of` takes any number of inputs, each of its one parameter's type (L181).
-      return plainList(sig.params[i] ?? sig.params[sig.params.length - 1], t) ? call(rep.meaning!, a) : passes ? a : null;
+      return (moves ? outerList : plainList)(sig.params[i] ?? sig.params[sig.params.length - 1], t) ? call(rep.meaning!, a) : passes ? a : null;
     });
     if (args.includes(null)) return null;
     const ret = info.typeOf.get(c.id);
     const changed = args.some((a, i) => a !== c.args[i]);
-    if (ret && hasList(ret) && !closed(info.subst.zonk(ret)) && (ofLists || !(passes && !plainList(sig.ret, ret)))) {
-      if (!ofLists && !plainList(sig.ret, ret)) return null;
+    if (ret && hasList(ret) && !closed(info.subst.zonk(ret)) && (ofLists || !(passes && !(moves ? outerList : plainList)(sig.ret, ret)))) {
+      if (!ofLists && !(moves ? outerList : plainList)(sig.ret, ret)) return null;
       // The call keeps its id, so its name and comments stay on it.
       const inner = freshId(), of = freshId();
       nodes[inner] = { ...c, id: inner, args: args as Id[] };

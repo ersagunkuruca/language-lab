@@ -445,6 +445,26 @@ const VIEWS = new WeakMap<object, () => Value>();
 // so the state written again with one card more is walked only where it's
 // new, not through every card and every step of its history.
 const PLAIN = new WeakSet<object>();
+// v with every view in it replaced by what it shows now. A view kept past
+// its row reads nothing once the row is gone, so a value held on to outside
+// the cells (the editor's example values, I9007) is copied out too.
+export function plainValue(v: Value, lists: Lists): Value {
+  const out = (x: Value): Value => {
+    if (typeof x !== "object" || x === null || PLAIN.has(x as unknown as object)) return x;
+    const seen = VIEWS.get(x as unknown as object);
+    if (seen) return seen();
+    if (lists.views!.isList(x)) {
+      const xs = lists.from(x), ys = xs.map(out);
+      if (ys.some((y, i) => y !== xs[i])) return lists.to(ys);
+    } else {
+      const d = x as unknown as Data, fields = d.fields.map(out);
+      if (fields.some((f, i) => f !== d.fields[i])) return { tag: d.tag, fields } as unknown as Value;
+    }
+    PLAIN.add(x as unknown as object);
+    return x;
+  };
+  return out(v);
+}
 const keyIs = (a: Step[], b: Step[]) => a.length <= b.length && a.every((s, i) => ("item" in s ? "item" in b[i] && b[i].item === (s as { item: number }).item : "field" in s && "field" in b[i] && (b[i] as { field: number }).field === s.field));
 // Where a row is after an edit of the list its each maps; -1 once removed.
 function shifted(i: number, e: Edit): number {
@@ -955,26 +975,7 @@ export class Cells {
     return made;
   }
 
-  // v with every view in it replaced by what it shows now.
-  private plainOf(v: Value): Value {
-    const lists = this.shape;
-    if (!lists) return v;
-    const out = (x: Value): Value => {
-      if (typeof x !== "object" || x === null || PLAIN.has(x as unknown as object)) return x;
-      const seen = VIEWS.get(x as unknown as object);
-      if (seen) return seen();
-      if (lists.views!.isList(x)) {
-        const xs = lists.from(x), ys = xs.map(out);
-        if (ys.some((y, i) => y !== xs[i])) return lists.to(ys);
-      } else {
-        const d = x as unknown as Data, fields = d.fields.map(out);
-        if (fields.some((f, i) => f !== d.fields[i])) return { tag: d.tag, fields } as unknown as Value;
-      }
-      PLAIN.add(x as unknown as object);
-      return x;
-    };
-    return out(v);
-  }
+  private plainOf(v: Value): Value { return this.shape ? plainValue(v, this.shape) : v; }
 
   // Solid's createEffect: run now, and again whenever a cell it read
   // changes. Watchers are how the outside world (a page) observes cells.
