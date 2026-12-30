@@ -6,11 +6,12 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { B } from "../src/prelude.ts";
 import { Lang } from "../src/lang/dsl.ts";
 import { infer } from "../src/lang/infer.ts";
 import { makeRunner, runMain, showValue, type Value } from "../src/lang/run.ts";
-import { base, baseNames, checkOptions } from "../src/lang/load.ts";
+import { base, baseNames, checkOptions, loadProgram } from "../src/lang/load.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { splitByHolders, withLibraryRepresentations } from "../src/lang/library-reps.ts";
 import { COPIED_FROM } from "../src/lang/prelude-ids.ts";
@@ -953,4 +954,17 @@ test("a definition recurring through a stored list's match runs 50,000 deep comp
   const out: string[] = [];
   compiledMain(c.code, info2, c.names, { print: (s: string) => out.push(s) } as never);
   assert.deepEqual(out.join("").trim(), "50000");
+});
+
+// Related-posts' split keeps its Map's lists of places on the arrays' side,
+// and with them the records `json of` writes. As the program is written,
+// before `json of` is made one for its type, that doesn't check: the split is
+// made without them, not given up (I3006).
+test("a split with a Map's lists that doesn't check is made without them", () => {
+  const p = loadProgram(join(import.meta.dirname, "../../compiler/gaps/related-posts")), main = p.named("main"), names = p.pres.names;
+  const info = infer(p.code, names, undefined, p.options), r = withLibraryRepresentations(p.code, info, names, main, p.own.defs, [], { hostMaps: true });
+  const from = r.picks?.find((x) => x.of === LIST)?.from?.map((d) => names[d]) ?? [];
+  assert.ok(from.includes("closest from"), String(r.chosen));
+  assert.ok(!from.includes("shared counts"), from.join(", "));
+  assert.deepEqual(r.info!.errors, []);
 });
