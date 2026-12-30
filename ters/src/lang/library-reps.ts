@@ -203,6 +203,9 @@ function replayed(key: string, code: Code, info: Info, defs: Id[], options: Libr
       if (C.nodes[id] !== code.nodes[id]) changed.push(id);
     }
   }
+  // (A step before may make some anew just as they were: no edit.)
+  const same = (id: Id) => { const a = C.nodes[id], b = code.nodes[id]; return a === b || (a !== undefined && b !== undefined && sameValue(a, b) && litOrigin(a) === litOrigin(b)); };
+  changed = changed.filter((id) => !same(id));
   if (!changed.length) return null;
   if (changed.some((id) => code.nodes[id] === undefined || C.nodes[id]?.kind === "def" || code.nodes[id].kind === "def")) return null;
   // The definitions holding the changed nodes, each read as it was and is.
@@ -212,8 +215,8 @@ function replayed(key: string, code: Code, info: Info, defs: Id[], options: Libr
   const edited = new Set<Id>();
   for (const id of changed) { const d = inDef.get(id); if (d === undefined || !ownDefs.has(d)) return null; edited.add(d); }
   // A copy of one (a split's, or the library's for a type) is made anew.
-  for (const from of [SPLIT_COPIED_FROM, COPIED_FROM]) for (const [, o] of from) if (edited.has(o)) return null;
-  for (const d of r.code.defs) if (edited.has(originalOf(d)) && d !== originalOf(d)) return null;
+  // (Those in the last answer: a split tried and left makes some too.)
+  for (const d of r.code.defs) for (let at: Id | undefined = d, i = 0; i < 16 && (at = SPLIT_COPIED_FROM.get(at) ?? COPIED_FROM.get(at)) !== undefined; i++) if (edited.has(at)) return null;
   const holds = new Map<Id, boolean>();
   const ownHolds = (t: Id): boolean => {
     if (holds.has(t)) return holds.get(t)!;
@@ -261,7 +264,7 @@ function replayed(key: string, code: Code, info: Info, defs: Id[], options: Libr
     if (!alike(I.typeOf.get(d), info.typeOf.get(d))) return null;
     for (const id of walk(code, d)) {
       const n = code.nodes[id], before = C.nodes[id];
-      if (before === n) {
+      if (before && same(id)) {
         // Kept, and typed as it was.
         if (!alike(I.typeOf.get(id), info.typeOf.get(id))) return null;
         continue;
@@ -274,8 +277,8 @@ function replayed(key: string, code: Code, info: Info, defs: Id[], options: Libr
         // another place in it could change what flows where).
         const now = children(n), then = children(before);
         if (now.length !== then.length || now.some((x, i) => x !== then[i] && C.nodes[x] !== undefined)) return null;
-        const same = n.kind === before.kind && (n.kind !== "ref" || n.target === (before as NodeOf<"ref">).target) && (!isCall(n) || n.fn === (before as Call).fn) && alike(I.typeOf.get(id), info.typeOf.get(id));
-        if (!same && (!plain(info.typeOf.get(id), info.subst) || !plain(I.typeOf.get(id), I.subst))) return null;
+        const alikeNode = n.kind === before.kind && (n.kind !== "ref" || n.target === (before as NodeOf<"ref">).target) && (!isCall(n) || n.fn === (before as Call).fn) && alike(I.typeOf.get(id), info.typeOf.get(id));
+        if (!alikeNode && (!plain(info.typeOf.get(id), info.subst) || !plain(I.typeOf.get(id), I.subst))) return null;
       } else if (!plain(info.typeOf.get(id), info.subst) || r.code.nodes[id] !== undefined || n.kind === "arm" || n.kind === "match" || n.kind === "fold") return null;
       // What the definition reaches is as it was (a split's sides).
       if (n.kind === "ref" && code.nodes[n.target]?.kind === "def" && !(before?.kind === "ref" && before.target === n.target)) return null;
