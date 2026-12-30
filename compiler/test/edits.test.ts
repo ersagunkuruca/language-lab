@@ -122,6 +122,25 @@ test("machine: an edit of a body works out the chooser's jobs of that definition
   assert.equal(got.text, fresh.text);
 });
 
+// In both, a step before the choice makes a node of another definition anew,
+// just as it was, after every edit; and typeset's choice tries a split of the
+// definition edited here and leaves it. Neither is a reason to choose again
+// (I3005: these two chose again after every edit).
+for (const [name, at] of [["flock", 1 / 2], ["typeset", 5 / 12]] as const)
+  test(`${name}: an edit of a body takes the last choice again, as a fresh compile prints`, () => {
+    const p = loadProgram(join(ROOT, "compiler/gaps", name));
+    const main = p.named("main"), own = p.own.defs;
+    forgetKept();
+    const first = compile(p.code, p.pres.names, p.options, main, own);
+    const lits = literalEdits(p.code, own).filter((l) => parentOf(p.code, l));
+    const next = bodyEdited(p.code, lits[Math.floor(lits.length * at)]);
+    const was = choicesReplayed;
+    const got = compile(next, p.pres.names, p.options, main, own, { code: p.code, info: first.info });
+    assert.ok(choicesReplayed > was, "the choice taken again");
+    forgetKept();
+    assert.equal(got.text, compile(next, p.pres.names, p.options, main, own).text);
+  });
+
 // An edit of a body that leaves alone all the chooser reads (a number n
 // written add(n, 0): no node of it holds a list) takes the last choice
 // again with the edit put in (library-reps.ts replayed), and prints what
