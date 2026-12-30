@@ -19,12 +19,12 @@
 // (Läufer, JFP 1996); Rust's `dyn Trait`, built the same way.
 
 import type { Code, Id, Node, NodeOf } from "../model.ts";
-import { freshId, isCall, nodesWhere, copyNodes } from "../model.ts";
+import { isCall, nodesWhere, copyNodes } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { inferRewritten, type Info } from "./infer.ts";
 import { packingOf, type Packing } from "./packing.ts";
+import { makeNodes } from "./make-nodes.ts";
 
-type Bare = Node extends infer N ? (N extends Node ? Omit<N, "id"> : never) : never;
 
 const packingsIn = (code: Code): Packing[] => code.defs.flatMap((d) => { const p = packingOf(code, d); return p && p.has.length ? [p] : []; });
 
@@ -38,11 +38,7 @@ export function packsWritten(code: Code, info: Info, names: Names): { code: Code
   const defs = [...code.defs];
   const made: Id[] = [];
   const changed: Id[] = [];
-  const add = (n: Bare): Id => { const id = freshId(); nodes[id] = { ...n, id } as Node; return id; };
-  const ref = (target: Id) => add({ kind: "ref", target });
-  const call = (fn: Id, args: Id[]) => add({ kind: "call", fn, args });
-  const binder = (name: string) => { const b = add({ kind: "binder" }); out[b] = name; return b; };
-  const lambda = (params: Id[], body: Id) => add({ kind: "lambda", params, body });
+  const { add, ref, call, lambda, binder } = makeNodes(nodes, out);
   const define = (name: string, body: Id) => { const d = add({ kind: "def", body }); out[d] = name; defs.push(d); made.push(d); return d; };
   const byVariant = new Map<Id, { p: Packing; pack: Id }>();
   const byField = new Map<Id, Packing>();

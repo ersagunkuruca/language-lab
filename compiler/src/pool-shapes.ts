@@ -39,6 +39,7 @@ import { preludeDef } from "../../ters/src/lang/arith.ts";
 import { CONS, FALSE, INT_OPS, NIL, NONE, OPTIONAL, POOL, S, SOME, TRUE } from "../../ters/src/lang/std.ts";
 import { INT, type Type } from "../../ters/src/lang/types.ts";
 import { PRELUDE } from "../../ters/src/lang/library.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
 
 const UPDATED = preludeDef("updated in pool"), KEPT = preludeDef("kept in pool"), ITEMS = preludeDef("pool items"), KEEP = preludeDef("keep"), EMPTY = preludeDef("empty pool");
 const UPDATED_S = preludeDef("updated in pool shaped"), KEPT_S = preludeDef("kept in pool shaped"), ITEMS_S = preludeDef("pool items shaped"), EMPTY_S = preludeDef("empty pool shaped");
@@ -278,11 +279,9 @@ export function poolShapes(code: Code, info: Info, names: Names, own: Id[], opts
 
   const nodes: Record<Id, Node> = copyNodes(code.nodes), more: Names = {};
   const defs = [...code.defs], made: Id[] = [];
-  const add = (x: Omit<Node, "id">, id = freshId()) => { nodes[id] = { id, ...x } as Node; return id; };
-  const ref = (t: Id) => add({ kind: "ref", target: t } as Omit<Node, "id">);
-  const int = (v: number) => add({ kind: "lit", value: v, of: INT } as Omit<Node, "id">);
-  const callOf = (fn: Id, args: Id[], id?: Id) => add({ kind: "call", fn, args } as Omit<Node, "id">, id);
-  const binder = (name: string) => { const b = add({ kind: "binder" } as Omit<Node, "id">); more[b] = name; return b; };
+  const { add, ref, binder } = makeNodes(nodes, more);
+  const int = (v: number) => add({ kind: "lit", value: v, of: INT });
+  const callOf = (fn: Id, args: Id[], id?: Id) => add({ kind: "call", fn, args }, id);
   const list = (xs: Id[]) => xs.reduceRight((rest, x) => callOf(ref(CONS), [x, rest]), ref(NIL));
   const copied = (id: Id): Id => { const ids = new Map(subtree(code, id).map((x) => [x, freshId()] as const)); for (const [o, n] of ids) nodes[n] = mapIds(code.nodes[o], (x) => ids.get(x) ?? x); return ids.get(id)!; };
   // Each type's shape: a definition adding up a bit for each part there,
@@ -295,13 +294,13 @@ export function poolShapes(code: Code, info: Info, names: Names, own: Id[], opts
     sh.parts.forEach((field, j) => {
       const p = binder("part");
       const m = add({ kind: "match", scrutinee: callOf(ref(sh.fields[field]), [ref(x)]), otherwise: null, arms: [
-        add({ kind: "arm", variant: NONE, binds: [], results: [], body: int(0) } as Omit<Node, "id">),
-        add({ kind: "arm", variant: SOME, binds: [p], results: [null], body: int(1 << j) } as Omit<Node, "id">),
-      ] } as Omit<Node, "id">);
+        add({ kind: "arm", variant: NONE, binds: [], results: [], body: int(0) }),
+        add({ kind: "arm", variant: SOME, binds: [p], results: [null], body: int(1 << j) }),
+      ] });
       sum = sum === null ? m : callOf(ref(INT_OPS.add), [sum, m]);
     });
     const f = freshId();
-    nodes[f] = { id: f, kind: "def", body: add({ kind: "lambda", params: [x], body: sum! } as Omit<Node, "id">) } as Node;
+    nodes[f] = { id: f, kind: "def", body: add({ kind: "lambda", params: [x], body: sum! }) } as Node;
     more[f] = `${names[ty] ?? "item"} shape`;
     const v = freshId();
     nodes[v] = { id: v, kind: "def", body: callOf(ref(shapeVariant), [ref(f)]) } as Node;

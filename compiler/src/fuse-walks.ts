@@ -48,6 +48,7 @@ import { LIBRARY } from "../../ters/src/lang/library.ts";
 import { does } from "./fuse-steps.ts";
 import { keptMap } from "../../ters/src/kept.ts";
 import { classKey, optionsText } from "../../ters/src/lang/class-key.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
 
 const MAP = preludeDef("map"), FLAT_MAP = preludeDef("flat map");
 // How deep a list may be made inside lets and calls and still be found.
@@ -245,10 +246,8 @@ function rewrite(code: Code, names: Names, at: Id, w: Walker, how: Made): { code
   const nodes: Record<Id, Node> = copyNodes(code.nodes), more: Names = {};
   const call = code.nodes[at] as NodeOf<"call"> & { args: Id[] };
   const e = code.nodes[call.args[w.k]] as NodeOf<"call"> & { args: Id[] };
-  const add = (x: Omit<Node, "id">, id = freshId()) => { nodes[id] = { id, ...x } as Node; return id; };
-  const ref = (t: Id) => add({ kind: "ref", target: t } as Omit<Node, "id">);
-  const binder = (name: string) => { const b = add({ kind: "binder" } as Omit<Node, "id">); more[b] = name; return b; };
-  const callOf = (fn: Id, args: Id[], id?: Id) => add({ kind: "call", fn, args } as Omit<Node, "id">, id);
+  const { add, ref, binder } = makeNodes(nodes, more);
+  const callOf = (fn: Id, args: Id[], id?: Id) => add({ kind: "call", fn, args }, id);
   readBody(w.def);
   const defs = [...code.defs];
   if (how.how === "let") {
@@ -291,13 +290,13 @@ function rewrite(code: Code, names: Names, at: Id, w: Walker, how: Made): { code
       w.params.forEach((p, i) => ids.set(p, ps[i]));
       ids.set(w.head, h);
       for (const y of subtree(code, w.step)) nodes[ids.get(y)!] = mapIds(code.nodes[y], (z) => ids.get(z) ?? z);
-      step = callOf(add({ kind: "lambda", params: [h], body: ids.get(w.step)! } as Omit<Node, "id">), [fx]);
+      step = callOf(add({ kind: "lambda", params: [h], body: ids.get(w.step)! }), [fx]);
     }
     const again = callOf(ref(v), [...w.params.map((_, i) => (i === w.k ? ref(r) : i === w.m ? step : ref(ps[i]))), ...fvs.map(ref)]);
-    const nilArm = add({ kind: "arm", variant: NIL, binds: [], results: [], body: ref(ps[w.m]) } as Omit<Node, "id">);
-    const consArm = add({ kind: "arm", variant: CONS, binds: [x, r], results: [], body: again } as Omit<Node, "id">);
-    const match = add({ kind: "match", scrutinee: ref(ps[w.k]), arms: [nilArm, consArm], otherwise: null } as Omit<Node, "id">);
-    const lam = add({ kind: "lambda", params: [...ps, ...fvs], body: match } as Omit<Node, "id">);
+    const nilArm = add({ kind: "arm", variant: NIL, binds: [], results: [], body: ref(ps[w.m]) });
+    const consArm = add({ kind: "arm", variant: CONS, binds: [x, r], results: [], body: again });
+    const match = add({ kind: "match", scrutinee: ref(ps[w.k]), arms: [nilArm, consArm], otherwise: null });
+    const lam = add({ kind: "lambda", params: [...ps, ...fvs], body: match });
     nodes[v] = { id: v, kind: "def", body: lam } as Node;
     defs.push(v);
     dropNode(nodes, e.id);

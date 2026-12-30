@@ -24,15 +24,15 @@
 // rather than written.
 
 import type { Code, Id, Node, NodeOf } from "../model.ts";
-import { nodesWhere, freshId, isCall, type Call, copyNodes } from "../model.ts";
+import { nodesWhere, isCall, type Call, copyNodes } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { preludeDef } from "./arith.ts";
 import { infer, type Info } from "./infer.ts";
 import { readPaths } from "./records.ts";
 import { SET } from "./std.ts";
 import { tuplePart, tupleVariant } from "./std-values.ts";
+import { makeNodes } from "./make-nodes.ts";
 
-type Bare = Node extends infer N ? (N extends Node ? Omit<N, "id"> : never) : never;
 
 const throughAt = (code: Code, n: Node) => {
   if (!isCall(n) || n.args.length !== 3) return null;
@@ -48,8 +48,7 @@ export function setThrough(code: Code, info: Info, names: Names): { code: Code; 
   const inverse = preludeDef("inverse");
   if (!calls.length || !inverse || !code.nodes[inverse]) return { code, info, names };
   const nodes: Record<Id, Node> = copyNodes(code.nodes);
-  const add = (n: Bare): Id => { const id = freshId(); nodes[id] = { ...n, id } as Node; return id; };
-  const ref = (target: Id) => add({ kind: "ref", target });
+  const { add, ref } = makeNodes(nodes);
   const out: Names = { ...names };
   for (const { id, paths, uses } of calls) {
     const n = nodes[id] as Call;

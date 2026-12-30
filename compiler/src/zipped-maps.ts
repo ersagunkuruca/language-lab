@@ -33,6 +33,7 @@ import { LIBRARY } from "../../ters/src/lang/library.ts";
 import { PRELUDE_DEFS, originalOf } from "../../ters/src/lang/prelude-ids.ts";
 import { CONS, NIL, PAIR_V } from "../../ters/src/lang/std.ts";
 import { envSet } from "./zero-parts.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
 
 const MAP = PRELUDE_DEFS["map"], ZIPPED = PRELUDE_DEFS["zipped"];
 
@@ -66,9 +67,7 @@ export function zippedMaps(code: Code, names: Names): { code: Code; names: Names
     if (!z || !z.some((x) => zippedOf(x))) continue;
     out ??= { nodes: copyNodes(code.nodes), defs: [...code.defs] };
     const o = out;
-    const add = (x: Omit<Node, "id">) => { const nid = freshId(); o.nodes[nid] = { id: nid, ...x } as Node; return nid; };
-    const ref = (t: Id) => add({ kind: "ref", target: t } as Omit<Node, "id">);
-    const binder = (name: string) => { const b = add({ kind: "binder" } as Omit<Node, "id">); more[b] = name; return b; };
+    const { add, ref, binder } = makeNodes(o.nodes, more);
     const lists: Id[] = [];
     const shape = shapeOf(n.args[0], lists);
     const key = shapeKey(shape);
@@ -78,15 +77,15 @@ export function zippedMaps(code: Code, names: Names): { code: Code; names: Names
       more[def] = `mapped zipped ${defs.size + 1}`;
       const ls = lists.map((_, j) => binder(`list${j + 1}`)), f = binder("f");
       const heads = lists.map((_, j) => binder(`item${j + 1}`)), rests = lists.map((_, j) => binder(`rest${j + 1}`));
-      const pairOf = (s: Shape): Id => (typeof s === "number" ? ref(heads[s]) : add({ kind: "call", fn: ref(PAIR_V), args: [pairOf(s[0]), pairOf(s[1])] } as Omit<Node, "id">));
-      const again = add({ kind: "call", fn: ref(def), args: [...rests.map(ref), ref(f)] } as Omit<Node, "id">);
-      let body = add({ kind: "call", fn: ref(CONS), args: [add({ kind: "call", fn: ref(f), args: [pairOf(shape)] } as Omit<Node, "id">), again] } as Omit<Node, "id">);
+      const pairOf = (s: Shape): Id => (typeof s === "number" ? ref(heads[s]) : add({ kind: "call", fn: ref(PAIR_V), args: [pairOf(s[0]), pairOf(s[1])] }));
+      const again = add({ kind: "call", fn: ref(def), args: [...rests.map(ref), ref(f)] });
+      let body = add({ kind: "call", fn: ref(CONS), args: [add({ kind: "call", fn: ref(f), args: [pairOf(shape)] }), again] });
       for (let j = lists.length - 1; j >= 0; j--) {
-        const nil = add({ kind: "arm", variant: NIL, binds: [], results: [], body: ref(NIL) } as Omit<Node, "id">);
-        const cons = add({ kind: "arm", variant: CONS, binds: [heads[j], rests[j]], results: [null, null], body } as Omit<Node, "id">);
-        body = add({ kind: "match", scrutinee: ref(ls[j]), arms: [nil, cons], otherwise: null } as Omit<Node, "id">);
+        const nil = add({ kind: "arm", variant: NIL, binds: [], results: [], body: ref(NIL) });
+        const cons = add({ kind: "arm", variant: CONS, binds: [heads[j], rests[j]], results: [null, null], body });
+        body = add({ kind: "match", scrutinee: ref(ls[j]), arms: [nil, cons], otherwise: null });
       }
-      o.nodes[def] = { id: def, kind: "def", body: add({ kind: "lambda", params: [...ls, f], body } as Omit<Node, "id">) } as Node;
+      o.nodes[def] = { id: def, kind: "def", body: add({ kind: "lambda", params: [...ls, f], body }) } as Node;
       o.defs.push(def);
       defs.set(key, def);
     }

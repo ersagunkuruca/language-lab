@@ -22,7 +22,7 @@
 // variables represented differently (Schonberg, Schwartz and Sharir, 1981).
 
 import { SPLIT_COPIED_FROM, originalOf } from "./prelude-ids.ts";
-import { dependencies, dependenciesOfAll, freshId, mapIds, merge, subtree, isCall, type Code, type Id, type Node, type NodeOf, copyNodes, withNodes } from "../model.ts";
+import { dependencies, dependenciesOfAll, freshId, mapIds, subtree, isCall, type Code, type Id, type Node, type NodeOf, copyNodes, withNodes } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import type { Info } from "./infer.ts";
 import { BY_VALUE, listBoundary, loopsOnto, withTrees } from "./library-reps.ts";
@@ -35,6 +35,7 @@ import { LIST } from "./std.ts";
 // leaves alone.
 const MAP_FN = LIBRARY.modules[0].exports.find((d) => LIBRARY.names[d] === "map")!;
 import type { Type } from "./types.ts";
+import { makeNodes } from "./make-nodes.ts";
 
 export interface Split { code: Code; names: Names; seeds: Id[]; copies: Id[]; types: Id[] }
 
@@ -251,7 +252,7 @@ export function splitLists(code: Code, info: Info, names: Names, own: Id[], main
     return d;
   };
   let refused = false;
-  const ref = (target: Id) => { const id = freshId(); nodes[id] = { id, kind: "ref", target }; return id; };
+  const { ref } = makeNodes(nodes);
   // Each call by the node it calls: a seed used other than called looked
   // for its call among every node (I203: a tenth of clinic's check for
   // running). Noted as the walk below meets each call, which is before

@@ -19,14 +19,14 @@
 // construct.
 
 import type { Code, Id, Node, NodeOf } from "../model.ts";
-import { nodesWhere, freshId, isCall, type Call, copyNodes, dropNode } from "../model.ts";
+import { nodesWhere, isCall, type Call, copyNodes, dropNode } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { infer, type Info } from "./infer.ts";
 import { fieldPaths } from "./records.ts";
 import { SET } from "./std.ts";
 import { tuplePart } from "./std-values.ts";
+import { makeNodes } from "./make-nodes.ts";
 
-type Bare = Node extends infer N ? (N extends Node ? Omit<N, "id"> : never) : never;
 
 const severalAt = (code: Code, n: Node): Id[][] | null => {
   if (!isCall(n) || n.args.length !== 3) return null;
@@ -41,8 +41,7 @@ export function setSeveral(code: Code, info: Info, names: Names): { code: Code; 
   const calls = settingSeveral(code).flatMap((id) => { const paths = severalAt(code, code.nodes[id]); return paths ? [{ id, paths }] : []; });
   if (!calls.length) return { code, info, names };
   const nodes: Record<Id, Node> = copyNodes(code.nodes);
-  const add = (n: Bare): Id => { const id = freshId(); nodes[id] = { ...n, id } as Node; return id; };
-  const ref = (target: Id) => add({ kind: "ref", target });
+  const { add, ref } = makeNodes(nodes);
   const out: Names = { ...names };
   for (const { id, paths } of calls) {
     const n = nodes[id] as Call;

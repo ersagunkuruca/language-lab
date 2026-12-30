@@ -35,6 +35,7 @@ import type { Info } from "../../ters/src/lang/infer.ts";
 import { SIGS } from "../../ters/src/lang/std.ts";
 import { CONSOLE, DIVERGE, FILES, Subst, type Type } from "../../ters/src/lang/types.ts";
 import { infer } from "../../ters/src/lang/infer.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
 
 type Names = Record<Id, string>;
 
@@ -120,7 +121,7 @@ export function fuseHandlers(code: Code, info: Info, names: Names): { code: Code
     for (const id of inside) { const n = nodes[fresh.get(id)!]; if (isCall(n)) parentCall.set(n.fn, n.id); }
     return fresh.get(root)!;
   };
-  const ref = (target: Id): Id => { const id = freshId(); nodes[id] = { id, kind: "ref", target }; return id; };
+  const { ref } = makeNodes(nodes);
   const call = (fn: Id, args: Id[]): Id => { const id = freshId(); nodes[id] = { id, kind: "call", fn, args }; parentCall.set(fn, id); return id; };
   const binderOf = (b: Id) => { const id = freshId(); nodes[id] = { id, kind: "binder" }; return id; };
 

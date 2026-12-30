@@ -30,6 +30,8 @@ import { Subst } from "../../ters/src/lang/types.ts";
 import { ABORT, CONS, FALSE, NIL, NONE, PAIR_V, SOME, STATE, STATE_OPS, TRUE, UNIT_V } from "../../ters/src/lang/std-ids.ts";
 import { INT_OPS } from "../../ters/src/lang/std.ts";
 import { CHOICE, DIVERGE, type Type } from "../../ters/src/lang/types.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
+import { copier, typesOf } from "./effect-code.ts";
 import { envSet } from "./zero-parts.ts";
 import { PRELUDE_DEFS, writtenAs } from "../../ters/src/lang/prelude-ids.ts";
 
@@ -62,17 +64,12 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
   const newNames: Names = { ...names };
   const s = info.subst;
   const reached = [...roots, ...dependenciesOfAll(code, roots)].filter((d) => code.nodes[d]?.kind === "def" && (code.nodes[d] as NodeOf<"def">).body);
-  const typeOf = (id: Id): Type | undefined => { for (let i: Info | undefined = info; i; i = i.layer) { const t = i.typeOf.get(id); if (t) return t; } return undefined; };
+  const typeOf = typesOf(info);
   const rowHasState = (t: Type | undefined) => { if (!t) return false; const z = s.resolve(t); return z.t === "fn" && s.resolveRow(z.eff).effs.includes(STATE); };
   const rowHasChoice = (t: Type | undefined) => { if (!t) return false; const z = s.resolve(t); return z.t === "fn" && s.resolveRow(z.eff).effs.includes(CHOICE); };
 
-  const binder = (name: string): Id => { const id = freshId(); nodes[id] = { id, kind: "binder" }; newNames[id] = name; return id; };
-  const ref = (target: Id): Id => { const id = freshId(); nodes[id] = { id, kind: "ref", target }; return id; };
-  const call = (fn: Id, args: Id[]): Id => { const id = freshId(); nodes[id] = { id, kind: "call", fn, args }; return id; };
-  const lambda = (params: Id[], body: Id): Id => { const id = freshId(); nodes[id] = { id, kind: "lambda", params, body }; return id; };
-  const arm = (variant: Id, binds: Id[], body: Id): Id => { const id = freshId(); nodes[id] = { id, kind: "arm", variant, binds, results: binds.map(() => null), body }; return id; };
-  const match = (scrutinee: Id, arms: Id[]): Id => { const id = freshId(); nodes[id] = { id, kind: "match", scrutinee, arms, otherwise: null }; return id; };
-  const let_ = (name: string, value: Id, body: (b: Id) => Id): Id => { const b = binder(name); return call(lambda([b], body(b)), [value]); };
+  const { binder, ref, call, lambda, arm, match, let_ } = makeNodes(nodes, newNames);
+  const copy = copier(code, names, { nodes, defs, names: newNames });
   const def = (name: string, body: Id): Id => { const d = freshId(); nodes[d] = { id: d, kind: "def", body } as Node; defs.push(d); newNames[d] = name; return d; };
 
   // each choice(xs, k, stop, s): each item given to k in turn, until stop.
@@ -306,19 +303,6 @@ function searched(code: Code, info: Info, names: Names, roots: Id[]): { code: Co
       nodes[c] = { id: c, kind: "def", body: lambda([...params, k, stop, sv], out) } as Node;
     });
     return c;
-  }
-  function copy(root: Id, orig: Map<Id, Id>): Id {
-    const inside = subtree(code, root);
-    const fresh = new Map<Id, Id>();
-    for (const id of inside) { const f = freshId(); fresh.set(id, f); orig.set(f, id); if (names[id]) newNames[f] = names[id]; }
-    const mapOf = (x: Id) => fresh.get(x) ?? x;
-    for (const id of inside) {
-      const n = code.nodes[id];
-      const m = JSON.parse(JSON.stringify(n), (key, val) => (typeof val === "string" && key !== "kind" && key !== "op" && fresh.has(val) ? fresh.get(val) : val));
-      m.id = mapOf(id);
-      nodes[m.id] = m;
-    }
-    return fresh.get(root)!;
   }
 
   // A search: its path given where answers go, whether it is done, and

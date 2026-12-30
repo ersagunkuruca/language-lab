@@ -19,6 +19,7 @@ import { freshId, subtree, isCall, type Call, copyNodes, nodeIds } from "../mode
 import type { Names } from "../presentation.ts";
 import { inferRewritten, recursiveLet, type Info } from "./infer.ts";
 import { OverMap, type Scheme, type Type } from "./types.ts";
+import { makeNodes } from "./make-nodes.ts";
 
 // `every`: every let whose value is a function, recursive or not, outer
 // ones first, so an inner one that calls an outer one calls its
@@ -60,7 +61,7 @@ export function liftLets(code: Code, info: Info, names: Names = {}, every = fals
     const helper = freshId();
     const outer = free.map((b): Id => { const id = freshId(); nodes[id] = { ...(nodes[b] as NodeOf<"binder">), id }; out[id] = names[b] ?? out[b] ?? "x"; return id; });
     const along = new Map(free.map((b, k) => [b, outer[k]]));
-    const ref = (target: Id): Id => { const id = freshId(); nodes[id] = { id, kind: "ref", target }; return id; };
+    const { ref } = makeNodes(nodes);
     // `helper` given the free variables (`given`) and then `params`, as a
     // function of those inputs.
     const wrapper = (id: Id, given: Id[]) => {
