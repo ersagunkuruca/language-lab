@@ -64,13 +64,15 @@ static LAB_COLD void lab__big_drop(lab_int x) { lab_drop((lab_cell *)LAB_BIG(x))
 static inline lab_int lab_int_dup(lab_int x) { if (!LAB_IS_SMALL(x)) lab__big_dup(x); return x; }
 static inline void lab_int_drop(lab_int x) { if (!LAB_IS_SMALL(x)) lab__big_drop(x); }
 static inline void lab_int_dec(lab_int x) { if (!LAB_IS_SMALL(x)) lab_dec((lab_cell *)LAB_BIG(x)); }
-static lab_cell *lab__text(size_t n) {
+// A text of n bytes with room for m.
+static lab_cell *lab__text_room(size_t n, size_t m) {
   size_t spot = n >= LAB_VIEW ? 8 : 0;
-  lab_text *t = lab_new(sizeof(lab_text) + spot + (n ? n : 1), LAB_TEXT_T, 0);
+  lab_text *t = lab_new(sizeof(lab_text) + spot + (m ? m : 1), LAB_TEXT_T, 0);
   t->n = (uint32_t)n; t->chars = n ? LAB_UNCOUNTED : 0; t->p = t->b + spot; t->base = 0;
   if (spot) *(uint64_t *)t->b = 0;
   return (lab_cell *)t;
 }
+static lab_cell *lab__text(size_t n) { return lab__text_room(n, n); }
 // A text of n bytes at p, which are base's (counted here).
 static lab_text *lab__view(uint8_t *p, uint32_t n, uint32_t chars, lab_cell *base) {
   lab_text *t = lab_new(sizeof(lab_text) + 8, LAB_TEXT_T, 0);
@@ -93,9 +95,18 @@ static uint32_t lab__chars(lab_cell *c) {
   if (t->h.rc) __atomic_store_n(&t->chars, k, __ATOMIC_RELAXED);
   return k;
 }
+// Every text of one byte, laid down once: a program that takes a text apart
+// makes one for each character it reads, most of them these (I2025).
+static struct { lab_cell h; uint32_t n, chars; uint8_t *p; lab_cell *base; uint8_t b[2]; } lab__letters[128] = {
+#define LAB_L(c) { { 0, LAB_TEXT_T, 0 }, 1, 1, lab__letters[c].b, 0, { c, 0 } }
+#define LAB_L8(c) LAB_L(c), LAB_L((c) + 1), LAB_L((c) + 2), LAB_L((c) + 3), LAB_L((c) + 4), LAB_L((c) + 5), LAB_L((c) + 6), LAB_L((c) + 7)
+  LAB_L8(0), LAB_L8(8), LAB_L8(16), LAB_L8(24), LAB_L8(32), LAB_L8(40), LAB_L8(48), LAB_L8(56),
+  LAB_L8(64), LAB_L8(72), LAB_L8(80), LAB_L8(88), LAB_L8(96), LAB_L8(104), LAB_L8(112), LAB_L8(120),
+};
 // Bytes i up to j of t (taking t): a view when long, a copy when short.
 static lab_cell *lab__part(lab_cell *t, uint32_t i, uint32_t j, uint32_t chars) {
   lab_text *s = (lab_text *)t, *r;
+  if (j - i == 1 && s->p[i] < 128) { lab_cell *c = (lab_cell *)&lab__letters[s->p[i]]; lab_drop(t); return c; }
   if (j - i < LAB_VIEW || !s->h.rc) {
     r = (lab_text *)lab__text(j - i);
     memcpy(r->p, s->p + i, j - i);
@@ -596,6 +607,9 @@ static lab_int lab__int_remainder(lab_int x, lab_int y) { lab_int r; if (y == LA
     // bytes outside them, so each keeps its bytes, and a text built a
     // piece at a time copies each byte a few times, not once for every
     // piece after it (I222).
+    // When nothing else holds a, a itself becomes a ++ b where there is
+    // room, with no cell made; a short one that is being added to gets half
+    // as much room again (I2025).
     c: `typedef struct { lab_cell h; uint32_t n, chars; uint8_t *p; lab_cell *base; uint32_t lo, hi; } lab__fill;
 #define LAB_FILL 0xFFFFFFFEu
 static lab__fill *lab__fill_of(lab_text *t) { return t->base && ((lab_text *)t->base)->chars == LAB_FILL ? (lab__fill *)t->base : 0; }
@@ -609,12 +623,20 @@ static lab_cell *lab_text_concat(lab_cell *a, lab_cell *b) {
   uint32_t n = x->n + y->n, chars = x->chars != LAB_UNCOUNTED && y->chars != LAB_UNCOUNTED ? x->chars + y->chars : LAB_UNCOUNTED, at, e;
   lab__fill *f;
   lab_cell *t;
+  int own = x->h.rc == 1; // nothing else sees a, so it can become a ++ b
   if (n < LAB_VIEW) {
-    t = lab__text(n);
+    if (own && !x->base && x->p == x->b && x->h.size != LAB_FRAMED && sizeof(lab_text) + n <= 8 * (size_t)x->h.size) {
+      memcpy(x->p + x->n, y->p, y->n);
+      x->n = n; x->chars = chars;
+      lab_drop(b);
+      return a;
+    }
+    t = lab__text_room(n, own ? n + n / 2 : n);
     memcpy(LAB_TB(t), x->p, x->n); memcpy(LAB_TB(t) + x->n, y->p, y->n);
     ((lab_text *)t)->chars = chars;
   } else if ((f = lab__fill_of(x)) && (e = at = (uint32_t)(x->p - f->p) + x->n) && y->n <= f->n - at && __atomic_compare_exchange_n(&f->hi, &e, at + y->n, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
     memcpy(f->p + at, y->p, y->n);
+    if (own) { x->n = n; x->chars = chars; lab_drop(b); return a; }
     t = lab__view_on((lab__fill *)lab_dup((lab_cell *)f), (uint32_t)(x->p - f->p), n, chars);
   } else if ((f = lab__fill_of(y)) && (e = at = (uint32_t)(y->p - f->p)) >= x->n && __atomic_compare_exchange_n(&f->lo, &e, at - x->n, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
     memcpy(f->p + at - x->n, x->p, x->n);
@@ -850,7 +872,7 @@ static double lab_rand_restore(double a, double b, double c, double d) { lab__r[
   for (uint32_t j = LAB_TN(t); j > 0;) {
     uint32_t i = lab__back(LAB_TB(t), j);
     ${l.cons} *c = lab_new(sizeof(${l.cons}), ${l.type}, ${l.tag});
-    c->f${l.head} = lab__text_of((const char *)LAB_TB(t) + i, j - i); c->f${1 - l.head} = acc;
+    c->f${l.head} = j - i == 1 ? (lab_cell *)&lab__letters[LAB_TB(t)[i]] : lab__text_of((const char *)LAB_TB(t) + i, j - i); c->f${1 - l.head} = acc;
     acc = (lab_cell *)c;
     j = i;
   }
