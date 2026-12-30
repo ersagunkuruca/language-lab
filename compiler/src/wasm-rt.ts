@@ -8157,7 +8157,7 @@ const V: Record<string, Omit<RtFn, "name">> = {
   // A plain array as a text, and a text as a plain array (its own array
   // when the text is all of it, else a copy).
   // (Null stays null: the stand-in a function with no answer gives.)
-  "text.of": { params: [["r", "raw"]], result: "text", locals: [], uses: [], native: true, body: "local.get $r\nref.is_null\nif text\nref.null $text\nelse\nlocal.get $r\ni32.const 0\nlocal.get $r\narray.len\ni32.const -1\nref.null $text\nstruct.new $text\nend" },
+  "text.of": { params: [["r", "raw"]], result: "text", locals: [], uses: [], native: true, body: "local.get $r\nref.is_null\nif text\nref.null $text\nelse\nlocal.get $r\ni32.const 0\nlocal.get $r\narray.len\ni32.const -1\nref.null $text\ni32.const 0\ni32.const 0\nstruct.new $text\nend" },
   "text.raw": {
     params: [["t", "text"]], result: "raw", locals: [["r", "raw"], ...opened("t")], uses: [], native: true,
     body: `local.get $t
@@ -8221,6 +8221,8 @@ const V: Record<string, Omit<RtFn, "name">> = {
         i32.sub
         local.get $k
         ref.null $text
+        i32.const 0
+        i32.const 0
         struct.new $text
       else
         local.get $t
@@ -8235,12 +8237,14 @@ const V: Record<string, Omit<RtFn, "name">> = {
         local.get $k
         local.get $t
         struct.get $text 4
+        i32.const 0
+        i32.const 0
         struct.new $text
       end`,
   },
   // For the host, which can't make or read an array itself: a text of n
   // bytes to fill, filling one, and reading one back.
-  "text.new": { params: [["n", "i32"]], result: "text", locals: [], uses: [], body: "local.get $n\narray.new_default $bytes\ni32.const 0\nlocal.get $n\ni32.const -1\nref.null $text\nstruct.new $text" },
+  "text.new": { params: [["n", "i32"]], result: "text", locals: [], uses: [], body: "local.get $n\narray.new_default $bytes\ni32.const 0\nlocal.get $n\ni32.const -1\nref.null $text\ni32.const 0\ni32.const 0\nstruct.new $text" },
   "text.put": { params: [["t", "text"], ["i", "i32"], ["b", "i32"]], result: "i32", locals: [], uses: [], body: "local.get $t\nstruct.get $text 0\nlocal.get $i\nlocal.get $t\nstruct.get $text 1\ni32.add\nlocal.get $b\narray.set $bytes\ni32.const 0" },
   "text.put4": {
     params: [["t", "text"], ["i", "i32"], ["w", "i32"]], result: "i32", locals: [], uses: [],
@@ -8320,10 +8324,11 @@ const V: Record<string, Omit<RtFn, "name">> = {
   // Where character k starts, in bytes from the text's start; its size
   // if there are fewer. Every character a byte, it is k.
   "text.offset": {
-    params: [["t", "text"], ["k", "i32"]], result: "i32", locals: [["i", "i32"], ["c", "i32"], ...opened("t")], uses: [],
+    params: [["t", "text"], ["k", "i32"]], result: "i32", locals: [["i", "i32"], ["c", "i32"], ["n", "i32"], ...opened("t")], uses: [],
     body: `${openText("t")}
       local.get $t
       struct.get $text 3
+      local.tee $n
       local.get $tn
       i32.eq
       if void
@@ -8335,33 +8340,121 @@ const V: Record<string, Omit<RtFn, "name">> = {
         select
         return
       end
+      local.get $k
+      local.get $t
+      struct.get $text 5
+      i32.const 1
+      i32.shr_u
+      i32.gt_u
+      if void
+        local.get $t
+        struct.get $text 5
+        local.set $c
+        local.get $t
+        struct.get $text 6
+        local.set $i
+      end
+      local.get $n
+      i32.const 0
+      i32.ge_s
+      if void
+        local.get $k
+        local.get $n
+        i32.ge_u
+        if void
+          local.get $tn
+          return
+        end
+        local.get $n
+        local.get $k
+        i32.sub
+        local.get $k
+        local.get $c
+        i32.sub
+        local.get $c
+        local.get $k
+        i32.sub
+        local.get $k
+        local.get $c
+        i32.gt_u
+        select
+        i32.lt_u
+        if void
+          local.get $n
+          local.set $c
+          local.get $tn
+          local.set $i
+        end
+      end
       block void
       loop void
+        local.get $c
+        local.get $k
+        i32.le_u
+        br_if 1
+        loop void
+          local.get $i
+          i32.const 1
+          i32.sub
+          local.set $i
+          ${byteOf("t", "local.get $i")}
+          i32.const 192
+          i32.and
+          i32.const 128
+          i32.eq
+          br_if 0
+        end
+        local.get $c
+        i32.const 1
+        i32.sub
+        local.set $c
+        br 0
+      end
+      end
+      block void
+      loop void
+        local.get $c
+        local.get $k
+        i32.ge_u
         local.get $i
         local.get $tn
         i32.ge_u
+        i32.or
         br_if 1
-        ${byteOf("t", "local.get $i")}
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.ne
-        if void
-          local.get $c
-          local.get $k
-          i32.eq
-          br_if 2
-          local.get $c
+        block void
+        loop void
+          local.get $i
           i32.const 1
           i32.add
-          local.set $c
+          local.tee $i
+          local.get $tn
+          i32.ge_u
+          br_if 1
+          ${byteOf("t", "local.get $i")}
+          i32.const 192
+          i32.and
+          i32.const 128
+          i32.eq
+          br_if 0
         end
-        local.get $i
+        end
+        local.get $c
         i32.const 1
         i32.add
-        local.set $i
+        local.set $c
         br 0
       end
+      end
+      local.get $c
+      local.get $k
+      i32.eq
+      if void
+        local.get $t
+        local.get $c
+        struct.set $text 5
+        local.get $t
+        local.get $i
+        struct.set $text 6
       end
       local.get $i`,
   },
@@ -8394,6 +8487,8 @@ const V: Record<string, Omit<RtFn, "name">> = {
         i32.const 0
         i32.const 0
         ref.null $text
+        i32.const 0
+        i32.const 0
         struct.new $text
       else
         local.get $t
@@ -8515,6 +8610,8 @@ const V: Record<string, Omit<RtFn, "name">> = {
         local.get $n
         local.get $k
         ref.null $text
+        i32.const 0
+        i32.const 0
         struct.new $text
         return
       end
@@ -8557,6 +8654,8 @@ const V: Record<string, Omit<RtFn, "name">> = {
           local.get $n
           local.get $k
           local.get $f
+          i32.const 0
+          i32.const 0
           struct.new $text
           return
         end
@@ -8593,6 +8692,8 @@ const V: Record<string, Omit<RtFn, "name">> = {
           local.get $n
           local.get $k
           local.get $f
+          i32.const 0
+          i32.const 0
           struct.new $text
           return
         end
@@ -8637,7 +8738,11 @@ const V: Record<string, Omit<RtFn, "name">> = {
       i32.add
       i32.const -1
       ref.null $text
+      i32.const 0
+      i32.const 0
       struct.new $text
+      i32.const 0
+      i32.const 0
       struct.new $text`,
   },
   // Bytes a up to b.

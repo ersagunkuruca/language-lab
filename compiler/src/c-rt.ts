@@ -16,7 +16,10 @@
 // so taking the rest of a text is constant time, not a copy; a short one
 // is copied, so a few characters don't keep a long text alive. Each text
 // knows how many characters it has once counted (\`chars\`, LAB_UNCOUNTED
-// till then), so the length of each rest isn't counted again.
+// till then), so the length of each rest isn't counted again. And a long
+// one, whose characters may be more than a byte, remembers where the last
+// position looked for was (lab__spot), so a reader going through a text
+// doesn't walk it from its start at each step (I2020).
 //
 // The world (N4b) is the console and files over the C library and POSIX,
 // failing with Node's world's words and status 2.
@@ -62,10 +65,23 @@ static inline lab_int lab_int_dup(lab_int x) { if (!LAB_IS_SMALL(x)) lab__big_du
 static inline void lab_int_drop(lab_int x) { if (!LAB_IS_SMALL(x)) lab__big_drop(x); }
 static inline void lab_int_dec(lab_int x) { if (!LAB_IS_SMALL(x)) lab_dec((lab_cell *)LAB_BIG(x)); }
 static lab_cell *lab__text(size_t n) {
-  lab_text *t = lab_new(sizeof(lab_text) + (n ? n : 1), LAB_TEXT_T, 0);
-  t->n = (uint32_t)n; t->chars = n ? LAB_UNCOUNTED : 0; t->p = t->b; t->base = 0;
+  size_t spot = n >= LAB_VIEW ? 8 : 0;
+  lab_text *t = lab_new(sizeof(lab_text) + spot + (n ? n : 1), LAB_TEXT_T, 0);
+  t->n = (uint32_t)n; t->chars = n ? LAB_UNCOUNTED : 0; t->p = t->b + spot; t->base = 0;
+  if (spot) *(uint64_t *)t->b = 0;
   return (lab_cell *)t;
 }
+// A text of n bytes at p, which are base's (counted here).
+static lab_text *lab__view(uint8_t *p, uint32_t n, uint32_t chars, lab_cell *base) {
+  lab_text *t = lab_new(sizeof(lab_text) + 8, LAB_TEXT_T, 0);
+  t->n = n; t->chars = chars; t->p = p; t->base = base;
+  *(uint64_t *)t->b = 0;
+  return t;
+}
+// Where a text remembers a position: the character's number, and above it
+// the byte it starts at. A short one has no room for it, and neither has one
+// written in the program when all its characters are a byte.
+static inline uint64_t *lab__spot(lab_text *t) { return t->base || t->p != t->b ? (uint64_t *)t->b : 0; }
 // Its characters, counted once (texts don't change, so every thread that
 // counts finds the same number).
 static uint32_t lab__chars(lab_cell *c) {
@@ -85,10 +101,9 @@ static lab_cell *lab__part(lab_cell *t, uint32_t i, uint32_t j, uint32_t chars) 
     memcpy(r->p, s->p + i, j - i);
     lab_drop(t);
   } else {
-    r = lab_new(sizeof(lab_text), LAB_TEXT_T, 0);
-    r->n = j - i; r->p = s->p + i;
     // A view's base is a text with bytes of its own.
-    if (s->base) { r->base = lab_dup(s->base); lab_drop(t); } else r->base = t;
+    r = lab__view(s->p + i, j - i, chars, s->base ? lab_dup(s->base) : t);
+    if (s->base) lab_drop(t);
   }
   r->chars = chars;
   return (lab_cell *)r;
@@ -338,12 +353,29 @@ static lab_cell *lab__js_string(double x) {
 }
 // Where the character ending at byte i (> 0) starts.
 static inline uint32_t lab__back(const uint8_t *b, uint32_t i) { do i--; while (i > 0 && (b[i] & 0xC0) == 0x80); return i; }
-// Byte position of character k (the length if there are fewer).
-static uint32_t lab__at(const uint8_t *b, uint32_t n, int64_t k) {
-  uint32_t i = 0;
+// Byte position of character k of t (its length if there are fewer), from
+// the nearest place known: the start, the end once the characters are
+// counted, or the last one kept. Threads may keep one each at once: any of
+// them is right.
+static uint32_t lab__at(lab_text *t, int64_t k) {
+  const uint8_t *b = t->p;
+  uint32_t n = t->n, i = 0, chars = __atomic_load_n(&t->chars, __ATOMIC_RELAXED);
+  uint64_t *spot = lab__spot(t);
+  int64_t c = 0;
   if (k <= 0) return 0;
-  for (int64_t c = 0; i < n; i++) if ((b[i] & 0xC0) != 0x80 && c++ == k) return i;
-  return n;
+  if (spot) {
+    uint64_t s = __atomic_load_n(spot, __ATOMIC_RELAXED);
+    int64_t at = (int64_t)(uint32_t)s;
+    if (k > at || at - k < k) { c = at; i = (uint32_t)(s >> 32); }
+  }
+  if (chars != LAB_UNCOUNTED) {
+    if (k >= chars) return n;
+    if (chars - k < (k > c ? k - c : c - k)) { c = chars; i = n; }
+  }
+  while (c > k) { i = lab__back(b, i); c--; }
+  while (c < k && i < n) { do i++; while (i < n && (b[i] & 0xC0) == 0x80); c++; }
+  if (spot && c == k) __atomic_store_n(spot, (uint64_t)i << 32 | (uint32_t)k, __ATOMIC_RELAXED);
+  return i;
 }
 // An Int as an int64_t, a big one as ±2^63 (positions past any text).
 static int64_t lab__clamp(lab_int x) { return LAB_IS_SMALL(x) ? LAB_VAL(x) : LAB_BIG(x)->neg ? INT64_MIN : INT64_MAX; }
@@ -568,9 +600,7 @@ static lab_int lab__int_remainder(lab_int x, lab_int y) { lab_int r; if (y == LA
 #define LAB_FILL 0xFFFFFFFEu
 static lab__fill *lab__fill_of(lab_text *t) { return t->base && ((lab_text *)t->base)->chars == LAB_FILL ? (lab__fill *)t->base : 0; }
 static lab_cell *lab__view_on(lab__fill *f, uint32_t at, uint32_t n, uint32_t chars) {
-  lab_text *r = lab_new(sizeof(lab_text), LAB_TEXT_T, 0);
-  r->n = n; r->chars = chars; r->p = f->p + at; r->base = (lab_cell *)f;
-  return (lab_cell *)r;
+  return (lab_cell *)lab__view(f->p + at, n, chars, (lab_cell *)f);
 }
 static lab_cell *lab_text_concat(lab_cell *a, lab_cell *b) {
   if (!LAB_TN(a)) { lab_drop(a); return b; }
@@ -673,8 +703,8 @@ static double lab_rand_restore(double a, double b, double c, double d) { lab__r[
   // where they can be: past its end, or every character a byte.
   uint32_t n = LAB_TN(t), k = ((lab_text *)t)->chars;
   if (k != LAB_UNCOUNTED && a >= k) { lab_drop(t); return lab__text(0); }
-  uint32_t i = k == n ? (uint32_t)a : lab__at(LAB_TB(t), n, a);
-  uint32_t j = k != LAB_UNCOUNTED && b >= k ? n : k == n ? (uint32_t)b : i + lab__at(LAB_TB(t) + i, n - i, b - a);
+  uint32_t i = k == n ? (uint32_t)a : lab__at((lab_text *)t, a);
+  uint32_t j = k != LAB_UNCOUNTED && b >= k ? n : k == n ? (uint32_t)b : lab__at((lab_text *)t, b);
   if (i == 0 && j == n) return t;
   return lab__part(t, i, j, j < n ? (uint32_t)(b - a) : k == LAB_UNCOUNTED ? LAB_UNCOUNTED : k - (uint32_t)a);
 }` },

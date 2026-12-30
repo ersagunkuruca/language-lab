@@ -7641,16 +7641,23 @@ All of it by hand: about 32 s to 1.6 s, on one core.
 writes its zeros as the map in RP5 and its answers through an array. Its
 search took as long.)
 
-- **RP1. `slice(t, i, j) = "…"` makes a text to compare it.** A cell for
+- **One accented letter made reading take hours (fixed, I2020).** With an `é`
+  in the 1,000 posts, `json read` took over 400 s natively, not 0.4 s: a
+  place in a text whose characters may be wider than a byte was found by
+  walking from its start, for each character read. Such a text now
+  remembers the last place looked for. At 100 posts native went from 5.0 to
+  0.07 s and WebAssembly from 16.5 to 0.1 s; 1,000 take 0.64 and 0.89 s.
+  JavaScript never had this.
+- **RP1 (I2021). `slice(t, i, j) = "…"` makes a text to compare it.** A cell for
   each, freed at once: 19.5 million of the 21.7 million allocations at
   1,000 posts. Comparing in place needs no proof. Any program that looks
   for a word at a place in a text gains.
-- **RP2. `json read` tries about 209 texts at each character.** It is
+- **RP2 (I2022). `json read` tries about 209 texts at each character.** It is
   `json spelled` run backwards, and a character may be spelled as itself or
   as an escape, so every escape is a branch. All of them start with `\`.
   One look at the first character would skip them all: a choice between
   written texts, made by what they begin with.
-- **RP3. One list kept in two ways.** `counted` keeps its list as an array,
+- **RP3 (I3006). One list kept in two ways.** `counted` keeps its list as an array,
   but the Map keeps the same lists as linked cells, so each lookup turns a
   whole list into an array and drops it again. The cells of one tag also lie
   scattered, so walking them waits on memory: from 5,000 to 20,000 posts it
@@ -7660,9 +7667,9 @@ search took as long.)
   made of a list and the copy, with the reason.
 - **RP4. The loop over the counts** is two functions calling each other last,
   and at each place counts the array up and down and checks every Int's kind.
-- **RP5. `array of(copies(n, 0))`** and `array of(map(range(n), (i) => 0))`
+- **RP5 (I2023). `array of(copies(n, 0))`** and `array of(map(range(n), (i) => 0))`
   add one item at a time, though the length is known.
-- **RP6. A map that gives a list is never shared among the cores** (scalar.ts:
+- **RP6 (I2024). A map that gives a list is never shared among the cores** (scalar.ts:
   "A list's map stays as compiled"). Only one that gives an array is. Not
   measured by hand.
 - **RP7. Writing** makes a list of each text's characters to look for
