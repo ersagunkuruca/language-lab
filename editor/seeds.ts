@@ -10,6 +10,8 @@ import { CONS, FALSE, HTML_V, NIL, S, TRUE } from "../ters/src/lang/std.ts";
 import { STRING, type Type } from "../ters/src/lang/types.ts";
 import { seedArithmetic } from "../ters/src/lang/arith.ts";
 import { definedAs, resolvedFor, resolvedKnown, fromList, META, OutOfSteps, showValue, toList, withSteps, type Data, type Value, type World } from "../ters/src/lang/run.ts";
+import { plainValue } from "../ters/src/lang/cells.ts";
+import { LIST_SHAPE } from "../ters/src/lang/run-values.ts";
 import { trace } from "../ters/src/lang/trace.ts";
 import { parseValue } from "../ters/src/lang/values.ts";
 import { evaluatorCall } from "../ters/src/lang/html.ts";
@@ -290,7 +292,9 @@ export function seeds(host: SeedHost) {
       withSteps(steps, () => {
         const tr = trace(doc().code, info, main, args, dryWorld(), (l, args, copy) => {
           if (done) return;
-          if (!got.has(l)) { got.set(l, args); if (copy !== l) copies.set(l, copy); }
+          // Copied out of the page's cells now: the row an input is a view of
+          // can be gone by the time it's shown (I9007).
+          if (!got.has(l)) { got.set(l, args.map((a) => plainValue(a, LIST_SHAPE))); if (copy !== l) copies.set(l, copy); }
           if (performance.now() > end) throw new OutOfSteps();
         });
         // A page's views run later, as it's drawn: draw it once here, so
