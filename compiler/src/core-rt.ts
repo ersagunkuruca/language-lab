@@ -139,6 +139,9 @@ const OWN: Record<string, (...xs: never[]) => unknown> = {
   // and so is a difference that divides, and so the quotient; past them,
   // or by 0, BigInt as before.
   "int.exact": (a: I.Int, b: I.Int) => (typeof a === "number" && typeof b === "number" && b !== 0 ? (a - (a % b)) / b + 0 : I.norm(big(a) / big(b))),
+  // A remainder and a quotient, no list made for the one answer (I3010).
+  "int.remainder": (a: I.Int, b: I.Int): I.Int => { if (b === 0) throw FAIL; return RUNTIME.remv(a, b); },
+  "int.quotient": (a: I.Int, b: I.Int): I.Int => { if (b === 0) throw FAIL; return RUNTIME.quov(a, b); },
   "int.gcd": (a: I.Int, b: I.Int) => {
     if (typeof a === "number" && typeof b === "number") { let x = Math.abs(a), y = Math.abs(b); while (y) { const t = x % y; x = y; y = t; } return x; }
     let x = big(a) < 0n ? -big(a) : big(a), y = big(b) < 0n ? -big(b) : big(b);
