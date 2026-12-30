@@ -67,7 +67,7 @@ export const C_RUNTIME = ["next", "again", "grid_entry", "bytes", "mesh", "draw"
 // The prefixes this file puts a number after (lab_m3), or with true any
 // name (lab_print_ and a type's), which a program's own names must not
 // start with either (c-names.test.ts checks both lists against this file).
-export const C_OWN_PREFIXES: [string, boolean][] = [["calls_", false], ["grid_job_", false], ["sp_job", false], ["sp_rows", false], ["grid_work_", false], ["Store_t", false], ["Table_t", false], ["array_at_a", false], ["array_atb_a", false], ["array_open_a", false], ["array_itemOpen_a", false], ["array_itemb_a", false], ["array_putOpen_a", false], ["array_putSlow_a", false], ["open_a", false], ["opened_a", false], ["array_c", true], ["array_clength_a", false], ["array_cnew_a", false], ["array_empty_a", false], ["array_first_a", false], ["array_get_a", false], ["array_getb_a", false], ["array_has_a", false], ["array_items_a", false], ["array_length_a", false], ["array_lengthb_a", false], ["array_of_a", false], ["array_ofBytes_a", false], ["array_ofItems_a", false], ["array_peek_a", false], ["array_pushFront_a", false], ["array_push_a", false], ["array_rangeF_a", false], ["array_range_a", false], ["array_replaceAt_a", false], ["array_rest_a", false], ["array_slice_a", false], ["b", false], ["both_", true], ["both_alone_", true], ["both_job_", true], ["both_one_", true], ["both_quick_", true], ["both_r_", true], ["both_top_", true], ["chunks_job_", true], ["chunks_work_", true], ["host_", true], ["m", false], ["merge_t", false], ["par_", true], ["print_", true], ["range_", true], ["range_work_", true], ["read_", true], ["s", false], ["split_", true], ["table_at_t", false], ["table_atb_t", false], ["table_empty_t", false], ["table_entries_t", false], ["table_has_t", false], ["table_put_t", false], ["table_remove_t", false], ["table_size_t", false], ["together_job_", true], ["together_one_", true], ["together_quick_", true], ["together_work_", true]];
+export const C_OWN_PREFIXES: [string, boolean][] = [["c", false], ["calls_", false], ["grid_job_", false], ["sp_job", false], ["sp_rows", false], ["grid_work_", false], ["Store_t", false], ["Table_t", false], ["array_at_a", false], ["array_atb_a", false], ["array_open_a", false], ["array_itemOpen_a", false], ["array_itemb_a", false], ["array_putOpen_a", false], ["array_putSlow_a", false], ["open_a", false], ["opened_a", false], ["array_c", true], ["array_clength_a", false], ["array_cnew_a", false], ["array_empty_a", false], ["array_first_a", false], ["array_get_a", false], ["array_getb_a", false], ["array_has_a", false], ["array_items_a", false], ["array_length_a", false], ["array_lengthb_a", false], ["array_of_a", false], ["array_ofBytes_a", false], ["array_ofItems_a", false], ["array_peek_a", false], ["array_pushFront_a", false], ["array_push_a", false], ["array_rangeF_a", false], ["array_range_a", false], ["array_replaceAt_a", false], ["array_rest_a", false], ["array_slice_a", false], ["b", false], ["both_", true], ["both_alone_", true], ["both_job_", true], ["both_one_", true], ["both_quick_", true], ["both_r_", true], ["both_top_", true], ["chunks_job_", true], ["chunks_work_", true], ["host_", true], ["m", false], ["merge_t", false], ["par_", true], ["print_", true], ["range_", true], ["range_work_", true], ["read_", true], ["s", false], ["split_", true], ["table_at_t", false], ["table_atb_t", false], ["table_empty_t", false], ["table_entries_t", false], ["table_has_t", false], ["table_put_t", false], ["table_remove_t", false], ["table_size_t", false], ["together_job_", true], ["together_one_", true], ["together_quick_", true], ["together_work_", true]];
 import { runtime } from "./wasm-rt.ts";
 import type { HostOps } from "./core-rt.ts";
 import { hostCName as hostName, type Shape } from "../../ters/src/lang/hosts.ts";
@@ -1389,6 +1389,55 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
       statics.set(k, { name, decl: `static struct { lab_cell h; int32_t neg; uint32_t n; uint32_t d[${ds.length}]; } ${name} = { { 0, LAB_INT_T, 0 }, ${v < 0n ? 1 : 0}, ${ds.length}, { ${ds.join(", ")} } };` });
     }
     return `((lab_int)(intptr_t)&${statics.get(k)!.name})`;
+  };
+  // A value whose every part is written out, as C can lay it down before the
+  // run (I2019): its text there, or null. Its cells are counted 0, as a
+  // text's are: never freed, never changed in place, and made once, where
+  // each call made them again (typeset's `is vowel`: a list of six letters).
+  const laidOut = (e: SExpr): string | null => {
+    const all = (xs: SExpr[]) => { const r = xs.map(laidOut); return r.some((x) => x === null) ? null : (r as string[]); };
+    switch (e.k) {
+      case "text": return textLit(e.v);
+      case "int": return !lowered.int32 && e.v >= -(1n << 62n) && e.v < 1n << 62n ? intLit(e.v) : null;
+      case "num": return Number.isFinite(e.v) ? num(e.v) : null;
+      case "bool": return e.v ? "1" : "0";
+      case "make": { const xs = e.t.mutable || isFloat32(e.t) || !e.args.length ? null : all(e.args); return xs && `{ ${xs.join(", ")} }`; }
+      case "new": {
+        if (stackOf(e.t)) return null;
+        if (!e.t.cases[e.c].fields.length) return `(&${cname(e.t, e.c)})`;
+        const xs = all(e.args);
+        return xs && laidCell(e.t, e.c, xs);
+      }
+      case "list": {
+        const xs = stackOf(e.t) || !e.items.length ? null : all(e.items), c = e.t.cases[e.c];
+        return xs && xs.reduceRight((rest, x) => laidCell(e.t, e.c, c.fields.map((y) => (y.t === e.t ? rest : x))), `(&${cname(e.t, e.t.cases.findIndex((x) => !x.fields.length))})`);
+      }
+      // An array of a written list: a buffer with no free room, so a push
+      // copies it.
+      case "rt": {
+        const m = /^array\.ofItems\.a(\d+)$/.exec(e.fn), a = m && lowered.arrays[Number(m[1])];
+        const xs = !a || !e.args.length ? null : all(e.args);
+        if (!a || !xs) return null;
+        const n = xs.length, k = `a ${a.key} ${xs.join(", ")}`, item = a.item;
+        if (!statics.has(k)) {
+          const name = `lab_c${statics.size}`;
+          // Whether its buffer is kept as columns (colsOf) is known once
+          // every function is printed, so it's written then: a column of
+          // each field, one after the other, as colAt reads them.
+          statics.set(k, { name, get decl() {
+            const cols = colsOf.has(a.key) && isRecord(item) ? item.fields.map((x, f) => ({ t: ty(x.t), xs: e.args.map((y) => laidOut((y as SExpr & { k: "make" }).args[f])!) })) : [{ t: ty(item), xs }];
+            return `static struct { lab_cell h; uint32_t lo, hi, cap;${item === "int" ? " uint8_t bytes;" : ""} ${cols.map((x, f) => `${x.t} it${f}[${n}];`).join(" ")} } ${name} = { { 0, ${tnum.get(`buf ${a.key}`)}, 0 }, 0, ${n}, ${n},${item === "int" ? " 0," : ""} ${cols.map((x) => `{ ${x.xs.join(", ")} }`).join(", ")} };`;
+          } });
+        }
+        return `{ (lab_cell *)&${statics.get(k)!.name}, 0, ${n} }`;
+      }
+      default: return null;
+    }
+  };
+  const laidCell = (t: DType, c: number, xs: string[]): string => {
+    const n = cname(t, c), k = `c ${n} ${xs.join(", ")}`;
+    if (!statics.has(k)) { const name = `lab_c${statics.size}`; statics.set(k, { name, decl: `static ${n} ${name} = { { 0, ${tnum.get(t.key)}, ${c} }, ${xs.join(", ")} };` }); }
+    return `((lab_cell *)&${statics.get(k)!.name})`;
   };
   // Whether t holds an Int or a Text.
   const mentions = (t: LType, seen = new Set<string>()): boolean => {
@@ -3456,7 +3505,9 @@ int main(int argc, char **argv) {
           }
           // A written list's items put straight in (written-arrays.ts, I2017).
           if (ofRange?.[1] === "ofItems") {
-            const a = lowered.arrays[Number(ofRange[2])], xs = args(e.args, pre, d, after);
+            const a = lowered.arrays[Number(ofRange[2])], laid = laidOut(e);
+            if (laid) return `((${aname.get(a.key)!.view})${laid})`;
+            const xs = args(e.args, pre, d, after);
             arrayFns.add(e.fn);
             return stated(`${cName(e.fn)}(${xs.length ? `(${ty(a.item)}[]){ ${xs.join(", ")} }` : "0"}, ${xs.length})`, a, pre, d);
           }
@@ -3678,6 +3729,8 @@ int main(int argc, char **argv) {
         case "new": {
           const c = e.t.cases[e.c];
           if (!c.fields.length) return `(&${cname(e.t, e.c)})`;
+          const laid = laidOut(e);
+          if (laid) return laid;
           const xs = args(e.args, pre, d, after);
           if (stackOf(e.t)) return noted(`lab_stack_push(${xs[1]}, ${xs[0]}, ${tnum.get(e.t.key)})`);
           const v = temp(e.t), n = cname(e.t, e.c);
@@ -3690,6 +3743,8 @@ int main(int argc, char **argv) {
         // A written list (L181b): its items in order, then a cell for each
         // from the last, onto the empty case.
         case "list": {
+          const laid = laidOut(e);
+          if (laid) return laid;
           const xs = args(e.items, pre, d, after), c = e.t.cases[e.c], n = cname(e.t, e.c), v = temp(e.t);
           pre.push(`${d}${v} = (&${cname(e.t, e.t.cases.findIndex((x) => !x.fields.length))});`);
           const cell = temp(e.t);
