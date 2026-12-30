@@ -23,6 +23,11 @@ test("the grid's lists are every pair's, smallest first", () => {
     ps.push(ps[0].slice(), ps[1].slice());
     assert.deepEqual(neighbourLists(ps, reach, side), brute(ps, reach), `${dims} parts, ${n} places, reach ${reach}, side ${side}`);
   }
+  // One crowd and a few places far from it: the hash, not a cell each (I3012).
+  for (const dims of [1, 2, 3]) {
+    const ps = Array.from({ length: 200 }, (_, i) => Array.from({ length: dims }, () => (i % 20 ? r() * 5 : (r() - 0.5) * 1e6)));
+    for (const side of [2, 0.7]) assert.deepEqual(neighbourLists(ps, 2, side), brute(ps, 2), `uneven, ${dims} parts, side ${side}`);
+  }
   assert.deepEqual(neighbourLists([], 1), []);
   assert.equal(neighbourLists([[1, 2, 3, 4]], 1), null);
   assert.equal(neighbourLists([[2 ** 40]], 1), null);

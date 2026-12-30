@@ -126,6 +126,23 @@ test("neighbours on a grid gives the definition's lists: on a line, in the plane
     const [fast, slow] = call(list(places), place, reach);
     assert.equal(fast, slow, `neighbours ${t}`);
   }
+  // The hard cases of the cells (I3012), in one, two and three parts: every
+  // place a whole number of reaches or of cells from 0, or the nearest
+  // number either side of one; a crowd at one spot with a few places far
+  // away, so far that the cells between can't have an entry each; every
+  // place the same; one place; none.
+  const beside = (x: number) => [x * (1 - 2 ** -53), x, x * (1 + 2 ** -52)][rand(3)];
+  for (let t = 0; t < 36; t++) {
+    const dims = 1 + (t % 3), reach = [1, 0.1, 3, 7 / 3][rand(4)], cell = reach * (1 + 2 ** -20);
+    const kinds: (() => number[])[] = [
+      () => Array.from({ length: dims }, () => beside((rand(7) - 3) * (rand(2) ? reach : cell))),
+      () => (rand(10) ? Array.from({ length: dims }, () => (rand(100) / 100) * reach) : Array.from({ length: dims }, () => (rand(2001) - 1000) * reach * 50)),
+      () => Array.from({ length: dims }, () => reach),
+    ];
+    const at = kinds[Math.floor(t / 3) % 3], n = t < 27 ? 40 + rand(30) : t % 2;
+    const [fast, slow] = call(list(Array.from({ length: n }, () => ({ tag: "spot", fields: at() }))), place, reach);
+    assert.equal(fast, slow, `hard ${t}`);
+  }
   // A reach that isn't positive, or places of different lengths: the definition.
   for (const [places, reach] of [[[1, 2], 0], [[1, 2], -1], [[{ tag: "spot", fields: [0, 0] }, { tag: "spot", fields: [0] }], 1]] as [Value[], number][]) {
     let called = false;
