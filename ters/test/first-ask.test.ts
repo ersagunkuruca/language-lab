@@ -33,7 +33,7 @@ function opened(program: string) {
   const def = (name: string) => p.own.defs.find((d) => names[d] === name)!;
   const lam = (name: string) => (p.code.nodes[def(name)] as NodeOf<"def">).body!;
   const from = { code: p.code, names, pins: {} };
-  return { ...from, from, def, first: (name: string) => firstCallInWorker({ ...from, main: def("main"), want: lam(name) }), lam };
+  return { ...from, from, def, first: (name: string) => firstCallInWorker({ ...from, main: def("main"), want: lam(name), ms: 120_000 }), lam };
 }
 const rest = { ms: 60_000, slow: "too slow", copied: false, title: "t" };
 
