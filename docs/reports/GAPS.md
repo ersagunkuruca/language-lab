@@ -7892,7 +7892,8 @@ hail 2.3 and glider 1.7. Flock with JP1 alone takes as long as by hand (1.3 s).
 
 - **JP1** is ters/library/near.ts, in the runtime. By hand: cells numbered in a
   plain grid where the places are close together, places kept in the order of
-  their cells, so a row of cells is one run.
+  their cells, so a row of cells is one run. **Done (I3012)**: flock 2.28 to 1.28 s,
+  hail 8.96 to 7.78 s.
 - **JP2 is the one all three share.** Letting the compiler put any small
   helper in the loops that call it (inline-small.ts) was tried on twelve
   programs and isn't enough: flock 13% less, but glider 46% more, scan and
