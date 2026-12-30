@@ -75,3 +75,27 @@ test("a map giving one written value is filled at once in a program with no copi
   assert.match(readFileSync(js, "utf8"), /copies/);
   assert.equal(spawnSync(process.execPath, [js, "abc"], { encoding: "utf8" }).stdout, "0.5 2.5 0.5\n");
 });
+
+// Where the compiler keeps the program's lists as arrays, `copies` gives one
+// itself, and fills it at once too (I2026).
+test("copies of a list kept as an array is filled at once", () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "list-copies-")), "listed");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+  ask("open", { path: dir });
+  ask("define", { name: "read", kind: "function", params: ["n", "x"] });
+  ask("replace", { at: "read", find: "□", text: 'xs = copies(n, x); join all(map(range(20), (i) => show(item at(xs, remainder(i * 7, 50), 9))), " ") ++ " of " ++ show(length(xs))' });
+  ask("define", { name: "main", kind: "function", params: ["arguments"] });
+  ask("replace", { at: "main", find: "□", text: 'more = length(join all(arguments, "")); print(join all(map([0 - 5, 0, 1, 16, 40], (n) => read(n + more, more + 2)), "\\n"))' });
+  const want = spawnSync(process.execPath, [lab, "run", dir, "abc"], { encoding: "utf8" });
+  assert.equal(want.status, 0, want.stderr);
+  const js = join(dir, "../p.js"), r = spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(spawnSync(process.execPath, [js, "abc"], { encoding: "utf8" }).stdout, want.stdout);
+  const c = join(dir, "../p"), native = spawnSync(process.execPath, [lab, "native", dir, "-o", c], { encoding: "utf8" });
+  if (native.status !== 0) { assert.match(native.stderr, /no C compiler|cc: not found/, native.stderr); return; }
+  assert.match(readFileSync(c + ".c", "utf8"), /= lab_array_copies_a\d+\(|return lab_array_copies_a\d+\(/);
+  assert.equal(spawnSync(c, ["abc"], { encoding: "utf8" }).stdout, want.stdout);
+});

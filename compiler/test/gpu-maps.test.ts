@@ -311,6 +311,10 @@ test("rain-page's drops stay on the GPU between ticks, slid by the kernel and dr
     assert.match(lines[at], /: GPU between ticks; among CPU, GPU between ticks; target JavaScript page$/);
     lines[slide] = `held ${lines[slide].replace(/: workers when slow, the GPU where the browser has WebGPU;/, ": GPU;")}`;
     if (held) lines[at] = `held ${lines[at].replace(": GPU between ticks;", ": CPU;")}`;
+    // The starting drops made on the page: whether they are baked goes by a
+    // timing, which a busy machine can turn.
+    const start = lines.findIndex((l) => / way: start pane's answer: /.test(l));
+    lines[start] = `held ${lines[start].replace(": baked to a file;", ": at start;")}`;
     writeFileSync(file, lines.join("\n"));
     const r = spawnSync(process.execPath, [lab, "build-web", program, "-o", out], { encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
