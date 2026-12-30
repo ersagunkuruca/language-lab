@@ -46,7 +46,11 @@ test("json spelled's written reader reads as descent does (L72e2b)", async () =>
   const info = infer(all, allNames);
   assert.deepEqual(info.errors.map((e) => e.message), []);
   const rr = makeRunner(all, info, { print: () => {}, names: allNames });
-  for (const line of [...lines, "\"\\u00e9\\u65E5\\uD83C\\uDF89\"", "[1.0, 1e3, -0.5E+2]", "[ 1 , 2.5 ,\n -3 ]", "{ \"a\" : [ 1 ,null ] ,\t\"b\":\"x\\\"y\" }", "\"tab\\t \\u0041 \\/\"", "[ ]", "[1,]", "{\"a\" 1}"]) {
+  // Every escape there is a spelling for, and ones cut short or misspelled
+  // after each place where two part (I2022).
+  const hex = (n: number) => n.toString(16).padStart(4, "0");
+  const escapes = [...Array.from({ length: 34 }, (_, n) => [`\\u${hex(n)}`, `\\u${hex(n).toUpperCase()}`]).flat(), "\\u007f", "\\u005C", "\\b", "\\f", "\\n", "\\r", "\\t", "\\/", "\\\\", "\\\"", "\\", "\\u", "\\u0", "\\u00", "\\u000", "\\u001", "\\u00g1", "\\u0g01", "\\ug001", "\\x", "\\N", "\\u000a\\n"].map((e) => `"a${e}b"`);
+  for (const line of [...lines, "\"\\u00e9\\u65E5\\uD83C\\uDF89\"", "[1.0, 1e3, -0.5E+2]", "[ 1 , 2.5 ,\n -3 ]", "{ \"a\" : [ 1 ,null ] ,\t\"b\":\"x\\\"y\" }", "\"tab\\t \\u0041 \\/\"", "[ ]", "[1,]", "{\"a\" 1}", ...escapes]) {
     const got = [...(rr.call(rr.value(w.line), line) as Iterable<Value>)][0];
     const want = read(line, 0);
     assert.equal(showValue(got, all, allNames), want === null ? "none" : `some(${shown(want)})`, JSON.stringify(line));

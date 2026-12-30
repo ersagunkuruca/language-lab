@@ -9,7 +9,7 @@ import { LIBRARY } from "../src/lang/library.ts";
 import { infer } from "../src/lang/infer.ts";
 import { makeRunner, showValue, type Value } from "../src/lang/run.ts";
 import { descentReader } from "../src/lang/descent.ts";
-import { INT_OPS, LIST, S } from "../src/lang/std.ts";
+import { INT_OPS, LIST, S, TEXT_OPS } from "../src/lang/std.ts";
 import { INT } from "../src/lang/types.ts";
 import { withNodes } from "../src/model.ts";
 
@@ -110,6 +110,34 @@ test("json quoted text reads back by descent, its escapes too (L72d)", async () 
     assert.equal(v?.fields[0], t, line);
   }
   for (const line of ['"a', 'a"', '"\\q"', '"a"b"']) assert.equal(rd(line, 0), null, line);
+});
+
+// Spellings that start alike, and ones that others start with (I2022): the
+// written reader tells them apart a character at a time, and finds the one
+// descent does.
+test("characters whose spellings start alike read back as descent reads them", async () => {
+  const { STRING } = await import("../src/lang/types.ts");
+  const { writeReader } = await import("../src/lang/reader.ts");
+  const k4 = new Lang(LIBRARY.code);
+  const Q = k4.type("Coded", [], [["coded", [["t", () => k4.tref(STRING)]]]]);
+  const ch = k4.def("coded character");
+  k4.define(ch, k4.fn(["c"], (c) => (Object.entries({ "1": "ab", "2": "abcd", "3": "abd", "4": "a", "5": "acbd", "6": "acbe", "7": "acb", "8": "acbf", "9": "ba", "0": "bb", ">": "cc" }) as [string, string][])
+    .reduceRight((rest, [x, o]) => k4.if(k4.equal(c, k4.lit(x)), k4.lit(o), rest), k4.x(c))));
+  const pr = k4.def("coded text");
+  k4.define(pr, k4.fn(["q"], (q) => k4.match(q, [{ variant: Q.v.coded, names: ["t"], body: ([t]) => k4.call(S.concat, k4.lit("<"), k4.call(S.concat, k4.call(L("join all"), k4.call(L("map"), k4.call(TEXT_OPS.characters, t), k4.x(ch)), k4.lit("")), k4.lit(">"))) }])));
+  const c4 = { nodes: withNodes(LIBRARY.code.nodes, k4.code.nodes), defs: [...LIBRARY.code.defs, ...k4.code.defs.filter((d) => !LIBRARY.code.defs.includes(d))] }, n4 = { ...LIBRARY.names, ...k4.names };
+  const rd = descentReader(c4, pr, n4), w = writeReader(c4, pr, n4);
+  const all = { nodes: withNodes(c4.nodes, w.code.nodes), defs: [...c4.defs, ...w.code.defs.filter((d) => !c4.defs.includes(d))] }, allNames = { ...n4, ...w.names };
+  const info = infer(all, allNames);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const rr = makeRunner(all, info, { print: () => {}, names: allNames });
+  let found = 0;
+  for (const text of ["", "ab", "abcd", "abd", "abc", "a", "acbd", "acbe", "acbf", "acb", "acbg", "ac", "aab", "baab", "bbacbeabcdz", "b", "ab>", "zz", "acc"]) {
+    const got = [...(rr.call(rr.value(w.line), `<${text}>`) as Iterable<Value>)][0], want = rd(`<${text}>`, 0);
+    if (want !== null) found++;
+    assert.equal(showValue(got, all, allNames), want === null ? "none" : `some(${showValue(want, c4, n4)})`, text);
+  }
+  assert.ok(found > 8, String(found));
 });
 
 // The prelude's json printer read backwards by descent (L72d): what

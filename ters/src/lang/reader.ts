@@ -394,11 +394,25 @@ export function writeReader(code: Code, printer: Id, names: Record<Id, string>):
     // here, so reading a long text doesn't nest a way per character (the
     // core IR runs the rest of a Choice inside it, L72e1d).
     const written = (c: Id) => k.call(S.first, k.thunk(() => k.call(viaTable, c)), k.thunk(() => k.lit("")));
+    // The character there as itself, where f writes it so: (where it ends, it).
+    const asItself = (text: Id, at: Id) => k.if(k.call(INT_OPS.less, at, k.call(TEXT_OPS.length, text)), k.let("character", at1(text, at), (c) =>
+      k.if(k.call(S.equal, written(c), c), some(plus(at, 1), k.x(c)), none())), none());
+    let plain: Id | null = null;
+    const plainOf = () => { if (!plain) { plain = k.def(`read character of ${named(g) || "a function"}`); k.define(plain, k.fn(["text", "at"], asItself)); } return plain; };
+    // The first of f's spellings that is there (all of them agree with the
+    // text up to `depth`), else `no`. Many share how they start (JSON's 200
+    // escapes begin with "\\"), so one character is looked at to tell which
+    // may fit, and a text without any is not asked about each (I2022).
+    // Spellings that part there can't both fit, so their order is kept.
+    const spelled = (table: [string, string][], depth: number, text: Id, at: Id, no: Id): Id => {
+      const chars = table.map(([o]) => [...o]);
+      if (table.length < 4 || chars.some((o) => o.length <= depth)) return table.reduceRight<Id>((rest, [o, c], i) => k.if(startsWith(text, at, k.lit(o), k.int(chars[i].length)), some(plus(at, chars[i].length), k.lit(c)), rest), no);
+      return k.let("character", at1(text, plus(at, depth)), (x) => [...new Set(chars.map((o) => o[depth]))].reduceRight<Id>((rest, y) =>
+        k.if(k.call(S.equal, x, k.lit(y)), spelled(table.filter((_, i) => chars[i][depth] === y), depth + 1, text, at, k.call(plainOf(), text, at)), rest), no));
+    };
     k.define(d, k.fn(["text", "at", "so far"], (text, at, acc) => {
-      // One character there by f's table, or itself: (where it ends, it).
-      const self = k.if(k.call(INT_OPS.less, at, k.call(TEXT_OPS.length, text)), k.let("character", at1(text, at), (c) =>
-        k.if(k.call(S.equal, written(c), c), some(plus(at, 1), k.x(c)), none())), none());
-      const one = table.reduceRight<Id>((rest, [o, c]) => k.if(startsWith(text, at, k.lit(o), k.int([...o].length)), some(plus(at, [...o].length), k.lit(c)), rest), self);
+      const self = asItself(text, at);
+      const one = spelled(table, 0, text, at, self);
       const h = viaInverse && target(viaInverse.args[0]);
       const both = h ? farther(one, inverseAt(h, text, at)) : one;
       return k.match(both, [
