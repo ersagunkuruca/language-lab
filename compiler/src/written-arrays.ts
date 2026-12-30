@@ -11,7 +11,7 @@
 // list into an array of Duals that columns can't make, so kept as rows).
 // And `array of(copies(n, x))` is `array.copies`, the array filled with x
 // at once (I2023: related-posts' counts, 0 for each post, made a cell for
-// each). WebAssembly has this one too.
+// each). WebAssembly has this one and `array of(items of a)` too (I2031).
 
 import { originalOf, PRELUDE_DEFS, SPLIT_COPIED_FROM, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 import { isArray, isRecord, mapKids, type CoreIR, type SExpr } from "./scalar.ts";
@@ -39,16 +39,18 @@ export function copiedArrays(ir: Pick<CoreIR, "funcs" | "arrays">): void {
   for (const f of ir.funcs) f.body = go(f.body);
 }
 
-export function writtenArrays(ir: Pick<CoreIR, "funcs">): void {
+// `trips`: only an array made a list to be an array again, given as it is,
+// for a target with nothing for the others (WebAssembly).
+export function writtenArrays(ir: Pick<CoreIR, "funcs">, trips = false): void {
   const append = new Set(ir.funcs.flatMap((f, i) => (originalOf(f.def) === PRELUDE_DEFS.append ? [i] : [])));
   const go = (e: SExpr): SExpr => {
     const x = mapKids(e, go);
     const m = x.k === "rt" ? /^array\.of\.(a\d+)$/.exec(x.fn) : null;
     if (!m || x.k !== "rt" || x.args.length !== 1) return x;
     const l = x.args[0];
-    if (l.k === "list") return { ...x, fn: `array.ofItems.${m[1]}`, args: l.items };
+    if (!trips && l.k === "list") return { ...x, fn: `array.ofItems.${m[1]}`, args: l.items };
     const items = (y: SExpr) => (y.k === "rt" && y.fn === `array.items.${m[1]}` && y.args.length === 1 ? y.args[0] : null);
-    if (l.k === "call" && append.has(l.fn) && !l.cps && l.args.length === 2 && items(l.args[0]) && items(l.args[1])) return { ...x, fn: `array.concat.${m[1]}`, args: [items(l.args[0])!, items(l.args[1])!] };
+    if (!trips && l.k === "call" && append.has(l.fn) && !l.cps && l.args.length === 2 && items(l.args[0]) && items(l.args[1])) return { ...x, fn: `array.concat.${m[1]}`, args: [items(l.args[0])!, items(l.args[1])!] };
     if (items(l)) return items(l)!;
     return x;
   };

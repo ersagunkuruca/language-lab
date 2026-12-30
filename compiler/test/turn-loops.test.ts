@@ -1,5 +1,5 @@
-// I2027, I2030: functions that call each other in turn are one loop, in C and
-// in JavaScript, though each may run for ever as far as its type says.
+// I2027, I2030, I2031: functions that call each other in turn are one loop, in
+// C, JavaScript and WebAssembly, though each may run for ever as far as its type says.
 // Whether one may have no answer is asked of what it does (answering.ts). In
 // C the loop's inputs are read as they are, so its count is a plain number
 // and its reads are in place. One in such a circle that does fail, and one
@@ -12,12 +12,13 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { call } from "../../ters/mcp/server.ts";
+import { wasiImportsSource } from "../src/wasi-imports.ts";
 
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 
 type Def = [string, string[], string];
-// The program of these definitions, natively and in JavaScript as the
-// evaluator has it: what it prints, and its C where there is a compiler.
+// The program of these definitions, natively, in JavaScript and in
+// WebAssembly as the evaluator has it: what it prints, and its C where there is a compiler.
 function agreed(name: string, defs: Def[]): { out: string; js: string; c?: string } {
   const dir = join(mkdtempSync(join(tmpdir(), "turn-loops-")), name);
   mkdirSync(dir);
@@ -31,6 +32,12 @@ function agreed(name: string, defs: Def[]): { out: string; js: string; c?: strin
   const out = run(process.execPath, [lab, "run", dir, "abc"]), js = join(dir, "../p.js"), p = join(dir, "../p");
   run(process.execPath, [lab, "compile", dir, "-o", js]);
   assert.equal(run(process.execPath, [js, "abc"]), out);
+  const wasm = join(dir, "../p.wasm"), runner = join(dir, "../run.mjs");
+  run(process.execPath, [lab, "wasi", dir, "-o", wasm]);
+  writeFileSync(runner, `import { readFileSync } from "node:fs"; import { WASI } from "node:wasi"; ${wasiImportsSource}
+const w = new WASI({ version: "preview1", args: ["p", ...process.argv.slice(2)], returnOnExit: true });
+w.start(new WebAssembly.Instance(await WebAssembly.compile(readFileSync(${JSON.stringify(wasm)})), wasiImports(w)));`);
+  assert.equal(run(process.execPath, ["--no-warnings", runner, "abc"]), out, "in WebAssembly");
   const native = spawnSync(process.execPath, [lab, "native", dir, "-o", p], { encoding: "utf8" });
   if (native.status !== 0) { assert.match(native.stderr, /no C compiler|cc: not found/, native.stderr); return { out, js: readFileSync(js, "utf8") }; }
   assert.equal(run(p, ["abc"]), out);

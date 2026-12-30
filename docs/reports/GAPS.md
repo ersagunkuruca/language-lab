@@ -7754,7 +7754,7 @@ All of them together: 1.65 to 0.68 s, 2.4 times the C.
 
 **JavaScript and WebAssembly (2026-12-30).** The same program compiled for
 the other two targets, when it took 1.65 s natively, took 51 s in JavaScript
-and 28 s in WebAssembly at 20,000 posts.
+and about 30 s in WebAssembly at 20,000 posts.
 
 - **JavaScript (I2030, done): 51 to 8.0 s** (5,000 posts: 2.8 to 1.25 s). The
   search for the best five is two functions calling each other last. Their
@@ -7764,6 +7764,21 @@ and 28 s in WebAssembly at 20,000 posts.
   The rule C has since RP4 now holds there as well, and they are one loop.
   Every example and gap program was compiled and run before and after: the
   same output, and the 18 that run longest take as long as before.
+- **WebAssembly (I2031, done): 32 to 8.9 s** (5,000 posts: 1.7 to 1.05 s), each
+  part timed on top of the one before:
+
+  | cause | 20,000 posts |
+  |---|---|
+  | as it was | 32 s |
+  | each post's counts, an array, were made a list and an array again, and copied once more | 17.5 s |
+  | the search for the best five was calls | 14.5 s |
+  | the zeros filled a whole slot each, where a count here fits a byte | 8.9 s |
+
+  What is left is spread out: the best five 3.0 s, writing a count 1.1 s, the
+  loop over them 0.95 s, the garbage collector 0.85 s, reading a count 0.7 s.
+  Of our other programs 58 are compiled otherwise than before. All print the
+  same, and of the 19 that run longest 18 take as long as before and
+  swarm-pool 3% longer.
 
 Writing the program also showed two messages that point the wrong way. When
 `first(x)` was meant as a search, with its `else` left out, it was read as a
