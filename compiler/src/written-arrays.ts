@@ -13,11 +13,20 @@
 // at once (I2023: related-posts' counts, 0 for each post, made a cell for
 // each). WebAssembly has this one too.
 
-import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
-import { isRecord, mapKids, type CoreIR, type SExpr } from "./scalar.ts";
+import { originalOf, PRELUDE_DEFS, SPLIT_COPIED_FROM, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
+import { isArray, isRecord, mapKids, type CoreIR, type SExpr } from "./scalar.ts";
 
 export function copiedArrays(ir: Pick<CoreIR, "funcs" | "arrays">): void {
   const copies = new Set(ir.funcs.flatMap((f, i) => (typedOriginalOf(f.def) === PRELUDE_DEFS.copies && !f.inner && !f.budgeted && !f.multi && f.params.length === 2 ? [i] : [])));
+  // Where the program's lists are arrays (library-reps.ts, rep-split.ts), its
+  // `copies` gives one already, an item at a time: that is the filled array
+  // (I2026).
+  for (const f of ir.funcs) {
+    const from = typedOriginalOf(f.def), t = f.result, a = isArray(t) ? ir.arrays.indexOf(t) : -1;
+    if ((SPLIT_COPIED_FROM.get(from) ?? from) !== PRELUDE_DEFS.copies || f.inner || f.budgeted || f.multi || f.params.length !== 2) continue;
+    if (!isArray(t) || a < 0 || isRecord(t.item) || f.params[1] !== t.item) continue;
+    f.body = { k: "rt", fn: `array.copies.a${a}`, args: [{ k: "local", i: 0 }, { k: "local", i: 1 }] } as SExpr;
+  }
   if (!copies.size) return;
   const go = (e: SExpr): SExpr => {
     const x = mapKids(e, go);
