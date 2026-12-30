@@ -7965,6 +7965,18 @@ programs with such records on the four targets
 (compiler/test/record-updates.test.ts), which do find it when the analysis is
 broken on purpose.
 
+**OB3 is done natively (I2034),** in the library, not the compiler: put,
+update and remove ask whether the node is still balanced where they are, and
+call the rotation only when it isn't. The old node was taken apart in the
+same function, so the new one is made in its place. The order book goes from
+0.79 to 0.72 s natively and tally from 0.79 to 0.70 s (0.23 to 0.21 s on four
+cores); tally in JavaScript from 0.94 to 0.85 s, for the call saved. 18 of the
+135 programs compile differently, all print the same and none is slower. Handing the old node down to whichever
+function makes the next one, which would work for any program, was tried by
+hand: nothing natively, 7% in JavaScript. JavaScript still makes a new node
+each time, worth about 5 to 10% here, as nothing there proves the old one is
+free.
+
 All of it by hand: native 0.99 to 0.63 s, JavaScript 2.9 to 1.4 s. What is
 left natively, against 0.22 s in C++, isn't one cause. About a quarter is
 making the messages and the checksum, and most of the rest is the trees:

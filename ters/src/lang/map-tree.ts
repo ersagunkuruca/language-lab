@@ -85,14 +85,15 @@ export function buildTrees(k: Lang, prelude: (name: string) => Id): Trees {
     const doubleR = def(`${word} double right`, ps, (...xs) => { const { key, v, l, r } = split(xs); return parts(l, (_, lk, lv, ll, lr) =>
       parts(lr, (__, mk, mv, ml, mr) => N(mk, mv, N(lk, lv, ll, ml), N(key, v, mr, r)), () => N(key, v, l, r), "m "), () => N(key, v, l, r), "l "); });
     const DELTA = 3, RATIO = 2;
-    const balance = def(`${word} balance`, ps, (...xs) => { const { key, v, l, r } = split(xs); return k.let("left size", k.call(size, l), (sl) => k.let("right size", k.call(size, r), (sr) =>
-      k.if(i.less(i.add(sl, sr), k.int(2)), N(key, v, l, r),
-        k.if(i.less(i.mul(k.int(DELTA), sl), sr),
-          parts(r, (_, __, ___, rl, rr) => k.if(i.less(k.call(size, rl), i.mul(k.int(RATIO), k.call(size, rr))), call4(singleL, key, v, l, r), call4(doubleL, key, v, l, r)), () => N(key, v, l, r), "r "),
-          k.if(i.less(i.mul(k.int(DELTA), sr), sl),
-            parts(l, (_, __, ___, ll, lr) => k.if(i.less(k.call(size, lr), i.mul(k.int(RATIO), k.call(size, ll))), call4(singleR, key, v, l, r), call4(doubleR, key, v, l, r)), () => N(key, v, l, r), "l "),
-            N(key, v, l, r)))))); });
-    const B = (key: Id, v: Id | null, l: Id, r: Id) => call4(balance, key, v, l, r);
+    const rotate = def(`${word} rotated`, ps, (...xs) => { const { key, v, l, r } = split(xs); return k.if(i.less(k.call(size, l), k.call(size, r)),
+      parts(r, (_, __, ___, rl, rr) => k.if(i.less(k.call(size, rl), i.mul(k.int(RATIO), k.call(size, rr))), call4(singleL, key, v, l, r), call4(doubleL, key, v, l, r)), () => N(key, v, l, r), "r "),
+      parts(l, (_, __, ___, ll, lr) => k.if(i.less(k.call(size, lr), i.mul(k.int(RATIO), k.call(size, ll))), call4(singleR, key, v, l, r), call4(doubleR, key, v, l, r)), () => N(key, v, l, r), "l ")); });
+    // A node with a side just changed, turned if one side is now too heavy.
+    // The check is written out at each place, not called, so a walk that
+    // took the old node apart makes the new one where it was (I2034): most
+    // changes turn nothing.
+    const B = (key: Id, v: Id | null, l0: Id, r0: Id) => k.let("new left", l0, (l) => k.let("new right", r0, (r) => k.let("left size", k.call(size, l), (sl) => k.let("right size", k.call(size, r), (sr) => k.let("both", i.add(sl, sr), (both) =>
+      k.if(k.if(i.less(both, k.int(2)), k.x(TRUE), k.if(i.less(i.mul(k.int(DELTA), sl), sr), k.x(FALSE), k.if(i.less(i.mul(k.int(DELTA), sr), sl), k.x(FALSE), k.x(TRUE)))), k.call(bin, i.add(both, k.int(1)), ...kv(key, v), l, r), call4(rotate, key, v, l, r)))))));
 
     const insert = rec(withValues ? "tree put" : "set tree add");
     k.define(insert, k.fn(["tree", "key", ...(withValues ? ["value"] : [])], (t, key, v) => parts(t, (s, tk, tv, l, r) => order(key, tk,
