@@ -136,6 +136,7 @@ import { runtime } from "./wasm-rt.ts";
 import { machineWords } from "./machine-words.ts";
 import { loopRecords } from "./loop-records.ts";
 import { closureArgs } from "./closure-args.ts";
+import { unreadInputs } from "./unread-inputs.ts";
 import { knownRecords } from "./known-records.ts";
 import { defunctionalise } from "./defunc.ts";
 import { wideProducts } from "./wide-products.ts";
@@ -8185,6 +8186,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // directly in that definition's own copy (C224, known-records.ts).
   if (opts.data && !envSet("NO_KNOWN_RECORDS")) knownRecords(ir);
   if (opts.data && (opts.host || opts.closureArgs)) closureArgs(ir);
+  if (opts.data) unreadInputs(ir);
   if (opts.data) loopRecords(ir);
   if (opts.data && !opts.host) { machineWords(ir); wideProducts(ir); }
   // The fuel is endless outside a budget, so where no budget is set
