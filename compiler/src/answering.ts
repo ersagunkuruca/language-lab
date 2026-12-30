@@ -1,7 +1,7 @@
-// Which functions really may have no answer (I2027; C). A definition not
-// known to end is lowered as one that may have none, since a budget running
-// out in it is no answer (scalar.ts). Where no budget is ever counted in it,
-// it has none only if something in its body fails or aborts, or if a
+// Which functions really may have no answer (I2027 for C, I2030 for
+// JavaScript). A definition not known to end is lowered as one that may
+// have none, since a budget running out in it is no answer (scalar.ts). Where
+// no budget is ever counted in it, it has none only if something in its body fails or aborts, or if a
 // function it calls may have none: worked out from the calls, least first,
 // so functions calling each other in turn, none of which can fail, all
 // answer. A call of one is not checked, and it can be put in the loop it

@@ -7651,6 +7651,7 @@ As causes are taken out in the compiler itself (Ters, one core):
 | and RP7 (I2025) | 0.67 s | |
 | and RP4's calls (I2027), RP3 (I3006) | 0.33 s | 2.5 s (1.3 s on four cores) |
 | and Ints asked about once (I2028) | 0.23 s | 1.6 s (0.98 s on four cores) |
+| and RP8 (I2029) | 0.19 s | 1.47 s (0.87 s on four cores) |
 
 (Sized on another input of the same shape, in a version of the program that
 writes its zeros as the map in RP5 and its answers through an array. Its
@@ -7752,9 +7753,141 @@ All of them together: 1.65 to 0.68 s, 2.4 times the C.
   of all the programs together, and 40% of fannkuch's, so that is about how
   much would be added. Not built: two programs of ours gain.
 
+**JavaScript and WebAssembly (2026-12-30).** The same program compiled for
+the other two targets, when it took 1.65 s natively, took 51 s in JavaScript
+and about 30 s in WebAssembly at 20,000 posts.
+
+- **JavaScript (I2030, done): 51 to 8.0 s** (5,000 posts: 2.8 to 1.25 s). The
+  search for the best five is two functions calling each other last. Their
+  types say they may run for ever, so JavaScript called them as ones that may
+  have no answer, and once the calls were deep each round went through a
+  generator. That made the garbage too: 24 of the 51 s were its collection.
+  The rule C has since RP4 now holds there as well, and they are one loop.
+  Every example and gap program was compiled and run before and after: the
+  same output, and the 18 that run longest take as long as before.
+- **WebAssembly (I2031, done): 32 to 8.9 s** (5,000 posts: 1.7 to 1.05 s), each
+  part timed on top of the one before:
+
+  | cause | 20,000 posts |
+  |---|---|
+  | as it was | 32 s |
+  | each post's counts, an array, were made a list and an array again, and copied once more | 17.5 s |
+  | the search for the best five was calls | 14.5 s |
+  | the zeros filled a whole slot each, where a count here fits a byte | 8.9 s |
+
+  What is left is spread out: the best five 3.0 s, writing a count 1.1 s, the
+  loop over them 0.95 s, the garbage collector 0.85 s, reading a count 0.7 s.
+  Of our other programs 58 are compiled otherwise than before. All print the
+  same, and of the 19 that run longest 18 take as long as before and
+  swarm-pool 3% longer.
+
+**Where this round ends (2026-12-30).** The same machine and hour, all with
+the same bytes out:
+
+| | 5,000 posts | 20,000 posts |
+|---|---|---|
+| Blood, four cores | 0.012 s | 0.060 s |
+| Blood, one core | 0.016 s | 0.13 s |
+| C by hand, one core | 0.023 s | 0.30 s |
+| Ters native, four cores | 0.15 s | 0.87 s |
+| Ters native, one core | 0.19 s | 1.47 s |
+| Ters in JavaScript | 1.2 s | 7.7 s |
+| Ters in WebAssembly | 1.05 s | 8.9 s |
+
+On one core Ters began over a hundred times slower than the C and ends five
+times slower at 20,000 posts, eight at 5,000. Blood, with SIMD in the search
+and a reader for this JSON alone, is 12 times faster than Ters on one core.
+RP9 and RP12 to RP14 are left, each under a tenth of the run, and so are
+loops made twice.
+
 Writing the program also showed two messages that point the wrong way. When
 `first(x)` was meant as a search, with its `else` left out, it was read as a
 pair's first, and the error came two definitions later as "nothing fits
 whichever second or first is meant: first needs (a, b, c) or …". And where
 two types both have a field `_id`, `np.second._id` gives the same kind of
 message, with no word about the two types.
+
+## Order book, a second program of Blood's (2026-12-30)
+
+`gaps/order-book` is an exchange's order book: orders to buy and to sell
+wait by price and then by turn, a new one trades with those that suit it,
+and any can be cancelled or changed. It is Blood's `order-book`, itself for
+Flash One's
+[matching-engine-benchmark](https://github.com/flash1-dev/matching-engine-benchmark)
+(both MIT). In Ters it is 33 short definitions over records, two Maps kept
+in order (the sides) and one by number (the orders alive). The messages are
+our own, made from a seed: half new orders, 40% cancels, 10% changes. Each
+report goes into a checksum. `order-book.ideal.c` is C by hand, with arrays
+by price and by order. Built with `-DBLOOD`, it sends the same messages to
+Blood's engine, unchanged. `order-book.ideal.js` is the C in JavaScript. All
+print the same line.
+
+Whole processes on one core, `bench-order-book.ts`, median of 5, before any
+fix made for it:
+
+| | 200,000 messages | 2,000,000 messages | memory at 2,000,000 |
+|---|---|---|---|
+| C by hand | 0.010 s | 0.070 s | 13 MB |
+| Blood | 0.017 s | 0.083 s | 19 MB |
+| Ters native | 0.088 s | 0.99 s | 13 MB |
+| JavaScript by hand | 0.056 s | 0.24 s | 50 MB |
+| Ters in JavaScript | 0.33 s | 2.7 s | 285 MB |
+| Ters in WebAssembly | 0.33 s | 2.9 s | 210 MB |
+
+More cores change nothing: each message needs the book the last one left.
+
+**Ters native begins 14 times slower than the C and 12 times slower than
+Blood**, where related posts began over a hundred times slower than the C.
+Part of that is the program's choice: C++ with `std::map` and
+`std::unordered_map`, the structures Ters uses, takes 0.22 s. So Ters is 4.6
+times slower than the same algorithm, and that algorithm 3 times slower
+than arrays.
+
+What each cause is worth, at 2,000,000 messages, least of 5 (of 3 where
+memory was measured). Each was taken out by hand in the code the compiler
+writes, one on top of the other, with the same line printed:
+
+| cause taken out | native | JavaScript |
+|---|---|---|
+| none | 0.99 s | 2.37 s |
+| OB1, a Map in a record copied to be changed | 0.85 s | see below |
+| OB2, a remainder answered in an array | none there | 2.03 s |
+| OB3, a tree's nodes made again on the way back up | 0.77 s | 1.69 s, after OB5 |
+| OB4, each Int asked whether it is small | 0.63 s | not tried |
+| OB5, fields read two ways, and an order made a value | none there | 1.94 s |
+
+- **OB1: a Map taken out of a record counts as shared.** `with side(b, s,
+  put(side of(b, s), …))` holds the old book while its Map is changed, though
+  nothing reads that Map again. So natively the tree's path is copied, not
+  written in place: 15%. In JavaScript and WebAssembly it is the hash table
+  of live orders that isn't seen to have one holder, so each change makes a
+  new version which the old one points at. Once one old version has moved
+  to the engine's old generation, it keeps every later one alive until a full
+  collection: 285 MB for at most 10,000 orders alive. Changed in place by
+  hand, JavaScript takes 2.3 s for 2.9 and 119 MB, WebAssembly 2.4 to 2.5 s
+  for 2.9 to 3.2 and 112 MB. (On top of OB2 and OB5, 1.7 s for 2.2.) This is
+  the only cause found on all three targets, and any program that keeps a
+  Map in a record it passes along may have it.
+- **OB2: JavaScript's `int.remainder` and `int.quotient` answer in a new
+  array**, since dividing by 0 has no answer. With a divisor written in the
+  program there always is one: 14%.
+- **OB3: put and remove make each node on the path again and ask for its
+  balance**, even where only a child changed. In place it is 9% natively, 13%
+  in JavaScript, and 19% there once OB1 is out. It needs OB1 first, and in
+  JavaScript, which keeps no counts, a proof that the tree has one holder.
+- **OB4: natively Ints may be of any size**, so each sum and comparison asks.
+  Taking every question out is worth 17 to 18%. That is a ceiling: most
+  can't be proven away here, as nothing bounds a price or a quantity.
+- **OB5**: `x.f3 ?? x.fields[3]` is 1% and the value made for less, equal or
+  greater 4%.
+- Worth nothing natively: the cell for each message (1%) and for each
+  optional answer (0%). They are 340,000 of the 2.2 million cells made at
+  200,000 messages. The trees' nodes are 1.6 million.
+
+All of it by hand: native 0.99 to 0.63 s, JavaScript 2.9 to 1.4 s. What is
+left natively, against 0.22 s in C++, isn't one cause. About a quarter is
+making the messages and the checksum, and most of the rest is the trees:
+counts kept on nodes, two Ints compared for each key, and the smallest order
+found, read and removed in three walks. WebAssembly's profile has a third
+of its time in the trees and a fifth in the garbage collector. Only OB1 was
+taken out there.

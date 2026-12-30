@@ -14,13 +14,14 @@
 // meaning: tests check every implementation against the definition it
 // replaces, through `meaning`.
 
-import { children, changedFromLayer, parentLookup, dependenciesOfAll, freshId, layerOf, nodesWhere, nodesOfKind, scanningOnLayer, subtree, subtreeKept, type Code, type Id, type Node, type NodeData, type NodeOf, isCall, type Call, isUse, isBound, bindsOf, useKids, copyNodes, nodeValues, sameValue } from "../model.ts";
+import { children, changedFromLayer, parentLookup, dependenciesOfAll, freshId, layerOf, nodesWhere, nodesOfKind, scanningOnLayer, subtree, subtreeKept, type Code, type Id, type Node, type NodeOf, isCall, type Call, isUse, isBound, bindsOf, useKids, copyNodes, nodeValues, sameValue } from "../model.ts";
 import { notePieces, type Info } from "./infer.ts";
 import { CONS, COST, INT_OPS, JOBS, LIST, LITERAL_V, REPRESENTATION_V, S, TEXT_OPS, writtenItems } from "./std.ts";
 import { INT, NUMBER } from "./types.ts";
 import { COPIED_FROM, PRELUDE_DEFS } from "./prelude-ids.ts";
 import { add, compare, LADDER, NEVER, possible, steps, type Cost } from "./cost.ts";
 import { keptMap } from "../kept.ts";
+import { makeNodes } from "./make-nodes.ts";
 
 export interface Representation {
   name: string;
@@ -698,12 +699,7 @@ export function represent(code: Code, entries: Id[], rep: Representation, keep: 
   const t = rep.of;
   const variants = new Set(variantsOf(code, t));
   const nodes: Record<Id, Node> = copyNodes(code.nodes);
-  const add = (n: NodeData): Id => {
-    const id = freshId();
-    nodes[id] = { ...n, id } as Node;
-    return id;
-  };
-  const ref = (target: Id) => add({ kind: "ref", target });
+  const { add, ref } = makeNodes(nodes);
   const binder = () => add({ kind: "binder" });
   // T's Literal's from fraction, when the row does it (Nat's `nat
   // literal` stored as an Int, L249b): a literal written at T becomes that

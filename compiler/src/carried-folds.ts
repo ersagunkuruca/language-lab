@@ -28,6 +28,7 @@ import type { Names } from "../../ters/src/presentation.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
 import { envSet } from "./zero-parts.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
 
 type Carried = { def: Id; lam: NodeOf<"lambda">; fold: NodeOf<"fold">; at: number; k: number };
 
@@ -72,15 +73,14 @@ export function carriedFolds(code: Code, names: Names): { code: Code; names: Nam
   if (!found.length) return { code, names, made: [] };
   const out: Code = { nodes: copyNodes(code.nodes), defs: [...code.defs] };
   const more: Names = {};
-  const add = (x: Omit<Node, "id">) => { const nid = freshId(); out.nodes[nid] = { id: nid, ...x } as Node; return nid; };
-  const ref = (t: Id) => add({ kind: "ref", target: t } as Omit<Node, "id">);
+  const { add, ref } = makeNodes(out.nodes);
   const made = new Map<Id, { to: Id; inputs: number; k: number }>();
   for (const c of found) {
     const name = names[c.def] ?? "fold";
     const to = freshId();
     more[to] = `${name} carried`;
     // The carried values: one binder for each, the cases' own read as them.
-    const qs = Array.from({ length: c.k }, (_, j) => { const b = add({ kind: "binder" } as Omit<Node, "id">); more[b] = names[(code.nodes[(code.nodes[c.fold.arms[0]] as NodeOf<"arm">).body] as NodeOf<"lambda">).params[j]] ?? `carried${j}`; return b; });
+    const qs = Array.from({ length: c.k }, (_, j) => { const b = add({ kind: "binder" }); more[b] = names[(code.nodes[(code.nodes[c.fold.arms[0]] as NodeOf<"arm">).body] as NodeOf<"lambda">).params[j]] ?? `carried${j}`; return b; });
     const arms: Id[] = [];
     for (const a of c.fold.arms) {
       const arm = code.nodes[a] as NodeOf<"arm">;
@@ -100,13 +100,13 @@ export function carriedFolds(code: Code, names: Names): { code: Code; names: Nam
       out.nodes[a] = { ...arm, results: [], body: f.body };
       arms.push(a);
     }
-    const match = add({ kind: "match", scrutinee: c.fold.scrutinee, arms, otherwise: null } as Omit<Node, "id">);
-    out.nodes[to] = { id: to, kind: "def", body: add({ kind: "lambda", params: [...c.lam.params, ...qs], body: match } as Omit<Node, "id">) };
+    const match = add({ kind: "match", scrutinee: c.fold.scrutinee, arms, otherwise: null });
+    out.nodes[to] = { id: to, kind: "def", body: add({ kind: "lambda", params: [...c.lam.params, ...qs], body: match }) };
     out.defs.push(to);
     // The definition as written: a function of the carried values.
-    const ps = c.lam.params.map((p) => { const b = add({ kind: "binder" } as Omit<Node, "id">); more[b] = names[p] ?? "x"; return b; });
-    const qs2 = qs.map((q) => { const b = add({ kind: "binder" } as Omit<Node, "id">); more[b] = more[q]; return b; });
-    const inner = add({ kind: "lambda", params: qs2, body: add({ kind: "call", fn: ref(to), args: [...ps, ...qs2].map(ref) } as Omit<Node, "id">) } as Omit<Node, "id">);
+    const ps = c.lam.params.map((p) => { const b = add({ kind: "binder" }); more[b] = names[p] ?? "x"; return b; });
+    const qs2 = qs.map((q) => { const b = add({ kind: "binder" }); more[b] = more[q]; return b; });
+    const inner = add({ kind: "lambda", params: qs2, body: add({ kind: "call", fn: ref(to), args: [...ps, ...qs2].map(ref) }) });
     out.nodes[c.lam.id] = { ...c.lam, params: ps, body: inner };
     made.set(c.def, { to, inputs: ps.length, k: c.k });
   }

@@ -27,6 +27,7 @@ import { preludeDef } from "../../ters/src/lang/arith.ts";
 import { ARRAY_OPS, CONS, LIST, NIL, TRUE, FALSE } from "../../ters/src/lang/std.ts";
 import { SIGS } from "../../ters/src/lang/std.ts";
 import { DIVERGE, Subst, type Type } from "../../ters/src/lang/types.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
 
 const MAPS = new Set([preludeDef("map"), preludeDef("array map"), preludeDef("array map in order")].filter((x): x is Id => !!x));
 const WITHIN = preludeDef("within reach");
@@ -303,16 +304,16 @@ function guarded(code: Code, at: Id): Code {
   const call = code.nodes[fold.scrutinee] as Extract<Node, { kind: "call" }>;
   const [xs, place, reach, here] = call.args!;
   const cons = nodes[fold.arms.find((a) => (nodes[a] as { variant: Id }).variant === CONS)!] as Extract<Node, { kind: "arm" }>;
-  const fresh = (n: Omit<Node, "id">): Id => { const id = freshId(); nodes[id] = { ...n, id } as Node; return id; };
+  const { add: fresh } = makeNodes(nodes);
   // The item named, so reaches can be given it.
-  const item = cons.binds[0] ?? fresh({ kind: "binder" } as Omit<Node, "id">);
-  const test = fresh({ kind: "call", fn: fresh({ kind: "ref", target: REACHES! } as Omit<Node, "id">), args: [fresh({ kind: "ref", target: item } as Omit<Node, "id">), place, reach, here] } as Omit<Node, "id">);
+  const item = cons.binds[0] ?? fresh({ kind: "binder" });
+  const test = fresh({ kind: "call", fn: fresh({ kind: "ref", target: REACHES! }), args: [fresh({ kind: "ref", target: item }), place, reach, here] });
   // The test stands for the call as written, so its way (G15b2b, the grid
   // or every item) is held by that call.
   NODE_COPIED_FROM.set(test, call.id);
-  const yes = fresh({ kind: "arm", variant: TRUE, binds: [], results: [], body: cons.body } as Omit<Node, "id">);
-  const no = fresh({ kind: "arm", variant: FALSE, binds: [], results: [], body: fresh({ kind: "ref", target: cons.results[1]! } as Omit<Node, "id">) } as Omit<Node, "id">);
-  const body = fresh({ kind: "match", scrutinee: test, arms: [yes, no], otherwise: null } as Omit<Node, "id">);
+  const yes = fresh({ kind: "arm", variant: TRUE, binds: [], results: [], body: cons.body });
+  const no = fresh({ kind: "arm", variant: FALSE, binds: [], results: [], body: fresh({ kind: "ref", target: cons.results[1]! }) });
+  const body = fresh({ kind: "match", scrutinee: test, arms: [yes, no], otherwise: null });
   nodes[cons.id] = { ...cons, binds: [item, ...cons.binds.slice(1)], body };
   nodes[at] = { ...fold, scrutinee: xs };
   // The within reach call and its function's ref go; its inputs are moved.

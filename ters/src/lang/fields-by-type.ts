@@ -21,13 +21,13 @@
 // generic step is written out per type once, as GHC's deriving does.
 
 import type { Code, Id, Node } from "../model.ts";
-import { nodesWhere, freshId, isCall, copyNodes, nodesOfKind } from "../model.ts";
+import { nodesWhere, isCall, copyNodes, nodesOfKind } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { inferRewritten, type Info } from "./infer.ts";
 import { CONS, FIELDS, NIL } from "./std.ts";
 import type { Type } from "./types.ts";
+import { makeNodes } from "./make-nodes.ts";
 
-type Bare = Node extends infer N ? (N extends Node ? Omit<N, "id"> : never) : never;
 const OPS = new Set<Id>([FIELDS.mapped, FIELDS.listed]);
 
 export const usesFieldsByType = (code: Code) => nodesWhere(code, "fields by type", (n) => n.kind === "ref" && OPS.has(n.target), ["ref"]).length > 0;
@@ -59,8 +59,7 @@ export function fieldsByType(code: Code, info: Info, names: Names): { code: Code
   const nodes: Record<Id, Node> = copyNodes(code.nodes);
   const defs = [...code.defs];
   const out: Names = { ...names };
-  const add = (n: Bare): Id => { const id = freshId(); nodes[id] = { ...n, id } as Node; return id; };
-  const ref = (target: Id) => add({ kind: "ref", target });
+  const { add, ref } = makeNodes(nodes);
   const made = new Map<string, Id>();
   let changed = false;
   const touched: Id[] = [];

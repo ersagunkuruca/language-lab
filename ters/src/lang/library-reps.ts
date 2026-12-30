@@ -32,7 +32,7 @@ function typesWithin(code: Code, types: Id[]): Id[] {
 // The pool's jobs told their shapes (compiler/src/pool-shapes.ts, G4).
 const SHAPED_JOBS = new Set(["updated in pool shaped", "updated in pool keeping shapes", "kept in pool shaped", "pool items shaped"].map((n) => PRELUDE_DEFS[n]));
 import { stableIds } from "../stable-ids.ts";
-import { useTarget, bindsOf, children, ownerOfTypeParts, dependencies, dependenciesOfAll, layerOf, onLayer, freshId, idsMadeBy, mapIds, merge, subtree, type Code, type Id, type Node, type NodeData, type NodeOf, isUse, isCall, type Call, copyNodes, nodeEntries, withNodes, ownNodeIds, sameValue, litOrigin, idsPlace, moveIdsTo, nodesOver, changedOwn, derivedFrom } from "../model.ts";
+import { useTarget, bindsOf, children, ownerOfTypeParts, dependencies, dependenciesOfAll, layerOf, onLayer, freshId, idsMadeBy, mapIds, merge, subtree, type Code, type Id, type Node, type NodeData, type NodeOf, isUse, isCall, type Call, copyNodes, nodeEntries, withNodes, ownNodeIds, sameValue, litOrigin, idsPlace, moveIdsTo, changedOwn, derivedFrom } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { checksKept, infer, inferEdited, type Info } from "./infer.ts";
 import { Lang } from "./dsl.ts";
@@ -52,6 +52,7 @@ import { keptMap } from "../kept.ts";
 import { ARRAY_OPS, BYTES, CELL_OPS, COMPARE, CONS, LIST, MAP, MAP_V, NIL, PAIR_V, POOL, S, SET, SET_TYPE, SHOW_ANY, SIGS, TABLE_OPS } from "./std.ts";
 import { ARRAY, INT, STRING, Subst, TABLE, freeVars, type Type } from "./types.ts";
 import type { Pins } from "./signatures.ts";
+import { makeNodes } from "./make-nodes.ts";
 
 // What equal, show and compare see of a value: these, given a stored one,
 // are its row's (byType), which go through its meaning.
@@ -825,7 +826,7 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
   const nodes: Record<Id, Node> = copyNodes(code.nodes);
   const typeOf = (id: Id) => { const t = info.typeOf.get(id); return t && info.subst.zonk(t); };
   const rowOf = (id: Id) => { const t = typeOf(id); return t?.t === "con" ? rowFor(t) : undefined; };
-  const call = (fn: Id, arg: Id): Id => { const r = freshId(), c = freshId(); nodes[r] = { id: r, kind: "ref", target: fn }; nodes[c] = { id: c, kind: "call", fn: r, args: [arg] }; return c; };
+  const making = makeNodes(nodes), call = (fn: Id, arg: Id): Id => making.call(making.ref(fn), [arg]);
   for (const b of bounds) { Object.assign(nodes, b.nodes); Object.assign(names, b.names); }
   const copied = bounds.flatMap((b) => b.made);
   for (const d of defs) for (const id of subtree(code, d)) {
@@ -1534,7 +1535,7 @@ export function listBoundary(code: Code, info: Info, defs: Id[], rep: Representa
     return (k === "variant" || k === "field") && !program.has(owner);
   };
   const nodes: Record<Id, Node> = {}, made: Id[] = [];
-  const call = (fn: Id, arg: Id): Id => { const r = freshId(), c = freshId(); nodes[r] = { id: r, kind: "ref", target: fn }; nodes[c] = { id: c, kind: "call", fn: r, args: [arg] }; return c; };
+  const making = makeNodes(nodes), call = (fn: Id, arg: Id): Id => making.call(making.ref(fn), [arg]);
   // The row's own way to store a whole list (`store by`: the array's
   // builtin, the tree's balanced build, C76), else one constructor a time.
   let back: Id | undefined = rep.store;
@@ -1704,7 +1705,7 @@ function plainBoundary(code: Code, defs: Id[], rep: Representation, given: Names
   const inside = holdsType(code, rep.of);
   const plain = (t: Type) => t.t === "con" && t.id === rep.of && !t.args.length;
   const named = (t: Type): boolean => t.t === "con" ? t.id === rep.of || inside(t.id) || t.args.some(named) : t.t === "fn" ? [...t.params, t.ret].some(named) : false;
-  const add = (n: NodeData): Id => { const i = freshId(); nodes[i] = { ...n, id: i } as Node; return i; };
+  const { add } = makeNodes(nodes);
   const call = (fn: Id, ...args: Id[]): Id => add({ kind: "call", fn: add({ kind: "ref", target: fn }), args });
   const mentions = (n: Id): boolean => { const x = code.nodes[n]; return x?.kind === "tref" ? x.target === rep.of || inside(x.target) || x.args.some(mentions) : x?.kind === "tfun" ? [...x.params, x.result].some(mentions) : false; };
   // A type of no parameters a builtin takes or gives whose fields are the

@@ -26,6 +26,7 @@ import { overLiterals } from "../../ters/src/lang/literals-again.ts";
 import { shareCalls } from "./share-calls.ts";
 import { addedMemoFuncs, listMemoFuncs, MEMO_SIZE, memoFuncs } from "./memo-calls.ts";
 import { inlineCalls, inlineSmall } from "./inline-small.ts";
+import { answering } from "./answering.ts";
 import { knownClosures } from "./known-closures.ts";
 import { itemPaths } from "./item-paths.ts";
 import { chosenParts } from "./chosen-parts.ts";
@@ -1254,6 +1255,11 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
     if (!envSet("NO_PRODUCTS")) stridedProducts(ir, true);
     // Then calls put in place for the printed code: a function called from
     // one place, or a small one, whatever it does (inline-small.ts).
+    // Which may have no answer is asked of what they do first, as in C
+    // (answering.ts, I2030), so functions calling each other last are one
+    // loop. Else each round was a call, deeper and deeper, then a generator
+    // resumed and an array made for its inputs.
+    if (!envSet("NO_ANSWERING")) answering(ir);
     if (!envSet("NO_INLINE_CALLS")) inlineCalls(ir, (i) => ir.info.divergent.has(ir.funcs[i].def));
     // A record chosen between and read only by its parts, as its parts
     // (chosen-parts.ts, G3d): the flock's neighbour, no bird made for it.

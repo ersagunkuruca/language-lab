@@ -1,0 +1,25 @@
+// The order-book program (GAPS.md "Order book") built native, the C and the
+// JavaScript by hand it's timed against, and the evaluator, all sent the
+// same messages.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { dir, skip } from "./c-harness.ts";
+
+const gaps = join(import.meta.dirname, "../gaps"), cli = join(import.meta.dirname, "../../ters/cli/ters.ts"), program = join(gaps, "order-book");
+const says = (command: string, ...args: string[]) => execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+
+test("order-book: the same reports native, evaluated and by hand", { skip }, () => {
+  const exe = join(dir, "order-book"), byHand = join(dir, "order-book-c"), js = join(gaps, "order-book.ideal.js");
+  says(process.execPath, cli, "native", program, "-o", exe);
+  says("cc", "-O2", "-o", byHand, join(gaps, "order-book.ideal.c"));
+  for (const n of ["0", "1", "50", "20000"]) {
+    const want = says(byHand, n);
+    assert.equal(says(exe, n), want);
+    assert.equal(says(process.execPath, js, n), want);
+  }
+  assert.equal(says(process.execPath, cli, "run", "--evaluator", program, "50"), says(byHand, "50"));
+  assert.equal(says(byHand, "200000"), "messages 200000, reports 272622, checksum 489619232, bid 100849 x 111, ask 100853 x 3");
+});

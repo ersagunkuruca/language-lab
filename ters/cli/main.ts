@@ -96,7 +96,7 @@ const { lateChecks } = compiles ? await import("../../compiler/src/late-checks.t
 const { checkedOnce } = compiles ? await import("../../compiler/src/checked-once.ts") : ({} as typeof import("../../compiler/src/checked-once.ts"));
 const { untaggedLoops, untaggedFunctions } = compiles ? await import("../../compiler/src/untagged-ints.ts") : ({} as typeof import("../../compiler/src/untagged-ints.ts"));
 const { earlyAnd } = compiles ? await import("../../compiler/src/early-and.ts") : ({} as typeof import("../../compiler/src/early-and.ts"));
-const { copiedArrays } = compiles ? await import("../../compiler/src/written-arrays.ts") : ({} as typeof import("../../compiler/src/written-arrays.ts"));
+const { copiedArrays, writtenArrays } = compiles ? await import("../../compiler/src/written-arrays.ts") : ({} as typeof import("../../compiler/src/written-arrays.ts"));
 const { answering } = compiles ? await import("../../compiler/src/answering.ts") : ({} as typeof import("../../compiler/src/answering.ts"));
 const { rangeChoices, rangeArrays } = compiles ? await import("../../compiler/src/range-choices.ts") : ({} as typeof import("../../compiler/src/range-choices.ts"));
 const { parallelColumnMaps } = compiles ? await import("../../compiler/src/par-columns.ts") : ({} as typeof import("../../compiler/src/par-columns.ts"));
@@ -442,6 +442,10 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
     // (deep-loops.ts).
     if (!process.env.NO_CONS_LOOPS) consLoops(lowered);
     if (!process.env.NO_DEEP_LOOPS) deepLoops(lowered);
+    // An array made a list only to be an array again is that array. Before
+    // what is written in place is settled, since the copy is then not made.
+    writtenArrays(lowered, true);
+    copiedArrays(lowered);
     // The passes from here to columns read one holders() (sharedHolders).
     const roots = lowered.funcs.flatMap((g, i) => (g.def === root && !g.inner ? [i] : []));
     const shared = sharedHolders(lowered, roots);
@@ -476,10 +480,13 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
     if (!process.env.NO_RANGE_CHOICES) rangeChoices(lowered);
     // And `array of range x` of Ints filled with no list (C207v).
     if (!process.env.NO_RANGE_ARRAYS) rangeArrays(lowered);
-    copiedArrays(lowered);
     // A table nobody else holds changed in place, no version made, as on
     // JavaScript (owned-tables.ts, C58p).
     if (!process.env.NO_OWN_TABLES) ownedTables(lowered, root);
+    // Functions calling each other last are one loop where they never fail,
+    // as natively (answering.ts, I2031).
+    if (!process.env.NO_ANSWERING) answering(lowered);
+    if (!process.env.NO_INLINE_CALLS) inlineCalls(lowered, () => false, true);
     // `item at` put in place, its stand-in made only past the end, as
     // natively (C268, item-reads.ts).
     if (!process.env.NO_ITEM_READS) itemReads(lowered);

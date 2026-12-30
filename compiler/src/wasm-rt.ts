@@ -83,7 +83,7 @@ const OPS: Record<string, [number[], Imm[]]> = {
   "ref.test": [[0xfb, 0x14], ["type"]], "ref.i31": [[0xfb, 0x1c], []], "i31.get_s": [[0xfb, 0x1d], []],
   "struct.new": [[0xfb, 0x00], ["type"]], "struct.get": [[0xfb, 0x02], ["type", "u"]], "struct.set": [[0xfb, 0x05], ["type", "u"]], "ref.cast": [[0xfb, 0x16], ["type"]],
   "array.new_default": [[0xfb, 0x07], ["type"]], "array.new_fixed": [[0xfb, 0x08], ["type", "u"]], "array.get_u": [[0xfb, 0x0d], ["type"]], "array.get": [[0xfb, 0x0b], ["type"]], "array.new": [[0xfb, 0x06], ["type"]],
-  "array.set": [[0xfb, 0x0e], ["type"]], "array.len": [[0xfb, 0x0f], []], "array.copy": [[0xfb, 0x11], ["type", "type"]],
+  "array.set": [[0xfb, 0x0e], ["type"]], "array.len": [[0xfb, 0x0f], []], "array.copy": [[0xfb, 0x11], ["type", "type"]], "array.fill": [[0xfb, 0x10], ["type"]],
 };
 
 export interface Resolve {
@@ -7086,17 +7086,112 @@ ${drop}
 // Reads go through `array.slot`; anything that writes widens the buffer
 // back to $items first (`array.widen`), the same values. `byteSlots`
 // writes an Int array's functions that way; wasm.ts calls it.
+//
+// So do 16 or more copies of one such Int (I2031), as counts start: an
+// item replaced in place by another such Int is a byte written, unless the
+// bytes are a Bytes's own (field 3 is 2, wasm.ts bytesRt).
+const BYTE_COPIES = `
+      local.get $x
+      ref.test i31
+      local.get $c
+      i64.const 16
+      i64.ge_s
+      i32.and
+      local.get $c
+      i64.const 268435456
+      i64.le_s
+      i32.and
+      if void
+        local.get $x
+        ref.cast i31
+        i31.get_s
+        i32.const 255
+        i32.le_u
+        if void
+          ref.null $items
+          i32.const 0
+          local.get $c
+          i32.wrap_i64
+          i32.const 0
+          local.get $x
+          ref.cast i31
+          i31.get_s
+          local.get $c
+          i32.wrap_i64
+          array.new $bytes
+          struct.new $buf
+          i32.const 0
+          local.get $c
+          i32.wrap_i64
+          struct.new $arr
+          return
+        end
+      end`;
+const BYTE_REPLACE = `
+      local.get $a
+      struct.get $arr 0
+      struct.get $buf 4
+      ref.is_null
+      i32.eqz
+      local.get $a
+      struct.get $arr 0
+      struct.get $buf 3
+      i32.eqz
+      i32.and
+      local.get $k
+      i64.const 0
+      i64.ge_s
+      i32.and
+      local.get $k
+      local.get $a
+      struct.get $arr 2
+      i64.extend_i32_s
+      i64.lt_s
+      i32.and
+      local.get $x
+      ref.test i31
+      i32.and
+      if void
+        local.get $x
+        ref.cast i31
+        i31.get_s
+        i32.const 255
+        i32.le_u
+        if void
+          local.get $a
+          struct.get $arr 0
+          struct.get $buf 4
+          local.get $a
+          struct.get $arr 1
+          local.get $k
+          i32.wrap_i64
+          i32.add
+          local.get $x
+          ref.cast i31
+          i31.get_s
+          array.set $bytes
+          local.get $a
+          return
+        end
+      end`;
 export function byteSlots(f: RtFn): RtFn {
   const a = f.array;
   if (a === undefined || /^array\.(slot|widen|narrow)\./.test(f.name)) return f;
   let body = f.body.replace(/struct\.new \$buf/g, "ref.null $bytes\nstruct.new $buf");
   const uses = [...f.uses];
   const base = f.name.replace(/\.a\d+(\.i64)?$/, "");
+  // (`name` on Ints only calls `name.i64`, which has the work.)
+  const given = f.body.includes(`call $${f.name}.i64`);
   if (["array.items", "array.at", "array.get", "array.first"].includes(base) && /struct\.get \$buf 0/.test(body)) {
     // The buffer kept where its items were, and each item read from it.
     body = body.replace(/struct\.get \$arr 0\s*struct\.get \$buf 0([\s\S]*?)array\.get \$items/, `$1call $array.slot.a${a}`);
     uses.push(`array.slot.a${a}`);
-  } else if (["array.replaceAt", "array.replaceOwned", "array.pushFront", "array.push", "array.pushOwned"].includes(base)) {
+  } else if (base === "array.copies" && !given) {
+    body = `${BYTE_COPIES}\n${body}`;
+  } else if (base === "array.replaceOwned" && !given) {
+    body = `${BYTE_REPLACE}\nlocal.get $a\ncall $array.widen.a${a}\n${body}`;
+    uses.push(`array.widen.a${a}`);
+  } else if (["array.replaceAt", "array.replaceOwned", "array.pushFront", "array.push", "array.pushOwned"].includes(base) && !(given && base === "array.replaceOwned")) {
     body = `local.get $a\ncall $array.widen.a${a}\n${body}`;
     uses.push(`array.widen.a${a}`);
   } else if (base === "array.of") {
@@ -7262,7 +7357,14 @@ const ARRAYS: Record<string, Omit<RtFn, "name">> = {
       struct.set $buf 0
       local.get $b
       ref.null $bytes
-      struct.set $buf 4`,
+      struct.set $buf 4
+      ;; its items are its own now, though its bytes were a Bytes's
+      local.get $b
+      local.get $b
+      struct.get $buf 3
+      i32.const 1
+      i32.and
+      struct.set $buf 3`,
   },
   // A new Int array of 16 or more items, all 0 to 255, kept as bytes
   // (L189f2b); the slots outside lo to hi are 0.
@@ -7570,7 +7672,7 @@ const ARRAYS: Record<string, Omit<RtFn, "name">> = {
   },
   // n copies of x (written-arrays.ts).
   "array.copies": {
-    params: [["c", "int"], ["x", "item"]], result: "array", locals: [["n", "i32"], ["it", "items"], ["i", "i32"], ["room", "i32"]], uses: [],
+    params: [["c", "int"], ["x", "item"]], result: "array", locals: [["n", "i32"], ["it", "items"], ["room", "i32"]], uses: [],
     body: `
       local.get $c
       i64.const 0
@@ -7628,25 +7730,11 @@ const ARRAYS: Record<string, Omit<RtFn, "name">> = {
       i32.add
       array.new_default $items
       local.set $it
-      block void
-      loop void
-        local.get $i
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $it
-        local.get $room
-        local.get $i
-        i32.add
-        local.get $x
-        array.set $items
-        local.get $i
-        i32.const 1
-        i32.add
-        local.set $i
-        br 0
-      end
-      end
+      local.get $it
+      local.get $room
+      local.get $x
+      local.get $n
+      array.fill $items
       local.get $it
       local.get $room
       local.get $room
