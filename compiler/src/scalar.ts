@@ -137,6 +137,7 @@ import { machineWords } from "./machine-words.ts";
 import { loopRecords } from "./loop-records.ts";
 import { closureArgs } from "./closure-args.ts";
 import { unreadInputs } from "./unread-inputs.ts";
+import { recordUpdates } from "./record-updates.ts";
 import { knownRecords } from "./known-records.ts";
 import { defunctionalise } from "./defunc.ts";
 import { wideProducts } from "./wide-products.ts";
@@ -8233,6 +8234,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // A known record of functions given to a definition, read and called
   // directly in that definition's own copy (C224, known-records.ts).
   if (opts.data && !envSet("NO_KNOWN_RECORDS")) knownRecords(ir);
+  // A record's field read and written by the same choice, in one place, so
+  // what is written has one holder (OB1).
+  if (opts.data && !envSet("NO_RECORD_UPDATES")) recordUpdates(ir);
   if (opts.data && (opts.host || opts.closureArgs)) closureArgs(ir);
   if (opts.data) unreadInputs(ir);
   if (opts.data) loopRecords(ir);
