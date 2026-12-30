@@ -96,6 +96,12 @@ export const arrayOfItems = (l: { tag: Id; fields: unknown[] }): ArrayView => {
   const xs = l instanceof ItemsList && l.i === 0 && Array.isArray(l.b) ? l.b : itemsOf(l);
   return xs.length >= 16 && xs.every(isByte) ? byteArray(Uint8Array.from(xs as number[])) : arrayOf(xs);
 };
+// `array of(copies(n, x))`, what arrayOfItems makes of that list: x is
+// asked once whether it is a byte, and the bytes filled in place (I3008).
+export const copiesArray = (n: number, x: unknown): ArrayView => {
+  const k = Math.max(0, n);
+  return k >= 16 && isByte(x) ? byteArray(new Uint8Array(k).fill(x as number)) : arrayOf(new Array<unknown>(k).fill(x));
+};
 // `array of range(n)`, filled with no list made (the core IR's
 // JavaScript, range-choices.ts rangeArrays, C228): what arrayOfItems
 // makes of that list, a byte a slot from 16 to 256 items.
@@ -194,9 +200,11 @@ export const restOf = (a: ArrayValue): ArrayView => {
 export const sliceOf = (a: ArrayValue, from: I.Int, count: I.Int): ArrayView => {
   const v = arrayView(a), n = v.n;
   const f = Math.max(0, Math.min(n, Number(from))), c = Math.max(0, Math.min(n - f, Number(count)));
-  if (f === 0 && c === n) return v;
+  // All of it is a view of its own too: whoever holds v may write it in
+  // place once nothing else does (replaceOwned, pushOwned; I3011).
+  if (n === 0) return v;
   const size = v.ver.cur ? v.ver.cur.items.length : v.buf.items.length;
-  if (size > 256 && c < 64) return arrayOf(v.buf.items, v.start + f, v.start + f + c);
+  if (size > 256 && c < 64 && c < n) return arrayOf(v.buf.items, v.start + f, v.start + f + c);
   v.ver.shared = true;
   return new ArrayView(v.ver, v.start + f, c);
 };

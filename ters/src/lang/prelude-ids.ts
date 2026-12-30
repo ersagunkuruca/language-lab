@@ -130,7 +130,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  // The hash table's and the tree's own (map-tree.ts): a fold counting into a Map (C42h, compiler/src/fold-chunks.ts).
  "table update at": "@2f49k3phcb0lql07k7s8lsddrt",
  "empty table map": "@2ac3041v7ff1m3s6jg9dv2mlr2",
- "tree update at": "@929irhr0bkm4pq3sjm103ee7v9",
+ "tree update at": "@m27ijt6mg7dri1hdqciqmrmtti",
  // A stored list's length, and a tree stored from a list as written (list-tree.ts, array-list.ts):
  // signs.ts reads them as length and the list (L262 on a rewrite, C229).
  "list tree size": "@9tr8nkpb80jja1s9st7gis58h7",
@@ -138,7 +138,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "list tree of list": "@b553mah4ocs7975ee8hlq561ho",
  "empty tree": "@lk05v4r73jribg05qiim03a90j",
  // Items added to a set's tree: a page's view adds only new items (memo-calls.ts addedMemoFuncs, C354d).
- "set tree added all": "@61omkgl1l6udn9v1n09ad1bvhr",
+ "set tree added all": "@4du5lh6blcc7vqgsvk4hou4sab",
  // The cast to Int, which the counting check reads through (counting.ts, L296).
  "as int": "@abqlat6k981or4fqubgh003t47",
  // At most so many items, for a count written as a number (represent.ts freshUses, C234).

@@ -4780,6 +4780,31 @@ function budgeted(opts: Options): Options {
   return { ...opts, spend: () => { since = 0; return spend(); }, work: () => ++since <= FREE || spend() };
 }
 
+// Whether every set and map in these terms is one a program can make, its
+// items or keys in order and each there once: only the library may write
+// `set of` and `map of` (std.ts SMART). Undefined where an unknown decides.
+function keysInOrder(terms: Term[], compare: (a: Value, b: Value) => number): boolean | undefined {
+  let sure = true;
+  const todo = [...terms];
+  while (todo.length) {
+    const t = todo.pop()!;
+    if (!isData(t)) continue;
+    for (const f of t.fields) if (isData(f)) todo.push(f);
+    if (t.tag !== SET_V && t.tag !== MAP_V) continue;
+    let last: Value | undefined, d = t.fields[0], n = 0;
+    for (; isData(d) && d.tag === CONS; d = d.fields[1], n++) {
+      const item = d.fields[0], key = t.tag === SET_V ? item : isData(item) && item.tag === PAIR_V ? item.fields[0] : undefined;
+      let now: Value | undefined;
+      try { now = key === undefined ? undefined : toValue(key); } catch (e) { if (!(e instanceof NotInvertible)) throw e; }
+      if (n > 0 && (last === undefined || now === undefined)) sure = false;
+      else if (n > 0 && compare(last!, now!) >= 0) return false;
+      last = now;
+    }
+    if (d instanceof LVar) sure = false;
+  }
+  return sure || undefined;
+}
+
 // Run `fn` with the ports in `known` given and every other port solved for.
 // The ports of a function are its params (binder ids) and "out". Lazy: take
 // as many answers as you need. May not end if there is no answer and the
@@ -4889,6 +4914,9 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
     // A number a generic show read back meets the caller's type here (I438).
     const types = callerTypes(values);
     if (types && ports.some((p) => { const v = fit(values[p], types[p], fraction?.type); if (v === undefined) return true; values[p] = v; return false; })) continue;
+    // The search makes sets and maps of any items (I4003).
+    const ordered = keysInOrder(ports.filter((p) => !(p in known)).map((p) => values[p]), (x, y) => compareValues(x, y, variantOrder(code), opts.ordered));
+    if (ordered === false) continue;
     const name = (n: number) => `_${n}`;
     const shown = (e: Expr): string => eshow(rn(e));
     const rn = (e: Expr): Expr => e.k === "var" && e.name!.startsWith("?") ? evar(name(+e.name!.slice(1))) as Expr : e.k === "call" ? { ...e, args: e.args!.map(rn) } : e;
@@ -4906,6 +4934,7 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
       ...tidy(left, values).map((e) => `${shown(e.lhs)} = ${shown(e.rhs)}`),
       ...everyWait(st).map((w) => w.k === "test" || w.k === "compute" ? `${w.text}(${w.args.map((a) => showTerm(deep(a, st))).join(", ")})` : w.k === "later" ? w.text : w.k),
     ].map(named);
+    if (ordered === undefined && !residual.length) residual.push("keys in order");
     answers++;
     yield { values, free: ports.filter((p) => hasVars(values[p])), residual };
   }

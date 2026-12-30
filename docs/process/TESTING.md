@@ -543,3 +543,9 @@ undo) on copies of examples; after each, a refused edit changed nothing, the kep
 check from scratch says, the saved files read back the same, and an undo gives back the program; two
 sequences from one start merge as merge-files.ts should. A broken law is cut down to the steps it needs
 and kept in the file's KEPT list, a todo naming its row. The Nightly's `seed` job runs it at the night's seed.
+I4004: ters/test/backwards-questions.ts makes small random calls and asks for the inputs from the result.
+A solved answer, run forward, must give the result, and a search that ends must have an answer the
+original inputs fit; ters/test/backwards-random.test.ts checks 40 at one seed. A rule missing from
+relate.ts mostly breaks neither, as the search just gives up or goes on, so the Nightly's `backwards` job
+(ters/test/backwards-reference.ts, ten minutes at the night's seed) also compares with the day-old main:
+an answer lost or a search that no longer ends is red, with the seed and the command that asks again.
