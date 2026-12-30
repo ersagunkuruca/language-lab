@@ -904,6 +904,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           // that is 0 is 0, not −0.
           if (e.fn === "int.mulSmall" && xs.length === 2) return `(${xs[0]} * ${xs[1]} + 0)`;
           if (e.fn === "int.remainderSmall" && xs.length === 2) return `((${xs[0]} % ${xs[1]} + ${xs[1]}) % ${xs[1]})`;
+          // By a positive whole number the program wrote, there is always an
+          // answer (I3010; tried, above, has the same).
+          if ((e.fn === "int.remainder" || e.fn === "int.quotient") && xs.length === 2 && e.args[1].k === "int" && e.args[1].v > 0n && e.args[1].v < 1n << 31n) return `R.${e.fn === "int.remainder" ? "remk" : "quov"}(${xs[0]}, ${e.args[1].v})`;
           // A builtin that is one JavaScript operator, printed as it (C170b).
           { const op = RT_INFIX[e.fn]; if (op && xs.length === 2) return `(${xs[0]} ${op} ${xs[1]})`; }
           // A map's `value at` where no answer leaves by onFail: checked as
