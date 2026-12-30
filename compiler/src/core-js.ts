@@ -34,7 +34,8 @@ import { callParts } from "./call-parts.ts";
 import { keptItems, pushedInOrder } from "./kept-items.ts";
 import { fieldRanges, intRanges } from "./int-ranges.ts";
 import { loopRecords } from "./loop-records.ts";
-import { boundedReads, COLUMN_READ, countedInts, keptArraysOf, keptColumns } from "./kept-arrays.ts";
+import { arrayFree, boundedReads, COLUMN_READ, countedInts, keptArraysOf, keptColumns } from "./kept-arrays.ts";
+import { openedArrays, QUIET_RT, type Opened } from "./open-arrays.ts";
 import { ownedArrays } from "./owned-arrays.ts";
 import { holders, ownPushes, ownedPerValue, sharedHolders } from "./holders.ts";
 import { columns } from "./columns.ts";
@@ -332,6 +333,8 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   // apply that may call back into its cycle runs it on the heap (R.aph):
   // `coded`, the functions an apply of a type may run (deepFuncs).
   const keptOf = keptArraysOf(ir);
+  // Those a loop that isn't one of these opens (open-arrays.ts).
+  const openedOf = (() => { const of = new Map<number, Opened | null>(); let free: boolean[] | undefined; return (i: number) => { let o = of.get(i); if (o === undefined) of.set(i, (o = envSet("NO_OPEN_ARRAYS") || keptOf(i).size ? null : openedArrays(ir, i, (free ??= arrayFree(ir, QUIET_RT))))); return o; }; })();
   const selfLoops = (e: SExpr, i: number): boolean => (e.k === "call" && e.fn === i && e.tail) || kidsOf(e).some((k) => selfLoops(k, i));
   const heapCodes = [...deep.keys()].filter((i) => [...coded.values()].some((s) => s.has(i)));
   const memo = envSet("NO_MEMO") ? new Set<number>() : memoFuncs(ir, new Set(deep.keys()));
@@ -353,7 +356,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       const counted = countedInts(ir, i), kept = keptOf(i);
       const rows = new Set(kept.values()).size - keptColumns(ir, i, kept).size;
       return [
-        ...(rows > 1 || counted ? [func(f, i, null, "written").replace(`function ${names[i]}(`, `function ${names[i]}$s(`)] : []),
+        ...(rows > 1 || counted || (openedOf(i)?.arrays.length ?? 0) > 1 ? [func(f, i, null, "written").replace(`function ${names[i]}(`, `function ${names[i]}$s(`)] : []),
         ...(counted && kept.size && boundedReads(ir, i, kept, counted) ? [func(f, i, null, "checked").replace(`function ${names[i]}(`, `function ${names[i]}$c(`)] : []),
       ];
     };
@@ -454,6 +457,10 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // Plain calls of functions with a heap copy on JavaScript's stack now,
     // and the heap runs (R.drive) that gave them room again (LIFTS).
     "let depth = 0, lifts = 0;",
+    // What an array read asks its array to be, and the buffer it reads
+    // (`ver.cur`, or `buf` when another version has it): by the names
+    // here, as asking R and a getter at each read was a fifth of Typeset.
+    "const AV$ = R.ArrayView;",
     // A part register holding a number is a slot of a Float64Array: a
     // number kept in a `let` the functions share is a heap number made
     // at each write (G30d: the glider's motes, 240 a tick, each giving
@@ -520,6 +527,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     const isColumns = (w: string) => [...kept].some(([j, v]) => v === w && columnsOf.has(j));
     const counted = loops && !cycle && mode !== "written" ? countedInts(ir, i) : null;
     const bounded = mode === "fast" && counted && keptLocals.size ? boundedReads(ir, i, keptLocals, counted) : null;
+    const opened = loops && !cycle && mode === "fast" ? openedOf(i) : null;
+    const waiting = new Map<number, [string, string]>();
+    const openView = (e: SExpr) => { const j = opened?.reads.get(e); return j === undefined ? undefined : `w${j}$`; };
     const keptOfArg = (x: SExpr) => { const j = x.k === "local" ? keptLocals.get(x.i) : undefined; return j === undefined ? undefined : kept.get(j); };
     // How a statement leaves when what it reads has no answer (C137c15): the
     // function gives FAIL, or the nearest attempt in it takes its
@@ -552,7 +562,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       // `item at` likewise (the flock's `first(cells item at k, else [])`
       // for each of a bird's 27 cells): its check in place, no try.
       if (b.k === "rt" && /^array\.at\.a\d+$/.test(b.fn) && b.args.length === 2 && !e.spent && !e.resumes && !b.args.some((x) => fails(x, ir.funcs))) {
-        const w = keptOfArg(b.args[0]);
+        const w = keptOfArg(b.args[0]) ?? openView(b);
         if (w && bounded) {
           pre.push(`${d}${local(e.res)} = ${keptItem(w, ex(b.args[1], pre, d))};`);
           return "true";
@@ -563,7 +573,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           return ok;
         }
         const x = ex(b.args[0], pre, d), k = ex(b.args[1], pre, d), a = temp(), j = temp(), ok = temp();
-        pre.push(`${d}const ${a} = ${x} instanceof R.ArrayView ? ${x} : R.arrayView(${x}), ${j} = ${k};`, `${d}const ${ok} = Number.isInteger(${j}) && ${j} >= 0 && ${j} < ${a}.n;`, `${d}if (${ok}) ${local(e.res)} = ${a}.buf.items[${a}.start + ${j}];`);
+        pre.push(`${d}const ${a} = ${x} instanceof AV$ ? ${x} : R.arrayView(${x}), ${j} = ${k};`, `${d}const ${ok} = Number.isInteger(${j}) && ${j} >= 0 && ${j} < ${a}.n;`, `${d}if (${ok}) ${local(e.res)} = (${a}.ver.cur ?? ${a}.buf).items[${a}.start + ${j}];`);
         return ok;
       }
       const ok = temp(), label = temp(), [save, back] = keep();
@@ -879,15 +889,15 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
             // contraction sum reads through it): past the end, the
             // runtime's, which has no answer there.
             const m = /^array\.(get|length|at)\.a\d+$/.exec(e.fn);
-            if (m && xs.length === (m[1] === "length" ? 1 : 2) && (m[1] !== "at" || keptOfArg(e.args[0]))) {
+            if (m && xs.length === (m[1] === "length" ? 1 : 2) && (m[1] !== "at" || keptOfArg(e.args[0]) || openView(e))) {
               const named = (x: string) => { if (/^[\w$]+$/.test(x)) return x; const t = temp(); pre.push(`${d}const ${t} = ${x};`); return t; };
-              const a = named(xs[0]), w = keptOfArg(e.args[0]);
+              const a = named(xs[0]), w = keptOfArg(e.args[0]) ?? openView(e);
               if (w && m[1] === "length") return `${w}n`;
               if (w && bounded) return keptItem(w, named(xs[1]));
               if (w) { const j = named(xs[1]); return `(${j} >= 0 && ${j} < ${w}n ? ${keptItem(w, j)} : ${rtName(e.fn)}(${a}, ${j}))`; }
-              if (m[1] === "length") return `(${a} instanceof R.ArrayView ? ${a}.n : ${rtName(e.fn)}(${a}))`;
+              if (m[1] === "length") return `(${a} instanceof AV$ ? ${a}.n : ${rtName(e.fn)}(${a}))`;
               const j = named(xs[1]);
-              return `(${a} instanceof R.ArrayView && ${j} >= 0 && ${j} < ${a}.n ? ${a}.buf.items[${a}.start + ${j}] : ${rtName(e.fn)}(${a}, ${j}))`;
+              return `(${a} instanceof AV$ && ${j} >= 0 && ${j} < ${a}.n ? (${a}.ver.cur ?? ${a}.buf).items[${a}.start + ${j}] : ${rtName(e.fn)}(${a}, ${j}))`;
             }
           }
           // Small Ints' product and remainder (int-ranges.ts): a product
@@ -1013,6 +1023,11 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           if (!quiet(e.value)) out.push(`${d}${ex(e.value, out, d)};`);
           return [...out, ...block(e.body, to, d)];
         }
+        // A write that waits for the round's end (open-arrays.ts).
+        if (opened?.writes.has(e.value) && opened.steps.get(e.i) === e.value) {
+          waiting.set(e.i, writeAt(e.value, out, d));
+          return [...out, ...block(e.body, to, d)];
+        }
         const v = slot(e.value, out, d);
         if (v !== local(e.i)) out.push(`${d}${local(e.i)} = ${v};`);
         return [...out, ...block(e.body, to, d)];
@@ -1031,6 +1046,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       if (to === "return" && e.k === "call" && e.fn === i && e.tail) {
         // The loop's next round: every new value computed before any is set.
         // A parameter passed on as it is stays as it is.
+        if (opened) return nextOpened(opened, e, out, d);
         const xs = e.args.map((a) => ex(a, out, d)), ts = xs.map((x, j) => (x === local(j) ? null : temp()));
         xs.forEach((x, j) => { if (ts[j]) out.push(`${d}const ${ts[j]} = ${x};`); });
         ts.forEach((t, j) => { if (t) out.push(`${d}${local(j)} = ${t};`); });
@@ -1038,6 +1054,34 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       }
       const x = ex(e, out, d);
       return [...out, ...(to === "return" ? [`${d}return ${last(x)};`] : x === to.set ? [] : [`${d}${to.set} = ${x};`])];
+    }
+    // The same of a loop that opens its arrays (open-arrays.ts): on with
+    // them as they are, or from where they are opened. A write in a buffer
+    // comes last, every other new value worked out.
+    function writeAt(a: SExpr, out: string[], d: string): [string, string] {
+      const at = temp(), x = temp(), [, k, v] = (a as { args: SExpr[] }).args;
+      out.push(`${d}const ${at} = ${ex(k, out, d)};`);
+      out.push(`${d}const ${x} = ${ex(v, out, d)};`);
+      return [at, x];
+    }
+    function nextOpened(o: Opened, e: Extract<SExpr, { k: "call" }>, out: string[], d: string): string[] {
+      const on = o.on.has(e), sets: string[] = [], writes: string[] = [];
+      e.args.forEach((a, j) => {
+        const was = a.k === "local" ? waiting.get(a.i) : undefined;
+        if (was || (a.k === "rt" && o.writes.has(a))) {
+          const w = `w${j}$`, [at, x] = was ?? writeAt(a, out, d), int = ["int", "int32"].includes((f.params[j] as AType).item as string), fn = was ? o.steps.get((a as { i: number }).i)!.fn : (a as { fn: string }).fn;
+          writes.push(`${d}if (${w}o && ${at} >= 0 && ${at} < ${w}n && Number.isInteger(${at}) && (!${w}y || (typeof ${x} === "number" && (${x} & 255) === ${x}${int ? "" : ` && !Object.is(${x}, -0)`}))) ${w}b[${w}s + ${at}] = ${x};`,
+            `${d}else { ${local(j)} = ${rtName(fn)}(${local(j)}, ${at}, ${x}); moved = true; }`);
+          return;
+        }
+        const x = ex(a, out, d);
+        if (x === local(j)) return;
+        const t = temp();
+        out.push(`${d}const ${t} = ${x};`);
+        sets.push(`${d}${local(j)} = ${t};`);
+      });
+      const again = !on ? [`${d}continue open;`] : writes.length ? [`${d}if (moved) continue open;`, `${d}continue;`] : [`${d}continue;`];
+      return [...out, ...(writes.length ? [`${d}let moved = false;`] : []), ...writes, ...sets, ...again];
     }
     // A heap copy's value that is a call's: the call made in its place by
     // R.drive (I751), so a chain of such calls (a handler's cases each
@@ -1093,7 +1137,12 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // each, every round: the flock's sums over a cell's birds, half its
     // bytes. `+x` is x for a number.
     const numbered = loops ? f.params.flatMap((t, j) => (kindOf(t) === "num" && used.has(j) ? [`  ${params[j]} = +${params[j]};`] : [])) : [];
-    const body = [...inPlace, ...views, ...numbered, ...(loops ? ["  for (;;) {", ...spend("    "), ...block(f.body, "return", "    "), "  }"] : [...spend("  "), ...block(f.body, "return", "  ")])];
+    const opens = !opened ? [] : [
+      ...opened.arrays.map((j) => { const w = `w${j}$`, p = params[j]; return `    const ${w} = ${p} instanceof R.ArrayView ? ${p} : R.arrayView(${p}), ${w}b = ${w}.buf.items, ${w}s = ${w}.start, ${w}n = ${w}.n${opened.written.has(j) ? `, ${w}o = ${w} === ${p} && !${w}.ver.shared && !${w}.rest && !${w}.f, ${w}y = ${w}b instanceof Uint8Array` : ""};`; }),
+      ...(opened.arrays.length > 1 ? [`    if (!(${opened.arrays.map((j) => `w${j}$.ver.cur`).join(" && ")})) return ${names[i]}$s(${params.join(", ")});`] : []),
+    ];
+    const body = opened ? [...inPlace, ...views, ...numbered, "  open: for (;;) {", ...opens, "    for (;;) {", ...spend("      "), ...block(f.body, "return", "      "), "    }", "  }"]
+      : [...inPlace, ...views, ...numbered, ...(loops ? ["  for (;;) {", ...spend("    "), ...block(f.body, "return", "    "), "  }"] : [...spend("  "), ...block(f.body, "return", "  ")])];
     // A number's local starts as 0 (C394): one set only where an attempt
     // answers (`if (ok) l2 = items[k]`) held undefined until then, so V8
     // kept it as any value and made a heap number of each Float64 put in

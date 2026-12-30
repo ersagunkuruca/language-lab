@@ -243,6 +243,8 @@ export const replaceOwned = (a: ArrayValue, i: I.Int, x: unknown): ArrayView => 
   const b = t.cur;
   if (b.items instanceof Uint8Array && !isByte(x)) b.items = Array.from(b.items);
   b.items[v.start + k] = x;
+  const was = v as unknown as { f: unknown };
+  if (was.f) was.f = null;
   return v;
 };
 export const itemsIn = (a: ArrayValue): unknown[] => { const v = arrayView(a); return v.buf.items.slice(v.start, v.start + v.n); };
