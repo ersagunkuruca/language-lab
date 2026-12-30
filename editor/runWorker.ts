@@ -35,6 +35,8 @@ import type { PictureAsk, PictureSays } from "./pictureAsk.ts";
 import type { CheckAsk, CheckSays } from "./checkAsk.ts";
 import type { TraceAsk, TraceSays } from "./traceAsk.ts";
 import { unflatten } from "./flatValues.ts";
+import { FIRST_MS, type FirstAsk, type FirstSays } from "./firstAsk.ts";
+import { argText, runFrom } from "./mainRun.ts";
 import type { RunCodeAsk, RunCodeSays } from "./runCodeAsk.ts";
 import { trace } from "../ters/src/lang/trace.ts";
 import { OutOfSteps, type Value } from "../ters/src/lang/run.ts";
@@ -95,10 +97,36 @@ let lastWhere: Code | null = null;
 // check and what the search worked out of it are kept, by its code (I9004).
 let lastSearch: { key: string; code: Code } | null = null;
 
+// What main first called each function with, in the program asked about last
+// (firstAsk.ts, I4001).
+let lastFirst: { key: string; code: Code; info: Info; got: Map<Id, Value[]>; copies: Map<Id, Id>; whole: boolean } | null = null;
+// main run until it calls `want`, or for its whole time once: a function it
+// didn't reach then isn't looked for again.
+function reached(given: SentCode, names: Names, pins: Pins, main: Id, want: Id): NonNullable<typeof lastFirst> {
+  const key = askKey(given, names, pins, []);
+  setDisplayNames(names);
+  setProgramPins(pins);
+  if (lastFirst?.key !== key) { const code = receivedCode(given); lastFirst = { key, code, info: infer(code, names), got: new Map(), copies: new Map(), whole: false }; }
+  const f = lastFirst;
+  if (f.got.has(want) || f.whole) return f;
+  const rest = runFrom(f.code, f.info, main, [], [NO_LIMIT, FIRST_MS, FIRST_MS], f.got, f.copies, { cut: false }, (l) => l === want, PIECE_MS);
+  if (rest) for (const _ of rest);
+  f.whole = !f.got.has(want);
+  return f;
+}
+
+// Steps that never run out. Infinity asks for the time at every step
+// (run-values.ts spendStep), four times as slow on Liquid.
+const NO_LIMIT = 1e12;
+// The longest one handler or view runs: a frame of Liquid's takes over 40 s
+// in the evaluator, and what is pressed after it is reached all the same.
+const PIECE_MS = 250;
+const MOST_SHOWN = 200_000;
+
 // The run's log of the world's answers (worldlog.ts), sent with its end.
 let answers: LogEntry[] | null = null, paused = false;
 // The whole log, writes and bytes too, so Run again can answer from it.
-const post = (m: RunSays | Found | CompileSays | WhereSays | ChoicesSays | TestSays | PictureSays | CheckSays | TraceSays | RunCodeSays) => (self as unknown as Worker).postMessage(answers && ("done" in m || ("error" in m && "files" in m)) ? { ...m, answers, ...(paused ? { paused: true } : {}) } : m);
+const post = (m: RunSays | Found | CompileSays | WhereSays | ChoicesSays | TestSays | PictureSays | CheckSays | TraceSays | RunCodeSays | FirstSays) => (self as unknown as Worker).postMessage(answers && ("done" in m || ("error" in m && "files" in m)) ? { ...m, answers, ...(paused ? { paused: true } : {}) } : m);
 
 // Standard input typed into Run's box (I168), read as `ters run` reads a
 // pipe (world.ts): read input takes the rest, read line a line at a time
@@ -159,7 +187,7 @@ function paint(m: PaintAsk) {
   void painting?.then((c) => { const got = paintRows(c.colourAt, m.rows); (self as unknown as Worker).postMessage(got, [got.data.buffer]); }).catch(failed);
 }
 
-type Ask = RunAsk | WarmAsk | BackAsk | CompileAsk | WhereAsk | ChoicesAsk | TestAsk | PictureAsk | CheckAsk | TraceAsk | RunCodeAsk;
+type Ask = RunAsk | WarmAsk | BackAsk | CompileAsk | WhereAsk | ChoicesAsk | TestAsk | PictureAsk | CheckAsk | TraceAsk | RunCodeAsk | FirstAsk;
 export type KeepShippedAsk = { keepShipped: string };
 let reading: Promise<void> | null = null;
 function onAsk(e: MessageEvent<Ask | PaintAsk | KeepShippedAsk>) {
@@ -225,11 +253,18 @@ function answer(e: MessageEvent<Ask>) {
   }
   // Values on the wires, for as long as the graph waits (traceAsk.ts, E319e).
   if ("traceValues" in e.data) {
-    const { names, pins, def, ms, slow, copied, title, files } = e.data, args = unflatten(e.data.args);
+    const { names, pins, def, ms, slow, copied, title, files, mains } = e.data;
+    let args = unflatten(e.data.args);
     try {
       setDisplayNames(names);
       setProgramPins(pins);
-      const code = receivedCode(e.data.code), info = infer(code, names);
+      const f = mains && reached(e.data.code, names, pins, mains.main, mains.want);
+      if (f) {
+        const passed = f.got.get(mains.want), given = args;
+        if (!passed) return post({ error: "main didn't get as far as calling it" });
+        args = mains.at.map((i) => (i === null ? given.shift()! : passed[i]));
+      }
+      const code = f?.code ?? receivedCode(e.data.code), info = f?.info ?? infer(code, names);
       const kept = new Map(files);
       const store: Store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); }, get length() { return kept.size; }, key: (i) => [...kept.keys()][i] ?? null };
       let end = 0;
@@ -245,10 +280,22 @@ function answer(e: MessageEvent<Ask>) {
       };
       const shown = (v: Value): [string, string, string | null] => [show(v, true), show(v), kind(v)];
       const onWire = (v: Value): [string, string, string | null] => [startOf(show, v, ON_WIRE, true), startOf(show, v, ON_WIRE), kind(v)];
-      return post({ values: [...tr.values].map(([id, v]) => [id, onWire(v)]), ...(tr.result !== undefined ? { result: shown(tr.result) } : {}), ...(tr.error ? { error: tr.error } : {}) });
+      // main's own values can be far longer than anyone reads (7 MB of grains,
+      // seconds to write): the result's text stops at MOST_SHOWN there.
+      const result = (v: Value): [string, string, string | null] => (mains ? [startOf(show, v, MOST_SHOWN, true), startOf(show, v, MOST_SHOWN), kind(v)] : shown(v));
+      return post({ values: [...tr.values].map(([id, v]) => [id, onWire(v)]), ...(tr.result !== undefined ? { result: result(tr.result) } : {}), ...(tr.error ? { error: tr.error } : {}) });
     } catch (err) {
       return post({ error: (err as Error).message });
     }
+  }
+  // What main first calls a function with, for a main too slow for the
+  // editor's own look (firstAsk.ts, I4001).
+  if ("firstCalls" in e.data) {
+    const { names, pins, main, want } = e.data;
+    try {
+      const f = reached(e.data.code, names, pins, main, want), copy = f.copies.get(want);
+      return post({ want, texts: f.got.get(want)?.map((v) => argText(v, f.code, names)) ?? null, ...(copy ? { copy } : {}) });
+    } catch { return post({ want, texts: null }); }
   }
   // A program's whole check, its groups sent back (checkAsk.ts, E319g).
   if ("wholeCheck" in e.data) {

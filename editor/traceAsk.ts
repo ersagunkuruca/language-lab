@@ -13,9 +13,19 @@ import { sendCode, type SentCode } from "./runCode.ts";
 import { ShownText } from "./shown.ts";
 import type { Flat } from "./flatValues.ts";
 
-export type TraceAsk = { traceValues: true; code: SentCode; names: Names; pins: Pins; def: Id; args: Flat; ms: number; slow: string; copied: boolean; title: string; files: [string, string][] };
+export type TraceAsk = { traceValues: true; code: SentCode; names: Names; pins: Pins; def: Id; args: Flat; ms: number; slow: string; copied: boolean; title: string; files: [string, string][]; mains?: MainsArgs };
+// Which inputs are main's own, kept in the worker (firstAsk.ts, I4001): for
+// each input its place in main's call of `want`, or null for the next of `args`.
+export type MainsArgs = { main: Id; want: Id; at: (number | null)[] };
 type Shown = [string, string, string | null];
 export type TraceSays = { values: [Id, Shown][]; result?: Shown; error?: { id: Id; message: string } } | { error: string };
+
+// What the worker answered, as a trace of `def`.
+export function traceOf(def: Id, s: TraceSays): Trace {
+  const text = ([t, p, k]: Shown) => new ShownText(t, p, k) as unknown as Value;
+  if (!("values" in s)) return { values: new Map(), error: { id: def, message: (s as { error: string }).error } };
+  return { values: new Map(s.values.map(([id, v]) => [id, text(v)])), ...(s.result ? { result: text(s.result) } : {}), ...(s.error ? { error: s.error } : {}) };
+}
 
 export type Tracing = { done: Promise<Trace>; stop(): void };
 
@@ -24,12 +34,7 @@ export function traceInWorker(a: { code: Code; names: Names; pins: Pins; def: Id
   let end: (t: Trace) => void = () => {};
   const done = new Promise<Trace>((ok) => { end = ok; });
   const finish = (t: Trace) => { w.terminate(); end(t); end = () => {}; };
-  const text = ([t, p, k]: Shown) => new ShownText(t, p, k) as unknown as Value;
-  w.onmessage = (e: MessageEvent<TraceSays>) => {
-    const s = e.data;
-    if (!("values" in s)) return finish({ values: new Map(), error: { id: a.def, message: (s as { error: string }).error } });
-    finish({ values: new Map(s.values.map(([id, v]) => [id, text(v)])), ...(s.result ? { result: text(s.result) } : {}), ...(s.error ? { error: s.error } : {}) });
-  };
+  w.onmessage = (e: MessageEvent<TraceSays>) => finish(traceOf(a.def, e.data));
   w.onerror = (e) => { e.preventDefault(); finish({ values: new Map(), error: { id: a.def, message: e.message || "the values' worker failed" } }); };
   const prefix = `lab:${a.title}:`, files: [string, string][] = [];
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith(prefix)) files.push([k, localStorage.getItem(k)!]); } } catch { /* no storage */ }
