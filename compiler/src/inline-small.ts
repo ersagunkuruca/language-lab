@@ -167,11 +167,15 @@ export function inlineCalls(ir: CoreIR, divergent: (i: number) => boolean, cycle
         if (!cycle && (!can[r.fn] || reach[r.fn].has(fi))) return r;
         const g = ir.funcs[r.fn];
         if (sites.get(r.fn) !== 1) return r;
-        const at = g.locals.map((t) => f.locals.push(t) - 1);
+        // Natively, an input given a local as it is, is that local (I2027), so
+        // what reads the loop's own inputs after this sees them read and
+        // stepped (untagged-ints.ts). Each is set only as a round starts.
+        const same = r.args.map((v, j) => cycle && cycles && v.k === "local" && f.locals[v.i] === g.locals[j]);
+        const at = g.locals.map((t, j) => (same[j] ? (r.args[j] as { i: number }).i : f.locals.push(t) - 1));
         changed++;
         let body = mapLocals(r.tail ? g.body : untail(g.body), (i) => at[i]);
         if (cycle && divergent(r.fn)) body = { k: "let", i: f.locals.push("f64") - 1, value: { k: "rt", fn: "step.taken", args: [] }, body };
-        return r.args.reduceRight<SExpr>((b, value, j) => ({ k: "let", i: at[j], value, body: b }), body);
+        return r.args.reduceRight<SExpr>((b, value, j) => (same[j] ? b : { k: "let", i: at[j], value, body: b }), body);
       };
       const was = changed;
       const body = put(f.body);

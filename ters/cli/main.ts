@@ -97,6 +97,7 @@ const { checkedOnce } = compiles ? await import("../../compiler/src/checked-once
 const { untaggedLoops, untaggedFunctions } = compiles ? await import("../../compiler/src/untagged-ints.ts") : ({} as typeof import("../../compiler/src/untagged-ints.ts"));
 const { earlyAnd } = compiles ? await import("../../compiler/src/early-and.ts") : ({} as typeof import("../../compiler/src/early-and.ts"));
 const { copiedArrays } = compiles ? await import("../../compiler/src/written-arrays.ts") : ({} as typeof import("../../compiler/src/written-arrays.ts"));
+const { answering } = compiles ? await import("../../compiler/src/answering.ts") : ({} as typeof import("../../compiler/src/answering.ts"));
 const { rangeChoices, rangeArrays } = compiles ? await import("../../compiler/src/range-choices.ts") : ({} as typeof import("../../compiler/src/range-choices.ts"));
 const { parallelColumnMaps } = compiles ? await import("../../compiler/src/par-columns.ts") : ({} as typeof import("../../compiler/src/par-columns.ts"));
 const { intoAsSets, ownedRecords } = compiles ? await import("../../compiler/src/owned-records.ts") : ({} as typeof import("../../compiler/src/owned-records.ts"));
@@ -407,6 +408,8 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
     // makes a last call a jump only where the one called takes no more on
     // the stack than its caller was given, so fannkuch's three kept a frame
     // a round and ran out of stack.
+    // (Which of them may have no answer is asked of what they do, I2027.)
+    if (!process.env.NO_ANSWERING) answering(lowered);
     if (!process.env.NO_INLINE_CALLS) inlineCalls(lowered, () => false, true);
     // And a small function replacing items of a loop's array, in that loop
     // (I2003).
