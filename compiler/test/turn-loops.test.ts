@@ -1,9 +1,9 @@
-// I2027: functions that call each other in turn are one loop in C, though
-// each may run for ever as far as its type says: whether one may have no
-// answer is asked of what it does (answering.ts), and the loop's inputs are
-// read as they are, so its count is a plain number and its reads are in
-// place. One in such a circle that does fail, and one whose budget runs
-// out, still have no answer, as the evaluator says.
+// I2027, I2030: functions that call each other in turn are one loop, in C and
+// in JavaScript, though each may run for ever as far as its type says.
+// Whether one may have no answer is asked of what it does (answering.ts). In
+// C the loop's inputs are read as they are, so its count is a plain number
+// and its reads are in place. One in such a circle that does fail, and one
+// whose budget runs out, still have no answer, as the evaluator says.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -18,7 +18,7 @@ const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 type Def = [string, string[], string];
 // The program of these definitions, natively and in JavaScript as the
 // evaluator has it: what it prints, and its C where there is a compiler.
-function agreed(name: string, defs: Def[]): { out: string; c?: string } {
+function agreed(name: string, defs: Def[]): { out: string; js: string; c?: string } {
   const dir = join(mkdtempSync(join(tmpdir(), "turn-loops-")), name);
   mkdirSync(dir);
   writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
@@ -32,13 +32,16 @@ function agreed(name: string, defs: Def[]): { out: string; c?: string } {
   run(process.execPath, [lab, "compile", dir, "-o", js]);
   assert.equal(run(process.execPath, [js, "abc"]), out);
   const native = spawnSync(process.execPath, [lab, "native", dir, "-o", p], { encoding: "utf8" });
-  if (native.status !== 0) { assert.match(native.stderr, /no C compiler|cc: not found/, native.stderr); return { out }; }
+  if (native.status !== 0) { assert.match(native.stderr, /no C compiler|cc: not found/, native.stderr); return { out, js: readFileSync(js, "utf8") }; }
   assert.equal(run(p, ["abc"]), out);
-  return { out, c: readFileSync(p + ".c", "utf8") };
+  return { out, js: readFileSync(js, "utf8"), c: readFileSync(p + ".c", "utf8") };
 }
 
+// The program's functions that go on as generators once they are deep.
+const turns = (js: string) => (js.match(/^\s*function\* f\d+\$h\(/gm) ?? []).length;
+
 test("functions calling each other in turn are one loop natively, and fail where they do", () => {
-  const { out, c } = agreed("turns", [
+  const { out, js, c } = agreed("turns", [
     // The highest and where it is: looked at, then taken or passed by.
     ["looked", ["xs", "at", "best", "where"], "if not (at < array length(xs)) then best * 1000 + where else weighed(xs, at, best, where, first(item at(xs, at), else 0))"],
     ["weighed", ["xs", "at", "best", "where", "x"], "if best < x then taken(xs, at, x) else looked(xs, at + 1, best, where)"],
@@ -49,6 +52,8 @@ test("functions calling each other in turn are one loop natively, and fail where
     ["main", ["arguments"], 'more = length(join all(arguments, "")); up = array of(map(range(40), (i) => remainder(i * 7 + more, 31))); down = array of(map(range(9), (i) => 5 - i)); print(join all(map([looked(up, 0, 0 - 1, 0), looked(down, 0, 0, 0), looked(up, 2 ^ 70, 4, 2), looked(up, 0, 2 ^ 70, 7), first(added(up, 0, 0), else 0 - 7), first(added(down, 0, 0), else 0 - 7), first(added(down, 0 - 4, 2 ^ 80), else 0 - 7)], show), " "))'],
   ]);
   assert.match(out, / -7 -7$/m);
+  // (I2030: each round was a call, and past a depth a generator resumed.)
+  assert.equal(turns(js), 2, "in JavaScript only the two of which one may fail call each other");
   if (c) {
     assert.match(c, /static \w+ lab_looked_counted\w*\(/, "one loop, its place counted plainly");
     assert.doesNotMatch(c, /= lab_looked\w*\([^\n]*\);\n\s*if \(lab_st\)/, "no call of it is asked whether it has an answer");
