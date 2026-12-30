@@ -666,6 +666,36 @@ async function searchKept() {
   await p.close();
 }
 
+// An input a search leaves open says "any" only where every value fits it,
+// in the other answers too (I4005). This gives 2 for every k and an other
+// like it where spare isn't 3, and where it is, for every k but 2: it said
+// any for all of them.
+async function openInputs() {
+  where = "inputs a search leaves open";
+  const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator(".nav-row", { hasText: "+ New definition" }).click();
+  await p.locator('[data-panel="node"]').click();
+  await p.locator("#f-def-name").fill("two keys"); await p.locator("#f-def-inputs").fill("k, spare, other");
+  await p.locator("button", { hasText: "Create" }).click();
+  await p.locator(".blocks-wrap .hole").first().click();
+  await p.locator(".palette .opt").first().waitFor({ timeout: 15000 });
+  await p.locator("#f-query").fill("if spare = 3 then map size(as map([(k, 1), (2, 5)])) else if other = k then 2 else 1"); await p.waitForTimeout(500); await p.keyboard.press("Enter"); await p.waitForTimeout(800);
+  // Asked for every input, the result given.
+  for (const i of [3, 0, 1, 2]) { await p.locator('.port-row input[type="checkbox"]').nth(i).click(); await p.waitForTimeout(50); }
+  const result = p.locator('.port-row.known input[type="text"]').first();
+  await result.fill("2"); await result.dispatchEvent("change"); await p.waitForTimeout(50);
+  const isSearch = (a: unknown) => !!a && typeof a === "object" && "backwards" in a;
+  const w = p.workers.filter((x) => x.asked.some(isSearch)).at(-1);
+  if (w) for (const m of await inWorker(w.asked.findLast(isSearch))) w.onmessage?.({ data: m });
+  await p.waitForTimeout(50);
+  const rows = (await p.locator(".port-row").allInnerTexts()).slice(0, 3).map((t) => t.replace(/\s+/g, " ").trim());
+  const others = (await p.locator(".alts li").allInnerTexts()).map((t) => t.trim());
+  if (JSON.stringify([rows, others]) !== '[["kany","sparesome","other= k"],["k some, spare 3, other any"]]') errors.push(`${where}: the panel says ${JSON.stringify([rows, others])}`);
+  await p.close();
+}
+
 // The outline's `draw item` opened first (I9007): its example item is a row
 // of the page main draws, which the page's own buttons then delete, so the
 // value is copied as it's caught. Held as a view, it took the editor away.
@@ -1031,12 +1061,12 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, openInputs, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs"],
-  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
+  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];
 const grouped = GROUPS.flat();

@@ -4762,6 +4762,9 @@ export interface Answer {
   // with unknowns in it, and `free` says so.
   values: Record<string, Term>;
   free: string[];
+  // Those of `free` that what is left over is about: not every value of
+  // one fits, or may not (I4005). Any value of the others does.
+  held: string[];
   // Constraints left over: equations the solver couldn't finish, checks
   // waiting for a value. Printed with unknowns as _1, _2, …
   residual: string[];
@@ -4935,8 +4938,15 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
       ...everyWait(st).map((w) => w.k === "test" || w.k === "compute" ? `${w.text}(${w.args.map((a) => showTerm(deep(a, st))).join(", ")})` : w.k === "later" ? w.text : w.k),
     ].map(named);
     if (ordered === undefined && !residual.length) residual.push("keys in order");
+    // The unknowns what is left speaks of, or null where it may be of any.
+    const spoken = (): Set<number> | null => {
+      const eqs = left.length > TIDY_AT ? left : tidied(left, values).eqs, reads = everyWait(st).map(waitReads);
+      if (ordered === undefined || reads.includes(null)) return null;
+      return new Set(unknownsIn([...eqs.flatMap((e) => [...varsOf(e.lhs), ...varsOf(e.rhs)]).filter((x) => x.startsWith("?")).map((x) => new LVar(+x.slice(1))), ...(reads as Term[][]).flat()], st));
+    };
+    const free = ports.filter((p) => hasVars(values[p])), of = residual.length && free.length ? spoken() : new Set<number>();
     answers++;
-    yield { values, free: ports.filter((p) => hasVars(values[p])), residual };
+    yield { values, free, held: free.filter((p) => !of || unknownsIn([values[p]], st).some((n) => of.has(n))), residual };
   }
   if (read && !answers) opts.stuck!(read);
 }
