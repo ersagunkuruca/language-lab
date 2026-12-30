@@ -88,10 +88,12 @@ const TOP: V = { k: "top" };
 const NUM: V = { k: "num", zero: false };
 const DEPTH = 60;
 
-const libId = (name: string): Id | undefined => Object.keys(LIBRARY.names).find((id) => LIBRARY.names[id] === name && LIBRARY.code.nodes[id]?.kind === "def");
+// The library's first definition of each of these names.
+const cliffordIds = new Map<string, Id>();
+for (const id of Object.keys(LIBRARY.names)) { const n = LIBRARY.names[id]; if (n.startsWith("clifford ") && !cliffordIds.has(n) && LIBRARY.code.nodes[id]?.kind === "def") cliffordIds.set(n, id); }
 const CL: Record<string, Id | undefined> = Object.fromEntries(
   ["algebra", "product", "outer", "inner", "regressive", "reverse", "involute", "dual", "undual", "versor inverse", "sandwich", "reflect", "project", "exp", "grade", "part", "with part"]
-    .map((n) => [n, libId(`clifford ${n}`)]),
+    .map((n) => [n, cliffordIds.get(`clifford ${n}`)]),
 );
 const byId = new Map(Object.entries(CL).flatMap(([n, id]) => (id ? [[id, n] as const] : [])));
 // The program's own definitions that are one of those by what they are,

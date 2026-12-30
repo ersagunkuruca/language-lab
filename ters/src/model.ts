@@ -1246,13 +1246,15 @@ export function parentLookup(code: Code): (id: Id) => Id | undefined {
     return (id) => { const p = mine.get(id); if (p !== undefined) return p; const q = b.get(id); return q !== undefined && !own.has(q) ? q : undefined; };
   }
   // A base itself derived (a program on the library's layer, the base of
-  // a palette's fillings) is looked up through its own base in turn.
-  let under = parentsKept.get(from.base);
-  if (!under) parentsKept.set(from.base, (under = parentLookup(from.base)));
+  // a palette's fillings) is looked up through its own base in turn, once
+  // one of its nodes is asked for (every library node's parent took 80 ms
+  // of a cold `ters check`, which asked for none).
+  const base = from.base;
+  let under = parentsKept.get(base);
   const mine = new Map<Id, Id>();
   for (const id of from.changed) { const n = code.nodes[id]; if (n) for (const c of children(n)) mine.set(c, id); }
-  const below = under;
-  return (id) => { if (mine.has(id)) return mine.get(id); const p = below(id); return p !== undefined && !from.changed.has(p) ? p : undefined; };
+  const below = (id: Id) => { if (!under) parentsKept.set(base, (under = parentLookup(base))); return under(id); };
+  return (id) => { if (mine.has(id)) return mine.get(id); if (base.nodes[id] === undefined) return undefined; const p = below(id); return p !== undefined && !from.changed.has(p) ? p : undefined; };
 }
 // The refs to f in a version and those under it, each version's own read
 // once. In no set order, and one a version hides may be named still: read
