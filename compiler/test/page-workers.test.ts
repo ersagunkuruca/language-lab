@@ -72,8 +72,9 @@ test("a map in a page's handler goes to the page's workers and draws the picture
   const inTurn: string[] = [];
   for (let n = 1; n <= 3; n++) { alone.draw(); await alone.drawn(1000 * n); inTurn.push(alone.picture()); }
 
-  const page = open(script, 3);
-  // The first draw runs here, timed, and starts the workers.
+  // The first draw runs here, timed, and starts the workers (by a fast
+  // clock: on a quick machine it took too little to be worth them).
+  const page = open(script, 3, [], 50);
   page.draw();
   await page.drawn(1000);
   assert.equal(page.picture(), inTurn[0]);
