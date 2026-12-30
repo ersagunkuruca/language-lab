@@ -35,7 +35,7 @@
 
 import { FN } from "../../../invertible/src/expr.js";
 import type { Code, Id, Node, NodeData, NodeOf } from "../model.ts";
-import { children, copyNodes, freshId, isCall, nodesOfKind, ownerOfTypeParts, refsTo, type Call } from "../model.ts";
+import { children, copyNodes, isCall, nodesOfKind, ownerOfTypeParts, refsTo, type Call } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { impl } from "../prelude.ts";
 import { LIBRARY } from "./library.ts";
@@ -45,6 +45,7 @@ import { tuplePart, tupleVariant } from "./std-values.ts";
 import { ARRAY, NUMBER, type Type } from "./types.ts";
 import type { Info } from "./infer.ts";
 import { NotDifferentiable } from "./derive.ts";
+import { makeNodes } from "./make-nodes.ts";
 
 interface SolverTree { k: "num" | "var" | "call"; v?: number; name?: string; f?: string; args?: SolverTree[] }
 const PRIMS = FN as unknown as Record<string, { d: ((args: SolverTree[]) => SolverTree)[] }>;
@@ -114,9 +115,8 @@ export function pullbacker(code: Code, names: Names = {}, origin: (id: Id) => Id
     return !!body && origin(body) === (LIBRARY.code.nodes[lib(name)] as NodeOf<"def">).body;
   };
   const nodes = code.nodes;
-  const add = (n: NodeData): Id => { const id = freshId(); nodes[id] = { id, ...n } as never; return id; };
+  const { add, ref } = makeNodes(nodes);
   const binder = () => add({ kind: "binder" });
-  const ref = (target: Id) => add({ kind: "ref", target });
   const call = (fn: Id, ...args: Id[]) => add({ kind: "call", fn: ref(fn), args });
   const num = (v: number) => add(generic ? { kind: "lit", value: v } : { kind: "lit", value: v, of: NUMBER });
   // An operation of the primitive table at the slopes' number.
@@ -999,7 +999,7 @@ export function expandArrayGradients(code: Code, names: Names, info: Info, only?
     if (lam) { /* made */ } else if (value && !(lambdaOf(out, f) && overArray(id))) {
       // f(q) and gradient(f)(q), f written twice (a definition's name, or
       // the function written there copied).
-      const add = (d: NodeData): Id => { const x = freshId(); out.nodes[x] = { id: x, ...d } as never; return x; };
+      const { add } = makeNodes(out.nodes);
       const fn = () => (out.nodes[f]?.kind === "lambda" ? pb.copied(f) : add({ kind: "ref", target: (out.nodes[f] as NodeOf<"ref">).target }));
       const q = add({ kind: "binder" }), at = () => add({ kind: "ref", target: q });
       const grad = add({ kind: "call", fn: add({ kind: "call", fn: add({ kind: "ref", target: over(id)?.of === NUMBER ? S.derivative : S.gradient }), args: [fn()] }), args: [at()] });

@@ -23,12 +23,12 @@
 // aren't all listed.
 
 import type { Code, Id, Node, NodeOf } from "../model.ts";
-import { nodesWhere, freshId, copyNodes } from "../model.ts";
+import { nodesWhere, copyNodes } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { inferRewritten, type Info } from "./infer.ts";
 import { FALSE, S, TRUE } from "./std.ts";
+import { makeNodes } from "./make-nodes.ts";
 
-type Bare = Node extends infer N ? (N extends Node ? Omit<N, "id"> : never) : never;
 
 const byValue = (code: Code, n: Node): n is NodeOf<"match"> =>
   n.kind === "match" && n.arms.some((a) => !!(code.nodes[a] as NodeOf<"arm"> | undefined)?.value);
@@ -41,8 +41,7 @@ export function literalMatch(code: Code, info: Info, names: Names): { code: Code
   if (!matches.length) return { code, info, names };
   const nodes: Record<Id, Node> = copyNodes(code.nodes);
   const out: Names = { ...names };
-  const add = (n: Bare): Id => { const id = freshId(); nodes[id] = { ...n, id } as Node; return id; };
-  const ref = (target: Id) => add({ kind: "ref", target });
+  const { add, ref } = makeNodes(nodes);
   for (const m of matches) {
     if (!m.otherwise) continue; // the checker has said so
     const x = add({ kind: "binder" });

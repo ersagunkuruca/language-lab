@@ -26,6 +26,7 @@ import { ARITH, DIVIDE, INT_OPS, NONE, S, SOME, TEXT_OPS } from "../../ters/src/
 import { NUMBER } from "../../ters/src/lang/types.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { analyzer } from "../../ters/src/lang/modes.ts";
+import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
 
 const prelude = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name);
 const INVERSE = prelude("inverse"), CONJUGATE = prelude("conjugate"), SPACED = prelude("spaced");
@@ -33,8 +34,7 @@ const INVERSE = prelude("inverse"), CONJUGATE = prelude("conjugate"), SPACED = p
 export function expandInverses(code: Code, names: Names, info?: Info, left?: Set<Id>): { code: Code; names: Names; expanded: Id[] } {
   const out: Code = { nodes: copyNodes(code.nodes), defs: [...code.defs] };
   const more: Names = {};
-  const add = (n: Omit<Node, "id">) => { const id = freshId(); out.nodes[id] = { id, ...n } as Node; return id; };
-  const ref = (target: Id) => add({ kind: "ref", target } as Omit<Node, "id">);
+  const { add, ref } = makeNodes(out.nodes);
   // The one input of a definition that is a function of one input.
   const param = (fn: Id): Id | null => {
     const n = out.nodes[fn];
@@ -52,7 +52,7 @@ export function expandInverses(code: Code, names: Names, info?: Info, left?: Set
   };
   // inverse(F, y) → solve F given out = y, for F's input.
   const inverse = (id: Id, fn: Id, y: Id) => {
-    const p = param(fn)!, x = add({ kind: "binder" } as Omit<Node, "id">);
+    const p = param(fn)!, x = add({ kind: "binder" });
     more[x] = names[p] ?? "x";
     out.nodes[id] = { id, kind: "call", fn, given: { out: y }, binds: { [p]: x }, body: ref(x) } satisfies Bound;
   };
@@ -84,7 +84,7 @@ export function expandInverses(code: Code, names: Names, info?: Info, left?: Set
   const fromFields = (id: Id, fn: Id, y: Id, { variant, fields }: { variant: Id; fields: Id[] }) => {
     const def = out.nodes[(out.nodes[fn] as NodeOf<"ref">).target] as NodeOf<"def">;
     const body = copy(def.body!), lam = out.nodes[body] as NodeOf<"lambda">, q = lam.params[0];
-    const ps = fields.map((f) => { const b = add({ kind: "binder" } as Omit<Node, "id">); more[b] = names[f] ?? LIBRARY.names[f] ?? "field"; return b; });
+    const ps = fields.map((f) => { const b = add({ kind: "binder" }); more[b] = names[f] ?? LIBRARY.names[f] ?? "field"; return b; });
     for (const x of subtree(out, lam.body)) {
       const c = out.nodes[x];
       if (!isCall(c) || c.args?.length !== 1) continue;
@@ -96,8 +96,8 @@ export function expandInverses(code: Code, names: Names, info?: Info, left?: Set
     out.nodes[d] = { id: d, kind: "def", body } as Node;
     out.defs.push(d);
     more[d] = `${names[def.id] ?? "printer"} of its fields`;
-    const xs = ps.map((b) => { const x = add({ kind: "binder" } as Omit<Node, "id">); more[x] = more[b]; return x; });
-    const made = add({ kind: "call", fn: ref(variant), args: xs.map((x) => ref(x)) } as Omit<Node, "id">);
+    const xs = ps.map((b) => { const x = add({ kind: "binder" }); more[x] = more[b]; return x; });
+    const made = add({ kind: "call", fn: ref(variant), args: xs.map((x) => ref(x)) });
     out.nodes[id] = { id, kind: "call", fn: ref(d), given: { out: y }, binds: Object.fromEntries(ps.map((b, j) => [b, xs[j]])), body: made } satisfies Bound;
   };
   // A tree again with ids of its own, its references to its own binders
@@ -159,10 +159,10 @@ export function expandInverses(code: Code, names: Names, info?: Info, left?: Set
     const g = out.nodes[c.args[1]];
     if (g?.kind !== "lambda" && g?.kind !== "ref") continue;
     // conjugate(F, g) → (x) => inverse(F, g(F(x)))
-    const x = add({ kind: "binder" } as Omit<Node, "id">);
+    const x = add({ kind: "binder" });
     more[x] = "x";
     const applyF = lam ? copy(c.args[0]) : ref((out.nodes[c.args[0]] as NodeOf<"ref">).target);
-    const inner = add({ kind: "call", fn: ref(INVERSE!), args: [c.args[0], add({ kind: "call", fn: c.args[1], args: [add({ kind: "call", fn: applyF, args: [ref(x)] } as Omit<Node, "id">)] } as Omit<Node, "id">)] } as Omit<Node, "id">);
+    const inner = add({ kind: "call", fn: ref(INVERSE!), args: [c.args[0], add({ kind: "call", fn: c.args[1], args: [add({ kind: "call", fn: applyF, args: [ref(x)] })] })] });
     out.nodes[id] = { id, kind: "lambda", params: [x], body: inner } as Node;
     expanded.push(id);
   }
@@ -337,7 +337,7 @@ export function expandInverses(code: Code, names: Names, info?: Info, left?: Set
       expanded.push(id);
       continue;
     }
-    const x = add({ kind: "binder" } as Omit<Node, "id">);
+    const x = add({ kind: "binder" });
     more[x] = names[a.params[a.at]] ?? "x";
     const given: Record<string, Id> = { out: c.args[1] };
     a.params.forEach((p, j) => { if (j !== a.at) given[p] = a.args[j]; });

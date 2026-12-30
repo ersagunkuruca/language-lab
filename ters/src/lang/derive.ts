@@ -60,6 +60,7 @@ import type { Names } from "../presentation.ts";
 import { impl } from "../prelude.ts";
 import { ARITH, FIRST, PAIR_V, S, SECOND } from "./std.ts";
 import { NUMBER } from "./types.ts";
+import { makeNodes } from "./make-nodes.ts";
 
 export class NotDifferentiable extends Error {}
 
@@ -108,13 +109,8 @@ export function deriver(code: Code, names: Names = {}, lenient = false) {
   const partials = new Map<string, Id>();
   const nm = (id: Id) => outNames[id] ?? names[id] ?? "";
 
-  const add = (n: NodeData): Id => {
-    const id = freshId();
-    nodes[id] = { id, ...n } as Node;
-    return id;
-  };
+  const { add, ref } = makeNodes(nodes);
   const binder = (name: string) => { const id = add({ kind: "binder" }); if (name) outNames[id] = name; return id; };
-  const ref = (target: Id) => add({ kind: "ref", target });
   const callN = (fn: Id, ...args: Id[]) => add({ kind: "call", fn, args });
   const place = (e: E): Id => (e.k === "num" ? add({ kind: "lit", value: e.v, of: NUMBER }) : e.k === "none" ? callN(ref(S.fail))
     : e.k === "rec" ? callN(ref(e.variant), ...e.parts.map(place)) : e.build());

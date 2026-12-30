@@ -16,14 +16,14 @@
 // `ofNat n | negSucc n`, which these two cases are.
 
 import type { Code, Id, Node, NodeOf } from "../model.ts";
-import { derived, freshId, layerOf, nodesWhere, scanningOnLayer, copyNodes } from "../model.ts";
+import { derived, layerOf, nodesWhere, scanningOnLayer, copyNodes } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { inferRewritten, type Info } from "./infer.ts";
 import { FALSE, INT_OPS, TRUE } from "./std.ts";
 import { INT } from "./types.ts";
 import { INT_CASES } from "./int-cases-ids.ts";
+import { makeNodes } from "./make-nodes.ts";
 
-type Bare = Node extends infer N ? (N extends Node ? Omit<N, "id"> : never) : never;
 
 const isCase = (id: Id) => !!INT_CASES.type && (id === INT_CASES.from || id === INT_CASES.minus);
 const onInt = (code: Code, n: Node): boolean =>
@@ -42,8 +42,7 @@ export function intCases(code: Code, info: Info, names: Names): { code: Code; in
   if (!found.length) return { code, info, names };
   const nodes: Record<Id, Node> = copyNodes(code.nodes);
   const out: Names = { ...names };
-  const add = (n: Bare): Id => { const id = freshId(); nodes[id] = { ...n, id } as Node; return id; };
-  const ref = (target: Id) => add({ kind: "ref", target });
+  const { add, ref } = makeNodes(nodes);
   const int = (value: number) => add({ kind: "lit", value, of: INT });
   for (const n of found) {
     if (n.kind === "ref") { nodes[n.id] = { ...n, target: n.target === INT_CASES.from ? INT_CASES.fromFn : INT_CASES.minusFn }; continue; }

@@ -11,11 +11,12 @@
 // none, and the nodes the person wrote keep their ids.
 
 import type { Code, Id, Node, NodeOf } from "../model.ts";
-import { freshId, isCall, type Call, copyNodes, dropNode, nodeIds, nodesOfKind } from "../model.ts";
+import { isCall, type Call, copyNodes, dropNode, nodeIds, nodesOfKind } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { infer, type Info } from "./infer.ts";
 import { OverMap, OverSet } from "./types.ts";
 import { tuplePart, tupleVariant } from "./std-values.ts";
+import { makeNodes } from "./make-nodes.ts";
 
 // A node without its id, kind by kind.
 type Bare = Node extends infer N ? (N extends Node ? Omit<N, "id"> : never) : never;
@@ -36,7 +37,7 @@ export function spreadTuples(code: Code, info: Info, names: Names, own = false):
   const reshaped = own && info.reshape instanceof OverMap ? ownMap(info.reshape).filter(([id]) => code.nodes[id]) : nodeIds(code.nodes).flatMap((id) => { const r = info.reshape?.get(id); return r ? [[id, r] as const] : []; });
   if (!calls.length && !reshaped.length) return { code, info, names };
   const nodes: Record<Id, Node> = copyNodes(code.nodes);
-  const add = (n: Bare): Id => { const id = freshId(); nodes[id] = { ...n, id } as Node; return id; };
+  const { add } = makeNodes(nodes);
   // A function given at the other shape (L137) gets a wrapper where it is
   // given: the input keeps its id, as the wrapper, and what was there moves
   // inside. Given the parts where a tuple comes: p ↦ f(p.first, p.second).
