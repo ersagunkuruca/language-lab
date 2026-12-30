@@ -201,6 +201,29 @@ jobs:
       - name: The evaluator answers as yesterday's
         run: node compiler/test/fuzz-reference.ts --ref "$(git rev-list -1 --before='24 hours ago' HEAD)"
 
+  # Random questions run backwards for ten minutes, against yesterday's
+  # search (I4004, ters/test/backwards-reference.ts): an answer that is wrong,
+  # or one yesterday's found and today's doesn't. Red prints the seed and the
+  # command that asks again. It doesn't hold the good tag.
+  backwards:
+    needs: changed
+    if: needs.changed.outputs.run == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ters/package-lock.json
+      - run: npm ci
+        working-directory: ters
+      - name: Random questions backwards at tonight's seed
+        run: node ters/test/backwards-reference.ts --minutes 10 --ref "$(git rev-list -1 --before='24 hours ago' HEAD)"
+
   good:
     needs: [tests, browser]
     runs-on: ubuntu-latest
