@@ -74,6 +74,15 @@ test("a rest taken before the change shares the buffer, so the change keeps a ve
   assert.deepEqual(r.wasm, r.evaluator);
 });
 
+// A slice of all of it was the array itself, not marked as shared, so the
+// change was written in the slice too (I3011).
+test("a slice of the whole array taken before the change keeps its items", () => {
+  const r = both((k, a) => k.let("s", k.call(ARRAY_OPS.slice, a, k.int(0), k.int(9)), (s) => k.let("b", at(k, a, 1, 20), (b) => k.call(PAIR_V, b, s))));
+  assert.equal(r.owned, true);
+  assert.deepEqual(r.compiled, r.evaluator);
+  assert.deepEqual(r.wasm, r.evaluator);
+});
+
 // A definition that is an array, named twice and replaced each time:
 // each naming a new array (G3f, the moths' `empty grid`), so in place,
 // and the second not seeing the first's change.

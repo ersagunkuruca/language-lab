@@ -194,9 +194,11 @@ export const restOf = (a: ArrayValue): ArrayView => {
 export const sliceOf = (a: ArrayValue, from: I.Int, count: I.Int): ArrayView => {
   const v = arrayView(a), n = v.n;
   const f = Math.max(0, Math.min(n, Number(from))), c = Math.max(0, Math.min(n - f, Number(count)));
-  if (f === 0 && c === n) return v;
+  // All of it is a view of its own too: whoever holds v may write it in
+  // place once nothing else does (replaceOwned, pushOwned; I3011).
+  if (n === 0) return v;
   const size = v.ver.cur ? v.ver.cur.items.length : v.buf.items.length;
-  if (size > 256 && c < 64) return arrayOf(v.buf.items, v.start + f, v.start + f + c);
+  if (size > 256 && c < 64 && c < n) return arrayOf(v.buf.items, v.start + f, v.start + f + c);
   v.ver.shared = true;
   return new ArrayView(v.ver, v.start + f, c);
 };
