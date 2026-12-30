@@ -7845,6 +7845,32 @@ round, nothing.)
   collector, bazaar 38%, strings 27% and pack 24%, each for reasons of its
   own.
 
+**JS1 to JS3 are done (I3008, I3009).** Zeros are filled once, and a loop
+opens its arrays once though it writes them or calls other functions, and
+again only after what may have turned a buffer to another version
+(compiler/src/open-arrays.ts). Before and after, with OB2 below (I3010) in
+the second column too, the same output, the least of several runs taken in
+turn:
+
+| one core | before | after | |
+|---|---|---|---|
+| related posts, 20,000 | 18.8 s | 8.0 s | -58% |
+| related posts, 20,000, three workers | 11.0 s | 6.1 s | -44% |
+| related posts, 5,000 | 1.90 s | 1.24 s | -35% |
+| pond | 2.09 s | 1.62 s | -22% |
+| greenhouse | 5.66 s | 4.55 s | -20% |
+| pack | 1.04 s | 0.89 s | -14% |
+| hail | 2.36 s | 2.09 s | -11% |
+| typeset | 1.66 s | 1.48 s | -11% |
+| moths | 1.59 s | 1.49 s | -7% |
+
+Flock, glider, strings, mini and bazaar stay within 3%, and scan's 10% is
+from one round of five. The machine was shared and single runs varied by up
+to a half, so read these to about 5%. For the six from pond to moths the
+medians of nine runs say 7 to 21%. The Language lane's changes of the same
+afternoon are in the second column as well. Related posts by hand takes 1.25 s,
+so Ters went from 15 times as long to 6.4.
+
 **Where this round ends (2026-12-30).** The same machine and hour, all with
 the same bytes out:
 
@@ -7934,7 +7960,8 @@ writes, one on top of the other, with the same line printed:
   Map in a record it passes along may have it.
 - **OB2: JavaScript's `int.remainder` and `int.quotient` answer in a new
   array**, since dividing by 0 has no answer. With a divisor written in the
-  program there always is one: 14%.
+  program there always is one: 14%. **Done (I3010)**: 1.34 to 1.13 s at
+  1,000,000 messages, 16%.
 - **OB3: put and remove make each node on the path again and ask for its
   balance**, even where only a child changed. In place it is 9% natively, 13%
   in JavaScript, and 19% there once OB1 is out. It needs OB1 first, and in
