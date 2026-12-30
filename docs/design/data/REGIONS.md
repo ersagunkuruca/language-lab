@@ -107,12 +107,12 @@ two halves are shared, and a stop has to reset the block too.
 
 **Who else would gain.** Instructions spent letting cells go (callgrind, one
 thread, no input), for the 96 native programs that could be counted: of the
-49 that run more than 10 million instructions, 31 spend over 10% on it. But
+39 that run more than 10 million instructions, 14 spend over 10% on it. But
 in the ones that spend the most and were looked into, it isn't whole trees:
 
 | program | letting go | mostly |
 |---|---|---|
-| agent | 29% | written lists of three made as cells, then copied to an array |
+| agent | 29% | written lists of three made as cells, then copied to an array (gone since I2017) |
 | countdown | 34% | the steps of a search, one at a time |
 | bazaar | 29% | lists copied to arrays, and appending |
 | queens | 21% | one cell a round of a fold |
@@ -121,6 +121,14 @@ in the ones that spend the most and were looked into, it isn't whole trees:
 **Decision:** still not built. One program of the 96 is known to have the
 shape, and it is a benchmark. Lists that needn't have been made are the
 larger cost, and removing those saves the making as well.
+
+**Since then (2026-12-30).** Lists and values written out whole are laid
+down once (I2019), which took binary-trees from 0.79 to 0.53 s. So a region
+is now worth less than the table above says: at most 0.53 to about 0.4 s.
+And arrays made only to be read at written places, as `corners` is in
+agent's `inside`: read straight from the three points, by hand, agent takes
+96 ms and not 115. No other program of the 128 does this in a hot loop, so
+it wasn't built.
 
 ## Prior art
 

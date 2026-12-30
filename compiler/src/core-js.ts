@@ -70,6 +70,7 @@ import { rangeArrays, rangeChoices } from "./range-choices.ts";
 import { originalOf, PRELUDE_DEFS, typedOriginalOf, writtenAs } from "../../ters/src/lang/prelude-ids.ts";
 import { markZipped, zippedArrays } from "./zipped-arrays.ts";
 import { earlyAnd } from "./early-and.ts";
+import { writtenArrays } from "./written-arrays.ts";
 import { intArgs } from "./int-args.ts";
 import { ARRAY_RT, emptyArray, isArray, isDual, isTable, endsAsBefore, fails, keyList, kids, listSteps, mapKids, RT, isData, isFloat32, isFn, isRecord, lowerScalar, branchesIn, mapsFromBack, poolHeld, type AType, type CoreIR, type FType, type LType, type Op, type RType, type SExpr, type SFunc, type TType } from "./scalar.ts";
 import type { Type } from "../../ters/src/lang/types.ts";
@@ -1335,30 +1336,7 @@ function front(code: Code, info: Info, names: Record<Id, string>, roots: Id[]): 
   return withCarriedFolds(code, info, names);
 }
 
-// `array of` a written list: `array.ofItems`, its items handed as they
-// are, so no cons cell is made for each to be read back.
-// And `array of(append(items of a, items of b))` of two arrays of its
-// own kind: `array.concat`, the two copied into one, with no list between
-// (C324: bazaar's `concat arrays`, joining two rows at every match).
-// And `array of(items of a)` is a itself, an array being a value (C304c:
-// mnist's Newton weights, made by a map on workers, then read back as a
-// list into an array of Duals that columns can't make, so kept as rows).
 const ONE_STACK = /^(hpush|hpop|handler|hnear|hhas|htake|hrest|hgive|hdepth|hcut|hdown|hdrop|hlift|hland|hoff|hon|hfrom|hat|hcatch|hcaught|hcatches|hclear|fpark)(?::|$)/;
-function writtenArrays(ir: CoreIR): void {
-  const append = new Set(ir.funcs.flatMap((f, i) => (originalOf(f.def) === PRELUDE_DEFS.append ? [i] : [])));
-  const go = (e: SExpr): SExpr => {
-    const x = mapKids(e, go);
-    const m = x.k === "rt" ? /^array\.of\.(a\d+)$/.exec(x.fn) : null;
-    if (!m || x.k !== "rt" || x.args.length !== 1) return x;
-    const l = x.args[0];
-    if (l.k === "list") return { ...x, fn: `array.ofItems.${m[1]}`, args: l.items };
-    const items = (y: SExpr) => (y.k === "rt" && y.fn === `array.items.${m[1]}` && y.args.length === 1 ? y.args[0] : null);
-    if (l.k === "call" && append.has(l.fn) && !l.cps && l.args.length === 2 && items(l.args[0]) && items(l.args[1])) return { ...x, fn: `array.concat.${m[1]}`, args: [items(l.args[0])!, items(l.args[1])!] };
-    if (items(l)) return items(l)!;
-    return x;
-  };
-  for (const f of ir.funcs) f.body = go(f.body);
-}
 
 // contracted's one pair of axes at Float64 (`strided products`, C351a;
 // C306 on C, c.ts stridedProductsC): the runtime's

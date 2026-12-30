@@ -166,12 +166,12 @@ const OWN: Record<string, (...xs: never[]) => unknown> = {
   // A character's code, not a list of its answers (mini reads its programs
   // with one a character).
   "text.code": (t: string) => { if (t.length === 1) return t.charCodeAt(0); const c = t.codePointAt(0); if (c === undefined || c <= 0xffff || t.length !== 2) throw FAIL; return c; },
-  // An array of a written list, from its items (core-js.ts writtenArrays):
+  // An array of a written list, from its items (written-arrays.ts):
   // as `array of` makes it, a byte a slot where 16 or more are bytes.
   // `array of range(n)` of Ints with no list between (C228).
   "array.range": (n: I.Int) => rangeArray(Number(n)),
   "array.ofItems": (...xs: unknown[]) => (xs.length >= 16 ? arrayOfItems(wholeList(xs)) : arrayOf(xs)),
-  // `array of(append(items of a, items of b))` (core-js.ts writtenArrays,
+  // `array of(append(items of a, items of b))` (written-arrays.ts,
   // C324): the two arrays' items copied into one, made as `array of`
   // makes it.
   "array.concat": (a: Parameters<typeof arrayView>[0], b: Parameters<typeof arrayView>[0]) => {

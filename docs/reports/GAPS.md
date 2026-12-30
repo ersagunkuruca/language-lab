@@ -7582,6 +7582,17 @@ In Ters only fannkuch is written in parts; the rest is the compiler's.
 - binary-trees with each tree's cells side by side and given back at once:
   see [REGIONS.md](../design/data/REGIONS.md).
 
+**The next day (2026-12-30, I2019)** a native program lays each list or value
+that is written out whole down once. About half of a full tree's cells are
+the ends that hold nothing more, and each was made anew:
+
+| kernel | C, one core | Blood, one core | Ters, one core | Blood, four cores | Ters, four cores |
+|---|---|---|---|---|---|
+| binary-trees 18 | 0.93 s | 0.93 s | **0.53 s** | 0.51 s | **0.21 s** |
+
+Blood's arena version, a different way to keep the tree, took 0.37 s on one
+core. The other four were run again and are as above, within the noise.
+
 Not run: Blood's figures for whole tools (its grep, jq and image decoders
 against others), which have no Ters twin, and its 0.2 s check after an edit
 in 3.6 million lines.
