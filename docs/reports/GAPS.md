@@ -7651,6 +7651,7 @@ As causes are taken out in the compiler itself (Ters, one core):
 | and RP7 (I2025) | 0.67 s | |
 | and RP4's calls (I2027), RP3 (I3006) | 0.33 s | 2.5 s (1.3 s on four cores) |
 | and Ints asked about once (I2028) | 0.23 s | 1.6 s (0.98 s on four cores) |
+| and RP8 (I2029) | 0.19 s | 1.47 s (0.87 s on four cores) |
 
 (Sized on another input of the same shape, in a version of the program that
 writes its zeros as the map in RP5 and its answers through an array. Its
@@ -7779,6 +7780,25 @@ and about 30 s in WebAssembly at 20,000 posts.
   Of our other programs 58 are compiled otherwise than before. All print the
   same, and of the 19 that run longest 18 take as long as before and
   swarm-pool 3% longer.
+
+**Where this round ends (2026-12-30).** The same machine and hour, all with
+the same bytes out:
+
+| | 5,000 posts | 20,000 posts |
+|---|---|---|
+| Blood, four cores | 0.012 s | 0.060 s |
+| Blood, one core | 0.016 s | 0.13 s |
+| C by hand, one core | 0.023 s | 0.30 s |
+| Ters native, four cores | 0.15 s | 0.87 s |
+| Ters native, one core | 0.19 s | 1.47 s |
+| Ters in JavaScript | 1.2 s | 7.7 s |
+| Ters in WebAssembly | 1.05 s | 8.9 s |
+
+On one core Ters began over a hundred times slower than the C and ends five
+times slower at 20,000 posts, eight at 5,000. Blood, with SIMD in the search
+and a reader for this JSON alone, is 12 times faster than Ters on one core.
+RP9 and RP12 to RP14 are left, each under a tenth of the run, and so are
+loops made twice.
 
 Writing the program also showed two messages that point the wrong way. When
 `first(x)` was meant as a search, with its `else` left out, it was read as a
