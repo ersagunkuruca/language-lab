@@ -948,8 +948,9 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
   if (texty) structs.push({ name: "bytes", fields: [], final: true, bytes: true });
   // A Text (I222): its bytes' array, where in it the text starts, its
   // size, its characters (-1 till counted), and the array's fill when it
-  // has room to grow (wasm-rt.ts text.concat).
-  if (texty) structs.push({ name: "text", fields: [{ name: "b", t: "i32", ref: 0 }, { name: "o", t: "i32" }, { name: "n", t: "i32" }, { name: "k", t: "i32" }, { name: "f", t: "i32", ref: 1 }], final: true, mutable: true });
+  // has room to grow (wasm-rt.ts text.concat). Then the last character
+  // looked for by its position, and the byte it starts at (text.offset).
+  if (texty) structs.push({ name: "text", fields: [{ name: "b", t: "i32", ref: 0 }, { name: "o", t: "i32" }, { name: "n", t: "i32" }, { name: "k", t: "i32" }, { name: "f", t: "i32", ref: 1 }, { name: "c", t: "i32" }, { name: "a", t: "i32" }], final: true, mutable: true });
   const bytesIndex = 0, textIndex = 1, i64sIndex = structs.length;
   if (ryu) structs.push({ name: "i64s", fields: [], final: true, i64s: true });
   const bigIndex = structs.length;
@@ -1398,7 +1399,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
       // sign and its magnitude's 32-bit limbs, the lowest first.
       case "int": return int32 ? [0x41, ...sBig(e.v)] : small(e.v) ? [0x41, ...sBig(e.v), 0xfb, 0x1c] : inI64(e.v) ? [0x42, ...sBig(e.v), 0xfb, 0x00, ...u(bigIndex)]
         : [0x41, e.v < 0n ? 1 : 0, ...limbs(e.v).flatMap((l) => [0x41, ...sBig(BigInt(l))]), 0xfb, 0x08, ...u(u32sIndex), ...u(limbs(e.v).length), 0xfb, 0x00, ...u(hugeIndex)];
-      case "text": { const b = textBytes(e.v); return [...b.flatMap((x) => [0x41, ...s(x)]), 0xfb, 0x08, ...u(bytesIndex), ...u(b.length), 0x41, 0x00, 0x41, ...s(b.length), 0x41, ...s([...e.v].length), 0xd0, ...s(textIndex), 0xfb, 0x00, ...u(textIndex)]; }
+      case "text": { const b = textBytes(e.v); return [...b.flatMap((x) => [0x41, ...s(x)]), 0xfb, 0x08, ...u(bytesIndex), ...u(b.length), 0x41, 0x00, 0x41, ...s(b.length), 0x41, ...s([...e.v].length), 0xd0, ...s(textIndex), 0x41, 0x00, 0x41, 0x00, 0xfb, 0x00, ...u(textIndex)]; }
       case "rt": {
         if (e.fn === "i64.lit" && e.args[0].k === "int") return [0x42, ...sBig(e.args[0].v)];
         // A record's parts given back (call-parts.ts): the first left as
@@ -1626,7 +1627,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
       case "num": return `${d}f64.const ${e.v}`;
       case "int": return int32 ? `${d}i32.const ${e.v}` : small(e.v) ? `${d}i32.const ${e.v}\n${d}ref.i31` : inI64(e.v) ? `${d}i64.const ${e.v}\n${d}struct.new $big`
         : [`${d}i32.const ${e.v < 0n ? 1 : 0}`, ...limbs(e.v).map((l) => `${d}i32.const ${l}`), `${d}array.new_fixed $u32s ${limbs(e.v).length}`, `${d}struct.new $huge`].join("\n");
-      case "text": { const b = textBytes(e.v); return `${d}(struct.new $text (array.new_fixed $bytes ${b.length}${b.map((x) => ` (i32.const ${x})`).join("")}) (i32.const 0) (i32.const ${b.length}) (i32.const ${[...e.v].length}) (ref.null $text)) ;; ${JSON.stringify(e.v)}`; }
+      case "text": { const b = textBytes(e.v); return `${d}(struct.new $text (array.new_fixed $bytes ${b.length}${b.map((x) => ` (i32.const ${x})`).join("")}) (i32.const 0) (i32.const ${b.length}) (i32.const ${[...e.v].length}) (ref.null $text) (i32.const 0) (i32.const 0)) ;; ${JSON.stringify(e.v)}`; }
       case "rt": {
         if (e.fn === "i64.lit" && e.args[0].k === "int") return `${d}i64.const ${e.args[0].v}`;
         if (e.fn.startsWith("parts.out")) return [...e.args.map(w), ...e.fn.split(".").slice(2).reverse().map((k) => `${d}global.set $p${k}`)].join("\n");

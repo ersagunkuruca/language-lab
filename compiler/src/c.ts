@@ -1375,8 +1375,10 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   const textLit = (v: string) => {
     const k = `t ${v}`;
     if (!statics.has(k)) {
-      const name = `lab_s${statics.size}`, b = [...new TextEncoder().encode(v)];
-      statics.set(k, { name, decl: `static struct { lab_cell h; uint32_t n, chars; uint8_t *p; lab_cell *base; uint8_t b[${b.length || 1}]; } ${name} = { { 0, LAB_TEXT_T, 0 }, ${b.length}, ${[...v].length}, ${name}.b, 0, { ${b.join(", ") || "0"} } };` });
+      const name = `lab_s${statics.size}`, b = [...new TextEncoder().encode(v)], chars = [...v].length;
+      // A long one of characters wider than a byte has room for lab__spot.
+      const spot = b.length >= 64 && b.length !== chars;
+      statics.set(k, { name, decl: `static struct { lab_cell h; uint32_t n, chars; uint8_t *p; lab_cell *base; ${spot ? "uint64_t spot; " : ""}uint8_t b[${b.length || 1}]; } ${name} = { { 0, LAB_TEXT_T, 0 }, ${b.length}, ${chars}, ${name}.b, 0, ${spot ? "0, " : ""}{ ${b.join(", ") || "0"} } };` });
     }
     return `((lab_cell *)&${statics.get(k)!.name})`;
   };
