@@ -69,7 +69,7 @@ const w = new WASI({ version: "preview1", args: ["p", ...process.argv.slice(3)],
 process.exitCode = w.start(new WebAssembly.Instance(await WebAssembly.compile(readFileSync(process.argv[2])), wasiImports(w)));
 `);
     // stops.txt has a case for each number of letters it is given.
-    const inputs = name === "stops" ? Array.from({ length: 10 }, (_, i) => (i ? ["x".repeat(i)] : [])) : [[]];
+    const inputs = name === "stops" ? Array.from({ length: 11 }, (_, i) => (i ? ["x".repeat(i)] : [])) : [[]];
     const each = async (cmd: string, args: string[]) => { const all: string[] = []; for (const i of inputs) all.push((await said(cmd, [...args, ...i])).out); return all.join("\n"); };
     const targets: [string, string, string[]][] = [["compile", "o.mjs", [node]], ["native", "exe", []], ["wasi", "o.wasm", [node, "--no-warnings", host]]];
     const [want, ...got] = await Promise.all([each(node, [ters, "run", "--evaluator", dir]), ...targets.map(async ([how, o, run]) => {

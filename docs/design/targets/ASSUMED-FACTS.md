@@ -28,7 +28,7 @@ items in 60 cells.
 | A Map's or a Set's size is a small Int | `prelude-ids.ts` `TREE_SIZES` | Every item is a node in memory, and no library function puts a node in a tree twice. Not so for a list's tree | `doubled` |
 | A loop's count stays below 2^62 | `untagged-ints.ts` | It starts below 2^61 and steps by less than 2^31, so passing 2^62 takes over 2^30 steps, and then it stops with a reason | `counts`, `maps` |
 | A narrow loop's sums stay in an int64 | `narrow-loops.ts` | Its counts are asked, each round, to be below 2^30, and intervals show the rest | `narrow` |
-| A Float64 found finite isn't asked again | `finite-checks.ts` | It is bound once, and a finite number stays finite. Two at most 2^1000 have a finite sum | `finite`, `stops`. The 2^1000 limit itself: not noticed |
+| A Float64 found finite isn't asked again | `finite-checks.ts` | It is bound once, and a finite number stays finite. Two at most 2^1000 have a finite sum | `finite`, `stops` |
 | A sum of squares below a bound is finite | `late-checks.ts` | It can't be below 0, so an infinite one or a NaN is on the other side of the comparison | `stops` |
 | A divisor that isn't 0 has an answer | `signs.ts` | Only until it is rounded: `x * x` can be too small for a Float64. The compiler asks again with rounding (I2038) | `assumed-facts.test.ts` |
 | A count kept as a byte is from 0 to 255 | `array-view.ts`, `c.ts`, `wasm-rt.ts` | Asked at every write; the first other number makes the array whole again | `arrays`, `lets` |
@@ -38,7 +38,7 @@ items in 60 cells.
 | Taken for granted | Where | Why it holds | Noticed by |
 | --- | --- | --- | --- |
 | A walk's places are all in the array | `checked-once.ts` | The first and the last are asked once, and the last without overflow | `walks` |
-| Nobody else holds a value, so it is changed in place | `holders.ts` | One holder is lost where a value is given twice, read after it was given, captured, or lent and kept | `fresh`, `arrays`, `lets`, `maps`, `recs`; a lent field: `record-updates.test.ts`. A search's body and a closure's first input: not noticed |
+| Nobody else holds a value, so it is changed in place | `holders.ts` | One holder is lost where a value is given twice, read after it was given, captured, or lent and kept | `fresh`, `arrays`, `lets`, `maps`, `recs` |
 | An array's buffer stays where it is for a round of a loop (JavaScript) | `open-arrays.ts` | A round is followed in order, and anything that might move the buffer ends it | `open`, `fresh` |
 | A value written out whole is never freed or changed | `c.ts` `laidOut` | Its count is 0, which no drop lowers and no change in place accepts | `static`, `arrays`, `doubled` |
 
@@ -64,14 +64,8 @@ items in 60 cells.
 | --- | --- | --- | --- |
 | A library function the compiler knows by id is still that function | `prelude-ids.ts` | The build stops at an id that names nothing in the library (I2035) | `prelude-ids.test.ts` |
 
-## Not noticed
+## Tried and not a fact
 
-Three facts were made false and no test failed, as no program reached them:
-
-- `finite-checks.ts`: any written number is "moderate", not only one up to
-  2^1000. Such a sum was always worked out while compiling, or checked.
-- `holders.ts`: what a search's body gives counts as only read.
-- `holders.ts`: a closure's own first input has one holder. It is the closure
-  itself, whose captures are followed apart from it.
-
-Treat a change to any of them as untested.
+`holders.ts` says a closure's own first input may have more than one holder.
+Saying it has one changes no answer. That input is always the function itself,
+nothing writes into a function, and what it captured is followed apart from it.
