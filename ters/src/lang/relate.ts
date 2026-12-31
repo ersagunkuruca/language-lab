@@ -4890,11 +4890,13 @@ function atGivenNumbers(code: Code, fn: Id, known: Record<string, unknown>, opts
   if (!own || !Object.values(known).some(fraction)) return null;
   const info = opts.info ?? infer(code);
   const sc = info.schemes.get(fn), t = sc && info.subst.resolve(sc.type);
-  if (!sc?.arith?.length || t?.t !== "fn") return null;
+  // Compared too (tiles' apart, how far from 0): its own list (I4020).
+  const numbers = [...(sc?.arith ?? []), ...(sc?.ordered ?? []), ...(sc?.less ?? [])];
+  if (!numbers.length || t?.t !== "fn") return null;
   const float = new Set<number>();
   // Not one a decimal gave: left open that is an exact fraction (L299),
   // which holds the number given as it is (L299b).
-  const at = (ty: Type | undefined, v: unknown) => { const r = ty && info.subst.resolve(ty); if (r?.t === "var" && sc.arith!.includes(r.v) && !sc.decimal?.includes(r.v) && fraction(v)) float.add(r.v); };
+  const at = (ty: Type | undefined, v: unknown) => { const r = ty && info.subst.resolve(ty); if (r?.t === "var" && numbers.includes(r.v) && !sc!.decimal?.includes(r.v) && fraction(v)) float.add(r.v); };
   own.params.forEach((p, i) => at(t.params[i], known[p]));
   at(t.ret, known.out);
   if (!float.size) return null;
