@@ -2,7 +2,8 @@
 // prelude's handler gives (compiler/src/state-cells.ts, I1610), and passes it
 // along to the rest where it might not: another handler's rest, a search's paths.
 // Each program prints on every target what the evaluator prints, and is kept
-// the way it should be, which JavaScript's text tells.
+// the way it should be, which JavaScript's text tells: a cell is the module's
+// `state$` while its action runs (I1612).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -22,6 +23,9 @@ const cases: [string, "cell" | "passed", string, string][] = [
   ["in a map's function", "cell", "([1, 3, 6], 6)\n", "print(show(with state(0, () => map([1, 2, 3], (x) => { put state(get state() + x); get state() }))))"],
   ["of two types", "cell", "((\"ab\", \"ab\"), 1)\n", "print(show(with state(0, () => { r = with state(\"a\", () => { put state(get state() ++ \"b\"); get state() }); bump(); r })))"],
   ["stopped on the way", "cell", "refused(\"at 3\")\n(6, 6)\n", "print(show(attempt(() => with state(0, () => stop at(3))))); print(show(with state(5, () => bump())))"],
+  // Read, changed by a call, read again; and written from another with state.
+  ["read before and after a call", "cell", "(23, 2)\n", "print(show(with state(1, () => get state() + bump() * 10 + get state())))"],
+  ["written from another", "cell", "(8, 8)\n", "print(show(with state(5, () => { put state(get state() + with state(1, () => bump() + 1).first); get state() })))"],
   // A search beside it that leaves the state alone.
   ["beside a search", "cell", "(20, 1)\n", "print(show(with state(0, () => { bump(); first(() => { x = one of([1, 2, 3]); if x = 2 then x * 10 else fail() }, else 0) })))"],
   // Another handler's rest, state inside it: it may be run later, or never.
@@ -48,7 +52,7 @@ for (const [name, how, want, text] of cases) test(`with state, ${name}: ${how ==
   assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, want, "the evaluator");
   for (const r of compiledRuns(dir)) assert.equal(r.out, want, `${r.how}: ${r.err}`);
   const js = readFileSync(join(top, "p.mjs"), "utf8");
-  assert.equal(/"handleOps:std\.state/.test(js) ? "cell" : "passed", how);
+  assert.equal(/\bstate\$ = /.test(js) ? "cell" : "passed", how);
   const made = spawnSync(process.execPath, [lab, "native", dir, "-o", join(top, "n")], { encoding: "utf8", env });
   assert.equal(made.status, 0, made.stderr);
   assert.equal(spawnSync(join(top, "n"), [], { encoding: "utf8" }).stdout, want, "native");

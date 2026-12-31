@@ -305,6 +305,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   // together or map run side by side, C41/C42), it is Infinity: nothing
   // sets one.
   const fuelUsed = (e: SExpr): boolean => e.k === "budget" || (e.k === "rt" && e.fn.startsWith("fuel.") && e.fn !== "fuel.get") || kids(e).some(fuelUsed);
+  const stateUsed = (e: SExpr): boolean => (e.k === "rt" && e.fn.startsWith("state.")) || kids(e).some(stateUsed);
   const fuel = ir.funcs.some((f) => f.spends || fuelUsed(f.body));
   // Deep recursion on the heap (C137c18, compile.ts's C21): a function in
   // a cycle of calls that aren't all its own tail calls (`x + sum(rest)`)
@@ -462,6 +463,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   });
   const head = [
     ...(fuel ? ["let fuel = Infinity;"] : []),
+    ...(ir.funcs.some((f) => stateUsed(f.body)) ? ["let state$ = null;"] : []),
     // Plain calls of functions with a heap copy on JavaScript's stack now,
     // and the heap runs (R.drive) that gave them room again (LIFTS).
     "let depth = 0, lifts = 0;",
@@ -815,6 +817,10 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           // derivative(f) of a function chosen at run time (I245): f's maker
           // of its derivative, given f.
           if (e.fn === "derived") { const t = temp(); pre.push(`${d}const ${t} = ${xs[0]};`); return `${t}.d(${t})`; }
+          // The state of the with state running (scalar.ts stateHere, I1612).
+          if (e.fn === "state.get") { const t = temp(); pre.push(`${d}const ${t} = state$.f0;`); return t; }
+          if (e.fn === "state.put") { pre.push(`${d}state$.f0 = ${xs[0]};`); return "0"; }
+          if (e.fn === "state.swap") { const t = temp(); pre.push(`${d}const ${t} = state$;`, `${d}state$ = ${xs[0]};`); return t; }
           if (e.fn === "fuel.swap") { const t = temp(); pre.push(`${d}const ${t} = fuel;`, `${d}fuel = ${xs[0]};`); return t; }
           // An array of records as columns (columns.ts, C60): an array per
           // field, a Float64Array for a Float64, a Float32Array for a

@@ -7525,6 +7525,11 @@ inputs that searches the stack of handlers: 25% of the profile. The handler
 is known here. Read and written directly, checking text goes from 0.70 to
 0.40 s and mixed from 0.80 to 0.65 s (on top of SA8). (I1612)
 
+Fixed (I1612): the state is one variable of the module, `state$`, holding
+the cell of the last `with state` begun; checking text goes from
+1.25 to 0.98 s of processor time and mixed stays at 1.7 s, measured with
+other work on the machine, less than the profile promised.
+
 **SA8. Bytes from an Array go through three lists.** `bytes of(items of
 array(out))` makes a list of the array, a tree of the list, a list of the
 tree and an array of that; `bytes of(map(range from(…), …))`, for a part of

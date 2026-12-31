@@ -737,7 +737,7 @@ const awayOn = (at: Id): SExpr[] => { const on = onWorkers.page.get(at), n = run
 const worthHeld = (at: Id, away: boolean): SExpr[] => ((away ? onWorkers.page.has(at) : onWorkers.js.has(at)) ? [{ k: "bool", v: true }] : []);
 const always = (at: Id): SExpr[] => { const n = runsOf(at); return onWorkers.js.has(at) || n.length ? [{ k: "bool", v: onWorkers.js.has(at) }, ...n] : []; };
 
-export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true; draws?: true } = {}): CoreIR {
+export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true; stateHere?: true; draws?: true } = {}): CoreIR {
   // The function types whose closures give several answers: found as
   // lowering meets one, and lowered again with them (C137c22). Only those
   // types' closures pay for taking the rest.
@@ -764,7 +764,7 @@ export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], o
   const refusedIn = (r: CoreIR) => roots.filter((d) => r.refused.has(d)).length;
   // Every state in a cell from the start where that gives the same (I1610).
   if (!opts.stateCells && !opts.shader && !envSet("TERS_NO_STATE_CELLS") && statesInCells(code, info, roots, typedOriginalOf)) {
-    try { const cells = lowered({ ...opts, stateCells: true }); if (!refusedIn(cells)) return cells; } catch { /* as before */ }
+    try { const cells = lowered({ ...opts, stateCells: true, stateHere: true }); if (!refusedIn(cells)) return cells; } catch { /* as before */ }
   }
   const ir = lowered(opts);
   // State inside a search, with state outside it, refused as answered
@@ -777,7 +777,7 @@ export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], o
   return refusedIn(cells) < refusedIn(ir) ? cells : ir;
 }
 
-function lowerOnce(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true; draws?: true }, severalTypes: Set<string>, carry: { derive: boolean }): CoreIR {
+function lowerOnce(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true; stateHere?: true; draws?: true }, severalTypes: Set<string>, carry: { derive: boolean }): CoreIR {
   const outer = stopSite;
   try { return lowerOnceIn(code, info, names, roots, opts, severalTypes, carry); } finally { stopSite = outer; }
 }
@@ -903,7 +903,7 @@ function preparedIn(code: Code, info: Info, names: Names, roots: Id[], host: boo
 }
 
 const fronts = new WeakMap<Set<string>, { code: Code; info: Info; names: Names; rounded: Id[] }>();
-function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true; draws?: true }, severalTypes: Set<string>, carry: { derive: boolean }): CoreIR {
+function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { records?: boolean; data?: boolean; dataKeys?: boolean; shader?: boolean; host?: boolean; hosted?: Set<Id>; releases?: boolean; handlers?: boolean; passing?: boolean; threads?: boolean; cells?: boolean; closureArgs?: boolean; stepped?: boolean; bake?: false; reached?: true; printed?: (code: Code, id: Id) => boolean; everyItem?: ReadonlySet<Id>; baked?: true; stateCells?: true; stateHere?: true; draws?: true }, severalTypes: Set<string>, carry: { derive: boolean }): CoreIR {
   // Where each stop is lowered from (C143): the node being lowered, and
   // the sites met so far, one a node.
   let here: { node: Id; def: Id } | null = null;
@@ -1399,6 +1399,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // The program's own effects C keeps on its handler stack (L213c4): not
   // a host's.
   const tailOwn = new Set(opts.handlers ? [...tailOps.values()].filter((e) => !opts.hosted?.has(e)) : []);
+  // Where every state is in a cell and no rest is taken past one
+  // (state-cells.ts), the nearest handler of State is the last with state
+  // begun and not ended: JavaScript keeps its cell in one variable (I1612).
+  const stateHere = !!opts.stateHere && !!opts.host && !tailOwn.has(STATE);
   let drawn = false;
   // Every effect's operations, for refusing what isn't lowered yet.
   const effectOps = new Set(allDefs.flatMap((n) => {
@@ -2426,6 +2430,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
             let world: SExpr;
             try { world = expr(id, env, f, false); } finally { drawn = false; }
             return { k: "if", cond: { k: "rt", fn: `handled:${SETTINGS}`, args: [], host: { t: "i32", partial: false } }, then: { k: "rt", fn: `perform:${SETTINGS}:${op}`, args: [], host: { t, partial: true } }, else: world, t };
+          }
+          // The state of the with state around it, which JavaScript keeps in a
+          // variable of the module (stateCell): no search for its handler.
+          if (stateHere && e === STATE) {
+            if (target !== STATE_OPS.put) return { k: "rt", fn: "state.get", args: [], host: { t, partial: false } };
+            return { k: "let", i: f.locals.push("i32") - 1, value: { k: "rt", fn: "state.put", args: args(), host: { t: "i32", partial: false } }, body: { k: "zero", t } };
           }
           if (tailOwn.has(e)) {
             // C (L213c4): the nearest handler's case, called. The case runs
@@ -6912,7 +6922,17 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     if (!st || !unit || !ft || !isFn(ft)) throw new Refused(`holds ${nm(STATE)} of ${whyNot(zonk(n.args[0]))} in a cell`);
     const key = `state cell.${keyOf(st)}`;
     if (!records.has(key)) records.set(key, { key, name: "StateCell", def: key as Id, variant: key as Id, fields: [{ name: "state", t: st }], mutable: true });
-    const cell = records.get(key)!, c = f.locals.push(cell) - 1;
+    const cell = records.get(key)!;
+    if (stateHere) {
+      const before = f.locals.push(cell) - 1, vt = ft.several ? ft.answer! : ft.result, v = f.locals.push(vt) - 1, swap = (x: SExpr, t: LType): SExpr => ({ k: "rt", fn: "state.swap", args: [x], host: { t, partial: false } });
+      const pt = stype(zonk(id));
+      if (!pt) throw new Refused(`gives ${whyNot(zonk(id))}`);
+      const action: SExpr = inPlace ? expr(inPlace.body, env, f, false) : { k: "apply", fn: expr(n.args[1], env, f, false), t: ft, args: [], tail: false, tmp: f.locals.push(ft) - 1 };
+      return { k: "let", i: before, value: swap({ k: "make", t: cell, args: [expr(n.args[0], env, f, false)] }, cell), body: { k: "released", t: pt,
+        body: { k: "let", i: v, value: action, body: build(PAIR_V, zonk(id), [{ k: "local", i: v }, { k: "rt", fn: "state.get", args: [], host: { t: st, partial: false } }]) },
+        release: { k: "let", i: f.locals.push(cell) - 1, value: swap({ k: "local", i: before }, cell), body: { k: "num", v: 0 } } } };
+    }
+    const c = f.locals.push(cell) - 1;
     const getT = fnOf([], st), putT = fnOf([st], unit);
     // A function of the same type elsewhere may give several answers (the
     // search's own `() -> Int`), and then get and put are written as one:
