@@ -301,7 +301,11 @@ function replayed(key: string, code: Code, info: Info, defs: Id[], options: Libr
   return { ...r, code: out };
 }
 
+// What a report asks to be told of each choice made (compiler/gaps/flow-groups.ts).
+export const onChoice: { tell?: (code: Code, info: Info, names: Names, main: Id, defs: Id[], asked: Representation[], options: LibraryOptions) => void; rows?: (of: Id, rows: Representation[]) => void } = {};
+
 export function withLibraryRepresentations(code: Code, info: Info, names: Names, main: Id, defs: Id[], asked: Representation[] = [], options: LibraryOptions = {}): Chosen {
+  onChoice.tell?.(code, info, names, main, defs, asked, options);
   // A match on an Int's cases is written out on Int before Nat is stored
   // (int-cases.ts, L249b).
   if (usesIntCases(code)) ({ code, info, names } = intCases(code, info, names));
@@ -640,6 +644,7 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
     const rows = LIBRARY.reps.filter((r) => r.of === ty && r.byType && !skip.has(r.name + " " + ty) && !(r.name === "tree of List" && drawsOnGpu()) && !(r.name === "tree of List" && runsBackwards()) && !(ty === LIST && r.name !== spec.name && reachesRules()) && !((ty === MAP || ty === SET_TYPE) && r.name !== spec.name && reachesKeyedRules()) && !(ty === BYTES && r.name !== spec.name && bytesRunBackwards()) && !(ty === LIST && r.name === "array of List" && withinOnGpu())
       && (!r.oneHolder || (options.hostMaps && inPlace(code, info, main, defs, r, tabled(), options.dataKeys))
         || (options.tables && (ty === MAP || ty === SET_TYPE) && inPlace(code, info, main, defs, r, tabled(), options.dataKeys))));
+    onChoice.rows?.(ty, [spec, ...rows]);
     if (hold !== undefined) {
       // Held: that row, where the chooser could have picked it (L280c).
       const row = rows.find((r) => r.name === hold) ?? refuse(LIBRARY.reps.find((r) => r.of === ty && r.name === hold)?.oneHolder ? "a map or set here has more than one holder, so a put in place could be seen, or keys that aren't hashed"
