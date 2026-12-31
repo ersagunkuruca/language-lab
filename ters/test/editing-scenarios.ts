@@ -693,6 +693,9 @@ async function openInputs() {
   const rows = (await p.locator(".port-row").allInnerTexts()).slice(0, 3).map((t) => t.replace(/\s+/g, " ").trim());
   const others = (await p.locator(".alts li").allInnerTexts()).map((t) => t.trim());
   if (JSON.stringify([rows, others]) !== '[["kany","sparesome","other= k"],["k some, spare 3, other any"]]') errors.push(`${where}: the panel says ${JSON.stringify([rows, others])}`);
+  // And why spare is only some, as the program would write it (I4006).
+  const side = (await p.locator(".side").innerText()).replace(/\s+/g, " ");
+  if (!/Left over: spare ≠ 3(?! ?[;·])/.test(side)) errors.push(`${where}: left over reads ${/Left over.{0,60}/.exec(side)?.[0]}`);
   await p.close();
 }
 
