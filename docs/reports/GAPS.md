@@ -7902,6 +7902,18 @@ hail 2.3 and glider 1.7. Flock with JP1 alone takes as long as by hand (1.3 s).
   short choices with no calls. It needs a record made at the end of either
   branch to be written straight to its parts. Greenhouse also needs a loop
   inside a loop, which core-js.ts can't write yet.
+- **JP2's figures were too high; plan from these.** They came from loops
+  written over by hand, which did more than leave the registers out. In glider
+  the loop by hand also didn't write back what a mote keeps (3 to 6%) and took
+  the columns out of their record before the loop (3 to 4%); in hail it took
+  each stone out of the array once a touch. With only the helpers joined
+  (**done, I3013**, compiler/src/joined-parts.ts), on a quiet machine: glider
+  0.73 to 0.65 s (-11%); greenhouse, hail, pack, scan, moths and pond within
+  4%, more or less; the other seven timed programs come out the same, byte
+  for byte. Greenhouse's
+  loops as compiled, pasted into each other and nothing else changed: -12% for
+  the inner two, -18% for all three. To size a cause, change the compiled
+  code by a rule, one cause at a time, rather than write the loop anew.
 - **Worth nothing, or under the noise, in these four:** Float64s asked whether
   they are finite, positions asked whether they are whole, Ints asked whether
   they are small, fields read two ways, arrays asked what they are, and inputs
