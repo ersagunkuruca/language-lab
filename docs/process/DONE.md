@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4022 | Lockstep's `step`, asked backwards from the result Run shows, had "No answer": a Fixed shows as a decimal, 0.0008333332, and typed back that was a Float64. It is read as the nearest step, inside data too, as a Float32 is since I4016 (show-numbers.test.ts). | (this PR) |
+| I4023 | Mnist's `learned` and Pond's `plans` and `tick`, run forwards, showed the search's trouble in red ("Stopped searching", "can't be handed back") for a run that was only slow. The run's own result shows, or its own line says why there is none (editing-scenarios.ts, searchKept). | (this PR) |
+| I4022 | Lockstep's `step`, asked backwards from the result Run shows, had "No answer": a Fixed shows as a decimal, 0.0008333332, and typed back that was a Float64. It is read as the nearest step, inside data too, as a Float32 is since I4016 (show-numbers.test.ts). | #4793 |
 | I4021 | rep-costs.test.ts, red on Check main twice in four days (a cons "grew 5.6×", then 3.4×, where it grows 1.0×), timed 10 ms batches by the clock, so another process on the machine could take all of one size's. It counts processor time, the two sizes in turn, and takes more batches while they disagree with the claim. Beside twelve busy processes here, the old one failed 2 of 12 runs and this one none of 7 | #4785 |
 | I4020 | Asked for 0.5, Tiles' `apart` said "subtract is Int's here": a function generic over its number runs at Float64 when given one that isn't whole (I227), but one that also compares it was missed. It gives −0.5 and 0.5 (backwards.test.ts). | #4782 |
 | I4019 | Clinic's `urgency line` opened with an internal id in its text where the case's name belongs: the run whose values the graph and Run show was given no names, which `case name` and `show any` write. It is given the program's (trace-copies.test.ts). | #4781 |
