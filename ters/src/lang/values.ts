@@ -3,11 +3,12 @@
 // this is a presentation-level reader, for example inputs in the editor; it
 // never becomes code.
 
-import type { Code, Id } from "../model.ts";
+import type { Code, Id, NodeOf } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { DEF_VALUE, toList, type Value } from "./run.ts";
 import { EXTENDED_V } from "./std.ts";
 import { FLOAT32_V, LIBRARY } from "./library.ts";
+import { INT, NUMBER, STRING, type Type } from "./types.ts";
 
 // What a text's names may be, found once for each version of the code and
 // its names (T14g): the editor reads every port's text after each edit,
@@ -115,4 +116,37 @@ export function parseValue(text: string, code: Code, names: Names): { value: Val
   } catch (e) {
     return { error: (e as Error).message };
   }
+}
+
+// A field's written type with the typedef's parameters filled in.
+export function typeOfField(code: Code, id: Id, subst: Map<Id, Type>): Type | null {
+  const n = code.nodes[id];
+  if (n?.kind !== "tref") return null;
+  if (subst.has(n.target)) return subst.get(n.target)!;
+  const args = n.args.map((a) => typeOfField(code, a, subst));
+  return args.some((a) => !a) ? null : { t: "con", id: n.target, args: args as Type[] };
+}
+
+// Whether a value is one of a type, as far as its cases, numbers and texts
+// tell (I4008): 2 isn't a Vec3. What can't be told passes: a type left open,
+// one with no cases of its own, a definition named, a function's own type.
+// `resolve`: a type as inference settled it. A long value is looked at only
+// in part.
+export function fitsType(value: Value, type: Type, code: Code, resolve: (t: Type) => Type): boolean {
+  const todo: [Value, Type][] = [[value, type]];
+  for (let left = 10_000; todo.length && left > 0; left--) {
+    const [v, open] = todo.pop()!, t = resolve(open);
+    const data = typeof v === "object" && v !== null && "tag" in v && Array.isArray(v.fields) ? v : null;
+    if (t.t === "var" || data?.tag === DEF_VALUE || (typeof v === "object" && !data)) continue;
+    if (t.t === "fn") { if (typeof v !== "function") return false; continue; }
+    if (t.t !== "con") continue;
+    if (t.id === STRING) { if (typeof v !== "string") return false; continue; }
+    if (t.id === NUMBER || t.id === INT) { if (typeof v !== "bigint" && !(typeof v === "number" && (t.id === NUMBER || Number.isInteger(v)))) return false; continue; }
+    const def = code.nodes[t.id], td = def?.kind === "def" && def.body ? code.nodes[def.body] : undefined;
+    if (td?.kind !== "typedef" || !td.variants.length || td.interface || td.effect) continue;
+    if (!data || !td.variants.includes(data.tag)) return false;
+    const subst = new Map(td.params.map((p, i) => [p, t.args[i]])), fields = (code.nodes[data.tag] as NodeOf<"variant">).fields;
+    data.fields.forEach((f, i) => { const ft = fields[i] && typeOfField(code, (code.nodes[fields[i]] as NodeOf<"field">).type, subst); if (ft) todo.push([f as Value, ft]); });
+  }
+  return true;
 }

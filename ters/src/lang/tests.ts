@@ -19,7 +19,7 @@ import { bool, makeRunner, runProgram, showerFor, toList, unit, type Data, type 
 import { ABORT_OP, BOOL, CHECK, CHECK_OP, DIVISION, FALSE, LIST, READING, TRUE, UNIT } from "./std.ts";
 import { Lang } from "./dsl.ts";
 import { CHOICE, instantiate, INT, NUMBER, STRING, type Type } from "./types.ts";
-import { parseValue } from "./values.ts";
+import { parseValue, typeOfField } from "./values.ts";
 import { fractionCase, RATIONAL_TYPE_ID } from "./prelude-ids.ts";
 import { withNodes } from "../model.ts";
 
@@ -72,15 +72,6 @@ export function smallValues(t: Type, code: Code, depth = 3, exact?: (v: number) 
     for (const fs of bySize(parts as Value[][], 12)) out.push({ tag: v, fields: fs });
   }
   return out.length ? out : null;
-}
-
-// A field's written type with the typedef's parameters filled in.
-function typeOfField(code: Code, id: Id, subst: Map<Id, Type>): Type | null {
-  const n = code.nodes[id];
-  if (n?.kind !== "tref") return null;
-  if (subst.has(n.target)) return subst.get(n.target)!;
-  const args = n.args.map((a) => typeOfField(code, a, subst));
-  return args.some((a) => !a) ? null : { t: "con", id: n.target, args: args as Type[] };
 }
 
 // Tuples of one value per list, the smallest first (by the sum of the
