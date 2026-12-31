@@ -4,4 +4,4 @@
 
 import { loops } from "./fuzz-loops-seeds.ts";
 
-loops(import.meta.filename, [[6001, "r"], [7001, "c"], [8003, "m"]]);
+loops(import.meta.filename, [[6001, "r"], [7001, "c"], [8014, "m"]]);
