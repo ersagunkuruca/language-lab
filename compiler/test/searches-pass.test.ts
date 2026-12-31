@@ -38,8 +38,9 @@ const programs: Program[] = [
     defs: [["f", [], "first({ x = one of([1, 2, 3]); emit(x); if x = 2 then x else fail() }, else 0)"]],
     main: "print(show(with state([], () => handle f(); emit(x) → put state(append(get state(), [x])))))",
     passed: true,
-    // with state itself on the handler stack on C, as on WebAssembly
-    // (effects step 4d3c); Emit's handler passed as a value.
+    // with state itself on the handler stack, its state in a cell (I1610;
+    // on C and WebAssembly since effects step 4d3c); Emit's handler passed
+    // as a value.
     statePushes: 1,
   },
   {
@@ -110,7 +111,7 @@ test("searches performing the program's own effects run as plain code, handlers 
     assert.equal(cj.status, 0, cj.stderr);
     assert.equal(/searches: passed/.test(cj.stderr), p.passed, `${p.main}\n${cj.stderr}`);
     assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, p.want, p.main);
-    if (p.passed && !p.left) assert.doesNotMatch(readFileSync(js, "utf8"), /R\d*\.rt\("handleOps:/, p.main);
+    if (p.passed && !p.left) assert.deepEqual([...readFileSync(js, "utf8").matchAll(/R\d*\.rt\("handleOps:([^"]*)/g)].map((m) => m[1].split(" ")[0]), Array(p.statePushes ?? 0).fill("std.state"), p.main);
     const wasm = join(dir, "..", "p.wasm");
     const made = spawnSync(process.execPath, [lab, "wasi", dir, "-o", wasm], { encoding: "utf8", env });
     if (p.refused) {

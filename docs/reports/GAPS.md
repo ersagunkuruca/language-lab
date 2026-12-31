@@ -7493,6 +7493,16 @@ The fix: take the cell wherever no rest can run twice or out of order,
 which is every `with state` with no search and no handler that keeps a
 rest between it and its operations. (I1610)
 
+Fixed (I1610): `compiler/src/state-cells.ts` asks that of the whole program
+before it is lowered.
+`satchel check` of 1 MB, one core, least of three:
+
+| | text, before | after | mixed, before | after |
+|---|---|---|---|---|
+| native | 1.69 s | 0.25 s | 0.85 s | 0.43 s |
+| JavaScript | 5.1 s | 1.2 s | 3.1 s | 1.4 s |
+| WebAssembly | 1.49 s | 0.98 s | 1.9 s | 1.7 s |
+
 **SA6. A constant array is made again at every use.** In JavaScript a
 definition with no inputs is worked out once, except an array of a type that
 is written in place somewhere in the program (core-js.ts, `written.has`);
