@@ -48,3 +48,28 @@ test("a file's bytes natively are read in place, by position and as a list, as t
   assert.match(c, /lab_array_ofBytes_a\d+\(/, "byte array of bytes takes the bytes as they are");
   assert.match(c, /lab__bytes_raw\(s, n\)/, "read bytes keeps the bytes as they are");
 });
+
+// I1614: a function that is nothing but a call to a small one is marked to
+// be put in place, as the small one is: satchel's `at(d, i) = byte at(d, i,
+// 0)` was a call for each byte its `same run` compares.
+test("natively a function that is one call of a small one is put where it's called", () => {
+  const out = mkdtempSync(join(tmpdir(), "one-call-")), dir = join(out, "p"), exe = join(out, "x");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+  writeFileSync(join(dir, "names.default.json"), "{}\n");
+  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+  ask("open", { path: dir });
+  ask("define", { name: "at", kind: "function", params: ["d", "i"] });
+  ask("define", { name: "same run", kind: "function", params: ["d", "a", "b", "k", "limit"] });
+  ask("define", { name: "main", kind: "function", params: [] });
+  ask("replace", { at: "at", find: "□", text: "byte at(d, i, 0)" });
+  ask("replace", { at: "same run", find: "□", text: "if k < limit and at(d, a + k) = at(d, b + k) then same run(d, a, b, k + 1, limit) else k" });
+  ask("replace", { at: "main", find: "□", text: 'print(show(same run(read bytes("d.bin"), 0, 8, 0, 100)))' });
+  writeFileSync(join(out, "d.bin"), "abcdefghabcdeXgh and some more");
+  const made = spawnSync(process.execPath, [lab, "native", dir, "-o", exe], { encoding: "utf8", env: { ...process.env, TERS_NO_KEPT_OUTPUT: "1" } });
+  assert.equal(made.status, 0, made.stderr);
+  assert.equal(spawnSync(exe, [], { cwd: out, encoding: "utf8" }).stdout, "5\n");
+  const c = readFileSync(`${exe}.c`, "utf8");
+  assert.match(c, /^\/\/ at\nstatic LAB_INLINE lab_int lab_at_b\(/m);
+  assert.doesNotMatch(c, /LAB_INLINE \w+ lab_same_run\w*\(/);
+});

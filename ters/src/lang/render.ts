@@ -24,9 +24,9 @@ import { matchRows, patternWith, sharedOtherwise, type Pat } from "./patterns.ts
 import { paramName } from "./refactor.ts";
 import { implementationOps, isOperation } from "./records.ts";
 import { partPort } from "./results.ts";
-import { chainOperands, CONS, FALSE, MAP as MAP_TYPE, NIL, PAIR_V, S, SET_TYPE, TRUE } from "./std.ts";
+import { chainOperands, CONS, FALSE, MAP as MAP_TYPE, NIL, PAIR_V, S, SET_TYPE, SIGS, TRUE } from "./std.ts";
 import { tupleVariant } from "./std-values.ts";
-import { NUMBER, showIn } from "./types.ts";
+import { answersInput, NUMBER, showIn, Subst } from "./types.ts";
 import { formatUnit } from "../units.ts";
 import { holeWithUnit, withUnits } from "./unit-types.ts";
 
@@ -240,7 +240,16 @@ function blocksBare(code: Code, pres: Presentation, info: Info | null, defId: Id
   // Not when what it gives is itself a function of nothing named there:
   // `() => hello` stays written so, as `hello` there is hello itself (I478).
   const action = (id: Id) => { const t = node(id).kind === "ref" ? info?.typeOf.get(id) : undefined; const r = t && info!.subst.resolve(t); return r?.t === "fn" && r.params.length === 0; };
-  const byName = (id: Id): Id => { const n = node(id); return n.kind === "lambda" && n.params.length === 0 && !action(n.body) ? n.body : id; };
+  // Nor an input given to what asks for something the action does: `() =>
+  // command` stays, as attempt(command) runs command (I1608).
+  const runs = (fn: Id, i: number) => {
+    const f = node(fn);
+    if (f.kind !== "ref") return false;
+    const t = SIGS[f.target]?.(new Subst()) ?? info?.schemes.get(f.target)?.type, r = t && info && !SIGS[f.target] ? info.subst.resolve(t) : t;
+    return r?.t === "fn" && answersInput(r, i, SIGS[f.target] ? undefined : info?.subst);
+  };
+  const input = (id: Id) => { const n = node(id); return n.kind === "ref" && node(n.target)?.kind === "binder"; };
+  const byName = (id: Id, call: Call, i: number): Id => { const n = node(id); return n.kind === "lambda" && n.params.length === 0 && !action(n.body) && !(input(n.body) && runs(call.fn, i)) ? n.body : id; };
   const word = (nota: Notation | undefined, i: number): Piece[] => (nota?.words?.[i] ? [kw(`${nota.words[i]} `)] : []);
 
   // Does this expression need lines of its own?
@@ -456,7 +465,7 @@ function blocksBare(code: Code, pres: Presentation, info: Info | null, defId: Id
         const named = inline(n.fn);
         const head = f.kind === "ref" ? { ...named, p: named.p.map((x) => (typeof x === "string" ? x : { ...x, cls: `${x.cls} head` })) } : named;
         const shownArgs = ops ? args.map((a) => a.p) : n.args.map((a, i) => {
-          const b = byName(a), kids = [...word(nota, i), ...inline(b).p];
+          const b = byName(a, n, i), kids = [...word(nota, i), ...inline(b).p];
           return b === a ? kids : [part("lam byname", kids, a)];
         });
         return atom(part("call", [...paren(head, head.prec >= ATOM), pn("("), ...commas(shownArgs), pn(")")], id));
@@ -763,7 +772,7 @@ function blocksBare(code: Code, pres: Presentation, info: Info | null, defId: Id
       }
       if (n.args.every((a) => !tall(a)) && tall(n.fn)) return hold([...block(n.fn, [...lead, kw("apply ")]), grp([ln(kw("to "), pn("("), ...commas(n.args.map((a) => inline(a).p)), pn(")"))])]);
       const args = ops.map((a, i) => {
-        const b = ops === n.args ? byName(a) : a;
+        const b = ops === n.args ? byName(a, n, i) : a;
         const lines = b === a ? block(a, ops === n.args ? word(nota, i) : []) : [grp(block(b, word(nota, i)), 0, a, "lam byname")];
         return i < ops.length - 1 ? appendLast(lines, pn(",")) : lines;
       });

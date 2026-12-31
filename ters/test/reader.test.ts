@@ -310,7 +310,10 @@ test("typed text reads else, lists of expressions, steps and holes", async () =>
     return r.ok ? { code: r.code, at: r.code.nodes[hole] } : null;
   };
   const first = fill("first(a, else b)")!;
-  assert.ok((first.at as Call).args.every((x) => { const l = first.code.nodes[x] as NodeOf<"lambda">; return l.kind === "lambda" && l.params.length === 0; }));
+  // a, which nothing says is a value, is the search first runs (I1608); b waits.
+  const [tried, or] = (first.at as Call).args.map((x) => first.code.nodes[x]);
+  assert.equal(tried.kind, "ref");
+  assert.ok(or.kind === "lambda" && or.params.length === 0);
   const list = fill('[show(a + 1), "x"]')!;
   // Written out, one `list of` call with an input per item (L181, E241).
   assert.equal((list.code.nodes[(list.at as Call).fn] as NodeOf<"ref">).target, S.listOf);

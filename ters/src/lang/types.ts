@@ -814,3 +814,12 @@ export const schemeNeeds = (sc: Pick<Scheme, "needs">): Map<number, Id[]> => {
 // A scheme's number-type variables, for showType.
 export const schemeArith = (sc: Pick<Scheme, "arith" | "less" | "ordered">): Map<number, Arith> =>
   new Map<number, Arith>([...(sc.arith ?? []).map((v) => [v, "arith"] as const), ...(sc.less ?? []).map((v) => [v, "less"] as const), ...(sc.ordered ?? []).map((v) => [v, "ordered"] as const)]);
+
+// Whether input i of a function is there for what it does (I1608): its row
+// names an effect the function answers itself (attempt's Abort, all's choice),
+// so isn't in what the function does, or Await, which `within` still waits by.
+// first's `else y` names none: it only waits to be wanted.
+export function answersInput(f: Type & { t: "fn" }, i: number, s?: Subst): boolean {
+  const p = f.params[i] && s ? s.zonk(f.params[i]) : f.params[i], own = new Set((s ? s.zonk(f) as Type & { t: "fn" } : f).eff.effs);
+  return p?.t === "fn" && !p.params.length && p.eff.effs.some((e) => !own.has(e) || e === "std.await");
+}

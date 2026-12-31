@@ -1481,13 +1481,17 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   // A call of a small one on literals only counts too (C338): mnist's `at`
   // on Duals, a read with 0 made a Dual when out of range, was a call a
   // read. Any call of a small one was more: flock's `fits` put where it's
-  // called ran 5% slower.
+  // called ran 5% slower. A function that is nothing but such a call, on
+  // its own inputs and literals, is put in place too (I1614): it costs no
+  // more there than the call to it did. Satchel's `at`, `byte at(d, i, 0)`,
+  // was a call for each byte compared.
   const literal = (e: SExpr): boolean => e.k === "num" || e.k === "int" || (e.k === "rt" && e.fn === "i64.lit");
+  const handed = (e: SExpr): boolean => literal(e) || e.k === "local";
   const small = (i: number): boolean => {
     if (leaf.has(i)) return leaf.get(i)!;
     leaf.set(i, false);
     const es = walk(funcs[i].body);
-    const r = es.length <= SMALL_LEAF && es.every((e) => e.k !== "apply" && (e.k !== "call" || (e.fn !== i && e.args.every(literal) && !funcs[e.fn].apart && small(e.fn))));
+    const r = es.length <= SMALL_LEAF && es.every((e) => e.k !== "apply" && (e.k !== "call" || (e.fn !== i && e.args.every(e === funcs[i].body ? handed : literal) && !funcs[e.fn].apart && small(e.fn))));
     leaf.set(i, r);
     return r;
   };

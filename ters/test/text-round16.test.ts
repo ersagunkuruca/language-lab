@@ -56,6 +56,27 @@ test("a function of nothing named where an action goes is that function", () => 
   assert.match(s.view("gives"), /gives#\w+ : \(\) -> \(\) -\[Console\]-> Unit/);
 });
 
+// I1608: an input whose type nothing says yet, given where a function asks
+// for something the action does, is that action: attempt(command) was
+// attempt(() => command), which ran nothing and said nothing. `else y` only
+// waits, so y is a value there.
+test("an input of open type given to attempt is the action it runs", () => {
+  const { s, fill } = session();
+  assert.equal(fill("ran", ["command"], "attempt(command)"), "ran(command) = attempt(command)");
+  assert.match(s.view("ran"), /ran#\w+ : \(\(\) -\[Abort, e\]-> a\) -\[e\]-> /);
+  fill("go", [], 'ran(() => print("hi"))');
+  assert.match(s.view("go"), /go#\w+ : \(\) -\[Console\]-> /);
+  assert.equal(fill("each", [], "(search) => all(search)"), "each() = (search) => all(search)");
+  assert.match(s.view("each"), /-\[Choice.*\]-> a\) -.*-> List a/);
+  // Said out loud, it is the value; and it prints so.
+  assert.equal(fill("kept", ["value"], "attempt(() => value)"), "kept(value) = attempt(() => value)");
+  assert.match(s.view("kept"), /kept#\w+ : \(a\) -> /);
+  assert.equal(fill("or", ["xs", "y"], "first(one of(xs), else y)"), "or(xs, y) = first(‹one of›(xs), else y)");
+  assert.match(s.view("or"), /or#\w+ : \(List a, a\) -> a/);
+  // An input known to be a value from the rest of the text still is one.
+  assert.equal(fill("sum", ["n"], "count(n + 1)"), "sum(n) = count(n + 1)");
+});
+
 // I510: a program's own function named as a library one is the program's
 // where it is called with its own count of inputs: neighbours(p) of a pair
 // was refused as "a Tuple2 or a List", the library's neighbours taking

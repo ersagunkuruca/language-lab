@@ -27,7 +27,7 @@ import { solveMode } from "../ters/src/lang/modes.ts";
 import { std, ARITH, ARITHMETIC, ASSOCIATIVE, LEFT_ONLY, CONS, DIVIDE, FALSE, LITERAL, NIL, S, SHOW_ANY, SIGS, SMART, TRUE, TUPLE_MAX, WHOLE_POWER } from "../ters/src/lang/std.ts";
 import { tuplePart, tupleVariant } from "../ters/src/lang/std-values.ts";
 import { LIST } from "../ters/src/lang/std-ids.ts";
-import { INT, NUMBER, STRING, Subst, freeVars, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
+import { answersInput, INT, NUMBER, STRING, Subst, freeVars, schemeArith, shownIn, showType, type Type } from "../ters/src/lang/types.ts";
 import { parseUnit, type Unit } from "../ters/src/units.ts";
 import { keptDigits, litValue, ratioParts, read as readInt } from "../ters/src/lang/int.ts";
 import { DEF_VALUE, type Value } from "../ters/src/lang/run.ts";
@@ -1267,12 +1267,14 @@ function narrow(code: Code, info: Info, top: Typed): Typed {
   };
   look(top);
   const bound = new Map<Id, Set<Id>>();
+  // The inputs of the functions in the text itself.
+  const inputs = new Set<Id>();
   const go = (t: Typed): { t: Typed; heads: Set<Id> | null } => {
     if ("value" in t) return { t, heads: typeof t.value === "string" ? new Set([STRING]) : null };
     if ("hole" in t) return { t, heads: null };
     if ("ref" in t) { const h = head(info.typeOf.get(t.ref)); const g = bound.get(t.ref) ?? given.get(t.ref); return { t, heads: h ? new Set([h]) : g?.size ? g : null }; }
     if ("let" in t) { const be = go(t.be); if (be.heads) bound.set(t.let.id, be.heads); const rest = go(t.rest); return { t: { ...t, be: be.t, rest: rest.t }, heads: rest.heads }; }
-    if ("params" in t) return { t: { ...t, body: go(t.body).t }, heads: null };
+    if ("params" in t) { t.params.forEach((p) => inputs.add(p.id)); return { t: { ...t, body: go(t.body).t }, heads: null }; }
     if ("apply" in t) return { t: { apply: go(t.apply).t, args: t.args.map((a) => go(a).t) }, heads: null };
     if ("use" in t) return { t: { ...t, args: t.args.map((a) => go(a).t) }, heads: null };
     if ("cond" in t) {
@@ -1296,7 +1298,19 @@ function narrow(code: Code, info: Info, top: Typed): Typed {
     const action = (a: Typed) => { if (!("ref" in a)) return false; const ty = info.schemes.get(a.ref)?.type ?? info.typeOf.get(a.ref); const r = ty && info.subst.resolve(ty); return r?.t === "fn" && r.params.length === 0; };
     // I743: a function that takes inputs is a value given by name too:
     // first(value at(m, k), else (y) => y + 0) is else () => (y) => y + 0.
-    const passed = args.map((a, i): Typed => (!("params" in a.t && !a.t.params.length) && !action(a.t) && byName(i) ? { params: [], body: a.t } : a.t));
+    // Nor is an input whose type nothing says yet, where every meaning asks
+    // for something the action does (attempt, an Abort; all, a choice): a
+    // value does nothing, so attempt(command) would run nothing and say
+    // nothing (I1608; the text prints `() => command` for that). Where it
+    // only waits, first(x, else y), y is the value it was.
+    const openInput = (a: { t: Typed; heads: Set<Id> | null }) => {
+      if (!("ref" in a.t) || a.heads) return false;
+      if (inputs.has(a.t.ref)) return true;
+      const ty = code.nodes[a.t.ref]?.kind === "binder" ? info.typeOf.get(a.t.ref) : undefined;
+      return !!ty && info.subst.resolve(ty).t === "var";
+    };
+    const does = (i: number) => use.every((op) => { const f = typeOfOp(op); return !!f && answersInput(f, i, info.subst); });
+    const passed = args.map((a, i): Typed => (!("params" in a.t && !a.t.params.length) && !action(a.t) && byName(i) && !(openInput(a) && does(i)) ? { params: [], body: a.t } : a.t));
     return { t: { op: use[0], args: passed, ...(use.length > 1 ? { alts: use } : {}), ...(t.glyph ? { glyph: true as const } : {}) }, heads };
   };
   return go(top).t;

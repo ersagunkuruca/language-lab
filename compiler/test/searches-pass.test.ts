@@ -20,7 +20,7 @@ import { wasiImportsSource } from "../src/wasi-imports.ts";
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", TERS_SEARCHES_DEBUG: "1" };
 
-type Program = { want: string; effects: [string, string][]; defs: [string, string[], string][]; main: string; passed: boolean; left?: boolean; statePushes?: number };
+type Program = { want: string; effects: [string, string][]; defs: [string, string[], string][]; main: string; passed: boolean; left?: boolean; refused?: boolean; statePushes?: number };
 const programs: Program[] = [
   {
     // A handler around all and around count.
@@ -57,10 +57,21 @@ const programs: Program[] = [
     // taken.
     want: "[4, 5, 6]\n1\n",
     effects: [["Ask", "ask(q: Text) returns Int"]],
+    defs: [["pick", [], "{ b = one of([1, 2, 3]); ask(\"base\") + b }"], ["counted", ["f"], "count(() => f)"]],
+    main: "{ print(show(handle all(pick()); ask(q) → 3)); print(show(handle counted(() => pick()); ask(q) → 1)) }",
+    passed: true,
+    left: true,
+  },
+  {
+    // The search itself given so (count(f) runs f, I1608) performs the
+    // caller's effect on its paths: C and WebAssembly say they can't.
+    want: "[4, 5, 6]\n3\n",
+    effects: [["Ask", "ask(q: Text) returns Int"]],
     defs: [["pick", [], "{ b = one of([1, 2, 3]); ask(\"base\") + b }"], ["counted", ["f"], "count(f)"]],
     main: "{ print(show(handle all(pick()); ask(q) → 3)); print(show(handle counted(() => pick()); ask(q) → 1)) }",
     passed: true,
     left: true,
+    refused: true,
   },
   {
     want: "2\n",
@@ -102,6 +113,11 @@ test("searches performing the program's own effects run as plain code, handlers 
     if (p.passed && !p.left) assert.doesNotMatch(readFileSync(js, "utf8"), /R\d*\.rt\("handleOps:/, p.main);
     const wasm = join(dir, "..", "p.wasm");
     const made = spawnSync(process.execPath, [lab, "wasi", dir, "-o", wasm], { encoding: "utf8", env });
+    if (p.refused) {
+      const c = spawnSync(process.execPath, [lab, "native", dir, "-o", join(dir, "..", "nat")], { encoding: "utf8", env });
+      for (const r of [made, c]) { assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /main isn't in (C|WebAssembly)/); }
+      continue;
+    }
     assert.equal(made.status, 0, made.stderr);
     const r = runWasi(dir, wasm);
     assert.equal(r.stdout, p.want, `${p.main}\n${r.stderr}`);
