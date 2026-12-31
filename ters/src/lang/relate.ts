@@ -83,6 +83,7 @@ import { fieldIndex, fieldPath, setPath } from "./records.ts";
 import { CHOICE, DIVERGE, INT, NUMBER, type Type } from "./types.ts";
 import { around, aroundFraction, resultBounds, within, type Fractions, type Iv } from "./bounds.ts";
 import { Subst } from "./types.ts";
+import { fitsType } from "./values.ts";
 import { filled } from "./ports.ts";
 
 
@@ -4744,6 +4745,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       if (isFunctionBuiltin(code, fn)) {
         return builtin(fn, Array.from({ length: arity(fn) }, (_, i) => port(String(i))), port("out"))(s);
       }
+      if (t.kind === "field") throw new Error(`${opts.names?.[fn] ?? fn} only runs forward here: nothing given says which type's it is`);
       const rel = relationFor(code, fn).rel as unknown as { ports: string[]; vars: string[]; eqs: Eq[] };
       const names = new Map<string, Expr>();
       for (const x of rel.vars) {
@@ -4855,8 +4857,7 @@ function keysBeside(t: Term): [Term, Term][] {
 // copy at Float64, whose ports are the function's own in order (I227).
 // Null when it runs as it is.
 function atGivenNumbers(code: Code, fn: Id, known: Record<string, unknown>, opts: Options): { code: Code; info: ReturnType<typeof infer>; fn: Id; ports: Map<string, string> } | null {
-  const lam = (f: Id) => { const d = code.nodes[f]; const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null; return b?.kind === "lambda" ? b : null; };
-  const own = lam(fn);
+  const own = lambdaOf(code, fn);
   const fraction = (v: unknown) => typeof v === "number" && !Number.isInteger(v);
   if (!own || !Object.values(known).some(fraction)) return null;
   const info = opts.info ?? infer(code);
@@ -4877,17 +4878,42 @@ function atGivenNumbers(code: Code, fn: Id, known: Record<string, unknown>, opts
   return { code: r.code, info: r.info, fn: r.wanted, ports: new Map(own.params.map((p, i) => [p, copy.params[i]])) };
 }
 
+// A function over an interface (break's touch time, of what a ball runs
+// into) has the interface's operations only in the copies its uses make: it
+// runs as each copy whose types the values given are of (I4014), as its
+// values forwards are its caller's copy's (trace.ts).
+type Copy = NonNullable<ReturnType<typeof atGivenNumbers>>;
+function atGivenTypes(code: Code, fn: Id, known: Record<string, unknown>, opts: Options): Copy[] {
+  const own = lambdaOf(code, fn), out: Copy[] = [];
+  if (!own) return out;
+  if (!prepared.has(code)) interpreter(code, opts);
+  const { code: made, info } = prepared.get(code)!;
+  if (made === code || !info?.copyOf || !info.schemes.get(fn)?.needs?.length) return out;
+  for (const d of made.defs) {
+    const copy = lambdaOf(made, d), sc = info.schemes.get(d), t = sc && info.subst.resolve(sc.type);
+    if (!copy || copy.id === own.id || info.copyOf.get(copy.id) !== own.id || t?.t !== "fn" || sc!.needs?.length) continue;
+    const at = (v: unknown, ty: Type) => v === undefined || fitsType(v as Value, ty, made, (x) => info.subst.resolve(x));
+    if (own.params.every((p, i) => at(known[p], t.params[i])) && at(known.out, t.ret)) out.push({ code: made, info, fn: d, ports: new Map(own.params.map((p, i) => [p, copy.params[i]])) });
+  }
+  return out;
+}
+const lambdaOf = (code: Code, f: Id) => { const d = code.nodes[f]; const b = d?.kind === "def" && d.body ? code.nodes[d.body] : null; return b?.kind === "lambda" ? b : null; };
+
 export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts: Options = {}): Generator<Answer> {
-  const copy = atGivenNumbers(code, fn, known, opts);
-  if (copy) {
+  const numbers = atGivenNumbers(code, fn, known, opts), copies = numbers ? [numbers] : atGivenTypes(code, fn, known, opts);
+  for (const copy of copies) {
     const back = new Map([...copy.ports].map(([a, b]) => [b, a]));
     const names = opts.names ? { ...opts.names, ...Object.fromEntries([...copy.ports].map(([a, b]) => [b, opts.names![a] ?? a])) } : undefined;
     const given = Object.fromEntries(Object.entries(known).map(([k, v]) => [copy.ports.get(k) ?? k, v]));
     for (const a of relate(copy.code, copy.fn, given, { ...opts, info: copy.info, ...(names ? { names } : {}) })) {
-      yield { ...a, values: Object.fromEntries(Object.entries(a.values).map(([k, v]) => [back.get(k) ?? k, v])), free: a.free.map((k) => back.get(k) ?? k) };
+      const own = (ks: string[]) => ks.map((k) => back.get(k) ?? k);
+      yield {
+        values: Object.fromEntries(Object.entries(a.values).map(([k, v]) => [back.get(k) ?? k, v])), free: own(a.free), held: own(a.held), letter: a.letter,
+        get residual() { return a.residual; },
+      };
     }
-    return;
   }
+  if (copies.length) return;
   opts = budgeted(opts);
   const it = interpreter(code, opts);
   // A definition given by its name (values.ts) is its function.
