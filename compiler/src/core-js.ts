@@ -38,8 +38,8 @@ import { fieldRanges, intRanges } from "./int-ranges.ts";
 import { loopRecords } from "./loop-records.ts";
 import { arrayFree, boundedReads, COLUMN_READ, countedInts, keptArraysOf, keptColumns } from "./kept-arrays.ts";
 import { openedArrays, QUIET_RT, type Opened } from "./open-arrays.ts";
-import { ownedArrays } from "./owned-arrays.ts";
-import { holders, ownPushes, ownedPerValue, sharedHolders } from "./holders.ts";
+import { keptConstants, ownedArrays } from "./owned-arrays.ts";
+import { ownPushes, ownedPerValue, sharedHolders } from "./holders.ts";
 import { columns } from "./columns.ts";
 import { linearCalls } from "./linear-calls.ts";
 import { arrayOffsets } from "./array-offsets.ts";
@@ -313,20 +313,14 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   // what to call instead; past DEPTH plain calls deep, a call runs that
   // copy, and R.drive keeps the calls waiting in an array.
   const { deep, coded, quiet: calm } = deepFuncs(ir.funcs);
-  // Arrays and tables of a type written in place (owned-arrays.ts,
-  // owned-tables.ts): a definition giving one gives a new one each time it
-  // is named, as holders.ts reads it (G3f).
   // An array kept as columns pushed onto or set in place (columns.ts) is
   // written into even when it starts empty, its room made with it: a
-  // definition giving an empty one gives a new one too (I1401: marks' Toc
-  // list reversed onto the kept empty one grew across runs of main).
-  const written = new Set<number>(), writtenTables = new Set<number>(), columnsWritten = new Set<number>();
+  // definition giving one of its type gives a new one each time (I1401: marks'
+  // Toc list reversed onto the kept empty one grew across runs of main).
+  const columnsWritten = new Set<number>();
   const writes = (e: SExpr): void => {
-    if (e.k === "rt" && !e.cached) {
-      const m = /^array\.(replaceOwned|pushFrontOwned|pushOwned)\.a(\d+)$/.exec(e.fn); if (m) written.add(Number(m[2]));
-      const c = /^array\.c(push|set[\d_]+)\.a(\d+)$/.exec(e.fn); if (c) columnsWritten.add(Number(c[2]));
-      const t = /^table\.(putOwned|removeOwned)\.t(\d+)$/.exec(e.fn); if (t) writtenTables.add(Number(t[2]));
-    }
+    const c = e.k === "rt" && /^array\.c(push|set[\d_]+)\.a(\d+)$/.exec(e.fn);
+    if (c) columnsWritten.add(Number(c[2]));
     kids(e).forEach(writes);
   };
   ir.funcs.forEach((f) => writes(f.body));
@@ -1231,7 +1225,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // A definition that isn't a function is worked out once, at its first
     // use, as compile.ts has it (`??=`): sheet's `symbols`, a set made from
     // a written list, was made again for every character (C137d17).
-    if (f.value && !cycle && !deep.has(i) && !f.partial && !f.spends && !f.budgeted && !params.length && !(isArray(f.result) && ((written.has(f.result.index) && !emptyArray(f.body)) || columnsWritten.has(f.result.index))) && !(isTable(f.result) && writtenTables.has(f.result.index))) {
+    // (One written in place where it is named gives a new one, but an empty
+    // array, which the runtime never writes into: keptConstants.)
+    if (f.value && !cycle && !deep.has(i) && !f.partial && !f.spends && !f.budgeted && !params.length && !((isArray(f.result) || isTable(f.result)) && f.fresh !== false && !emptyArray(f.body)) && !(isArray(f.result) && columnsWritten.has(f.result.index))) {
       return [`let ${names[i]}$v;`, `function ${names[i]}() { return ${names[i]}$v ??= ${names[i]}$w(); }`, `function ${names[i]}$w() {`, ...(locals.length ? [`  let ${locals.join(", ")};`] : []), ...body, "}"].join("\n");
     }
     return [`function${cycle ? "*" : ""} ${cycle ? gens[i] : names[i]}(${params.join(", ")}) {`, ...(locals.length ? [`  let ${locals.join(", ")};`] : []), ...body, "}"].join("\n");
@@ -1355,24 +1351,16 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
     // (What holders() worked out of each function is kept by its body.)
     settle(`holders ${roots.join(" ")}`, ir);
     const shared = sharedHolders(ir, ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : [])));
-    // What is written in place even were every definition with no inputs
-    // kept, worked out before the writes are renamed (C371): mnist-page's
-    // digits, an array kept as a definition, were made again at every use
-    // once anything wrote an array of their type in place (the hail's
-    // `keep` pushing onto the array it makes).
-    const valued = ir.funcs.some((g) => g.value && !g.params.length && (isArray(g.result) || isTable(g.result)));
-    const keptOwned = valued && !envSet("NO_OWN") ? holders(ir, ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : [])), new Set(), true).owned : new Set<SExpr>();
+    // Which definitions giving an array or a table are worked out once, before
+    // anything is written in place (C371, I1611): mnist-page's digits were made
+    // again at every use once anything wrote an array of their type.
+    keptConstants(ir, ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : [])));
     if (!envSet("NO_OWN") && roots.length === 1) ownedArrays(ir, roots[0], true, shared);
     // And each other replace whose array has one holder, decided per value
     // (holders.ts, C327f).
     if (!envSet("NO_OWN") && !envSet("NO_HOLDERS")) ownedPerValue(ir, [], shared);
     // And puts and removes on tables nobody else holds (owned-tables.ts).
     if (!envSet("NO_OWN") && !envSet("NO_OWN_TABLES") && roots.length === 1) ownedTables(ir, roots[0], shared);
-    {
-      const cached = new Map<SExpr, (e: SExpr) => SExpr>();
-      for (const e of shared().owned) if (e.k === "rt" && keptOwned.has(shared.first(e))) cached.set(e, (x) => ({ ...x, cached: true }) as SExpr);
-      shared.moved(replaceNodes(ir, cached));
-    }
     // A push onto an array a call just made, on its view (C196).
     if (!envSet("NO_PUSHES")) ownedPushes(ir, ir.funcs.flatMap((g, i) => (roots.includes(g.def) && !g.inner ? [i] : [])));
     // And records rebuilt from their own fields (owned-records.ts, C93 s5).

@@ -485,7 +485,7 @@ export type SExpr =
   // A function of the runtime (wasm-rt.ts) by name.
   // own: a push onto an array nobody else holds (holders.ts), made
   // `pushOwned` once the passes reading pushes have run.
-  | { k: "rt"; fn: string; args: SExpr[]; host?: { t: LType; partial: boolean; always?: true; runs?: number }; own?: true; cached?: true; small?: true }
+  | { k: "rt"; fn: string; args: SExpr[]; host?: { t: LType; partial: boolean; always?: true; runs?: number }; own?: true; small?: true }
   | { k: "bool"; v: boolean }
   | { k: "local"; i: number }
   // `small`: an Int operation whose inputs and answer a kernel's ranges
@@ -640,7 +640,7 @@ export function endsAsBefore(before: Info, after: Info): Info {
 // `piece`: a part of another function's body, made for its search (the
 // rest of a search, a choice's arm), not a call of its definition, so it
 // takes no step of a page's budget (core-js.ts, I291).
-export interface SFunc { def: Id; name: string; params: LType[]; result: LType; locals: LType[]; body: SExpr; spends: boolean; budgeted: boolean; inner?: boolean; piece?: true; sorts?: true; partial?: boolean; multi?: true; answer?: LType; value?: true; binders?: Id[]; bail?: number; apart?: true; near?: true; zipOnto?: true }
+export interface SFunc { def: Id; name: string; params: LType[]; result: LType; locals: LType[]; body: SExpr; spends: boolean; budgeted: boolean; inner?: boolean; piece?: true; sorts?: true; partial?: boolean; multi?: true; answer?: LType; value?: true; binders?: Id[]; bail?: number; apart?: true; near?: true; zipOnto?: true; fresh?: boolean }
 // `code` and `info` are the program that was lowered: the one given, or
 // a copy with its derivatives generated, where funcs[i].def lives.
 // rounded: definitions with a call worked out when compiled (stage.ts) that
