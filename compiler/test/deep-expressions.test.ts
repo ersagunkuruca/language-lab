@@ -15,7 +15,7 @@ import { Lang } from "../../ters/src/lang/dsl.ts";
 import { base, baseNames, checkOptions } from "../../ters/src/lang/load.ts";
 import { infer } from "../../ters/src/lang/infer.ts";
 import { NONE, S, SHOW_ANY, SOME } from "../../ters/src/lang/std.ts";
-import { subtree, type Id } from "../../ters/src/model.ts";
+import { subtree, type Id, type NodeOf } from "../../ters/src/model.ts";
 import { B } from "../../ters/src/prelude.ts";
 import { isPiece, splitDeep } from "../src/split-deep.ts";
 import { wasiImportsSource } from "../src/wasi-imports.ts";
@@ -61,6 +61,34 @@ function program(): { k: Lang; want: string } {
     (e, i) => k.let(`b${i}`, k.call(B.add, x, k.lit(1)), (b) => k.if(k.call(S.less, b, k.lit(i + 2)), kept, e)))));
   show.push(print(k.call(loops, k.lit(302), k.call(S.less, k.lit(1), k.lit(2)))), print(k.call(loops, k.lit(300), k.lit(7))));
   said.push("302", "301", "300", "true", "300", "7");
+  // One that calls itself from the innermost level with more to do after,
+  // twice, or for its own next round, and one that calls another that may
+  // not end, with budgets a step too small and just enough.
+  const fueled = (n: number, e: () => Id) => print(k.call(S.first, k.thunk(() => k.call(S.fuel, k.lit(n), k.thunk(e))), k.thunk(() => k.lit(-1))));
+  const table = (x: Id, last: Id) => levels(500, last, (e, i) => k.if(k.call(S.less, x, k.lit(i + 1)), k.lit(i), e));
+  const less1 = (x: Id, by: number) => k.call(B.add, x, k.lit(-by));
+  const counted = k.def("counted"), twice = k.def("twice"), again = k.def("again"), ending = k.def("ending"), after = k.def("after");
+  k.define(counted, k.fn(["x"], (x) => table(x, k.call(B.add, k.lit(1), k.call(counted, less1(x, 1))))));
+  k.define(twice, k.fn(["x"], (x) => table(x, k.call(B.add, k.call(twice, less1(x, 1)), k.call(twice, less1(x, 2))))));
+  k.define(again, k.fn(["x", "kept"], (x, kept) => levels(500, k.call(again, less1(x, 1), k.call(again, less1(x, 2), k.call(B.add, kept, k.lit(1)))), (e, i) => k.if(k.call(S.less, x, k.lit(i + 1)), kept, e))));
+  k.define(ending, k.fn(["x"], (x) => k.if(k.call(S.less, x, k.lit(1)), k.lit(0), k.call(ending, less1(x, 1)))));
+  k.define(after, k.fn(["x"], (x) => levels(500, k.call(ending, x), (e) => k.call(B.add, k.lit(1), e))));
+  for (const [run, steps, answer] of [
+    [() => k.call(counted, k.lit(504.5)), 6, 504], [() => k.call(twice, k.lit(502.5)), 9, 2495],
+    [() => k.call(again, k.lit(502.5), k.lit(0)), 9, 4], [() => k.call(after, k.lit(5.5)), 6, 500],
+  ] as [() => Id, number, number][]) {
+    show.push(print(run()), fueled(steps - 1, run), fueled(steps, run));
+    said.push(`${answer}`, "-1", `${answer}`);
+  }
+  // Thousands of rounds, each waiting for the next.
+  show.push(print(k.call(counted, k.lit(5_000))));
+  said.push("5000");
+  // One run forwards and backwards.
+  const both = k.def("both");
+  k.define(both, k.fn(["x"], (x) => levels(400, k.x(x), (e) => k.call(B.add, e, k.lit(1)))));
+  const [port] = (k.code.nodes[(k.code.nodes[both] as NodeOf<"def">).body!] as NodeOf<"lambda">).params;
+  show.push(print(k.call(both, k.lit(3))), print(k.solve(both, { out: k.lit(407) }, { [port]: "x" }, ({ [port]: x }) => k.x(x))));
+  said.push("403", "7");
   // What it does is done in order.
   const says = k.def("says");
   k.define(says, k.fn(["x"], (x) => levels(400, print(x), (e, i) => k.let("_", print(k.lit(399 - i)), () => e))));
