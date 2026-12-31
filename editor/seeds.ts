@@ -10,7 +10,7 @@ import { CONS, FALSE, NIL, S, TRUE } from "../ters/src/lang/std.ts";
 import { STRING, type Type } from "../ters/src/lang/types.ts";
 import { seedArithmetic } from "../ters/src/lang/arith.ts";
 import { definedAs, resolvedFor, resolvedKnown, type Value } from "../ters/src/lang/run.ts";
-import { fitsType, parseValue, withFloat32s } from "../ters/src/lang/values.ts";
+import { fitsType, parseValue, withTypeNumbers } from "../ters/src/lang/values.ts";
 import { typeName } from "./palette.ts";
 import type * as T from "./typed.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
@@ -342,7 +342,7 @@ export function seeds(host: SeedHost) {
     const z = t ? info.subst.resolve(t) : null;
     if (z?.t === "con" && z.id === STRING && !/^\s*"/.test(text)) return { value: text };
     const settled = (x: Type) => info.subst.resolve(x);
-    const read = parseValue(text, doc().code, pres().names), r = "value" in read && t ? { value: withFloat32s(read.value, t, doc().code, settled) } : read;
+    const read = parseValue(text, doc().code, pres().names), r = "value" in read && t ? { value: withTypeNumbers(read.value, t, doc().code, settled) } : read;
     // One that reads but isn't of the input's type, said here: run, it
     // failed inside with JavaScript's own error (I4008). A relation's answer
     // is true, that it holds, whatever its results are (I2045: rotate's).
