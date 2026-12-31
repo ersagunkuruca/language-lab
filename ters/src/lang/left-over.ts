@@ -51,8 +51,14 @@ export function leftOver(code: Code, names: Names | undefined, { asked, eqs, val
 
   // The unknowns the answer shows keep their letters; the others are what
   // the calls and equations that give them say.
-  const shown = new Set<number>(), look = (t: unknown) => { if (t instanceof LVar) shown.add(t.n); else if (isData(t)) t.fields.forEach(look); };
-  values.forEach(look);
+  const shown = new Set<number>();
+  // A stack of its own: a list is as deep as it is long, and pond's fish
+  // overflowed the worker's (I4024).
+  for (const todo: unknown[] = [...values]; todo.length;) {
+    const t = todo.pop();
+    if (t instanceof LVar) shown.add(t.n);
+    else if (isData(t)) for (const f of t.fields) todo.push(f);
+  }
   const by = new Map<number, () => Text>(), sums = new Map<number, Expr>(), used = new Set<number>(), inside: number[] = [], looped = new Set<number>();
   const unknown = (n: number): Text => {
     const says = by.get(n);
