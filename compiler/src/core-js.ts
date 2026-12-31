@@ -27,6 +27,7 @@ import { shareCalls } from "./share-calls.ts";
 import { addedMemoFuncs, listMemoFuncs, MEMO_SIZE, memoFuncs } from "./memo-calls.ts";
 import { inlineCalls, inlineSmall } from "./inline-small.ts";
 import { joinedParts } from "./joined-parts.ts";
+import { unchangedColumns } from "./unchanged-columns.ts";
 import { answering } from "./answering.ts";
 import { knownClosures } from "./known-closures.ts";
 import { itemPaths } from "./item-paths.ts";
@@ -1369,6 +1370,8 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
   // call them (joined-parts.ts, I3013). After the passes that ask what a
   // local may hold, as `parts.to` sets locals no let binds.
   if (!envSet("TERS_NO_JOINED_PARTS")) joinedParts(ir, (i) => ir.info.divergent.has(ir.funcs[i].def));
+  // Columns an item keeps, not written back (unchanged-columns.ts, I3015).
+  if (!envSet("TERS_NO_UNCHANGED_COLUMNS")) unchangedColumns(ir);
   // Functions too large for V8 to optimise, as several (split-large.ts, I3014).
   if (!envSet("TERS_NO_SPLIT_LARGE")) splitLarge(ir);
   // Reads that wait on the places their values are used at (C162).

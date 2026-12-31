@@ -54,15 +54,17 @@ test("strings' FFT: a λ that always answers gives its complex number back as pa
   assert.ok(loops.some((f) => /(l\d+) = f\d+\(l\d+, l\d+\);\n\s*(l\d+) = p\$(?:\d+|[fg]\[\d+\]);/.test(f)), loops.map((f) => f.slice(0, 400)).join("\n----\n"));
 });
 
-test("glider's motes: the helper giving a mote back stands in the loop over them, setting its locals (I3013)", () => {
+test("glider's motes: the helper giving a mote back stands in the loop over them, and what a mote keeps isn't written (I3013, I3015)", () => {
   const dir = mkdtempSync(join(tmpdir(), "glider-")), js = join(dir, "g.mjs");
   const r = spawnSync(process.execPath, [join(import.meta.dirname, "../../ters/cli/ters.ts"), "compile", join(import.meta.dirname, "../gaps/glider"), "-o", js], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  // The loop writing each mote's six columns: a mote that drifts on sets
-  // locals, and no register is written. One let out afresh, now and then,
-  // is still a call, its registers read straight after.
-  const loops = readFileSync(js, "utf8").split(/\n(?= {2}function )/).filter((f) => /\.c5\[t\d+\] = /.test(f) && /for \(; ; \)/.test(f));
-  assert.ok(loops.some((f) => /t\d+ = \((?:l\d+ = l\d+, ){5}l\d+\);/.test(f) && /t\d+ = \(l\d+ = p\$/.test(f) && !/p\$\S+ = /.test(f)), loops.map((f) => f.slice(0, 3000)).join("\n----\n"));
+  // No register is written in the loop over the motes. A mote that drifts
+  // on sets locals and has two of its six columns written, the four it
+  // keeps left as they are (I3015); one let out afresh, now and then, is
+  // still a call, its registers read straight after, and has all six.
+  const loops = readFileSync(js, "utf8").split(/\n(?= {2}function )/).filter((f) => /\.c5\[t\d+\] = /.test(f) && /\.c5\[l\d+\]/.test(f) && /for \(; ; \)/.test(f));
+  const written = (f: string, k: number) => f.match(new RegExp(`\\.c${k}\\[t\\d+\\] = `, "g"))?.length ?? 0;
+  assert.ok(loops.some((f) => [0, 1, 2, 3, 4, 5].map((k) => written(f, k)).join() === "1,2,2,1,1,1" && /l\d+ = p\$/.test(f) && !/p\$\S+ = /.test(f)), loops.map((f) => f.slice(0, 3000)).join("\n----\n"));
 });
 
 test("scan's automaton looks a (state, class) pair up in a tree that may not hold it, given the pair as its parts (C400)", () => {
