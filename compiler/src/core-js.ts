@@ -19,13 +19,13 @@
 // the evaluator's (C137c2), Random seeded is random.ts's generator, and
 // the world is the evaluator's Runtime (C137c3, runCoreMain).
 
-import { replaceNodes } from "./sexpr.ts";
+import { replaceNodes, size } from "./sexpr.ts";
 import { keepingWhole } from "../../ters/src/lang/check-cache.ts";
 import { keysOver } from "../../ters/src/lang/def-keys.ts";
 import { overLiterals } from "../../ters/src/lang/literals-again.ts";
 import { shareCalls } from "./share-calls.ts";
 import { addedMemoFuncs, listMemoFuncs, MEMO_SIZE, memoFuncs } from "./memo-calls.ts";
-import { inlineCalls, inlineSmall } from "./inline-small.ts";
+import { inlineCalls, inlineSmall, placeable, reached } from "./inline-small.ts";
 import { joinedParts } from "./joined-parts.ts";
 import { unchangedColumns } from "./unchanged-columns.ts";
 import { answering } from "./answering.ts";
@@ -338,6 +338,18 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   // Those a loop that isn't one of these opens (open-arrays.ts).
   const openedOf = (() => { const of = new Map<number, Opened | null>(); let free: boolean[] | undefined; return (i: number) => { let o = of.get(i); if (o === undefined) of.set(i, (o = envSet("NO_OPEN_ARRAYS") || keptOf(i).size ? null : openedArrays(ir, i, (free ??= arrayFree(ir, QUIET_RT))))); return o; }; })();
   const selfLoops = (e: SExpr, i: number): boolean => (e.k === "call" && e.fn === i && e.tail) || kidsOf(e).some((k) => selfLoops(k, i));
+  // The loops that may be printed where they are called, in another loop.
+  const nests = (() => {
+    const off = envSet("TERS_NO_NESTED_LOOPS");
+    let of: boolean[] | undefined;
+    const all = () => {
+      const reach = reached(ir);
+      // Not one that calls itself through another: it calls itself, last.
+      const alone = reach.map((r, i) => new Set([...r].filter((j) => j !== i || [...r].some((k) => k !== i && reach[k].has(i)))));
+      return ir.funcs.map((g, i) => selfLoops(g.body, i) && placeable(g, i, alone, (k) => ir.info.divergent.has(ir.funcs[k].def), true) && !deep.has(i) && !memo.has(i) && !listMemo.has(i) && !addedMemo.has(i) && !g.sorts);
+    };
+    return (i: number) => !off && (of ??= all())[i];
+  })();
   const heapCodes = [...deep.keys()].filter((i) => [...coded.values()].some((s) => s.has(i)));
   const memo = envSet("NO_MEMO") ? new Set<number>() : memoFuncs(ir, new Set(deep.keys()));
   const LISTWISE = new Set([PRELUDE_DEFS.keep, PRELUDE_DEFS.map, PRELUDE_DEFS["flat map"]]);
@@ -502,20 +514,23 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   // `mode`: "checked", a loop's reads of its kept arrays checked though
   // they stay in them (kept-arrays.ts boundedReads); "written", the loop
   // as written, none of kept-arrays.ts.
-  function func(f: SFunc, i: number, cycle: Set<number> | null, mode: "fast" | "checked" | "written" = "fast"): string {
+  function func(f: SFunc, i: number, cycle: Set<number> | null, mode: "fast" | "checked" | "written" = "fast", nest: Nest | null = null): string {
     let temps = 0;
+    // The locals of the loops printed inside this one come after its own.
+    const root: NestRoot = nest?.root ?? { temp: () => `t${temps++}`, next: f.locals.length, room: MAX_NESTED - size(f.body), declared: [] };
+    const base = nest?.base ?? 0;
     const call = (fn: number, xs: string[]) => (cycle?.has(fn) ? `(yield [${gens[fn]}, [${xs.join(", ")}]])` : `${names[fn]}(${xs.join(", ")})`);
     // A closure applied, given out FAIL as a value: on the heap in a heap
     // copy when it may be one of the cycle's (L72e1d).
     const ap = (t: { key: string }, xs: string[]) => (cycle && [...coded.get(t.key) ?? []].some((g) => cycle.has(g)) ? `(yield [R.aph, [${xs.join(", ")}]])` : `R.ap(${xs.join(", ")})`);
     // A catch that goes on puts the depth back as it was at its try.
     const keep = () => { if (!deep.size) return ["", ""]; const t = temp(); return [`const ${t} = depth; `, `depth = ${t}; `]; };
-    const temp = () => `t${temps++}`;
+    const temp = root.temp;
     // The locals the printed body reads or sets: only those are declared.
     // The passes before leave slots behind (a let inlined or never read),
     // and conjugation's functions declared 1,700 locals they never used.
     const used = new Set<number>();
-    const local = (j: number) => (used.add(j), `l${j}`);
+    const local = (j: number) => (used.add(j), `l${base + j}`);
     const self = (e: SExpr): boolean => (e.k === "call" && e.fn === i && e.tail) || kidsOf(e).some(self);
     const loops = self(f.body);
     // The arrays the loop keeps (kept-arrays.ts): each one's view, buffer,
@@ -523,15 +538,15 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // turned the buffer away from another (two versions of one array),
     // the loop as written goes on instead (`$s`), reading as before.
     const keptLocals = loops && !cycle && mode !== "written" ? keptOf(i) : new Map<number, number>();
-    const kept = new Map<number, string>([...new Set(keptLocals.values())].sort((x, y) => x - y).map((j) => [j, `w${j}$`]));
+    const kept = new Map<number, string>([...new Set(keptLocals.values())].sort((x, y) => x - y).map((j) => [j, `w${base + j}$`]));
     const keptItem = (w: string, j: string) => `${w}b[${w}s + ${j}]`;
     const columnsOf = keptLocals.size ? keptColumns(ir, i, keptLocals) : new Map<number, Set<number>>();
     const isColumns = (w: string) => [...kept].some(([j, v]) => v === w && columnsOf.has(j));
     const counted = loops && !cycle && mode !== "written" ? countedInts(ir, i) : null;
     const bounded = mode === "fast" && counted && keptLocals.size ? boundedReads(ir, i, keptLocals, counted) : null;
     const opened = loops && !cycle && mode === "fast" ? openedOf(i) : null;
-    const waiting = new Map<number, [string, string]>();
-    const openView = (e: SExpr) => { const j = opened?.reads.get(e); return j === undefined ? undefined : `w${j}$`; };
+    const waiting = new Map<number, [string, string]>(), open = nest ? `open${base}` : "open";
+    const openView = (e: SExpr) => { const j = opened?.reads.get(e); return j === undefined ? undefined : `w${base + j}$`; };
     const keptOfArg = (x: SExpr) => { const j = x.k === "local" ? keptLocals.get(x.i) : undefined; return j === undefined ? undefined : kept.get(j); };
     // How a statement leaves when what it reads has no answer (C137c15): the
     // function gives FAIL, or the nearest attempt in it takes its
@@ -663,6 +678,8 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
         case "let": {
           // One nothing reads: worked out only for what it does.
           if (!readsLocal(e.body, e.i)) { if (!quiet(e.value)) pre.push(`${d}${ex(e.value, pre, d)};`); return ex(e.body, pre, d); }
+          const after = nestedLoop(e, pre, d);
+          if (after) return ex(after, pre, d);
           const v = ex(e.value, pre, d);
           if (v !== local(e.i)) pre.push(`${d}${local(e.i)} = ${v};`);
           return ex(e.body, pre, d);
@@ -998,7 +1015,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     function block(e: SExpr, to: { set: string; fails?: true } | "return", d: string): string[] {
       const out: string[] = [];
       const failable = to === "return" ? !!f.partial : !!to.fails;
-      const give = (x: string) => [...out, ...(to === "return" ? [`${d}return ${last(x)};`] : x === to.set ? [] : [`${d}${to.set} = ${x};`])];
+      const give = (x: string) => [...out, ...(to === "return" ? [`${d}${leave(last(x))}`] : x === to.set ? [] : [`${d}${to.set} = ${x};`])];
       // No answer leaves where the nearest attempt or the function says
       // (onFail), so the local an attempt sets only ever holds its values,
       // never R.FAIL with them (C394: a Float64 local with R.FAIL in it too
@@ -1030,6 +1047,8 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           if (!quiet(e.value)) out.push(`${d}${ex(e.value, out, d)};`);
           return [...out, ...block(e.body, to, d)];
         }
+        const after = nestedLoop(e, out, d);
+        if (after) return [...out, ...block(after, to, d)];
         // A write that waits for the round's end (open-arrays.ts).
         if (opened?.writes.has(e.value) && opened.steps.get(e.i) === e.value) {
           waiting.set(e.i, writeAt(e.value, out, d));
@@ -1059,8 +1078,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
         ts.forEach((t, j) => { if (t) out.push(`${d}${local(j)} = ${t};`); });
         return [...out, `${d}continue;`];
       }
+      if (nest && to === "return" && e.k === "rt" && e.fn.startsWith("parts.out.")) { const xs = exs(e.args, out, d); return [...out, ...nest.answer(e, xs, d)]; }
       const x = ex(e, out, d);
-      return [...out, ...(to === "return" ? [`${d}return ${last(x)};`] : x === to.set ? [] : [`${d}${to.set} = ${x};`])];
+      return [...out, ...(to === "return" ? [`${d}${leave(last(x))}`] : x === to.set ? [] : [`${d}${to.set} = ${x};`])];
     }
     // The same of a loop that opens its arrays (open-arrays.ts): on with
     // them as they are, or from where they are opened. A write in a buffer
@@ -1076,7 +1096,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       e.args.forEach((a, j) => {
         const was = a.k === "local" ? waiting.get(a.i) : undefined;
         if (was || (a.k === "rt" && o.writes.has(a))) {
-          const w = `w${j}$`, [at, x] = was ?? writeAt(a, out, d), int = ["int", "int32"].includes((f.params[j] as AType).item as string), fn = was ? o.steps.get((a as { i: number }).i)!.fn : (a as { fn: string }).fn;
+          const w = `w${base + j}$`, [at, x] = was ?? writeAt(a, out, d), int = ["int", "int32"].includes((f.params[j] as AType).item as string), fn = was ? o.steps.get((a as { i: number }).i)!.fn : (a as { fn: string }).fn;
           writes.push(`${d}if (${w}o && ${at} >= 0 && ${at} < ${w}n && Number.isInteger(${at}) && (!${w}y || (typeof ${x} === "number" && (${x} & 255) === ${x}${int ? "" : ` && !Object.is(${x}, -0)`}))) ${w}b[${w}s + ${at}] = ${x};`,
             `${d}else { ${local(j)} = ${rtName(fn)}(${local(j)}, ${at}, ${x}); moved = true; }`);
           return;
@@ -1087,7 +1107,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
         out.push(`${d}const ${t} = ${x};`);
         sets.push(`${d}${local(j)} = ${t};`);
       });
-      const again = !on ? [`${d}continue open;`] : writes.length ? [`${d}if (moved) continue open;`, `${d}continue;`] : [`${d}continue;`];
+      const again = !on ? [`${d}continue ${open};`] : writes.length ? [`${d}if (moved) continue ${open};`, `${d}continue;`] : [`${d}continue;`];
       return [...out, ...(writes.length ? [`${d}let moved = false;`] : []), ...writes, ...sets, ...again];
     }
     // A heap copy's value that is a call's: the call made in its place by
@@ -1097,6 +1117,52 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       const m = cycle ? /^\(yield \[(.*)\]\)$/s.exec(x) : null;
       return m && closesLast(x) ? `R.tc(${m[1]})` : x;
     }
+
+    // A loop called in a loop, printed where it is called (I3016): its
+    // inputs and locals are this function's own, numbered after them, and
+    // each place it answers sets the locals the answer was for and leaves
+    // its block. As a call, every number it was given and gave back went
+    // through memory on each round of the loop around it. What comes after
+    // the call, or null where it stays a call.
+    function nestedLoop(e: Extract<SExpr, { k: "let" }>, out: string[], d: string): SExpr | null {
+      const v = e.value;
+      if (v.k !== "call" || v.cps || v.tail || e.check || e.seeded || cycle || mode !== "fast" || !(loops || nest) || v.fn === i || nest?.within.has(v.fn) || !nests(v.fn)) return null;
+      const g = ir.funcs[v.fn];
+      if (size(g.body) > root.room) return null;
+      root.room -= size(g.body);
+      const xs = inputs(v.args, out, d), at = root.next, label = `q${at}`;
+      root.next += g.locals.length;
+      // The registers read straight after are the locals they are read to.
+      const to = new Map<number, string>();
+      const same: string[] = [];
+      let body = e.body;
+      const slotIn = (x: SExpr) => (x.k === "rt" && x.fn.startsWith("parts.in.") ? Number(x.fn.slice("parts.in.".length)) : null);
+      const taken = (s: number, l: string) => { const was = to.get(s); if (was) same.push(`${d}${l} = ${was};`); else to.set(s, l); };
+      for (let s; body.k === "let" && (s = slotIn(body.value)) !== null && !body.check && !body.seeded; body = body.body) if (readsLocal(body.body, body.i)) taken(s, local(body.i));
+      // Or handed on as an answer of a helper put in place (joined-parts.ts).
+      if (body.k === "rt" && body.fn === "parts.to") {
+        const args = [body.args[0]];
+        for (let j = 1; j < body.args.length; j += 2) {
+          const s = slotIn(body.args[j + 1]), l = body.args[j];
+          if (s !== null && l.k === "local") taken(s, local(l.i)); else args.push(l, body.args[j + 1]);
+        }
+        body = { ...body, args };
+      }
+      const first = local(e.i);
+      const inner: Nest = {
+        root, base: at, within: new Set([...(nest?.within ?? [i]), v.fn]), lines: [],
+        leave: (x) => `{ ${first} = ${x}; ${[...to].map(([s, l]) => `${l} = ${partSlot(ir, s)}; `).join("")}break ${label}; }`,
+        answer: (o, ys, d) => {
+          const slots = o.fn.split(".").slice(2).map(Number);
+          return [`${d}${first} = ${ys[0]};`, ...slots.flatMap((s, j) => (to.has(s) ? [`${d}${to.get(s)} = ${ys[j + 1]};`] : /^[\w$.]+$/.test(ys[j + 1]) ? [] : [`${d}${ys[j + 1]};`])), `${d}break ${label};`];
+        },
+      };
+      func(g, v.fn, null, "fast", inner);
+      xs.forEach((x, j) => out.push(`${d}l${at + j} = ${x};`));
+      out.push(`${d}${label}: {`, ...inner.lines.map((l) => d + l), `${d}}`, ...same);
+      return body;
+    }
+    function leave(x: string): string { return nest ? nest.leave(x) : `return ${x};`; }
 
     // One from the budget per call, and per round of the loop.
     // A definition that may not finish takes a step each time round, which
@@ -1126,8 +1192,8 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
       ? [`  const ${w} = ${params[j]}, ${w}n = ${w}.n${[...columnsOf.get(j)!].sort((x, y) => x - y).map((c) => `, ${w}c${c} = ${w}.c${c}`).join("")};`]
       : [`  const ${w} = ${params[j]} instanceof R.ArrayView ? ${params[j]} : R.arrayView(${params[j]}), ${w}b = ${w}.buf.items, ${w}s = ${w}.start, ${w}n = ${w}.n;`]);
     const rowViews = [...kept.values()].filter((w) => !isColumns(w));
-    if (counted) views.unshift(`  if (${[...counted.ints, ...counted.steady].map((j) => `typeof ${params[j]} !== "number"`).join(" || ")}) return ${names[i]}$s(${params.join(", ")});`);
-    if (rowViews.length > 1) views.push(`  if (!(${rowViews.map((w) => `${w}.ver.cur`).join(" && ")})) return ${names[i]}$s(${params.join(", ")});`);
+    if (counted) views.unshift(`  if (${[...counted.ints, ...counted.steady].map((j) => `typeof ${params[j]} !== "number"`).join(" || ")}) ${leave(`${names[i]}$s(${params.join(", ")})`)}`);
+    if (rowViews.length > 1) views.push(`  if (!(${rowViews.map((w) => `${w}.ver.cur`).join(" && ")})) ${leave(`${names[i]}$s(${params.join(", ")})`)}`);
     if (bounded && counted) {
       // The first and last positions each read is at, in its array.
       const c = params[bounded.count];
@@ -1136,7 +1202,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
         const by = st.input ? params[st.by as number] : `${st.by}`, last = `(${p} ${st.down ? "-" : "+"} (${c} - 1) * ${by})`;
         return `${p} >= 0 && ${p} < ${w}n && ${last} >= 0 && ${last} < ${w}n`;
       });
-      views.push(`  if (!(${c} < 1 || (${ins.join(" && ")}))) return ${names[i]}$c(${params.join(", ")});`);
+      views.push(`  if (!(${c} < 1 || (${ins.join(" && ")}))) ${leave(`${names[i]}$c(${params.join(", ")})`)}`);
     }
     // A loop's Float64 inputs made numbers where it starts (C395): an
     // input is any value to V8, so a loop round's number put back in it
@@ -1145,17 +1211,23 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // bytes. `+x` is x for a number.
     const numbered = loops ? f.params.flatMap((t, j) => (kindOf(t) === "num" && used.has(j) ? [`  ${params[j]} = +${params[j]};`] : [])) : [];
     const opens = !opened ? [] : [
-      ...opened.arrays.map((j) => { const w = `w${j}$`, p = params[j]; return `    const ${w} = ${p} instanceof R.ArrayView ? ${p} : R.arrayView(${p}), ${w}b = ${w}.buf.items, ${w}s = ${w}.start, ${w}n = ${w}.n${opened.written.has(j) ? `, ${w}o = ${w} === ${p} && !${w}.ver.shared && !${w}.rest && !${w}.f, ${w}y = ${w}b instanceof Uint8Array` : ""};`; }),
-      ...(opened.arrays.length > 1 ? [`    if (!(${opened.arrays.map((j) => `w${j}$.ver.cur`).join(" && ")})) return ${names[i]}$s(${params.join(", ")});`] : []),
+      ...opened.arrays.map((j) => { const w = `w${base + j}$`, p = params[j]; return `    const ${w} = ${p} instanceof R.ArrayView ? ${p} : R.arrayView(${p}), ${w}b = ${w}.buf.items, ${w}s = ${w}.start, ${w}n = ${w}.n${opened.written.has(j) ? `, ${w}o = ${w} === ${p} && !${w}.ver.shared && !${w}.rest && !${w}.f, ${w}y = ${w}b instanceof Uint8Array` : ""};`; }),
+      ...(opened.arrays.length > 1 ? [`    if (!(${opened.arrays.map((j) => `w${base + j}$.ver.cur`).join(" && ")})) ${leave(`${names[i]}$s(${params.join(", ")})`)}`] : []),
     ];
-    const body = opened ? [...inPlace, ...views, ...numbered, "  open: for (;;) {", ...opens, "    for (;;) {", ...spend("      "), ...block(f.body, "return", "      "), "    }", "  }"]
+    const body = opened ? [...inPlace, ...views, ...numbered, `  ${open}: for (;;) {`, ...opens, "    for (;;) {", ...spend("      "), ...block(f.body, "return", "      "), "    }", "  }"]
       : [...inPlace, ...views, ...numbered, ...(loops ? ["  for (;;) {", ...spend("    "), ...block(f.body, "return", "    "), "  }"] : [...spend("  "), ...block(f.body, "return", "  ")])];
     // A number's local starts as 0 (C394): one set only where an attempt
     // answers (`if (ok) l2 = items[k]`) held undefined until then, so V8
     // kept it as any value and made a heap number of each Float64 put in
     // it: mnist's `first(xs item at i, else 0)` and `first(a / b, else
     // 0)`, a quarter of Adam's bytes.
-    const locals = f.locals.map((_, j) => f.params.length + j).filter((j) => used.has(j)).map((j) => (kindOf(f.locals[j]) === "num" ? `l${j} = 0` : `l${j}`));
+    const locals = f.locals.map((_, j) => f.params.length + j).filter((j) => used.has(j)).map((j) => (kindOf(f.locals[j]) === "num" ? `l${base + j} = 0` : `l${base + j}`));
+    if (nest) {
+      root.declared.push(...f.params.map((t, j) => (kindOf(t) === "num" ? `l${base + j} = 0` : `l${base + j}`)), ...locals);
+      nest.lines = body;
+      return "";
+    }
+    locals.push(...root.declared);
     // A definition that isn't a function is worked out once, at its first
     // use, as compile.ts has it (`??=`): sheet's `symbols`, a set made from
     // a written list, was made again for every character (C137d17).
@@ -1184,6 +1256,16 @@ const LIST_READS = new Map<Id, "length" | "item at">(LIBRARY.code.defs.flatMap((
   return LIBRARY.code.nodes[d]?.kind === "def" && (n === "length" || n === "item at") ? [[d, n] as [Id, "length" | "item at"]] : [];
 }));
 export { reachedImplementing };
+
+// A loop printed inside another (core-js.ts nestedLoop). What the function
+// they stand in keeps for all of them: the next temp and local, how much
+// more may be put in, and the locals to declare.
+interface NestRoot { temp: () => string; next: number; room: number; declared: string[] }
+// One of them: its first local, the functions it stands in, how it answers
+// with what a call gives and with its parts, and its lines once printed.
+interface Nest { root: NestRoot; base: number; within: Set<number>; lines: string[]; leave: (x: string) => string; answer: (e: Extract<SExpr, { k: "rt" }>, xs: string[], d: string) => string[] }
+// The most nodes a loop has with those inside it, as joined-parts.ts has it.
+const MAX_NESTED = 1500;
 
 export function lowerCore(code: Code, info: Info, names: Record<Id, string>, roots: Id[]): CoreIR {
   // Definitions' keys (def-keys.ts) write the ids the passes below make by
