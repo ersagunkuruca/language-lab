@@ -321,6 +321,10 @@ export function wrapperOf(nodes: Code["nodes"], def: Id): { builtin: Id; args: n
   return { builtin: head.target, args };
 }
 
+// How many modes were worked out in this process, for tests that count work.
+let modesWorkedOut = 0;
+export const modesRun = () => modesWorkedOut;
+
 // `typeOf`, the checker's types of the definitions where known: an input
 // typed Int is one a literal bound or step is read as an Int for (L46,
 // counting.ts), as the checker reads it; with none, only literals written
@@ -490,6 +494,7 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
     }
     const depth = running.size;
     running.set(key, depth);
+    modesWorkedOut++;
     const st: St = { known: new Set(), sizes: new Map(), goals: [], answers: ONE, ends: true, loops: [], dynamic: [], order: [] };
     const fns = new Map<Id, Fn>(outer);
     l.params.forEach((p, i) => {

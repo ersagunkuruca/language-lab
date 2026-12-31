@@ -2016,7 +2016,10 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           const r = searches(fr), rr = searches(ret);
           if (r || rr) {
             const spec = new Map<number, Fn>();
+            // A case with no fields, or a value named, is no function: `[]`
+            // given to a loop had all it calls worked out again for it.
             n.args.forEach((a, i) => {
+              if (s.resolve(args[i]).t !== "fn") return;
               const x = code.nodes[a], t = x?.kind === "ref" ? code.nodes[x.target] : undefined;
               if (x?.kind === "lambda") spec.set(i, { k: "lambda", id: a });
               else if (t && (t.kind === "def" || t.kind === "builtin" || t.kind === "variant") && !(t.kind === "def" && isTypeDef(t.id))) spec.set(i, { k: t.kind, id: t.id });
