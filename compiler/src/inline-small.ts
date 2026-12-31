@@ -55,6 +55,7 @@ export const stops = (e: SExpr): boolean => (e.k === "call" && !!e.cps) || e.k =
 // `inLoops`: only those using the runtime, only into loops, run after
 // the passes that read a loop's calls as they are written (columns.ts,
 // the flock's and greenhouse's loops over arrays of records).
+const MANY = 20;
 export function inlineSmall(ir: CoreIR, inLoops = false): number {
   const pure = pureFuncs(ir);
   const small = ir.funcs.map((g, i) => !inLoops && !keptCall(g.def) && pure.has(i) && !g.inner && size(g.body) <= SMALL && plainBody(g.body, pure) && !calls(g.body, i));
@@ -69,9 +70,15 @@ export function inlineSmall(ir: CoreIR, inLoops = false): number {
     if (f.inner || stops(f.body)) return;
     const loop = loops(f.body, fi);
     if (inLoops && !loop) return;
+    // One called from very many places stays a call: `json read`'s tree of
+    // escapes falls back on the same reader of one character at two hundred
+    // of its ends, and was twice as large with it at each (I3014).
+    const places = new Map<number, number>();
+    const count = (e: SExpr): void => { if (e.k === "call") places.set(e.fn, (places.get(e.fn) ?? 0) + 1); kids(e).forEach(count); };
+    count(f.body);
     const put = (e: SExpr): SExpr => {
       const r = mapKids(e, put);
-      if (r.k !== "call" || r.cps || r.tail || r.fn === fi || !(small[r.fn] || (loop && reader[r.fn]))) return r;
+      if (r.k !== "call" || r.cps || r.tail || r.fn === fi || !(small[r.fn] || (loop && reader[r.fn])) || places.get(r.fn)! > MANY) return r;
       const g = ir.funcs[r.fn];
       // Each of g's locals (its inputs first) a new local of f.
       const at = g.locals.map((t) => f.locals.push(t) - 1);
@@ -97,7 +104,7 @@ export function reached(ir: CoreIR): Set<number>[] {
 }
 // Nothing in e is kept, counted or may stop and go on later. `own`: a
 // `fail` that an attempt in e is around (`tried`) is as good as anything.
-const plain = (e: SExpr, own: boolean, tried = false): boolean => {
+export const plain = (e: SExpr, own: boolean, tried = false): boolean => {
   switch (e.k) {
     case "cap": case "handle": case "released": case "budget": case "search": case "choose": return false;
     case "fail": return tried;

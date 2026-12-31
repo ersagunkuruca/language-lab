@@ -7922,6 +7922,25 @@ hail 2.3 and glider 1.7. Flock with JP1 alone takes as long as by hand (1.3 s).
 - More inlining by the engine (node's flags) gives moths, pond and scan 10 to
   13% and these three nothing.
 
+**JSON in JavaScript (2026-12-31).** Related posts at 20,000 posts, one core,
+9.7 s with a clock at each stage: reading the text to a Json 1.8 s, the Json to
+posts 0.02 s, the answers to a Json 0.5 s and that to text 0.8 s. The engine's
+own JSON functions take 0.02 s to read and 0.16 s to write.
+
+- **Reading: done (I3014).** `json read` is `json spelled` run backwards, so
+  the loop over a text's characters held the tree of all its escapes and was
+  one function of 370 KB. V8 never optimises one past 60 KB of bytecode. With
+  the tree out of the loop: 1.55 to 0.8 s, here and by hand alike. What is
+  left is a third garbage collection (an answer and a pair made for each
+  character), then lists read by recursion deep enough to leave the stack.
+  Each is under a tenth of the program.
+- **Writing: nothing built.** By hand, one at a time, the same bytes out: a
+  text without anything to escape quoted whole, not a character at a time
+  behind a memo of eight, takes 0.24 of the 0.72 s off (3% of the program, 6% at
+  5,000 posts); lists written without being turned round twice, 0.03 s; a
+  writer by hand over the same Json gains nothing more. Building the Json is
+  0.25 s.
+
 **Where this round ends (2026-12-30).** The same machine and hour, all with
 the same bytes out:
 
