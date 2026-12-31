@@ -98,6 +98,17 @@ test("a Float32 reads back from its text as the Float32 it was, and shows", () =
   }
 });
 
+// A tuple reads back from its text, the items any values (I4012).
+test("a tuple reads back from its text", () => {
+  const code = base(LIBRARY.code), names = baseNames(LIBRARY.names);
+  for (const text of ["(7, 3)", '(-1, "a, (b)")', "[(3, 1), (5, 0)]", "((0, 0), [])", "some((1, true))", "(1, 2, 3, 4, 5, 6, 7, 8)"]) {
+    const r = parseValue(text, code, names);
+    assert.ok("value" in r, `${text} reads: ${"error" in r ? r.error : ""}`);
+    assert.equal(showValue(r.value, code, names), text);
+  }
+  for (const [text, error] of [["(1)", "a tuple has 2 to 8 values, not 1 at 1"], ["()", "a tuple has 2 to 8 values, not 0 at 1"], ["(1, 2", "expected ) at 6"]]) assert.deepEqual(parseValue(text, code, names), { error });
+});
+
 // A value typed for an input is one of the input's type, or Run says so
 // before running it (I4008: 2 for a Vec3 failed inside).
 test("a typed value fits its type, or doesn't", () => {
