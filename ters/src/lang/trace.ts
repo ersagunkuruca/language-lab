@@ -18,6 +18,7 @@ export const LEFT_TO_WAYS = "a field is left to its ways, picked where it is use
 import type { Code, Id, NodeOf } from "../model.ts";
 import { isCall, isUse } from "../model.ts";
 import type { Info } from "./infer.ts";
+import { INT_CASES } from "./int-cases-ids.ts";
 import { DEF_VALUE, makeRunner, type Data, type Runtime, type Value } from "./run.ts";
 
 export interface Trace { values: Map<Id, Value>; result?: Value; error?: { id: Id; message: string } }
@@ -64,6 +65,14 @@ function traceOn(written: Code, info: Info, def: Id, args: Value[], entered: Run
     return d?.kind === "def" && !!d.body && !!(code.nodes[d.body] as { effect?: true }).effect;
   };
 
+  // A match on an Int by its cases, from(n) and minus one minus(n), runs as a
+  // test of its sign (int-cases.ts): the case it is, as written (I4015).
+  const asCase = (v: Value, n: NodeOf<"match">): Data => {
+    if (typeof v !== "number" && typeof v !== "bigint" || !n.arms.some((a) => [INT_CASES.from, INT_CASES.minus].includes((code.nodes[a] as NodeOf<"arm">).variant))) return v as Data;
+    const below = v < 0, k = !below ? v : typeof v === "bigint" ? -1n - v : -1 - v;
+    return { tag: below ? INT_CASES.minus : INT_CASES.from, fields: [first(r.call(r.value(INT_CASES.natural), k), n.id)] } as Data;
+  };
+
   const walk = (id: Id, env: Map<Id, Value>): Value => {
     const n = code.nodes[id];
     let v: Value;
@@ -101,7 +110,7 @@ function traceOn(written: Code, info: Info, def: Id, args: Value[], entered: Run
         // effect, which only the evaluator can run with the handler around
         // it: the handler shows its result.
         if (handler(n)) { v = first(r.ev(id, env), id); break; }
-        const d = walk(n.scrutinee, env) as Data;
+        const d = asCase(walk(n.scrutinee, env), n);
         const arm = n.arms.map((a) => code.nodes[a] as NodeOf<"arm">).find((a) => a.variant === d.tag);
         if (!arm) { v = walk(n.otherwise!, env); break; }
         const inner = new Map(env);
