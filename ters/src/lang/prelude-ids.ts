@@ -137,6 +137,8 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "list tree size": "@9tr8nkpb80jja1s9st7gis58h7",
  "array length of": "@oq7cmip86uql4l57vvvt6lchaa",
  "list tree of list": "@b553mah4ocs7975ee8hlq561ho",
+ // Its items as a list again (compiler/src/round-trips.ts, I1613).
+ "items of list tree": "@p5abnthsha88b3pr857m69kci6",
  "empty tree": "@lk05v4r73jribg05qiim03a90j",
  // Items added to a set's tree: a page's view adds only new items (memo-calls.ts addedMemoFuncs, C354d).
  "set tree added all": "@4du5lh6blcc7vqgsvk4hou4sab",

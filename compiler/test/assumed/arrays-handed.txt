@@ -1,0 +1,17 @@
+# A list taken only to make an array of it is handed the array it came from, and only then: read any
+# other way, or handed round a loop, it stays a list. (decision: List as written)
+
+zero(arguments) = length(join all(arguments, ""))
+fill(z, n) = array of(map(range(n), (x) => x + z))
+from list(xs) = a = array of(xs); replace in array(a, 1, 70 + array length(a))
+two from(xs, ys) = array of(append(items of array(array of(xs)), items of array(array of(ys))))
+either way(xs, k) = if k = 0 then show(array of(xs)) else show(replace in array(array of(xs), 0, k))
+used twice(xs) = show(array of(xs)) ++ show(length(xs))
+around(xs, n) = if n = 0 then show(array of(xs)) else around(cons(n, xs), n - 1)
+made(z) = a = fill(z, 4); b = from list(items of array(a)); show(a) ++ show(b)
+made then changed(z) = a = fill(z, 4); b = from list(items of array(a)); (c = replace in array(a, 0, 9); show(a) ++ show(b) ++ show(c))
+same given twice(z) = a = fill(z, 3); b = two from(items of array(a), items of array(a)); (c = replace in array(b, 0, 8); show(a) ++ show(b) ++ show(c))
+branches(z) = a = fill(z, 3); either way(items of array(a), z) ++ either way(items of array(a), z + 5) ++ show(a)
+walked(z) = a = fill(z, 3); used twice(items of array(a)) ++ around(items of array(a), z + 2) ++ show(a)
+as bytes(z) = a = fill(z, 5); b = bytes of(items of array(a)); (c = replace in array(a, 0, 255); show(byte at(b, 0, 0 - 1)) ++ " " ++ show(byte count(b)) ++ show(byte items(b)) ++ show(c) ++ show(byte items(bytes of(items of array(c)))))
+main(arguments) = z = zero(arguments); print(join all([made(z), made then changed(z), same given twice(z), branches(z), walked(z), as bytes(z), show(item at(append(range(z + 5), range(z + 3)), z + 6, 0 - 1)), show(length(replace at(range(z + 9), 3, 1)))], "\n"))

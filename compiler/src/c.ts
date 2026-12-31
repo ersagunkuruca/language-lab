@@ -21,6 +21,8 @@
 // static cell whose count is 0, which means it is never counted or freed.
 import { TICKET_V } from "../../ters/src/lang/std.ts";
 import { copiedArrays, writtenArrays } from "./written-arrays.ts";
+import { roundTrips } from "./round-trips.ts";
+import { envSet } from "./zero-parts.ts";
 import { comparedPieces } from "./text-pieces.ts";
 import { originalOf, PRELUDE_DEFS, TREE_SIZES, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 // Values are owned: whoever holds one gives it on (to a call, a field, a
@@ -1111,6 +1113,7 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
     return mapKids(e, ofItems);
   };
   if (byteItems.size) for (const f of funcs) f.body = ofItems(f.body);
+  if (!envSet("TERS_NO_ROUND_TRIPS")) roundTrips({ funcs, arrays: lowered.arrays });
   writtenArrays({ funcs });
   copiedArrays({ funcs, arrays: lowered.arrays });
   for (const f of funcs) f.body = comparedPieces(f.body);
