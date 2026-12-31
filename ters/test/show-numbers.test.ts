@@ -13,7 +13,7 @@ import { COMPLEX_V, LIBRARY, FIXED_V, FLOAT32_V, RATIO_V as RATIO } from "../src
 import { equal, runMain, showerFor, showValue, type Value } from "../src/lang/run.ts";
 import { BOOL, LIST, S, SHOW_ANY } from "../src/lang/std.ts";
 import { INT, NUMBER, STRING, type Type } from "../src/lang/types.ts";
-import { fitsType, parseValue } from "../src/lang/values.ts";
+import { fitsType, parseValue, withFloat32s } from "../src/lang/values.ts";
 const L = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name)!;
 
 
@@ -130,4 +130,20 @@ test("a typed value fits its type, or doesn't", () => {
     ["2", { t: "fn", params: [num], ret: num } as unknown as Type, false],
     ["[1, true]", list(open), true], ["2", open, true],
   ] as [string, Type, boolean][]) assert.equal(fits(text, t), want, `${text} for ${JSON.stringify(t)}`);
+});
+
+test("a Float32 reads from the number it shows as, inside data too (I4016)", () => {
+  const { code, names } = LIBRARY, con = (id: Id, ...args: Type[]): Type => ({ t: "con", id, args }), f32 = con(L("Float32"));
+  const back = (text: string, t: Type) => {
+    const r = parseValue(text, code, names);
+    assert.ok("value" in r, `${text} reads`);
+    const v = withFloat32s(r.value, t, code, (x) => x);
+    assert.ok(fitsType(v, t, code, (x) => x), `${text} is one`);
+    return v;
+  };
+  assert.deepEqual(back("0.1", f32), { tag: FLOAT32_V, fields: [Math.fround(0.1)] });
+  back("[0.1, 2]", con(LIST, f32));
+  assert.equal(back("0.1", con(NUMBER)), 0.1);
+  const text = parseValue('"a"', code, names) as { value: Value };
+  assert.equal(fitsType(withFloat32s(text.value, f32, code, (x) => x), f32, code, (x) => x), false);
 });
