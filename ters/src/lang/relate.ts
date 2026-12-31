@@ -4986,7 +4986,9 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
       // many are left instead.
       const many = left.length > TIDY_AT;
       const eqs = many ? [] : tidied(left, { ...values, "": dataT("", asked.flatMap((a) => ("made" in a ? [a.made] : "is" in a ? a.args : [...a.args, a.out]))) }).eqs;
-      const said = leftOver(code, opts.names, { asked, eqs, values: ports.map((p) => values[p]), letter });
+      // The calls left are the code's that was searched, its interfaces and
+      // arithmetic filled in.
+      const said = leftOver(ready?.code ?? code, opts.names, { asked, eqs, values: ports.map((p) => values[p]), letter });
       return [...(many ? [`${left.length} equations are left`] : []), ...said, ...(ordered === undefined && !said.length ? ["keys in order"] : [])];
     }
   }

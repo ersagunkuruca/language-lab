@@ -3,10 +3,13 @@
 // with the inputs' names. It said "builtin.compare" or "add".
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { searchBackwards } from "../../editor/backSearch.ts";
 import { infer } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
+import { loadProgram } from "../src/lang/load.ts";
 import { makeRunner } from "../src/lang/run.ts";
+import { parseValue } from "../src/lang/values.ts";
 import { get } from "../src/model.ts";
 import { session } from "./text-session.ts";
 
@@ -38,3 +41,16 @@ asks.forEach(({ what, ask, gives, answers }, i) => test(`left over: ${what}: ${a
   const said = found.slice(0, answers.length).map((a) => ids.map((p) => a.values[p].replace(/^_\d+$/, "_")).join(" and ") + (a.residual.length ? ` if ${a.residual.join("; ")}` : ""));
   assert.deepEqual(said, answers);
 }));
+
+// A waiting call's function can be a copy made for its types, which the
+// program as written doesn't have (I4013): break's meet of showed "Cannot
+// read properties of undefined (reading 'body')".
+test("left over: a call to a function's copy for its types has the function's name", () => {
+  const p = loadProgram(join(import.meta.dirname, "../examples/break-page")), info = infer(p.code, p.pres.names, undefined, p.options);
+  const d = p.code.defs.find((d) => p.pres.names[d] === "meet of")!, { params } = get(p.code, get(p.code, d, "def").body!, "lambda");
+  const value = (text: string) => { const v = parseValue(text, p.code, p.pres.names); assert.ok("value" in v, text); return v.value; };
+  const until = Date.now() + 5_000;
+  const { answers, error } = searchBackwards(p.code, d, { [params[1]]: value("ball(1, vec(1.68, 0.56), vec(0, 0))"), out: value("event(0.177674555, 0, 0, 1)") }, p.pres.names, () => Date.now() > until, info);
+  assert.equal(error, undefined);
+  assert.doesNotMatch(JSON.stringify(answers.map((a) => a.residual)), /[0-9a-z]{26}/);
+});
