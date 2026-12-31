@@ -19,8 +19,12 @@
 // instead: `done` with its answer, or `again` with the next inputs, and the
 // definition, matching on that, makes the call itself, last, as it did (a
 // trampoline: Ganz, Friedman and Wand, "Trampolined style", ICFP 1999).
+// One that has more to do after the call just makes it: that was a call
+// already, and it is the definition, not the piece, that spends from a
+// budget. A definition run backwards is cut as well; the plan reads
+// through its pieces.
 
-import { children, conditionResults, copyNodes, freshId, isCall, isUse, layerOf, ownDownTo, parentLookup, subtree, subtreeKept, useTarget, type Code, type Id, type Node, type NodeData, type NodeOf } from "../../ters/src/model.ts";
+import { children, conditionResults, copyNodes, freshId, isCall, isUse, layerOf, ownDownTo, parentLookup, subtree, subtreeKept, type Code, type Id, type Node, type NodeData, type NodeOf } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
@@ -48,8 +52,6 @@ export function splitDeep(code: Code, info: Info, names: Names): { code: Code; i
   const shallow = asInLibrary(code);
   const deep = code.defs.filter((d) => !shallow(d) && code.nodes[d]?.kind === "def" && subtreeKept(code, d).length > DEEPEST && heights(code, d).get(d)! > DEEPEST);
   if (!deep.length) return { code, info, names };
-  const backwards = new Set<Id>();
-  for (const d of code.defs) for (const x of subtree(code, d)) { const n = code.nodes[x]; if (isUse(n)) backwards.add(useTarget(code.nodes, n)); }
   const nodes: Record<Id, Node> = copyNodes(code.nodes), defs = [...code.defs], outNames: Names = { ...names };
   const typeOf = new OverMap(info.typeOf), schemes = new Map(info.schemes);
   const effectOf = new Map(code.defs.flatMap((d) => { const n = code.nodes[d]; return n?.kind === "typedef" && n.effect ? n.variants.map((v) => [v, n] as const) : []; }));
@@ -71,11 +73,10 @@ export function splitDeep(code: Code, info: Info, names: Names): { code: Code; i
   };
   const typed = (id: Id): Type => info.subst.zonk(typeOf.get(id)!);
   for (const d of deep) {
-    // One run backwards is read whole, and one generic in a number is cut
-    // once arith.ts has made it at each type.
+    // One generic in a number is cut once arith.ts has made it at each type.
     const sc = info.schemes.get(d);
-    if (!sc || sc.arith?.length || sc.less?.length || sc.ordered?.length || sc.needs?.length || backwards.has(d) || conditionResults(code.nodes, d)) continue;
-    const order = subtree(code, d), parent = new Map<Id, Id>(), rowAt = new Map<Id, Row | null>(), own = new Set<Id>(), height = new Map<Id, number>();
+    if (!sc || sc.arith?.length || sc.less?.length || sc.ordered?.length || sc.needs?.length || conditionResults(code.nodes, d)) continue;
+    const order = subtree(code, d), parent = new Map<Id, Id>(), rowAt = new Map<Id, Row | null>(), height = new Map<Id, number>();
     for (const x of order) {
       const n = nodes[x], t = n.kind === "lambda" ? typed(x) : undefined;
       // What the code under x may do: its function's row.
@@ -137,16 +138,11 @@ export function splitDeep(code: Code, info: Info, names: Names): { code: Code; i
     };
     for (const x of order.reverse()) {
       const n = nodes[x], under = children(n);
-      // A piece that calls the definition, but as its last step, would make
-      // its loop two functions, and one that may not end would spend from a
-      // budget once more.
-      if (last.has(x) && isRound(x) && !(n as NodeOf<"call">).args!.some((c) => own.has(c) || rounds.has(c))) rounds.add(x);
-      else if (n.kind === "ref" ? n.target === d || info.divergent.has(n.target) : under.some((c) => own.has(c))) own.add(x);
-      else if (under.some((c) => rounds.has(c))) rounds.add(x);
+      if ((last.has(x) && isRound(x)) || under.some((c) => rounds.has(c))) rounds.add(x);
       const h = 1 + under.reduce((m, c) => Math.max(m, height.get(c) ?? 0), 0);
       height.set(x, h);
       const p = parent.get(x), pn = p ? nodes[p] : undefined, row = rowAt.get(x);
-      if (h < PIECE || own.has(x) || !row || !pn || pn.kind === "def" || (isCall(pn) && pn.fn === x)) continue;
+      if (h < PIECE || !row || !pn || pn.kind === "def" || (isCall(pn) && pn.fn === x)) continue;
       if (!(isCall(n) && !isUse(n)) && n.kind !== "match" && n.kind !== "fold") continue;
       const looping = rounds.has(x), gives = typed(x);
       if (looping && (!last.has(x) || isRound(x) || inputs.some((b) => !typeOf.has(b)))) continue;
