@@ -11,11 +11,15 @@
 //   r  helpers that give several values back at once, one of two or more
 //      such answers, some of them another helper's, in a loop that takes
 //      them apart (I3013, joined-parts.ts);
+//   c  lists of four values an item, each round making every item anew from
+//      the one there: some values kept, some swapped, some written,
+//      by the way taken, the older list at times read again (I3015,
+//      unchanged-columns.ts);
 //   n  counts and sums of counts near the overflow limits;
 //   f  Float64s going to infinity or NaN, sums of squares against a bound.
 // The evaluator's text is the meaning; compiled JavaScript, C and
 // WebAssembly must give the same. A program is 8 loops and some 70 calls,
-// about 30 s. SEED=n runs another one, KINDS=a (or k, r, n, f) only that shape,
+// about 30 s. SEED=n runs another one, KINDS=a (or k, r, c, n, f) only that shape,
 // TARGETS=compile (or native, wasi) only that target.
 //
 // Not a difference: a call the evaluator stops at and compiled code answers,
@@ -39,7 +43,7 @@ import { skip } from "./c-harness.ts";
 const ters = join(import.meta.dirname, "../../ters/cli/ters.ts");
 // Each seed and the shapes it picks from.
 const KINDS = process.env.KINDS ?? "aaannff";
-const SEEDS: [number, string][] = process.env.SEED ? [[Number(process.env.SEED), KINDS]] : [[7, KINDS], [11, KINDS], [5001, "k"], [6001, "r"]];
+const SEEDS: [number, string][] = process.env.SEED ? [[Number(process.env.SEED), KINDS]] : [[7, KINDS], [11, KINDS], [5001, "k"], [6001, "r"], [7001, "c"]];
 const TARGETS = process.env.TARGETS?.split(",");
 
 // The seed's loops, each a name, its inputs and its body, and the calls.
@@ -148,6 +152,25 @@ function program(seed: number, shapes: string): { defs: [string, string[], strin
       const go = twice ? `${call}(${again}${next("a2", "b2", "c2", "e2")})` : call + next("a", "b", "c", "e");
       defs.push([name, [...ps, "n", "t"], `if n < 1 then (p, i, x, ${texts ? "w, " : ""}t) else ${chance(0.4) ? `if ${cond()} then ${name}(${[...ps].join(", ")}, n - 1, t + 2) else ` : ""}(${go})`]);
       for (let c = 0; c < 9; c++) cases.push(`y = ${pick([list("i"), "array of(map(range(12), (z) => z * 5))"])}; r = ${name}(y, ${pick(SMALL)}, ${pick(SMALL)}, as float64(${pick(["0.5", "2", "0", "0 - 3"])}), ${texts ? '"q", ' : ""}${pick(["0", "1", "5", "20", "60"])}, 1); show(r)${chance(0.5) ? " ++ show(y)" : ""}`);
+    } else if (kind === "c") {
+      // An item is a, b, c, d. Two ways of making one anew, each a definition
+      // of its own: a map of a function written in place may go to workers,
+      // and then never writes into the list it was given.
+      const turn = (n: number) => `turn ${n}${"abcdefgh"[f]}`, first = `begin ${"abcdefgh"[f]}`, said = `tell ${"abcdefgh"[f]}`;
+      const small = (e: string) => `first(remainder(${e}, ${pick(["7", "1009", "1000003"])}), else 0)`;
+      const made = () => `(${[pick(["a", "a", "a", small("a * 5 + 3"), "d"]), pick(["b", "b", "b", "b + c", "c", "b * 0.5"]), pick(["c", "c", "c", "0.0 - c", "b", "as float64(d)"]), pick(["d", "d", "d", small("d * 3 + 1"), "a"])].join(", ")})`;
+      const cond = () => pick([`a < ${pick(["2", "5"])}`, `first(remainder(d, ${pick(["2", "3"])}), else 0) = ${pick(["0", "1"])}`, "b < c", "d < a", "c < 1.0"]);
+      for (const n of [0, 1]) defs.push([turn(n), ["m"], `match m; (a, b, c, d) → ${chance(0.85) ? `(if ${cond()} then ${made()} else ${chance(0.4) ? `if ${cond()} then ${made()} else ` : ""}${made()})` : made()}`]);
+      defs.push([first, ["z"], `(z, as float64(z) * 0.5, as float64(${pick(["1", "3", "0 - 2"])}), z * 7)`]);
+      // The items are read one by one, never shown whole, and nothing keeps
+      // the list: either would keep it from being an array per value. Now
+      // and then an item of the list as it was is read after the new one.
+      const at = (i: string, from: string) => `item at(${from}, ${i}, (0, as float64(0), as float64(1), 0))`;
+      defs.push([said, ["p", "j", "s"], `if j < 0 then s else ${said}(p, j - 1, (match ${at("j", "p")}; (a, b, c, d) → s ++ show(a) ++ " " ++ show(b) ++ " " ++ show(c) ++ " " ++ show(d) ++ "; "))`]);
+      const next = pick([`map(p, ${turn(0)})`, `map(map(p, ${turn(0)}), ${turn(1)})`, `(if i < k then map(p, ${turn(0)}) else map(p, ${turn(1)}))`]);
+      const part = (from: string) => `(match ${at(pick(["i", "k"]), from)}; (a, b, c, d) → ${pick(["a", "d", "a + d"])})`;
+      defs.push([name, ["p", "i", "k", "n", "t"], `if n < 1 then ${said}(p, 9, show(t)) else (q = ${next}; ${name}(q, ${pick(["i + 1", "k"])}, ${pick(["k + 1", "k + 2", "i"])}, n - 1, first(remainder(t * 3 + ${part(chance(0.8) ? "q" : "p")}, 1000003), else 0)))`]);
+      for (let c = 0; c < 9; c++) cases.push(`${name}(map(range(${pick(["1", "2", "5", "9"])}), ${first}), ${pick(["0", "1", "3"])}, ${pick(["0", "2", "4"])}, ${pick(["0", "1", "4", "9", "20"])}, 1)`);
     } else if (kind === "n") {
       const of = `entry ${"abcdefgh"[f]}`, fl = chance(0.65);
       const e = fl ? pick([() => `divided or(${pick(["1.0", "2.5"])}, as float64(${int(["i", "j"], 3)}), ${pick(["0.0", "100.0"])})`, () => `as float64(${int(["i", "j"], 3)}) * 0.5`, () => `abs(as float64(${int(["i", "j"], 2)}))`])() : int(["i", "j"], 3);
