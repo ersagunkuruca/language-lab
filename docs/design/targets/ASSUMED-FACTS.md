@@ -12,7 +12,7 @@ doesn't. "Notices" was tried, not guessed: the fact was made false in the
 compiler, and the test failed. The programs named are in
 [`compiler/test/assumed/`](../../../compiler/test/assumed/), each run on the
 evaluator, compiled JavaScript, C and WebAssembly by
-`assumed-programs.test.ts`.
+`assumed-programs.test.ts` and `assumed-programs-2.test.ts`.
 
 **A pass that assumes something new** adds a row here, a program that asks for
 the case where it would be wrong, and is tried once with the fact made false.
