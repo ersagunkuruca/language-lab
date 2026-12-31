@@ -1,0 +1,19 @@
+# Only one thread is in here: Maps put in order and read on several threads at once, by Ints both
+# small and big, texts and pairs, of 1 to 200 keys, each half of the work a thread's (I1606).
+
+zero(arguments) = length(join all(arguments, ""))
+counts(i, n, seed, wide, m) = if i = n then m else counts(i + 1, n, remainder(seed * 48271, 2147483647), wide, update at(m, remainder(seed, 211) * wide, 0, (v) => v + 1))
+words of(i, n, seed, m) = if i = n then m else words of(i + 1, n, remainder(seed * 48271, 2147483647), update at(m, show(remainder(seed, 97)), 0, (v) => v + 1))
+pairs of(i, n, seed, m) = if i = n then m else pairs of(i + 1, n, remainder(seed * 48271, 2147483647), update at(m, (remainder(seed, 7), show(remainder(seed, 5))), 0, (v) => v + 1))
+mixed(qs, h) = match qs
+    nil → h
+    cons(q, more) → mixed(more, remainder(h * 31 + q.first * 7 + q.second, 1000003))
+mixed words(qs, h) = match qs
+    nil → h
+    cons(q, more) → mixed words(more, remainder(h * 31 + length(q.first ++ "") * 7 + q.second, 1000003))
+mixed pairs(qs, h) = match qs
+    nil → h
+    cons(q, more) → mixed pairs(more, remainder(h * 31 + q.second, 1000003))
+one(a) = mixed(entries of(counts(0, remainder(a * 7, 300) + 1, a + 1, 1, empty map)), 7) + mixed(entries of(counts(0, 40, a + 1, 10 ^ 20, empty map)), 7) + mixed words(entries of(words of(0, 60, a + 1, empty map)), 7) + mixed pairs(entries of(pairs of(0, 60, a + 1, empty map)), 7)
+halves(a, b) = mid = shifted down(a + b, 1); if b - a < 2 then one(a) else halves(a, mid) + halves(mid, b)
+main(arguments) = z = zero(arguments); print("sum " ++ show(halves(z, z + 300)) ++ " and " ++ show(halves(z + 300, z + 400)))

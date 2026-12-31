@@ -8,6 +8,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { infer } from "../../ters/src/lang/infer.ts";
 import { loadProgram } from "../../ters/src/lang/load.ts";
@@ -19,7 +21,8 @@ import { fakeDoc } from "../../ters/test/fakedom.ts";
 import { lowerScalar } from "../src/scalar.ts";
 import { emitC } from "../src/c.ts";
 import { gpuDraws, type Leaf } from "../src/gpu-draws.ts";
-import { compile, skip } from "./c-harness.ts";
+import { call } from "../../ters/mcp/server.ts";
+import { compile, raced, skip } from "./c-harness.ts";
 
 const store = () => {
   const m = new Map<string, string>();
@@ -84,4 +87,32 @@ test("the glider's draws are packed in C as the page packs them, and its frame r
     const m = fnv(fnv(2166136261, words(corners, site.corner)), new Uint32Array(tris));
     assert.match(cDraws[i], new RegExp(` instances ${its.length} corners ${corners.length} triangles ${tris.length / 3} caps \\w+ items ${hex(fnv(2166136261, words(its, site.instance)))} mesh ${hex(m)}$`), `draw ${i}`);
   });
+});
+
+// A site keeps its last mesh packed, for the next draw of the same one: the
+// main thread's. The glider's frame drawn by a function that halves its
+// work, which goes to the threads, crashed by freeing another's (I1606).
+test("draws made on several threads at once each have their mesh, the frame as on one", { skip }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "threaded-draws-"));
+  cpSync(join(import.meta.dirname, "../../ters/examples/glider-page"), dir, { recursive: true });
+  const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, `${JSON.stringify(args)}: ${r.text}`); return r.text; };
+  ask("open", { path: dir });
+  ask("define", { name: "busy", kind: "function", params: ["n", "s"] });
+  ask("replace", { at: "busy", find: "□", text: "if n = 0 then s else busy(n - 1, remainder(s * 48271 + n, 2147483647))" });
+  ask("define", { name: "some draws", kind: "function", params: ["c", "a", "b"] });
+  ask("replace", { at: "some draws", find: "□", text: "if b - a < 2 then [draw(pad mesh, [busy(3000, a)], (i, k) => pad corner(c, k), pad colour)] else append(some draws(c, a, shifted down(a + b, 1)), some draws(c, shifted down(a + b, 1), b))" });
+  // The pass's list of draws.
+  const list = /^(\S+)\s+\[\s*\n.*draw\(ground/m.exec(ask("view", { at: "frame of" }))![1];
+  ask("replace", { at: list, text: "some draws(c, 0, 400)" });
+  const p = loadProgram(dir), info = infer(p.code, p.pres.names, undefined, p.options), main = pageMain(p.own.defs, info, p.pres.names)!;
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const c = emitC(lowerScalar(p.code, info, p.pres.names, [main], { data: true, releases: true, handlers: true, threads: true, cells: true, draws: true }), { main, page: "ui-headless" }).c;
+  assert.match(c, /lab_dc_push\(/);
+  const exe = compile(c), args = ["width:960", "frames:4:16"];
+  const run = (workers: string) => { const r = spawnSync(exe, args, { env: { ...process.env, TERS_WORKERS: workers }, encoding: "utf8", maxBuffer: 1 << 28 }); return r.stdout + (r.status === 0 ? "" : `[ended: ${r.status ?? r.signal}]`); };
+  const one = run("0");
+  assert.equal((one.split("\x1e\n")[0].match(/^\s+draw /gm) ?? []).length, 400);
+  assert.equal(run("3"), one);
+  assert.deepEqual(raced(c, args) ?? [], []);
+  rmSync(dir, { recursive: true, force: true });
 });

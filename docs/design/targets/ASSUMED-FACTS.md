@@ -54,6 +54,17 @@ items in 60 cells.
 | A piece's ends are in the text | `c-rt.ts` | Both are cut to the text's length | `text` |
 | A text's size fits a uint32_t | `c-rt.ts` `LAB_TEXT_MAX` | Asked wherever a text is made (I2040) | `assumed-facts.test.ts` |
 
+## Threads
+
+A run that is right can still be right by luck, so these tests also run under
+the C compiler's thread sanitizer, which reports what two threads used at once
+(`raced` in `c-harness.ts`).
+
+| Taken for granted | Where | Why it holds | Noticed by |
+| --- | --- | --- | --- |
+| Only one thread is in here: a plain `static` in the C has one user | `c.ts`, `c-rt.ts` | Anything work on the threads can reach is each thread's own, given as an input, atomic or behind a lock. What is left belongs to the world and the page, which only the main thread touches (I1606) | `threads`, `c-threads.test.ts`, `c-draws.test.ts` |
+| Nobody else is changing this array or Map: a push takes the free slot after its items, a put or a read of an older version changes the newest one's table | `c.ts` (`lab_array_push`, `lab__change`, `lab__reroot`) | Checked where it runs: a count with its shared bit, or none taken (0), is one other threads may hold, and it is copied first (I1606) | `threads-shared` |
+
 ## Failure
 
 | Taken for granted | Where | Why it holds | Noticed by |

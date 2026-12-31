@@ -39,7 +39,6 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
-| I1606 | **Bug, P0: native programs crash.** Two threads listing hash-table Maps at once share qsort's table (c.ts `lab__sort_tN`, a plain static). `_Thread_local` by hand ends it. A program of 4 definitions crashes every time. ▶ Language lane | [GAPS](docs/reports/GAPS.md) round 31 SA1 | 2026-12-31 |
 | I1607 | **Bug.** `text of utf8` takes overlong bytes: C0 AF reads as `/`, C0 80 as NUL, on every target. Refuse a character spelled in more bytes than it needs (RFC 3629) | [GAPS](docs/reports/GAPS.md) round 31 SA2 | 2026-12-31 |
 | I1608 | **Bug.** `attempt(command)`, where `command` is an input whose type is still open, reads as `attempt(() => command)`: it runs nothing and says nothing, and prints back without the `() =>`. I478 settled only names whose type is known | [GAPS](docs/reports/GAPS.md) round 31 SA3 | 2026-12-31 |
 | I1609 | satchel's Lists and Maps are kept as trees; held as written and as hash tables, packing 1 MB goes from 10 to 1 s natively and 13 to 2 s in JavaScript. One `smallest key` on a small Map and appends of short lists decide it. With C414's estimates | [GAPS](docs/reports/GAPS.md) round 31 SA4 | 2026-12-31 |
