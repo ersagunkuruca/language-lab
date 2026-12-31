@@ -1239,7 +1239,7 @@ const { PASSED, mainCopies, pixelSeed, readPort, seeded, warmCalls } = seeds({
 
 // Run backwards (editor/backwards.ts, E228k).
 const { LIMIT, backwardsPanel, knownPorts, portText, runBackwards, stopSearch } = backwards({
-  doc: () => doc, ui, pres: () => pres(), render: () => render(), renderSide: () => renderSide(), commit, portsOfDef, returnsBool, seeded, pixelSeed, readPort, PASSED,
+  doc: () => doc, ui, pres: () => pres(), pins: () => heldPins?.all ?? doc.signatures ?? NO_PINS, render: () => render(), renderSide: () => renderSide(), commit, portsOfDef, returnsBool, seeded, pixelSeed, readPort, PASSED,
   traced: (info) => traced(info), working: (info) => traced(info)?.error?.message === WORKING, kindOf: (info, v) => kindOf(info, v), handledForArgs: (z) => handledForArgs(z), userCode, fnv,
 });
 

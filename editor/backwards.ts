@@ -23,6 +23,7 @@ import { givesHtml, htmlPart } from "./htmlPart.ts";
 import { declaresUnits } from "./selectedParts.ts";
 import { newWorker } from "./runViews.ts";
 import { isHeld } from "./firstAsk.ts";
+import type { Pins } from "../ters/src/lang/signatures.ts";
 import { searchBackwards, sendable, type BackAsk, type Found } from "./backSearch.ts";
 import { sendCode } from "./runCode.ts";
 import { programText, type Step } from "./solverText.ts";
@@ -32,6 +33,7 @@ export interface BackHost {
   doc(): Doc;
   ui: UI;
   pres(): Presentation;
+  pins(): Pins;
   render(): void;
   // Only the side column, where the answers show.
   renderSide(): void;
@@ -247,7 +249,7 @@ export function backwards(host: BackHost) {
     setTimeout(() => {
       if (searching !== w) return;
       try {
-        const ask: BackAsk = { backwards: true, code: sendCode(code), names, def, values: sent };
+        const ask: BackAsk = { backwards: true, code: sendCode(code), names, pins: host.pins(), def, values: sent };
         w.postMessage(ask);
       } catch {
         const had = backwardsCache.get(key);
