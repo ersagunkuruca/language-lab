@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4019 | Clinic's `urgency line` opened with an internal id in its text where the case's name belongs: the run whose values the graph and Run show was given no names, which `case name` and `show any` write. It is given the program's (trace-copies.test.ts). | (this PR) |
+| I4020 | Asked for 0.5, Tiles' `apart` said "subtract is Int's here": a function generic over its number runs at Float64 when given one that isn't whole (I227), but one that also compares it was missed. It gives −0.5 and 0.5 (backwards.test.ts). | (this PR) |
+| I4019 | Clinic's `urgency line` opened with an internal id in its text where the case's name belongs: the run whose values the graph and Run show was given no names, which `case name` and `show any` write. It is given the program's (trace-copies.test.ts). | #4781 |
 | I4017 | A result asked for through `attempt` always had "No answer", as in Mnist's `float32 of`. `done(v)` now asks for the action that ends with v; `refused(…)` isn't searched for and is left over, or checked where the action is known (left-over.test.ts). | #4780 |
 | I4016 | A Float32 inside a value, as in Liquid's and Shapes', prints as a plain number, which typed back was refused: "takes Float32". A number is read as a Float32 where the type is one, inside data too (show-numbers.test.ts). | #4779 |
 | I4015 | Opening a definition that matches an Int by its cases, `from(n)` and `minus one minus(n)`, showed a JavaScript error under Run and no values, as Trits' `walked`: such a match runs as a test of the number's sign, and the walk that collects the values shown looked for a case. It takes the case as written (int-cases.test.ts). | #4778 |
