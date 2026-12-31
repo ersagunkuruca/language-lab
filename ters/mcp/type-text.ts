@@ -65,7 +65,8 @@ export function readType(text: string, known: Map<string, Id>, params: Map<strin
   const peek = () => ts[i];
   const want = (t: Tok["t"]) => { if (peek()?.t !== t) throw new Error(`expected ${t === "word" ? "a type" : t} in ${text}`); return ts[i++]; };
   const lookup = (s: string): Id | undefined => params.get(s) ?? known.get(s);
-  const effect = (s: string) => { const id = known.get(s); if (!id) throw new Error(`no effect ${s}`); return id; };
+  // An effect, or a parameter standing for a row of them (L149).
+  const effect = (s: string) => { const id = params.get(s) ?? known.get(s); if (!id) throw new Error(`no effect ${s}`); return id; };
   // Types in parentheses, the `(` read: one is that type, several a tuple
   // of them (`(Text, Int)`, I217 M1).
   const grouped = (): Build => {

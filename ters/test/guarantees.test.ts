@@ -11,7 +11,7 @@ import { infer } from "../src/lang/infer.ts";
 import { base, baseNames } from "../src/lang/load.ts";
 import { relate } from "../src/lang/relate.ts";
 import { makeRunner, runMain, toList, type Value } from "../src/lang/run.ts";
-import { ARITH, CONS, INT_OPS as I, LIST, NIL, PAIR_V, S, SHOW_ANY } from "../src/lang/std.ts";
+import { ARITH, CONS, INT_OPS as I, LIST, NIL, PAIR_V, S, SHOW_ANY, STATE } from "../src/lang/std.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { CHOICE, CONSOLE, DIVERGE, showType } from "../src/lang/types.ts";
 import { B } from "../src/prelude.ts";
@@ -528,6 +528,21 @@ test("an operation that gives back a function doing the same effect says Diverge
   }).join("\n"), /ping gives back a function that does Ping/);
   // One that does another effect is no loop.
   assert.deepEqual(errors((k) => { const one = k.effect("One", [["one", [], () => num(k)]]); k.effect("Two", [["two", [], () => k.tfun([], num(k), [one.def])]]); }), []);
+});
+
+// I2051: `-[State]->` in a type's field can't say State of what, so a Text
+// state was read as an Int; a row parameter can. And a state that holds a
+// function doing that same state is a type inside itself.
+test("a field's function type names an effect of some type only through a row parameter", () => {
+  const p = program((k) => { k.type("Bare", [], [["bare", [["run", () => k.tfun([], k.tref(NUM), [STATE])]]]]); });
+  assert.match(p.errors.join("\n"), /^run's function does State, and a function type can't say of what: give Bare a row parameter, e, and write -\[e\]->$/);
+  const q = program((k) => {
+    const Knot = k.type("Knot", ["e"], [["knot", [["run", (_, [e]) => k.tfun([k.tref(NUM)], k.tref(NUM), [e])]]]]);
+    const act = k.def("act"), tie = k.def("tie"), lib = (n: string) => Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === n && LIBRARY.code.nodes[d])!;
+    k.define(act, k.fn(["b", "n"], (b, n) => k.match(b, [{ variant: Knot.v.knot, names: ["f"], body: ([f]) => k.call(f, n) }])));
+    k.define(tie, k.fn(["n"], (n) => k.call(lib("with state"), k.call(Knot.v.knot, k.fn(["x"], (x) => x)), k.thunk(() => k.seq(k.call(lib("put state"), k.call(Knot.v.knot, k.fn(["x"], (x) => k.call(act, k.call(lib("get state")), x)))), k.call(act, k.call(lib("get state")), n))))));
+  }, LIBRARY.code);
+  assert.match(q.errors.join("\n"), /infinite type|used at two types/);
 });
 
 // L224: a let's function is generic as a definition is; what it reads from
