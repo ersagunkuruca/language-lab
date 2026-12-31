@@ -94,10 +94,12 @@ test("whether a cut-out program holds the library is known without asking for th
 
 // speed's type is the same at 0, but x / speed has no answer then: the
 // last compile's `share`, which divides without asking, isn't it (I3003).
+// (speed is never a product or an exp alone: those may round to 0, which
+// keeps the first whatever the number is, I2038.)
 test("a divisor's definition edited to 0 and back is a division that may have no answer and back", () => {
   const k = new Lang(), speed = k.def("speed"), share = k.def("share"), root = k.def("main");
   let number = "";
-  k.define(speed, k.fn(["w"], (w) => k.if(k.call(S.less, k.call(B.sin, w), k.lit(0.5)), k.call(B.mul, (number = k.lit(5.5)), k.call(B.exp, w)), k.call(B.exp, k.call(B.sin, w)))));
+  k.define(speed, k.fn(["w"], (w) => k.if(k.call(S.less, k.call(B.sin, w), k.lit(0.5)), (number = k.lit(5.5)), k.call(B.add, k.call(B.exp, k.call(B.sin, w)), k.lit(1)))));
   k.define(share, k.fn(["x"], (x) => k.call(S.first, k.thunk(() => k.call(B.div, x, k.call(speed, x))), k.thunk(() => k.lit(-1.5)))));
   k.define(root, k.fn(["y"], (y) => k.list(k.call(share, y), k.call(share, k.lit(2.5)))));
   const code = base(k.code), names = { ...baseNames(), ...k.names }, mine = [speed, share, root];
@@ -123,7 +125,7 @@ test("a divisor's definition edited to 0 and back is a division that may have no
 test("a first taken as its first way runs the whole program again only for an edit its search reads", () => checking(() => {
   const k = new Lang(), speed = k.def("speed"), share = k.def("share"), far = k.def("far"), root = k.def("main");
   let read = "", unread = "";
-  const wave = (w: Id, n: () => Id) => k.if(k.call(S.less, k.call(B.sin, w), k.lit(0.5)), k.call(B.mul, n(), k.call(B.exp, w)), k.call(B.exp, k.call(B.sin, w)));
+  const wave = (w: Id, n: () => Id) => k.if(k.call(S.less, k.call(B.sin, w), k.lit(0.5)), n(), k.call(B.add, k.call(B.exp, k.call(B.sin, w)), k.lit(1)));
   k.define(speed, k.fn(["w"], (w) => wave(w, () => (read = k.lit(5.5)))));
   k.define(far, k.fn(["w"], (w) => wave(w, () => (unread = k.lit(3.5)))));
   k.define(share, k.fn(["x"], (x) => k.call(S.first, k.thunk(() => k.call(B.div, x, k.call(speed, x))), k.thunk(() => k.lit(-1.5)))));
