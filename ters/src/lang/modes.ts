@@ -43,10 +43,13 @@ import { countedCalls } from "./counting.ts";
 import { CHOICE, INT, type Type } from "./types.ts";
 import { ARRAY_OPS, INT_OPS, S, SET, TEXT_OPS } from "./std.ts";
 import { BYTES_V, DATE_V, TIME_OF_DAY_V } from "./std-ids.ts";
-import { FLOAT32_VARIANT } from "./prelude-ids.ts";
+import { FLOAT32_VARIANT, PRELUDE_DEFS, RULED_KEYED_DEFS, RULED_LIST_DEFS, writtenAs } from "./prelude-ids.ts";
 import { STD_IMPL, STD_MANY } from "./std-impl.ts";
 import { filled } from "./ports.ts";
 import { spineTerminates } from "./spine.ts";
+
+// Definitions relate.ts runs by rules of its own, whatever their bodies say.
+const RULED: ReadonlySet<Id> = new Set([...RULED_LIST_DEFS, ...RULED_KEYED_DEFS].map((n) => PRELUDE_DEFS[n]));
 
 // How many answers: whether there can be none, and whether there can be
 // more than one. det = neither, semidet = may fail, multi = may give
@@ -152,7 +155,8 @@ interface Branch { goals: Goal[]; gives: Id[]; sizes: [Id, Size][]; text: string
 // posts: relate.ts can post it before it's ready, as a constraint that
 // waits and never branches (join text, show), which a choice it constrains
 // can then see.
-interface Goal { text: string; slots: Id[]; numeric?: boolean; op?: string; posts?: boolean; exec: Exec; ready(st: St): Firing | null }
+// never: it answers nothing, whatever is known (fail()).
+interface Goal { text: string; slots: Id[]; never?: boolean; numeric?: boolean; op?: string; posts?: boolean; exec: Exec; ready(st: St): Firing | null }
 
 interface St {
   known: Set<Id>;
@@ -467,7 +471,11 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
     if (f.k === "def") {
       const body = nodes[(nodes[f.id] as NodeOf<"def">).body!];
       if (body?.kind !== "lambda") return { answers: known.has("out") ? CHECK : ONE, ends: true, loops: [], stuck: [], dynamic: [], order: [], plan: NO_PLAN };
-      return lambdaMode(body.id, known, spec, f.id);
+      const v = lambdaMode(body.id, known, spec, f.id);
+      // relate.ts's own rule for it goes on looking for a first map after
+      // the last there is, where this body's would stop (I2053).
+      if (v.ends && !known.has("0") && writtenAs(f.id) === PRELUDE_DEFS["merge maps"]) return { ...v, ends: false, loops: ["merge maps run backwards for its first map"] };
+      return v;
     }
     if (f.k === "lambda") return lambdaMode(f.id, known, spec, null);
     return { answers: ONE, ends: true, loops: [], stuck: [], dynamic: [], order: [], plan: NO_PLAN };
@@ -686,14 +694,18 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
         const live = out.filter((v) => !v.stuck.length);
         const answers = live.reduce<Answers>((a, v) => ({ fail: a.fail && v.answers.fail, many: a.many || v.answers.many }), { fail: true, many: false });
         if (!f.exclusive && !f.disjoint && live.length > 1) answers.many = true;
+        // An arm this analysis can't follow, the search still tries, and it may
+        // answer any number of times: append split was said to give exactly
+        // one, and has key(m, k) run for k at most one (I2053). One that is
+        // fail() answers nothing.
+        if (!f.exclusive && out.some((v, i) => v.stuck.length > 0 && !f.branches![i].goals.some((g) => g.never))) answers.many = true;
         if (f.disjoint) answers.fail = true;
         if (f.exclusive) answers.fail = live.some((v) => v.answers.fail) || live.length < out.length;
         return forked({
           answers: live.length ? answers : CHECK,
           ends: out.every((v) => v.ends),
           loops: [...new Set(out.flatMap((v) => v.loops))],
-          // Stuck only when every arm is: an arm that's stuck gives no
-          // answers, which the others may still give.
+          // Stuck only when every arm is: the others may still give answers.
           stuck: live.length ? [] : [...new Set(out.flatMap((v) => v.stuck))],
           dynamic: [...new Set(out.flatMap((v) => v.dynamic))],
           order: (live[0] ?? out[0]).order,
@@ -937,6 +949,9 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
         n.args.forEach((a, i) => { const f = fnAt(a, ctx); if (f) spec.set(i, f); });
         const v = mode(fn, known, spec);
         if (v.stuck.length) return null;
+        // Its body says how this runs: forward, or backwards by no rule of
+        // relate.ts's own (length's list is as long as said, and ends).
+        const forward = known.size === o && !known.has("out"), byBody = !(fn.k === "def" && RULED.has(writtenAs(fn.id)));
         // The size-change graph of this call, from the caller's measured
         // ports to the callee's known ones.
         const calleeKey = keyOf(fn, known, spec);
@@ -967,7 +982,10 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
           // With its result unknown and an input unknown too, the call
           // makes that input up: only when nothing else can run (relate.ts
           // computes a call's inputs before it, for the same reason).
-          dynamic: v.dynamic[0], cost: (v.answers.many ? 3 : 0) + (v.ends ? 0 : 10) + (v.dynamic.length ? 20 : 0) + (known.has("out") ? 1 : known.size < o ? 25 : 0),
+          // Dearer still is one run backwards that may not end: in
+          // sum(keys of(put(m, x, 2))) = 1, sum searched for its list
+          // without end where put makes it, its key unknown (I2053).
+          dynamic: v.dynamic[0], cost: (v.answers.many ? 3 : 0) + (v.ends ? 0 : forward || !byBody ? 10 : 29) + (v.dynamic.length ? 20 : 0) + (known.has("out") ? 1 : known.size < o ? 25 : 0),
         };
       },
     };
@@ -1028,7 +1046,7 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
       case S.equal: return sided(text, sides, call, [forward, { needs: [0, 2], gives: [1], answers: CHECK }, { needs: [1, 2], gives: [0], answers: CHECK }]);
       case S.and: case S.hence: case S.or: case S.not: return sided(text, sides, call, [forward, { needs: [o], gives: ins, answers: MANY }]);
       case S.oneOf: return sided(text, sides, call, [{ needs: [0], gives: [1], answers: MANY, sizes: within(0, [1], () => [true]) }]);
-      case S.fail: return { text, slots: [slot(n.id)], exec: call, ready: (st) => ({ gives: st.known.has(slot(n.id)) ? [] : [slot(n.id)], answers: { fail: true, many: false }, ends: true, cost: 0 }) };
+      case S.fail: return { text, never: true, slots: [slot(n.id)], exec: call, ready: (st) => ({ gives: st.known.has(slot(n.id)) ? [] : [slot(n.id)], answers: { fail: true, many: false }, ends: true, cost: 0 }) };
       case S.first: case S.all: case S.count: case S.optional: return sided(text, sides, call, [forwardOf(0)]);
       // Handlers that run their action here, as it is: it ends when the
       // action does (`seeded(seed, action)`, `while waiting(action, shown)`).

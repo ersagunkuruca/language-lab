@@ -13,6 +13,7 @@ import { Lang } from "../src/lang/dsl.ts";
 import { infer } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { base, loadProgram } from "../src/lang/load.ts";
+import { askAll } from "./backwards-questions.ts";
 import { analyzer, describeVerdict, type Fn, type Verdict } from "../src/lang/modes.ts";
 import { relate } from "../src/lang/relate.ts";
 import { makeRunner, toList, bool } from "../src/lang/run.ts";
@@ -295,4 +296,17 @@ test("forward, a definition ends exactly when the checker finds no Diverge of it
   }
   assert.deepEqual(disagree, []);
   assert.ok(n > 150, `${n} definitions`);
+});
+
+// I2053: an arm the analysis can't follow counted as giving no answer, and
+// a call run backwards without end was planned before one that makes what
+// it reads.
+test("an arm that can't be followed may answer, and a step that ends goes before one that may not", () => {
+  const a = analyzer(LIBRARY.code, LIBRARY.names);
+  const said = (def: string, known: string[]) => describeVerdict(a.ofMode(Object.keys(LIBRARY.names).find((d) => LIBRARY.names[d] === def && LIBRARY.code.nodes[d]?.kind === "def")!, known)!);
+  assert.equal(said("append", ["out"]), "ends, at least one answer");
+  assert.equal(said("append", ["0", "out"]), "ends, at most one answer");
+  assert.equal(said("smaller", ["0", "out"]), "ends, any number of answers");
+  const sum = { text: "sum(keys of(put(m, x, 2)))", inputs: { m: "as map([(5, 1)])", x: "1" } };
+  assert.deepEqual(askAll([sum]).wrong, []);
 });
