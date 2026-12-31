@@ -22,6 +22,7 @@
 //
 // A product of two nonzero floats can still underflow to 0; a divisor
 // proved nonzero that underflows has no answer at run time all the same.
+// Compiled code keeps a search around such a divide for that (`rounded`, I2038).
 // Two numbers written are multiplied here, so a product of them that is 0
 // is seen (I918).
 //
@@ -111,7 +112,13 @@ const LESS = new Set<Id>([S.less, ARITH.less]);
 type Env = Map<Id, { signs: Signs; lit: number | null; same?: Id }>;
 const NONE: Env = new Map();
 
-export function signAnalysis(code: Code) {
+// `rounded`: read as Float64s make them, where a product, a quotient, a
+// power or an exp of numbers that aren't 0 can be too small and round to 0.
+// The checker doesn't ask for that (a divide by x · x would need a first
+// everywhere); the compiler does, to know which divides the checker calls
+// answered may still have no answer (scalar.ts, I2038).
+export function signAnalysis(code: Code, rounded = false) {
+  const tiny = (s: Signs): Signs => (rounded && s & NONZERO ? s | ZERO : s);
   // Each node's parent, built once (a program made from another, as the
   // palette's fillings are, reuses its base's).
   let parents: ((id: Id) => Id | undefined) | null = null;
@@ -405,15 +412,15 @@ export function signAnalysis(code: Code) {
       // else 3.0) gives 3 on every target (I918).
       const x = numLit(n.args[0], env), y = numLit(n.args[1], env);
       if (x !== null && y !== null) { const v = x * y; return v > 0 ? POS : v < 0 ? NEG : ZERO; }
-      const s = times(a(0), a(1)); return same ? s & NONNEG : s;
+      const s = times(a(0), a(1)); return tiny(same ? s & NONNEG : s);
     }
     // (the one ÷ too, whatever the type: sqrt(0.5 / 2) needs no first)
-    if (f === B.div || f === DIVIDE) return times(a(0), a(1) & NONZERO);
+    if (f === B.div || f === DIVIDE) return tiny(times(a(0), a(1) & NONZERO));
     if (f === B.sqrt || f === ALGEBRAIC_OPS.sqrt) return a(0) & POS ? (a(0) & ZERO ? NONNEG : POS) : ZERO;
     // Trig's exp too, in a definition generic in its number (tobler speed).
-    if (f === B.exp || f === TRIG_OPS.exp) return POS;
+    if (f === B.exp || f === TRIG_OPS.exp) return tiny(POS);
     if (f === B.log && numLit(n.args[0], env) !== null && numLit(n.args[0], env)! > 0) { const v = Math.log(numLit(n.args[0], env)!); return v > 0 ? POS : v < 0 ? NEG : ZERO; }
-    if (f === B.pow || f === WHOLE_POWER) return a(0) === POS ? POS : ANY;
+    if (f === B.pow || f === WHOLE_POWER) return a(0) === POS ? tiny(POS) : ANY;
     if (f === S.abs || f === INT_OPS.abs || f === ARITH.abs) { const s = a(0); return (s & NONZERO ? POS : 0) | (s & ZERO); }
     if (f === INT_OPS.toNumber || f === ALGEBRAIC_OPS.toNumber) return a(0);
     // An Int as a fraction is the same number (I416), and as a Float32 too
