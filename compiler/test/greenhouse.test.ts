@@ -85,5 +85,6 @@ test("greenhouse JS: a moth read by number at its parts is checked in place, no 
   assert.doesNotMatch(body, /try \{/, "no attempt left");
   // As rows, or as columns (G1b2).
   assert.match(body, /if \((!\(l\d+ < 0\) && l\d+ < \(|Number\.isInteger\()/, "the position checked");
-  assert.doesNotMatch(body.split("for (; ; )")[1].split(/(?:let|const) t0/)[0], /f\d+\(\);/, "no stand-in made before the check");
+  // In the loop over one cell's moths, the innermost (I3016).
+  assert.doesNotMatch(body.split("for (; ; )").at(-1)!.split(/(?:let|const) t\d+/)[0], /f\d+\(\);/, "no stand-in made before the check");
 });

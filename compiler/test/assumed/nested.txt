@@ -1,0 +1,9 @@
+# JavaScript prints a loop called in a loop inside it: every way the inner one has of answering
+# goes on with the outer one, a read of a list kept over one array too.
+# (decision: List as written)
+
+zero(arguments) = length(join all(arguments, ""))
+letters(z) = byte items(bytes of(map(range(12 + z), (x) => x * 19 + z)))
+summed(xs, i, n, t) = if n = 0 then t else summed(xs, i + 1, n - 1, t * 3 + item at(xs, i, 5))
+both(xs, ys, i, n, t) = if n = 0 then (t, i) else (a = item at(xs, i, 5); b = item at(ys, i, 7); both(xs, ys, i + 1, n - 1, t * 3 + a * b))
+main(arguments) = z = zero(arguments); xs = letters(z); ys = map(range(4 + z), (x) => x * 5); print(show([summed(xs, z, 4, 0), summed(xs, z - 2, 15, 0), summed(ys, z, 3, 0), summed(ys, z - 1, 7, 0), summed(xs, z, z, 9)]) ++ "\n" ++ show(both(xs, ys, z, 6, 0)) ++ show(both(ys, xs, z - 1, 14, 1)))

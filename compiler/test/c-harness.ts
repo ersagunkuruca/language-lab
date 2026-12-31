@@ -3,7 +3,7 @@
 // written to its standard input and its answers read back, with the cells
 // still live after each.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -67,6 +67,23 @@ export const compile = (c: string) => {
   // GCC can't see that a cell freed at count 1 is never a static one (whose count is 0): -Wno-free-nonheap-object.
   execFileSync(cc, [...CFLAGS, "-pthread", "-Wall", "-Werror", "-Wno-unknown-warning-option", "-Wno-unused-function", "-Wno-maybe-uninitialized", "-Wno-free-nonheap-object", "-Wno-unused-but-set-variable", "-Wno-unused-variable", "-Wno-unknown-pragmas", ...(process.env.NATIVE_CFLAGS ?? "").split(" ").filter(Boolean), "-o", exe, src, "-lm"]);
   return exe;
+};
+// The program built with the compiler's thread sanitizer and run on four
+// threads: each place two threads used at once without saying so, or null
+// where there is no sanitizer. A run that is right by luck is told apart so
+// (I1606). setarch: an older sanitizer can't start in memory laid out at
+// random as widely as newer Linux does.
+export const raced = (c: string, args: string[] = []): string[] | null => {
+  const src = join(dir, `r${builds}.c`), exe = join(dir, `r${builds++}`);
+  // A count is read plainly on purpose (c.ts LAB_RC: only its shared bit
+  // decides, which no other thread changes): each read of one is said to
+  // be atomic here, and a plain write of one stays plain.
+  writeFileSync(src, c.replace(/(?<![\w&.>]|\+\+|--)((?:[A-Za-z_]\w*|\(c\))(?:->\w+|\.\w+)*(?:->|\.)rc)\b(?!\s*(?:=[^=]|[-+|&]=|\+\+|--))/g, "__atomic_load_n(&$1, __ATOMIC_RELAXED)"));
+  if (spawnSync(cc, [...CFLAGS, "-O1", "-g", "-pthread", "-fsanitize=thread", "-w", "-o", exe, src, "-lm"]).status !== 0) return null;
+  const linux = process.platform === "linux" && spawnSync("setarch", ["-R", "true"]).status === 0;
+  const r = spawnSync(linux ? "setarch" : exe, linux ? ["-R", exe, ...args] : args, { env: { ...process.env, TERS_WORKERS: "3" }, encoding: "utf8", maxBuffer: 1 << 28 });
+  if (/FATAL: ThreadSanitizer/.test(r.stderr)) return null;
+  return [...new Set([...r.stderr.matchAll(/^SUMMARY: ThreadSanitizer: (.*)$/gm)].map((m) => m[1]))];
 };
 // sin, cos and the rest are fdlibm's here, the same bits as the evaluator's
 // (Node's Math), so a test can compare to the bit; the platform's libm,

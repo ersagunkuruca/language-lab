@@ -40,6 +40,8 @@ items in 60 cells.
 | A walk's places are all in the array | `checked-once.ts` | The first and the last are asked once, and the last without overflow | `walks` |
 | Nobody else holds a value, so it is changed in place | `holders.ts` | One holder is lost where a value is given twice, read after it was given, captured, or lent and kept | `fresh`, `arrays`, `lets`, `maps`, `recs` |
 | An array's buffer stays where it is for a round of a loop (JavaScript) | `open-arrays.ts` | A round is followed in order, and anything that might move the buffer ends it | `open`, `fresh` |
+| A field given back as it was read needn't be written (JavaScript) | `unchanged-columns.ts` | The value is the one read from the same array and place, and nothing but reads touched the array between (I3015) | `fuzz-loops-2.test.ts`, seed 7001 |
+| A loop printed inside the loop that calls it never leaves the outer one (JavaScript) | `core-js.ts` `nestedLoop` | Each way it answers goes through `leave`, which leaves its own block (I3016) | `nested`, `fuzz-loops-2.test.ts` |
 | A value written out whole is never freed or changed | `c.ts` `laidOut` | Its count is 0, which no drop lowers and no change in place accepts | `static`, `arrays`, `doubled` |
 
 ## Text
@@ -51,6 +53,17 @@ items in 60 cells.
 | The byte remembered for a character is right | `c-rt.ts` | The text never changes, and the pair is written in one step | `json` |
 | A piece's ends are in the text | `c-rt.ts` | Both are cut to the text's length | `text` |
 | A text's size fits a uint32_t | `c-rt.ts` `LAB_TEXT_MAX` | Asked wherever a text is made (I2040) | `assumed-facts.test.ts` |
+
+## Threads
+
+A run that is right can still be right by luck, so these tests also run under
+the C compiler's thread sanitizer, which reports what two threads used at once
+(`raced` in `c-harness.ts`).
+
+| Taken for granted | Where | Why it holds | Noticed by |
+| --- | --- | --- | --- |
+| Only one thread is in here: a plain `static` in the C has one user | `c.ts`, `c-rt.ts` | Anything work on the threads can reach is each thread's own, given as an input, atomic or behind a lock. What is left belongs to the world and the page, which only the main thread touches (I1606) | `threads`, `c-threads.test.ts`, `c-draws.test.ts` |
+| Nobody else is changing this array or Map: a push takes the free slot after its items, a put or a read of an older version changes the newest one's table | `c.ts` (`lab_array_push`, `lab__change`, `lab__reroot`) | Checked where it runs: a count with its shared bit, or none taken (0), is one other threads may hold, and it is copied first (I1606) | `threads-shared` |
 
 ## Failure
 

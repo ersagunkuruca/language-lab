@@ -18,10 +18,11 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { call } from "../../ters/mcp/server.ts";
 import { wasiImportsSource } from "../src/wasi-imports.ts";
-import { skip } from "./c-harness.ts";
+import { raced, skip } from "./c-harness.ts";
 
 const ters = join(import.meta.dirname, "../../ters/cli/ters.ts"), at = join(import.meta.dirname, "assumed"), node = process.execPath;
-const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
+// On four threads (threads*.txt), however few cores there are.
+const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", TERS_WORKERS: "3" };
 
 function write(file: string, dir: string): void {
   mkdirSync(dir);
@@ -80,6 +81,7 @@ process.exitCode = w.start(new WebAssembly.Instance(await WebAssembly.compile(re
     })]);
     if (name !== "stops") assert.ok(!want.includes("[stopped]") && want.length > 20, `the evaluator: ${want}`);
     targets.forEach(([how], i) => assert.equal(got[i], want, how));
+    if (name.startsWith("threads")) assert.deepEqual(raced(readFileSync(out("exe.c"), "utf8")) ?? [], []);
     rmSync(top, { recursive: true, force: true });
   });
 }

@@ -10,7 +10,8 @@ import { CONS, FALSE, NIL, S, TRUE } from "../ters/src/lang/std.ts";
 import { STRING, type Type } from "../ters/src/lang/types.ts";
 import { seedArithmetic } from "../ters/src/lang/arith.ts";
 import { definedAs, resolvedFor, resolvedKnown, type Value } from "../ters/src/lang/run.ts";
-import { parseValue } from "../ters/src/lang/values.ts";
+import { fitsType, parseValue } from "../ters/src/lang/values.ts";
+import { typeName } from "./palette.ts";
 import type * as T from "./typed.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
 import { shippedFor } from "./checkStore.ts";
@@ -340,7 +341,10 @@ export function seeds(host: SeedHost) {
     const t = p === "out" ? (def && info.subst.resolve(def).t === "fn" ? (info.subst.resolve(def) as { ret: Type }).ret : undefined) : info.typeOf.get(p);
     const z = t ? info.subst.resolve(t) : null;
     if (z?.t === "con" && z.id === STRING && !/^\s*"/.test(text)) return { value: text };
-    return parseValue(text, doc().code, pres().names);
+    const r = parseValue(text, doc().code, pres().names);
+    // One that reads but isn't of the input's type, said here: run, it
+    // failed inside with JavaScript's own error (I4008).
+    return "value" in r && t && !fitsType(r.value, t, doc().code, (x) => info.subst.resolve(x)) ? { error: `takes ${typeName(info, t, pres().names)}` } : r;
   }
 
   return { PASSED, mainCopies, pixelSeed, readPort, seeded, warmCalls };

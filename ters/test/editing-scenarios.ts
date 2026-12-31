@@ -989,6 +989,12 @@ async function newtonOpens() {
   for (let i = 0; i < 60 && !(await rows()).includes("spot"); i++) await p.waitForTimeout(100);
   await type(0, "[spot(0, 0)]");
   await want("contains given a list", "[spot(0, 0)] | spot(0, 0) | true");
+  // A value of another type is refused with the type, not run into a
+  // JavaScript error (I4008); one that fits runs again.
+  await type(0, "2");
+  if (!(await side()).includes("items: takes List") || (await side()).includes("Cannot read")) errors.push(`${where}: given 2 for a List, Run says ${(await side()).slice(0, 300)}`);
+  await type(0, "[spot(0, 0)]");
+  await want("contains given a list again", "[spot(0, 0)] | spot(0, 0) | true");
   await p.close();
 }
 

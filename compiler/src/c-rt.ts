@@ -1467,9 +1467,13 @@ static lab_cell *lab__bytes_list(lab_cell *c) {
   // frame's case (given a count of it). Koka's evidence, as the core IR's
   // JavaScript keeps it.
   "handlers": { uses: [], c: `typedef struct { int e, n, busy; lab_cell *c[16]; } lab_hframe;
-static lab_hframe lab_hs[4096];
-static int lab_hn;
+// Each thread's own (I1606): items of a map on threads may each handle an
+// operation. Made at a thread's first handler, not in its stack.
+static LAB_OWN lab_hframe *lab_hs;
+static LAB_OWN int lab_hn;
+static void lab__hroom(void) { if (!lab_hs && !(lab_hs = malloc(4096 * sizeof *lab_hs))) lab_oom(); }
 static int lab_handlers_push(int e, int n, lab_cell **cs) {
+  lab__hroom();
   if (lab_hn == 4096 || n > 16) { fputs("too many handlers\\n", stderr); exit(3); }
   lab_hframe *f = &lab_hs[lab_hn++];
   f->e = e; f->n = n; f->busy = 0;
@@ -1496,7 +1500,7 @@ static lab_cell *lab_handlers_case(int e, int i) {
 // runs, its frame is out of the search, so the draw is the next one's, or
 // the world's when there is none (C199f).
 static int lab_handlers_has(int e) { for (int k = lab_hn; k-- > 0;) if (lab_hs[k].e == e && !lab_hs[k].busy) return 1; return 0; }
-static int lab_htaken[4096], lab_htn;
+static LAB_OWN int lab_htaken[4096], lab_htn;
 static lab_cell *lab_handlers_take(int e, int i) {
   for (int k = lab_hn; k-- > 0;) if (lab_hs[k].e == e && !lab_hs[k].busy) { lab_hs[k].busy = 1; lab_htaken[lab_htn++] = k; lab_dup(lab_hs[k].c[i]); return lab_hs[k].c[i]; }
   fputs("nothing handles an operation\\n", stderr);
@@ -1517,7 +1521,7 @@ static int lab_handlers_give(int e) { (void)e; if (lab_htn) lab_hs[lab_htaken[--
   // frames' cases counted.
   "handlers.more": { uses: ["handlers"], c: `#define LAB_HFRAMES 65535
 typedef struct { lab_cell h; int n; lab_hframe f[]; } lab_hframes;
-static int lab__hcaptured;
+static LAB_OWN int lab__hcaptured;
 static void lab__hframe_drop(lab_hframe *f) { for (int k = 0; k < f->n; k++) if (f->c[k]) lab_drop(f->c[k]); }
 static void lab__hframes_fields(lab_cell *c) { lab_hframes *a = (lab_hframes *)c; for (int i = 0; i < a->n; i++) lab__hframe_drop(&a->f[i]); }
 static int lab__hfree(int e) { for (int k = lab_hn; k-- > 0;) if (lab_hs[k].e == e && !lab_hs[k].busy) return k; return -1; }
@@ -1544,6 +1548,7 @@ static lab_cell *lab_handlers_from(int e, int d) { (void)e; return lab__hcopy(d,
 static int lab_handlers_on(int e, lab_cell *c) {
   (void)e;
   lab_hframes *a = (lab_hframes *)c;
+  lab__hroom();
   if (lab_hn + a->n > 4096) { fputs("too many handlers\\n", stderr); exit(3); }
   for (int i = 0; i < a->n; i++) { lab_hs[lab_hn] = a->f[i]; for (int k = 0; k < a->f[i].n; k++) lab_dup(a->f[i].c[k]); lab_hn++; }
   lab_drop(c);
@@ -2457,7 +2462,8 @@ export const C_TAKEN = new Set(["auto", "break", "case", "char", "const", "conti
 // The C of the runtime functions `names` and what they call, in an order
 // that defines each before its use. `list(fn)`: the names of the list type
 // fn makes or reads.
-export function runtimeC(names: Iterable<string>, list: (fn: string) => ListNames): string {
+// `own`: what makes a static each thread's own, "" with one thread.
+export function runtimeC(names: Iterable<string>, list: (fn: string) => ListNames, own = ""): string {
   const out: string[] = [], done = new Set<string>();
   const add = (n: string) => {
     if (done.has(n)) return;
@@ -2467,5 +2473,5 @@ export function runtimeC(names: Iterable<string>, list: (fn: string) => ListName
     out.push(typeof c === "string" ? c : c(list(n)));
   };
   for (const n of names) add(n);
-  return out.join("\n");
+  return out.join("\n").replaceAll("static LAB_OWN ", `static ${own}`);
 }

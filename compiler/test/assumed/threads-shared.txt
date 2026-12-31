@@ -1,0 +1,14 @@
+# Only one thread changes this: arrays pushed to and Maps put into by several threads that were all
+# given the same one, and an older version of a Map read by one while others read the newest (I1606).
+
+filled(i, n, m) = if i = n then m else filled(i + 1, n, put(m, i * 7, show(i * 1234567)))
+tallied(i, n, m, seed) = if i = n then m else tallied(i + 1, n, put(m, remainder(seed, 97), show(seed)), remainder(seed * 48271, 2147483647))
+sum of(qs, h) = match qs
+    nil → h
+    cons(q, more) → sum of(more, remainder(h * 31 + q.first + length(q.second ++ ""), 1000003))
+grown(i, n, a, seed) = if i = n then a else grown(i + 1, n, push(a, remainder(seed, 1000)), remainder(seed * 48271, 2147483647))
+added(b, i, h) = x = first(item at(b, i), else 0 - 1); if x < 0 then h else added(b, i + 1, remainder(h * 31 + x, 1000003))
+one(m, a, k) = b = grown(0, 40, a, k + 1); sum of(entries of(tallied(0, 60, m, k + 1)), 7) + added(b, k - k, 0) + length(first(value at(m, k), else "none"))
+halves(m, a, lo, hi) = mid = shifted down(lo + hi, 1); if hi - lo < 2 then one(m, a, lo) else halves(m, a, lo, mid) + halves(m, a, mid, hi)
+whole(m, n, a, z) = halves(m, a, z, z + 400) + halves(n, a, z + 400, z + 800)
+main(arguments) = z = length(join all(arguments, "")); m = filled(z, 30, empty map); a = push(push(array of([z]), 5), 6); print(show(halves(m, a, z, 1000)) ++ " " ++ show(whole(m, put(m, 7, "seven"), a, z)) ++ " " ++ show(sum of(entries of(m), 1)) ++ " " ++ show(added(a, z, 0)))

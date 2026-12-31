@@ -9,7 +9,7 @@ gap below gets its evidence, a fix and a rank.
 
 The programs are original, written for this purpose.
 
-**Rounds so far (2026-12-27):** 1 calc, 2 Countdown and chapters, 3
+**Rounds so far (2026-12-31):** 1 calc, 2 Countdown and chapters, 3
 ledger, 4 the guitar pedal, 5 routes, 6 notebook, 7 sheet (written in the
 editor), 8 board (a page, written in the editor), 9 machine (an assembler
 and interpreter, on every target), 10 clinic (a simulation, written in
@@ -22,10 +22,12 @@ scan (regular expressions made automata), 20 strings, 21 mini, 22 mnist,
 running their printers backwards), 26 rebuild (an incremental build as
 Cells formulas), 27 quorum (a replicated store in a simulated world), 28
 distances (Levenshtein against SIMD, bit-vectors and a GPU), 29 marks
-(Markdown to HTML through pipes and handlers) and 30 plotter (filled
-outlines on Fixed numbers written as a PNG). Each round's gaps are
-below, as written then. Every row those gaps opened in BACKLOG.md is
-settled: built, or closed as measured (each row's end is in DONE.md).
+(Markdown to HTML through pipes and handlers), 30 plotter (filled
+outlines on Fixed numbers written as a PNG) and 31 satchel (a ZIP archiver
+with deflate both ways). Each round's gaps are
+below, as written then. Every row the gaps up to round 30 opened in
+BACKLOG.md is settled: built, or closed as measured (each row's end is in
+DONE.md). Round 31's are open (I1606 to I1614).
 What is left, and how far each program is from its hand-written twin, is
 in "Every benchmark again (2026-12-27)" at the end. The next round's
 program is chosen when the weekly round is due.
@@ -7362,6 +7364,178 @@ plotter    chosen (arrays)   lists as written   hand JS
   given to `update at`, a fifth of the bytes; Ints past 2³¹ boxed), and no
   function is over 7%.
 
+## Round 31: satchel, a ZIP archiver with deflate both ways (2026-12-31)
+
+`compiler/gaps/satchel` packs files into a ZIP archive and lists, checks
+and unpacks one. Packing finds repeats (LZ77), splits the data into blocks
+and gives each the shortest of deflate's three forms, with Huffman codes
+kept to 15 bits by package-merge. Unpacking reads all three, a bit at a
+time, and checks each file's size and CRC-32. What it packs opens with
+`unzip`, Python's `zipfile` and Node's zlib, and it reads what those write.
+
+New in a round: reading binary files, a bit reader whose place is `State`,
+large Arrays grown and read by position together, and a two-way format
+that other programs check. **135 definitions** (14 types, 121 functions and
+values), against plotter's 107. It was written through the MCP
+(`gaps-round31/` in the project's files); one definition didn't do what
+its text said (SA3).
+
+Files: `compiler/gaps/satchel/` (the program and its README with the
+credits), `satchel.ideal.js` (by hand: the same algorithm over typed
+arrays), `satchel.ts` (the ways in one process, made-up data),
+`bench-satchel.ts` (every target as a process) and
+`compiler/test/satchel.test.ts`.
+
+**Correctness.** The evaluator, compiled JavaScript, native and WebAssembly
+write the same archives to the byte as the hand JavaScript and print the
+same. 960 archives damaged by a bit or two, each checked and listed, say the
+same in compiled JavaScript as by hand, message for message, and 12 in the
+evaluator. Three things are wrong all the same: a native crash that a small
+change to the program brings out (SA1), a library reader that takes bytes
+that aren't UTF-8 (SA2), and a line of text read as something else (SA3).
+
+### Results
+
+Whole processes, one worker, median of 3, on main of 2026-12-31
+(9f724a28). `text` is made-up words, `mixed` stretches of words, noise,
+zeros and a pattern:
+
+| | text 100 KB, pack | check | mixed 100 KB, pack | check |
+|---|---|---|---|---|
+| JavaScript by hand | 0.08 s | 0.05 s | 0.18 s | 0.05 s |
+| Ters native | 0.21 s | 0.21 s | 1.01 s | 0.09 s |
+| Ters in JavaScript | 0.49 s | 0.66 s | 1.55 s | 0.53 s |
+| Ters in WebAssembly | 0.49 s | 0.24 s | 2.07 s | 0.28 s |
+
+| | text 1 MB, pack | check | mixed 1 MB, pack | check |
+|---|---|---|---|---|
+| JavaScript by hand | 0.17 s | 0.06 s | 0.30 s | 0.05 s |
+| Ters native | 1.84 s | 1.78 s | 9.84 s | 0.82 s |
+| Ters in JavaScript | 3.04 s | 3.83 s | 12.5 s | 2.67 s |
+| Ters in WebAssembly | 4.24 s | 1.32 s | 18.1 s | 1.75 s |
+
+The evaluator takes 4.9 s to pack 10,000 bytes of text and 4.4 s to check
+them. With threads on, native packs the 1 MB in 1.6 and 6.5 s.
+
+So at 1 MB packing is 11 to 60 times slower than by hand and checking 16 to
+64 times. Most of that is two choices the compiler makes and could make
+otherwise with code it already has (SA4, SA5).
+
+### The gaps, ranked
+
+**SA1. Native: Maps listed on two threads at once crash.** A hash table's
+entries are sorted by qsort, whose compare reads the table from a plain
+static (c.ts `lab__sort_tN`), shared by all threads. Two threads listing
+tables of the same kind read each other's, past the end of the smaller.
+satchel as written is spared only because its Maps are kept as trees.
+Finding the first key with `keys of` in place of `smallest key` makes them
+hash tables, and then packing crashes in 31 runs of 90; the program in
+`gaps-round31/sort-race.txt`, 4 definitions, crashed in 20 of 20. Never
+with one worker. A wrong order without a crash is possible too; none was
+seen. By hand, `_Thread_local` on the static: 0 crashes in 90. Only keys
+that go to qsort are at risk: fewer than 64 Ints, or keys that aren't small
+Ints. (I1606)
+
+**SA2. `text of utf8` takes overlong bytes.** C0 AF reads as `/`, and C0 80
+and E0 80 80 as a NUL, on every target. RFC 3629 forbids both, because a
+check made on the bytes misses a `/` or `..` written so. LIBRARY.md says it
+stops on bytes that aren't UTF-8. Surrogates (ED A0 80) and bytes past the
+last code point (F5) are refused as they should be. The fix: refuse a
+character spelled in more bytes than it needs. (I1607)
+
+**SA3. `attempt(command)` in a function whose input isn't known yet does
+nothing.** `ran(command) = o = attempt(command); …` reads as `attempt(() =>
+command)`: nothing has said yet that `command` is a function, so it is
+wrapped. The program then ran no command, printed nothing and exited with
+0, on every target. The view prints it back as `attempt(command)`, which is
+also how the other reading prints. I478 settled this for a name whose type
+is known. The fix: where the type is open and the place wants a function of
+nothing, give the name as it is, and print the wrapped one with its `() =>`.
+Written `attempt(() => command())` it works. (I1608)
+
+**SA4. Lists as trees and Maps as trees, where plain ones are up to 9 times
+faster.** Packing at 1 MB, each way held by the decisions file, one worker,
+least of 2:
+
+| | text: native | JS | WASM | mixed: native | JS | WASM |
+|---|---|---|---|---|---|---|
+| as chosen (List tree, Map tree) | 1.84 s | 3.12 s | 4.41 s | 10.0 s | 13.4 s | 19.3 s |
+| List as written | 0.86 s | 1.70 s | 2.65 s | 2.27 s | 4.63 s | 5.75 s |
+| and Map as hash table | 0.62 s | 1.31 s | 2.14 s | 1.04 s | 2.13 s | 2.66 s |
+| as measured (List array, Map hash table) | 0.62 s | 9.53 s | 2.36 s | 1.18 s | 6.23 s | 2.51 s |
+
+It is the largest regret measured so far (plotter's was 2 to 3 times).
+
+- The Map is a tree for one `smallest key`, called to find a lone symbol in
+  a table of at most 286. That call is reckoned at n² for a hash table, as
+  a job in a loop, and outweighs every put into the Map of earlier places.
+- The List is a tree for its `append`s: without them the chooser takes
+  arrays. No one or two of them decide it. Those reckoned as growing with
+  what a loop carries join at most 316 code sizes at a time.
+- `ters decisions --measure` gets the Map right, and the List right
+  natively. In JavaScript its arrays run into SA6.
+
+The fix belongs with C414's cost estimates: a job on a type is weighed by
+how often its own place runs, not by the type's largest value. (I1609)
+
+**SA5. `State` kept by passing the rest where a cell would do.** Every bit
+read is a `get state` and a `put state`, and each keeps the rest of the
+program as a value to go on with. scalar.ts can keep `with state`'s state in
+a cell (I583b), but only tries it when the first way is refused. With it
+forced, checking 1 MB, least of 3, the same output:
+
+| | text: native | JS | WASM | mixed: native | JS | WASM |
+|---|---|---|---|---|---|---|
+| as now | 1.86 s | 4.03 s | 1.38 s | 0.80 s | 2.93 s | 1.83 s |
+| in a cell | 0.25 s | 1.22 s | 0.90 s | 0.47 s | 1.51 s | 1.74 s |
+
+The fix: take the cell wherever no rest can run twice or out of order,
+which is every `with state` with no search and no handler that keeps a
+rest between it and its operations. (I1610)
+
+**SA6. A constant array is made again at every use.** In JavaScript a
+definition with no inputs is worked out once, except an array of a type that
+is written in place somewhere in the program (core-js.ts, `written.has`);
+wasm.ts leaves out the same. With Lists as arrays, `length spans` and
+`distance spans`, 29 and 30 records, are built again for each symbol looked
+up. Kept by hand, packing with SA4's measured choice goes from 9.5 to 1.2 s
+on text and from 6.2 to 3.3 s on mixed. The rule is there so that nobody
+writes into the kept one. The fix: ask it of the constant, whether it can
+reach a place that writes, not of its type. (I1611)
+
+**SA7. JavaScript looks for the handler at every operation.** After SA5,
+`get state` and `put state` still go through a function of any number of
+inputs that searches the stack of handlers: 25% of the profile. The handler
+is known here. Read and written directly, checking text goes from 0.70 to
+0.40 s and mixed from 0.80 to 0.65 s (on top of SA8). (I1612)
+
+**SA8. Bytes from an Array go through three lists.** `bytes of(items of
+array(out))` makes a list of the array, a tree of the list, a list of the
+tree and an array of that; `bytes of(map(range from(…), …))`, for a part of
+some Bytes, goes through trees too. On top of SA5, taking both out of the
+JavaScript goes from 1.19 to 0.73 s on text and 1.68 to 0.83 s on mixed, and
+the first alone natively from 0.27 to 0.22 s. The library has no way to say
+either directly. Two fixes: a pass that drops a List made and at once
+unmade, and in the library a part of some Bytes and the Bytes of an Array.
+The second is a question of taste for the library. (I1613)
+
+**SA9. Native: a wrapper of one call isn't joined into its loop.** `at(d,
+i)` is `byte at(d, i, 0)`, and `same run`, which compares two runs of bytes,
+calls it twice a byte: 22% of the instructions on text. Marked to be inlined
+in the C, packing text goes from 0.64 to 0.53 s and mixed from 1.04 to 1.00 s
+(on top of SA4). (I1614)
+
+After SA5, SA7 and SA8, checking 1 MB of text in JavaScript takes 0.40 s
+where it took 4.0 s, against 0.06 s by hand. After SA4 and SA9 native packs
+text in 0.53 s and mixed in 1.0 s, where it took 1.8 and 10 s, against 0.17
+and 0.30 s for the hand JavaScript. What is left there on mixed is the
+making and freeing of list cells, about a third, and the tables that count
+symbols.
+
+The generated programs (`node ters/test/reach.ts`) run 63% of the lines of
+`compiler/src` and 44% of `ters/src/lang`; this round added nothing to the
+generator.
+
 ## Every benchmark again (2026-12-27)
 
 Each `compiler/gaps/bench-*.ts` run once, one after another with nothing
@@ -7962,7 +8136,7 @@ table's shares for JP3 to JP5, which came from loops written by hand:
 
 | cause | alone | with others |
 |---|---|---|
-| loops inside loops put into one function | greenhouse -18%, moths -6% | |
+| loops inside loops put into one function (**done, I3016**: greenhouse 3.83 to 3.14 s) | greenhouse -18%, moths -6% | |
 | JP3. a cell's number worked out as plain Ints and the list of cells opened once | greenhouse -4% | with the loops in one: greenhouse -26%, moths -13% |
 | JP4. a stone's masses kept with it | hail -9% at most | with JP5: hail -14% |
 | JP5. each touch changed where it is, the list left as it is | hail -6%, the items alone -3% | |
@@ -7971,6 +8145,16 @@ table's shares for JP3 to JP5, which came from loops written by hand:
 
 Moths' runs vary by 10% and more, so its two figures are rough. For moths
 the figure with JP3 only opens the list of cells.
+
+JP3 again, on top of the loops as I3016 prints them (least of 8 or 9): in
+greenhouse the list of cells opened once -2%, the cell's number with its four
+Ints asked about once -6%, both -9%; in moths the list alone -7%. Under a
+tenth, so not built.
+
+The round ends here (2026-12-31), with I3015 and I3016, one core, the least of
+six or twelve: glider 0.66 to 0.56 s, greenhouse 4.15 to 3.44 s, moths 1.42 to
+1.30 s, on a machine a tenth slower than in the table above. The other eleven
+timed programs are within 6% either way, as two builds of one text are. JP4 and JP5 are left.
 
 **Where this round ends (2026-12-30).** The same machine and hour, all with
 the same bytes out:

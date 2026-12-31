@@ -25,7 +25,7 @@ import { INT } from "../../ters/src/lang/types.ts";
 import { withLibraryRepresentations } from "../../ters/src/lang/library-reps.ts";
 import { lowerScalar } from "../src/scalar.ts";
 import { emitC } from "../src/c.ts";
-import { compile, skip } from "./c-harness.ts";
+import { compile, raced, skip } from "./c-harness.ts";
 
 const lib = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name)!;
 
@@ -55,7 +55,7 @@ function togetherProgram(n: number, action: (k: Lang, i: number, big: Id, work: 
 // The program checked, run by the evaluator and built as C with threads;
 // `run` gives what it printed, or its abort, and how many items or
 // actions ran on other threads.
-function built(marker: RegExp, arrays: boolean, body: (k: Lang) => Id) {
+function built(marker: RegExp, arrays: boolean, body: (k: Lang) => Id, also = marker) {
   const k = new Lang(LIBRARY.code), main = k.def("main");
   k.define(main, k.thunk(() => body(k)));
   const code0 = base(k.code), names0 = baseNames(k.names), info0 = infer(code0, names0, undefined, checkOptions);
@@ -70,6 +70,7 @@ function built(marker: RegExp, arrays: boolean, body: (k: Lang) => Id) {
   assert.deepEqual([...l.refused.values()], []);
   const c = emitC(l, { main }).c;
   assert.match(c, marker);
+  assert.match(c, also);
   const exe = compile(c);
   const once = (workers: string) => {
     const r = spawnSync(exe, [], { env: { ...process.env, TERS_WORKERS: workers, TERS_BRANCHES: "say" } });
@@ -89,7 +90,7 @@ function built(marker: RegExp, arrays: boolean, body: (k: Lang) => Id) {
     }
     return r;
   };
-  return { evaluator, run };
+  return { evaluator, run, raced: () => raced(c) };
 }
 
 test("a map's items run on threads, sharing a big Int and a list, and give the evaluator's array (L101)", { skip }, () => {
@@ -435,4 +436,24 @@ __attribute__((destructor)) static void said(void) { fprintf(stderr, "jobs share
     const jobs = Number(/jobs shared: (\d+)/.exec(r.stderr)?.[1]);
     assert.ok(jobs >= 40, `${jobs} jobs shared of 40 maps`);
   }
+});
+
+// Each item answers an operation of the program's own (I1606): its
+// handler goes on the C runtime's stack of handlers, which every thread
+// must have of its own, or one's operations are answered by another's.
+test("items that each handle an operation of their own, on threads, are answered by their own handler", { skip }, () => {
+  const p = built(/lab_par_map_0\(/, true, (k) => {
+    const ask = k.effect("Ask", [["ask", [["by", () => k.tref("type.int")]], () => k.tref("type.int")]]);
+    const asks = k.def("asks");
+    k.define(asks, k.fn(["n", "sum"], (n, sum) => k.if(k.call(INT_OPS.less, n, k.int(1)), sum, k.call(asks, k.call(INT_OPS.sub, n, k.int(1)), k.call(INT_OPS.add, sum, k.call(ask.op.ask, n))))));
+    const answered = k.def("answered");
+    k.define(answered, k.fn(["x"], (x) => k.handle(k.call(asks, k.int(20000), k.int(0)), [{ variant: ask.op.ask, names: ["by"], body: ([by]) => k.call(INT_OPS.mul, by, x) }])));
+    return k.let("ys", k.call(lib("map"), k.call(INT_OPS.range, k.int(200)), k.fn(["x"], (x) => k.call(answered, x))), (ys) =>
+      k.seq(k.call(S.print, k.call(SHOW_ANY, k.call(L("item at"), ys, k.int(1), k.int(-1)))), k.call(S.print, k.call(SHOW_ANY, ys))));
+  }, /lab_handlers_push\((?!int e)/);
+  const many = p.run("3");
+  assert.equal(many.out, p.evaluator);
+  assert.ok(many.threads > 0, "no item ran on another thread");
+  assert.equal(p.run("0").out, p.evaluator);
+  assert.deepEqual(p.raced() ?? [], []);
 });
