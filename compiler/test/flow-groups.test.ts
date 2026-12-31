@@ -50,3 +50,8 @@ test("Maps kept in the same field are one group, wherever each is kept", () => {
   const more: [string, string[], string][] = [["one", ["b", "n"], "match b\n  box(m) → looked(m, n)"], ["two", ["b", "n"], "match b\n  box(m) → drained(m, n)"]];
   assert.deepEqual(ways("Map", "n = length(join all(arguments, \"\")); print(show(one(box(filled(empty map, n)), n) + two(box(filled(empty map, n + 1)), n)))", more, [["Box", "box(m : Map Int Int)"]]), [TREE]);
 });
+
+test("a Map updated in a loop and listed once after it is a hash table (I3017)", () => {
+  const more: [string, string[], string][] = [["tallied", ["m", "n"], "if n = 0 then m else tallied(update at(m, first(remainder(n, 7), else 0), 0, (was) => was + 1), n - 1)"]];
+  assert.deepEqual(ways("Map", "n = length(join all(arguments, \"\")); print(show(entries of(tallied(empty map, n))))", more), [HASH]);
+});
