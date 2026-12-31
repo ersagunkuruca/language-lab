@@ -19,7 +19,8 @@ import { SCHEMA, subtree, subtreeKept, freshId, isCall, dependenciesOfAll, copyN
 import type { Names } from "../presentation.ts";
 import { infer, inferRewritten, type Info } from "./infer.ts";
 import { S } from "./std.ts";
-import { CHOICE, type Type } from "./types.ts";
+import { signAnalysis } from "./signs.ts";
+import { CHOICE, NUMBER, type Type } from "./types.ts";
 import { defsKey } from "./def-keys.ts";
 import { keptMap } from "../kept.ts";
 import { classKey, optionsText } from "./class-key.ts";
@@ -165,7 +166,32 @@ export function firstArms(code: Code, info: Info, names: Names): { code: Code; i
   // program, so a first is taken where it always was (what's known of a
   // number's sign is the whole program's, pond's tick).
   const stillChooses = (c: Info, th: Id) => { const t = c.typeOf.get(th), z = t && c.subst.zonk(t); return z?.t !== "fn" || c.subst.resolveRow(z.eff).effs.includes(CHOICE); };
-  const mayTake = (c: Info) => [...thunks].filter(([s, th]) => !open.has(s) && !stillChooses(c, th));
+  // A search that reaches a divide by a number that isn't 0 but may round to
+  // it (1 / (x · x), x · x too small) may still have no answer, so its first
+  // stays (I2038).
+  let rounding: ReturnType<typeof signAnalysis> | undefined;
+  const own = new Map<Info, Map<Id, { rounds: boolean; calls: Id[] }>>();
+  const ownOf = (c: Info, root: Id) => {
+    const known = own.get(c) ?? own.set(c, new Map()).get(c)!;
+    let r = known.get(root);
+    if (r) return r;
+    r = { rounds: false, calls: [] };
+    for (const id of subtree(out, root)) {
+      const n = out.nodes[id], d = n?.kind === "ref" ? out.nodes[n.target] : undefined;
+      if (d?.kind === "def" && d.body) r.calls.push(d.body);
+      if (!isCall(n) || !c.answered?.has(id)) continue;
+      const t = c.typeOf.get(id), z = t && c.subst.zonk(t);
+      if ((!z || z.t === "var" || (z.t === "con" && z.id === NUMBER)) && !(rounding ??= signAnalysis(out, true)).answered(id)) r.rounds = true;
+    }
+    known.set(root, r);
+    return r;
+  };
+  const rounds = (c: Info, root: Id): boolean => {
+    const seen = new Set([root]);
+    for (const x of seen) { const r = ownOf(c, x); if (r.rounds) return true; for (const y of r.calls) seen.add(y); }
+    return false;
+  };
+  const mayTake = (c: Info) => [...thunks].filter(([s, th]) => !open.has(s) && !stillChooses(c, th) && !rounds(c, th));
   // Which firsts the last compile of this program took, but for its
   // numbers (first-arms reads them only through the check, which tells
   // only whether one is whole, its sign and whether it is 0): its trial

@@ -231,7 +231,8 @@ per change, and 2 min 17 s for every definition.
 
 ### T5. Nightly full run
 
-At 03:00 UTC, only if main changed since the last `good` tag: every test,
+Once a night, asked for at 21:17 UTC (GitHub starts it six to eight hours
+later, before the 06:45 QA), only if main changed since the last `good` tag: every test,
 every sweep in full, every definition in the smoke, the GPU check. Green
 moves `good`; red posts in the project and goes to the top of the backlog
 as a P0. This is where an interaction between distant parts of the code is

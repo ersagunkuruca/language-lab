@@ -8,11 +8,14 @@
 //   k  the same, but older versions of the arrays are kept in a list and
 //      read again while the newest is written, among slices, pushes and
 //      arrays kept a byte an item (I3009, compiled JavaScript's open arrays);
+//   r  helpers that give several values back at once, one of two or more
+//      such answers, some of them another helper's, in a loop that takes
+//      them apart (I3013, joined-parts.ts);
 //   n  counts and sums of counts near the overflow limits;
 //   f  Float64s going to infinity or NaN, sums of squares against a bound.
 // The evaluator's text is the meaning; compiled JavaScript, C and
 // WebAssembly must give the same. A program is 8 loops and some 70 calls,
-// about 30 s. SEED=n runs another one, KINDS=a (or k, n, f) only that shape,
+// about 30 s. SEED=n runs another one, KINDS=a (or k, r, n, f) only that shape,
 // TARGETS=compile (or native, wasi) only that target.
 //
 // Not a difference: a call the evaluator stops at and compiled code answers,
@@ -36,7 +39,7 @@ import { skip } from "./c-harness.ts";
 const ters = join(import.meta.dirname, "../../ters/cli/ters.ts");
 // Each seed and the shapes it picks from.
 const KINDS = process.env.KINDS ?? "aaannff";
-const SEEDS: [number, string][] = process.env.SEED ? [[Number(process.env.SEED), KINDS]] : [[7, KINDS], [11, KINDS], [5001, "k"]];
+const SEEDS: [number, string][] = process.env.SEED ? [[Number(process.env.SEED), KINDS]] : [[7, KINDS], [11, KINDS], [5001, "k"], [6001, "r"]];
 const TARGETS = process.env.TARGETS?.split(",");
 
 // The seed's loops, each a name, its inputs and its body, and the calls.
@@ -119,6 +122,32 @@ function program(seed: number, shapes: string): { defs: [string, string[], strin
       else if (calm) for (let c = 0; c < 5; c++) cases.push(`x = ${start(true)}; y = ${pick(["slice of array(x, 1, 9)", "rest of array(x)", "slice of array(x, 0, 30)"])}; r = ${name}(x, ${pick(["y", "y", start()])}, [], ${pick(SMALL)}, ${pick(SMALL)}, ${pick(["1", "4", "9", "20"])}, 1); show(r) ++ show(y)`);
       if (twins) {} else if (calm) for (let c = 0; c < 6; c++) cases.push(`y = ${start()}; r = ${name}(${pick([start(true), start(true), `replace in array(${start(true)}, 1, 300)`, `push(${start(true)}, 4)`])}, ${pick(["y", "y", start(), "replace in array(y, 3, 5)", "slice of array(y, 0, 20)"])}, ${pick(["[]", "[y]"])}, ${pick(SMALL)}, ${pick(SMALL)}, ${pick(["1", "4", "9", "20"])}, 1); show(r) ++ show(y)`);
       else for (let c = 0; c < 9; c++) cases.push(`x = ${start()}; y = ${pick(["x", "x", start(), start(), "replace in array(x, 1, 9)", "slice of array(x, 1, 30)"])}; r = ${name}(x, y, ${pick(["[]", "[x]", "[y, x]"])}, ${pick(SMALL)}, ${pick(SMALL)}, ${pick(["1", "4", "9", "20"])}, 1); show(r) ++ show(x) ++ show(y)`);
+    } else if (kind === "r") {
+      // A helper gives back an array (perhaps written), a number, a Float64
+      // and at times a text; its answer is one of several, worked out here,
+      // by a helper below it, or perhaps by none (then the one above says).
+      const texts = chance(0.4), at = (a: string) => `first(item at(${a}, ${pick(["i", "j", "i + j"])}), else ${pick(["0", "7"])})`;
+      const small = (e: string) => `first(remainder(${e}, ${pick(["1009", "1000003", "2 ^ 40"])}), else 0)`;
+      const ps = ["p", "i", "j", "x", ...(texts ? ["w"] : [])], many = pick([1, 2, 2, 3]);
+      const tuple = (): string => `(${[
+        pick(["p", "p", `replace in array(p, ${pick(["i", "j"])}, ${small(int(["i", "j", at("p")], 1))})`]),
+        pick(["i", pick(["0", "3"]), small(int(["i", "j", at("p")], 2)), `${at("p")} + 1`]),
+        pick(["x", `as float64(${pick(["0.5", "2"])})`, `x * 0.5 + as float64(${pick(["i", "j"])})`, flo(["x"], ["i", "j"], 2)]),
+        ...(texts ? [pick(["w", `if length(w ++ "") < 9 then w ++ show(${pick(["i", "j"])}) else "z"`, '"y"'])] : [])].map((e) => (e.startsWith("if") ? `(${e})` : e)).join(", ")})`;
+      const cond = () => pick([`${at("p")} < ${small("j")}`, "x < 1.0", `first(remainder(i, ${pick(["2", "3"])}), else 0) = 0`, `j < ${pick(["2", "i"])}`]);
+      const helper = (d: number) => `turn ${d}${"abcdefgh"[f]}`;
+      for (let d = 0; d < many; d++) {
+        const other = () => (d && chance(0.6) ? `${helper(d - 1)}(${pick(["p", "p", "replace in array(p, j, i)"])}, ${pick(["i", "j", small("i * 3 + 1")])}, ${pick(["j", "i"])}, ${pick(["x", "x * 0.5"])}${texts ? ", w" : ""})` : tuple());
+        const inner = d && chance(0.4) ? `match ${helper(d - 1)}(${ps.join(", ")}); (${["a", "b", "c", ...(texts ? ["e"] : [])].join(", ")}) → (${[pick(["a", "p"]), pick(["b", "b + i"]), pick(["c", "x"]), ...(texts ? [pick(["e", "w"])] : [])].join(", ")})` : "";
+        defs.push([helper(d), ps, inner || `if ${cond()} then ${other()} else ${chance(0.4) ? `if ${cond()} then ${other()} else ` : ""}${other()}`]);
+      }
+      const got = ["a", "b", "c", ...(texts ? ["e"] : [])].join(", "), twice = chance(0.3);
+      const next = (a: string, b: string, c: string, e: string) => `${name}(${pick([a, a, a, "p"])}, ${small(pick([b, `${b} + i`]))}, ${pick(["j + 1", "j + 1", b, "i"])}, ${pick([c, c, "x"])}, ${texts ? `${pick([e, "w"])}, ` : ""}n - 1, ${chance(0.5) ? `first(remainder(t * 3 + ${b}, 1000003), else 0)` : "t + 1"})`;
+      const call = `match ${helper(many - 1)}(p, i, j, x${texts ? ", w" : ""}); (${got}) → `;
+      const again = `match ${helper(pick([0, many - 1]))}(a, ${pick(["b", "i"])}, j, c${texts ? ", e" : ""}); (${got.replace(/\w/g, "$&2")}) → `;
+      const go = twice ? `${call}(${again}${next("a2", "b2", "c2", "e2")})` : call + next("a", "b", "c", "e");
+      defs.push([name, [...ps, "n", "t"], `if n < 1 then (p, i, x, ${texts ? "w, " : ""}t) else ${chance(0.4) ? `if ${cond()} then ${name}(${[...ps].join(", ")}, n - 1, t + 2) else ` : ""}(${go})`]);
+      for (let c = 0; c < 9; c++) cases.push(`y = ${pick([list("i"), "array of(map(range(12), (z) => z * 5))"])}; r = ${name}(y, ${pick(SMALL)}, ${pick(SMALL)}, as float64(${pick(["0.5", "2", "0", "0 - 3"])}), ${texts ? '"q", ' : ""}${pick(["0", "1", "5", "20", "60"])}, 1); show(r)${chance(0.5) ? " ++ show(y)" : ""}`);
     } else if (kind === "n") {
       const of = `entry ${"abcdefgh"[f]}`, fl = chance(0.65);
       const e = fl ? pick([() => `divided or(${pick(["1.0", "2.5"])}, as float64(${int(["i", "j"], 3)}), ${pick(["0.0", "100.0"])})`, () => `as float64(${int(["i", "j"], 3)}) * 0.5`, () => `abs(as float64(${int(["i", "j"], 2)}))`])() : int(["i", "j"], 3);
@@ -141,7 +170,17 @@ function program(seed: number, shapes: string): { defs: [string, string[], strin
 
 const word = (i: number) => `case ${String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))}`;
 
-for (const [seed, shapes] of SEEDS) test(`generated loops, built by the command line: the evaluator, JavaScript, C and WebAssembly give the same text (I2011, seed ${seed})`, { skip }, () => {
+// Each of the seeds run by default in a process of its own: checking one's
+// program keeps over a gigabyte until the process ends, and four in one ran
+// out of memory on Check main.
+if (!process.env.SEED) for (const [seed, shapes] of SEEDS) test(`generated loops, seed ${seed}, shapes ${shapes} (I2011)`, { skip }, () => {
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  const r = spawnSync(process.execPath, ["--test", "--test-reporter=tap", import.meta.filename], { env: { ...env, SEED: String(seed), KINDS: shapes }, encoding: "utf8", maxBuffer: 1 << 28 });
+  assert.equal(r.status, 0, `${r.signal ?? ""}\n${r.stdout}\n${r.stderr}`);
+  assert.match(r.stdout, /^# pass 1$/m);
+});
+
+if (process.env.SEED) for (const [seed, shapes] of SEEDS) test(`generated loops, built by the command line: the evaluator, JavaScript, C and WebAssembly give the same text (I2011, seed ${seed})`, { skip }, () => {
   const { defs, cases } = program(seed, shapes), top = mkdtempSync(join(tmpdir(), "fuzz-loops-")), dir = join(top, "p");
   mkdirSync(dir);
   writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");

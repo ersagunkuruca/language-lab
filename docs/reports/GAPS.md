@@ -7902,6 +7902,18 @@ hail 2.3 and glider 1.7. Flock with JP1 alone takes as long as by hand (1.3 s).
   short choices with no calls. It needs a record made at the end of either
   branch to be written straight to its parts. Greenhouse also needs a loop
   inside a loop, which core-js.ts can't write yet.
+- **JP2's figures were too high; plan from these.** They came from loops
+  written over by hand, which did more than leave the registers out. In glider
+  the loop by hand also didn't write back what a mote keeps (3 to 6%) and took
+  the columns out of their record before the loop (3 to 4%); in hail it took
+  each stone out of the array once a touch. With only the helpers joined
+  (**done, I3013**, compiler/src/joined-parts.ts), on a quiet machine: glider
+  0.73 to 0.65 s (-11%); greenhouse, hail, pack, scan, moths and pond within
+  4%, more or less; the other seven timed programs come out the same, byte
+  for byte. Greenhouse's
+  loops as compiled, pasted into each other and nothing else changed: -12% for
+  the inner two, -18% for all three. To size a cause, change the compiled
+  code by a rule, one cause at a time, rather than write the loop anew.
 - **Worth nothing, or under the noise, in these four:** Float64s asked whether
   they are finite, positions asked whether they are whole, Ints asked whether
   they are small, fields read two ways, arrays asked what they are, and inputs
@@ -7909,6 +7921,56 @@ hail 2.3 and glider 1.7. Flock with JP1 alone takes as long as by hand (1.3 s).
   greenhouse gains nothing and hail 4%.
 - More inlining by the engine (node's flags) gives moths, pond and scan 10 to
   13% and these three nothing.
+
+**JSON in JavaScript (2026-12-31).** Related posts at 20,000 posts, one core,
+9.7 s with a clock at each stage: reading the text to a Json 1.8 s, the Json to
+posts 0.02 s, the answers to a Json 0.5 s and that to text 0.8 s. The engine's
+own JSON functions take 0.02 s to read and 0.16 s to write.
+
+- **Reading: done (I3014).** `json read` is `json spelled` run backwards, so
+  the loop over a text's characters held the tree of all its escapes and was
+  one function of 370 KB. V8 never optimises one past 60 KB of bytecode. With
+  the tree out of the loop: 1.55 to 0.8 s, here and by hand alike. What is
+  left is a third garbage collection (an answer and a pair made for each
+  character), then lists read by recursion deep enough to leave the stack.
+  Each is under a tenth of the program.
+- **Writing: nothing built.** By hand, one at a time, the same bytes out: a
+  text without anything to escape quoted whole, not a character at a time
+  behind a memo of eight, takes 0.24 of the 0.72 s off (3% of the program, 6% at
+  5,000 posts); lists written without being turned round twice, 0.03 s; a
+  writer by hand over the same Json gains nothing more. Building the Json is
+  0.25 s.
+
+**After JP1, JP2 and JSON (2026-12-31).** Compiled JavaScript on one core, a
+quiet machine, the least of six runs, the same bytes out. Before is the end
+of the round above (JS1 to JS3, OB2):
+
+| | before | after | by hand |
+|---|---|---|---|
+| flock | 2.11 s | 1.12 s | 1.27 s |
+| related posts, 5,000 | 1.13 s | 0.93 s | |
+| glider | 0.73 s | 0.66 s | 0.29 s |
+| hail | 6.33 s | 5.93 s | 1.59 s |
+| greenhouse | 3.86 s | 3.90 s | 1.16 s |
+
+Bazaar, mini, moths, order-book, pack, pond, scan, strings and typeset are
+within 3%.
+
+What is left was sized again, each cause taken out alone from the compiled
+text by a rule (least of 7 to 9 runs, taken in turn). These replace the
+table's shares for JP3 to JP5, which came from loops written by hand:
+
+| cause | alone | with others |
+|---|---|---|
+| loops inside loops put into one function | greenhouse -18%, moths -6% | |
+| JP3. a cell's number worked out as plain Ints and the list of cells opened once | greenhouse -4% | with the loops in one: greenhouse -26%, moths -13% |
+| JP4. a stone's masses kept with it | hail -9% at most | with JP5: hail -14% |
+| JP5. each touch changed where it is, the list left as it is | hail -6%, the items alone -3% | |
+| glider writes back the columns a mote keeps | glider -10% | |
+| glider's columns taken out before the loop | glider -4% | nothing once the writes are gone |
+
+Moths' runs vary by 10% and more, so its two figures are rough. For moths
+the figure with JP3 only opens the list of cells.
 
 **Where this round ends (2026-12-30).** The same machine and hour, all with
 the same bytes out:
