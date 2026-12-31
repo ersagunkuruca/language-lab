@@ -83,7 +83,7 @@ export function inlineSmall(ir: CoreIR, inLoops = false): number {
       // Each of g's locals (its inputs first) a new local of f.
       const at = g.locals.map((t) => f.locals.push(t) - 1);
       changed++;
-      return r.args.reduceRight<SExpr>((body, value, j) => ({ k: "let", i: at[j], value, body }), mapLocals(g.body, (i) => at[i]));
+      return r.args.reduceRight<SExpr>((body, value, j) => ({ k: "let", i: at[j], value, body }), mapLocals(untail(g.body), (i) => at[i]));
     };
     const before = changed;
     f.body = put(f.body);

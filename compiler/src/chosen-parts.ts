@@ -20,6 +20,7 @@
 // speculating loads through selects), and GHC's case-of-case.
 
 import type { CoreIR, LType, RType, SExpr, SFunc } from "./scalar.ts";
+import { untail } from "./inline-small.ts";
 import { isRecord, kids, mapKids, mapLocals, tidied } from "./scalar.ts";
 import { PURE_OPS, pureFuncs, SAFE_RT } from "./share-calls.ts";
 import { reads, size, typeAt } from "./sexpr.ts";
@@ -112,7 +113,7 @@ function parts(f: SFunc, e: Extract<SExpr, { k: "let" }>, inlinable: (g: SFunc) 
       return x.k === "make" && x.into === undefined && !x.t.mutable ? { ...x, args: x.args.map((y, k) => out(y, x.t.fields[k].t)) } : out(x, t);
     };
     const inner = v.args.map((x, j) => arg(x, g.locals[j]));
-    v = inner.reduceRight<SExpr>((body, value, j) => ({ k: "let", i: at[j], value, body }), mapLocals(g.body, (i) => at[i]));
+    v = inner.reduceRight<SExpr>((body, value, j) => ({ k: "let", i: at[j], value, body }), mapLocals(untail(g.body), (i) => at[i]));
   }
   if (!choice(v) || !makes(v) || size(v) > MAX_SIZE) return null;
   // Where B reads r: each read's path of parts, r's lets of its parts
