@@ -7966,7 +7966,7 @@ table's shares for JP3 to JP5, which came from loops written by hand:
 | JP3. a cell's number worked out as plain Ints and the list of cells opened once | greenhouse -4% | with the loops in one: greenhouse -26%, moths -13% |
 | JP4. a stone's masses kept with it | hail -9% at most | with JP5: hail -14% |
 | JP5. each touch changed where it is, the list left as it is | hail -6%, the items alone -3% | |
-| glider writes back the columns a mote keeps | glider -10% | |
+| glider writes back the columns a mote keeps (**done, I3015**: 0.69 to 0.61 s) | glider -10% | |
 | glider's columns taken out before the loop | glider -4% | nothing once the writes are gone |
 
 Moths' runs vary by 10% and more, so its two figures are rough. For moths

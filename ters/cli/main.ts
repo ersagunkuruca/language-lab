@@ -41,9 +41,10 @@ import { base, baseNames, loadProgram, optionsWith, programModules, programStore
 import { Aborted, equal, mainProblem, pageProblem, runMain, runProgram, showerFor, valueMain, type Value, type World } from "../src/lang/run.ts";
 import { Cells } from "../src/lang/cells.ts";
 import { evaluatorCall, htmlText } from "../src/lang/html.ts";
-import { showType, STRING } from "../src/lang/types.ts";
+import { showType, STRING, type Type } from "../src/lang/types.ts";
 import { Lang } from "../src/lang/dsl.ts";
 import { HTML_V, S, SHOW_ANY } from "../src/lang/std.ts";
+import { PRELUDE_DEFS } from "../src/lang/prelude-ids.ts";
 import { choose, representationsIn as declaredIn, type Representation } from "../src/lang/represent.ts";
 import { raisedText, withWorkedOutCosts } from "../src/lang/job-cost.ts";
 import { allowedOnly, nodeWorld } from "../src/lang/world.ts";
@@ -294,8 +295,9 @@ function compiledMains(p: Program, saved: Record<Id, Saved[]>): Again[] {
   return p.own.filter((d) => (saved[d] ?? []).some((x) => x.main)).map((d) => {
     const name = p.names[d] ?? d;
     let ir: ReturnType<typeof lowerCore>;
-    try { ir = lowerCore(p.code, p.info, p.names, [d]); } catch (e) { return { def: d, name, cases: 0, failures: [], skipped: `didn't lower (${(e as Error).message})` }; }
-    const why = ir.refused.get(d);
+    const { q, root } = valueMain(p.info, d) ? { q: p, root: d } : startOf(p, d);
+    try { ir = lowerCore(q.code, q.info, q.names, [root]); } catch (e) { return { def: d, name, cases: 0, failures: [], skipped: `didn't lower (${(e as Error).message})` }; }
+    const why = ir.refused.get(root);
     if (why) return { def: d, name, cases: 0, failures: [], skipped: why };
     const failures: Failure[] = [];
     let cases = 0;
@@ -304,7 +306,7 @@ function compiledMains(p: Program, saved: Record<Id, Saved[]>): Again[] {
         if (!s.main) continue;
         cases++;
         const m = s.main;
-        const got = runMainIn(p.code, p.info, p.names, d, m, {}, (world, print) => (valueMain(p.info, d) ? valueOf(ir, d, print, world) : runCoreMain(ir, name, m.arguments, { print, names: p.names, world } as never)));
+        const got = runMainIn(p.code, p.info, p.names, d, m, {}, (world, print) => (valueMain(p.info, d) ? valueOf(ir, d, print, world) : runCoreMain(ir, q.names[root] ?? name, m.arguments, { print, names: q.names, world } as never)));
         const what = mainDiffers(got, m);
         if (what.length) failures.push({ inputs: [mainCall(m)], what });
       }
@@ -372,7 +374,7 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
   const q01 = withOperationLambdas(q00.code, q00.info, q00.names);
   // A map over a text's characters, a fold over them (C239).
   const q0 = withCharacterMaps(q01.code, q01.info, q01.names);
-  const { q: q1, root } = !page && valueMain(q0.info, main) ? printingMain(q0, main) : { q: q0, root: main };
+  const { q: q1, root } = page ? { q: q0, root: main } : startOf(q0, main);
   // C's together, race and simulated on the shared scheduler, not fibers
   // (effects steps 4c2 to 4d).
   const lowerQ = (q: typeof q1) => {
@@ -508,6 +510,20 @@ function printingMain(q: { code: Code; info: Info; names: Names }, main: Id): { 
   const root = k.def("main printed");
   const text = t?.t === "con" && t.id === STRING;
   k.define(root, k.thunk(() => k.call(S.print, text ? k.x(main) : k.call(SHOW_ANY, k.x(main)))));
+  const code = { nodes: withNodes(q.code.nodes, k.code.nodes), defs: [...q.code.defs, ...k.code.defs] }, names = { ...q.names, ...k.names };
+  return { q: { code, info: infer(code, names, undefined, q.info.options), names }, root };
+}
+
+// A program whose main takes the arguments and leaves open what they are,
+// `main(arguments) = print("a")`, with a main that gives it texts: nothing
+// compiled could tell what its list is of, and the build failed (I2039).
+function startOf(q: { code: Code; info: Info; names: Names }, main: Id): { q: { code: Code; info: Info; names: Names }; root: Id } {
+  if (valueMain(q.info, main)) return printingMain(q, main);
+  const open = (x: Type): boolean => x.t === "var" || (x.t === "con" && x.args.some(open));
+  const t = q.info.typeOf.get(main), z = t && q.info.subst.zonk(t);
+  if (z?.t !== "fn" || z.params.length !== 1 || !open(z.params[0])) return { q, root: main };
+  const k = new Lang(q.code), root = k.def(`${q.names[main] ?? "main"} given texts`);
+  k.define(root, k.fn(["arguments"], (xs) => k.call(main, k.call(PRELUDE_DEFS.map, xs, k.fn(["t"], (x) => k.call(S.concat, x, k.lit("")))))));
   const code = { nodes: withNodes(q.code.nodes, k.code.nodes), defs: [...q.code.defs, ...k.code.defs] }, names = { ...q.names, ...k.names };
   return { q: { code, info: infer(code, names, undefined, q.info.options), names }, root };
 }
@@ -909,16 +925,17 @@ switch (command) {
     // doesn't, when the program has its own hosts, for a main that is a
     // value (printed as the evaluator shows it), or with --evaluator.
     if (evalAt < 0 && !hosts && !valueMain(p.info, main)) {
-      const ir = kept ? undefined : lowerCore(p.code, p.info, p.names, [main]);
-      if (kept || !ir!.refused.get(main)) {
+      const { q, root } = kept ? { q: p, root: main } : startOf(p, main);
+      const ir = kept ? undefined : lowerCore(q.code, q.info, q.names, [root]);
+      if (kept || !ir!.refused.get(root)) {
         let wrote = false;
-        const lowered = kept ?? { ...printedMain(ir!, p.names[main] ?? "main"), names: p.names };
+        const lowered = kept ?? { ...printedMain(ir!, q.names[root] ?? "main"), names: q.names };
         if (!kept && runKeyed) keepRun(runKeyed, lowered);
         const rt = { print: (s: string) => { wrote = true; console.log(s); }, names: lowered.names, world: world() };
         try {
           // A derivative's printed code needs the check's types (Printed
           // `checked`), which the lowered program has.
-          process.exitCode = ir && lowered.printed.checked ? runCoreMain(ir, p.names[main] ?? "main", rest, rt as never) : runPrintedMain(lowered, rest, rt as never);
+          process.exitCode = ir && lowered.printed.checked ? runCoreMain(ir, q.names[root] ?? "main", rest, rt as never) : runPrintedMain(lowered, rest, rt as never);
           break;
         } catch (e) {
           // A part the printed code doesn't have yet: the evaluator, if
@@ -954,7 +971,7 @@ switch (command) {
       // A main that is a value (a Text, say) is printed, as `ters run`,
       // `ters wasi` and `ters native` print it: compiled as it was, its
       // value was dropped and nothing printed.
-      const { q, root } = !staticPage && valueMain(p.info, main) ? printingMain(p, main) : { q: p, root: main };
+      const { q, root } = staticPage ? { q: p, root: main } : startOf(p, main);
       const lowered = lowerCore(q.code, q.info, q.names, [root]);
       const why = lowered.refused.get(root);
       if (why) fail(`${p.names[main] ?? "main"} isn't compiled through the core IR: it ${why}`);

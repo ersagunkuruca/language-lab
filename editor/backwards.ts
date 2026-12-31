@@ -42,6 +42,8 @@ export interface BackHost {
   seeded(info: T.Info, def: Id): string[] | null;
   pixelSeed(def: Id): string[] | null;
   readPort(info: T.Info, p: Id, text: string): { value: Value } | { error: string };
+  // The text of an input only main can give: a function, a value too long to type.
+  PASSED: string;
   // The values on the wires, forwards.
   traced(info: T.Info): Trace | null;
   kindOf(info: T.Info, v: Value): string | null;
@@ -52,7 +54,7 @@ export interface BackHost {
 }
 
 export function backwards(host: BackHost) {
-  const { doc, ui, pres, render, renderSide, commit, portsOfDef, returnsBool, seeded, pixelSeed, readPort, traced, kindOf, handledForArgs } = host;
+  const { doc, ui, pres, render, renderSide, commit, portsOfDef, returnsBool, seeded, pixelSeed, readPort, PASSED, traced, kindOf, handledForArgs } = host;
   const fmt = (x: number) => (Number.isInteger(x) ? String(x) : String(Math.round(x * 1e6) / 1e6));
   // Known ports: as chosen in layout.json, else the usual direction.
   function knownPorts(info: T.Info): Id[] {
@@ -84,20 +86,25 @@ export function backwards(host: BackHost) {
   const exampleTexts = (d: Id): string[] | undefined => { const v = doc().examples?.[d] as unknown[] | undefined; return savedOf(d)?.[0].inputs ?? (v?.every((x) => typeof x === "string") ? v as string[] : undefined); };
   function portText(info: T.Info, p: Id): string {
     const i = portsOfDef(ui.def).indexOf(p);
-    return exampleTexts(ui.def)?.[i] ?? seeded(info, ui.def)?.[i] ?? (p === "out" && returnsBool(info, ui.def) ? "true" : "");
+    // One saved empty is still what main passes: setPortText leaves those
+    // only main can give so.
+    return exampleTexts(ui.def)?.[i] || seeded(info, ui.def)?.[i] || (p === "out" && returnsBool(info, ui.def) ? "true" : "");
   }
 
-  function setPortText(p: Id, text: string) {
+  function setPortText(info: T.Info, p: Id, text: string) {
     const ports = portsOfDef(ui.def);
-    const cur = ports.map((_, i) => exampleTexts(ui.def)?.[i] ?? "");
-    cur[ports.indexOf(p)] = text;
+    // The other inputs keep what they show, main's values among them (I9009).
+    const cur = ports.map((q, i) => (q === p ? text : q === "out" ? exampleTexts(ui.def)?.[i] ?? "" : portText(info, q))).map((t) => (t === PASSED ? "" : t));
     while (cur.length && cur.at(-1) === "") cur.pop();
     ui.touched = [];
     // With answers accepted, new inputs go first, and the accepted ones stay.
     const saved = savedOf(ui.def), inputs = cur.slice(0, ports.filter((q) => q !== "out").length);
     const kept = mains(ui.def);
     const next = !saved ? (kept.length ? [{ inputs }, ...kept] : cur) : [...(saved[0].answer === undefined ? [{ inputs }, ...saved.slice(1)] : [{ inputs }, ...saved]), ...kept];
-    commit({ examples: { ...(doc().examples ?? {}), [ui.def]: next } }, ["examples.json"], "Ran it again with that value. Values live in examples.json, never in the code.");
+    // One that says true or false and opened on main's values goes on saying
+    // it: without a choice kept, values of its own would have it solve.
+    const known = knownPorts(info), solves = returnsBool(info, ui.def) && !doc().layout.known[ui.def] && !doc().examples?.[ui.def] && !known.includes("out");
+    commit({ examples: { ...(doc().examples ?? {}), [ui.def]: next }, ...(solves ? { layout: { ...doc().layout, known: { ...doc().layout.known, [ui.def]: known } } } : {}) }, ["examples.json", ...(solves ? ["layout.json"] : [])], "Ran it again with that value. Values live in examples.json, never in the code.");
   }
 
   // Keeps this answer for these inputs (TESTS-IN-THE-LANGUAGE.md §3): from
@@ -332,7 +339,7 @@ export function backwards(host: BackHost) {
       const input = on
         ? h("input", { id, type: "text", value: portText(info, p), autocomplete: "off", spellcheck: "false", "aria-label": `${label}, the value given` }) as HTMLInputElement
         : h("output", { class: shown === undefined ? "none" : "", title: left?.[1] ?? "" }, shown === undefined ? "?" : left ? left[0] : part !== undefined ? "an Html, drawn below" : nice(shown));
-      if (on) (input as HTMLInputElement).addEventListener("change", () => setPortText(p, (input as HTMLInputElement).value));
+      if (on) (input as HTMLInputElement).addEventListener("change", () => setPortText(info, p, (input as HTMLInputElement).value));
       // A multivector result says what it is (L43d).
       const kind = p === "out" && !on && shown !== undefined && forwards ? (() => { const tr = traced(info); return tr?.result !== undefined ? kindOf(info, tr.result) : null; })() : null;
       box.append(h("label", { class: `port-row${on ? " known" : ""}` }, cb, h("span", { class: "pname" }, label), input, h("span", { class: "unit" }, unitOf(p), kind ? ` ${kind}` : "")));
@@ -361,7 +368,8 @@ export function backwards(host: BackHost) {
     // An answer run forwards can be accepted, and one accepted is checked
     // against what it gives now: a tick, or both side by side (T7d).
     // Not an Html: its views print as <function>, so any two would match.
-    const got = forwards && !missing.length && !givesHtml(info, ui.def) ? forward()?.answers[0]?.values.out : undefined;
+    // Nor one for an input only main can give: the tests couldn't give it.
+    const got = forwards && !missing.length && !givesHtml(info, ui.def) && !ports.some((p) => p !== "out" && portText(info, p) === PASSED) ? forward()?.answers[0]?.values.out : undefined;
     if (got !== undefined) {
       const inputs = ports.filter((p) => p !== "out").map((p) => portText(info, p));
       const acc = (savedOf(ui.def) ?? []).find((e) => e.answer !== undefined && e.inputs.length === inputs.length && e.inputs.every((x, i) => x === inputs[i]));
