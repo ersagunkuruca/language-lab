@@ -5,8 +5,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { intRanges } from "../src/int-ranges.ts";
-import { kids, type CoreIR, type SExpr, type SFunc } from "../src/scalar.ts";
+import { TREE_SIZES } from "../../ters/src/lang/prelude-ids.ts";
+import { i31Ranges, intRanges } from "../src/int-ranges.ts";
+import { kids, type CoreIR, type DType, type SExpr, type SFunc } from "../src/scalar.ts";
 
 const int = (v: number): SExpr => ({ k: "int", v: BigInt(v) });
 const loc = (i: number): SExpr => ({ k: "local", i });
@@ -51,4 +52,24 @@ test("a count still growing round after round is no range", () => {
   const ir = { funcs: [fn("main", 0, call(1, int(0))), fn("count", 1, body)] } as unknown as CoreIR;
   intRanges(ir, new Set([0]));
   assert.ok(!fns(ir.funcs[1].body).some((f) => f.endsWith("Small")), "doubling grows past any bound");
+});
+
+// WebAssembly (I2037): what a tree's node holds as its size is known.
+test("Ints worked out from a tree's sizes are known to be i31s, and another field's aren't", () => {
+  const [variant, at] = [...TREE_SIZES][0]!;
+  const type = (variant: string): DType => ({ key: variant, name: "t", def: "t", cases: [{ variant, name: "node", fields: Array.from({ length: at + 1 }, (_, i) => ({ name: `f${i}`, t: "int" as const })) }] });
+  const marks = (variant: string, times: bigint) => {
+    const t = type(variant), l = (i: number): SExpr => ({ k: "local", i }), rt = (fn: string, ...args: SExpr[]): SExpr => ({ k: "rt", fn, args });
+    // let n = size of the node; n · times < n + 1
+    const body: SExpr = { k: "let", i: 1, value: { k: "field", rec: l(0), t, c: 0, i: at }, body: rt("int.less", rt("int.mul", l(1), { k: "int", v: times }), rt("int.add", l(1), { k: "int", v: 1n })) };
+    const ir = { funcs: [{ def: "f", name: "f", params: [t], result: "i32", locals: [t, "int"], body }] } as unknown as CoreIR;
+    i31Ranges(ir, new Set([0]));
+    const seen: string[] = [];
+    (function walk(e: SExpr) { if (e.k === "rt" && e.small) seen.push(e.fn); kids(e).forEach(walk); })(ir.funcs[0]!.body);
+    return seen;
+  };
+  assert.deepEqual(marks(variant, 3n), ["int.less", "int.mul", "int.add"]);
+  // 2^28 nodes by 5 is past an i31.
+  assert.deepEqual(marks(variant, 5n), ["int.add"]);
+  assert.deepEqual(marks("@another:5", 3n), []);
 });

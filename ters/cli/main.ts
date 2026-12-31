@@ -83,6 +83,7 @@ const { deepLoops } = compiles ? await import("../../compiler/src/deep-loops.ts"
 const { ownedTables } = compiles ? await import("../../compiler/src/owned-tables.ts") : ({} as typeof import("../../compiler/src/owned-tables.ts"));
 const { itemReads } = compiles ? await import("../../compiler/src/item-reads.ts") : ({} as typeof import("../../compiler/src/item-reads.ts"));
 const { intArgs } = compiles ? await import("../../compiler/src/int-args.ts") : ({} as typeof import("../../compiler/src/int-args.ts"));
+const { i31Ranges } = compiles ? await import("../../compiler/src/int-ranges.ts") : ({} as typeof import("../../compiler/src/int-ranges.ts"));
 const { columns } = compiles ? await import("../../compiler/src/columns.ts") : ({} as typeof import("../../compiler/src/columns.ts"));
 const { inlineCalls } = compiles ? await import("../../compiler/src/inline-small.ts") : ({} as typeof import("../../compiler/src/inline-small.ts"));
 const { ownPushes, ownedPerValue, sharedHolders } = compiles ? await import("../../compiler/src/holders.ts") : ({} as typeof import("../../compiler/src/holders.ts"));
@@ -493,6 +494,9 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
     // An Int operation's inputs as locals, so its i31 case is inlined
     // (int-args.ts, C361).
     if (!process.env.NO_INT_ARGS) intArgs(lowered);
+    // And one whose inputs and answer are known to be i31s asks nothing of
+    // them (int-ranges.ts, I2037).
+    if (!process.env.NO_INT_RANGES) i31Ranges(lowered, new Set(roots));
   }
   return { lowered, root };
 }

@@ -19,6 +19,7 @@
 
 import type { CoreIR, LType, Op, SExpr, SFunc } from "./scalar.ts";
 import { kids, mapKids } from "./scalar.ts";
+import { TREE_SIZES } from "../../ters/src/lang/prelude-ids.ts";
 
 type Range = readonly [number, number];
 // undefined: nothing yet (no value reaches it); null: any Int.
@@ -72,6 +73,7 @@ function analyse(funcs: SFunc[], roots: Set<number>, fields?: "collect" | Readon
       case "local": return env.has(e.i) ? env.get(e.i) : null;
       case "let": env.set(e.i, v(e.value)); return v(e.body);
       case "if": v(e.cond); return join(v(e.then), v(e.else));
+      case "case": { v(e.scrut); env.set(e.s, null); return e.arms.map((a) => (a ? v(a) : undefined)).reduce(join, undefined); }
       case "attempt": { env.set(e.res, v(e.body)); return join(v(e.ok), v(e.otherwise)); }
       case "fail": return undefined;
       // A baked file's Int words (C406) are the answer its definition as
@@ -179,6 +181,32 @@ export function kernelRanges(funcs: SFunc[], roots: Set<number>, fields: Readonl
         : e.op === "itof" ? !!ins[0] && ins[0][0] >= -(2 ** 24) && ins[0][1] <= 2 ** 24
         : false;
       if (!plain) return x;
+      count++;
+      return { ...x, small: true };
+    };
+    f.body = go(f.body);
+  });
+  return count;
+}
+
+// WebAssembly's Int operations whose inputs and answer are known to be
+// i31s (I2037), marked `small`, so wasm.ts asks nothing of them. What a
+// Map's or a Set's node holds as its size is known (TREE_SIZES): the nodes
+// under it, each its own object of at least 20 bytes with its fields, so
+// 2^28 of them are over 5 GB, past the 4 GB of a browser's heap and Node's
+// own default. Three times that, what the balance asks, is still an i31.
+const NODES: Range = [0, 2 ** 28 - 1];
+export function i31Ranges(ir: CoreIR, roots: Set<number>): number {
+  const fields = new Map([...TREE_SIZES].map(([variant, i]) => [variant, Array.from({ length: i + 1 }, (_, j): R => (j === i ? NODES : null))]));
+  const found = analyse(ir.funcs, roots, fields);
+  if (!found) return 0;
+  const fits = (r: R): r is Range => !!r && r[0] >= -(2 ** 30) && r[1] < 2 ** 30;
+  let count = 0;
+  ir.funcs.forEach((f, fi) => {
+    const r = (e: SExpr) => found.value(fi, e, new Map(found.locals[fi]));
+    const go = (e: SExpr): SExpr => {
+      const x = mapKids(e, go);
+      if (x.k !== "rt" || e.k !== "rt" || !/^int\.(add|sub|mul|less|equal)$/.test(e.fn) || !e.args.every((a) => fits(r(a))) || (/^int\.(add|sub|mul)$/.test(e.fn) && !fits(r(e)))) return x;
       count++;
       return { ...x, small: true };
     };
