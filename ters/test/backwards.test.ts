@@ -111,7 +111,7 @@ test("an answer the equations don't pin down says so, with what's left over", ()
   // Two numbers that add up to 10: a line of answers, not a list of them.
   assert.deepEqual(two.free, [xs]);
   assert.equal(two.residual.length, 1);
-  assert.match(two.residual[0], /_\d+ \+ _\d+/);
+  assert.equal(two.residual[0], "a + b = 10");
 });
 
 test("queens runs forward through the relational interpreter, and backwards finds the size of a board", () => {
@@ -144,9 +144,10 @@ test("what can't run backwards says why", () => {
   assert.deepEqual([...relate(p.code, p.named("slope"), { out: 1 })].map((a) => a.values[x]), [0.5]);
   // ...but a function that isn't known can't be guessed: the call is left
   // waiting, so nothing is pinned down.
-  const [answer] = relate(p.code, p.named("apply"), { out: 1 });
+  const [f, given] = params(p.code, p.named("apply"));
+  const [answer] = relate(p.code, p.named("apply"), { out: 1 }, { names: { [f]: "f", [given]: "x" } });
   assert.deepEqual(answer.free.length, 2);
-  assert.deepEqual(answer.residual, ["call"]);
+  assert.deepEqual(answer.residual, ["f(x) = 1"]);
 });
 
 test("backwards: types say Choice, Diverge when the search may not end, and printing is refused", () => {

@@ -78,7 +78,8 @@ export function searchBackwards(code: Code, def: Id, values: Record<string, unkn
       // once relate's settles spent steps too (I200), its 20000 ran out and
       // the [] showed again (I219f).
       if (out.cut || steps >= STEPS) break;
-      const shown = Object.fromEntries(Object.entries(a.values).map(([k, v]) => [k, showTerm(v, names)]));
+      // An unknown in a value is called what the rest left over calls it.
+      const shown = Object.fromEntries(Object.entries(a.values).map(([k, v]) => { const t = showTerm(v, names); return [k, /^_\d+$/.test(t) ? t : t.replace(/"(?:[^"\\]|\\.)*"|_(\d+)/g, (all, n) => (n === undefined ? all : a.letter(+n)))]; }));
       const key = JSON.stringify(Object.values(shown).map((v) => (/^-?\d+(\.\d+)?(e[-+]?\d+)?$/.test(v) ? fmt(Number(v)) : v)));
       if (seen.has(key)) { if (++tries > 64) break; continue; }
       seen.add(key);
