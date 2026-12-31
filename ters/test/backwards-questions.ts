@@ -1,11 +1,12 @@
 // Random questions asked backwards: a small call over lists, sets, maps,
 // matrices, texts and times with some inputs left out, and what it gives.
-// Each is made from inputs, so one right answer is known, and two things
-// hold whatever the search does (askAll):
+// Each is made from inputs, so one right answer is known, and three
+// things hold whatever the search does (askAll):
 //  - an answer with nothing left open, run forward, gives the same, and
 //    is a value a program could make: a set in order, a map with each key
 //    once, a matrix with as many items as its size;
-//  - a search that ends has an answer the inputs it was made from fit.
+//  - a search that ends has an answer the inputs it was made from fit;
+//  - one the checker says ends does, with as many answers as it says.
 //
 // Prior art: QuickCheck's generators (Claessen and Hughes, 2000) and
 // pivoted queries, which make a query from a row it must find (Rigger and
@@ -13,6 +14,7 @@
 import { infer } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { LVar, relate, showTerm, toValue, type Term } from "../src/lang/relate.ts";
+import { analyzer } from "../src/lang/modes.ts";
 import { makeRunner, showValue, type Value } from "../src/lang/run.ts";
 import { CONS, MAP_V, NIL, PAIR_V, SET_V } from "../src/lang/std.ts";
 import { get } from "../src/model.ts";
@@ -73,6 +75,8 @@ export function question(seed: number, n: number): Question {
 
 // Steps and no time, so every machine asks and answers the same.
 export const MOST_STEPS = 3_000;
+// Before a search the checker says ends is said not to.
+const SURE_STEPS = 100_000;
 const MOST_ANSWERS = 12;
 
 // A question asked for some of its inputs: whether its search ended, the
@@ -94,7 +98,7 @@ export function askAll(questions: Question[], most = MOST_STEPS, only?: Set<stri
   const def = (name: string) => code.defs.find((d) => names[d] === name)!;
   const one = (f: string, args: Value[] = []) => { const [v] = run.call(run.value(def(f)), ...args); return v; };
   const say = (v: Value) => showValue(v, code, names);
-  const asked: Asked[] = [], wrong: string[] = [];
+  const asked: Asked[] = [], wrong: string[] = [], modes = analyzer(code, names);
   questions.forEach(({ text, inputs }, i) => {
     if (!fine[i]) return;
     const q = def(`ask ${i}`), ids = get(code, get(code, q, "def").body!, "lambda").params, ns = Object.keys(inputs);
@@ -108,10 +112,14 @@ export function askAll(questions: Question[], most = MOST_STEPS, only?: Set<stri
       const left = ns.filter((_, j) => mask >> j & 1);
       const what = `${text} = ${say(out)}${ns.map((n, j) => (mask >> j & 1 ? "" : `, ${n} = ${inputs[n]}`)).join("")}: ${left.join(" and ")}?`;
       if (only && !only.has(what)) continue;
+      // What the checker says of it (modes.ts), where it says it ends: a
+      // type drops Diverge and Choice by that (I2053).
+      const v = modes.ofMode(q, [...ids.flatMap((_, j) => (mask >> j & 1 ? [] : [String(j)])), "out"]);
+      const says = v && v.ends && !v.stuck.length && !v.dynamic.length ? v : null, budget = says ? Math.max(most, SURE_STEPS) : most;
       let steps = 0, stopped = false, fits = false;
       const known = Object.fromEntries(ids.flatMap((p, j) => (mask >> j & 1 ? [] : [[p, given[j]]])));
       const answers: string[] = [], a: Asked = { what, ended: false, solved: [], loose: [] };
-      for (const r of relate(code, q, { out, ...known }, { names, info, spend: () => !(stopped ||= ++steps >= most) })) {
+      for (const r of relate(code, q, { out, ...known }, { names, info, spend: () => !(stopped ||= ++steps >= budget) })) {
         const terms = ids.map((p) => r.values[p]), shown = left.map((n) => showTerm(terms[ns.indexOf(n)], names)).join(" and ");
         answers.push(shown + (r.residual.length ? ` if ${r.residual.join(", ")}` : ""));
         const same = new Map<LVar, string>();
@@ -128,6 +136,9 @@ export function askAll(questions: Question[], most = MOST_STEPS, only?: Set<stri
         if (answers.length >= MOST_ANSWERS) { stopped = true; break; }
       }
       a.ended = !stopped;
+      if (says && steps >= budget) wrong.push(`${what} is said to end, and hadn't in ${budget} steps`);
+      if (says && !says.answers.many && new Set(a.solved).size > 1) wrong.push(`${what} is said to have at most one answer, and has ${a.solved.join("; ")}`);
+      if (says && !says.answers.fail && !stopped && !answers.length) wrong.push(`${what} is said to have an answer, and has none`);
       if (a.ended && !fits) wrong.push(`${what} ended with ${answers.join("; ") || "no answer"}, but ${all} is one`);
       asked.push(a);
     }
