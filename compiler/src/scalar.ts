@@ -116,7 +116,7 @@ import { infer } from "../../ters/src/lang/infer.ts";
 import { discharge } from "../../ters/src/lang/ledger.ts";
 import { scalarOp, TARGETS } from "./builtins.ts";
 import { FRAME_OPS, TARGET, WORLD_OPS as OP_OF_BUILTIN, writtenItems } from "../../ters/src/lang/std.ts";
-import { PARTIAL as GUARDED } from "../../ters/src/lang/signs.ts";
+import { PARTIAL as GUARDED, signAnalysis } from "../../ters/src/lang/signs.ts";
 import { STATE_OPS, UNIT, AUDIO_BLOCK, AWAIT, AWAIT_OP, START_TIMER_OP, TICKET_V, TIME, WAIT, WAIT_OP, HANDLER_ROW, LIST, MAP, PAGE_HANDLER, PAGE_VIEW, SIGS, SOUND_ROW, VIEW_ROW } from "../../ters/src/lang/std.ts";
 import { STD_IMPL, STD_MANY } from "../../ters/src/lang/std-impl.ts";
 // Cells' operations JavaScript from the core IR takes from the evaluator
@@ -491,7 +491,9 @@ export type SExpr =
   // `small`: an Int operation whose inputs and answer a kernel's ranges
   // show stay in 32 bits, and a remainder's answer there (G27d,
   // int-ranges.ts `kernelRanges`): wgsl.ts writes the plain operator.
-  | { k: "op"; op: Op; args: SExpr[]; small?: true }
+  // `rounds`: a stop where a number the checker knows isn't 0 was rounded to
+  // 0: no answer where a search asks for it (scalar.ts roundedAway, I2038).
+  | { k: "op"; op: Op; args: SExpr[]; small?: true; rounds?: true }
   // `check`: a finiteness check (L125c2), `then` the stop, `else` the
   // value; a shader takes `else` alone (unchecked).
   | { k: "if"; cond: SExpr; then: SExpr; else: SExpr; t: LType; check?: true }
@@ -1161,6 +1163,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     acting.set(id, r);
     return r;
   };
+  // A divide the checker calls answered whose divisor may still be 0 once
+  // rounded: 1 / (x · x) where x isn't 0 but x · x is too small (I2038).
+  let rounding: ReturnType<typeof signAnalysis> | undefined;
+  const mayRound = (id: Id): boolean => !(rounding ??= signAnalysis(code, true)).answered(id);
   const atNow = () => at;
   const nm = (id: Id) => names[id] ?? id;
   const records = new Map<string, RType>();
@@ -2199,7 +2205,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         // checker found this call always answered: then it can only stop.
         // Inside a search's body too: there the search gives the no answer
         // (optional's none, first's fallback).
-        if (scalarOp(target)) { const e = { k: "op" as const, op: scalarOp(target)!, args: args() }; return searchIn === f ? noneThere(f, e, !!opts.shader) : opts.shader ? e : checked(f, e, trying ? "flag" : !!opts.data && (!!f.partial || !!searching.get(f)) && !info.answered?.has(id)); }
+        if (scalarOp(target)) { const e = { k: "op" as const, op: scalarOp(target)!, args: args() }; return searchIn === f ? noneThere(f, e, !!opts.shader) : opts.shader ? e : checked(f, e, trying ? "flag" : !opts.data || (info.answered?.has(id) && !mayRound(id)) ? false : !!f.partial || !!searching.get(f) ? true : info.answered?.has(id) ? "round" : false); }
         if (target === S.mapParts || target === S.zipParts || target === S.total) return parts(n, env, f);
         if (target === S.fail && opts.data) return { k: "fail" };
         if (target === S.fail && opts.shader) {
@@ -8200,6 +8206,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   for (const [r, why] of unstarted) if (!refused.has(r)) refused.set(r, why);
   finishStreams();
   if (opts.data) { characterJoins(); textWalks(); }
+  if (opts.data) roundedAway(funcs, (g, j) => !!(g.inner || g.piece || g.multi || g.answer || g.value) || closureCode.has(j) || passingCode.has(j), choosing);
   funcs.forEach((g, j) => { g.body = tidied(g, j).body; });
   // A definition whose type has no Choice may still have no answer where
   // it is lowered: a generic one at a type whose divide has none at 0, as
@@ -8251,6 +8258,34 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   if (opts.data && !envSet("NO_FINITE")) finiteChecks(ir);
   if (defunc) defunctionalise(ir);
   return ir;
+}
+
+// A stop where a number rounded to 0 (`rounds`) is no answer in a function a
+// search calls, as on the evaluator: first(inverse square(x), else 3) is 3
+// where x · x is 0 (I2038). Elsewhere it stays a stop, and costs nothing.
+function roundedAway(funcs: SFunc[], fixed: (g: SFunc, j: number) => boolean, choosing: WeakSet<SFunc>): void {
+  const has = (e: SExpr): boolean => (e.k === "op" && !!e.rounds) || kids(e).some(has);
+  if (!funcs.some((g) => has(g.body))) return;
+  const asked = new Set<number>();
+  const go = (e: SExpr, inSearch: boolean): void => {
+    if (inSearch && (e.k === "call" || e.k === "closure") && !asked.has(e.fn)) { asked.add(e.fn); go(funcs[e.fn].body, true); }
+    if (e.k === "attempt" || e.k === "search") { const body = e.body; for (const x of kids(e)) go(x, inSearch || x === body); } else for (const x of kids(e)) go(x, inSearch);
+  };
+  for (const g of funcs) go(g.body, false);
+  const fail = (e: SExpr): SExpr => (e.k === "op" && e.rounds ? { k: "fail" } : mapKids(e, fail));
+  const none = (e: SExpr): boolean => (e.k === "attempt" ? none(e.ok) || none(e.otherwise) : (e.k === "op" && !!e.rounds) || (e.k === "call" && made.has(e.fn)) || kids(e).some(none));
+  // And what calls one, outside a search of its own.
+  const made = new Set<number>();
+  for (let more = true; more;) {
+    more = false;
+    for (const j of asked) {
+      const g = funcs[j];
+      if (made.has(j) || (!g.partial && fixed(g, j)) || !none(g.body)) continue;
+      made.add(j);
+      more = true;
+    }
+  }
+  for (const j of made) { const g = funcs[j]; g.body = fail(g.body); g.partial = true; choosing.add(g); }
 }
 
 // A Float64 is finite (L125c2, FLOAT-VALUES-2026-11-01.md §2), on
@@ -8450,9 +8485,9 @@ export const RT_LATE = new Set(["number.show", "number.range", "int.wholePart"])
 // is still a check: a printer that runs as the GPU does (wgsl.ts,
 // js-scalar.ts) drops it with the others and goes on with NaN, so the
 // copy is the same code there and WGSL's built-ins (length) are kept.
-function checked(f: SFunc, r: Extract<SExpr, { k: "op" }>, none: boolean | "flag" = false): SExpr {
+function checked(f: SFunc, r: Extract<SExpr, { k: "op" }>, none: boolean | "flag" | "round" = false): SExpr {
   const [a, b] = r.args;
-  const stop = (i: number): SExpr => (none === "flag" && i !== OVERFLOW ? { k: "zero", t: "f64", none: true } : none && i !== OVERFLOW ? { k: "fail" } : stopWith(i));
+  const stop = (i: number): SExpr => (none === "flag" && i !== OVERFLOW ? { k: "zero", t: "f64", none: true } : none === "round" && i !== OVERFLOW ? { ...stopWith(i) as Extract<SExpr, { k: "op" }>, rounds: true } : none && i !== OVERFLOW ? { k: "fail" } : stopWith(i));
   switch (r.op) {
     // Where an operation gives no answer (or stops) on an input that
     // overflowed, the overflow came first, as on the evaluator: an ∞ or NaN
