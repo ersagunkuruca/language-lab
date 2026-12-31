@@ -1722,6 +1722,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // there says so on the GPU too (noneThere).
   let searchIn: SFunc | null = null;
   const diverges = (t: Type | undefined) => !!t && t.t === "fn" && info.subst.resolveRow(t.eff).effs.includes(DIVERGE);
+  // Whether the program has a `with fuel` of its own (the library has none).
+  let hasFuel: boolean | undefined;
+  const fueled = () => (hasFuel ??= code.defs.some((d) => !(d in LIBRARY.code.nodes) && subtree(code, d).some((x) => { const n = code.nodes[x]; return n?.kind === "ref" && n.target === S.fuel; })));
 
   // A definition's type as its lambda is written. A definition with results
   // (L128) has the type of its forward reading (polar from x and y to its
@@ -1800,11 +1803,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // With `data`, a search with one answer or none (no `one of`, which
     // is refused where it's used) is a partial function, and so is one
     // that spends from a budget: running out is having no answer there,
-    // which the nearest handler sees, as in the evaluator.
+    // which the nearest handler sees, as in the evaluator. So is one that
+    // only calls such a function, where the program has a budget at all
+    // (I4009): it had nowhere to pass that on to, and stopped the program.
     const all = constant ? [] : info.subst.resolveRow(ft.eff).effs;
     // A host's operation may fail, with its reason (L69b1, L69b2): a
     // function that performs one is partial, as one that aborts is.
-    const partial = (!!opts.data && (all.includes(CHOICE) || all.some(escaping) || all.some((e) => failingOwn.has(e)) || all.some((e) => !!opts.hosted?.has(e)) || (!constant && info.divergent.has(def)))) || (!!opts.shader && all.includes(CHOICE));
+    const partial = (!!opts.data && (all.includes(CHOICE) || all.some(escaping) || all.some((e) => failingOwn.has(e)) || all.some((e) => !!opts.hosted?.has(e)) || (!constant && (info.divergent.has(def) || (diverges(ft) && fueled()))))) || (!!opts.shader && all.includes(CHOICE));
     // Without `data` or `shader`, a Choice is let through: one from a
     // partial builtin (x / 0, the square root of a negative; L125b) is
     // lowered as its arithmetic, so no answer isn't seen here yet (L125c2,
