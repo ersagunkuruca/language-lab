@@ -1,4 +1,5 @@
-// A loop through two functions, asked about from either of them (I2046).
+// A loop through two functions, asked about from either of them (BACKLOG
+// I2046), and how much the checker works out for a call given `[]` (I2047).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +8,7 @@ import { join } from "node:path";
 import { call } from "../mcp/server.ts";
 import { infer } from "../src/lang/infer.ts";
 import { loadProgram } from "../src/lang/load.ts";
-import { analyzer } from "../src/lang/modes.ts";
+import { analyzer, modesRun } from "../src/lang/modes.ts";
 import { NIL } from "../src/lang/std.ts";
 import { showType } from "../src/lang/types.ts";
 
@@ -40,4 +41,19 @@ test("a loop through two functions may not end, whichever of them is asked about
     }
   const i = infer(p.code, p.pres.names, undefined, p.options);
   assert.match(showType(i.subst.zonk(i.schemes.get(p.named("stuck"))!.type), p.pres.names), /Diverge/);
+});
+
+test("a call given `[]` or `none` has no more worked out for it than one given a computed list", () => {
+  const work = (held: string) => {
+    const p = written([
+      ["rounds", ["w", "n", "held"], 'if n < 1 then (w, held) else rounds(first(json printed(json read(w)), else "?"), n - 1, held)'],
+      ["used", ["w"], `rounds(w, 3, ${held})`],
+    ]);
+    const was = modesRun();
+    infer(p.code, p.pres.names, undefined, p.options);
+    return modesRun() - was;
+  };
+  // `[]` and `none` first: what one of them had worked out would be kept.
+  const nil = work("[]"), none = work("none"), made = work('copies(0, "a")');
+  assert.ok(nil <= made && none <= made, `modes worked out: ${nil} for [], ${none} for none, ${made} for a computed list`);
 });
