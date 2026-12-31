@@ -10,6 +10,7 @@ import blocks from "../../styles/blocks.json" with { type: "json" };
 import { call as ecall, num as enum_, show as eshow, simplify, v as evar } from "../../../invertible/src/expr.js";
 import { ownerOfTypeParts, type Code, type Id, type NodeOf } from "../model.ts";
 import { B } from "../prelude.ts";
+import { typedOriginalOf } from "./prelude-ids.ts";
 import type { Names, Notation } from "../presentation.ts";
 import { COMPARE, CONS, FALSE, INT_OPS, MAP_V, NIL, ORDER_V, S, SET_V, stdNames, TEXT_OPS, TRUE, TUPLES } from "./std.ts";
 import { ARITH } from "./std-ids.ts";
@@ -44,7 +45,7 @@ export const SUMS: Record<string, string> = Object.fromEntries((["add", "sub", "
 const FRACTIONS: Record<string, Id> = { "add fractions": B.add, "subtract fractions": B.sub, "multiply fractions": B.mul, "divide fractions": B.div, "negate fraction": B.neg, "fraction less than": S.less };
 
 export function leftOver(code: Code, names: Names | undefined, { asked, eqs, values, letter }: Left): string[] {
-  const nodes = code.nodes, called = (id: Id) => names?.[id] ?? stdNames[id] ?? id;
+  const nodes = code.nodes, called = (id: Id) => names?.[id] ?? stdNames[id] ?? names?.[typedOriginalOf(id)] ?? id;
   const owner = new Map<Id, Id>();
   const ownerOf = (lambda: Id): Id | undefined => { if (!owner.size) for (const d of code.defs) { const n = nodes[d]; if (n?.kind === "def" && n.body) owner.set(n.body, d); } return owner.get(lambda); };
 
@@ -123,7 +124,7 @@ export function leftOver(code: Code, names: Names | undefined, { asked, eqs, val
     }
     const id = typeof of === "string" ? of : isClosure(of) ? ownerOf(of.lambda) ?? "" : (of as { k?: string; id?: Id }).k === "prim" ? (of as unknown as { id: Id }).id : "";
     if (id === S.listOf) return { t: `[${args.map((a) => a.t).join(", ")}]`, prec: ATOM };
-    const nota = NOTATION[FRACTIONS[id && called(id)] ?? id];
+    const nota = NOTATION[FRACTIONS[id && called(id)] ?? id] ?? NOTATION[typedOriginalOf(id)];
     if (nota?.fixity === "infix" && args.length === 2) return { t: `${bracket(args[0], (nota.prec ?? 5) - (nota.assoc === "right" ? 0 : 1))} ${nota.glyph} ${bracket(args[1], nota.prec ?? 5)}`, prec: nota.prec ?? 5 };
     if (nota?.fixity === "prefix" && args.length === 1) return { t: `${nota.glyph}${bracket(args[0], nota.prec ?? 9)}`, prec: nota.prec ?? 9 };
     if (isField(id) && args.length === 1) return { t: `${bracket(args[0], 10)}.${called(id)}`, prec: ATOM };
@@ -170,7 +171,7 @@ export function leftOver(code: Code, names: Names | undefined, { asked, eqs, val
     const id = typeof a.of === "string" ? a.of : (a.of as unknown as { id?: Id }).id ?? (isClosure(a.of) ? ownerOf(a.of.lambda) : undefined);
     if (id === COMPARE && ORDERS[a.out.tag]) return compared(a.args[0], ORDERS[a.out.tag], a.args[1]).t;
     if (a.out.tag !== TRUE && a.out.tag !== FALSE) return null;
-    const glyph = id && (LESS.has(id) ? "<" : NOTATION[id]?.glyph ?? (FRACTIONS[called(id)] === S.less ? "<" : ""));
+    const glyph = id && (LESS.has(id) ? "<" : (NOTATION[id] ?? NOTATION[typedOriginalOf(id)])?.glyph ?? (FRACTIONS[called(id)] === S.less ? "<" : ""));
     if (glyph && NOT[glyph]) return compared(a.args[0], a.out.tag === TRUE ? glyph : NOT[glyph], a.args[1]).t;
     return a.out.tag === TRUE ? call(a.of, a.args.map(term)).t : null;
   };
