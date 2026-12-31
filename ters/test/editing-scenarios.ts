@@ -995,6 +995,11 @@ async function newtonOpens() {
   if (!(await side()).includes("items: takes List") || (await side()).includes("Cannot read")) errors.push(`${where}: given 2 for a List, Run says ${(await side()).slice(0, 300)}`);
   await type(0, "[spot(0, 0)]");
   await want("contains given a list again", "[spot(0, 0)] | spot(0, 0) | true");
+  // A relation's saved answer is true, that it holds, not its results (I2045).
+  await p.locator('[data-set="program"]', { hasText: /physics/ }).first().click();
+  await p.locator("[data-def]", { hasText: /^rotate$/ }).first().click();
+  const bad = await p.locator(".status-line.bad").allInnerTexts();
+  if (bad.length) errors.push(`${where}: rotate opens with ${bad.join(" | ")}`);
   await p.close();
 }
 
