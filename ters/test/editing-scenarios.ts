@@ -957,6 +957,38 @@ async function newtonOpens() {
   if (vals[0] !== "cubic" || vals[2] !== "1") errors.push(`${where}: newton opens with ${JSON.stringify(vals)}`);
   const text = (await p.locator("body").allInnerTexts()).join("\n");
   if (!text.includes("1.324718")) errors.push(`${where}: its Run doesn't reach cubic's root${text.includes("no result") ? " (the search found no result)" : ""}`);
+  // Another guess keeps the function and the slope main passes, and runs (I9009).
+  const rows = async () => (await p.locator(".port-row").evaluateAll((xs) => xs.map((x) => (x.querySelector("input[type=text]") as HTMLInputElement | null)?.value ?? x.querySelector("output")?.textContent ?? ""))).join(" | ");
+  const type = async (i: number, v: string) => { const x = p.locator('.port-row input[type="text"]').nth(i); await x.fill(v); await x.dispatchEvent("change"); await p.waitForTimeout(50); };
+  const want = async (what: string, r: string) => { const got = await rows(); if (got !== r) errors.push(`${where}: ${what}, Run shows ${got}`); };
+  await type(2, "2");
+  await want("the last input changed", "cubic | ‹what main passes› | 2 | 1.324718");
+  if ((await p.locator(".side").innerText()).includes("Accept answer")) errors.push(`${where}: an answer the tests couldn't check can be accepted`);
+  await type(1, "cubic");
+  if (!(await rows()).startsWith("cubic | cubic | 2 | ")) errors.push(`${where}: the middle input changed, Run shows ${await rows()}`);
+  await type(1, "");
+  await want("the middle input cleared", "cubic | ‹what main passes› | 2 | 1.324718");
+  await type(0, "cubic");
+  await want("the first input typed", "cubic | ‹what main passes› | 2 | 1.324718");
+  for (let i = 0; i < 10 && !(await rows()).includes("| 1 |"); i++) { await p.locator('button[data-act="undo"]').first().click(); await p.waitForTimeout(50); }
+  await want("undone", "cubic | ‹what main passes› | 1 | 1.324718");
+  // The search can't take the slope, a function made on the way, so it isn't
+  // said to have found nothing (I9097): forwards from a guess whose
+  // run fails, and asked for the guess.
+  const side = async () => (await p.locator(".side").innerText()).replace(/\s+/g, " ");
+  await type(2, "1e200");
+  if (!(await side()).includes("Values stopped: the answer is too big for a Float64") || /Search found|No answer/.test(await side())) errors.push(`${where}: from 1e200, Run says ${(await side()).slice(-300)}`);
+  await type(2, "2");
+  const guess = p.locator('.port-row input[type="checkbox"]').nth(2);
+  await guess.click(); await p.waitForTimeout(50);
+  if (!(await side()).includes("Not solved here · slope only runs forwards") || (await side()).includes("No answer")) errors.push(`${where}: asked for the guess, Run says ${(await side()).slice(-300)}`);
+  await guess.click(); await p.waitForTimeout(50);
+  // One that says true or false goes on saying it, not solving for its last input.
+  await p.locator('[data-set="program"]', { hasText: /^Tumble/ }).first().click();
+  await p.locator(".p-nav .nav-row[data-def]", { hasText: /^contains$/ }).first().click();
+  for (let i = 0; i < 60 && !(await rows()).includes("spot"); i++) await p.waitForTimeout(100);
+  await type(0, "[spot(0, 0)]");
+  await want("contains given a list", "[spot(0, 0)] | spot(0, 0) | true");
   await p.close();
 }
 

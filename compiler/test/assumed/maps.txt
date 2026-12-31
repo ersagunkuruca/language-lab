@@ -1,0 +1,13 @@
+# A Map's size and its walks are small counts: Maps empty, of one item, and changed while an older
+# one is kept.
+
+zero(arguments) = length(join all(arguments, ""))
+filled(m, i, n, s) = if n = 0 then m else filled(put(m, i, n), i + s, n - 1, s)
+kept(m, i, n, s, old) = if n = 0 then (m, old) else kept(put(m, i, n), i + s, n - 1, s, if first(remainder(n, 5), else 0) = 0 then append([m], old) else old)
+seen(m, ks) = map(ks, (k) => first(value at(m, k), else 0 - 1))
+gone(m, i, n, s) = if n = 0 then m else gone(remove key(m, i), i + s, n - 1, s)
+said(m) = show(map size(m)) ++ " " ++ show(seen(m, [0, 1, 2, 0 - 1, 7, 2 ^ 31, 2 ^ 32, 2 ^ 48, 2 ^ 62, 2 ^ 64, 2 ^ 64 + 1])) ++ " " ++ show(first(smallest key(m), else 0 - 99)) ++ "\n"
+round(i, s) = m = filled(empty map, i, 12, s); (g = gone(m, i, 7, s); said(m) ++ said(g) ++ said(m) ++ told(kept(m, i, 11, s * 2, [])))
+told(k) = match k
+  tuple(a, b) → said(a) ++ join all(map(b, said), "")
+main(arguments) = n = zero(arguments); print(round(n, 1) ++ round(n - 3, 1) ++ round(2 ^ 31 - 4, 1) ++ round(2 ^ 32 - 4, 1) ++ round(2 ^ 48 - 4, 1) ++ round(2 ^ 62 - 4, 1) ++ round(2 ^ 64 - 4, 1) ++ round(n, 2 ^ 31) ++ round(n, 2 ^ 62) ++ round(2 ^ 64, 0 - 2 ^ 62))

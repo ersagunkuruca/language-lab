@@ -1,0 +1,7 @@
+# A list's size is not small, though a Map's or a Set's is: a list appended to itself until it has
+# more than 2^62 items, the list held as a tree. (decision: tree of List)
+
+zero(arguments) = length(join all(arguments, ""))
+twice(xs, n) = if n = 0 then xs else twice(append(xs, xs), n - 1)
+changed(xs, i, n) = if n = 0 then xs else changed(replace at(xs, i, n), first(remainder(i * 7 + 3, 17), else 0), n - 1)
+main(arguments) = z = zero(arguments); xs = changed(map(range(17), (x) => x + z), 3, 40); d = twice(xs, z + 58); e = replace at(d, 2 ^ 61 + 5, 0 - 1); print(show(length(xs)) ++ " " ++ show(length(d)) ++ " " ++ show(item at(d, 2 ^ 60 + 3, 0 - 9)) ++ " " ++ show(item at(d, 2 ^ 63, 0 - 9)) ++ " " ++ show(item at(d, 0 - 1, 0 - 9)) ++ " " ++ show(item at(e, 2 ^ 61 + 5, 0 - 9)) ++ " " ++ show(item at(e, 2 ^ 61 + 4, 0 - 9)) ++ " " ++ show(item at(d, 2 ^ 61 + 5, 0 - 9)) ++ " " ++ show(length(append(d, e))) ++ show(xs))

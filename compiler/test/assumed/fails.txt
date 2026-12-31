@@ -1,0 +1,12 @@
+# A call that always answers isn't asked whether it did: calls whose own calls may have no answer,
+# inside first, all and count.
+
+zero(arguments) = length(join all(arguments, ""))
+even(a, i) = if i < 0 then [0] else odd(a, i - 1)
+odd(a, i) = if first(item at(a, i), else 5) = 7 then [i] else even(a, i - 1)
+ping(a, i, t) = if i = 0 then t else pong(a, i - 1, t + first(quotient(a, i), else 0 - 100))
+pong(a, i, t) = if i = 0 then t * 2 else ping(a, i - 1, t - first(quotient(a, i - 3), else 0 - 1000))
+up(m, i) = x = value at(m, i); down(m, x, i)
+down(m, x, i) = if i > 5 then x else up(m, i + 1)
+tries(m, i) = first(up(m, i), else 0 - 7)
+main(arguments) = z = zero(arguments); m = put(put(put(empty map, 4, 5), 5, 1), 6, 3); print(show(ping(100, 9, z)) ++ " " ++ show(ping(100, 8, z)) ++ " " ++ show(ping(1, 200001, z)) ++ " " ++ show(pong(5, 3, z)) ++ show([tries(m, 4), tries(m, 3), tries(m, 6), tries(m, 5)]) ++ show(even(array of([7, 1, 2, 3]), 3)) ++ show(odd(array of([1, 7, 1]), 9)) ++ show(even(array of([7]), 200001)))

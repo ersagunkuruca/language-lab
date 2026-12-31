@@ -1,0 +1,6 @@
+# JSON's text is read in pieces: texts with letters past ASCII, escapes and numbers of every
+# shape, read and written.
+
+zero(arguments) = length(join all(arguments, ""))
+round(t) = first(json printed(json read(t)), else "none")
+main(arguments) = z = zero(arguments); print(json printed(json read("[1, -0, 1e3, 0.5, \"a\\n\\u00e9\\ud83c\\udfb8\\\"é\", {\"k\": [true, null]}, \"\", [], {}]")) ++ "\n" ++ json printed(json list(map(["\t\\", "é\"🎸", "", "plain", "\u0001"], (t) => json text(t)))))

@@ -1,0 +1,72 @@
+# What the compiler takes for granted
+
+To make fast code the compiler leaves out questions whose answer it thinks it
+knows: this Int is small, nobody else holds this array, this call can't fail.
+It isn't told where it is wrong. The program just gives a wrong answer, and
+for most of these facts every example can print the right thing all the same.
+In December 2026 a list's tree was taken to have a small size, all 135
+programs agreed before and after, and only reading the change caught it.
+
+So each fact is listed here with why it holds and what notices when it
+doesn't. "Notices" was tried, not guessed: the fact was made false in the
+compiler, and the test failed. The programs named are in
+[`compiler/test/assumed/`](../../../compiler/test/assumed/), each run on the
+evaluator, compiled JavaScript, C and WebAssembly by
+`assumed-programs.test.ts`.
+
+**A pass that assumes something new** adds a row here, a program that asks for
+the case where it would be wrong, and is tried once with the fact made false.
+Look first for a way to share: a list appended to itself 60 times has 2^60
+items in 60 cells.
+
+## Numbers
+
+| Taken for granted | Where | Why it holds | Noticed by |
+| --- | --- | --- | --- |
+| An Int's range is known, so its sum or product isn't asked whether it is large (JavaScript, WebAssembly) | `int-ranges.ts` | Each range is worked out from written numbers, remainders and sizes, and joined over every branch and call | `ranges`, `doubled`; an i31 taken one bit too wide: `int-ranges.test.ts` |
+| The remainder of a number not below 0 is the machine's | `int-ranges.ts` | The same ranges | `ranges` |
+| A Map's or a Set's size is a small Int | `prelude-ids.ts` `TREE_SIZES` | Every item is a node in memory, and no library function puts a node in a tree twice. Not so for a list's tree | `doubled` |
+| A loop's count stays below 2^62 | `untagged-ints.ts` | It starts below 2^61 and steps by less than 2^31, so passing 2^62 takes over 2^30 steps, and then it stops with a reason | `counts`, `maps` |
+| A narrow loop's sums stay in an int64 | `narrow-loops.ts` | Its counts are asked, each round, to be below 2^30, and intervals show the rest | `narrow` |
+| A Float64 found finite isn't asked again | `finite-checks.ts` | It is bound once, and a finite number stays finite. Two at most 2^1000 have a finite sum | `finite`, `stops` |
+| A sum of squares below a bound is finite | `late-checks.ts` | It can't be below 0, so an infinite one or a NaN is on the other side of the comparison | `stops` |
+| A divisor that isn't 0 has an answer | `signs.ts` | Only until it is rounded: `x * x` can be too small for a Float64. The compiler asks again with rounding (I2038) | `assumed-facts.test.ts` |
+| A count kept as a byte is from 0 to 255 | `array-view.ts`, `c.ts`, `wasm-rt.ts` | Asked at every write; the first other number makes the array whole again | `arrays`, `lets` |
+
+## Arrays and records
+
+| Taken for granted | Where | Why it holds | Noticed by |
+| --- | --- | --- | --- |
+| A walk's places are all in the array | `checked-once.ts` | The first and the last are asked once, and the last without overflow | `walks` |
+| Nobody else holds a value, so it is changed in place | `holders.ts` | One holder is lost where a value is given twice, read after it was given, captured, or lent and kept | `fresh`, `arrays`, `lets`, `maps`, `recs` |
+| An array's buffer stays where it is for a round of a loop (JavaScript) | `open-arrays.ts` | A round is followed in order, and anything that might move the buffer ends it | `open`, `fresh` |
+| A field given back as it was read needn't be written (JavaScript) | `unchanged-columns.ts` | The value is the one read from the same array and place, and nothing but reads touched the array between (I3015) | `fuzz-loops-2.test.ts`, seed 7001 |
+| A value written out whole is never freed or changed | `c.ts` `laidOut` | Its count is 0, which no drop lowers and no change in place accepts | `static`, `arrays`, `doubled` |
+
+## Text
+
+| Taken for granted | Where | Why it holds | Noticed by |
+| --- | --- | --- | --- |
+| A text grows in place | `c-rt.ts` `text.concat` | Only where it has one holder, or by one atomic step into room no text sees | `text` |
+| A place in an all-ASCII text is its byte | `c-rt.ts` | It has as many characters as bytes | `json` |
+| The byte remembered for a character is right | `c-rt.ts` | The text never changes, and the pair is written in one step | `json` |
+| A piece's ends are in the text | `c-rt.ts` | Both are cut to the text's length | `text` |
+| A text's size fits a uint32_t | `c-rt.ts` `LAB_TEXT_MAX` | Asked wherever a text is made (I2040) | `assumed-facts.test.ts` |
+
+## Failure
+
+| Taken for granted | Where | Why it holds | Noticed by |
+| --- | --- | --- | --- |
+| A call always answers, so it isn't asked whether it did | `answering.ts` | Its body has no failure outside a search, nor has any function it calls | `fails`, `finite`, `json`, `maps` |
+
+## The library
+
+| Taken for granted | Where | Why it holds | Noticed by |
+| --- | --- | --- | --- |
+| A library function the compiler knows by id is still that function | `prelude-ids.ts` | The build stops at an id that names nothing in the library (I2035) | `prelude-ids.test.ts` |
+
+## Tried and not a fact
+
+`holders.ts` says a closure's own first input may have more than one holder.
+Saying it has one changes no answer. That input is always the function itself,
+nothing writes into a function, and what it captured is followed apart from it.

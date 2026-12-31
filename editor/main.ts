@@ -1233,14 +1233,14 @@ const returnsBool = (info: T.Info, d: Id) => {
 };
 
 // The values a definition opens with (editor/seeds.ts, E228j).
-const { mainCopies, pixelSeed, readPort, seeded, warmCalls } = seeds({
+const { PASSED, mainCopies, pixelSeed, readPort, seeded, warmCalls } = seeds({
   doc: () => doc, ui, pres: () => pres(), pins: () => heldPins?.all ?? doc.signatures ?? NO_PINS, ownDefs: () => ownDefs(), defBody: (d) => defBody(d), defNamed, render: () => renderWhenDrawn(),
 });
 
 // Run backwards (editor/backwards.ts, E228k).
 const { LIMIT, backwardsPanel, knownPorts, portText, runBackwards, stopSearch } = backwards({
-  doc: () => doc, ui, pres: () => pres(), render: () => render(), renderSide: () => renderSide(), commit, portsOfDef, returnsBool, seeded, pixelSeed, readPort,
-  traced: (info) => traced(info), kindOf: (info, v) => kindOf(info, v), handledForArgs: (z) => handledForArgs(z), userCode, fnv,
+  doc: () => doc, ui, pres: () => pres(), render: () => render(), renderSide: () => renderSide(), commit, portsOfDef, returnsBool, seeded, pixelSeed, readPort, PASSED,
+  traced: (info) => traced(info), working: (info) => traced(info)?.error?.message === WORKING, kindOf: (info, v) => kindOf(info, v), handledForArgs: (z) => handledForArgs(z), userCode, fnv,
 });
 
 // ---------------------------------------------------------------- side panels
@@ -2492,34 +2492,37 @@ function traced(info: T.Info): Trace | null {
 // say) for TRACE_MS, as Countdown's solutions, opened with main's
 // numbers, would otherwise search on (BACKLOG I23); on values you gave,
 // and for a definition with no inputs, for GIVEN_MS (E207), and so too for
-// one the check says might not finish. Values the worker can't be sent
-// (a function main passes, say) stop at QUICK_MS.
+// one the check says might not finish. With a value the worker can't be
+// sent (a function main passes, say) it runs only here: for QUICK_MS, or on
+// values you gave for TRACE_MS (I9009: newton with another guess never ran).
 const QUICK_MS = 50, TRACE_MS = 200, GIVEN_MS = 3000;
 const QUICK = "the graph's first look";
 function boundedTrace(info: T.Info, args: Value[], later: (tr: Trace) => void): Trace {
   const body = defBody(ui.def), copy = body ? mainCopies.get(doc.code)?.get(body.id) : undefined;
   const given = !!givenOf(ui.def) || !(body as NodeOf<"lambda">).params.length;
   const ms = given ? GIVEN_MS : TRACE_MS;
-  const says = `it runs longer than the ${given ? `${ms / 1000} s` : `${ms} ms`} the graph waits; Run main runs it in full`;
+  const waits = (ms: number) => `it runs longer than the ${ms < 1000 ? `${ms} ms` : `${ms / 1000} s`} the graph waits; Run main runs it in full`;
+  const says = waits(ms);
   // What main passes, kept in the worker that found it (I4001): run there.
   if (args.some(isHeld)) {
-    const slow = `it runs longer than the ${GIVEN_MS / 1000} s the graph waits; Run main runs it in full`;
+    const slow = waits(GIVEN_MS);
     void traceHeld({ code: doc.code, names: pres().names, pins: heldPins?.all ?? doc.signatures ?? NO_PINS, shipped: shippedFor(doc.program), def: ui.def, args, ms: GIVEN_MS, slow, copied: !!copy, title: titleOf(doc) }).then(later);
     return { values: new Map(), error: { id: ui.def, message: WORKING } };
   }
   // Where there's no worker (a test's page), all of it here, as before.
   const here = typeof Worker === "undefined";
   if (here && given && info.divergent.has(ui.def)) return trace(doc.code, info, ui.def, args, quietWorld(), undefined, !!copy);
-  if (!(given && info.divergent.has(ui.def))) {
+  const stays = given && !flatten(args), quick = stays ? TRACE_MS : QUICK_MS;
+  if (stays || !(given && info.divergent.has(ui.def))) {
     // Timed from its first step: what the runner makes first (the library's
     // arithmetic resolved, once a page, arith.ts) isn't the run's (I327:
     // choiceAction's fraction sum stopped at its first step, 3.4 s in).
     let end = 0;
-    const tr = trace(doc.code, info, ui.def, args, quietWorld(), () => { const now = performance.now(); if (!end) end = now + (here ? ms : QUICK_MS); else if (now > end) throw Object.assign(new OutOfSteps(), { message: here ? says : QUICK }); }, !!copy);
+    const tr = trace(doc.code, info, ui.def, args, quietWorld(), () => { const now = performance.now(); if (!end) end = now + (here ? ms : quick); else if (now > end) throw Object.assign(new OutOfSteps(), { message: here ? says : QUICK }); }, !!copy);
     if (tr.error?.message !== QUICK) return tr;
   }
   const sent = flatten(args);
-  if (!sent) return { values: new Map(), error: { id: ui.def, message: says } };
+  if (!sent) return { values: new Map(), error: { id: ui.def, message: waits(quick) } };
   void traceInWorker({ code: doc.code, names: pres().names, pins: heldPins?.all ?? doc.signatures ?? NO_PINS, def: ui.def, args: sent, ms, slow: says, copied: !!copy, title: titleOf(doc) }).done.then(later);
   return { values: new Map(), error: { id: ui.def, message: WORKING } };
 }

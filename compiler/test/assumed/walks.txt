@@ -1,0 +1,13 @@
+# A walk over an array asks its last index once: walks that start, end or step past either end,
+# and past 2^63.
+
+zero(arguments) = length(join all(arguments, ""))
+at(a, i) = first(item at(a, i), else 0)
+walk(a, p, s, n, t) = if n <= 0 then t else walk(a, p + s, s, n - 1, t * 2 + at(a, p) + 1)
+dot(a, b, p, q, s, n, t) = if n <= 0 then t else dot(a, b, p + s, q + 1, s, n - 1, t + at(a, p) * at(b, q))
+back(a, p, n) = if n <= 0 then at(a, p) else at(a, p) + back(a, p + 1, n - 1)
+found(a, p, s, n) = if n <= 0 then 0 - 5 else if at(a, p) = 7 then p else if at(a, p) = 0 then 0 - 6 else found(a, p + s, s, n - 1)
+down(a, p, n, t) = if n <= 0 then t else down(a, p - 1, n - 1, t * 3 + at(a, p))
+rowed(z) = a = array of([4, 5, 7 + z]); (b = array of(map(range(z), (x) => x * 1)); [walk(a, z, 1, 3, 0), walk(a, z, 1, 4, 0), walk(a, z - 1, 1, 3, 0), walk(a, 2, z - 1, 3, 0), walk(a, 2, z - 1, 4, 0), walk(a, 1, z, 9, 0), walk(a, 3, z, 2, 0), walk(b, z, 1, 1, 0), walk(b, z, z, 0, 0), walk(a, 2 ^ 32, 1, 2, 0), walk(a, 2 ^ 61 + z, 2 ^ 30, 3, 0), walk(a, z - 2 ^ 61, 2 ^ 31, 3, 0), walk(a, 2 ^ 64 + z, 1, 2, 0), walk(a, z, 2 ^ 64, 2, 0), walk(a, 2, 0 - 2 ^ 31, 2, 0), walk(a, z, 2 ^ 31, 3, 0), dot(a, a, z, z, 1, 3, 0), dot(a, b, z, z, 1, 3, 0), dot(a, a, 2, z, z - 1, 3, 0), dot(a, a, 2, 1, z - 1, 3, 0), back(a, z, 2), back(a, z, 3), back(a, z, 5), back(b, z, 2), back(a, z - 3, 6), down(a, 2, 3, 0), down(a, 2, 5, 0), down(a, z, 1, 0), down(a, z + 9, 2, 0)])
+early(z) = a = array of([4, 5, 7 + z]); [found(a, z, 1, 2 ^ 40), found(a, z, 1, 2 ^ 70), found(a, z, 2, 2 ^ 61), found(a, 2, 2 ^ 31 - 1, 2 ^ 33), found(a, 1, 2 ^ 30, 2 ^ 34 + 1), found(a, 1, 2 ^ 31 - 1, 2 ^ 33 + 1), found(a, 1, z + 2 ^ 30, 2 ^ 34 + 1), found(a, 1, z + 2 ^ 8, 2 ^ 56 + 1), found(a, 1, z + 2, 2 ^ 63 + 1), found(a, 1, 0 - 2 ^ 30, 2 ^ 34 + 1), found(a, z, 3, z + 2), found(a, 1, z + 2 ^ 31 - 8, 2 ^ 60 + 1)]
+main(arguments) = z = zero(arguments); print(show(rowed(z)) ++ "\n" ++ show(early(z)))

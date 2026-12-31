@@ -1,0 +1,25 @@
+# A value named once has one holder: arrays in records named, changed and read again under every
+# name.
+
+type Tray = tray(xs: Array Int, ys: Array Int, n: Int)
+type Pile = none | pile(top: Array Int, under: Pile)
+zero(arguments) = length(join all(arguments, ""))
+fill(z, n) = array of(map(range(n), (x) => x + z))
+put(a, i, x) = replace in array(a, i, x)
+swap(t) = tray(t.ys, t.xs, t.n + 1)
+first of(t) = put(t.xs, 0, t.n)
+upd(t, i) = tray(put(t.xs, i, 0 - i), t.ys, t.n + 1)
+twin(a) = tray(a, a, 0)
+run(t, n) = if n = 0 then t else run(if first(remainder(n, 3), else 0) = 0 then swap(upd(t, n)) else upd(t, first(remainder(n, 5), else 0)), n - 1)
+stack(a, p, n) = if n = 0 then p else stack(put(a, first(remainder(n, 4), else 0), n), pile(a, p), n - 1)
+seen(p) = match p
+  none → ""
+  pile(a, r) → show(a) ++ seen(r)
+told(t) = show(t.xs) ++ show(t.ys) ++ show(t.n) ++ "\n"
+closure(a, i) = f = (k) => first(item at(a, k), else 0 - 1); (b = put(a, i, 50); show(f(i)) ++ show(b) ++ show(f(i + 1)))
+nested(z) = a = array of([fill(z, 3), fill(z, 3)]); (r = first(item at(a, 0), else fill(z, 1)); (b = replace in array(a, 1, r); (c = replace in array(b, 0, put(r, 1, 99)); show(a) ++ show(b) ++ show(c) ++ show(r))))
+folded(z) = a = fill(z, 6); (l = map(range(4), (i) => put(a, i, 70 + i)); show(l) ++ show(a))
+choice(z) = a = fill(z, 4); show(all((i = one of(range(3)); put(a, i, 40 + i)))) ++ show(a)
+bytes(z) = a = array of(copies(z + 20, z + 255)); (b = put(a, 3, 256); (c = put(a, 4, 0 - 1); (d = put(b, 5, 2 ^ 40); show(a) ++ show(b) ++ show(c) ++ show(d))))
+self(z) = a = fill(z, 4); (b = put(a, 1, length(items of array(put(a, 2, 9))) + first(item at(a, 2), else 0)); show(a) ++ show(b))
+main(arguments) = z = zero(arguments); a = fill(z, 5); print(told(run(twin(a), 9)) ++ told(run(tray(a, fill(z, 3), 0), 7)) ++ show(first of(twin(a))) ++ show(a) ++ seen(stack(fill(z, 4), none, 6)) ++ "\n" ++ closure(a, 2) ++ nested(z) ++ "\n" ++ folded(z) ++ choice(z) ++ "\n" ++ bytes(z) ++ self(z))

@@ -13,23 +13,29 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { call } from "../../ters/mcp/server.ts";
-import { skip } from "./c-harness.ts";
+import { cc, skip } from "./c-harness.ts";
 
 const ters = join(import.meta.dirname, "../../ters/cli/ters.ts");
 
-// The definitions, `name(inputs) = text` (a longer text goes on over indented
-// lines), and each line main prints with what it should be. n is 0.
-function agree(defs: string, lines: [string, string][]): void {
-  const top = mkdtempSync(join(tmpdir(), "assumed-facts-")), dir = join(top, "prog");
+// A program of these definitions, `name(inputs) = text` (a longer text goes on
+// over indented lines), written in `top`.
+function written(defs: string, top: string): string {
+  const dir = join(top, "prog");
   mkdirSync(dir);
   writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
   writeFileSync(join(dir, "names.default.json"), "{}\n");
   const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, `${JSON.stringify(args)}: ${r.text}`); };
   ask("open", { path: dir });
-  const all = [`zero(arguments) = length(join all(arguments, ""))`, ...defs.trim().split(/\n(?=\S)/), `main(arguments) = n = zero(arguments); z = as float64(n); print(join all([${lines.map(([l]) => l).join(", ")}], "\\n"))`]
-    .map((d) => /^([\w ]+?)\(([^)]*)\) = ([\s\S]*)$/.exec(d)!).map(([, name, ps, text]) => ({ name, params: ps.split(",").map((s) => s.trim()).filter(Boolean), text }));
+  const all = defs.trim().split(/\n(?=\S)/).map((d) => /^([\w ]+?)\(([^)]*)\) = ([\s\S]*)$/.exec(d)!).map(([, name, ps, text]) => ({ name, params: ps.split(",").map((s) => s.trim()).filter(Boolean), text }));
   for (const { name, params } of all) ask("define", { name, kind: "function", params });
   for (const { name, text } of all) ask("replace", { at: name, find: "□", text });
+  return dir;
+}
+
+// The definitions, and each line main prints with what it should be. n is 0.
+function agree(defs: string, lines: [string, string][]): void {
+  const top = mkdtempSync(join(tmpdir(), "assumed-facts-"));
+  const dir = written(`zero(arguments) = length(join all(arguments, ""))\n${defs.trim()}\nmain(arguments) = n = zero(arguments); z = as float64(n); print(join all([${lines.map(([l]) => l).join(", ")}], "\\n"))`, top);
   const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" }, out = (f: string) => join(top, f), node = process.execPath, host = out("run.mjs");
   writeFileSync(host, `import { WASI } from "node:wasi"; import { readFileSync } from "node:fs";
 const w = new WASI({ version: "preview1", args: ["p"], returnOnExit: true });
@@ -72,3 +78,21 @@ each(x) = first(join all(map([x, x], (y) => show(inverse square(y))), " "), else
   ["show(count(one more(z + 1 / 10 ^ 200)))", "0"],
   ["each(z + 1 / 10 ^ 200)", "none"],
 ]));
+
+// A text's size is a uint32_t in C: 2^31 times "ab0" is over it, and said
+// its length is 2147483648, its bytes written past the end of the memory
+// they were given (I2040). Here the most a text can be is made 1,000 bytes.
+test("a text longer than a C text can be stops, and isn't cut to what its size can say", { skip }, () => {
+  const top = mkdtempSync(join(tmpdir(), "assumed-text-")), exe = join(top, "exe");
+  const dir = written(`
+doubled(t, k) = if k = 0 then t else doubled(t ++ t, k - 1)
+twice(t) = t ++ t ++ "."
+main(arguments) = k = length(join all(arguments, "")); t = doubled("ab", k); (u = twice(t); print(show(length(u)) ++ " " ++ show(length(join all([t, u], "-")))))
+`, top);
+  const b = spawnSync(process.execPath, [ters, "native", dir, "-o", exe], { env: { ...process.env, TERS_NO_KEPT_OUTPUT: "1" }, encoding: "utf8" });
+  assert.equal(b.status, 0, b.stderr);
+  const c = spawnSync(cc, ["-O1", "-fwrapv", "-DLAB_TEXT_MAX=1000u", "-o", exe, `${exe}.c`, "-lm", "-lpthread"], { encoding: "utf8" });
+  assert.equal(c.status, 0, c.stderr);
+  const run = (k: number) => { const r = spawnSync(exe, [k ? "x".repeat(k) : ""], { encoding: "utf8" }); return r.status === 0 ? r.stdout.trim() : `${r.status}: ${r.stderr.trim()}`; };
+  assert.deepEqual([0, 3, 7, 8, 9, 20].map(run), ["5 8", "33 50", "513 770", "3: out of memory", "3: out of memory", "3: out of memory"]);
+});

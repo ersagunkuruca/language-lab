@@ -49,6 +49,11 @@ typedef int64_t lab_int;
 typedef struct { lab_cell h; int32_t neg; uint32_t n; uint32_t d[]; } lab_big;
 typedef struct { lab_cell h; uint32_t n, chars; uint8_t *p; lab_cell *base; uint8_t b[]; } lab_text;
 #define LAB_UNCOUNTED 0xFFFFFFFFu
+// The most bytes a text can have, as its size is a uint32_t (I2040). A test
+// makes it less.
+#ifndef LAB_TEXT_MAX
+#define LAB_TEXT_MAX 0xFFFFFFF0u
+#endif
 // A slice this long or longer is a view on its text's bytes.
 #define LAB_VIEW 64
 #define LAB_SMALL(v) ((lab_int)(((uint64_t)(int64_t)(v) << 1) | 1u))
@@ -66,6 +71,7 @@ static inline void lab_int_drop(lab_int x) { if (!LAB_IS_SMALL(x)) lab__big_drop
 static inline void lab_int_dec(lab_int x) { if (!LAB_IS_SMALL(x)) lab_dec((lab_cell *)LAB_BIG(x)); }
 // A text of n bytes with room for m.
 static lab_cell *lab__text_room(size_t n, size_t m) {
+  if (n > LAB_TEXT_MAX) lab_oom();
   size_t spot = n >= LAB_VIEW ? 8 : 0;
   lab_text *t = lab_new(sizeof(lab_text) + spot + (m ? m : 1), LAB_TEXT_T, 0);
   t->n = (uint32_t)n; t->chars = n ? LAB_UNCOUNTED : 0; t->p = t->b + spot; t->base = 0;
@@ -620,6 +626,7 @@ static lab_cell *lab_text_concat(lab_cell *a, lab_cell *b) {
   if (!LAB_TN(a)) { lab_drop(a); return b; }
   if (!LAB_TN(b)) { lab_drop(b); return a; }
   lab_text *x = (lab_text *)a, *y = (lab_text *)b;
+  if ((uint64_t)x->n + y->n > LAB_TEXT_MAX) lab_oom();
   uint32_t n = x->n + y->n, chars = x->chars != LAB_UNCOUNTED && y->chars != LAB_UNCOUNTED ? x->chars + y->chars : LAB_UNCOUNTED, at, e;
   lab__fill *f;
   lab_cell *t;
@@ -643,6 +650,7 @@ static lab_cell *lab_text_concat(lab_cell *a, lab_cell *b) {
     t = lab__view_on((lab__fill *)lab_dup((lab_cell *)f), at - x->n, n, chars);
   } else {
     size_t cap = 2 * (size_t)n;
+    if (cap > LAB_TEXT_MAX) cap = LAB_TEXT_MAX;
     f = lab_new(sizeof(lab__fill) + cap, LAB_TEXT_T, 0);
     at = x->n < y->n ? (uint32_t)(cap - n) : 0;
     f->n = (uint32_t)cap; f->chars = LAB_FILL; f->p = (uint8_t *)(f + 1); f->base = 0; f->lo = at; f->hi = at + n;

@@ -1,0 +1,20 @@
+# An Int in a known range skips its check for large ones: answers on both sides of 2^28, 2^30,
+# 2^31, 2^53 and 2^54, both signs.
+
+type Side = left | right
+zero(arguments) = length(join all(arguments, ""))
+p27(n) = first(remainder(n, 134217728), else 0)
+p20(n) = first(remainder(n, 1048576), else 0)
+p5(n) = first(remainder(n, 5), else 0)
+times(n) = a = p27(n); b = p27(n - 2); [a * b, a * a, a * 2 - b, a + b, 0 - a * b, a * 134217728, a * p20(n), p20(n) * p20(n), a * p20(n) + 1, abs(0 - a) * 3]
+rests(n) = a = 0 - p5(n); [first(remainder(a, 7), else 0), first(remainder(a, 2), else 0), first(remainder(a - 1, 1048576), else 0), first(remainder(p5(n), 3), else 0), first(remainder(a * 3 + 5, 4), else 0)]
+choice(s, n) = match s
+  left → 3
+  right → n
+chosen(s, n) = x = choice(s, n); [x * x, x + 1, 0 - x, first(remainder(x, 7), else 0)]
+size(m) = a = map size(m); [a * a, a * 134217728, a * (0 - 134217728), a - 5, 0 - a, a * a * a, a + a]
+far(m) = a = map size(m); c = 268435455 - a; [c + c + c + c + c, 0 - c - c - c - c - c, c * 5, c * (0 - 5)]
+less(m) = a = map size(m); [a < 4, a * 134217728 < 536870912, a = 3, a < p5(a)]
+filled(n) = if n = 0 then empty map else put(filled(n - 1), n, n)
+counted(m, i, n, s) = if n = 0 then s else counted(put(m, i * 7, i), i + 1, n - 1, s + map size(m) * map size(m))
+main(arguments) = z = zero(arguments); print(show(map([z - 1, 2 ^ 27 * 3 - 1, 2 ^ 60 - 1, 2 ^ 90 - 1, z + 4, z], times)) ++ "\n" ++ show(map([z + 4, z + 1, 2 ^ 70 + 1, z - 1, z], rests)) ++ "\n" ++ show(flat map([left, right], (s) => map([z, 2 ^ 40 + 1, 2 ^ 50 + 1, 2 ^ 64, 0 - 2 ^ 63], (n) => chosen(s, n)))) ++ "\n" ++ show(map([z, 1, 3, 9, 40], (n) => size(filled(n)))) ++ show(map([z, 3, 4, 9], (n) => less(filled(n)))) ++ show(map([z, 3], (n) => far(filled(n)))) ++ show(counted(empty map, z, 60, z)))

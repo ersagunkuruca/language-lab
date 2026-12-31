@@ -42,8 +42,12 @@ export interface BackHost {
   seeded(info: T.Info, def: Id): string[] | null;
   pixelSeed(def: Id): string[] | null;
   readPort(info: T.Info, p: Id, text: string): { value: Value } | { error: string };
+  // The text of an input only main can give: a function, a value too long to type.
+  PASSED: string;
   // The values on the wires, forwards.
   traced(info: T.Info): Trace | null;
+  // Whether those are still being worked out, off the page.
+  working(info: T.Info): boolean;
   kindOf(info: T.Info, v: Value): string | null;
   handledForArgs(z: Type | null): Id[];
   // The program's own code, and a hash of a text.
@@ -52,7 +56,7 @@ export interface BackHost {
 }
 
 export function backwards(host: BackHost) {
-  const { doc, ui, pres, render, renderSide, commit, portsOfDef, returnsBool, seeded, pixelSeed, readPort, traced, kindOf, handledForArgs } = host;
+  const { doc, ui, pres, render, renderSide, commit, portsOfDef, returnsBool, seeded, pixelSeed, readPort, PASSED, traced, working, kindOf, handledForArgs } = host;
   const fmt = (x: number) => (Number.isInteger(x) ? String(x) : String(Math.round(x * 1e6) / 1e6));
   // Known ports: as chosen in layout.json, else the usual direction.
   function knownPorts(info: T.Info): Id[] {
@@ -84,20 +88,25 @@ export function backwards(host: BackHost) {
   const exampleTexts = (d: Id): string[] | undefined => { const v = doc().examples?.[d] as unknown[] | undefined; return savedOf(d)?.[0].inputs ?? (v?.every((x) => typeof x === "string") ? v as string[] : undefined); };
   function portText(info: T.Info, p: Id): string {
     const i = portsOfDef(ui.def).indexOf(p);
-    return exampleTexts(ui.def)?.[i] ?? seeded(info, ui.def)?.[i] ?? (p === "out" && returnsBool(info, ui.def) ? "true" : "");
+    // One saved empty is still what main passes: setPortText leaves those
+    // only main can give so.
+    return exampleTexts(ui.def)?.[i] || seeded(info, ui.def)?.[i] || (p === "out" && returnsBool(info, ui.def) ? "true" : "");
   }
 
-  function setPortText(p: Id, text: string) {
+  function setPortText(info: T.Info, p: Id, text: string) {
     const ports = portsOfDef(ui.def);
-    const cur = ports.map((_, i) => exampleTexts(ui.def)?.[i] ?? "");
-    cur[ports.indexOf(p)] = text;
+    // The other inputs keep what they show, main's values among them (I9009).
+    const cur = ports.map((q, i) => (q === p ? text : q === "out" ? exampleTexts(ui.def)?.[i] ?? "" : portText(info, q))).map((t) => (t === PASSED ? "" : t));
     while (cur.length && cur.at(-1) === "") cur.pop();
     ui.touched = [];
     // With answers accepted, new inputs go first, and the accepted ones stay.
     const saved = savedOf(ui.def), inputs = cur.slice(0, ports.filter((q) => q !== "out").length);
     const kept = mains(ui.def);
     const next = !saved ? (kept.length ? [{ inputs }, ...kept] : cur) : [...(saved[0].answer === undefined ? [{ inputs }, ...saved.slice(1)] : [{ inputs }, ...saved]), ...kept];
-    commit({ examples: { ...(doc().examples ?? {}), [ui.def]: next } }, ["examples.json"], "Ran it again with that value. Values live in examples.json, never in the code.");
+    // One that says true or false and opened on main's values goes on saying
+    // it: without a choice kept, values of its own would have it solve.
+    const known = knownPorts(info), solves = returnsBool(info, ui.def) && !doc().layout.known[ui.def] && !doc().examples?.[ui.def] && !known.includes("out");
+    commit({ examples: { ...(doc().examples ?? {}), [ui.def]: next }, ...(solves ? { layout: { ...doc().layout, known: { ...doc().layout.known, [ui.def]: known } } } : {}) }, ["examples.json", ...(solves ? ["layout.json"] : [])], "Ran it again with that value. Values live in examples.json, never in the code.");
   }
 
   // Keeps this answer for these inputs (TESTS-IN-THE-LANGUAGE.md §3): from
@@ -117,7 +126,8 @@ export function backwards(host: BackHost) {
       `${on ? "Gave" : "Asked for"} ${name}. Only the layout changed: same code, same hash, another direction.`);
   }
 
-  interface Backwards extends Found { stopped?: boolean; plan?: { status: string; needMore: number; steps: Step[] } }
+  // `unsearched`: the known ports whose values a search can't take.
+  interface Backwards extends Found { stopped?: boolean; unsearched?: Id[]; plan?: { status: string; needMore: number; steps: Step[] } }
 
   // A run's result as text, once a run: its start where it's longer than
   // the panel shows, and then the whole when it's asked for (I9005: a tank
@@ -172,7 +182,8 @@ export function backwards(host: BackHost) {
     const values = Object.fromEntries(read.map(([k, r]) => [k, (r as { value: Value }).value]));
     // A function main passed in (PASSED) runs only forwards: the search's
     // equations can't take it in. So does a value kept in main's worker.
-    if (Object.values(values).some((v) => typeof v === "function" || isHeld(v))) return { answers: [], more: false };
+    const unsearched = known.filter((k) => typeof values[k] === "function" || isHeld(values[k]));
+    if (unsearched.length) return { answers: [], more: false, unsearched };
     // When it reads as equations, the solver's plan for this direction is
     // the program it derives, shown as text.
     try {
@@ -332,7 +343,7 @@ export function backwards(host: BackHost) {
       const input = on
         ? h("input", { id, type: "text", value: portText(info, p), autocomplete: "off", spellcheck: "false", "aria-label": `${label}, the value given` }) as HTMLInputElement
         : h("output", { class: shown === undefined ? "none" : "", title: left?.[1] ?? "" }, shown === undefined ? "?" : left ? left[0] : part !== undefined ? "an Html, drawn below" : nice(shown));
-      if (on) (input as HTMLInputElement).addEventListener("change", () => setPortText(p, (input as HTMLInputElement).value));
+      if (on) (input as HTMLInputElement).addEventListener("change", () => setPortText(info, p, (input as HTMLInputElement).value));
       // A multivector result says what it is (L43d).
       const kind = p === "out" && !on && shown !== undefined && forwards ? (() => { const tr = traced(info); return tr?.result !== undefined ? kindOf(info, tr.result) : null; })() : null;
       box.append(h("label", { class: `port-row${on ? " known" : ""}` }, cb, h("span", { class: "pname" }, label), input, h("span", { class: "unit" }, unitOf(p), kind ? ` ${kind}` : "")));
@@ -348,9 +359,13 @@ export function backwards(host: BackHost) {
     // Every input given and none found: the search missed the one answer a
     // run forwards gives (relate's limits, I39), not a contradiction.
     else if (!r.answers.length && handles.length) box.append(h("p", { class: "hint", title: "It has values only where something calls it with a function: Run main to see it at work" }, `Handler of ${handles.map((e) => pres().names[e] ?? e).join(", ")} · no values alone`));
-    else if (!r.answers.length && acts.length) box.append(h("p", { class: "hint", title: "Show values runs it forwards with these inputs" }, `Uses ${acts.map((e) => pres().names[e] ?? e).join(", ")} · not solved here`));
+    else if (!r.answers.length && acts.length) box.append(h("p", { class: "hint", title: "A search can't perform effects" }, `Uses ${acts.map((e) => pres().names[e] ?? e).join(", ")} · not solved here`));
+    // Nothing was searched (I9097), or the run forwards may still answer:
+    // the line under the panel says how that went.
+    else if (!r.answers.length && r.unsearched && !forwards) box.append(h("p", { class: "hint", title: "A search can't take a function, or a value only main can give" }, `Not solved here · ${r.unsearched.map(portName).join(", ")} only run${r.unsearched.length === 1 ? "s" : ""} forwards`));
+    else if (!r.answers.length && forwards && (r.unsearched || working(info))) { /* said below */ }
     else if (!r.answers.length) box.append(forwards
-      ? h("p", { class: "status-line warn", title: "It works the function out as equations and can miss one a run forwards gives. Show values runs it forwards." }, "Search found no result")
+      ? h("p", { class: "status-line warn", title: "It works the function out as equations and can miss one a run forwards gives" }, "Search found no result")
       : h("p", { class: "status-line bad", title: "The known values contradict each other, or would need a complex number" }, "No answer"));
     if (r.answers.length > 1 || r.more) {
       const wanted = ports.filter((p) => !known.includes(p));
@@ -361,7 +376,8 @@ export function backwards(host: BackHost) {
     // An answer run forwards can be accepted, and one accepted is checked
     // against what it gives now: a tick, or both side by side (T7d).
     // Not an Html: its views print as <function>, so any two would match.
-    const got = forwards && !missing.length && !givesHtml(info, ui.def) ? forward()?.answers[0]?.values.out : undefined;
+    // Nor one for an input only main can give: the tests couldn't give it.
+    const got = forwards && !missing.length && !givesHtml(info, ui.def) && !ports.some((p) => p !== "out" && portText(info, p) === PASSED) ? forward()?.answers[0]?.values.out : undefined;
     if (got !== undefined) {
       const inputs = ports.filter((p) => p !== "out").map((p) => portText(info, p));
       const acc = (savedOf(ui.def) ?? []).find((e) => e.answer !== undefined && e.inputs.length === inputs.length && e.inputs.every((x, i) => x === inputs[i]));

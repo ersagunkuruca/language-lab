@@ -1,0 +1,12 @@
+# A Float64 already found finite isn't asked again: sums, squares and items near the largest
+# Float64, on both sides of it.
+
+zero(arguments) = length(join all(arguments, ""))
+doubled(x, n) = if n = 0 then x else doubled(x + x, n - 1)
+climbs(x, y, n) = if n = 0 then x * 0.5 else climbs(x + y, y, n - 1)
+capped(x, y, n) = if n = 0 then x else if 2 ^ 1000 * 1.0 < x then x else capped(x + y * y, y * 1.5, n - 1)
+lengths(x, y, n) = if n = 0 then n else if 4.0 < x * x + y * y then n else lengths(x * x - y * y + 0.3, 2.0 * x * y + 0.5, n - 1)
+under(a, b, n) = if a * a + b * b < 1000000.0 then n else 0 - n
+carried(x, n) = if n = 0 then (if x = x then 1 else 2) else carried(x * x, n - 1)
+or none(z, x) = first(show(x), else "none")
+main(arguments) = z = as float64(zero(arguments)); one = z + 1.0; print(show([doubled(one, 1000), doubled(one, 1022), climbs(z + 10 ^ 300, z + 10 ^ 307, 16), climbs(one, z + 10 ^ 290, 100), capped(one, one, 3000), capped(z, one * 2.0, 5), climbs(0.0 - one, one, 5)]) ++ show([lengths(z, z, 50), lengths(z + 10 ^ 150, z, 50), lengths(one, one, 9), under(z + 10 ^ 150, one, 5), under(one, z - 3.0, 5), under(z, z + 1000.0, 7), under(z, z + 999.5, 7)]))
