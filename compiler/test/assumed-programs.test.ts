@@ -5,7 +5,8 @@
 // at its edge.
 //
 // A program's file holds `# ` comments, types (`type T = case(…) | …`) and
-// functions (`name(inputs) = text`, going on over indented lines). A
+// functions (`name(inputs) = text`, going on over indented lines), and
+// definitions with no inputs (`name = text`). A
 // comment's `(decision: tree of List)` holds that representation of List.
 // No constant may be worked out while building, so numbers come from the
 // length of the arguments, which are absent, but for stops.txt.
@@ -28,18 +29,19 @@ function write(file: string, dir: string): void {
   mkdirSync(dir);
   writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
   writeFileSync(join(dir, "names.default.json"), "{}\n");
-  const types: { name: string; cases: string[] }[] = [], defs: { name: string; params: string[]; text: string }[] = [];
+  const types: { name: string; cases: string[] }[] = [], defs: { name: string; params?: string[]; text: string }[] = [];
   for (const line of readFileSync(file, "utf8").split("\n")) {
     if (line.startsWith("#") || !line.trim()) continue;
-    const t = /^type (\w[\w ]*?) = (.*)$/.exec(line), d = /^([\w ]+?)\(([^)]*)\) = (.*)$/.exec(line);
+    const t = /^type (\w[\w ]*?) = (.*)$/.exec(line), d = /^([\w ]+?)\(([^)]*)\) = (.*)$/.exec(line), v = /^(\w[\w ]*) = (.*)$/.exec(line);
     if (t) types.push({ name: t[1], cases: t[2].split(" | ") });
     else if (d) defs.push({ name: d[1], params: d[2].split(",").map((s) => s.trim()).filter(Boolean), text: d[3] });
+    else if (v) defs.push({ name: v[1], text: v[2] });
     else defs[defs.length - 1].text += "\n" + line.replace(/^ {2}/, "");
   }
   const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, `${JSON.stringify(args)}: ${r.text}`); };
   ask("open", { path: dir });
   for (const { name, cases: [first, ...more] } of types) { ask("define", { name, kind: "type", first }); for (const c of more) ask("add_case", { at: name, case: c }); }
-  for (const { name, params } of defs) ask("define", { name, kind: "function", params });
+  for (const { name, params } of defs) ask("define", params ? { name, kind: "function", params } : { name, kind: "value" });
   for (const { name, text } of defs) ask("replace", { at: name, find: "□", text });
 }
 
