@@ -54,6 +54,17 @@ test("strings' FFT: a λ that always answers gives its complex number back as pa
   assert.ok(loops.some((f) => /(l\d+) = f\d+\(l\d+, l\d+\);\n\s*(l\d+) = p\$(?:\d+|[fg]\[\d+\]);/.test(f)), loops.map((f) => f.slice(0, 400)).join("\n----\n"));
 });
 
+test("glider's motes: the helper giving a mote back stands in the loop over them, setting its locals (I3013)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "glider-")), js = join(dir, "g.mjs");
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, "../../ters/cli/ters.ts"), "compile", join(import.meta.dirname, "../gaps/glider"), "-o", js], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  // The loop writing each mote's six columns: a mote that drifts on sets
+  // locals, and no register is written. One let out afresh, now and then,
+  // is still a call, its registers read straight after.
+  const loops = readFileSync(js, "utf8").split(/\n(?= {2}function )/).filter((f) => /\.c5\[t\d+\] = /.test(f) && /for \(; ; \)/.test(f));
+  assert.ok(loops.some((f) => /t\d+ = \((?:l\d+ = l\d+, ){5}l\d+\);/.test(f) && /t\d+ = \(l\d+ = p\$/.test(f) && !/p\$\S+ = /.test(f)), loops.map((f) => f.slice(0, 3000)).join("\n----\n"));
+});
+
 test("scan's automaton looks a (state, class) pair up in a tree that may not hold it, given the pair as its parts (C400)", () => {
   const p = load("../../compiler/gaps/scan"), main = p.named("main");
   const ir = lowerCore(p.code, p.info, p.pres.names, [main]);

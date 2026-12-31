@@ -26,6 +26,7 @@ import { overLiterals } from "../../ters/src/lang/literals-again.ts";
 import { shareCalls } from "./share-calls.ts";
 import { addedMemoFuncs, listMemoFuncs, MEMO_SIZE, memoFuncs } from "./memo-calls.ts";
 import { inlineCalls, inlineSmall } from "./inline-small.ts";
+import { joinedParts } from "./joined-parts.ts";
 import { answering } from "./answering.ts";
 import { knownClosures } from "./known-closures.ts";
 import { itemPaths } from "./item-paths.ts";
@@ -794,6 +795,8 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
           // A record given back as parts (call-parts.ts): the first the
           // answer, the rest in the module's registers, read straight after.
           if (e.fn.startsWith("parts.out")) { const at = e.fn.split(".").slice(2); return xs.length === 1 ? xs[0] : `(${xs.slice(1).map((x, j) => `${partSlot(ir, Number(at[j]))} = ${x}`).join(", ")}, ${xs[0]})`; }
+          // The same, set in this function's own locals (joined-parts.ts).
+          if (e.fn === "parts.to") { const s: string[] = []; for (let j = 1; j < xs.length; j += 2) s.push(`${xs[j]} = ${xs[j + 1]}`); return s.length ? `(${s.join(", ")}, ${xs[0]})` : xs[0]; }
           if (e.fn.startsWith("parts.in.")) return partSlot(ir, Number(e.fn.slice("parts.in.".length)));
           // One of an answer's values (core-rt.ts pick), read where it is used.
           { const m = /^pick:(\d+)$/.exec(e.fn); if (m && xs.length === 1) return `(${xs[0]})[${m[1]}]`; }
@@ -1361,6 +1364,10 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
   // An Int operation's inputs as locals, so its small case is written out
   // (int-args.ts, C361).
   if (!envSet("NO_INT_ARGS")) intArgs(ir);
+  // Helpers giving a record back as its parts, joined into the loops that
+  // call them (joined-parts.ts, I3013). After the passes that ask what a
+  // local may hold, as `parts.to` sets locals no let binds.
+  if (!envSet("TERS_NO_JOINED_PARTS")) joinedParts(ir, (i) => ir.info.divergent.has(ir.funcs[i].def));
   // Reads that wait on the places their values are used at (C162).
   trackReads(ir);
   return ir;

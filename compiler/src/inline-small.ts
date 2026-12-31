@@ -11,7 +11,7 @@
 // One pass, callers in order: a function put in place had its own small
 // calls put in place first when it comes earlier.
 
-import { kids, mapKids, mapLocals, tidied, type CoreIR, type SExpr } from "./scalar.ts";
+import { kids, mapKids, mapLocals, tidied, type CoreIR, type SExpr, type SFunc } from "./scalar.ts";
 import { isPiece } from "./split-deep.ts";
 import { PURE_OPS, pureFuncs, pureTree, SAFE_RT } from "./share-calls.ts";
 import { COLUMN_READ } from "./kept-arrays.ts";
@@ -49,7 +49,7 @@ const readTree = (e: SExpr, pure: Set<number>, tried = false): boolean => {
     default: return pureTree(e, pure);
   }
 };
-const loops = (e: SExpr, fi: number): boolean => (e.k === "call" && e.fn === fi && e.tail) || kids(e).some((k) => loops(k, fi));
+export const loops = (e: SExpr, fi: number): boolean => (e.k === "call" && e.fn === fi && e.tail) || kids(e).some((k) => loops(k, fi));
 
 export const stops = (e: SExpr): boolean => (e.k === "call" && !!e.cps) || e.k === "handle" || kids(e).some(stops);
 // `inLoops`: only those using the runtime, only into loops, run after
@@ -87,6 +87,33 @@ export function inlineSmall(ir: CoreIR, inLoops = false): number {
   return changed;
 }
 
+// The functions each function's body may come to call.
+export function reached(ir: CoreIR): Set<number>[] {
+  const reach = ir.funcs.map(() => new Set<number>());
+  const direct = (e: SExpr, out: Set<number>) => { if (e.k === "call" || e.k === "closure") out.add(e.fn); if (e.k === "closure" && e.d !== undefined) out.add(e.d); kids(e).forEach((k) => direct(k, out)); };
+  ir.funcs.forEach((f, i) => direct(f.body, reach[i]));
+  for (let grew = true; grew; ) { grew = false; for (const r of reach) for (const j of [...r]) for (const k of reach[j]) if (!r.has(k)) { r.add(k); grew = true; } }
+  return reach;
+}
+// Nothing in e is kept, counted or may stop and go on later. `own`: a
+// `fail` that an attempt in e is around (`tried`) is as good as anything.
+const plain = (e: SExpr, own: boolean, tried = false): boolean => {
+  switch (e.k) {
+    case "cap": case "handle": case "released": case "budget": case "search": case "choose": return false;
+    case "fail": return tried;
+    case "attempt": return !e.resumes && plain(e.body, own, own) && plain(e.ok, own, tried) && plain(e.otherwise, own, tried);
+    case "world": if (e.suspends || e.cps) return false; break;
+    case "call": case "apply": if (e.cps) return false; break;
+  }
+  return kids(e).every((k) => plain(k, own, tried));
+};
+// Whether a call of g may be g's body where it stands: g isn't itself
+// something counted or kept (inlineCalls, below), nor reaches itself.
+export const placeable = (g: SFunc, i: number, reach: Set<number>[], divergent: (i: number) => boolean, attempts = false): boolean =>
+  !keptCall(g.def) && !g.partial && !g.spends && !g.budgeted && !g.multi && !g.piece && !g.value && g.bail === undefined && !divergent(i) && !reach[i].has(i) && plain(g.body, attempts);
+// Calls that were g's last aren't last any more where g's body is put.
+export const untail = (e: SExpr): SExpr => { const r = mapKids(e, untail); return (r.k === "call" || r.k === "apply") && r.tail ? { ...r, tail: false } : r; };
+
 // Calls put in place for the printed JavaScript (Ersagun 2026-11-16: "why
 // so many functions where we could inline lots of function calls and get
 // rid of the stack burden?"): a function called from one place only,
@@ -109,20 +136,8 @@ export function inlineSmall(ir: CoreIR, inLoops = false): number {
 // `cycles`: only those of functions calling each other last (below), for a
 // target whose own compiler puts the rest in place (C).
 export function inlineCalls(ir: CoreIR, divergent: (i: number) => boolean, cycles = false): number {
-  const reach = ir.funcs.map(() => new Set<number>());
-  const direct = (e: SExpr, out: Set<number>) => { if (e.k === "call" || e.k === "closure") out.add(e.fn); if (e.k === "closure" && e.d !== undefined) out.add(e.d); kids(e).forEach((k) => direct(k, out)); };
-  ir.funcs.forEach((f, i) => direct(f.body, reach[i]));
-  for (let grew = true; grew; ) { grew = false; for (const r of reach) for (const j of [...r]) for (const k of reach[j]) if (!r.has(k)) { r.add(k); grew = true; } }
-  const plain = (e: SExpr): boolean => {
-    switch (e.k) {
-      case "cap": case "handle": case "released": case "budget": case "search": case "choose": case "fail": return false;
-      case "attempt": if (e.resumes) return false; break;
-      case "world": if (e.suspends || e.cps) return false; break;
-      case "call": case "apply": if (e.cps) return false; break;
-    }
-    return kids(e).every(plain);
-  };
-  const can = ir.funcs.map((g, i) => !cycles && !keptCall(g.def) && !g.inner && !g.partial && !g.spends && !g.budgeted && !g.multi && !g.piece && !g.value && g.bail === undefined && !divergent(i) && !reach[i].has(i) && plain(g.body));
+  const reach = reached(ir);
+  const can = ir.funcs.map((g, i) => !cycles && !g.inner && placeable(g, i, reach, divergent));
   // Two functions calling each other last, one called only by the other
   // (C372: the hail bench's `lived` calling `logged` calling `lived`):
   // that one put in place, so the other calls itself last and is a loop.
@@ -140,9 +155,7 @@ export function inlineCalls(ir: CoreIR, divergent: (i: number) => boolean, cycle
   // One with no answer at times (partial) only into one that may have
   // none too, at a call no attempt is around (a no answer of its goes on
   // to the caller's caller, as it did).
-  const cycled = ir.funcs.map((g, i) => !keptCall(g.def) && !g.inner && !g.spends && !g.budgeted && !g.multi && !g.piece && !g.value && g.bail === undefined && reach[i].has(i) && plain(g.body));
-  // Tail calls inside a body put where its call wasn't one aren't any more.
-  const untail = (e: SExpr): SExpr => { const r = mapKids(e, untail); return (r.k === "call" || r.k === "apply") && r.tail ? { ...r, tail: false } : r; };
+  const cycled = ir.funcs.map((g, i) => !keptCall(g.def) && !g.inner && !g.spends && !g.budgeted && !g.multi && !g.piece && !g.value && g.bail === undefined && reach[i].has(i) && plain(g.body, false));
   let changed = 0;
   for (let round = 0; round < 8; round++) {
     const sites = new Map<number, number>();
