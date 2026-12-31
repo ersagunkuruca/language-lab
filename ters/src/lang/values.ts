@@ -8,7 +8,8 @@ import type { Names } from "../presentation.ts";
 import { DEF_VALUE, toList, type Value } from "./run.ts";
 import { EXTENDED_V, TUPLE_MAX } from "./std.ts";
 import { tupleVariant } from "./std-values.ts";
-import { FLOAT32_TYPE, FLOAT32_V, LIBRARY } from "./library.ts";
+import { norm, quotient, writtenParts, type Int } from "./int.ts";
+import { FIXED_TYPE, FIXED_V, FLOAT32_TYPE, FLOAT32_V, LIBRARY } from "./library.ts";
 import { INT, NUMBER, STRING, type Type } from "./types.ts";
 
 // What a text's names may be, found once for each version of the code and
@@ -168,16 +169,28 @@ const fieldTypes = (code: Code, td: NodeOf<"typedef">, t: Type & { t: "con" }, v
   return (code.nodes[variant] as NodeOf<"variant">).fields.map((f) => typeOfField(code, (code.nodes[f] as NodeOf<"field">).type, subst));
 };
 
-// A value just read, with the plain numbers where its type has a Float32
-// made ones: a Float32 shows as its number, so what a run shows reads back
-// (I4016). Written into the value given.
-export function withFloat32s(value: Value, type: Type, code: Code, resolve: (t: Type) => Type): Value {
+// The step nearest to a number as written, as numbers-source.ts's `fixed
+// literal` has it.
+const fixedSteps = (v: number | bigint): Int => {
+  const [top, bottom] = typeof v === "bigint" ? [v, 1n] : writtenParts(v);
+  return quotient(norm((top << 33n) + bottom), norm(2n * bottom))[0];
+};
+
+// A value just read, with the plain numbers where its type has a Float32 or a
+// Fixed made ones: both show as their number, so what a run shows reads back
+// (I4016, I4022). A Fixed is the nearest step, as `show fixed`'s shortest
+// digits are read. Written into the value given.
+export function withTypeNumbers(value: Value, type: Type, code: Code, resolve: (t: Type) => Type): Value {
   const root = { fields: [value] as unknown[] }, todo: [{ fields: unknown[] }, number, Type][] = [[root, 0, type]];
   const types = new Map<string, (Type | null)[]>();
   while (todo.length) {
     const [holder, at, open] = todo.pop()!, t = resolve(open), v = holder.fields[at] as Value;
     if (t.t !== "con") continue;
-    if (t.id === FLOAT32_TYPE) { if (typeof v === "number" || typeof v === "bigint") holder.fields[at] = { tag: FLOAT32_V, fields: [Math.fround(Number(v))] }; continue; }
+    if (t.id === FLOAT32_TYPE || t.id === FIXED_TYPE) {
+      if (typeof v !== "number" && typeof v !== "bigint") continue;
+      holder.fields[at] = t.id === FLOAT32_TYPE ? { tag: FLOAT32_V, fields: [Math.fround(Number(v))] } : { tag: FIXED_V, fields: [fixedSteps(v)] };
+      continue;
+    }
     if (typeof v !== "object" || v === null || !("tag" in v) || !Array.isArray(v.fields)) continue;
     const td = casesOf(code, t.id);
     if (!td?.variants.includes(v.tag)) continue;

@@ -13,7 +13,7 @@ import { COMPLEX_V, LIBRARY, FIXED_V, FLOAT32_V, RATIO_V as RATIO } from "../src
 import { equal, runMain, showerFor, showValue, type Value } from "../src/lang/run.ts";
 import { BOOL, LIST, S, SHOW_ANY } from "../src/lang/std.ts";
 import { INT, NUMBER, STRING, type Type } from "../src/lang/types.ts";
-import { fitsType, parseValue, withFloat32s } from "../src/lang/values.ts";
+import { fitsType, parseValue, withTypeNumbers } from "../src/lang/values.ts";
 const L = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name)!;
 
 
@@ -137,7 +137,7 @@ test("a Float32 reads from the number it shows as, inside data too (I4016)", () 
   const back = (text: string, t: Type) => {
     const r = parseValue(text, code, names);
     assert.ok("value" in r, `${text} reads`);
-    const v = withFloat32s(r.value, t, code, (x) => x);
+    const v = withTypeNumbers(r.value, t, code, (x) => x);
     assert.ok(fitsType(v, t, code, (x) => x), `${text} is one`);
     return v;
   };
@@ -145,5 +145,12 @@ test("a Float32 reads from the number it shows as, inside data too (I4016)", () 
   back("[0.1, 2]", con(LIST, f32));
   assert.equal(back("0.1", con(NUMBER)), 0.1);
   const text = parseValue('"a"', code, names) as { value: Value };
-  assert.equal(fitsType(withFloat32s(text.value, f32, code, (x) => x), f32, code, (x) => x), false);
+  assert.equal(fitsType(withTypeNumbers(text.value, f32, code, (x) => x), f32, code, (x) => x), false);
+  // A Fixed shows its shortest digits: each step reads back as itself (I4022).
+  const fixed = con(L("Fixed")), own = base(code), show = showerFor(own, infer(own, baseNames(names), undefined, checkOptions), baseNames(names));
+  for (const steps of [0, 1, -1, 3579139, 214748364, -(2 ** 31), 2 ** 47 + 1, 2n ** 70n]) {
+    const v: Value = { tag: FIXED_V, fields: [steps] };
+    assert.ok(equal(back(show(v)!, fixed), v), `${show(v)} is ${steps} steps`);
+  }
+  back("(0.0008333332, 0.0499999998)", con(L("Pair"), fixed, fixed));
 });
