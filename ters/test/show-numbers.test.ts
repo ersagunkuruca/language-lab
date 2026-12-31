@@ -154,3 +154,13 @@ test("a Float32 reads from the number it shows as, inside data too (I4016)", () 
   }
   back("(0.0008333332, 0.0499999998)", con(L("Pair"), fixed, fixed));
 });
+
+test("a fraction reads from what it shows as, and a number typed for one is one (I4025)", () => {
+  const { code, names } = LIBRARY, at = (text: string, t: Type) => { const r = parseValue(text, code, names); assert.ok("value" in r, text); return withTypeNumbers(r.value, t, code, (x) => x); };
+  const con = (id: string): Type => ({ t: "con", id, args: [] }), ratio = (a: number, b: number): Value => ({ tag: RATIO, fields: [a, b] }), rational = con(L("Rational"));
+  for (const [text, a, b] of [["1/60", 1, 60], ["-4 / 6", -2, 3], ["0/5", 0, 1], ["3", 3, 1], ["0.1", 1, 10]] as const) assert.ok(equal(at(text, rational), ratio(a, b)), text);
+  assert.equal(at("1/4", con(NUMBER)), 0.25);
+  assert.deepEqual(parseValue("1/0", code, names), { error: "a fraction's bottom can't be 0 at 2" });
+  // In code it is a division.
+  assert.ok("error" in parseValue("1/60", code, names, false));
+});

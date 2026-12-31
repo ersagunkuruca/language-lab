@@ -19,7 +19,8 @@ import { bool, makeRunner, runProgram, showerFor, toList, unit, type Data, type 
 import { ABORT_OP, BOOL, CHECK, CHECK_OP, DIVISION, FALSE, LIST, READING, TRUE, UNIT } from "./std.ts";
 import { Lang } from "./dsl.ts";
 import { CHOICE, instantiate, INT, NUMBER, STRING, type Type } from "./types.ts";
-import { parseValue, typeOfField } from "./values.ts";
+import { typeOfField } from "./values.ts";
+import { readGiven } from "./read-given.ts";
 import { fractionCase, RATIONAL_TYPE_ID } from "./prelude-ids.ts";
 import { withNodes } from "../model.ts";
 
@@ -115,6 +116,11 @@ export interface MainAnswer {
   arguments: string[]; input: string; files: Record<string, string>;
   printed: string[]; errors: string[]; filesAfter?: Record<string, string>; exit: number;
 }
+// A definition's inputs as Run reads them (I4025).
+function readInputs(texts: string[], d: Id, code: Code, info: Info, names: Names): Value[] | null {
+  const t = info.typeOf.get(d), at = t && info.subst.resolve(t), vs = texts.map((x, i) => readGiven(x, at?.t === "fn" ? at.params[i] : undefined, code, info, names));
+  return vs.every((v) => "value" in v) ? vs.map((v) => (v as { value: Value }).value) : null;
+}
 export function savedFrom(json: Record<Id, unknown>): Record<Id, Saved[]> {
   return Object.fromEntries(Object.entries(json).map(([d, v]) => {
     if (Array.isArray(v) && v.every((x) => typeof x === "string")) return [d, [{ inputs: v as string[] }]];
@@ -184,10 +190,7 @@ export function runTests(code: Code, info: Info, names: Names, defs: Id[], saved
   const tests = new Set(testsIn(info, defs));
   const shower = showerFor(code, info, names);
   const show = (v: Value) => shower(v);
-  const parse = (texts: string[]) => {
-    const vs = texts.map((x) => parseValue(x, code, names));
-    return vs.every((v) => "value" in v) ? vs.map((v) => (v as { value: Value }).value) : null;
-  };
+  const parse = (texts: string[], d: Id) => readInputs(texts, d, code, info, names);
   // One runner for every test, so a value the program defines is worked out
   // once for them all: glider-page's land takes over a minute, and each law
   // made its own (I9070). A test that stopped on an error leaves its runner
@@ -211,7 +214,7 @@ export function runTests(code: Code, info: Info, names: Names, defs: Id[], saved
           continue;
         }
         if (s.answer === undefined) continue;
-        const args = parse(s.inputs);
+        const args = parse(s.inputs, d);
         if (!args) { failures.push({ inputs: s.inputs, what: ["its saved inputs don't read as values any more"] }); continue; }
         cases++;
         failed = [];
@@ -252,8 +255,9 @@ export function testInputs(code: Code, info: Info, names: Names, d: Id, saved: R
   const inputs: Value[][] = [];
   for (const s of saved[d] ?? []) {
     if (s.answer !== undefined) continue;
-    const vs = s.inputs.map((x) => parseValue(x, code, names));
-    if (vs.every((v) => "value" in v)) inputs.push(vs.map((v) => (v as { value: Value }).value));
+    // One asked backwards has its result after them.
+    const vs = readInputs(s.inputs.slice(0, t.params.length), d, code, info, names);
+    if (vs) inputs.push(vs);
   }
   // Each way of filling the function inputs, with the types that way
   // fixes: a law over any `a → b` takes `x` at what each f takes.
@@ -376,10 +380,10 @@ export function answersAgain(code: Code, info: Info, names: Names, defs: Id[], s
     try {
       for (const s of saved[d] ?? []) {
         if (s.answer === undefined) continue;
-        const vs = s.inputs.map((x) => parseValue(x, code, names));
-        if (!vs.every((v) => "value" in v)) { failures.push({ inputs: s.inputs, what: ["its saved inputs don't read as values any more"] }); continue; }
+        const vs = readInputs(s.inputs, d, code, info, names);
+        if (!vs) { failures.push({ inputs: s.inputs, what: ["its saved inputs don't read as values any more"] }); continue; }
         cases++;
-        const r = call(vs.map((v) => (v as { value: Value }).value));
+        const r = call(vs);
         const got = "value" in r ? show(evaluatorValue(r.value)) : undefined;
         if (got !== s.answer) failures.push({ inputs: s.inputs, what: [got === undefined ? `no answer, accepted ${s.answer}` : `gives ${got}, accepted ${s.answer}`] });
       }
