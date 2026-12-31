@@ -40,7 +40,6 @@ New items land here until the next triage gives them a lane and a priority.
 | id | item | source | added |
 |---|---|---|---|
 | I1607 | **Bug.** `text of utf8` takes overlong bytes: C0 AF reads as `/`, C0 80 as NUL, on every target. Refuse a character spelled in more bytes than it needs (RFC 3629) | [GAPS](docs/reports/GAPS.md) round 31 SA2 | 2026-12-31 |
-| I1608 | **Bug.** `attempt(command)`, where `command` is an input whose type is still open, reads as `attempt(() => command)`: it runs nothing and says nothing, and prints back without the `() =>`. I478 settled only names whose type is known | [GAPS](docs/reports/GAPS.md) round 31 SA3 | 2026-12-31 |
 | I1609 | satchel's Lists and Maps are kept as trees; held as written and as hash tables, packing 1 MB goes from 10 to 1 s natively and 13 to 2 s in JavaScript. One `smallest key` on a small Map and appends of short lists decide it. With C414's estimates | [GAPS](docs/reports/GAPS.md) round 31 SA4 | 2026-12-31 |
 | I1610 | `with state` keeps its state in a cell (I583b) wherever no rest can run twice, not only when the other way is refused: checking 1 MB of text goes from 1.9 to 0.25 s natively, 4.0 to 1.2 s in JavaScript | [GAPS](docs/reports/GAPS.md) round 31 SA5 | 2026-12-31 |
 | I1611 | JavaScript and WebAssembly make a constant array again at every use when its type is written in place anywhere in the program: satchel with Lists as arrays, 9.5 to 1.2 s with it kept. Ask it of the constant, not of its type | [GAPS](docs/reports/GAPS.md) round 31 SA6 | 2026-12-31 |
