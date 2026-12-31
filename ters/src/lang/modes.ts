@@ -656,8 +656,11 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
         const one = f.exclusive && nodes[f.at!.node]?.kind === "match" ? joined(st, f, ctx) : null;
         // A join not made leaves nothing of its trial: the calls its arms
         // made on their own aren't the program's (the arms are searched
-        // with the rest below, which may call them in other modes).
-        if (!one) { graphs.length = g0; paths = p0; }
+        // with the rest below, which may call them in other modes). What
+        // other functions' modes called stays: they were worked out whole
+        // and are remembered, and without their calls a loop through one
+        // of them was no loop (I2046).
+        if (!one) { const theirs = graphs.slice(g0).filter((g) => g.from !== ctx.key); graphs.length = g0; graphs.push(...theirs); paths = p0; }
         if (one) {
           for (const x of one.known) learn(x);
           for (const [x, z] of one.sizes) { st.sizes.set(x, z); touched(x); }

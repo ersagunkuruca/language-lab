@@ -12,7 +12,7 @@ doesn't. "Notices" was tried, not guessed: the fact was made false in the
 compiler, and the test failed. The programs named are in
 [`compiler/test/assumed/`](../../../compiler/test/assumed/), each run on the
 evaluator, compiled JavaScript, C and WebAssembly by
-`assumed-programs.test.ts`.
+`assumed-programs.test.ts` and `assumed-programs-2.test.ts`.
 
 **A pass that assumes something new** adds a row here, a program that asks for
 the case where it would be wrong, and is tried once with the fact made false.
@@ -40,6 +40,7 @@ items in 60 cells.
 | A walk's places are all in the array | `checked-once.ts` | The first and the last are asked once, and the last without overflow | `walks` |
 | Nobody else holds a value, so it is changed in place | `holders.ts` | One holder is lost where a value is given twice, read after it was given, captured, or lent and kept | `fresh`, `arrays`, `lets`, `maps`, `recs` |
 | A call marked as last is the last thing its function does | `inline-small.ts`, `chosen-parts.ts` | A helper put in place in its caller loses the mark (`untail`) | `last-call` |
+| A state in a cell is what passing it along gives | `state-cells.ts` | Only where no rest but with state's own is kept in the program, and no search changes the state (I1610) | `state-cells.test.ts` |
 | A definition's array that is kept is never written into | `owned-arrays.ts` `keptConstants` | It is kept only where every write in place is still to an array nobody else holds with it kept, and later passes ask with that known (I1611) | `consts`, `consts-lists` |
 | An array's buffer stays where it is for a round of a loop (JavaScript) | `open-arrays.ts` | A round is followed in order, and anything that might move the buffer ends it | `open`, `fresh` |
 | A field given back as it was read needn't be written (JavaScript) | `unchanged-columns.ts` | The value is the one read from the same array and place, and nothing but reads touched the array between (I3015) | `fuzz-loops-2.test.ts`, seed 7001 |
