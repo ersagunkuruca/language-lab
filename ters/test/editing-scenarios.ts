@@ -655,6 +655,10 @@ async function searchKept() {
   if (!/7, 8/.test(await result())) errors.push(`${where}: "7 8" reads ${await result()}`);
   await type("9"); await answer();
   if (!/\[9\]/.test(await result())) errors.push(`${where}: "9" reads ${await result()}`);
+  // One that gives up isn't the run's fault: its result shows (I4023).
+  await type("9 2");
+  searches().at(-1)!.onmessage?.({ data: { answers: [], more: false, error: "Stopped searching" } }); await p.waitForTimeout(50);
+  if (!/9, 2/.test(await result()) || /Stopped searching/.test(await p.locator(".side").innerText())) errors.push(`${where}: "9 2", its search given up, reads ${await result()}`);
   if (searches().length !== before || first.ended) errors.push(`${where}: three searches, one after another, took ${searches().length - before + 1} workers`);
   await type("5"); await type("6");
   const second = searches().at(-1)!;

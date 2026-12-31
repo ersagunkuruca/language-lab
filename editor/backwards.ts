@@ -129,7 +129,8 @@ export function backwards(host: BackHost) {
   }
 
   // `unsearched`: the known ports whose values a search can't take.
-  interface Backwards extends Found { stopped?: boolean; unsearched?: Id[]; plan?: { status: string; needMore: number; steps: Step[] } }
+  // `unread`: a value given that doesn't read, so nothing ran.
+  interface Backwards extends Found { stopped?: boolean; unsearched?: Id[]; unread?: boolean; plan?: { status: string; needMore: number; steps: Step[] } }
 
   // A run's result as text, once a run: its start where it's longer than
   // the panel shows, and then the whole when it's asked for (I9005: a tank
@@ -179,7 +180,7 @@ export function backwards(host: BackHost) {
       const t = bad[0] !== "out" ? info.typeOf.get(bad[0]) : undefined;
       const z = t ? info.subst.zonk(t) : null;
       const number = z?.t === "con" && z.id === NUMBER;
-      return { answers: [], more: false, error: number ? `${who} needs a Float64, like 3 or 2.5.` : `${who}: ${(bad[1] as { error: string }).error}.` };
+      return { answers: [], more: false, unread: true, error: number ? `${who} needs a Float64, like 3 or 2.5.` : `${who}: ${(bad[1] as { error: string }).error}.` };
     }
     const values = Object.fromEntries(read.map(([k, r]) => [k, (r as { value: Value }).value]));
     // A function main passed in (PASSED) runs only forwards: the search's
@@ -306,9 +307,13 @@ export function backwards(host: BackHost) {
     const acts = forwards && dz?.t === "fn" ? dz.eff.effs.filter((e) => e !== CHOICE && e !== DIVERGE) : [];
     const handles = handledForArgs(dz);
     let r: Backwards = (!chooses && forward()) || (missing.length || acts.length || handles.length ? { answers: [], more: false } : runBackwards(info, known, !forwards));
-    if (forwards && !missing.length && !r.answers.length && !r.error) {
+    // The search's own trouble (more steps than it takes, an array it can't
+    // give back) isn't the run's: the result it gave is shown, or the line
+    // under the panel says why there is none (I4023).
+    if (forwards && !missing.length && !r.answers.length && !r.unread) {
       const f = forward();
-      if (f) r = { ...r, answers: f.answers };
+      if (f) r = { ...r, answers: f.answers, error: undefined };
+      else if (r.error && traced(info)) r = { ...r, error: undefined, unsearched: [] };
     }
     const units = declaresUnits(doc().code) ? (() => { try { return unitInfer(doc().code, ui.def); } catch { return null; } })() : null;
     const unitOf = (p: Id) => { const u = p === "out" ? null : units?.unit(p); return u && Object.keys(u).length ? ` ${formatUnit(u)}` : ""; };
