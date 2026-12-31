@@ -65,10 +65,11 @@ import { analyzer, type Choice, type Exec, type Fn, type Mode, type Plan } from 
 import { seededGenerator } from "./random.ts";
 import { decimal, needsResolving, preludeDef, resolveArithmetic } from "./arith.ts";
 import { LIBRARY } from "./library.ts";
+import { ownEffects } from "./pure-branches.ts";
 import { reachedFrom } from "./reached.ts";
 import { FLOAT32_VARIANT, fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
-import { ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, INSTANT_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V, TUPLES } from "./std.ts";
+import { ABORT, ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, INSTANT_V, MAP_V, OUTCOME_V, PAIR_V, SET_V, TIME_OF_DAY_V, TUPLES } from "./std.ts";
 import { sortedBy, type ArrayValue } from "./array-view.ts";
 import { leftOver, letters, type Asked } from "./left-over.ts";
 import { nearestPoint } from "./nearest.ts";
@@ -1561,7 +1562,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // range from (L409): its lambda.
   const rangeFromDef = bodyOf("range from");
   // append, map and numbered (L405): their lambdas.
-  const appendDef = bodyOf("append"), mapDef = bodyOf("map"), numberedDef = bodyOf("numbered");
+  const appendDef = bodyOf("append"), mapDef = bodyOf("map"), attemptDef = bodyOf("attempt"), numberedDef = bodyOf("numbered");
   // as map (L360): its lambda.
   const asMapDef = bodyOf("as map");
   // value at (L345): its lambda.
@@ -2245,6 +2246,9 @@ export function interpreter(given: Code, opts: Options = {}) {
       }
       return c.exclusive ? conj(built(v, dataT(a.variant, a.binds.map((b) => sl(f, b)))), rest) : rest;
     };
+    // A handler of Abort (attempt): the code it handles ends with a value,
+    // which is what it gives. Where it stops is attempt's own (called).
+    if (node.kind === "match" && !node.otherwise && written.includes(ABORT_OP)) return eq(sl(f, c.out), v);
     return (s) => {
       const d = walk(v, s);
       if (isData(d)) {
@@ -2356,7 +2360,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   };
   // `aborts`: the caller has checked the inputs are ones it doesn't stop
   // the program on (L381), so a function that may is run too.
-  function forward(c: Closure, args: Term[], s: State, gradient = false, aborts = false): Value[] | null {
+  function forward(c: Closure, args: Term[], s: State, gradient = false, aborts = false, acts = false): Value[] | null {
     const prep = ready!;
     if (prep.runner === undefined) {
       // Every hundred functions the evaluator enters cost a step of the
@@ -2388,7 +2392,15 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (!r || (!gradient && !aborts && !performsOnlyChoice(c.lambda))) return null;
     const known = (t: Term): Value | undefined => { try { return toValue(deep(t, s)); } catch (e) { if (e instanceof NotInvertible) return undefined; throw e; } };
     const ins: Value[] = [];
-    for (const a of args) { const v = known(a); if (v === undefined || !plain(v)) return null; ins.push(v); }
+    // `acts`: an action made in the search, made again for the evaluator.
+    const action = (t: Term): Value | undefined => {
+      const a = walk(t, s) as unknown as Closure, scope = new Map<Id, Value>();
+      if (a?.k !== "closure") return known(t);
+      for (const [b, x] of a.env) { const v = known(x as Term); if (v !== undefined) scope.set(b, v); }
+      for (const f of r.ev(a.lambda, scope)) return f;
+      return undefined;
+    };
+    for (const a of args) { const v = acts ? action(a) : known(a); if (v === undefined || (!acts && !plain(v))) return null; ins.push(v); }
     const env = new Map<Id, Value>();
     for (const [b, t] of c.env) { const v = known(t as Term); if (v === undefined) return null; env.set(b, v); }
     prep.spend = spend;
@@ -3477,6 +3489,21 @@ export function interpreter(given: Code, opts: Options = {}) {
           : !(walk(out, s) instanceof LVar) ? more : g)(s);
         return isRecursive(c.lambda) ? step((s) => (outOfReach(c, args, out, s) ? null : pick(s))) : pick;
       };
+      // attempt of an action that may stop: when it does isn't searched for,
+      // so that it did is left over, and run once the action is known (I4017:
+      // attempt(...) = done(5) had no answer).
+      const stopped: Goal = (s0) => {
+        const act = walk(args[0], s0) as unknown as Closure;
+        const does = act?.k === "closure" ? ownEffects(code, ready!.info ??= infer(code), (nodes[act.lambda] as NodeOf<"lambda">).body) : null;
+        if (does && !does.has(ABORT)) return null;
+        const alone = !!does && [...does].every((e) => e === ABORT || e === DIVERGE || e === CHOICE);
+        const [[why], s] = freshVars(s0, 1), gave = dataT(OUTCOME_V.refused, [why]);
+        return conj(eq(out, gave), wait({ k: "later", text: "attempt", asked: { of: c, args, out: gave }, on: actionReads(args[0], s), ready: (s1) => alone && known(args[0], s1), then: (s1) => {
+          const r = forward(c, args, s1, false, true, true);
+          return r ? disj(...r.map((v) => eq(gave, fromValue(v))))(s1) : null;
+        } }))(s);
+      };
+      const all = (): Goal => (c.lambda === attemptDef ? disj(searched(), stopped) : searched());
       return (s) => {
         const known = forward(c, args, s);
         // A test run on a piece of the text that passes reads the piece
@@ -3496,11 +3523,11 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (budget !== null && typeof walk(out, s) === "string" && opens(s) > 1 && isRecursive(c.lambda)) {
           return wait({ k: "later", text: "a call waiting for its inputs", on: args, ready: (st) => opens(st) <= 1, then: (st) => {
             const kept = tabled(c, args, out, st);
-            return kept !== undefined ? kept : searched()(st);
+            return kept !== undefined ? kept : all()(st);
           } })(s);
         }
         const kept = tabled(c, args, out, s);
-        return kept !== undefined ? kept : searched()(s);
+        return kept !== undefined ? kept : all()(s);
       };
     }
   }
@@ -4670,18 +4697,8 @@ export function interpreter(given: Code, opts: Options = {}) {
       return disj(conj(apply(body, [], out), check), conj(apply(walk(args[1], s), [], out), check))(s);
     };
     const answerFirst = (id === S.first || id === S.optional) && !forwardOnly;
-    // What the search reads: a closure's unknowns are in its environment,
-    // which a wait on the closure alone never wakes for (I441: the check
-    // of a search run backwards slept through its inputs being found).
-    const reads = (t: Term, s: State): Term[] => {
-      const u = walk(t, s);
-      if (typeof u !== "object" || u === null || (u as { k?: string }).k !== "closure") return [t];
-      const c = u as { lambda: Id; env: Map<Id, Value> };
-      if (!freeIn.has(c.lambda)) freeIn.set(c.lambda, subtree(code, c.lambda).flatMap((x) => (nodes[x].kind === "ref" ? [(nodes[x] as NodeOf<"ref">).target] : [])));
-      return [t, ...freeIn.get(c.lambda)!.flatMap((b) => (c.env.has(b) ? [fromValue(c.env.get(b)!)] : []))];
-    };
     return (s0) => wait({
-      k: "later", text: id === S.first ? "first" : id === S.all ? "all" : id === S.optional ? "optional" : "count", on: answerFirst ? [...reads(args[0], s0), out] : reads(args[0], s0),
+      k: "later", text: id === S.first ? "first" : id === S.all ? "all" : id === S.optional ? "optional" : "count", on: answerFirst ? [...actionReads(args[0], s0), out] : actionReads(args[0], s0),
       ready: (s) => known(args[0], s) || (answerFirst && known(out, s) && !(walk(args[0], s) instanceof LVar)), then: (s) => {
         if (!known(args[0], s)) return backwards(s);
         const body = walk(args[0], s);
@@ -4704,6 +4721,17 @@ export function interpreter(given: Code, opts: Options = {}) {
         return eq(out, id === S.all ? list(answers) : answers.length)(s);
       },
     })(s0);
+  }
+
+  // What a search given as a function reads: a closure's unknowns are in its environment,
+  // which a wait on the closure alone never wakes for (I441: the check
+  // of a search run backwards slept through its inputs being found).
+  function actionReads(t: Term, s: State): Term[] {
+    const u = walk(t, s);
+    if (typeof u !== "object" || u === null || (u as { k?: string }).k !== "closure") return [t];
+    const c = u as { lambda: Id; env: Map<Id, Value> };
+    if (!freeIn.has(c.lambda)) freeIn.set(c.lambda, subtree(code, c.lambda).flatMap((x) => (nodes[x].kind === "ref" ? [(nodes[x] as NodeOf<"ref">).target] : [])));
+    return [t, ...freeIn.get(c.lambda)!.flatMap((b) => (c.env.has(b) ? [fromValue(c.env.get(b)!)] : []))];
   }
 
   // Is t fully known: no unknowns in it, and for a function, none in the
