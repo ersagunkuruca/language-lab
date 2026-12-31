@@ -190,3 +190,18 @@ test("ters test --compiled checks main's accepted answers compiled", async () =>
   const r = spawnSync(process.execPath, [join(import.meta.dirname, "../cli/ters.ts"), "test", join(import.meta.dirname, "../examples/calc"), "--compiled"], { encoding: "utf8" });
   assert.match(r.stdout, /✓ main compiled \(2 cases\)/, r.stdout + r.stderr);
 });
+
+// A definition whose number is left open runs at one kind, x / 60 on
+// fractions: an accepted input goes in as that kind, and a text without its
+// quotes, as in Run. A plain 1 stopped with a JavaScript error (I4025).
+test("an accepted answer's inputs are read as Run reads them", () => {
+  const k = new Lang(LIBRARY.code);
+  const def = (name: string, body: (x: Id) => Id) => { const d = k.def(name); k.define(d, k.fn(["x"], body)); return d; };
+  const part = def("sixtieth", (x) => k.call(DIVIDE, x, k.lit(60))), loud = def("loud", (x) => k.call(lib("joined"), k.list(x, k.lit("!")), k.lit("")));
+  const code = base(k.code), names = { ...baseNames(), ...k.names }, info = infer(code, names);
+  const results = runTests(code, info, names, [part, loud], {
+    [part]: [{ inputs: ["1"], answer: "1/60" }, { inputs: ["1/2"], answer: "1/120" }, { inputs: ["0.1"], answer: "1/600" }],
+    [loud]: [{ inputs: ["hey"], answer: '"hey!"' }],
+  });
+  assert.deepEqual(results.map((r) => [r.error, r.failures]), [[undefined, []], [undefined, []]]);
+});

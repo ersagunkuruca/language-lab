@@ -9,7 +9,7 @@ import { DEF_VALUE, toList, type Value } from "./run.ts";
 import { EXTENDED_V, TUPLE_MAX } from "./std.ts";
 import { tupleVariant } from "./std-values.ts";
 import { norm, quotient, writtenParts, type Int } from "./int.ts";
-import { FIXED_TYPE, FIXED_V, FLOAT32_TYPE, FLOAT32_V, LIBRARY } from "./library.ts";
+import { FIXED_TYPE, FIXED_V, FLOAT32_TYPE, FLOAT32_V, LIBRARY, RATIO_V, RATIONAL_TYPE } from "./library.ts";
 import { INT, NUMBER, STRING, type Type } from "./types.ts";
 
 // What a text's names may be, found once for each version of the code and
@@ -86,7 +86,15 @@ export function parseValue(text: string, code: Code, names: Names, tuples = true
     const inf = /^[-−+]?∞/.exec(text.slice(i));
     if (inf) { i += inf[0].length; return { tag: /^[-−]/.test(inf[0]) ? EXTENDED_V.minus : EXTENDED_V.plus, fields: [] }; }
     const num = /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i.exec(text.slice(i));
-    if (num) { i += num[0].length; return Number(num[0]); }
+    if (num) {
+      i += num[0].length;
+      // A fraction as it shows, 1/60 (I4025). In code it is a division.
+      const under = tuples && /^-?\d+$/.test(num[0]) ? /^\s*\/\s*(\d+)/.exec(text.slice(i)) : null;
+      if (!under) return Number(num[0]);
+      if (!BigInt(under[1])) return fail("a fraction's bottom can't be 0");
+      i += under[0].length;
+      return ratio(BigInt(num[0]), BigInt(under[1]));
+    }
     // A definition named with other marks (as °C, as km/h, x² − 2): the
     // longest such name the text goes on with (I29).
     const { byLength, defs, variants } = known();
@@ -169,6 +177,13 @@ const fieldTypes = (code: Code, td: NodeOf<"typedef">, t: Type & { t: "con" }, v
   return (code.nodes[variant] as NodeOf<"variant">).fields.map((f) => typeOfField(code, (code.nodes[f] as NodeOf<"field">).type, subst));
 };
 
+// An exact fraction in lowest terms, as the library keeps one.
+function ratio(top: bigint, bottom: bigint): Value {
+  let a = top < 0n ? -top : top, b = bottom;
+  while (b) [a, b] = [b, a % b];
+  return { tag: RATIO_V, fields: [norm(top / a), norm(bottom / a)] };
+}
+
 // The step nearest to a number as written, as numbers-source.ts's `fixed
 // literal` has it.
 const fixedSteps = (v: number | bigint): Int => {
@@ -178,17 +193,24 @@ const fixedSteps = (v: number | bigint): Int => {
 
 // A value just read, with the plain numbers where its type has a Float32 or a
 // Fixed made ones: both show as their number, so what a run shows reads back
-// (I4016, I4022). A Fixed is the nearest step, as `show fixed`'s shortest
+// (I4016, I4022). So with a fraction, the number as written: 0.1 is 1/10 (I4025). A Fixed is the nearest step, as `show fixed`'s shortest
 // digits are read. Written into the value given.
 export function withTypeNumbers(value: Value, type: Type, code: Code, resolve: (t: Type) => Type): Value {
   const root = { fields: [value] as unknown[] }, todo: [{ fields: unknown[] }, number, Type][] = [[root, 0, type]];
   const types = new Map<string, (Type | null)[]>();
   while (todo.length) {
-    const [holder, at, open] = todo.pop()!, t = resolve(open), v = holder.fields[at] as Value;
+    const [holder, at, open] = todo.pop()!, t = resolve(open);
+    let v = holder.fields[at] as Value;
     if (t.t !== "con") continue;
+    // A fraction given where a Float64 goes is the one nearest.
+    if ([NUMBER, FLOAT32_TYPE, FIXED_TYPE].includes(t.id) && typeof v === "object" && "tag" in v && v.tag === RATIO_V) v = holder.fields[at] = Number(v.fields[0]) / Number(v.fields[1]);
     if (t.id === FLOAT32_TYPE || t.id === FIXED_TYPE) {
       if (typeof v !== "number" && typeof v !== "bigint") continue;
       holder.fields[at] = t.id === FLOAT32_TYPE ? { tag: FLOAT32_V, fields: [Math.fround(Number(v))] } : { tag: FIXED_V, fields: [fixedSteps(v)] };
+      continue;
+    }
+    if (t.id === RATIONAL_TYPE && (typeof v === "bigint" || typeof v === "number" && Number.isFinite(v))) {
+      holder.fields[at] = typeof v === "bigint" ? ratio(v, 1n) : ratio(...writtenParts(v));
       continue;
     }
     if (typeof v !== "object" || v === null || !("tag" in v) || !Array.isArray(v.fields)) continue;

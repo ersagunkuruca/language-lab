@@ -55,6 +55,26 @@ import { useDirections } from "./directions.ts";
 import { LIBRARY, RATIONAL_TYPE } from "./library.ts";
 
 const num: Type = { t: "con", id: NUMBER, args: [] };
+// What a number type left open is: Int when a whole literal gave it (`3`,
+// `n + 1`), Rational when one with a fraction part did (`0.1`, L299: 0.1 +
+// 0.2 = 0.3), else Float64 (Haskell defaults to Integer and Double).
+// `floats`: a decimal is a Float64 too, as in a shader. Each only if it has
+// every interface the variable needs (Haskell's defaulting tries each type
+// in turn the same way); one only Int can stand for (one needing Bits,
+// L193) is Int. Whole numbers divided are a fraction too (L299r, Ersagun
+// 2026-12-01): a whole literal's variable that needs Division, which Int
+// hasn't, is Rational, so 1 divided by 3 is 1/3. A number read from text is
+// one too (L330, Ersagun 2026-12-02), beside a whole literal as well, since
+// the text may spell a fraction. The definition runs only at values of that
+// type, so a number typed for it is made one (values.ts, I4025).
+export function openNumber(info: Info, v: number, floats = false): Type {
+  const s = info.subst, needs = s.needs.get(v), read = !!needs?.has(READING);
+  const fitsAt = (t: Type) => [...(needs?.keys() ?? [])].every((i) => !!implementationOf(info, i, t));
+  const whole = s.whole.has(v) && !s.fractional.has(v);
+  if (((whole && !s.numbers.has(v) && s.arith.has(v) && !read) || !fitsAt(num)) && fitsAt(INT_T)) return INT_T;
+  return !floats && (s.decimal.has(v) || read || (whole && !!needs?.has(DIVISION))) && !s.numbers.has(v) && fitsAt(EXACT_T) ? EXACT_T : num;
+}
+const INT_T: Type = { t: "con", id: INT, args: [] }, EXACT_T: Type = { t: "con", id: RATIONAL_TYPE, args: [] };
 const pure: Row = { effs: [], tail: null };
 
 // Each generic operation's own operation at Float64 and at Int.
@@ -309,28 +329,9 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
   const outNames: Names = { ...names, ...(seed?.names ?? {}) };
 
   type Env = Map<number, Type>;
-  // What a number type left open is: Int when a whole literal gave it
-  // (`3`, `n + 1`), Rational when one with a fraction part did (`0.1`,
-  // L299: 0.1 + 0.2 = 0.3), else Float64 (Haskell defaults to Integer and
-  // Double). `floats`: a decimal is a Float64 too, as in a shader.
-  const int: Type = { t: "con", id: INT, args: [] };
-  // Int only if it has every interface the variable needs (Haskell's
-  // defaulting tries each type in turn the same way).
-  const fitsAt = (v: number, t: Type) => [...(s.needs.get(v)?.keys() ?? [])].every((i) => !!implementationOf(info, i, t));
-  const intFits = (v: number) => fitsAt(v, int);
-  // A variable only Int can stand for (one needing Bits, L193) is Int.
-  // (Rational only if it has every interface the variable needs, as Int.)
-  // Whole numbers divided are a fraction too (L299r, Ersagun 2026-12-01):
-  // a whole literal's variable that needs Division, which Int hasn't, is
-  // Rational where it was Float64, so 1 divided by 3 is 1/3.
-  const exact: Type = { t: "con", id: RATIONAL_TYPE, args: [] };
-  // A number read from text is one too (L330, Ersagun 2026-12-02: like a
-  // literal, and left open an exact fraction): a variable that needs
-  // Reading is Rational, beside a whole literal as well, since the text
-  // may spell a fraction (read number("0.5") + 1 had no answer at Int).
+  const int = INT_T;
   const read = (v: number) => !!s.needs.get(v)?.has(READING);
-  const otherwise = (v: number): Type => ((s.whole.has(v) && !s.fractional.has(v) && !s.numbers.has(v) && s.arith.has(v) && !read(v)) || !fitsAt(v, num)) && intFits(v) ? int
-    : !floats && (s.decimal.has(v) || read(v) || (s.whole.has(v) && !s.fractional.has(v) && !!s.needs.get(v)?.has(DIVISION))) && !s.numbers.has(v) && fitsAt(v, exact) ? exact : num;
+  const otherwise = (v: number): Type => openNumber(info, v, floats);
   // A type with the definition's variables replaced, and every number-type
   // variable left open made its default.
   // (A part with nothing to close is the one given, as `open` below.)

@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4024 | Pond's `swum`, asked backwards, said "Maximum call stack size exceeded": what is left over was looked for in the answer by recursion, a level for each item of a list. It is a loop (left-over.test.ts, a list of 100,000). | (this PR) |
+| I4025 | A new definition `x / 60` given 1 showed its result, 1/60, but no values on its wires: "Cannot read properties of undefined". A number type left open where it divides runs on fractions, and Run gave it a plain 1. A value typed is made the type the definition runs at, 1/60 can be typed, and `ters test` reads accepted inputs the same way (tests-in-language.test.ts). | (this PR) |
+| I4024 | Pond's `swum`, asked backwards, said "Maximum call stack size exceeded": what is left over was looked for in the answer by recursion, a level for each item of a list. It is a loop (left-over.test.ts, a list of 100,000). | #4796 |
 | I4023 | Mnist's `learned` and Pond's `plans` and `tick`, run forwards, showed the search's trouble in red ("Stopped searching", "can't be handed back") for a run that was only slow. The run's own result shows, or its own line says why there is none (editing-scenarios.ts, searchKept). | #4795 |
 | I4022 | Lockstep's `step`, asked backwards from the result Run shows, had "No answer": a Fixed shows as a decimal, 0.0008333332, and typed back that was a Float64. It is read as the nearest step, inside data too, as a Float32 is since I4016 (show-numbers.test.ts). | #4793 |
 | I4021 | rep-costs.test.ts, red on Check main twice in four days (a cons "grew 5.6×", then 3.4×, where it grows 1.0×), timed 10 ms batches by the clock, so another process on the machine could take all of one size's. It counts processor time, the two sizes in turn, and takes more batches while they disagree with the claim. Beside twelve busy processes here, the old one failed 2 of 12 runs and this one none of 7 | #4785 |
