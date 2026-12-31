@@ -40,6 +40,17 @@ export function compare(a: Cost, b: Cost): number {
   return 0;
 }
 
+// As compare, where some of each cost is done in loops: at each order, the
+// steps in loops first, then all of them (represent.ts `choose`, I3017).
+export function compareWork(a: { jobs: Cost; loop: Cost }, b: { jobs: Cost; loop: Cost }): number {
+  if (!possible(a.jobs) || !possible(b.jobs)) return compare(a.jobs, b.jobs);
+  for (let i = LADDER.length - 1; i >= 0; i--) {
+    const d = a.loop[i] - b.loop[i] || a.jobs[i] - b.jobs[i];
+    if (d) return d;
+  }
+  return 0;
+}
+
 export const less = (a: Cost, b: Cost) => compare(a, b) < 0;
 export const possible = (c: Cost) => compare(c, NEVER) < 0;
 

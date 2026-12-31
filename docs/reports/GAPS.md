@@ -7478,11 +7478,20 @@ It is the largest regret measured so far (plotter's was 2 to 3 times).
 The fix belongs with C414's cost estimates: a job on a type is weighed by
 how often its own place runs, not by the type's largest value. (I1609)
 
-Looked into (I1609, step 1): which Lists and Maps can never meet is now
-found for any program (`compiler/gaps/flow-groups.ts`), and it does split satchel's
-Maps as they should be. Nothing is stored otherwise yet. What each program's
-groups would choose, and what that is worth, is in
-[FLOW-GROUPS](../design/data/FLOW-GROUPS-2026-12-31.md).
+Closed (I1609): a measured run already recovers this loss. `ters decisions
+satchel --measure pack out.zip in`, on the first 20 KB of either file, takes one
+to two minutes and picks arrays and hash tables. With that, on main with I1610,
+I1611 and I3017 in, packing 1 MB takes, one worker, least of 2:
+
+| | text: native | JS | WASM | mixed: native | JS | WASM |
+|---|---|---|---|---|---|---|
+| as chosen | 1.74 s | 3.05 s | 4.29 s | 10.0 s | 14.8 s | 19.4 s |
+| as measured | 0.51 s | 1.14 s | 1.94 s | 0.97 s | 2.65 s | 2.45 s |
+
+Storing Lists and Maps by which can never meet was looked into: found for every
+program, and worth at most 1.25x here for Maps alone, so not built.
+[FLOW-GROUPS](../design/data/FLOW-GROUPS-2026-12-31.md) has what each program's
+groups would choose, and when to come back to it.
 
 **SA5. `State` kept by passing the rest where a cell would do.** Every bit
 read is a `get state` and a `put state`, and each keeps the rest of the

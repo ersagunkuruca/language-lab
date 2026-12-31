@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { skip } from "./c-harness.ts";
@@ -44,11 +44,21 @@ test("fingerprint's walks run on threads natively and it prints the evaluator's 
 
 // tally natively (C42h, C42i): a fold counting words into a Map, counted
 // in runs on the threads, each run's Map its own, the Maps added
-// together: a hash table's (gaps/tally-by-key, read by key) by the C
-// runtime, a tree's (examples/tally, read in order) by its compiled join.
-for (const [name, at, joined] of [["tally", "../../ters/examples/tally", /lab_counts_added\w*\(/], ["tally-by-key", "../gaps/tally-by-key", /lab_merge_t\d+\(/]] as const) {
+// together: a hash table's by the C runtime, a tree's (tally with its Map
+// held to one in its decisions, I3017) by its compiled join.
+for (const [name, at, joined, held] of [["tally", "../../ters/examples/tally", /lab_merge_t\d+\(/, false], ["tally with its Map a tree", "../../ters/examples/tally", /lab_counts_added\w*\(/, true], ["tally-by-key", "../gaps/tally-by-key", /lab_merge_t\d+\(/, false]] as const) {
   test(`${name} counts its words in runs on threads natively, the Maps added together, and prints the evaluator's (C42h, C42i)`, { skip }, () => {
-    const dir = mkdtempSync(join(tmpdir(), "c-tally-")), ters = join(import.meta.dirname, "../../ters/cli/ters.ts"), from = join(import.meta.dirname, at);
+    const dir = mkdtempSync(join(tmpdir(), "c-tally-")), ters = join(import.meta.dirname, "../../ters/cli/ters.ts");
+    let from = join(import.meta.dirname, at);
+    if (held) {
+      cpSync(from, join(dir, "source"), { recursive: true });
+      from = join(dir, "source");
+      const made = spawnSync(process.execPath, ["--experimental-strip-types", "--no-warnings", ters, "decisions", from]);
+      assert.equal(made.status, 0, made.stderr.toString());
+      const file = `${from}.decisions`, said = readFileSync(file, "utf8"), tree = said.replace("std.map representation: Map as hash table", "held std.map representation: Map as weight-balanced tree");
+      assert.notEqual(tree, said);
+      writeFileSync(file, tree);
+    }
     const built = spawnSync(process.execPath, ["--experimental-strip-types", "--no-warnings", ters, "native", from, "-o", join(dir, "tally")]);
     assert.equal(built.status, 0, built.stderr.toString());
     const c = readFileSync(join(dir, "tally.c"), "utf8");

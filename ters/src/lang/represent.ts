@@ -19,7 +19,7 @@ import { notePieces, type Info } from "./infer.ts";
 import { CONS, COST, INT_OPS, JOBS, LIST, LITERAL_V, REPRESENTATION_V, S, TEXT_OPS, writtenItems } from "./std.ts";
 import { INT, NUMBER } from "./types.ts";
 import { COPIED_FROM, PRELUDE_DEFS } from "./prelude-ids.ts";
-import { add, compare, LADDER, NEVER, possible, steps, type Cost } from "./cost.ts";
+import { add, compare, compareWork, LADDER, NEVER, possible, steps, type Cost } from "./cost.ts";
 import { keptMap } from "../kept.ts";
 import { makeNodes } from "./make-nodes.ts";
 
@@ -671,7 +671,14 @@ export function choose(code: Code, entry: Id, reps: Representation[], prefer?: (
   // A job in a loop runs about n times (C63c): one order up, n² at most.
   const inLoop = found ? new Set([...found].flatMap(([j, l]) => (l ? [j] : []))) : looped(code, entry, reps, opaque);
   const times = (c: string) => (c === "1" ? "n" : c === "log n" ? "n log n" : LADDER.includes(c) ? "n²" : c);
-  const score = (r: Representation) => { const c = costs(r); return { jobs: add(...jobs.map((j) => step(inLoop.has(j) ? times(c[j]) : c[j]))), space: step(c.space) }; };
+  // `loop`: those in a loop alone. A job done once is on a value that a loop
+  // filled, so on no more items than the loop put in it, and mostly far
+  // fewer (a tally has a key for many updates). So at one order, what is
+  // done in loops is compared before what is done once (I3017).
+  const score = (r: Representation) => {
+    const c = costs(r), looping = add(...jobs.filter((j) => inLoop.has(j)).map((j) => step(times(c[j]))));
+    return { jobs: add(looping, ...jobs.filter((j) => !inLoop.has(j)).map((j) => step(c[j]))), loop: looping, space: step(c.space) };
+  };
   const took = new Map<Representation, number>();
   const costed = (r: Representation, j: string) => own(r, j) ?? onto(r, j) ?? own(spec, j);
   const mean = (j: string, k: number) => { const all = measured!.items.get(j); return all === undefined ? measured!.size : all / k; };
@@ -686,7 +693,7 @@ export function choose(code: Code, entry: Id, reps: Representation[], prefer?: (
   const exact = reps.filter((r) => !r.approximate);
   const pick = exact.toSorted((a, b) => {
     const [x, y] = [score(a), score(b)];
-    return compare(x.jobs, y.jobs) || compare(x.space, y.space) || Number(!!prefer?.(b)) - Number(!!prefer?.(a)) || Number(b === spec) - Number(a === spec);
+    return compareWork(x, y) || compare(x.space, y.space) || Number(!!prefer?.(b)) - Number(!!prefer?.(a)) || Number(b === spec) - Number(a === spec);
   })[0];
   const fewest = measured ? exact.filter((r) => possible(score(r).jobs)).reduce((a, r) => (ran(r) < ran(a) ? r : a), pick) : pick;
   const best = measured && ran(pick) > FEWER * ran(fewest) ? fewest : pick;

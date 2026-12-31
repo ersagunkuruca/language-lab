@@ -1,7 +1,8 @@
 # Lists and Maps grouped by which can meet (I1609, step 1)
 
 Status: 2026-12-31. The analysis is built and changes nothing that is compiled.
-Steps 2 and 3 wait for a decision.
+Of what it led to, the cost fix is built (I3017), and storing Maps and Sets by
+group was measured and isn't.
 
 ## The question
 
@@ -84,6 +85,31 @@ crosses.
 3. **Don't split Lists by group on today's costs (step 3).** It has the most to
    gain, and the most to lose. It could start with lists the program itself
    shows to be short.
+
+## What came of it
+
+**The cost is fixed (I3017).** At one order of growth, work in a loop now counts
+before work done once. Tally's Maps are both hash tables, and it takes 0.31 s for
+1.23 in JavaScript, 0.45 for 0.90 natively and 0.48 for 1.56 in WebAssembly.
+Trek's Map changes too, at the same speed. No other program's choice changes.
+The tables below are from before it.
+
+**Maps and Sets aren't stored by group.** It had to make Satchel 1.5 times faster
+to be built. All of its Maps as hash tables, which is about the most groups could
+give, with its Lists as they are chosen now, packing 1 MB, least of 2:
+
+| | text: native | JS | WASM | mixed: native | JS | WASM |
+|---|---|---|---|---|---|---|
+| as chosen | 1.74 s | 2.99 s | 4.22 s | 9.8 s | 14.2 s | 18.8 s |
+| Maps as hash tables | 1.55 s | 2.58 s | 3.54 s | 8.4 s | 11.3 s | 15.0 s |
+| Lists as written | 0.73 s | 1.70 s | 2.61 s | 2.3 s | 4.8 s | 6.3 s |
+| both | 0.54 s | 1.31 s | 1.99 s | 1.1 s | 2.3 s | 3.0 s |
+
+That is 1.12 to 1.25 times. The Maps matter once the Lists are settled, and what
+settles them today is a measured run (`ters decisions --measure`), which picks
+arrays and hash tables: mixed then takes 0.97 s natively and 2.65 s in
+JavaScript (GAPS round 31, SA4). Come back to it when a program loses 1.5 times to its
+Maps alone.
 
 ## Prior art
 
