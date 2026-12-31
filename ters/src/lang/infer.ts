@@ -1070,6 +1070,9 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         const rowParams = (n?.kind === "tfun" ? n.effects ?? [] : []).filter((e) => typedefOf(def)!.params.includes(e));
         if (rowParams.length > 1) err(t, `a function type in data can take one row parameter, not ${rowParams.map(nm).join(" and ")}`);
         if (n?.kind === "tfun") for (const e of n.effects ?? []) if (!isEffect(e) && !BUILTIN_EFFECTS.includes(e) && !NAMED_ROWS.has(e) && !rowParams.includes(e)) err(t, `${nm(e)} is not an effect`);
+        // An effect of some type, State, said without it could be any: a
+        // Text state was read as an Int (I2051).
+        for (const e of n?.kind === "tfun" ? n.effects ?? [] : []) if (isEffect(e) && typedefOf(e)!.params.length) err(t, `${nm(field)}'s function does ${nm(e)}, and a function type can't say of what: give ${nm(def)} a row parameter, e, and write -[e]->`);
       }
     }
   }

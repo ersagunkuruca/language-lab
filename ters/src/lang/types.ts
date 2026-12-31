@@ -612,7 +612,18 @@ export class Subst {
       if (w.length) throw new WorldError(w);
       if (row.tail !== null) this.noWorld.add(row.tail);
     }
+    if (row.args && Object.values(row.args).some((xs) => xs.some((x) => this.rowOccurs(tail, x)))) throw new TypeError("this would need an infinite type");
     this.rows.set(tail, row);
+  }
+
+  // Is this tail in the type? State of a function that does that same State
+  // would be a row inside itself, and following it never ended (I2051).
+  private rowOccurs(tail: number, t: Type): boolean {
+    t = this.resolve(t);
+    if (t.t === "var") return false;
+    if (t.t === "con") return t.args.some((a) => this.rowOccurs(tail, a));
+    const row = this.resolveRow(t.eff);
+    return row.tail === tail || t.params.some((p) => this.rowOccurs(tail, p)) || this.rowOccurs(tail, t.ret) || (!!row.args && Object.values(row.args).some((xs) => xs.some((x) => this.rowOccurs(tail, x))));
   }
 }
 
