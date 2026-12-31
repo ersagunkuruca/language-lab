@@ -7941,6 +7941,37 @@ own JSON functions take 0.02 s to read and 0.16 s to write.
   writer by hand over the same Json gains nothing more. Building the Json is
   0.25 s.
 
+**After JP1, JP2 and JSON (2026-12-31).** Compiled JavaScript on one core, a
+quiet machine, the least of six runs, the same bytes out. Before is the end
+of the round above (JS1 to JS3, OB2):
+
+| | before | after | by hand |
+|---|---|---|---|
+| flock | 2.11 s | 1.12 s | 1.27 s |
+| related posts, 5,000 | 1.13 s | 0.93 s | |
+| glider | 0.73 s | 0.66 s | 0.29 s |
+| hail | 6.33 s | 5.93 s | 1.59 s |
+| greenhouse | 3.86 s | 3.90 s | 1.16 s |
+
+Bazaar, mini, moths, order-book, pack, pond, scan, strings and typeset are
+within 3%.
+
+What is left was sized again, each cause taken out alone from the compiled
+text by a rule (least of 7 to 9 runs, taken in turn). These replace the
+table's shares for JP3 to JP5, which came from loops written by hand:
+
+| cause | alone | with others |
+|---|---|---|
+| loops inside loops put into one function | greenhouse -18%, moths -6% | |
+| JP3. a cell's number worked out as plain Ints and the list of cells opened once | greenhouse -4% | with the loops in one: greenhouse -26%, moths -13% |
+| JP4. a stone's masses kept with it | hail -9% at most | with JP5: hail -14% |
+| JP5. each touch changed where it is, the list left as it is | hail -6%, the items alone -3% | |
+| glider writes back the columns a mote keeps | glider -10% | |
+| glider's columns taken out before the loop | glider -4% | nothing once the writes are gone |
+
+Moths' runs vary by 10% and more, so its two figures are rough. For moths
+the figure with JP3 only opens the list of cells.
+
 **Where this round ends (2026-12-30).** The same machine and hour, all with
 the same bytes out:
 
