@@ -41,6 +41,7 @@ items in 60 cells.
 | Nobody else holds a value, so it is changed in place | `holders.ts` | One holder is lost where a value is given twice, read after it was given, captured, or lent and kept | `fresh`, `arrays`, `lets`, `maps`, `recs` |
 | An array's buffer stays where it is for a round of a loop (JavaScript) | `open-arrays.ts` | A round is followed in order, and anything that might move the buffer ends it | `open`, `fresh` |
 | A field given back as it was read needn't be written (JavaScript) | `unchanged-columns.ts` | The value is the one read from the same array and place, and nothing but reads touched the array between (I3015) | `fuzz-loops-2.test.ts`, seed 7001 |
+| A loop printed inside the loop that calls it never leaves the outer one (JavaScript) | `core-js.ts` `nestedLoop` | Each way it answers goes through `leave`, which leaves its own block (I3016) | `nested`, `fuzz-loops-2.test.ts` |
 | A value written out whole is never freed or changed | `c.ts` `laidOut` | Its count is 0, which no drop lowers and no change in place accepts | `static`, `arrays`, `doubled` |
 
 ## Text

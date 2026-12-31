@@ -1186,8 +1186,8 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // 2026-12-20, I9012).
     const listRead = LIST_READS.get(f.def);
     const inPlace = !listRead || params.length !== (listRead === "item at" ? 3 : 1) ? []
-      : listRead === "length" ? [`  if (${params[0]} instanceof R.ItemsList) return ${params[0]}.b.length - ${params[0]}.i;`]
-      : [`  if (${params[0]} instanceof R.ItemsList && typeof ${params[1]} === "number") return Number.isInteger(${params[1]}) && ${params[1]} >= 0 && ${params[0]}.i + ${params[1]} < ${params[0]}.b.length ? ${params[0]}.b[${params[0]}.i + ${params[1]}] : ${params[2]};`];
+      : listRead === "length" ? [`  if (${params[0]} instanceof R.ItemsList) ${leave(`${params[0]}.b.length - ${params[0]}.i`)}`]
+      : [`  if (${params[0]} instanceof R.ItemsList && typeof ${params[1]} === "number") ${leave(`Number.isInteger(${params[1]}) && ${params[1]} >= 0 && ${params[0]}.i + ${params[1]} < ${params[0]}.b.length ? ${params[0]}.b[${params[0]}.i + ${params[1]}] : ${params[2]}`)}`];
     const views = [...kept].flatMap(([j, w]) => columnsOf.has(j)
       ? [`  const ${w} = ${params[j]}, ${w}n = ${w}.n${[...columnsOf.get(j)!].sort((x, y) => x - y).map((c) => `, ${w}c${c} = ${w}.c${c}`).join("")};`]
       : [`  const ${w} = ${params[j]} instanceof R.ArrayView ? ${params[j]} : R.arrayView(${params[j]}), ${w}b = ${w}.buf.items, ${w}s = ${w}.start, ${w}n = ${w}.n;`]);

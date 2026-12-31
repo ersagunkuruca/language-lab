@@ -7977,6 +7977,11 @@ greenhouse the list of cells opened once -2%, the cell's number with its four
 Ints asked about once -6%, both -9%; in moths the list alone -7%. Under a
 tenth, so not built.
 
+The round ends here (2026-12-31), with I3015 and I3016, one core, the least of
+six or twelve: glider 0.66 to 0.56 s, greenhouse 4.15 to 3.44 s, moths 1.42 to
+1.30 s, on a machine a tenth slower than in the table above. The other eleven
+timed programs are within 6% either way, as two builds of one text are. JP4 and JP5 are left.
+
 **Where this round ends (2026-12-30).** The same machine and hour, all with
 the same bytes out:
 
