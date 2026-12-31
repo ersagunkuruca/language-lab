@@ -7523,7 +7523,7 @@ The second is a question of taste for the library. (I1613)
 i)` is `byte at(d, i, 0)`, and `same run`, which compares two runs of bytes,
 calls it twice a byte: 22% of the instructions on text. Marked to be inlined
 in the C, packing text goes from 0.64 to 0.53 s and mixed from 1.04 to 1.00 s
-(on top of SA4). (I1614)
+(on top of SA4). (I1614, done)
 
 After SA5, SA7 and SA8, checking 1 MB of text in JavaScript takes 0.40 s
 where it took 4.0 s, against 0.06 s by hand. After SA4 and SA9 native packs
