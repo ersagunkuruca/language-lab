@@ -1,13 +1,14 @@
 // Example values, written the way showValue prints them: 3, -1.5, "text",
-// [1, 2, 3], true, circle(2), pair(1, "a"), −∞. A case is found by its name, so
+// [1, 2, 3], (1, "a"), true, circle(2), −∞. A case is found by its name, so
 // this is a presentation-level reader, for example inputs in the editor; it
 // never becomes code.
 
 import type { Code, Id, NodeOf } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { DEF_VALUE, toList, type Value } from "./run.ts";
-import { EXTENDED_V } from "./std.ts";
-import { FLOAT32_V, LIBRARY } from "./library.ts";
+import { EXTENDED_V, TUPLE_MAX } from "./std.ts";
+import { tupleVariant } from "./std-values.ts";
+import { FLOAT32_TYPE, FLOAT32_V, LIBRARY } from "./library.ts";
 import { INT, NUMBER, STRING, type Type } from "./types.ts";
 
 // What a text's names may be, found once for each version of the code and
@@ -41,7 +42,9 @@ function namesOf(code: Code, names: Names): Named {
   return got;
 }
 
-export function parseValue(text: string, code: Code, names: Names): { value: Value } | { error: string } {
+// `tuples` off: the Fill box reads a tuple as code (typed.ts), whose items
+// may be any expression.
+export function parseValue(text: string, code: Code, names: Names, tuples = true): { value: Value } | { error: string } {
   // Found only when the text names something: a number or a list of them doesn't.
   let found: Named | undefined;
   const known = () => (found ??= namesOf(code, names));
@@ -66,6 +69,12 @@ export function parseValue(text: string, code: Code, names: Names): { value: Val
     const c = text[i];
     if (c === undefined) return fail("expected a value");
     if (c === "[") { i++; return toList(list("]")); }
+    if (c === "(" && tuples) {
+      const at = i++, items = list(")");
+      if (items.length >= 2 && items.length <= TUPLE_MAX) return { tag: tupleVariant(items.length), fields: items };
+      i = at;
+      return fail(`a tuple has 2 to ${TUPLE_MAX} values, not ${items.length}`);
+    }
     if (c === '"') {
       const m = /^"(?:[^"\\]|\\.)*"/.exec(text.slice(i));
       if (!m) return fail("unfinished text");
@@ -142,11 +151,39 @@ export function fitsType(value: Value, type: Type, code: Code, resolve: (t: Type
     if (t.t !== "con") continue;
     if (t.id === STRING) { if (typeof v !== "string") return false; continue; }
     if (t.id === NUMBER || t.id === INT) { if (typeof v !== "bigint" && !(typeof v === "number" && (t.id === NUMBER || Number.isInteger(v)))) return false; continue; }
-    const def = code.nodes[t.id], td = def?.kind === "def" && def.body ? code.nodes[def.body] : undefined;
-    if (td?.kind !== "typedef" || !td.variants.length || td.interface || td.effect) continue;
+    const td = casesOf(code, t.id);
+    if (!td) continue;
     if (!data || !td.variants.includes(data.tag)) return false;
-    const subst = new Map(td.params.map((p, i) => [p, t.args[i]])), fields = (code.nodes[data.tag] as NodeOf<"variant">).fields;
-    data.fields.forEach((f, i) => { const ft = fields[i] && typeOfField(code, (code.nodes[fields[i]] as NodeOf<"field">).type, subst); if (ft) todo.push([f as Value, ft]); });
+    fieldTypes(code, td, t, data.tag).forEach((ft, i) => { if (ft && i < data.fields.length) todo.push([data.fields[i] as Value, ft]); });
   }
   return true;
+}
+// A type's own cases, where it is data.
+const casesOf = (code: Code, id: Id): NodeOf<"typedef"> | null => {
+  const def = code.nodes[id], td = def?.kind === "def" && def.body ? code.nodes[def.body] : undefined;
+  return td?.kind === "typedef" && td.variants.length && !td.interface && !td.effect ? td : null;
+};
+const fieldTypes = (code: Code, td: NodeOf<"typedef">, t: Type & { t: "con" }, variant: Id): (Type | null)[] => {
+  const subst = new Map(td.params.map((p, i) => [p, t.args[i]]));
+  return (code.nodes[variant] as NodeOf<"variant">).fields.map((f) => typeOfField(code, (code.nodes[f] as NodeOf<"field">).type, subst));
+};
+
+// A value just read, with the plain numbers where its type has a Float32
+// made ones: a Float32 shows as its number, so what a run shows reads back
+// (I4016). Written into the value given.
+export function withFloat32s(value: Value, type: Type, code: Code, resolve: (t: Type) => Type): Value {
+  const root = { fields: [value] as unknown[] }, todo: [{ fields: unknown[] }, number, Type][] = [[root, 0, type]];
+  const types = new Map<string, (Type | null)[]>();
+  while (todo.length) {
+    const [holder, at, open] = todo.pop()!, t = resolve(open), v = holder.fields[at] as Value;
+    if (t.t !== "con") continue;
+    if (t.id === FLOAT32_TYPE) { if (typeof v === "number" || typeof v === "bigint") holder.fields[at] = { tag: FLOAT32_V, fields: [Math.fround(Number(v))] }; continue; }
+    if (typeof v !== "object" || v === null || !("tag" in v) || !Array.isArray(v.fields)) continue;
+    const td = casesOf(code, t.id);
+    if (!td?.variants.includes(v.tag)) continue;
+    const key = `${v.tag} ${JSON.stringify(t)}`;
+    if (!types.has(key)) types.set(key, fieldTypes(code, td, t, v.tag));
+    types.get(key)!.forEach((ft, i) => { if (ft && i < v.fields.length) todo.push([v as { fields: unknown[] }, i, ft]); });
+  }
+  return root.fields[0] as Value;
 }

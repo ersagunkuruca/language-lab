@@ -11,6 +11,12 @@ import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Session } from "../mcp/session.ts";
+import { infer } from "../src/lang/infer.ts";
+import { loadProgram } from "../src/lang/load.ts";
+import { showValue, type Value } from "../src/lang/run.ts";
+import { trace } from "../src/lang/trace.ts";
+import { parseValue } from "../src/lang/values.ts";
+import { get } from "../src/model.ts";
 
 const trits = join(import.meta.dirname, "../examples/trits");
 const lab = join(import.meta.dirname, "../cli/ters.ts");
@@ -41,6 +47,18 @@ test("a match on an Int splits it by sign, with a Nat in each case", () => {
   // trits's odometer walks by the match.
   assert.match(s.view("walked"), /match d\n.*from\(k#\w+\) → stepped\(incremented, ts, k\)/);
   assert.match(s.eval("shown(walked(trits of(4), -7))"), /^= "−0" : Text$/m);
+});
+
+test("the values shown inside a match on an Int are the case's as written (I4015)", () => {
+  const p = loadProgram(trits), { code } = p, names = p.pres.names, info = infer(code, names, undefined, p.options);
+  const d = code.defs.find((d) => names[d] === "walked")!, m = get(code, get(code, get(code, d, "def").body!, "lambda").body, "match");
+  const ts = (parseValue("[level, up, down]", code, names) as { value: Value }).value;
+  for (const [given, arm, k] of [[0, 0, "zero"], [2, 0, "succ(succ(zero))"], [-1, 1, "zero"], [-3, 1, "succ(succ(zero))"]] as const) {
+    const t = trace(code, info, d, [ts, given]), [bound] = get(code, m.arms[arm], "arm").binds;
+    assert.equal(t.error, undefined);
+    assert.equal(showValue(t.values.get(bound)!, code, names), k);
+    assert.ok(t.values.has(m.arms[arm]) && !t.values.has(m.arms[1 - arm]));
+  }
 });
 
 test("trits's match on an Int runs alike evaluated, compiled and as defined", () => {

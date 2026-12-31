@@ -108,6 +108,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "entries of": "@2ucg4r9kivjv90bmpf9s0jmp97",
  "items of": "@i5c1pt4unvtl8ib8rer8neg2lj",
  "clifford exp": "@dsqcritfkvflm6de60bkt262ss",
+ "attempt": "@unfjip4h2nee7n6lfol4hj1d9c",
  "with state": "@go4eqh5o6pvomac0lnut74mvc3",
  "map": "@9902gjnadddgv3jrh6ir29nf4q",
  "flat map": "@h7nla8kekh6mepta8fskumeb6k",
@@ -136,6 +137,8 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "list tree size": "@9tr8nkpb80jja1s9st7gis58h7",
  "array length of": "@oq7cmip86uql4l57vvvt6lchaa",
  "list tree of list": "@b553mah4ocs7975ee8hlq561ho",
+ // Its items as a list again (compiler/src/round-trips.ts, I1613).
+ "items of list tree": "@p5abnthsha88b3pr857m69kci6",
  "empty tree": "@lk05v4r73jribg05qiim03a90j",
  // Items added to a set's tree: a page's view adds only new items (memo-calls.ts addedMemoFuncs, C354d).
  "set tree added all": "@4du5lh6blcc7vqgsvk4hou4sab",

@@ -4,7 +4,7 @@
 // drifts from its table (a "constant" cons that copies) fails here, before
 // the chooser trusts it.
 //
-// Times are the fastest of a few batches, and the bounds are loose: a job
+// Times are the fastest of some batches, and the bounds are loose: a job
 // claimed constant or logarithmic may grow at most 3× from n to 8n, and one
 // claimed linear or worse must grow at least 3× (8× expected). The chooser's
 // own cost for a cons onto a match's rest (represent.ts ontoField: the
@@ -31,25 +31,31 @@ const def = (n: string): Value => {
 const first = (x: unknown): Value => { for (const v of x as Iterable<Value>) return v; throw new Error("no answer"); };
 const call = (f: Value, ...a: Value[]) => first(r.call(f, ...a));
 
-// The fastest of 5 batches of `m` runs of job on a value of size n, in ms.
-function timeOf(make: (n: number) => Value, job: (v: Value, i: number) => unknown, n: number, m: number): number {
-  const v = make(n);
-  let best = Infinity;
-  for (let b = 0; b < 5; b++) {
-    const t = performance.now();
-    for (let i = 0; i < m; i++) job(v, i);
-    best = Math.min(best, performance.now() - t);
-  }
-  return best;
-}
-// How much a job's time grows from n to 8n.
-const growth = (make: (n: number) => Value, job: (v: Value, i: number) => unknown, n: number, m: number) =>
-  timeOf(make, job, 8 * n, m) / timeOf(make, job, n, m);
-
-function check(row: string, job: string, claimed: string, g: number) {
-  if (process.env.SHOW_GROWTH) console.log(row, job, claimed, g.toFixed(2));
+// Whether a job's time grows from n to 8n as its row claims. The fastest of
+// a few batches of `m` runs at each size, in processor time, so the wait while
+// another process has the processor isn't counted: by the clock a cons "grew
+// 5.6x" on one of CI's runs and 3.4x on another, where it grows 1.0x (I4021).
+// The two sizes in turn, so a slow spell falls on both; while they disagree
+// with the claim, more batches, since the fastest only gets nearer the job's
+// own time.
+const ROUNDS = 5, MOST = 40;
+function check<T>(row: string, job: string, claimed: string, make: (n: number) => T, run: (v: T, i: number) => unknown, n: number, m: number) {
   const flat = claimed === "1" || claimed === "log n";
-  assert.ok(flat ? g < 3 : g > 3, `${row}: ${job} is claimed ${claimed}, but grew ${g.toFixed(1)}× from n to 8n`);
+  const sizes = [n, 8 * n].map((k) => ({ v: make(k), best: Infinity }));
+  let g = NaN, k = 0;
+  const holds = () => (g = sizes[1].best / sizes[0].best, flat ? g < 3 : g > 3);
+  while (k < ROUNDS || (k < MOST && !holds())) {
+    for (const s of sizes) {
+      const t = process.cpuUsage();
+      for (let i = 0; i < m; i++) run(s.v, i);
+      const { user, system } = process.cpuUsage(t);
+      s.best = Math.min(s.best, user + system);
+    }
+    k++;
+  }
+  const ok = holds();
+  if (process.env.SHOW_GROWTH) console.log(row, job, claimed, g.toFixed(2), k);
+  assert.ok(ok, `${row}: ${job} is claimed ${claimed}, but grew ${g.toFixed(1)}× from n to 8n`);
 }
 const rep = (name: string, of?: string) => LIBRARY.reps.find((x) => x.name === name && (!of || Object.keys(x.cost).some((k) => names[k] === of)))!;
 const costOf = (row: ReturnType<typeof rep>, job: string) => Object.entries(row.cost).find(([k]) => (names[k] ?? k) === job)![1];
@@ -67,12 +73,11 @@ test("array of List and List as written: each job grows as its row says", () => 
     fold: [(a) => call(def("array fold"), a, () => [0], (_x: Value, _r: Value, s: Value) => [s]), 3],
     append: [(a) => call(def("array append"), a, a), 3],
   };
-  for (const [job, [run, m]] of Object.entries(jobs)) check("array of List", job, costOf(arr, job), growth(array, run, 2000, m));
+  for (const [job, [run, m]] of Object.entries(jobs)) check("array of List", job, costOf(arr, job), array, run, 2000, m);
   // A cons onto an array nobody else holds: each onto the newest version.
-  let newest = nil;
-  check("array of List", "cons", costOf(arr, "cons"), growth((n) => (newest = array(n)), (_a, i) => { newest = call(cons, i, newest); }, 2000, 2000));
+  check("array of List", "cons", costOf(arr, "cons"), (n) => ({ newest: array(n) }), (a, i) => { a.newest = call(cons, i, a.newest); }, 2000, 2000);
   // A cons onto a match's rest copies: the chooser counts it as the space.
-  check("array of List", "cons onto a match's rest", arr.cost.space, growth(array, (a, i) => call(cons, i, rest(a)), 2000, 30));
+  check("array of List", "cons onto a match's rest", arr.cost.space, array, (a, i) => call(cons, i, rest(a)), 2000, 30);
 
   // List as written: the prelude's own definitions on cons cells.
   const spec = rep("List as written");
@@ -82,7 +87,7 @@ test("array of List and List as written: each job grows as its row says", () => 
     append: [(l) => call(def("append"), l, l), 3],
     cons: [(l, i) => call(r.value(CONS), i, l), 20000],
   };
-  for (const [job, [run, m]] of Object.entries(lib)) check("List as written", job, costOf(spec, job), growth(nums, run, 2000, m));
+  for (const [job, [run, m]] of Object.entries(lib)) check("List as written", job, costOf(spec, job), nums, run, 2000, m);
 });
 
 test("the weight-balanced trees: lookups and changes grow as a logarithm, walks as n", () => {
@@ -90,11 +95,11 @@ test("the weight-balanced trees: lookups and changes grow as a logarithm, walks 
   const put = def("tree put"), at = def("tree value at"), add = def("set tree add"), has = def("set tree has");
   const tree = (n: number) => { let t = def("empty tree"); for (let i = 0; i < n; i++) t = call(put, t, (i * 7919) % n, i); return t; };
   const setOf = (n: number) => { let t = def("empty set tree"); for (let i = 0; i < n; i++) t = call(add, t, (i * 7919) % n); return t; };
-  check("tree of Map", "value at", costOf(map, "value at"), growth(tree, (t, i) => call(at, t, i % 1000), 1000, 2000));
-  check("tree of Map", "put", costOf(map, "put"), growth(tree, (t, i) => call(put, t, i % 1000, 0), 1000, 2000));
-  check("tree of Map", "keys of", costOf(map, "keys of"), growth(tree, (t) => call(def("tree keys"), t), 1000, 5));
-  check("tree of Set", "has item", costOf(set, "has item"), growth(setOf, (t, i) => call(has, t, i % 1000), 1000, 2000));
-  check("tree of Set", "add item", costOf(set, "add item"), growth(setOf, (t, i) => call(add, t, -1 - (i % 1000)), 1000, 2000));
+  check("tree of Map", "value at", costOf(map, "value at"), tree, (t, i) => call(at, t, i % 1000), 1000, 2000);
+  check("tree of Map", "put", costOf(map, "put"), tree, (t, i) => call(put, t, i % 1000, 0), 1000, 2000);
+  check("tree of Map", "keys of", costOf(map, "keys of"), tree, (t) => call(def("tree keys"), t), 1000, 5);
+  check("tree of Set", "has item", costOf(set, "has item"), setOf, (t, i) => call(has, t, i % 1000), 1000, 2000);
+  check("tree of Set", "add item", costOf(set, "add item"), setOf, (t, i) => call(add, t, -1 - (i % 1000)), 1000, 2000);
 });
 
 // C45: lists as trees by position. Every job on one end or one position
@@ -117,5 +122,5 @@ test("tree of List: changes by position grow as a logarithm, the fold as n log n
     // A fold whose cases don't read the rest: the items, walked (C75).
     "fold of items": [(t) => call(def("items of list tree"), t), 3],
   };
-  for (const [job, [run, m, n]] of Object.entries(jobs)) check("tree of List", job, costOf(row, job), growth(tree, run, n ?? 1000, m));
+  for (const [job, [run, m, n]] of Object.entries(jobs)) check("tree of List", job, costOf(row, job), tree, run, n ?? 1000, m);
 });

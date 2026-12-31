@@ -13,7 +13,7 @@ import { COMPLEX_V, LIBRARY, FIXED_V, FLOAT32_V, RATIO_V as RATIO } from "../src
 import { equal, runMain, showerFor, showValue, type Value } from "../src/lang/run.ts";
 import { BOOL, LIST, S, SHOW_ANY } from "../src/lang/std.ts";
 import { INT, NUMBER, STRING, type Type } from "../src/lang/types.ts";
-import { fitsType, parseValue } from "../src/lang/values.ts";
+import { fitsType, parseValue, withFloat32s } from "../src/lang/values.ts";
 const L = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name)!;
 
 
@@ -98,6 +98,17 @@ test("a Float32 reads back from its text as the Float32 it was, and shows", () =
   }
 });
 
+// A tuple reads back from its text, the items any values (I4012).
+test("a tuple reads back from its text", () => {
+  const code = base(LIBRARY.code), names = baseNames(LIBRARY.names);
+  for (const text of ["(7, 3)", '(-1, "a, (b)")', "[(3, 1), (5, 0)]", "((0, 0), [])", "some((1, true))", "(1, 2, 3, 4, 5, 6, 7, 8)"]) {
+    const r = parseValue(text, code, names);
+    assert.ok("value" in r, `${text} reads: ${"error" in r ? r.error : ""}`);
+    assert.equal(showValue(r.value, code, names), text);
+  }
+  for (const [text, error] of [["(1)", "a tuple has 2 to 8 values, not 1 at 1"], ["()", "a tuple has 2 to 8 values, not 0 at 1"], ["(1, 2", "expected ) at 6"]]) assert.deepEqual(parseValue(text, code, names), { error });
+});
+
 // A value typed for an input is one of the input's type, or Run says so
 // before running it (I4008: 2 for a Vec3 failed inside).
 test("a typed value fits its type, or doesn't", () => {
@@ -119,4 +130,20 @@ test("a typed value fits its type, or doesn't", () => {
     ["2", { t: "fn", params: [num], ret: num } as unknown as Type, false],
     ["[1, true]", list(open), true], ["2", open, true],
   ] as [string, Type, boolean][]) assert.equal(fits(text, t), want, `${text} for ${JSON.stringify(t)}`);
+});
+
+test("a Float32 reads from the number it shows as, inside data too (I4016)", () => {
+  const { code, names } = LIBRARY, con = (id: Id, ...args: Type[]): Type => ({ t: "con", id, args }), f32 = con(L("Float32"));
+  const back = (text: string, t: Type) => {
+    const r = parseValue(text, code, names);
+    assert.ok("value" in r, `${text} reads`);
+    const v = withFloat32s(r.value, t, code, (x) => x);
+    assert.ok(fitsType(v, t, code, (x) => x), `${text} is one`);
+    return v;
+  };
+  assert.deepEqual(back("0.1", f32), { tag: FLOAT32_V, fields: [Math.fround(0.1)] });
+  back("[0.1, 2]", con(LIST, f32));
+  assert.equal(back("0.1", con(NUMBER)), 0.1);
+  const text = parseValue('"a"', code, names) as { value: Value };
+  assert.equal(fitsType(withFloat32s(text.value, f32, code, (x) => x), f32, code, (x) => x), false);
 });

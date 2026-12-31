@@ -493,6 +493,22 @@ test("guarded corecursion: a stream's producer surely finishes, its consumer to 
   assert.ok(p.errors.some((m) => /node's rest|term's rest/.test(m)), p.errors.join("\n"));
 });
 
+// I2049: the case must be what the producer gives back. Handed to a function
+// or matched on at once, its field is run at once, so the call in it counts.
+test("a call kept in a field and run at once is a loop", () => {
+  const errors = (body: (k: Lang, n: Id, later: (x: Id) => Id, run: (b: Id) => Id, runIt: Id) => Id) => program((k) => {
+    const Later = k.type("Later", [], [["later", [["run", () => k.tfun([], k.tref(NUM))]]]]);
+    const run = (b: Id) => k.match(b, [{ variant: Later.v.later, names: ["f"], body: ([f]) => k.call(f) }]);
+    const runIt = k.def("run it"), again = k.def("again");
+    k.define(runIt, k.fn(["b"], run));
+    k.define(again, k.fn(["n"], (n) => body(k, n, (x) => k.call(Later.v.later, k.thunk(() => k.call(again, x))), run, runIt)));
+  }).errors.join("\n");
+  const said = /calls again, which might not finish, but run's type, \(\) -> Float64, wants one that surely finishes/;
+  assert.match(errors((k, n, later, _run, runIt) => k.call(runIt, later(n))), said);
+  assert.match(errors((_k, n, later, run) => run(later(n))), said);
+  assert.match(errors((k, n, later, _run, runIt) => k.let("b", later(n), (b) => k.call(runIt, b))), said);
+});
+
 // L224: a let's function is generic as a definition is; what it reads from
 // around it, and a let of anything else, keeps one type.
 test("a let's function is generic, as a definition is", () => {

@@ -95,7 +95,7 @@ let lastWhere: Code | null = null;
 
 // The program searched backwards last: asked again of the same one, its
 // check and what the search worked out of it are kept, by its code (I9004).
-let lastSearch: { key: string; code: Code } | null = null;
+let lastSearch: { key: string; code: Code; info: Info } | null = null;
 
 // What main first called each function with, in the program asked about last
 // (firstAsk.ts, I4001).
@@ -109,7 +109,7 @@ function reached(given: SentCode, names: Names, pins: Pins, main: Id, want: Id, 
   if (lastFirst?.key !== key) { const code = receivedCode(given); lastFirst = { key, code, info: infer(code, names), got: new Map(), copies: new Map(), whole: false }; }
   const f = lastFirst;
   if (f.got.has(want) || f.whole) return f;
-  const rest = runFrom(f.code, f.info, main, [], [NO_LIMIT, ms, ms], f.got, f.copies, { cut: false }, (l) => l === want, ms / PIECES);
+  const rest = runFrom(f.code, f.info, main, [], [NO_LIMIT, ms, ms], f.got, f.copies, { cut: false }, names, (l) => l === want, ms / PIECES);
   if (rest) for (const _ of rest);
   f.whole = !f.got.has(want);
   return f;
@@ -269,7 +269,7 @@ function answer(e: MessageEvent<Ask>) {
       const kept = new Map(files);
       const store: Store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); }, get length() { return kept.size; }, key: (i) => [...kept.keys()][i] ?? null };
       let end = 0;
-      const tr = trace(code, info, def, args, browserWorld(store, title, { log: () => {}, error: () => {} } as unknown as Console), () => { const now = performance.now(); if (!end) end = now + ms; else if (now > end) throw Object.assign(new OutOfSteps(), { message: slow }); }, copied);
+      const tr = trace(code, info, def, args, browserWorld(store, title, { log: () => {}, error: () => {} } as unknown as Console), () => { const now = performance.now(); if (!end) end = now + ms; else if (now > end) throw Object.assign(new OutOfSteps(), { message: slow }); }, copied, names);
       const show = shower(code, info, names);
       let algebras: ReturnType<typeof algebrasOf> | null = null;
       const kind = (v: Value): string | null => {
@@ -368,9 +368,16 @@ function answer(e: MessageEvent<Ask>) {
   // A function run backwards, searched to the end, or for a minute at
   // most (backSearch.ts).
   if ("backwards" in e.data) {
-    const { def, values, names } = e.data, until = Date.now() + 60000, key = JSON.stringify([e.data.code, names]);
-    if (lastSearch?.key !== key) lastSearch = { key, code: receivedCode(e.data.code) };
-    return post(searchBackwards(lastSearch.code, def, received(values), names, () => Date.now() > until));
+    const { def, values, names, pins } = e.data, until = Date.now() + 60000, key = askKey(e.data.code, names, pins, []);
+    // Checked as the page checks it, its types and the library's (I4018):
+    // left to the search, Constructions' times had no answer.
+    if (lastSearch?.key !== key) {
+      setDisplayNames(names);
+      setProgramPins(pins);
+      const code = receivedCode(e.data.code);
+      lastSearch = { key, code, info: infer(code, names) };
+    }
+    return post(searchBackwards(lastSearch.code, def, received(values), names, () => Date.now() > until, lastSearch.info));
   }
   const { code: given, names, pins, held, def, title, files, args, core, deny, stdin, replay, until } = e.data;
   const kept = new Map(files), wrote = new Map<string, string>();

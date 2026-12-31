@@ -712,6 +712,17 @@ test("a function generic over a number type runs backwards at Float64 when given
   assert.deepEqual([...relate(code, f, { [rate]: 1, out: 301 })].map((a) => a.values[net]), []);
 });
 
+// The same where the number is compared too, as tiles' apart: it said
+// "subtract is Int's here".
+test("a function that compares its number runs backwards from one that isn't whole (I4020)", () => {
+  const { code, named } = program((k) => {
+    const f = k.def("apart");
+    k.define(f, k.fn(["v"], (v) => k.if(k.call(ARITH.less, v, k.lit(0)), k.call(ARITH.sub, k.lit(0), v), v)));
+  });
+  const f = named("apart"), [v] = params(code, f);
+  assert.deepEqual([...relate(code, f, { out: 0.5 })].map((a) => a.values[v]).sort(), [-0.5, 0.5]);
+});
+
 // An Int's operation given a number that isn't whole refuses in Ters's
 // words, naming the operation, instead of the host's BigInt error.
 test("an Int operation run backwards from a number that isn't whole says so (I227)", () => {

@@ -10,7 +10,7 @@ import { CONS, FALSE, NIL, S, TRUE } from "../ters/src/lang/std.ts";
 import { STRING, type Type } from "../ters/src/lang/types.ts";
 import { seedArithmetic } from "../ters/src/lang/arith.ts";
 import { definedAs, resolvedFor, resolvedKnown, type Value } from "../ters/src/lang/run.ts";
-import { fitsType, parseValue } from "../ters/src/lang/values.ts";
+import { fitsType, parseValue, withFloat32s } from "../ters/src/lang/values.ts";
 import { typeName } from "./palette.ts";
 import type * as T from "./typed.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
@@ -228,7 +228,7 @@ export function seeds(host: SeedHost) {
       const pixel = body?.kind === "lambda" && body.params.length ? pixelSeed(main) : [];
       const runAt = (seed: string[]) => {
         const args = mainArgs(info, main, seed);
-        const rest = args && runFrom(doc().code, info, main, args, budget, got, copies, ran);
+        const rest = args && runFrom(doc().code, info, main, args, budget, got, copies, ran, pres().names);
         if (rest) for (const _ of rest);
       };
       if (pixel) {
@@ -274,7 +274,7 @@ export function seeds(host: SeedHost) {
     const got = new Map<Id, Value[]>(), copies = mainCopies.get(code) ?? new Map<Id, Id>();
     mainCopies.set(code, copies);
     const args = mainArgs(info, main, []);
-    const rest = args && runFrom(code, info, main, args, [MAIN_STEPS, MAIN_MS, HANDLERS_MS], got, copies, { cut: false });
+    const rest = args && runFrom(code, info, main, args, [MAIN_STEPS, MAIN_MS, HANDLERS_MS], got, copies, { cut: false }, pres().names);
     if (!rest) { warmed(code, got); return; }
     warming.set(code, { got, rest });
     const piece = () => {
@@ -315,7 +315,7 @@ export function seeds(host: SeedHost) {
       const copies = mainCopies.get(code) ?? new Map<Id, Id>();
       mainCopies.set(code, copies);
       const args = mainArgs(info, main, []);
-      rest = (args && runFrom(code, info, main, args, [LONG.steps, LONG.main, LONG.handlers], got, copies, cutOf(code))) || undefined;
+      rest = (args && runFrom(code, info, main, args, [LONG.steps, LONG.main, LONG.handlers], got, copies, cutOf(code), pres().names)) || undefined;
     }
     const ended = () => { longGoing.delete(code); longRuns.set(code, got); then(); };
     if (!rest) return ended();
@@ -341,12 +341,13 @@ export function seeds(host: SeedHost) {
     const t = p === "out" ? (def && info.subst.resolve(def).t === "fn" ? (info.subst.resolve(def) as { ret: Type }).ret : undefined) : info.typeOf.get(p);
     const z = t ? info.subst.resolve(t) : null;
     if (z?.t === "con" && z.id === STRING && !/^\s*"/.test(text)) return { value: text };
-    const r = parseValue(text, doc().code, pres().names);
+    const settled = (x: Type) => info.subst.resolve(x);
+    const read = parseValue(text, doc().code, pres().names), r = "value" in read && t ? { value: withFloat32s(read.value, t, doc().code, settled) } : read;
     // One that reads but isn't of the input's type, said here: run, it
     // failed inside with JavaScript's own error (I4008). A relation's answer
     // is true, that it holds, whatever its results are (I2045: rotate's).
     const body = p === "out" ? defBody(ui.def) : undefined, holds = body?.kind === "lambda" && !!body.results?.length;
-    return "value" in r && t && !holds && !fitsType(r.value, t, doc().code, (x) => info.subst.resolve(x)) ? { error: `takes ${typeName(info, t, pres().names)}` } : r;
+    return "value" in r && t && !holds && !fitsType(r.value, t, doc().code, settled) ? { error: `takes ${typeName(info, t, pres().names)}` } : r;
   }
 
   return { PASSED, mainCopies, pixelSeed, readPort, seeded, warmCalls };

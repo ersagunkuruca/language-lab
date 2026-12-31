@@ -3363,19 +3363,29 @@ function byPieces(code: Code, group: Id[], lambdaOf: (d: Id) => Node | null, isI
     return false;
   });
   const guardedLambda = (a: Id): boolean => { const l = code.nodes[a]; return l?.kind === "lambda" && mentions(a) && guarded(l.body); };
-  // Every call into the group behind such a field: nothing recurs now.
-  const eager = deep(function* (id: Id): Generator<Id, boolean, boolean> {
+  // A member's value with every call into the group behind such a field, so
+  // nothing recurs now. The case must be what the member gives back: given
+  // to a function or matched on here, its field may be run at once, as
+  // `again(n) = run it(later(() => again(n)))` does without end (I2049).
+  const lazy = deep(function* (id: Id): Generator<Id, boolean, boolean> {
     const n = code.nodes[id];
-    if (!n || !mentions(id)) return false;
-    if (n.kind === "ref") return true;
-    if (isCall(n) && code.nodes[n.fn]?.kind === "ref" && code.nodes[(code.nodes[n.fn] as NodeOf<"ref">).target]?.kind === "variant") {
-      for (const a of n.args) if (!guardedLambda(a) && (yield a)) return true;
-      return false;
+    if (!n || !mentions(id)) return true;
+    if (isCall(n)) {
+      const f = code.nodes[n.fn];
+      // A let's value isn't followed; what it is used in is.
+      if (f?.kind === "lambda") return !n.args.some(mentions) && (yield f.body);
+      if (f?.kind !== "ref" || code.nodes[f.target]?.kind !== "variant") return false;
+      for (const a of n.args) if (!guardedLambda(a) && !(yield a)) return false;
+      return true;
     }
-    for (const c of kids(n)) if (yield c) return true;
+    if (n.kind === "match") {
+      if (mentions(n.scrutinee)) return false;
+      for (const a of n.arms) if (!(yield (code.nodes[a] as NodeOf<"arm">).body)) return false;
+      return !n.otherwise || (yield n.otherwise);
+    }
     return false;
   });
-  if (group.every((d) => { const lam = lambdaOf(d); return lam?.kind === "lambda" && !eager(lam.body); })) return true;
+  if (group.every((d) => { const lam = lambdaOf(d); return lam?.kind === "lambda" && lazy(lam.body); })) return true;
   const graphs: CallGraph[] = [];
   for (const d of group) {
     const lam = lambdaOf(d);

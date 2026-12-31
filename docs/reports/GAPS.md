@@ -7478,6 +7478,21 @@ It is the largest regret measured so far (plotter's was 2 to 3 times).
 The fix belongs with C414's cost estimates: a job on a type is weighed by
 how often its own place runs, not by the type's largest value. (I1609)
 
+Closed (I1609): a measured run already recovers this loss. `ters decisions
+satchel --measure pack out.zip in`, on the first 20 KB of either file, takes one
+to two minutes and picks arrays and hash tables. With that, on main with I1610,
+I1611 and I3017 in, packing 1 MB takes, one worker, least of 2:
+
+| | text: native | JS | WASM | mixed: native | JS | WASM |
+|---|---|---|---|---|---|---|
+| as chosen | 1.74 s | 3.05 s | 4.29 s | 10.0 s | 14.8 s | 19.4 s |
+| as measured | 0.51 s | 1.14 s | 1.94 s | 0.97 s | 2.65 s | 2.45 s |
+
+Storing Lists and Maps by which can never meet was looked into: found for every
+program, and worth at most 1.25x here for Maps alone, so not built.
+[FLOW-GROUPS](../design/data/FLOW-GROUPS-2026-12-31.md) has what each program's
+groups would choose, and when to come back to it.
+
 **SA5. `State` kept by passing the rest where a cell would do.** Every bit
 read is a `get state` and a `put state`, and each keeps the rest of the
 program as a value to go on with. scalar.ts can keep `with state`'s state in
@@ -7525,6 +7540,11 @@ inputs that searches the stack of handlers: 25% of the profile. The handler
 is known here. Read and written directly, checking text goes from 0.70 to
 0.40 s and mixed from 0.80 to 0.65 s (on top of SA8). (I1612)
 
+Fixed (I1612): the state is one variable of the module, `state$`, holding
+the cell of the last `with state` begun; checking text goes from
+1.25 to 0.98 s of processor time and mixed stays at 1.7 s, measured with
+other work on the machine, less than the profile promised.
+
 **SA8. Bytes from an Array go through three lists.** `bytes of(items of
 array(out))` makes a list of the array, a tree of the list, a list of the
 tree and an array of that; `bytes of(map(range from(…), …))`, for a part of
@@ -7534,6 +7554,16 @@ the first alone natively from 0.27 to 0.22 s. The library has no way to say
 either directly. Two fixes: a pass that drops a List made and at once
 unmade, and in the library a part of some Bytes and the Bytes of an Array.
 The second is a question of taste for the library. (I1613)
+
+The pass is in (`round-trips.ts`): checking 1 MB, on one core, least of four:
+
+| | JavaScript | native | WebAssembly |
+| --- | ---: | ---: | ---: |
+| text | 1.23 to 0.87 s | 0.25 to 0.14 s | 1.01 to 0.64 s |
+| mixed | 1.47 to 1.14 s | 0.45 to 0.34 s | 1.74 to 1.33 s |
+
+What a part of some Bytes in the library would add, from the by-hand
+figures above: about 0.15 s of the 0.87 and 0.3 s of the 1.14.
 
 **SA9. Native: a wrapper of one call isn't joined into its loop.** `at(d,
 i)` is `byte at(d, i, 0)`, and `same run`, which compares two runs of bytes,

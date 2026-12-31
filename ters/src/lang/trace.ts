@@ -18,7 +18,9 @@ export const LEFT_TO_WAYS = "a field is left to its ways, picked where it is use
 import type { Code, Id, NodeOf } from "../model.ts";
 import { isCall, isUse } from "../model.ts";
 import type { Info } from "./infer.ts";
+import { INT_CASES } from "./int-cases-ids.ts";
 import { DEF_VALUE, makeRunner, type Data, type Runtime, type Value } from "./run.ts";
+import type { Names } from "../presentation.ts";
 
 export interface Trace { values: Map<Id, Value>; result?: Value; error?: { id: Id; message: string } }
 
@@ -32,9 +34,11 @@ export interface Trace { values: Map<Id, Value>; result?: Value; error?: { id: I
 // defaults to Float64's (BACKLOG I125). When the definition as written
 // fails on these values, each copy is tried, and the one that runs has its
 // values shown on the nodes it copies.
-export function trace(written: Code, info: Info, def: Id, args: Value[], world?: Runtime["world"], entered?: Runtime["entered"], copied = false): Trace {
+// `names`: the program's, for what the run writes out itself (`case name`,
+// `show any`): without them a case of its own is written as its id (I4019).
+export function trace(written: Code, info: Info, def: Id, args: Value[], world?: Runtime["world"], entered?: Runtime["entered"], copied = false, names?: Names): Trace {
   if (info.divergent.has(def) && !entered) return { values: new Map(), error: { id: def, message: "it might not finish, so it isn't run here" } };
-  const r = makeRunner(written, info, { print: () => {}, world, entered });
+  const r = makeRunner(written, info, { print: () => {}, world, entered, names });
   const own = traceOn(written, info, def, args, entered, r, null);
   if (!own.error || !copied) return own;
   const lam = (written.nodes[def] as NodeOf<"def">).body;
@@ -62,6 +66,14 @@ function traceOn(written: Code, info: Info, def: Id, args: Value[], entered: Run
     const owner = n.arms.length ? info.owner.get((code.nodes[n.arms[0]] as NodeOf<"arm">).variant) : undefined;
     const d = owner ? code.nodes[owner] : null;
     return d?.kind === "def" && !!d.body && !!(code.nodes[d.body] as { effect?: true }).effect;
+  };
+
+  // A match on an Int by its cases, from(n) and minus one minus(n), runs as a
+  // test of its sign (int-cases.ts): the case it is, as written (I4015).
+  const asCase = (v: Value, n: NodeOf<"match">): Data => {
+    if (typeof v !== "number" && typeof v !== "bigint" || !n.arms.some((a) => [INT_CASES.from, INT_CASES.minus].includes((code.nodes[a] as NodeOf<"arm">).variant))) return v as Data;
+    const below = v < 0, k = !below ? v : typeof v === "bigint" ? -1n - v : -1 - v;
+    return { tag: below ? INT_CASES.minus : INT_CASES.from, fields: [first(r.call(r.value(INT_CASES.natural), k), n.id)] } as Data;
   };
 
   const walk = (id: Id, env: Map<Id, Value>): Value => {
@@ -101,7 +113,7 @@ function traceOn(written: Code, info: Info, def: Id, args: Value[], entered: Run
         // effect, which only the evaluator can run with the handler around
         // it: the handler shows its result.
         if (handler(n)) { v = first(r.ev(id, env), id); break; }
-        const d = walk(n.scrutinee, env) as Data;
+        const d = asCase(walk(n.scrutinee, env), n);
         const arm = n.arms.map((a) => code.nodes[a] as NodeOf<"arm">).find((a) => a.variant === d.tag);
         if (!arm) { v = walk(n.otherwise!, env); break; }
         const inner = new Map(env);

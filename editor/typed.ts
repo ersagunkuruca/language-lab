@@ -638,7 +638,7 @@ export function readError(text: string, error: string, code: Code, names: Names,
         else if (c === "," && depth === 1) { parts.push(text.slice(from, j)); from = j + 1; }
       }
     }
-    const from = parts.find((p) => { const r = parseValue(p, code, names); return "error" in r && r.error === error; });
+    const from = parts.find((p) => { const r = parseValue(p, code, names, false); return "error" in r && r.error === error; });
     const tok = from !== undefined ? /^\s*(\S+)/.exec(from.slice(Number(at[1]) - 1))?.[1] : undefined;
     if (tok) return `${error.replace(/ at \d+$/, "")}: “${tok}” isn't read`;
   }
@@ -1727,7 +1727,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   const ownCase = named && fromLibrary(named) ? Object.keys(names).find((id) => names[id] === t && !fromLibrary(id) && code.nodes[id]?.kind === "variant" && !(code.nodes[id] as NodeOf<"variant">).fields.length) : undefined;
   if (ownCase) return { value: { tag: ownCase, fields: [] } as Value };
   if (named && !arith(named)) {
-    const v = LIBRARY.code.nodes[named]?.kind === "def" ? parseValue(t, code, names) : undefined;
+    const v = LIBRARY.code.nodes[named]?.kind === "def" ? parseValue(t, code, names, false) : undefined;
     if (!v || "error" in v || namesDef(v.value)) return meanings(named) ?? { ref: named };
   }
   // A number with its unit, 9.81 m/s², as the view prints it (L252): the
@@ -1756,7 +1756,7 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
     const rest = longer(n).reduce((x, m) => x.replace(word(m), " "), bare);
     return word(n).test(rest);
   });
-  const r = shadows ? { error: "a binder" } as const : parseValue(text, code, names);
+  const r = shadows ? { error: "a binder" } as const : parseValue(text, code, names, false);
   // A value naming a definition (`[styles, …]`, `some(save name)`) is
   // read as the code it is, a reference: as a value it pointed at
   // nothing (E187).

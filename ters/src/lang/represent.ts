@@ -19,7 +19,7 @@ import { notePieces, type Info } from "./infer.ts";
 import { CONS, COST, INT_OPS, JOBS, LIST, LITERAL_V, REPRESENTATION_V, S, TEXT_OPS, writtenItems } from "./std.ts";
 import { INT, NUMBER } from "./types.ts";
 import { COPIED_FROM, PRELUDE_DEFS } from "./prelude-ids.ts";
-import { add, compare, LADDER, NEVER, possible, steps, type Cost } from "./cost.ts";
+import { add, compare, compareWork, LADDER, NEVER, possible, steps, type Cost } from "./cost.ts";
 import { keptMap } from "../kept.ts";
 import { makeNodes } from "./make-nodes.ts";
 
@@ -383,6 +383,33 @@ export function uses(code: Code, entry: Id, reps: Representation[], absorbed = f
   return [...out];
 }
 
+// The jobs a node is, of the type the rows are for: what `uses` finds in a
+// definition, node by node in definition `def` (flow-groups.ts). One on a list just made is none.
+export function jobsAt(code: Code, reps: Representation[]): (id: Id, def: Id) => string[] {
+  const t = reps[0].of, variants = new Set(variantsOf(code, t)), costed = new Set(reps.flatMap((r) => Object.keys(r.cost)));
+  const fresh = new Set<Id>(), ontos = new Map<Id, string[]>(), looked = new Set<Id>();
+  let fieldOf: Map<Id, [Id, number]> | undefined;
+  // Each definition's, found when first asked for.
+  const lookIn = (d: Id) => {
+    if (looked.has(d)) return;
+    looked.add(d);
+    for (const x of freshUses(code, [d], reps)) fresh.add(x);
+    // Constructors given a field taken out of another value.
+    for (const id of subtree(code, d)) {
+      const n = code.nodes[id];
+      if (!isCall(n)) continue;
+      const c = code.nodes[n.fn], v = c?.kind === "ref" && variants.has(c.target) ? c.target : null;
+      if (v) n.args.forEach((a, i) => { const r = code.nodes[a], f = r?.kind === "ref" ? (fieldOf ??= fieldsOf(code, t, variants)).get(r.target) : undefined; if (f?.[0] === v && f[1] === i) (ontos.get(n.fn) ?? ontos.set(n.fn, []).get(n.fn)!).push(ontoField(v, i)); });
+    }
+  };
+  return (id, d) => {
+    const n = code.nodes[id], out: string[] = [];
+    if (n.kind === "ref" && (variants.has(n.target) || costed.has(n.target))) { lookIn(d); if (!fresh.has(id)) out.push(jobOf(code, n, costed)); out.push(...(ontos.get(id) ?? [])); }
+    if ((n.kind === "match" || n.kind === "fold") && armsOver(code, n, variants)) out.push(foldJob(code, n, t));
+    return out;
+  };
+}
+
 // The jobs of `uses` that run in a loop: inside a fold's arms, inside a
 // function given to another (map, keep, a fold of the library's), or in a
 // definition that calls itself, or reached from one of those (C63c). Each
@@ -620,8 +647,10 @@ const stepsAt = (order: string, n: number): number => {
 const FEWER = 4;
 // `only`: one group of the type's uses (map-groups.ts, C358): the jobs
 // referred to at its sites, and the rest that aren't references (a match).
-export function choose(code: Code, entry: Id, reps: Representation[], prefer?: (r: Representation) => boolean, opaque: Iterable<Id> = [], measured?: Measured, only?: { jobs: ReadonlySet<string>; referred: ReadonlySet<string> }): Choice {
-  const jobs = uses(code, entry, reps, true, opaque).filter((j) => !only || only.jobs.has(j) || !only.referred.has(j));
+// `found`: the jobs to choose by, each with whether it is in a loop, where
+// they were found another way (flow-groups.ts).
+export function choose(code: Code, entry: Id, reps: Representation[], prefer?: (r: Representation) => boolean, opaque: Iterable<Id> = [], measured?: Measured, only?: { jobs: ReadonlySet<string>; referred: ReadonlySet<string> }, found?: ReadonlyMap<string, boolean>): Choice {
+  const jobs = found ? [...found.keys()] : uses(code, entry, reps, true, opaque).filter((j) => !only || only.jobs.has(j) || !only.referred.has(j));
   const spec = reps.find((r) => r.type === r.of && !Object.keys(r.impl).length)!;
   // Building a v onto a field taken out of another value costs v's
   // constructor where the field is a value kept (the definition as
@@ -640,9 +669,16 @@ export function choose(code: Code, entry: Id, reps: Representation[], prefer?: (
   const costs = (r: Representation) => Object.fromEntries([...jobs, "space"].map((j) => [j, own(r, j) ?? onto(r, j) ?? own(spec, j) ?? "?"]));
   const step = (c: string): Cost => (LADDER.includes(c) ? steps(1, c) : NEVER);
   // A job in a loop runs about n times (C63c): one order up, n² at most.
-  const inLoop = looped(code, entry, reps, opaque);
+  const inLoop = found ? new Set([...found].flatMap(([j, l]) => (l ? [j] : []))) : looped(code, entry, reps, opaque);
   const times = (c: string) => (c === "1" ? "n" : c === "log n" ? "n log n" : LADDER.includes(c) ? "n²" : c);
-  const score = (r: Representation) => { const c = costs(r); return { jobs: add(...jobs.map((j) => step(inLoop.has(j) ? times(c[j]) : c[j]))), space: step(c.space) }; };
+  // `loop`: those in a loop alone. A job done once is on a value that a loop
+  // filled, so on no more items than the loop put in it, and mostly far
+  // fewer (a tally has a key for many updates). So at one order, what is
+  // done in loops is compared before what is done once (I3017).
+  const score = (r: Representation) => {
+    const c = costs(r), looping = add(...jobs.filter((j) => inLoop.has(j)).map((j) => step(times(c[j]))));
+    return { jobs: add(looping, ...jobs.filter((j) => !inLoop.has(j)).map((j) => step(c[j]))), loop: looping, space: step(c.space) };
+  };
   const took = new Map<Representation, number>();
   const costed = (r: Representation, j: string) => own(r, j) ?? onto(r, j) ?? own(spec, j);
   const mean = (j: string, k: number) => { const all = measured!.items.get(j); return all === undefined ? measured!.size : all / k; };
@@ -657,7 +693,7 @@ export function choose(code: Code, entry: Id, reps: Representation[], prefer?: (
   const exact = reps.filter((r) => !r.approximate);
   const pick = exact.toSorted((a, b) => {
     const [x, y] = [score(a), score(b)];
-    return compare(x.jobs, y.jobs) || compare(x.space, y.space) || Number(!!prefer?.(b)) - Number(!!prefer?.(a)) || Number(b === spec) - Number(a === spec);
+    return compareWork(x, y) || compare(x.space, y.space) || Number(!!prefer?.(b)) - Number(!!prefer?.(a)) || Number(b === spec) - Number(a === spec);
   })[0];
   const fewest = measured ? exact.filter((r) => possible(score(r).jobs)).reduce((a, r) => (ran(r) < ran(a) ? r : a), pick) : pick;
   const best = measured && ran(pick) > FEWER * ran(fewest) ? fewest : pick;

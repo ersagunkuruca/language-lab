@@ -28,10 +28,10 @@ const compiled = (name: string) => {
   return { chosen: (q as { chosen?: string[] }).chosen ?? [], ids, js: coreModule(lowerCore(q.code, q.info, q.names, [main]), "main", "rt.ts", "world.ts", undefined) };
 };
 
-// tally: a Map as a tree, then lists as arrays.
+// tally: a Map as a hash table, then lists as arrays.
 test("tally: two compiles keeping checks make the same program, and the second finds the choice's check kept", () => {
   const plain = compiled("tally");
-  assert.deepEqual(plain.chosen, ["Map as weight-balanced tree", "List as array of List"]);
+  assert.deepEqual(plain.chosen, ["Map as hash table", "List as array of List"]);
   const cache = new CheckCache(4000);
   cacheChecks(cache);
   try {

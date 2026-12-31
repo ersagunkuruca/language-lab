@@ -1239,7 +1239,7 @@ const { PASSED, mainCopies, pixelSeed, readPort, seeded, warmCalls } = seeds({
 
 // Run backwards (editor/backwards.ts, E228k).
 const { LIMIT, backwardsPanel, knownPorts, portText, runBackwards, stopSearch } = backwards({
-  doc: () => doc, ui, pres: () => pres(), render: () => render(), renderSide: () => renderSide(), commit, portsOfDef, returnsBool, seeded, pixelSeed, readPort, PASSED,
+  doc: () => doc, ui, pres: () => pres(), pins: () => heldPins?.all ?? doc.signatures ?? NO_PINS, render: () => render(), renderSide: () => renderSide(), commit, portsOfDef, returnsBool, seeded, pixelSeed, readPort, PASSED,
   traced: (info) => traced(info), working: (info) => traced(info)?.error?.message === WORKING, kindOf: (info, v) => kindOf(info, v), handledForArgs: (z) => handledForArgs(z), userCode, fnv,
 });
 
@@ -2513,14 +2513,14 @@ function boundedTrace(info: T.Info, args: Value[], later: (tr: Trace) => void): 
   }
   // Where there's no worker (a test's page), all of it here, as before.
   const here = typeof Worker === "undefined";
-  if (here && given && info.divergent.has(ui.def)) return trace(doc.code, info, ui.def, args, quietWorld(), undefined, !!copy);
+  if (here && given && info.divergent.has(ui.def)) return trace(doc.code, info, ui.def, args, quietWorld(), undefined, !!copy, pres().names);
   const stays = given && !flatten(args), quick = stays ? TRACE_MS : QUICK_MS;
   if (stays || !(given && info.divergent.has(ui.def))) {
     // Timed from its first step: what the runner makes first (the library's
     // arithmetic resolved, once a page, arith.ts) isn't the run's (I327:
     // choiceAction's fraction sum stopped at its first step, 3.4 s in).
     let end = 0;
-    const tr = trace(doc.code, info, ui.def, args, quietWorld(), () => { const now = performance.now(); if (!end) end = now + (here ? ms : quick); else if (now > end) throw Object.assign(new OutOfSteps(), { message: here ? says : QUICK }); }, !!copy);
+    const tr = trace(doc.code, info, ui.def, args, quietWorld(), () => { const now = performance.now(); if (!end) end = now + (here ? ms : quick); else if (now > end) throw Object.assign(new OutOfSteps(), { message: here ? says : QUICK }); }, !!copy, pres().names);
     if (tr.error?.message !== QUICK) return tr;
   }
   const sent = flatten(args);
