@@ -11,8 +11,9 @@ import { infer } from "../src/lang/infer.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { COMPLEX_V, LIBRARY, FIXED_V, FLOAT32_V, RATIO_V as RATIO } from "../src/lang/library.ts";
 import { equal, runMain, showerFor, showValue, type Value } from "../src/lang/run.ts";
-import { S, SHOW_ANY } from "../src/lang/std.ts";
-import { parseValue } from "../src/lang/values.ts";
+import { BOOL, LIST, S, SHOW_ANY } from "../src/lang/std.ts";
+import { INT, NUMBER, STRING, type Type } from "../src/lang/types.ts";
+import { fitsType, parseValue } from "../src/lang/values.ts";
 const L = (name: string) => LIBRARY.code.defs.find((d) => LIBRARY.names[d] === name)!;
 
 
@@ -95,4 +96,27 @@ test("a Float32 reads back from its text as the Float32 it was, and shows", () =
     const typed = parseValue(`float32(${x})`, code, names);
     assert.ok("value" in typed && equal(typed.value, v), `float32(${x}), typed`);
   }
+});
+
+// A value typed for an input is one of the input's type, or Run says so
+// before running it (I4008: 2 for a Vec3 failed inside).
+test("a typed value fits its type, or doesn't", () => {
+  const code = base(LIBRARY.code), names = baseNames(LIBRARY.names);
+  const con = (id: Id, ...args: Type[]): Type => ({ t: "con", id, args });
+  const num = con(NUMBER), list = (t: Type) => con(LIST, t), open: Type = { t: "var", id: -1 } as unknown as Type;
+  const fits = (text: string, t: Type) => {
+    const r = parseValue(text, code, names);
+    assert.ok("value" in r, `${text} reads`);
+    return fitsType(r.value, t, code, (x) => x);
+  };
+  for (const [text, t, want] of [
+    ["2", num, true], ["2.5", num, true], ['"a"', num, false], ["true", num, false],
+    ["2", con(INT), true], ["2.5", con(INT), false],
+    ['"a"', con(STRING), true], ["2", con(STRING), false],
+    ["true", con(BOOL), true], ["1", con(BOOL), false],
+    ["[]", list(num), true], ["[1, 2.5]", list(num), true], ["[1, true]", list(num), false], ["1", list(num), false],
+    ["[[1], [2, 3]]", list(list(num)), true], ["[[1], 2]", list(list(num)), false],
+    ["2", { t: "fn", params: [num], ret: num } as unknown as Type, false],
+    ["[1, true]", list(open), true], ["2", open, true],
+  ] as [string, Type, boolean][]) assert.equal(fits(text, t), want, `${text} for ${JSON.stringify(t)}`);
 });
