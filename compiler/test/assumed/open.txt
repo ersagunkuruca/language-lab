@@ -1,0 +1,19 @@
+# JavaScript keeps an array being changed in a local: loops that change it and call, slice, keep
+# or return it on the way.
+
+zero(arguments) = length(join all(arguments, ""))
+at(a, i) = first(item at(a, i), else 0)
+mod(a, b) = first(remainder(a, b), else 0)
+peek(a, i) = b = replace in array(a, i, 1000 + i); at(b, i)
+top(a, b, i, n, s) = if i = n then (a, b, s) else top(replace in array(a, mod(i, 5), at(b, i) + s), b, i + 1, n, s + at(a, i) + at(b, i))
+peeked(a, i, n, s) = if i = n then (a, s) else peeked(replace in array(a, i, s), i + 1, n, s + peek(a, i) + at(a, i + 1))
+older(a, i, n, old) = if i = n then join all(map(append(old, [a]), show), "") else older(replace in array(a, i, i * 11), i + 1, n, append(old, [a]))
+pushing(a, i, n, s) = if i = n then (a, s) else pushing(push(a, at(a, i) + 1), i + 1, n, s * 3 + at(a, i))
+sliced(a, i, n, s) = if i = n then (a, s) else sliced(replace in array(a, i, at(slice of array(a, 1, 4), i) + 5), i + 1, n, s * 3 + at(a, i) + at(slice of array(a, i, n), 1))
+swapped(a, b, i, n) = if i = n then (a, b) else swapped(replace in array(b, i, 7 + i), replace in array(a, i, 9 + at(b, i)), i + 1, n)
+crossed(a, b, i, n, s) = if i = n then (a, b, s) else crossed(a, replace in array(b, i, at(a, i) + at(b, i + 1)), i + 1, n, s + at(b, i) + peek(b, i))
+deep(a, i, n) = if n = 0 then first(item at(a, i), else 0) else deep(replace in array(a, i, n * 100), i, n - 1)
+calling(a, i, n, s) = if i = n then (a, s) else calling(a, i + 1, n, s + deep(a, i, 3) + first(item at(a, i), else 0))
+writing(a, i, n, s) = if i = n then (a, s) else writing(replace in array(a, i, i * 7), i + 1, n, s * 2 + deep(a, i, 2) + first(item at(a, i), else 0))
+fill(z, n) = array of(map(range(n), (x) => x * 3 + z))
+main(arguments) = z = zero(arguments); a = fill(z, 6); print(show(top(fill(z, 6), fill(z, 8), z, 8, 0)) ++ "\n" ++ show(top(a, a, z, 8, 0)) ++ "\n" ++ show(peeked(fill(z, 5), z, 6, 0)) ++ "\n" ++ older(fill(z, 4), z, 5, []) ++ "\n" ++ show(pushing(fill(z, 3), z, 9, 0)) ++ "\n" ++ show(sliced(fill(z, 6), z, 7, 0)) ++ "\n" ++ show(swapped(fill(z, 4), fill(z, 5), z, 5)) ++ "\n" ++ show(crossed(a, a, z, 7, 0)) ++ show(a) ++ show(calling(fill(z, 5), z, 6, 0)) ++ show(writing(fill(z, 5), z, 6, 0)))

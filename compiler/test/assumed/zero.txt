@@ -1,0 +1,9 @@
+# An Int's 0 is never -0: 0 made by a product or a negation, shown, compared, divided by and made
+# a Float64.
+
+from(a, n) = if n = 0 then a else from(a, n - 1)
+small(n) = first(remainder(n, 7), else 0)
+said(name, x) = name ++ " " ++ show(x) ++ "\n"
+times(n) = small(n) * (0 - 5)
+flipped(n) = 0 - small(n)
+main(arguments) = n = length(join all(arguments, "")); print(said("times", times(n)) ++ said("flipped", flipped(n)) ++ said("float", as float64(times(n)) * 0.5) ++ said("inverse", times(n) = 0) ++ said("under", divided or(1.0, as float64(times(n)), 7.0)) ++ said("found", first(value at(put(put(empty map, 0, 5), times(n), 6), 0), else 9)) ++ said("list", [times(n), flipped(n)]) ++ said("pair", tuple(times(n), 1) = tuple(0, 1)))
