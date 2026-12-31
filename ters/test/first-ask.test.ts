@@ -43,7 +43,7 @@ const rest = { ms: 60_000, slow: "too slow", copied: false, title: "t" };
 test("Liquid's lifted, past where the editor's look at main stops, is given its tank in the worker", async () => {
   const p = opened("liquid-page");
   // The editor's look: cut, without reaching it.
-  const got = new Map(), ran = { cut: false }, look = runFrom(p.code, infer(p.code, p.names), p.def("main"), [], [400_000, 100, 100], got, new Map(), ran);
+  const got = new Map(), ran = { cut: false }, look = runFrom(p.code, infer(p.code, p.names), p.def("main"), [], [400_000, 100, 100], got, new Map(), ran, p.names);
   if (look) for (const _ of look);
   assert.ok(ran.cut && !got.has(p.lam("lifted")));
   const r = await p.first("lifted");

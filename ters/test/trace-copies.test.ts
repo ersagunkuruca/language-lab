@@ -7,7 +7,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Lang } from "../src/lang/dsl.ts";
 import { infer } from "../src/lang/infer.ts";
-import { base, baseNames } from "../src/lang/load.ts";
+import { join } from "node:path";
+import { root } from "../src/io.ts";
+import { base, baseNames, loadProgram } from "../src/lang/load.ts";
+import { parseValue } from "../src/lang/values.ts";
 import { ARITH } from "../src/lang/std.ts";
 import { trace } from "../src/lang/trace.ts";
 import { showValue, type Value } from "../src/lang/run.ts";
@@ -31,4 +34,11 @@ test("values on the wires of a definition main runs at another number type", () 
   assert.equal(t.error, undefined);
   assert.equal(showValue(t.values.get(sum)!, code, names), showValue(t.result!, code, names));
   assert.match(showValue(t.result!, code, names), /2.*3/);
+});
+
+// `case name` in the clinic's `urgency line` wrote the id of `urgent` there.
+test("what a traced run writes out itself has the program's names (I4019)", () => {
+  const p = loadProgram(join(root, "examples/clinic-page")), names = p.pres.names, info = infer(p.code, names);
+  const line = p.own.defs.find((d) => names[d] === "urgency line")!, v = (text: string) => { const r = parseValue(text, p.code, names); assert.ok("value" in r, text); return r.value; };
+  assert.match(trace(p.code, info, line, [v("[]"), v("urgent")], undefined, undefined, false, names).result as string, /^urgent /);
 });
