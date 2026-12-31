@@ -23,6 +23,13 @@ const asks: { what: string; ask: string; inputs: string[]; gives: string; answer
   { what: "letters for the unknowns in an answer", ask: "values of(m)", inputs: ["m"], gives: "[1, 2]", answers: ["map of([tuple(a, 1), tuple(b, 2)]) if a < b"] },
   { what: "no letter that is an input's name", ask: "if b = 7 then values of(m) else []", inputs: ["m", "b"], gives: "[1, 2]", answers: ["map of([tuple(a, 1), tuple(c, 2)]) and 7 if a < c"] },
   { what: "a short function written out", ask: "keep(range from(x, x), (v) => v > 1)", inputs: ["x"], gives: "[]", answers: ["_ if keep(range from(x, x), (v) => v > 1) = []"] },
+  // attempt: the action ends with the value asked for, or it stops, which
+  // isn't searched for; these had no answer (I4017).
+  { what: "attempt, done", ask: 'attempt(if x > 3 then x else abort("low"))', inputs: ["x"], gives: "done(5)", answers: ["5"] },
+  { what: "attempt, done with what it can't be", ask: 'attempt(if x > 3 then x else abort("low"))', inputs: ["x"], gives: "done(2)", answers: [] },
+  { what: "attempt, refused", ask: "attempt(value or abort(x))", inputs: ["x"], gives: 'refused("low")', answers: ['_ if attempt(value or abort(x)) = refused("low")'] },
+  { what: "attempt, refused, the action known", ask: '(attempt(if x > 3 then x else abort(show(x))), x)', inputs: ["x"], gives: '(refused("2"), 2)', answers: ["2"] },
+  { what: "attempt, refused where it isn't", ask: '(attempt(if x > 3 then x else abort(show(x))), x)', inputs: ["x"], gives: '(refused("5"), 5)', answers: [] },
   { what: "a part of an item", ask: "sum(values of(m))", inputs: ["m"], gives: "3", answers: ["map of([tuple(a, 3)])", "map of([a, b]) if a.second + b.second = 3"] },
 ];
 
@@ -40,6 +47,7 @@ asks.forEach(({ what, ask, gives, answers }, i) => test(`left over: ${what}: ${a
   const found = searchBackwards(code, def(`ask ${i}`), { out }, names, () => ++n > 3_000 || Date.now() > until, info).answers;
   const said = found.slice(0, answers.length).map((a) => ids.map((p) => a.values[p].replace(/^_\d+$/, "_")).join(" and ") + (a.residual.length ? ` if ${a.residual.join("; ")}` : ""));
   assert.deepEqual(said, answers);
+  if (!answers.length) assert.equal(found.length, 0);
 }));
 
 // A waiting call's function can be a copy made for its types, which the

@@ -108,6 +108,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "entries of": "@2ucg4r9kivjv90bmpf9s0jmp97",
  "items of": "@i5c1pt4unvtl8ib8rer8neg2lj",
  "clifford exp": "@dsqcritfkvflm6de60bkt262ss",
+ "attempt": "@unfjip4h2nee7n6lfol4hj1d9c",
  "with state": "@go4eqh5o6pvomac0lnut74mvc3",
  "map": "@9902gjnadddgv3jrh6ir29nf4q",
  "flat map": "@h7nla8kekh6mepta8fskumeb6k",

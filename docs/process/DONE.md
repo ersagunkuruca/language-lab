@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4016 | A Float32 inside a value, as in Liquid's and Shapes', prints as a plain number, which typed back was refused: "takes Float32". A number is read as a Float32 where the type is one, inside data too (show-numbers.test.ts). | (this PR) |
+| I4017 | A result asked for through `attempt` always had "No answer", as in Mnist's `float32 of`. `done(v)` now asks for the action that ends with v; `refused(…)` isn't searched for and is left over, or checked where the action is known (left-over.test.ts). | (this PR) |
+| I4016 | A Float32 inside a value, as in Liquid's and Shapes', prints as a plain number, which typed back was refused: "takes Float32". A number is read as a Float32 where the type is one, inside data too (show-numbers.test.ts). | #4779 |
 | I4015 | Opening a definition that matches an Int by its cases, `from(n)` and `minus one minus(n)`, showed a JavaScript error under Run and no values, as Trits' `walked`: such a match runs as a test of the number's sign, and the walk that collects the values shown looked for a case. It takes the case as written (int-cases.test.ts). | #4778 |
 | I4014 | A function over an interface has the interface's operations only in the copies its uses make, so run backwards as written it failed: Break's `touch time` with a JavaScript error, `advance` with an internal id. It runs as each copy the values given fit, and where none does says that nothing given tells which type's it is (backwards-types.test.ts). | #4777 |
 | I4013 | "Left over" under Run was a raw JavaScript error, "Cannot read properties of undefined (reading 'body')", where the condition left calls a copy of a function made for its types, as in Break's `meet of` and Glider. It is written with the function's own name (left-over.test.ts). | #4776 |
