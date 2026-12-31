@@ -701,6 +701,32 @@ async function openInputs() {
   await p.close();
 }
 
+// A pair Run prints, (7, 3), can be given back (I4012): it said "expected a
+// value at 1".
+async function pairGiven() {
+  where = "a pair given as the result";
+  const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator(".nav-row", { hasText: "+ New definition" }).click();
+  await p.locator('[data-panel="node"]').click();
+  await p.locator("#f-def-name").fill("with next"); await p.locator("#f-def-inputs").fill("n");
+  await p.locator("button", { hasText: "Create" }).click();
+  await p.locator(".blocks-wrap .hole").first().click();
+  await p.locator(".palette .opt").first().waitFor({ timeout: 15000 });
+  await p.locator("#f-query").fill("(n, n + 1)"); await p.waitForTimeout(500); await p.keyboard.press("Enter"); await p.waitForTimeout(800);
+  for (const i of [1, 0]) { await p.locator('.port-row input[type="checkbox"]').nth(i).click(); await p.waitForTimeout(50); }
+  const result = p.locator('.port-row.known input[type="text"]').first();
+  await result.fill("(7, 8)"); await result.dispatchEvent("change"); await p.waitForTimeout(50);
+  const isSearch = (a: unknown) => !!a && typeof a === "object" && "backwards" in a;
+  const w = p.workers.filter((x) => x.asked.some(isSearch)).at(-1);
+  if (w) for (const m of await inWorker(w.asked.findLast(isSearch))) w.onmessage?.({ data: m });
+  await p.waitForTimeout(50);
+  const n = (await p.locator(".port-row").first().innerText()).replace(/\s+/g, " ").trim();
+  if (n !== "n7") errors.push(`${where}: given (7, 8), Run says ${n}: ${/The result:.{0,60}/.exec((await p.locator(".side").innerText()).replace(/\s+/g, " "))?.[0] ?? ""}`);
+  await p.close();
+}
+
 // The outline's `draw item` opened first (I9007): its example item is a row
 // of the page main draws, which the page's own buttons then delete, so the
 // value is copied as it's caught. Held as a view, it took the editor away.
@@ -1109,12 +1135,12 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, openInputs, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs"],
-  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
+  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];
 const grouped = GROUPS.flat();

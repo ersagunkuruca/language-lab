@@ -1,12 +1,13 @@
 // Example values, written the way showValue prints them: 3, -1.5, "text",
-// [1, 2, 3], true, circle(2), pair(1, "a"), −∞. A case is found by its name, so
+// [1, 2, 3], (1, "a"), true, circle(2), −∞. A case is found by its name, so
 // this is a presentation-level reader, for example inputs in the editor; it
 // never becomes code.
 
 import type { Code, Id, NodeOf } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { DEF_VALUE, toList, type Value } from "./run.ts";
-import { EXTENDED_V } from "./std.ts";
+import { EXTENDED_V, TUPLE_MAX } from "./std.ts";
+import { tupleVariant } from "./std-values.ts";
 import { FLOAT32_V, LIBRARY } from "./library.ts";
 import { INT, NUMBER, STRING, type Type } from "./types.ts";
 
@@ -41,7 +42,9 @@ function namesOf(code: Code, names: Names): Named {
   return got;
 }
 
-export function parseValue(text: string, code: Code, names: Names): { value: Value } | { error: string } {
+// `tuples` off: the Fill box reads a tuple as code (typed.ts), whose items
+// may be any expression.
+export function parseValue(text: string, code: Code, names: Names, tuples = true): { value: Value } | { error: string } {
   // Found only when the text names something: a number or a list of them doesn't.
   let found: Named | undefined;
   const known = () => (found ??= namesOf(code, names));
@@ -66,6 +69,12 @@ export function parseValue(text: string, code: Code, names: Names): { value: Val
     const c = text[i];
     if (c === undefined) return fail("expected a value");
     if (c === "[") { i++; return toList(list("]")); }
+    if (c === "(" && tuples) {
+      const at = i++, items = list(")");
+      if (items.length >= 2 && items.length <= TUPLE_MAX) return { tag: tupleVariant(items.length), fields: items };
+      i = at;
+      return fail(`a tuple has 2 to ${TUPLE_MAX} values, not ${items.length}`);
+    }
     if (c === '"') {
       const m = /^"(?:[^"\\]|\\.)*"/.exec(text.slice(i));
       if (!m) return fail("unfinished text");
