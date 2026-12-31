@@ -8136,7 +8136,7 @@ table's shares for JP3 to JP5, which came from loops written by hand:
 
 | cause | alone | with others |
 |---|---|---|
-| loops inside loops put into one function | greenhouse -18%, moths -6% | |
+| loops inside loops put into one function (**done, I3016**: greenhouse 3.83 to 3.14 s) | greenhouse -18%, moths -6% | |
 | JP3. a cell's number worked out as plain Ints and the list of cells opened once | greenhouse -4% | with the loops in one: greenhouse -26%, moths -13% |
 | JP4. a stone's masses kept with it | hail -9% at most | with JP5: hail -14% |
 | JP5. each touch changed where it is, the list left as it is | hail -6%, the items alone -3% | |
@@ -8145,6 +8145,16 @@ table's shares for JP3 to JP5, which came from loops written by hand:
 
 Moths' runs vary by 10% and more, so its two figures are rough. For moths
 the figure with JP3 only opens the list of cells.
+
+JP3 again, on top of the loops as I3016 prints them (least of 8 or 9): in
+greenhouse the list of cells opened once -2%, the cell's number with its four
+Ints asked about once -6%, both -9%; in moths the list alone -7%. Under a
+tenth, so not built.
+
+The round ends here (2026-12-31), with I3015 and I3016, one core, the least of
+six or twelve: glider 0.66 to 0.56 s, greenhouse 4.15 to 3.44 s, moths 1.42 to
+1.30 s, on a machine a tenth slower than in the table above. The other eleven
+timed programs are within 6% either way, as two builds of one text are. JP4 and JP5 are left.
 
 **Where this round ends (2026-12-30).** The same machine and hour, all with
 the same bytes out:

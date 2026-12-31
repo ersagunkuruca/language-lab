@@ -16,11 +16,15 @@
 //      the one there: some values kept, some swapped, some written,
 //      by the way taken, the older list at times read again (I3015,
 //      unchanged-columns.ts);
+//   m  loops called in a loop, one or two deep, which go round no times,
+//      leave early, write an array the loop around them has or keeps an
+//      older version of, and answer with one value or three (I3016,
+//      core-js.ts nestedLoop). All of them use the same names;
 //   n  counts and sums of counts near the overflow limits;
 //   f  Float64s going to infinity or NaN, sums of squares against a bound.
 // The evaluator's text is the meaning; compiled JavaScript, C and
 // WebAssembly must give the same. A program is 8 loops and some 70 calls,
-// about a minute. SEED=n runs another one, KINDS=a (or k, r, c, n, f) only that shape,
+// about a minute. SEED=n runs another one, KINDS=a (or k, r, c, m, n, f) only that shape,
 // TARGETS=compile (or native, wasi) only that target.
 //
 // Not a difference: a call the evaluator stops at and compiled code answers,
@@ -170,6 +174,32 @@ function program(seed: number, shapes: string): { defs: [string, string[], strin
       const part = (from: string) => `(match ${at(pick(["i", "k"]), from)}; (a, b, c, d) → ${pick(["a", "d", "a + d"])})`;
       defs.push([name, ["p", "i", "k", "n", "t"], `if n < 1 then ${said}(p, 9, show(t)) else (q = ${next}; ${name}(q, ${pick(["i + 1", "k"])}, ${pick(["k + 1", "k + 2", "i"])}, n - 1, first(remainder(t * 3 + ${part(chance(0.8) ? "q" : "p")}, 1000003), else 0)))`]);
       for (let c = 0; c < 9; c++) cases.push(`${name}(map(range(${pick(["1", "2", "5", "9"])}), ${first}), ${pick(["0", "1", "3"])}, ${pick(["0", "2", "4"])}, ${pick(["0", "1", "4", "9", "20"])}, 1)`);
+    } else if (kind === "m") {
+      const small = (e: string) => `first(remainder(${e}, ${pick(["1009", "1000003", "2 ^ 40"])}), else 0)`;
+      const at = (a: string) => `first(item at(${a}, ${pick(["i", "j", "n", "i + j"])}), else ${pick(["0", "7"])})`;
+      const cond = () => pick([`${at("p")} < ${at("q")}`, "x < 1.0", `first(remainder(i + n, ${pick(["2", "3"])}), else 0) = 0`, `${at("p")} = ${pick(["0", "3", "7"])}`]);
+      const num = (d: number) => small(int(["i", "j", "n", at("p"), at("q")], d));
+      const put = (a: string) => `replace in array(${a}, ${pick(["i", "j", "n"])}, ${num(1)})`;
+      const deeper = pick([1, 1, 2]), inner = (d: number) => `within ${d}${"abcdefgh"[f]}`, gives = Array.from({ length: deeper }, () => pick(["three", "three", "int", "float", "array"]));
+      // Loop d called, its answer named, and then `rest` of what it gave.
+      const called = (d: number, p: string, n: string, rest: (a: string, b: string, c: string) => string): string => {
+        const args = `${p}, ${pick(["q", "q", "p"])}, ${pick(["i", "j", "0", "i + 1"])}, ${pick(["j", "i", "1"])}, ${pick(["x", "x", "x * 0.5"])}, ${n}`, c = `${inner(d)}(${args})`;
+        return gives[d] === "three" ? `(match ${c}; (a, b, c) → ${rest("a", "b", "c")})` : gives[d] === "int" ? `(b = ${c}; ${rest("p", "b", "x")})` : gives[d] === "float" ? `(c = ${c}; ${rest("p", "i", "c")})` : `(a = ${c}; ${rest("a", "j", "x")})`;
+      };
+      const rounds = () => pick(["0", "1", "3", "n", "n - 1", "first(remainder(i + n, 4), else 0)", at("q").replace(/^/, "first(remainder(").replace(/$/, ", 5), else 0)")]);
+      for (let d = 0; d < deeper; d++) {
+        const answer = () => { const a = pick(["p", "p", "q", put("p")]), b = pick(["i", "j", num(1), "n"]), c = pick(["x", "x", "x + as float64(i)", "as float64(2)"]); return gives[d] === "three" ? `(${a}, ${b}, ${c})` : gives[d] === "int" ? b : gives[d] === "float" ? c : a; };
+        const go = (a: string, b: string, c: string) => `${inner(d)}(${pick([a, a, put(a)])}, q, ${pick(["i + 1", "i + 1", "j"])}, ${pick(["j + 1", small(`${b} + j`), small(`j * 3 + ${at("p")}`)])}, ${pick([c, `${c} * 0.5 + as float64(${at("p")})`])}, n - 1)`;
+        const step = () => (d && chance(0.85) ? `(${called(d - 1, "p", rounds(), go)})` : go("p", "i", "x"));
+        defs.push([inner(d), ["p", "q", "i", "j", "x", "n"], `if n < 1 then ${answer()} else ${chance(0.6) ? `if ${cond()} then ${chance(0.6) ? answer() : step()} else ` : ""}${step()}`]);
+      }
+      const kept = chance(0.4), H = () => (kept ? `${chance(0.5) ? `(if ${cond()} then append([p], held) else held)` : "append([p], held)"}` : "held");
+      const from = () => (kept && chance(0.3) ? "item at(held, first(remainder(i, 3), else 0), p)" : pick(["p", "p", "p", put("p")]));
+      const next = (a: string, b: string, c: string) => `${name}(${pick([a, a, a, put(a), "p"])}, ${pick(["q", "q", "q", a])}, ${pick(["i + 1", "i + 1", "j"])}, ${pick(["j + 1", small(b), small(`${b} + i`)])}, ${pick([c, c, `${c} * 0.5`])}, ${H()}, n - 1, first(remainder(t * 3 + ${b} + ${at(a)}, 1000003), else 0))`;
+      const once = () => `(${called(deeper - 1, from(), rounds(), (a, b, c) => next(a, b, c))})`;
+      const two = chance(0.3) ? `(${called(deeper - 1, from(), rounds(), (_a, b) => `(s = ${b}; ${called(pick([0, deeper - 1]), "p", rounds(), (a, b, c) => next(a, `(${b} + s)`, c))})`)})` : once();
+      defs.push([name, ["p", "q", "i", "j", "x", "held", "n", "t"], `if n < 1 then (p, q, j, x, t, held) else ${chance(0.4) ? `if ${cond()} then ${once()} else ` : ""}${two}`]);
+      for (let c = 0; c < 9; c++) cases.push(`y = ${pick([list("i"), "array of(map(range(12), (z) => z * 5))"])}; x = ${pick(["y", list("i"), list("i"), "array of(map(range(6), (z) => z))"])}; r = ${name}(x, y, ${pick(SMALL)}, ${pick(SMALL)}, as float64(${pick(["0.5", "2", "0 - 3"])}), ${pick(["[]", "[]", "[x]"])}, ${pick(["0", "1", "4", "9", "20"])}, 1); show(r)${chance(0.5) ? " ++ show(y) ++ show(x)" : ""}`);
     } else if (kind === "n") {
       const of = `entry ${"abcdefgh"[f]}`, fl = chance(0.65);
       const e = fl ? pick([() => `divided or(${pick(["1.0", "2.5"])}, as float64(${int(["i", "j"], 3)}), ${pick(["0.0", "100.0"])})`, () => `as float64(${int(["i", "j"], 3)}) * 0.5`, () => `abs(as float64(${int(["i", "j"], 2)}))`])() : int(["i", "j"], 3);

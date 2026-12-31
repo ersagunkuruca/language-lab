@@ -44,6 +44,16 @@ test("the greenhouse's neighbour sums go in and come back as parts (C387)", () =
   ir.funcs.forEach((f) => after(f.body));
 });
 
+test("the greenhouse's sums over the moths near one are one function, its loops one inside another (I3016)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "greenhouse-")), js = join(dir, "g.mjs");
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, "../../ters/cli/ters.ts"), "compile", join(import.meta.dirname, "../gaps/greenhouse"), "-o", js], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  // The rows and columns of cells about a moth's, and the moths in each: the
+  // last answers in the locals of the one around it, no register between.
+  const three = readFileSync(js, "utf8").split(/\n(?= {2}function )/).filter((f) => /\n {8}q\d+: \{[^]*\n {14}q\d+: \{/.test(f) && f.match(/for \(; ; \)/g)?.length === 3);
+  assert.ok(three.some((f) => !/ = p\$/.test(f)), three.map((f) => f.slice(0, 3000)).join("\n----\n"));
+});
+
 test("strings' FFT: a λ that always answers gives its complex number back as parts to the loop filling the items (C396)", () => {
   const dir = mkdtempSync(join(tmpdir(), "strings-")), js = join(dir, "s.mjs");
   const r = spawnSync(process.execPath, [join(import.meta.dirname, "../../ters/cli/ters.ts"), "compile", join(import.meta.dirname, "../gaps/strings"), "-o", js], { encoding: "utf8" });
