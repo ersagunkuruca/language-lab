@@ -7555,6 +7555,16 @@ either directly. Two fixes: a pass that drops a List made and at once
 unmade, and in the library a part of some Bytes and the Bytes of an Array.
 The second is a question of taste for the library. (I1613)
 
+The pass is in (`round-trips.ts`): checking 1 MB, on one core, least of four:
+
+| | JavaScript | native | WebAssembly |
+| --- | ---: | ---: | ---: |
+| text | 1.23 to 0.87 s | 0.25 to 0.14 s | 1.01 to 0.64 s |
+| mixed | 1.47 to 1.14 s | 0.45 to 0.34 s | 1.74 to 1.33 s |
+
+What a part of some Bytes in the library would add, from the by-hand
+figures above: about 0.15 s of the 0.87 and 0.3 s of the 1.14.
+
 **SA9. Native: a wrapper of one call isn't joined into its loop.** `at(d,
 i)` is `byte at(d, i, 0)`, and `same run`, which compares two runs of bytes,
 calls it twice a byte: 22% of the instructions on text. Marked to be inlined

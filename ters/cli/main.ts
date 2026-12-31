@@ -98,6 +98,7 @@ const { lateChecks } = compiles ? await import("../../compiler/src/late-checks.t
 const { checkedOnce } = compiles ? await import("../../compiler/src/checked-once.ts") : ({} as typeof import("../../compiler/src/checked-once.ts"));
 const { untaggedLoops, untaggedFunctions } = compiles ? await import("../../compiler/src/untagged-ints.ts") : ({} as typeof import("../../compiler/src/untagged-ints.ts"));
 const { earlyAnd } = compiles ? await import("../../compiler/src/early-and.ts") : ({} as typeof import("../../compiler/src/early-and.ts"));
+const { roundTrips } = compiles ? await import("../../compiler/src/round-trips.ts") : ({} as typeof import("../../compiler/src/round-trips.ts"));
 const { copiedArrays, writtenArrays } = compiles ? await import("../../compiler/src/written-arrays.ts") : ({} as typeof import("../../compiler/src/written-arrays.ts"));
 const { answering } = compiles ? await import("../../compiler/src/answering.ts") : ({} as typeof import("../../compiler/src/answering.ts"));
 const { rangeChoices, rangeArrays } = compiles ? await import("../../compiler/src/range-choices.ts") : ({} as typeof import("../../compiler/src/range-choices.ts"));
@@ -447,6 +448,7 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
     if (!process.env.NO_DEEP_LOOPS) deepLoops(lowered);
     // An array made a list only to be an array again is that array. Before
     // what is written in place is settled, since the copy is then not made.
+    if (!process.env.TERS_NO_ROUND_TRIPS) roundTrips(lowered);
     writtenArrays(lowered, true);
     copiedArrays(lowered);
     // The passes from here to columns read one holders() (sharedHolders).

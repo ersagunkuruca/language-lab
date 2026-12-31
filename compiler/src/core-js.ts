@@ -75,6 +75,7 @@ import { originalOf, PRELUDE_DEFS, typedOriginalOf, writtenAs } from "../../ters
 import { markZipped, zippedArrays } from "./zipped-arrays.ts";
 import { earlyAnd } from "./early-and.ts";
 import { copiedArrays, writtenArrays } from "./written-arrays.ts";
+import { roundTrips } from "./round-trips.ts";
 import { intArgs } from "./int-args.ts";
 import { ARRAY_RT, emptyArray, isArray, isDual, isTable, endsAsBefore, fails, keyList, kids, listSteps, mapKids, RT, isData, isFloat32, isFn, isRecord, lowerScalar, branchesIn, mapsFromBack, poolHeld, type AType, type CoreIR, type FType, type LType, type Op, type RType, type SExpr, type SFunc, type TType } from "./scalar.ts";
 import type { Type } from "../../ters/src/lang/types.ts";
@@ -1347,6 +1348,7 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
     if (!envSet("NO_SHARE")) shareCalls(ir);
     // An array of a written list made from its items, with no list between
     // (C196: agent's triangle corners, three points an array each call).
+    if (!envSet("TERS_NO_ROUND_TRIPS")) roundTrips(ir);
     writtenArrays(ir);
     copiedArrays(ir);
     // contracted's one pair of axes at Float64, several sums at once (C351a).
