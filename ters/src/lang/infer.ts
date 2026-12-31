@@ -1073,6 +1073,25 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       }
     }
   }
+  // An operation that gives back a function doing the same effect: a handler
+  // that answers it with one that asks again never ends, with no recursion
+  // to see (I2050). Such a function says Diverge itself, as a stream's field
+  // that may not finish does (L159); Koka finds its div the same way.
+  const doing = (tid: Id, seen: Set<Id>, through: (e: Id) => boolean): boolean => subtree(code, tid).some((t) => {
+    const n = code.nodes[t];
+    if (n?.kind === "tfun") return !(n.effects ?? []).includes(DIVERGE) && (n.effects ?? []).some(through);
+    return n?.kind === "tref" && isTypeDef(n.target) && !seen.has(n.target) && !!seen.add(n.target) && fieldTypes(n.target).some(({ type }) => doing(type, seen, through));
+  });
+  for (const def of typesSaid) {
+    if (!typedefOf(def)?.effect) continue;
+    const met = new Set<Id>();
+    // From an effect to those the functions its operations give back do.
+    const back = (e: Id): boolean => e === def || (isEffect(e) && !met.has(e) && !!met.add(e) && typedefOf(e)!.variants.some((v) => { const r = (code.nodes[v] as NodeOf<"variant">).returns; return !!r && doing(r, new Set(), back); }));
+    for (const v of typedefOf(def)!.variants) {
+      const r = (code.nodes[v] as NodeOf<"variant">).returns;
+      if (r && doing(r, new Set(), back)) err(v, `${nm(v)} gives back a function that does ${nm(def)}, which its handler can answer with one that asks again, so running it might not finish: add Diverge to that function's type, -[${nm(def)}, Diverge]->`);
+    }
+  }
 
   // An interface is a record of functions over its one type parameter.
   for (const def of typesSaid) {

@@ -509,6 +509,27 @@ test("a call kept in a field and run at once is a loop", () => {
   assert.match(errors((k, n, later, _run, runIt) => k.let("b", later(n), (b) => k.call(runIt, b))), said);
 });
 
+// I2050: with no recursion to see, a handler that answers `self` with a
+// function asking `self` again never ends. The operation's type says so.
+test("an operation that gives back a function doing the same effect says Diverge", () => {
+  const errors = (build: (k: Lang) => void) => program((k) => { build(k); }).errors;
+  const num = (k: Lang) => k.tref(NUM);
+  const named = (k: Lang, n: string) => k.code.defs.find((d) => k.names[d] === n)!;
+  const self = (say: boolean) => (k: Lang) => { k.effect("Self", [["self", [], () => k.tfun([num(k)], num(k), [named(k, "Self"), ...(say ? [DIVERGE] : [])])]]); };
+  assert.match(errors(self(false)).join("\n"), /^self gives back a function that does Self, .* add Diverge to that function's type, -\[Self, Diverge\]->$/);
+  assert.deepEqual(errors(self(true)), []);
+  // Through another effect and a record's field.
+  assert.match(errors((k) => {
+    const run = k.tfun([], num(k));
+    const Box = k.type("Box", [], [["box", [["go", () => run]]]]);
+    const ping = k.effect("Ping", [["ping", [], () => k.tref(Box.def)]]);
+    const pong = k.effect("Pong", [["pong", [], () => k.tfun([], num(k), [ping.def])]]);
+    k.code.nodes[run] = { ...get(k.code, run, "tfun"), effects: [pong.def] };
+  }).join("\n"), /ping gives back a function that does Ping/);
+  // One that does another effect is no loop.
+  assert.deepEqual(errors((k) => { const one = k.effect("One", [["one", [], () => num(k)]]); k.effect("Two", [["two", [], () => k.tfun([], num(k), [one.def])]]); }), []);
+});
+
 // L224: a let's function is generic as a definition is; what it reads from
 // around it, and a let of anything else, keeps one type.
 test("a let's function is generic, as a definition is", () => {
