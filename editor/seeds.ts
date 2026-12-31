@@ -343,8 +343,10 @@ export function seeds(host: SeedHost) {
     if (z?.t === "con" && z.id === STRING && !/^\s*"/.test(text)) return { value: text };
     const r = parseValue(text, doc().code, pres().names);
     // One that reads but isn't of the input's type, said here: run, it
-    // failed inside with JavaScript's own error (I4008).
-    return "value" in r && t && !fitsType(r.value, t, doc().code, (x) => info.subst.resolve(x)) ? { error: `takes ${typeName(info, t, pres().names)}` } : r;
+    // failed inside with JavaScript's own error (I4008). A relation's answer
+    // is true, that it holds, whatever its results are (I2045: rotate's).
+    const body = p === "out" ? defBody(ui.def) : undefined, holds = body?.kind === "lambda" && !!body.results?.length;
+    return "value" in r && t && !holds && !fitsType(r.value, t, doc().code, (x) => info.subst.resolve(x)) ? { error: `takes ${typeName(info, t, pres().names)}` } : r;
   }
 
   return { PASSED, mainCopies, pixelSeed, readPort, seeded, warmCalls };
