@@ -20,6 +20,7 @@ import { isCall, isUse } from "../model.ts";
 import type { Info } from "./infer.ts";
 import { INT_CASES } from "./int-cases-ids.ts";
 import { DEF_VALUE, makeRunner, type Data, type Runtime, type Value } from "./run.ts";
+import type { Names } from "../presentation.ts";
 
 export interface Trace { values: Map<Id, Value>; result?: Value; error?: { id: Id; message: string } }
 
@@ -33,9 +34,11 @@ export interface Trace { values: Map<Id, Value>; result?: Value; error?: { id: I
 // defaults to Float64's (BACKLOG I125). When the definition as written
 // fails on these values, each copy is tried, and the one that runs has its
 // values shown on the nodes it copies.
-export function trace(written: Code, info: Info, def: Id, args: Value[], world?: Runtime["world"], entered?: Runtime["entered"], copied = false): Trace {
+// `names`: the program's, for what the run writes out itself (`case name`,
+// `show any`): without them a case of its own is written as its id (I4019).
+export function trace(written: Code, info: Info, def: Id, args: Value[], world?: Runtime["world"], entered?: Runtime["entered"], copied = false, names?: Names): Trace {
   if (info.divergent.has(def) && !entered) return { values: new Map(), error: { id: def, message: "it might not finish, so it isn't run here" } };
-  const r = makeRunner(written, info, { print: () => {}, world, entered });
+  const r = makeRunner(written, info, { print: () => {}, world, entered, names });
   const own = traceOn(written, info, def, args, entered, r, null);
   if (!own.error || !copied) return own;
   const lam = (written.nodes[def] as NodeOf<"def">).body;

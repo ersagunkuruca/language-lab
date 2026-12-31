@@ -109,7 +109,7 @@ function reached(given: SentCode, names: Names, pins: Pins, main: Id, want: Id, 
   if (lastFirst?.key !== key) { const code = receivedCode(given); lastFirst = { key, code, info: infer(code, names), got: new Map(), copies: new Map(), whole: false }; }
   const f = lastFirst;
   if (f.got.has(want) || f.whole) return f;
-  const rest = runFrom(f.code, f.info, main, [], [NO_LIMIT, ms, ms], f.got, f.copies, { cut: false }, (l) => l === want, ms / PIECES);
+  const rest = runFrom(f.code, f.info, main, [], [NO_LIMIT, ms, ms], f.got, f.copies, { cut: false }, names, (l) => l === want, ms / PIECES);
   if (rest) for (const _ of rest);
   f.whole = !f.got.has(want);
   return f;
@@ -269,7 +269,7 @@ function answer(e: MessageEvent<Ask>) {
       const kept = new Map(files);
       const store: Store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); }, get length() { return kept.size; }, key: (i) => [...kept.keys()][i] ?? null };
       let end = 0;
-      const tr = trace(code, info, def, args, browserWorld(store, title, { log: () => {}, error: () => {} } as unknown as Console), () => { const now = performance.now(); if (!end) end = now + ms; else if (now > end) throw Object.assign(new OutOfSteps(), { message: slow }); }, copied);
+      const tr = trace(code, info, def, args, browserWorld(store, title, { log: () => {}, error: () => {} } as unknown as Console), () => { const now = performance.now(); if (!end) end = now + ms; else if (now > end) throw Object.assign(new OutOfSteps(), { message: slow }); }, copied, names);
       const show = shower(code, info, names);
       let algebras: ReturnType<typeof algebrasOf> | null = null;
       const kind = (v: Value): string | null => {

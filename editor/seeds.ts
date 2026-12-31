@@ -228,7 +228,7 @@ export function seeds(host: SeedHost) {
       const pixel = body?.kind === "lambda" && body.params.length ? pixelSeed(main) : [];
       const runAt = (seed: string[]) => {
         const args = mainArgs(info, main, seed);
-        const rest = args && runFrom(doc().code, info, main, args, budget, got, copies, ran);
+        const rest = args && runFrom(doc().code, info, main, args, budget, got, copies, ran, pres().names);
         if (rest) for (const _ of rest);
       };
       if (pixel) {
@@ -274,7 +274,7 @@ export function seeds(host: SeedHost) {
     const got = new Map<Id, Value[]>(), copies = mainCopies.get(code) ?? new Map<Id, Id>();
     mainCopies.set(code, copies);
     const args = mainArgs(info, main, []);
-    const rest = args && runFrom(code, info, main, args, [MAIN_STEPS, MAIN_MS, HANDLERS_MS], got, copies, { cut: false });
+    const rest = args && runFrom(code, info, main, args, [MAIN_STEPS, MAIN_MS, HANDLERS_MS], got, copies, { cut: false }, pres().names);
     if (!rest) { warmed(code, got); return; }
     warming.set(code, { got, rest });
     const piece = () => {
@@ -315,7 +315,7 @@ export function seeds(host: SeedHost) {
       const copies = mainCopies.get(code) ?? new Map<Id, Id>();
       mainCopies.set(code, copies);
       const args = mainArgs(info, main, []);
-      rest = (args && runFrom(code, info, main, args, [LONG.steps, LONG.main, LONG.handlers], got, copies, cutOf(code))) || undefined;
+      rest = (args && runFrom(code, info, main, args, [LONG.steps, LONG.main, LONG.handlers], got, copies, cutOf(code), pres().names)) || undefined;
     }
     const ended = () => { longGoing.delete(code); longRuns.set(code, got); then(); };
     if (!rest) return ended();

@@ -125,7 +125,7 @@ function* exploring(page: Value, over: () => boolean, started: () => void): Gene
 // they run. `ran.cut` says whether time or steps ran out anywhere, so a
 // longer run may reach more; `first` is told of each function as it's
 // reached, and ends the run by answering true.
-export function runFrom(code: Code, info: T.Info, main: Id, args: Value[], [steps, mainMs, handlersMs]: number[], got: Map<Id, Value[]>, copies: Map<Id, Id>, ran: { cut: boolean }, first?: (l: Id) => boolean, slice = SLICE_MS): Generator<void> | undefined {
+export function runFrom(code: Code, info: T.Info, main: Id, args: Value[], [steps, mainMs, handlersMs]: number[], got: Map<Id, Value[]>, copies: Map<Id, Id>, ran: { cut: boolean }, names: Names, first?: (l: Id) => boolean, slice = SLICE_MS): Generator<void> | undefined {
   let end = performance.now() + mainMs, stop = false;
   // A function main made (newton's slope) keeps this hook: called
   // later, from a helper's own Run, it is no longer main's run (I78).
@@ -142,7 +142,7 @@ export function runFrom(code: Code, info: T.Info, main: Id, args: Value[], [step
         // can be gone by the time it's shown (I9007).
         if (!got.has(l)) { got.set(l, args.map((a) => plainValue(a, LIST_SHAPE))); if (copy !== l) copies.set(l, copy); if (first?.(l)) stop = true; }
         if (over()) { ran.cut = true; throw new OutOfSteps(); }
-      });
+      }, false, names);
       // A page's views run later, as it's drawn: draw it once here, so
       // what they call has values too (I29 b).
       // Its first drawing a piece too (I189: Spacetime's page drew its views
