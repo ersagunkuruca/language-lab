@@ -18,11 +18,12 @@ import type * as T from "./typed.ts";
 // edit in a box (Liquid's tank of 131,072 grains, about 7 MB). A definition
 // passed in (newton's f) reads as its name (values.ts).
 const LONG_TEXT = 10_000;
-export function argText(v: Value, code: Code, names: Names): string | null {
+// `exact`: with every digit of a fraction, not the ten shown (I4026).
+export function argText(v: Value, code: Code, names: Names, exact = false): string | null {
   const d = definedAs(v);
   if (d) return names[d] ?? d;
   if (typeof v === "function") return null;
-  const t = showValue(v, code, names, false, undefined, { left: LONG_TEXT + 1 });
+  const t = showValue(v, code, names, false, undefined, { left: LONG_TEXT + 1, exact });
   return t.length > LONG_TEXT ? null : t;
 }
 

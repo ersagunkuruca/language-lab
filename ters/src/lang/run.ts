@@ -2234,7 +2234,8 @@ export const definedAs = (v: Value): Id | undefined => (typeof v === "function" 
 // left are skipped, so the start of a big value costs no more than a small
 // one (I9005). It ends at 0 or under where the text may stop short, and
 // that many characters from its start are as the whole text has them.
-export type Room = { left: number };
+// `exact`: every digit of a fraction, for a text read back as the value.
+export type Room = { left: number; exact?: boolean };
 export function showerFor(code: Code, info: Info, names: Names): (v: Value, asNumber?: boolean, room?: Room) => string {
   const shown = makeRunner(code, info, { print: () => {}, names }).shown;
   return (v, asNumber = false, room) => showValue(v, code, names, asNumber, shown, room);
@@ -2248,7 +2249,7 @@ export function showValue(v: Value, code: Code, names: Names, asNumber = false, 
   };
   if (shown && typeof v === "object" && v !== null && typeof v !== "function" && "tag" in v) { const t = shown(v); if (t !== undefined) return leaf(t); }
   if (typeof v === "bigint") return leaf(String(v));
-  if (typeof v === "number") return leaf(v - v === 0 ? floatText(v) : overflowed());
+  if (typeof v === "number") return leaf(v - v !== 0 ? overflowed() : room?.exact ? (Object.is(v, -0) ? "-0" : String(v)) : floatText(v));
   if (typeof v === "string") return leaf(JSON.stringify(v));
   if (typeof v === "function") return leaf(nodeOf(v) ? "<cell>" : "<function>");
   if (v.tag === ARRAY_TAG) return `array [${parts(v.fields.slice(1) as Value[])}]`;
