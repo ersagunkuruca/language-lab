@@ -7478,6 +7478,12 @@ It is the largest regret measured so far (plotter's was 2 to 3 times).
 The fix belongs with C414's cost estimates: a job on a type is weighed by
 how often its own place runs, not by the type's largest value. (I1609)
 
+Looked into (I1609, step 1): which Lists and Maps can never meet is now
+found for any program (`compiler/gaps/flow-groups.ts`), and it does split satchel's
+Maps as they should be. Nothing is stored otherwise yet. What each program's
+groups would choose, and what that is worth, is in
+[FLOW-GROUPS](../design/data/FLOW-GROUPS-2026-12-31.md).
+
 **SA5. `State` kept by passing the rest where a cell would do.** Every bit
 read is a `get state` and a `put state`, and each keeps the rest of the
 program as a value to go on with. scalar.ts can keep `with state`'s state in
