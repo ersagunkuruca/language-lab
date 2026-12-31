@@ -1,0 +1,11 @@
+# Copies of an array kept as bytes: numbers just past 255 and below 0 put in, and arrays read
+# again after they were changed.
+
+zero(arguments) = length(join all(arguments, ""))
+all of(a) = show(a) ++ "\n"
+filled(n, x) = array of(copies(n, x))
+wrote(a, i, x) = replace in array(a, i, x)
+both(a, i, x) = b = wrote(a, i, x); (c = wrote(a, i + 1, x); (a, b, c, wrote(b, i, 0 - x)))
+again(a) = l = items of array(a); (b = array of(l); (c = replace in array(b, 0, 77); (l, a, c, b)))
+written(x) = l = [1, 2, 3]; (a = array of([1, 2, 3]); (b = replace in array(a, x, 9); (a, b, array of([1, 2, 3]), l, replace at(l, x, 8), l)))
+main(arguments) = n = zero(arguments); print(all of(map([0 - 3, n, 1, 16, 20], (k) => filled(k, 7))) ++ all of(map([0, 255, 256, 0 - 1, 2 ^ 48, 2 ^ 64], (x) => both(filled(n + 18, x), n + 2, 300))) ++ all of(both(filled(20, 200), 19, 5)) ++ all of(both(filled(20, 200), 0 - 1, 5)) ++ all of(both(filled(20, 200), 2 ^ 32, 5)) ++ all of(both(filled(20, 200), 2 ^ 64, 5)) ++ all of(again(filled(n + 17, 3))) ++ all of(again(array of([1, 2 ^ 65, 3]))) ++ all of(map([n, 1, 2, 3, 0 - 1], written)) ++ all of(map([n, 1], written)))

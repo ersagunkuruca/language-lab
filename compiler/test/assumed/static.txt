@@ -1,0 +1,12 @@
+# A value written out whole is laid down once: it is changed, kept and compared, and must say the
+# same the next time.
+
+type Box = box(a: Array Int, t: Text, l: List Int, m: Map Int Int)
+zero(arguments) = length(join all(arguments, ""))
+start(z) = box(array of([1, 2, 3]), "a", [1, 2, 3], put(empty map, 1, 1))
+stepped(b, i) = box(replace in array(b.a, i, 9), b.t ++ "b", replace at(b.l, i, 8), put(b.m, i, 7))
+said(b) = show(b.a) ++ b.t ++ show(b.l) ++ show(first(value at(b.m, 1), else 0)) ++ show(map size(b.m)) ++ "\n"
+loop(b, n) = if n = 0 then b else loop(stepped(b, first(remainder(n, 4), else 0)), n - 1)
+rows(n) = array of([array of([1, 2]), array of([3, 4])])
+set(rs, i, x) = r = first(item at(rs, i), else array of([0])); (rs2 = replace in array(rs, i, replace in array(r, 0, x)); (r, rs2, rs))
+main(arguments) = z = zero(arguments); b = start(z); c = loop(b, 5); d = loop(b, 2); print(said(b) ++ said(c) ++ said(d) ++ said(start(z)) ++ said(stepped(start(z), z)) ++ said(start(z)) ++ show(set(rows(z), z, 9)) ++ show(set(rows(z), z + 1, 9)) ++ show(rows(z)) ++ show(set(rows(z), 5, 9)))

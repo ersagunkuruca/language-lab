@@ -1,0 +1,26 @@
+# A Map in a record is changed in place only where nobody else holds it: older records kept, two
+# sides that are one Map, a search that changes one and then has no answer.
+
+type Side = left | right
+type Shop = shop(a: Map Int Int, b: Map Int Int, t: Map Text Int, hs: List (Map Int Int), n: Int)
+zero(arguments) = length(join all(arguments, ""))
+side(s, k) = match k
+  left → s.a
+  right → s.b
+with side(s, k, m) = match k
+  left → shop(m, s.b, s.t, s.hs, s.n + 1)
+  right → shop(s.a, m, s.t, s.hs, s.n + 1)
+add(s, k, i, x) = with side(s, k, put(side(s, k), i, x))
+snap(s) = shop(s.a, s.b, s.t, append([s.a], s.hs), s.n)
+both(s, i) = m = put(s.a, i, 1); shop(m, m, s.t, s.hs, s.n)
+name(s, i) = shop(s.a, s.b, put(s.t, "k" ++ show(i), i), s.hs, s.n)
+empty shop(n) = shop(empty map, empty map, empty map, [], n)
+go(s, n) = if n = 0 then s else go(turn(s, first(remainder(n, 6), else 0), n), n - 1)
+turn(s, r, n) = if r = 0 then snap(s) else if r = 1 then both(s, n) else if r = 2 then name(s, n) else if r = 3 then add(s, right, n, n) else add(s, left, r, n)
+said map(m) = show(map size(m)) ++ ":" ++ join all(map(range(8), (i) => show(first(value at(m, i), else 0 - 1)) ++ ","), "")
+said(s) = said map(s.a) ++ " " ++ said map(s.b) ++ " " ++ show(map size(s.t)) ++ show(first(value at(s.t, "k2"), else 0 - 1)) ++ " " ++ join all(map(s.hs, said map), ";") ++ " " ++ show(s.n) ++ "\n"
+tried(m, i) = first((m2 = put(m, i, 9); if first(value at(m2, i + 1), else 0) = 5 then m2 else first where none(m2)), else m)
+first where none(m) = if map size(m) = 99 then m else one of([])
+searched(z) = m = put(put(empty map, 1, 4), 2, 5); show(map([z, 1, 2, 3], (i) => said map(tried(m, i)))) ++ said map(m)
+held(z) = m = put(empty map, z, 1); f = (i) => first(value at(m, i), else 7); (m2 = put(m, 1, 2); (m3 = remove key(m2, z); show(f(1)) ++ said map(m2) ++ said map(m3) ++ said map(m) ++ show(f(0))))
+main(arguments) = z = zero(arguments); s = go(empty shop(z), 14); (t = go(s, 7); print(said(s) ++ said(t) ++ said(go(s, 3)) ++ said(s) ++ searched(z) ++ "\n" ++ held(z)))
