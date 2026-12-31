@@ -7503,6 +7503,12 @@ on text and from 6.2 to 3.3 s on mixed. The rule is there so that nobody
 writes into the kept one. The fix: ask it of the constant, whether it can
 reach a place that writes, not of its type. (I1611)
 
+Fixed (I1611): each such definition is asked whether anything written in place
+could reach it (`owned-arrays.ts` `keptConstants`), and one that nothing reaches is
+kept. With SA4's measured choice, packing 1 MB in JavaScript goes from 8.5 to
+1.2 s on text and from 6.9 to 3.6 s on mixed, the same archive. WebAssembly has
+the same rule now, and its times didn't change (2.0 and 2.5 s).
+
 **SA7. JavaScript looks for the handler at every operation.** After SA5,
 `get state` and `put state` still go through a function of any number of
 inputs that searches the stack of handlers: 25% of the profile. The handler

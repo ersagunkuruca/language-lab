@@ -184,7 +184,9 @@ function answers(e: SExpr): SExpr[] {
 
 // The new answer a function may have, from its first answer that says.
 function shapeOf(g: SFunc, own?: Set<number>): Fresh | undefined {
-  if (g.multi) return undefined;
+  // Nor a definition worked out once and kept (owned-arrays.ts keptConstants): its
+  // array is the one every other naming of it gets (I1611).
+  if (g.multi || (g.value && g.fresh !== true)) return undefined;
   const push = (e: SExpr) => { const v = last(e); return (v.k === "rt" && PUSH.test(v.fn)) || (v.k === "local" && !!own?.has(v.i)); };
   for (const v of answers(g.body)) {
     if (push(v)) return "whole";

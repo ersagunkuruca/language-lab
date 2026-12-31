@@ -1182,14 +1182,11 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
   // either: a push writes only a slot no other view has taken, and
   // replace at copies (wasm-rt.ts ARRAYS); a table read by position was
   // made again for every read.
-  // But not an array of a type written in place (owned-arrays.ts): each
-  // naming gives a new one, as one-holder.ts reads it (G3f: the moths'
+  // But not an array written in place where it is named
+  // (owned-arrays.ts keptConstants, I1611): each naming gives a new one (G3f: the moths'
   // `empty grid`, filed into every tick).
-  const written = new Set<number>();
-  const writes = (e: SExpr): void => { if (e.k === "rt") { const m = /^array\.(replaceOwned|pushFrontOwned|pushOwned)\.a(\d+)$/.exec(e.fn); if (m) written.add(Number(m[2])); } kids(e).forEach(writes); };
-  funcs.forEach((f) => writes(f.body));
   const kept = new Map<number, number>();
-  funcs.forEach((f, i) => { if (f.value && !f.params.length && !f.partial && !f.spends && (f.result === "text" || isRecord(f.result) || isData(f.result) || (isArray(f.result) && (!written.has(f.result.index) || emptyArray(f.body))))) kept.set(i, keptG + kept.size); });
+  funcs.forEach((f, i) => { if (f.value && !f.params.length && !f.partial && !f.spends && (f.result === "text" || isRecord(f.result) || isData(f.result) || (isArray(f.result) && (!f.fresh || emptyArray(f.body))))) kept.set(i, keptG + kept.size); });
   const stackG = keptG + kept.size;
   // Each fold stack's two (C327d): the one waiting, and done.
   const stackGlobals = stackG + (stack ? 2 : 0);

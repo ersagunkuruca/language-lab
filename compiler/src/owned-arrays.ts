@@ -20,7 +20,7 @@
 import type { Id } from "../../ters/src/model.ts";
 import { preludeDef } from "../../ters/src/lang/arith.ts";
 import { holders, movedHolders, renamed, type SharedHolders } from "./holders.ts";
-import { isArray, isRecord, kids, type CoreIR, type SExpr } from "./scalar.ts";
+import { isArray, isRecord, isTable, kids, type CoreIR, type SExpr, type SFunc } from "./scalar.ts";
 import { replaceNodes } from "./sexpr.ts";
 
 // The program's functions called from outside: main's own.
@@ -30,12 +30,51 @@ const rootsOf = (ir: CoreIR, main: Id) => ir.funcs.flatMap((g, i) => (g.def === 
 // for the passes that read it (holders.ts sharedHolders).
 export function ownedArrays(ir: CoreIR, main: Id, maps = false, shared?: SharedHolders): number {
   const roots = rootsOf(ir, main);
+  if (constants(ir).some((g) => g.fresh === undefined)) keptConstants(ir, roots);
   const n = maps ? mapsInPlace(ir, roots, shared) : 0;
   const to = new Map<SExpr, (e: SExpr) => SExpr>();
   for (const e of (shared ?? (() => holders(ir, roots)))().owned) if (e.k === "rt" && REPLACE.test(e.fn)) to.set(e, renamed(REPLACE, "array.replaceOwned.a$1"));
   const moved = replaceNodes(ir, to);
   shared?.moved(moved);
   return n + to.size;
+}
+
+// Definitions giving an array or a table.
+const constants = (ir: CoreIR) => ir.funcs.filter((g) => g.value && !g.params.length && (isArray(g.result) || isTable(g.result)));
+
+// Which of them are kept once worked out, and which give a new one each time
+// they are named (`fresh`, I1611). Asked before anything is written in place,
+// so that each pass that writes knows.
+//
+// Every one kept is asked first. Where a write is then no longer to an array
+// nobody else holds, or a map no longer writes into the array it is given
+// (mapsInPlace: glider's motes), it is halved until each that takes one away
+// is found: those stay fresh (the moths' `empty grid`, filed into every
+// tick), as every one of a type written in place anywhere did before
+// (satchel's `length spans`, a table of 29 records built again for each
+// symbol looked up).
+export function keptConstants(ir: CoreIR, roots: number[]): void {
+  const all = constants(ir);
+  for (const g of all) g.fresh = true;
+  if (!all.length) return;
+  const maps = new Set(mapFolds(ir).map((m) => m.map));
+  const before = holders(ir, roots), given = maps.size ? holders(ir, roots, maps) : undefined;
+  const mapped = [...maps].filter((m) => given!.one(m, 0));
+  const keeps = (gs: SFunc[]): boolean => {
+    const s = new Set(gs), kept = (g: SFunc) => s.has(g);
+    const h = holders(ir, roots, new Set(), kept);
+    if (![...before.owned].every((e) => h.owned.has(e)) || ![...before.into].every((e) => h.into.has(e))) return false;
+    if (!mapped.length) return true;
+    const m = holders(ir, roots, maps, kept);
+    return mapped.every((f) => m.one(f, 0));
+  };
+  const free = (gs: SFunc[]): SFunc[] => {
+    if (!gs.length || keeps(gs)) return gs;
+    if (gs.length === 1) return [];
+    const half = gs.length >> 1;
+    return [...free(gs.slice(0, half)), ...free(gs.slice(half))];
+  };
+  for (const g of free(all)) g.fresh = false;
 }
 
 const REPLACE = /^array\.replaceAt\.a(\d+)$/;

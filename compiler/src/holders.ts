@@ -162,10 +162,12 @@ export interface Holders {
 // takes: functions whose first input is to be counted as given away, not
 // read (owned-arrays.ts's maps, asking whether each map could write into
 // the array it was given).
-// kept: a definition with no inputs is worked out once and kept, whatever
-// it gives (C371): what is written in place then is safe with the printer
-// keeping such a definition's array (core-js.ts `cached`).
-export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number>(), kept = false): Holders {
+// kept: whether a definition with no inputs, giving an array or a table, is
+// worked out once and kept (C371, I1611): what is written in place then is
+// safe with the printer keeping that array: as keptConstants said
+// (owned-arrays.ts), or where it wasn't asked, none is.
+export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number>(), kept: (g: SFunc) => boolean = (g) => g.fresh === false): Holders {
+  const makesNew = (g: SFunc) => (isArray(g.result) || isTable(g.result)) && !kept(g);
   const { funcs } = ir;
   // Items taken out of an array and put back changed (item-takes.ts).
   const items = itemTakes(ir, plain);
@@ -652,7 +654,7 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
             if (a === "T" || b === "T") return "T";
             if (typeof a === "object" && "it" in a && typeof b === "object" && "it" in b) return capped({ it: meet(a.it, b.it) });
           }
-          return funcs[e.fn]?.params.length || (!kept && funcs[e.fn] && (isArray(funcs[e.fn].result) || isTable(funcs[e.fn].result))) ? results[e.fn] : "S";
+          return funcs[e.fn]?.params.length || (funcs[e.fn] && makesNew(funcs[e.fn])) ? results[e.fn] : "S";
         }
         case "apply": {
           av(self, e.fn, env, at);
@@ -692,11 +694,11 @@ export function holders(ir: CoreIR, roots: number[] = [], takes = new Set<number
   const text = new Map<object, string>();
   const said = (v: AV): string => { if (typeof v !== "object") return v; let s = text.get(v); if (s === undefined) text.set(v, (s = "f" in v ? `{${v.f.map(said).join()}}` : `(${said(v.it)})`)); return s; };
   const usedAs: (string | undefined)[] = [];
-  const answers = (c: number): string => { const g = funcs[c]; return g ? `${said(results[c])}${lending(c)}${outside.has(c) ? "o" : ""}${appended[c] ? "a" : ""}${g.params.length ? "" : isArray(g.result) || isTable(g.result) ? "n" : "v"}` : ""; };
+  const answers = (c: number): string => { const g = funcs[c]; return g ? `${said(results[c])}${lending(c)}${outside.has(c) ? "o" : ""}${appended[c] ? "a" : ""}${g.params.length ? "" : makesNew(g) ? "n" : "v"}` : ""; };
   const held = (i: number): Held => {
     const f = facts(i);
     usedAs[i] ??= `${once[i].flatMap((x, j) => (x ? [] : [j])).join("+")} ${[...fieldOnce[i].keys()].sort().join("+")} ${items.of[i]}`;
-    const key = `held${kept ? " kept" : ""} ${params[i].map(said).join()} ${usedAs[i]} ${f.named.fns.map(answers).join()} ${f.named.applied.map((k) => (inner(k) ? (codes.get(k) ?? []).map((c) => `${c}:${params[c].length}${answers(c)}`).join("+") : "")).join()} ${(bothOf.get(i) ?? []).map((c) => (c < 0 ? "" : said(results[c]))).join()}`;
+    const key = `held ${params[i].map(said).join()} ${usedAs[i]} ${f.named.fns.map(answers).join()} ${f.named.applied.map((k) => (inner(k) ? (codes.get(k) ?? []).map((c) => `${c}:${params[c].length}${answers(c)}`).join("+") : "")).join()} ${(bothOf.get(i) ?? []).map((c) => (c < 0 ? "" : said(results[c]))).join()}`;
     return f.at(key, () => {
       const g: SFunc = funcs[i], asked = askedOf(i), vals: [SExpr, AV][] = [], into: SExpr[] = [];
       const env: AV[] = g.locals.map((_, j) => (j < g.params.length ? params[i][j] : "S"));
