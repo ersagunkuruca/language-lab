@@ -8074,3 +8074,49 @@ counts kept on nodes, two Ints compared for each key, and the smallest order
 found, read and removed in three walks. WebAssembly's profile has a third
 of its time in the trees and a fifth in the garbage collector. Only OB1 was
 taken out there.
+
+### What is left in the trees (2026-12-31)
+
+What each part of the trees' cost is worth natively, taken out by hand in
+the C the compiler writes, with the same line printed:
+
+| taken out | order book | tally |
+|---|---|---|
+| each size asked whether it is a big Int | 8% | 13% on one core, 9% on four |
+| keys compared through a number and an Order | 2% | not tried |
+| the smallest order read where it was found, not looked up again | 4% | |
+| found, read and removed in one walk (with the row above) | 7% | |
+| all of them | 17% | |
+
+**The sizes are done, natively (I2036)** and in WebAssembly (I2037). Only
+the library makes a tree's nodes, and a Map's or a Set's holds each of its
+nodes once, so its size counts what is in memory and is a small Int whatever
+the program does. The compiler tells the C compiler so. In WebAssembly it
+leaves the questions out itself, for each sum, product and comparison worked
+out from sizes. At 2,000,000 messages, least of 15 (of 11 at 200,000 in
+WebAssembly):
+
+| | before | after |
+|---|---|---|
+| tally, native, one core | 0.69 s | 0.62 s (10%) |
+| tally, native, four cores | 0.20 s | 0.19 s (8%) |
+| order book, native | 0.70 s | 0.64 s (8%) |
+| tally, WebAssembly | 1.12 s | 0.93 s (17%) |
+| order book, WebAssembly | 0.23 s | 0.22 s (5%) |
+
+Natively it only just reaches the 10% we ask of such a change, on one
+program. Nine programs keep a Map in order natively: bazaar, crew, depot,
+order-book, pack, trek, agent, crew-page and tally. The others spend too
+little time there to show it (agent 3%). In JavaScript the same is worth 3%
+on the order book and 5% on tally, and isn't built.
+
+**A list's tree is left out, and must be.** Joining two lists shares their
+nodes, so a list appended to itself 60 times has 2^60 items in a few
+thousand nodes, more than a small Int holds. The first version of this
+change took it for one too. No program we have does that, so all 135 still
+printed the same; ters/test/prelude-ids.test.ts now does. A list's tree
+showed no gain either: only calculus-page, converter and sheet have one
+natively, and sheet spends 0.01% of its time in it.
+
+The rest is under 10% each and isn't built. Whether the tree has one holder
+is still asked at each node and can't be left out: some nodes are shared.

@@ -377,7 +377,9 @@ export function backwards(host: BackHost) {
       else box.append(h("div", { class: "acts" }, accept("Accept answer")));
     }
     const residual = r.answers[0]?.residual ?? [];
-    if (residual.length) box.append(h("p", { class: "hint" }, `Left over: ${residual.join("; ")}`));
+    // Each as the program would write it; past a few, the rest on hovering.
+    const most = 4, all = residual.map(nice).join("; ");
+    if (residual.length) box.append(h("p", { class: "hint", title: residual.length > most ? all : "What must still hold" }, `Left over: ${residual.length > most ? `${residual.slice(0, most).map(nice).join("; ")}; ${residual.length - most} more` : all}`));
     if (r.plan?.status === "solved") box.append(h("details", { class: "alts" }, h("summary", {}, "Derived program"),
       h("pre", { class: "text" }, programText(namer, r.plan.steps))));
     return box;

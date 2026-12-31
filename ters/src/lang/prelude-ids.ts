@@ -139,6 +139,10 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "empty tree": "@lk05v4r73jribg05qiim03a90j",
  // Items added to a set's tree: a page's view adds only new items (memo-calls.ts addedMemoFuncs, C354d).
  "set tree added all": "@4du5lh6blcc7vqgsvk4hou4sab",
+ // The trees a Map and a Set are stored as (map-tree.ts), whose nodes hold their size (TREE_SIZES).
+ "Map tree": "@p9rseik1jjr9eq5ir8ehhlt035",
+ "Set tree": "@6oq1tkustaa02pvgr5nh90a5ci",
+ "List tree": "@spf0qr4su3s0sod256s29bqac8",
  // The cast to Int, which the counting check reads through (counting.ts, L296).
  "as int": "@abqlat6k981or4fqubgh003t47",
  // At most so many items, for a count written as a number (represent.ts freshUses, C234).
@@ -174,6 +178,15 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "updated in pool keeping shapes": "@sourjqqk9f7cleioikprjit5at",
  "kept in pool shaped": "@39bkrvt7phn9gj5h61qdociqu7",
 };
+
+// Which field of a Map's or a Set's node is its size, by the node's case
+// (I2036). It is the count of nodes in memory under it, itself among them:
+// only the library's own functions make a node, and none puts one in a tree
+// twice (a union adds item by item). So a pass may take it for a small Int
+// whatever the program does. A list's tree is NOT here: a list appended to
+// itself shares its nodes, so 60 doublings make a size no small Int holds.
+// test/prelude-ids.test.ts checks each.
+export const TREE_SIZES: ReadonlyMap<string, number> = new Map([[`${PRELUDE_DEFS["Map tree"]}:5`, 0], [`${PRELUDE_DEFS["Set tree"]}:4`, 0]]);
 
 // A definition copied by a pass (library-reps.ts copies the library's list
 // functions a program's lists as arrays reach, C93; not rep-split.ts's, whose

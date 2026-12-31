@@ -485,7 +485,7 @@ export type SExpr =
   // A function of the runtime (wasm-rt.ts) by name.
   // own: a push onto an array nobody else holds (holders.ts), made
   // `pushOwned` once the passes reading pushes have run.
-  | { k: "rt"; fn: string; args: SExpr[]; host?: { t: LType; partial: boolean; always?: true; runs?: number }; own?: true; cached?: true }
+  | { k: "rt"; fn: string; args: SExpr[]; host?: { t: LType; partial: boolean; always?: true; runs?: number }; own?: true; cached?: true; small?: true }
   | { k: "bool"; v: boolean }
   | { k: "local"; i: number }
   // `small`: an Int operation whose inputs and answer a kernel's ranges
