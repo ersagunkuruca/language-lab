@@ -20,7 +20,7 @@ import { wasiImportsSource } from "../src/wasi-imports.ts";
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", TERS_SEARCHES_DEBUG: "1" };
 
-type Program = { want: string; effects: [string, string][]; defs: [string, string[], string][]; main: string; passed: boolean; left?: boolean; refused?: boolean; statePushes?: number };
+type Program = { want: string; effects: [string, string][]; defs: [string, string[], string][]; main: string; passed: boolean; left?: boolean; refused?: boolean; statePushes?: number }; // statePushes: handlers of State C pushes; JavaScript keeps the state in a variable (I1612).
 const programs: Program[] = [
   {
     // A handler around all and around count.
@@ -111,7 +111,7 @@ test("searches performing the program's own effects run as plain code, handlers 
     assert.equal(cj.status, 0, cj.stderr);
     assert.equal(/searches: passed/.test(cj.stderr), p.passed, `${p.main}\n${cj.stderr}`);
     assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, p.want, p.main);
-    if (p.passed && !p.left) assert.deepEqual([...readFileSync(js, "utf8").matchAll(/R\d*\.rt\("handleOps:([^"]*)/g)].map((m) => m[1].split(" ")[0]), Array(p.statePushes ?? 0).fill("std.state"), p.main);
+    if (p.passed && !p.left) assert.doesNotMatch(readFileSync(js, "utf8"), /R\d*\.rt\("handleOps:/, p.main);
     const wasm = join(dir, "..", "p.wasm");
     const made = spawnSync(process.execPath, [lab, "wasi", dir, "-o", wasm], { encoding: "utf8", env });
     if (p.refused) {
