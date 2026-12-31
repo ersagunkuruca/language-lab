@@ -1781,7 +1781,10 @@ function reading(text: string, code: Code, names: Names, scope: Map<string, Id>)
   if (t === "□") return { hole: true };
   // Steps in braces, { a; b }, as the blocks print them (E299).
   if (/^\{[\s\S]*\}$/.test(t) && topLevel(t.slice(1, -1), ";")) return typedOut(t.slice(1, -1).trim(), code, names, scope);
-  const steps = topLevel(t, ";");
+  // `() => put state(5); get state()` is one function, whose body is both
+  // steps: a function that nothing names or calls would do nothing (I2048:
+  // it was read so, and put state never ran).
+  const steps = /^\([^()]*\)\s*(?:(?:→|->)\s*[^()=↦]+?\s*)?(?:=>|↦)/.test(t) ? [t] : topLevel(t, ";");
   // solve f(x = 3) for a, b as a step (LANGUAGE.md "Relations inside
   // programs"): the steps after it are its body, a and b in scope there
   // (I377, GAPS round 25 L5).

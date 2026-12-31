@@ -593,3 +593,11 @@ test("an action under an open Choice is said first, not second's other tuple siz
   fill("mean text", ["p"], "show decimals(as float64(p.first) / as float64(p.second), 1)");
   assert.match(fill("go", ["m"], "print(join all(map(entries of(m), (e) => e.first ++ \" \" ++ mean text(e.second)), \"; \"))"), /^refused: .*go does Console while a Choice is open/);
 });
+
+// I2048: `() => a; b` given to a function was read as `(() => a); b`: a
+// function nothing calls, so its step never ran, and b in its place.
+test("the steps after => are all the function's", () => {
+  const { fill } = session();
+  assert.equal(fill("a", ["n"], "with state(1, () => put state(n); get state())"), "a(n) =\n‹with state›(\n1,\n‹put state›(n)\n‹get state›()\n)");
+  assert.equal(fill("b", ["n"], "f = (x) => x + 1; f(n)"), "b(n) =\nf = (x) => x + 1\nf(n)");
+});
