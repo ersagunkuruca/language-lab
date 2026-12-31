@@ -20,11 +20,14 @@ import { fails, kids, mapKids, mapLocals, type CoreIR, type LType, type SExpr, t
 // characters of JavaScript each. The largest function of any program timed
 // in GAPS.md but json read's has about 1,500.
 export const LARGE = 4000, PIECE = 400;
+// TERS_SPLIT_LARGE=n: the largest left whole, pieces a tenth of it. Random
+// programs are small, so half of fuzz-loops-seeds.ts's mixed ones ask for it.
+const limit = () => (typeof process !== "undefined" && Number(process.env?.TERS_SPLIT_LARGE)) || LARGE;
 
 export function splitLarge(ir: CoreIR): number {
-  const sizes = new Map<SExpr, number>();
+  const most = limit(), piece = most * (PIECE / LARGE), sizes = new Map<SExpr, number>();
   const size = (e: SExpr): number => { let n = sizes.get(e); if (n === undefined) sizes.set(e, (n = 1 + kids(e).reduce((m, k) => m + size(k), 0))); return n; };
-  const large = ir.funcs.flatMap((f, i) => (size(f.body) > LARGE ? [i] : []));
+  const large = ir.funcs.flatMap((f, i) => (size(f.body) > most ? [i] : []));
   if (!large.length) return 0;
   const reach = reached(ir);
   // A runtime function core-js.ts makes alone isn't known to the table.
@@ -45,7 +48,7 @@ export function splitLarge(ir: CoreIR): number {
     };
     // `last`: e's answer is f's, so a branch of it may go round again.
     const go = (e: SExpr, last: boolean): SExpr => {
-      const arm = (x: SExpr, t: LType): SExpr => { const r = go(x, last); return !last && size(r) >= PIECE ? cut(r, t) : r; };
+      const arm = (x: SExpr, t: LType): SExpr => { const r = go(x, last); return !last && size(r) >= piece ? cut(r, t) : r; };
       switch (e.k) {
         case "let": return { ...e, value: go(e.value, false), body: go(e.body, last) };
         case "if": return { ...e, cond: go(e.cond, false), then: arm(e.then, e.t), else: arm(e.else, e.t) };

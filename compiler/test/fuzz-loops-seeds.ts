@@ -20,11 +20,20 @@
 //      leave early, write an array the loop around them has or keeps an
 //      older version of, and answer with one value or three (I3016,
 //      core-js.ts nestedLoop). All of them use the same names;
+//   x  the shapes above mixed in one loop: a helper giving several values back, one
+//      of them an array it perhaps wrote, then steps in any order that
+//      write, keep, slice and read again the arrays it and the loop hold,
+//      with arrays written out item by item, remainders and quotients,
+//      neighbours of places made from the items, the items as JSON read
+//      back, and inner loops that write in place, only read, write beside
+//      a living slice, or make records anew. In every other seed large
+//      functions are split small (I3009 to I3015 with each other, I2043);
 //   n  counts and sums of counts near the overflow limits;
 //   f  Float64s going to infinity or NaN, sums of squares against a bound.
 // The evaluator's text is the meaning; compiled JavaScript, C and
 // WebAssembly must give the same. A program is 8 loops and some 70 calls,
-// about a minute. SEED=n runs another one, KINDS=a (or k, r, c, m, n, f) only that shape,
+// about a minute. SEED=n runs another one, KINDS=a (or k, r, c, m, x, n, f) only that shape,
+// LOOPS=n so many loops,
 // TARGETS=compile (or native, wasi) only that target.
 //
 // Not a difference: a call the evaluator stops at and compiled code answers,
@@ -74,7 +83,8 @@ function program(seed: number, shapes: string): { defs: [string, string[], strin
   const list = (k: string) => { const n = pick([0, 1, 2, 3, 5, 8, 17]); const xs = Array.from({ length: n }, () => (k === "f" ? pick(FL) : chance(0.8) ? pick(SMALL) : pick(INTS))); return n ? `array of([${xs.join(", ")}])` : `array of(map(range(0), (z) => ${k === "f" ? "as float64(z)" : "z"}))`; };
 
   const kinds = shapes.split("");
-  for (let f = 0; f < 8; f++) {
+  // A mixed loop is several functions long, and checking four took 4.7 GB.
+  for (let f = 0; f < (Number(process.env.LOOPS) || (shapes === "x" ? 2 : 8)); f++) {
     const kind = pick(kinds), name = `loop ${"abcdefgh"[f]}`;
     if (kind === "a") {
       const k = chance(0.65) ? "i" : "f";
@@ -200,6 +210,97 @@ function program(seed: number, shapes: string): { defs: [string, string[], strin
       const two = chance(0.3) ? `(${called(deeper - 1, from(), rounds(), (_a, b) => `(s = ${b}; ${called(pick([0, deeper - 1]), "p", rounds(), (a, b, c) => next(a, `(${b} + s)`, c))})`)})` : once();
       defs.push([name, ["p", "q", "i", "j", "x", "held", "n", "t"], `if n < 1 then (p, q, j, x, t, held) else ${chance(0.4) ? `if ${cond()} then ${once()} else ` : ""}${two}`]);
       for (let c = 0; c < 9; c++) cases.push(`y = ${pick([list("i"), "array of(map(range(12), (z) => z * 5))"])}; x = ${pick(["y", list("i"), list("i"), "array of(map(range(6), (z) => z))"])}; r = ${name}(x, y, ${pick(SMALL)}, ${pick(SMALL)}, as float64(${pick(["0.5", "2", "0 - 3"])}), ${pick(["[]", "[]", "[x]"])}, ${pick(["0", "1", "4", "9", "20"])}, 1); show(r)${chance(0.5) ? " ++ show(y) ++ show(x)" : ""}`);
+    } else if (kind === "x") {
+      const L = "abcdefgh"[f], turn = `turn ${L}`, other = `other ${L}`, near = `near ${L}`, json = `json ${L}`, own = `own ${L}`;
+      // In the loop itself an item is read by a function of its own: so many
+      // reads by two ways to ask are more than the text reader tries.
+      let within = false;
+      const at = (a: string, i = pick(["i", "j", "n"])) => (within ? `get ${L}(${a}, ${i})` : `first(item at(${a}, ${i}), else ${pick(["0", "7"])})`);
+      defs.push([`get ${L}`, ["p", "i"], `first(item at(p, i), else ${pick(["0", "7"])})`]);
+      const by = (e: string) => `first(${pick(["remainder", "remainder", "quotient"])}(${e}, ${pick(["2", "7", "256", "1009", "2 ^ 40", "j", "0 - 5", "3 - i", "2 - j"])}), else 3)`;
+      const small = (e: string) => `first(remainder(${e}, ${pick(["9", "300", "1000003"])}), else 0)`;
+      const num = (a: string, v: string[]): string => pick([() => pick(v), () => at(a), () => `${at(a)} + 1`, () => by(`${at(a)} * ${pick(["3", "37"])} + ${pick(v)}`), () => small(int([...v, at(a)], 2))])();
+      const wrote = (a: string, v: string[]) => `replace in array(${a}, ${pick(["i", "j", "n", "i"])}, ${num(a, v)})`;
+      const made = (a: string, v: string[]): string => pick([() => a, () => a, () => wrote(a, v), () => wrote(a, v), () => `array of([${Array.from({ length: pick([1, 3, 4]) }, () => num(a, v)).join(", ")}])`, () => `slice of array(${a}, ${pick(["0", "1", "i"])}, ${pick(["5", "9", "30"])})`, () => `push(${a}, ${num(a, v)})`])();
+      const cond = (a: string) => pick([`${at(a)} < ${small("j * 5")}`, "x < 1.5", `${by("i")} = 0`, "j < i", `${at(a)} = 3`]);
+      // The helper: several values, by one of two or three ways, one of them
+      // perhaps another helper's.
+      const tuple = (a: string) => `(${made(a, ["i", "j"])}, ${num(a, ["i", "j"])}, ${pick(["x", "x * 0.5", `as float64(${small("i")})`, "x + 0.25"])})`;
+      const deep = chance(0.75);
+      if (deep) defs.push([other, ["p", "i", "j", "n", "x"], `if ${cond("p")} then ${tuple("p")} else ${tuple("p")}`]);
+      const way = () => (deep && chance(0.5) ? `${other}(${pick(["p", wrote("p", ["i"])])}, ${pick(["i", "j"])}, ${pick(["j", "i"])}, n, x)` : tuple("p"));
+      defs.push([turn, ["p", "i", "j", "n", "x"], `if ${cond("p")} then ${way()} else ${chance(0.4) ? `if ${cond("p")} then ${way()} else ` : ""}${way()}`]);
+      // Neighbours of the first items' places, and the items through JSON.
+      const nears = chance(0.5), jsons = !nears || chance(0.2);
+      if (nears) defs.push([near, ["p", "x", "k"], `show(item at(neighbours(range(${pick(["4", "7"])}), (z) => (as float64(first(item at(p, z), else z)) * ${pick(["0.5", "1.0"])}, ${pick(["x", "as float64(z)"])}), ${pick(["1.0", "2.5", "40.0"])}), k, []))`]);
+      if (jsons) defs.push([json, ["p", "w"], `first(json printed(json read(${pick(['show(items of array(p))', '"{\\"a é\\": " ++ show(items of array(p)) ++ ", \\"b\\": " ++ json printed(json text(if length(w) < 40 then w else "")) ++ "}"', '"[" ++ show(length(w ++ "")) ++ ", " ++ show(items of array(p)) ++ ", 1e2]"'])})), else "not JSON")`]);
+      defs.push([own, ["w", "u"], 'if length(w) < 40 then w ++ u ++ ";" else u']);
+      // Two loops of the shapes the passes rewrite, which the outer one gives
+      // arrays that others hold, or that nobody else does, and takes back:
+      // what they do in place mustn't show in what is kept.
+      const inner = (k: number) => `inner ${k}${L}`, parts = `parts ${L}`, rows = chance(0.6), row = `row ${L}`, said = `tell ${L}`;
+      const lit = (e: string) => `first(remainder(${e}, ${pick(["2", "7", "9", "300", "1009"])}), else 0)`;
+      const answer = () => `(${pick(["i", "j", lit("i * 3 + b"), lit("0 - i")])}, ${pick(["b", "j", lit("a * 37 - 5"), lit("b - 9"), "a + 1"])}, ${pick(["x", "x * 0.5", "as float64(b)", "x + 0.25"])})`;
+      const turned = () => pick(["a < b", "x < 1.5", `${lit("b")} = 0`, "j < i"]);
+      if (deep) defs.push([`${parts} deep`, ["i", "j", "a", "b", "x"], `if ${turned()} then ${answer()} else ${answer()}`]);
+      defs.push([parts, ["i", "j", "a", "b", "x"], `if ${turned()} then ${answer()} else ${deep ? `if ${turned()} then ${parts} deep(${pick(["i, j", "j, i"])}, b, a, x) else ` : ""}${answer()}`]);
+      // A function that writes the array it is given, whose answer alone is
+      // wanted: called in a round, it leaves the caller's array elsewhere.
+      const aside = `aside ${L}`;
+      defs.push([aside, ["p", "i", "n"], `if n < 1 then first(item at(p, i), else 7) else ${aside}(replace in array(p, i, n * ${pick(["100", "7"])}), i, n - 1)`]);
+      for (const k of [0, 1]) {
+        const g = (a: string, i = pick(["i", "j", "i", "j + 1"])) => `first(item at(${a}, ${i}), else ${pick(["0", "7"])})`;
+        const round = (arr: string, i: string, x: string, t: string) => `${inner(k)}(${arr}, q, ${pick([`${i} + 1`, "i + 1", lit(`${i} * 5 + 1`)])}, ${pick(["j + 1", "j + 2", "i", "j - 1"])}, ${x}, n - 1, ${lit(t)})`;
+        const write = (v: string) => `replace in array(p, ${pick(["i", "j", "i"])}, ${v})`;
+        const helped = k === 1 || chance(0.2), steps = chance(0.6), away = chance(0.3) ? ` + ${aside}(p, ${pick(["i", "j"])}, ${pick(["1", "2"])}) + ${g("p")}` : "";
+        const go = helped
+          ? `match ${parts}(i, j, ${g("p")}, ${g("q")}, x); (c, d, y) → ${round(pick(["replace in array(p, c, d)", "replace in array(p, i, d)", "p"]), "c", "y", `t * 3 + d + ${g("p")}`)}`
+          : steps
+            ? `u = ${write(`${g("q")} + ${g("p")}`)}; ${round("u", "i", "x", `t * 3 + ${pick([g("p"), g("u"), `${g("u")} + ${g("u")}`, "i"])}${away}`)}`
+            : round(write(pick([`${g("q")} + ${g("p")}`, lit(`${g("p")} * 37 - ${g("q")}`), g("p")])), "i", "x", `t * 3 + ${g("q")}${away}`);
+        defs.push([inner(k), ["p", "q", "i", "j", "x", "n", "t"], `if n < 1 then (p, t, x) else ${chance(0.4) ? `if ${g("p")} < ${pick(["3", "j"])} then ${round("p", "i", "x", `t + ${g("q")}`)} else ` : ""}(${go})`]);
+      }
+      // A loop that only reads its arrays, with a call on the way that leaves
+      // one elsewhere; and one that writes its own while a slice of it lives.
+      const look = `look ${L}`, cut = `cut ${L}`, item = (a: string, i: string) => `first(item at(${a}, ${i}), else 0)`;
+      defs.push([look, ["p", "q", "i", "n", "t"], `if n < 1 then t else ${look}(p, q, ${pick(["i + 1", lit("i * 5 + 1")])}, n - 1, ${lit(`t * 3 + ${aside}(p, i, ${pick(["1", "2"])}) + ${item("p", "i")} + first(remainder(${item("q", pick(["i", "n"]))} * 5 + i, ${pick(["2 - i", "n - 3"])}), else 3)`)})`]);
+      defs.push([cut, ["p", "i", "n", "t"], `if n < 1 then (p, t) else (q = slice of array(p, ${pick(["0", "0", "1"])}, ${pick(["4", "n", "9"])}); u = replace in array(p, i, t + ${pick(["5", item("p", "n")])}); ${cut}(u, i + 1, n - 1, ${lit(`t * 3 + ${item("q", "i")} + ${item("u", pick(["i", "2"]))}`)}))`]);
+      // A list of three values an item, made anew each round, some kept.
+      if (rows) {
+        const way = () => pick(["a < 5", "d < a", "b < 2.0", `${lit("d")} = 0`]);
+        const made = () => `(${pick(["a", "a", lit("a * 5 - 3"), "d"])}, ${pick(["b", "b", "b * 0.5", "as float64(a)"])}, ${pick(["d", "d", lit("d * 3 + 1"), "a"])})`;
+        defs.push([row, ["m"], `match m; (a, b, d) → (if ${way()} then ${made()} else if ${way()} then ${made()} else ${made()})`]);
+        defs.push([`${row} first`, ["z"], `(z, as float64(z) * 0.5, z * 7)`]);
+        defs.push([said, ["r", "j", "s"], `if j < 0 then s else ${said}(r, j - 1, (match item at(r, j, (0, as float64(0), 0)); (a, b, d) → s ++ show(a) ++ " " ++ show(b) ++ " " ++ show(d) ++ "; "))`]);
+        defs.push([`${row} loop`, ["r", "i", "n", "t"], `if n < 1 then ${said}(r, 6, show(t)) else (q = ${pick([`map(map(r, ${row}), ${row})`, `map(map(r, ${row}), ${row})`, `map(r, ${row})`])}; ${row} loop(q, ${pick(["i + 1", "i", "i + 2"])}, n - 1, first(remainder(t * 3 + (match item at(${chance(0.8) ? "q" : "r"}, i, (0, as float64(0), 0)); (a, b, d) → ${pick(["a", "d", "a + d"])}), 1000003), else 0)))`]);
+      }
+      within = true;
+      const lines: string[] = [], arrs = ["p", "q", "a"];
+      let w = "w", t = "t", held = "held", m = 0;
+      const v = ["i", "j", "b", "n"];
+      for (let s = 0, k = pick([4, 4, 5, 6]); s < k; s++) {
+        const a = chance(0.6) ? arrs[arrs.length - 1] : pick(arrs), id = `v${++m}`;
+        const does = [
+          () => { lines.push(`${id} = ${made(a, v)}`); arrs.push(id); },
+          ...[0, 1, 2].map((k) => () => { lines.push(`${id} = ${k % 2 ? `${inner(1)}(${a}` : `${inner(0)}(array of(map(range(${pick(["6", "11"])}), (z) => z * ${pick(["3", "b", "50"])}))`}, ${pick(arrs)}, ${pick(["0", "i", "1"])}, ${pick(["j", "0", "2"])}, c, ${pick(["3", "8", "n"])}, 1)`, `${id}a = ${id}.first`, `${id}t = first(remainder(${t} * 3 + ${id}.second, 1000003), else 0)`); arrs.push(`${id}a`); t = `${id}t`; }),
+          ...(rows ? [() => { lines.push(`${id} = ${own}(${w}, ${row} loop(map(range(${pick(["2", "7"])}), ${row} first), ${pick(["0", "1"])}, ${pick(["1", "4", "n"])}, 1))`); w = id; }] : []),
+          () => { lines.push(`${id} = ${look}(${a}, ${pick(arrs)}, ${pick(["0", "i"])}, ${pick(["3", "6"])}, ${t})`); t = id; },
+          () => { lines.push(`${id} = ${cut}(array of(map(range(${pick(["5", "9"])}), (z) => z * 3)), ${pick(["0", "1"])}, ${pick(["2", "6"])}, ${t})`, `${id}a = ${id}.first`, `${id}t = ${id}.second`); arrs.push(`${id}a`); t = `${id}t`; },
+          () => { lines.push(`${id} = ${chance(0.3) ? `(if ${cond(a)} then ${wrote(a, v)} else ${pick(arrs)})` : wrote(a, v)}`); arrs.push(id); },
+          () => { lines.push(`${id} = first(remainder(${t} * 3 + ${num(a, v)} + ${at(pick(arrs))}, 1000003), else 0)`); t = id; },
+          () => { lines.push(`${id} = ${chance(0.5) ? `(if ${by("n")} = 0 then append([${a}], ${held}) else ${held})` : `append([${a}], ${held})`}`); held = id; },
+          ...(nears ? [() => { lines.push(`${id} = ${own}(${w}, ${near}(${a}, c, ${pick(["0", "i", "2"])}))`); w = id; }] : []),
+          ...(jsons ? [() => { lines.push(`${id} = ${own}(${w}, ${json}(${a}, ${w}))`); w = id; }] : []),
+        ];
+        // The records' loop and those that read, or write in place, are
+        // always there.
+        (s === 0 && rows ? does[4] : s === 1 ? does[1] : s < 4 ? does[(rows ? 3 : 2) + s] : pick(does))();
+      }
+      const last = arrs[arrs.length - 1];
+      const next = `${name}(${pick([last, last, "a", "p"])}, ${pick(["q", "q", pick(arrs)])}, ${pick([held, held, "held"])}, ${pick(["i + 1", "i + 1", small("b"), "j"])}, ${pick(["j + 1", "j - 1", "i", small("b + j")])}, ${pick(["c", "c", "x"])}, ${w}, n - 1, first(remainder(${t} * 3 + ${pick([at(last), "b", at("p")])}, 1000003), else 0))`;
+      defs.push([name, ["p", "q", "held", "i", "j", "x", "w", "n", "t"], `if n < 1 then (t, w, x, append([p, q], held)) else (match ${turn}(p, i, j, n, x); (a, b, c) → (${lines.join("; ")}; ${next}))`]);
+      const start = () => pick([() => list("i"), () => `array of(copies(${pick(["17", "20"])}, ${pick(["0", "3", "255"])}))`, () => `array of(map(range(${pick(["5", "18"])}), (z) => z * 9))`, () => `slice of array(array of(map(range(30), (z) => z)), 3, ${pick(["6", "20"])})`])();
+      for (let c = 0; c < 9; c++) cases.push(`y = ${start()}; r = ${name}(${pick([start(), start(), "y", "slice of array(y, 0, 30)"])}, ${pick(["y", "y", start()])}, ${pick(["copies(0, y)", "copies(0, y)", "[y]"])}, ${pick(SMALL)}, ${pick(SMALL)}, as float64(${pick(["0.5", "2", "0", "0 - 3"])}), "é", ${pick(["0", "1", "3", "9", "20"])}, 1); show(r) ++ show(y)`);
     } else if (kind === "n") {
       const of = `entry ${"abcdefgh"[f]}`, fl = chance(0.65);
       const e = fl ? pick([() => `divided or(${pick(["1.0", "2.5"])}, as float64(${int(["i", "j"], 3)}), ${pick(["0.0", "100.0"])})`, () => `as float64(${int(["i", "j"], 3)}) * 0.5`, () => `abs(as float64(${int(["i", "j"], 2)}))`])() : int(["i", "j"], 3);
@@ -260,7 +361,7 @@ const check = (seed: number, shapes: string) => test(`generated loops, built by 
     catch { return "stop"; }
   });
 
-  const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" }, js = join(top, "o.mjs"), exe = join(top, "exe"), wasm = join(top, "o.wasm"), host = join(top, "run.mjs");
+  const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", ...(shapes === "x" && seed % 2 ? { TERS_SPLIT_LARGE: "40" } : {}) }, js = join(top, "o.mjs"), exe = join(top, "exe"), wasm = join(top, "o.wasm"), host = join(top, "run.mjs");
   writeFileSync(host, `import { WASI } from "node:wasi"; import { readFileSync } from "node:fs";
 const w = new WASI({ version: "preview1", args: ["p", ...process.argv.slice(3)], returnOnExit: true });
 const { instance } = await WebAssembly.instantiate(readFileSync(process.argv[2]), w.getImportObject());
@@ -272,7 +373,7 @@ process.exitCode = w.start(instance);
     return cases.map((_, i) => {
       const o = spawnSync(run[0], [...run.slice(1), String(i)], { encoding: "utf8", timeout: 60_000 });
       // A crash is not a stop with a reason.
-      if (o.signal || /unreachable|RangeError|TypeError|illegal cast|out of bounds/.test(o.stderr)) return `crashed: ${o.signal ?? o.stderr.slice(0, 300)}`;
+      if (o.signal || /unreachable|RangeError|TypeError|CompileError|illegal cast|out of bounds/.test(o.stderr)) return `crashed: ${o.signal ?? o.stderr.slice(0, 300)}`;
       return o.status === 0 ? o.stdout.replace(/\n$/, "") : "stop";
     });
   });
