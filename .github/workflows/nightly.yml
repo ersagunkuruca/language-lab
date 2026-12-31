@@ -16,7 +16,10 @@ name: Nightly
 
 on:
   schedule:
-    - cron: "0 3 * * *"
+    # GitHub starts it late: 5.9 to 7.8 hours over the last 14 nights to
+    # 2026-12-30, 7.7 in the middle of 60. Asked for at 21:17 it is done by
+    # 06:45, when the daily QA reads it (P15).
+    - cron: "17 21 * * *"
   workflow_dispatch:
 
 permissions:

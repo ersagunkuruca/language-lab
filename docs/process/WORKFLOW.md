@@ -240,7 +240,8 @@ of text; they were these cells logging every finished row).
 - **After merging, CI does the rest.** A merge deploys in about two
   minutes. "Check main" runs, beside the deploy, every test that ran a line
   changed since its own last run (`--since-map`), and records what it ran
-  back into the map. The Nightly (03:00 UTC) adds the tests due for review
+  back into the map. The Nightly (asked for at 21:17 UTC, started by
+  GitHub around 03:00 to 05:00) adds the tests due for review
   (1, 2, 4, then 7 days of clean runs; a failure or an edit to the test
   brings it back to daily), so every test still runs weekly and none runs
   twice on code it passed on. A file that fails names the commit that
