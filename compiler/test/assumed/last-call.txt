@@ -1,0 +1,10 @@
+# A call that was a helper's last isn't its caller's last once the helper is put in place: here the
+# helper gives what the loop gives, so on WebAssembly the loop would end with the helper's answer (I2044).
+
+deep(a, x) = if x < 1.5 then (a, x * 0.5) else (a + 1, x - 1.0)
+parts(i, a, x) = if i < 2 then (a + 2, x + 0.25) else if a < 9 then deep(a, x) else (a - i, x * 0.5)
+rounds(i, n, x, t) = if n < 1 then (t, x) else (match parts(i, t, x); (c, y) → rounds(first(remainder(i * 5 + 1, 7), else 0), n - 1, y + 0.25, first(remainder(c * 3 + i, 1000003), else 0)))
+short(i, a, j) = if i < 2 then a + 2 else if a < 9 then other(a, j) else a - i
+other(a, j) = if j < a then a * 3 else a + j
+sums(i, n, t) = if n < 1 then t else sums(first(remainder(i * 5 + 1, 7), else 0), n - 1, first(remainder(short(i, t, n) * 3 + i, 1009), else 0))
+main(arguments) = z = length(join all(arguments, "")); print(show(rounds(z, 12, as float64(z), 1)) ++ " " ++ show(rounds(z + 3, 30, 2.5, 7)) ++ " " ++ show(sums(z, 25, 4)) ++ " " ++ show(sums(z + 5, 11, 2)))

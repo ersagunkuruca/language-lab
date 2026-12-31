@@ -44,11 +44,15 @@ test("utf8 of gives the host's UTF-8 bytes, one to four a character, and text of
   assert.equal(await both((k) => k.call(lib("text of utf8"), k.call(lib("bytes of"), ints(k, [104, 105])))), '"hi"');
 });
 
-test("bytes of stops on an item that isn't a byte, and text of utf8 on bytes that aren't UTF-8", () => {
+test("bytes of stops on an item that isn't a byte, and text of utf8 on bytes that aren't UTF-8", async () => {
   const stops = (body: (k: Lang) => Id, why: RegExp) => assert.throws(() => ran(program(body)), (e: unknown) => e instanceof Aborted && why.test(String((e as Aborted).message ?? e)));
   stops((k) => k.call(lib("byte items"), k.call(lib("bytes of"), ints(k, [1, 300]))), /every item is a byte/);
   stops((k) => k.call(lib("text of utf8"), k.call(lib("bytes of"), ints(k, [0x80]))), /a following byte where a character starts/);
   stops((k) => k.call(lib("text of utf8"), k.call(lib("bytes of"), ints(k, [0xc3]))), /end inside a character/);
+  // A `/`, a NUL and U+FFFF each spelled a byte too long (RFC 3629, I1607).
+  for (const long of [[0xc0, 0xaf], [0xc0, 0x80], [0xc1, 0xbf], [0xe0, 0x80, 0x80], [0xe0, 0x9f, 0xbf], [0xf0, 0x8f, 0xbf, 0xbf]]) stops((k) => k.call(lib("text of utf8"), k.call(lib("bytes of"), ints(k, long))), /spelled in more bytes than it needs/);
+  // The first character of each length still reads.
+  for (const [first, text] of [[[0xc2, 0x80], "\u0080"], [[0xe0, 0xa0, 0x80], "\u0800"], [[0xf0, 0x90, 0x80, 0x80], "\u{10000}"]] as [number[], string][]) assert.equal(await both((k) => k.call(lib("text of utf8"), k.call(lib("bytes of"), ints(k, first)))), JSON.stringify(text));
 });
 
 test("base64 of and hex of match Node's Buffer, and hex is read in capitals too (L189d)", async () => {

@@ -2461,25 +2461,28 @@ export function buildPrelude(): Module {
   const bakedBytes = def("baked bytes", ["key"], (key) => k.if(iLess(k.call(byteCount, k.call(utf8Of, key)), k.int(0)), k.call(SOME, k.call(utf8Of, key)), k.x(NONE)));
   bakeHelpers.push(bakedBytes);
   // The characters the bytes spell: `decoded` reads a lead byte, `decoded
-  // after` the bytes that follow it, then the next character.
+  // after` the bytes that follow it, then the next character. One spelled in
+  // more bytes than it needs is refused (RFC 3629, I1607): C0 AF would be a
+  // `/` that no check for the byte of one finds. `least` is the first code
+  // point that needs so many.
   const bad = (why: string) => k.call(ABORT_OP, k.lit(`text of utf8: ${why}`));
   const decoded = k.def("utf8 characters"), decodedAfter = k.def("utf8 character after");
-  k.define(decodedAfter, k.fn(["bytes", "following", "so far"], (xs, n, acc) => k.if(iSame(n, k.int(0)),
-    k.call(CONS, k.call(S.first, k.thunk(() => k.call(TEXT_OPS.fromCode, acc)), k.thunk(() => bad("a code point that is no character"))), k.call(decoded, xs)),
+  k.define(decodedAfter, k.fn(["bytes", "following", "so far", "least"], (xs, n, acc, least) => k.if(iSame(n, k.int(0)),
+    k.if(iLess(acc, least), bad("a character spelled in more bytes than it needs"), k.call(CONS, k.call(S.first, k.thunk(() => k.call(TEXT_OPS.fromCode, acc)), k.thunk(() => bad("a code point that is no character"))), k.call(decoded, xs))),
     k.match(xs, [
       { variant: NIL, names: [], body: () => bad("the bytes end inside a character") },
       { variant: CONS, names: ["byte", "rest"], body: ([c, rest]) => k.if(k.call(S.and, k.call(S.not, iLess(c, k.int(0x80))), iLess(c, k.int(0xc0))),
-        k.call(decodedAfter, rest, k.call(INT_OPS.sub, n, k.int(1)), iAdd(iMul(acc, k.int(64)), k.call(INT_OPS.sub, c, k.int(0x80)))),
+        k.call(decodedAfter, rest, k.call(INT_OPS.sub, n, k.int(1)), iAdd(iMul(acc, k.int(64)), k.call(INT_OPS.sub, c, k.int(0x80))), least),
         bad("a character's following byte isn't 10xxxxxx")) },
     ]))));
-  const lead = (xs: Id, b: Id, n: number, base: number) => k.call(decodedAfter, xs, k.int(n), k.call(INT_OPS.sub, b, k.int(base)));
+  const lead = (xs: Id, b: Id, n: number, base: number, least: number) => k.call(decodedAfter, xs, k.int(n), k.call(INT_OPS.sub, b, k.int(base)), k.int(least));
   k.define(decoded, k.fn(["bytes"], (xs) => k.match(xs, [
     { variant: NIL, names: [], body: () => k.x(NIL) },
-    { variant: CONS, names: ["byte", "rest"], body: ([b, rest]) => k.if(iLess(b, k.int(0x80)), lead(rest, b, 0, 0),
+    { variant: CONS, names: ["byte", "rest"], body: ([b, rest]) => k.if(iLess(b, k.int(0x80)), lead(rest, b, 0, 0, 0),
       k.if(iLess(b, k.int(0xc0)), bad("a following byte where a character starts"),
-      k.if(iLess(b, k.int(0xe0)), lead(rest, b, 1, 0xc0),
-      k.if(iLess(b, k.int(0xf0)), lead(rest, b, 2, 0xe0),
-      k.if(iLess(b, k.int(0xf8)), lead(rest, b, 3, 0xf0), bad("a byte no character starts with")))))) },
+      k.if(iLess(b, k.int(0xe0)), lead(rest, b, 1, 0xc0, 0x80),
+      k.if(iLess(b, k.int(0xf0)), lead(rest, b, 2, 0xe0, 0x800),
+      k.if(iLess(b, k.int(0xf8)), lead(rest, b, 3, 0xf0, 0x10000), bad("a byte no character starts with")))))) },
   ])));
   const textOfUtf8 = def("text of utf8", ["bytes"], (b) => bytesIn(b, (xs) => k.call(TEXT_OPS.joinAll, k.call(decoded, xs), k.lit(""))));
   // JSON (L190, RFC 8259): a Json value as its text. Text is quoted with
@@ -3151,7 +3154,7 @@ export function buildPrelude(): Module {
     [float32At]: "The Float32 whose 32 bits are at a position of baked bytes, exactly; infinities and NaN read as 0. A helper of a bake's decoder (G16), not offered.",
     [byteAt]: "The byte at a position counted from 0, or otherwise where there is none: byte at(utf8 of(\"hi\"), 1, 0) is 105.",
     [utf8Of]: "The text's UTF-8 bytes (RFC 3629): each character's code point in one to four bytes. utf8 of(\"é\") is [195, 169].",
-    [textOfUtf8]: "The text UTF-8 bytes spell, the other way from utf8 of. Stops on bytes that aren't UTF-8: a following byte where a character starts, or the bytes ending inside a character.",
+    [textOfUtf8]: "The text UTF-8 bytes spell, the other way from utf8 of. Stops on bytes that aren't UTF-8: a following byte where a character starts, a character spelled in more bytes than it needs, or the bytes ending inside a character.",
     [tensorOf]: "The tensor with this shape and these items, the last axis changing fastest: tensor of([2, 3], [1, 2, 3, 4, 5, 6]) has rows [1, 2, 3] and [4, 5, 6]. Stops when the items don't fill the shape.",
     [tensorItemsArray]: "The items as an array, the last axis changing fastest: the tensor's own, not copied.",
     [tensorOfArray]: "tensor of, its items an array: kept as they are, not copied. Stops when the items don't fill the shape.",
