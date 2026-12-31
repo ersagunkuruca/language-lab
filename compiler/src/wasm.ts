@@ -1354,7 +1354,7 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
   type Ins = [string, number[]];
   const INT_FAST: Record<string, number> = { "int.add": 0x6a, "int.sub": 0x6b, "int.equal": 0, "int.less": 0x48 };
   const intFast = (e: SExpr, lget: (i: number) => Ins, call: Ins): Ins[] | null => {
-    if (int32 || e.k !== "rt" || INT_FAST[e.fn] === undefined || e.args.length !== 2) return null;
+    if (int32 || e.k !== "rt" || (INT_FAST[e.fn] === undefined && !(e.small && e.fn === "int.mul")) || e.args.length !== 2) return null;
     const os = e.args.map((a) => (a.k === "local" ? { get: [lget(a.i)] as Ins[] } : a.k === "int" && small(a.v) ? { v: a.v } : null));
     if (os.some((o) => !o)) return null;
     const [a, b] = os as ({ get: Ins[] } | { v: bigint })[];
@@ -1366,6 +1366,11 @@ export function emitWasm(lowered: CoreIR, opts: { wasi?: boolean; hosts?: HostOp
     const IF = (t: "i32" | "eqref"): Ins => [`if (result ${t})`, [0x04, t === "i32" ? 0x7f : 0x6d]], ELSE: Ins = ["else", [0x05]], END: Ins = ["end", [0x0b]];
     const slow: Ins[] = [...get(a), ...get(b), call];
     const guarded = (t: "i32" | "eqref", fast: Ins[]): Ins[] => (both.length ? [...both, IF(t), ...fast, ELSE, ...slow, END] : fast);
+    // Its inputs and answer known to be i31s (int-ranges.ts, I2037).
+    if (e.small) {
+      const plain = ({ "int.add": ["i32.add", [0x6a]], "int.sub": ["i32.sub", [0x6b]], "int.mul": ["i32.mul", [0x6c]], "int.less": ["i32.lt_s", [0x48]], "int.equal": ["i32.eq", [0x46]] } as Record<string, Ins>)[e.fn];
+      return [...val(a), ...val(b), plain, ...(e.fn === "int.less" || e.fn === "int.equal" ? [] : [["ref.i31", [0xfb, 0x1c]] as Ins])];
+    }
     if (e.fn === "int.equal") {
       const eq: Ins[] = [...get(a), ...get(b), ["ref.eq", [0xd3]]];
       return "v" in a || "v" in b ? eq : [...eq, IF("i32"), ["i32.const 1", [0x41, 1]], ELSE, ...test(a), ...test(b), ["i32.or", [0x72]], IF("i32"), ["i32.const 0", [0x41, 0]], ELSE, ...slow, END, END];

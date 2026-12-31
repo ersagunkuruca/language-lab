@@ -18,6 +18,67 @@
 // "Multidimensional binary search trees used for associative searching"
 // (1975). CREDITS.md.
 
+// The lists where the cells the places span are few enough to have an entry
+// each (I3012): the places' cells numbered row by row, a border of empty
+// cells around them, the places counted into them and copied in the order
+// of their cells. A row of cells is then one run of places, read straight
+// through. Null where the places are so spread that most cells are empty.
+// The hash, one bucket asked for each cell around each place, was 71% of
+// the flock.
+function denseLists(K: Int32Array, X: Float64Array, n: number, dims: number, rings: number, r2: number): number[][] | null {
+  if (!n) return null;
+  const low = [0, 0, 0], wide = [1, 1, 1], border = [0, 0, 0];
+  for (let p = 0; p < dims; p++) {
+    let lo = K[p], hi = lo;
+    for (let i = p; i < K.length; i += dims) { const c = K[i]; if (c < lo) lo = c; else if (c > hi) hi = c; }
+    low[p] = lo; border[p] = rings; wide[p] = hi - lo + 1 + 2 * rings;
+  }
+  const w = wide[0], h = wide[1], cells = w * h * wide[2], bx = border[0], by = border[1], bz = border[2];
+  if (cells > 4 * n + 4096) return null;
+  const cellOf = new Int32Array(n), start = new Int32Array(cells + 1), order = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    let q = K[i * dims] - low[0] + bx;
+    if (dims > 1) q += (K[i * dims + 1] - low[1] + by) * w;
+    if (dims > 2) q += (K[i * dims + 2] - low[2] + bz) * w * h;
+    cellOf[i] = q;
+    start[q + 1]++;
+  }
+  for (let q = 0; q < cells; q++) start[q + 1] += start[q];
+  const fill = start.slice(0, cells), PX = new Float64Array(n), PY = new Float64Array(n), PZ = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = fill[cellOf[i]]++;
+    order[k] = i;
+    PX[k] = X[i * dims];
+    if (dims > 1) PY[k] = X[i * dims + 1];
+    if (dims > 2) PZ[k] = X[i * dims + 2];
+  }
+  const lists = new Array<number[]>(n), found = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = X[i * dims], y = dims > 1 ? X[i * dims + 1] : 0, z = dims > 2 ? X[i * dims + 2] : 0;
+    let m = 0;
+    for (let c = -bz; c <= bz; c++) for (let b = -by; b <= by; b++) {
+      const q = cellOf[i] + (c * h + b) * w, end = start[q + bx + 1];
+      for (let k = start[q - bx]; k < end; k++) {
+        // The definition's sum: a part the places don't have adds 0.
+        const dx = x - PX[k], dy = y - PY[k], dz = z - PZ[k];
+        if (!(r2 < dx * dx + dy * dy + dz * dz) && order[k] !== i) found[m++] = order[k];
+      }
+    }
+    lists[i] = listed(found, m);
+  }
+  return lists;
+}
+
+// The first m found, smallest first: by insertion where a place has a
+// handful of neighbours, else the typed array's own numeric sort.
+function listed(found: Int32Array, m: number): number[] {
+  if (m > 32) found.subarray(0, m).sort();
+  else for (let a = 1; a < m; a++) { const v = found[a]; let b = a - 1; while (b >= 0 && found[b] > v) { found[b + 1] = found[b]; b--; } found[b + 1] = v; }
+  const list = new Array<number>(m);
+  for (let a = 0; a < m; a++) list[a] = found[a];
+  return list;
+}
+
 // `side`: the cells' side where the program's choices hold it (L280e,
 // `grid of 5 cells`), reach where they don't. Cells narrower than reach
 // are looked through as many rings out as reach takes.
@@ -37,7 +98,9 @@ export function neighbourLists(ps: readonly (readonly number[])[], reach: number
       K[i * dims + p] = c;
     }
   }
-  // The places sorted by a hash of their cell (C348: a Map keyed by text
+  const dense = denseLists(K, X, n, dims, rings, r2);
+  if (dense) return dense;
+  // Else, places far apart: sorted by a hash of their cell (C348: a Map keyed by text
   // was 62% of the flock compiled to JavaScript, as c.ts gridC and wasm.ts
   // gridRt found): a bucket's places in order, so a cell's are found by
   // its bucket and their own cell checked, as buckets are shared.
@@ -76,13 +139,7 @@ export function neighbourLists(ps: readonly (readonly number[])[], reach: number
         if (near(i, j)) found[m++] = j;
       }
     }
-    // Smallest first: by insertion where a place has a handful of
-    // neighbours, else the typed array's own numeric sort.
-    if (m > 16) found.subarray(0, m).sort();
-    else for (let a = 1; a < m; a++) { const v = found[a]; let b = a - 1; while (b >= 0 && found[b] > v) { found[b + 1] = found[b]; b--; } found[b + 1] = v; }
-    const list = new Array<number>(m);
-    for (let a = 0; a < m; a++) list[a] = found[a];
-    lists.push(list);
+    lists.push(listed(found, m));
   }
   return lists;
 }
