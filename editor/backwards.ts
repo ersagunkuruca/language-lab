@@ -23,6 +23,7 @@ import { givesHtml, htmlPart } from "./htmlPart.ts";
 import { declaresUnits } from "./selectedParts.ts";
 import { newWorker } from "./runViews.ts";
 import { isHeld } from "./firstAsk.ts";
+import { argText } from "./mainRun.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
 import { searchBackwards, sendable, type BackAsk, type Found } from "./backSearch.ts";
 import { sendCode } from "./runCode.ts";
@@ -95,16 +96,22 @@ export function backwards(host: BackHost) {
     return exampleTexts(ui.def)?.[i] || seeded(info, ui.def)?.[i] || (p === "out" && returnsBool(info, ui.def) ? "true" : "");
   }
 
-  function setPortText(info: T.Info, p: Id, text: string) {
+  // The definition's saved values with this port's text in place.
+  function withPortText(info: T.Info, p: Id, text: string): string[] | Saved[] {
     const ports = portsOfDef(ui.def);
     // The other inputs keep what they show, main's values among them (I9009).
     const cur = ports.map((q, i) => (q === p ? text : q === "out" ? exampleTexts(ui.def)?.[i] ?? "" : portText(info, q))).map((t) => (t === PASSED ? "" : t));
     while (cur.length && cur.at(-1) === "") cur.pop();
-    ui.touched = [];
     // With answers accepted, new inputs go first, and the accepted ones stay.
-    const saved = savedOf(ui.def), inputs = cur.slice(0, ports.filter((q) => q !== "out").length);
+    // A result given goes after them, as where none is accepted (I4026).
+    const saved = savedOf(ui.def), inputs = cur;
     const kept = mains(ui.def);
-    const next = !saved ? (kept.length ? [{ inputs }, ...kept] : cur) : [...(saved[0].answer === undefined ? [{ inputs }, ...saved.slice(1)] : [{ inputs }, ...saved]), ...kept];
+    return !saved ? (kept.length ? [{ inputs }, ...kept] : cur) : [...(saved[0].answer === undefined ? [{ inputs }, ...saved.slice(1)] : [{ inputs }, ...saved]), ...kept];
+  }
+
+  function setPortText(info: T.Info, p: Id, text: string) {
+    const next = withPortText(info, p, text);
+    ui.touched = [];
     // One that says true or false and opened on main's values goes on saying
     // it: without a choice kept, values of its own would have it solve.
     const known = knownPorts(info), solves = returnsBool(info, ui.def) && !doc().layout.known[ui.def] && !doc().examples?.[ui.def] && !known.includes("out");
@@ -120,12 +127,28 @@ export function backwards(host: BackHost) {
       `Accepted ${answer} for these inputs. The program's tests check it from now on (ters test, on the command line).`);
   }
 
+  // The result a run forwards just gave, to give back: written in full, not
+  // rounded as Run shows it, so the inputs that made it are an answer (I4026).
+  // One that doesn't read back as itself (a function, a page) isn't given.
+  function resultGiven(info: T.Info, known: Id[]): string | null {
+    const ports = portsOfDef(ui.def);
+    if (returnsBool(info, ui.def) || known.includes("out") || known.length !== ports.length - 1) return null;
+    const tr = traced(info);
+    if (tr?.result === undefined || tr.error) return null;
+    const exact = (v: Value) => argText(v, doc().code, pres().names, true), plain = (tr.result as unknown) instanceof ShownText ? (tr.result as unknown as ShownText).exact : exact(tr.result);
+    if (plain === null) return null;
+    const as = (text: string) => { const r = readPort(info, "out", text); return "value" in r && exact(r.value) === plain; };
+    const t = resultText(tr, info);
+    return [...(t.whole ? [] : [t.start]), plain].find(as) ?? null;
+  }
+
   function setKnown(info: T.Info, port: Id, on: boolean) {
     const cur = knownPorts(info);
     const next = on ? [...cur, port] : cur.filter((p) => p !== port);
     const name = port === "out" ? "the result" : new Namer(doc().code, pres(), ui.def).name(port);
-    commit({ layout: { ...doc().layout, known: { ...doc().layout.known, [ui.def]: next } } }, ["layout.json"],
-      `${on ? "Gave" : "Asked for"} ${name}. Only the layout changed: same code, same hash, another direction.`);
+    const given = on && port === "out" ? resultGiven(info, cur) : null;
+    commit({ ...(given === null ? {} : { examples: { ...(doc().examples ?? {}), [ui.def]: withPortText(info, "out", given) } }), layout: { ...doc().layout, known: { ...doc().layout.known, [ui.def]: next } } }, [...(given === null ? [] : ["examples.json"]), "layout.json"],
+      `${on ? "Gave" : "Asked for"} ${name}${given === null ? "" : " Run showed, in full"}. Same code, same hash, another direction.`);
   }
 
   // `unsearched`: the known ports whose values a search can't take.

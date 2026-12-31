@@ -705,6 +705,50 @@ async function openInputs() {
   await p.close();
 }
 
+// A result Run rounds, given back by its tick, is the whole of it (I4026):
+// 0.016667 for 1 / 60 had no answer. What is typed there is taken as typed.
+async function resultGiven() {
+  where = "a rounded result given back";
+  const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  const isSearch = (a: unknown) => !!a && typeof a === "object" && "backwards" in a;
+  const settle = async () => {
+    await p.waitForTimeout(50);
+    const w = p.workers.filter((x) => x.asked.some(isSearch) && !x.ended).at(-1);
+    if (w) for (const m of await inWorker(w.asked.findLast(isSearch))) w.onmessage?.({ data: m });
+    await p.waitForTimeout(50);
+  };
+  const tick = async (i: number) => { await p.locator('.port-row input[type="checkbox"]').nth(i).click(); await settle(); };
+  const row = async (i: number) => (await p.locator(".port-row").evaluateAll((xs) => xs.map((x) => (x.querySelector("input[type=text]") as HTMLInputElement | null)?.value ?? x.querySelector("output")?.textContent ?? "")))[i];
+  const give = async (i: number, v: string) => { const x = p.locator(".port-row").nth(i).locator('input[type="text"]').first(); await x.fill(v); await x.dispatchEvent("change"); await settle(); };
+  for (const [name, body, shown, whole] of [
+    ["sixtieth", "as float64(x) / 60", "0.016667", "0.016666666666666666"],
+    ["parts", "(as float64(x) / 7, [as float64(x) / 60])", "(0.142857143, [0.016666667])", "(0.14285714285714285, [0.016666666666666666])"],
+    // Runs on fractions: given a plain 1 it showed no values on its wires.
+    ["exactly", "x / 60", "1/60", "1/60"],
+  ]) {
+    await p.locator(".nav-row", { hasText: "+ New definition" }).click();
+    await p.locator('[data-panel="node"]').click();
+    await p.locator("#f-def-name").fill(name); await p.locator("#f-def-inputs").fill("x");
+    await p.locator("button", { hasText: "Create" }).click();
+    await p.locator(".blocks-wrap .hole").first().click();
+    await p.locator(".palette .opt").first().waitFor({ timeout: 15000 });
+    await p.locator("#f-query").fill(body); await p.waitForTimeout(500); await p.keyboard.press("Enter"); await p.waitForTimeout(800);
+    await give(0, "1");
+    if ((await row(1)) !== shown) errors.push(`${where}: ${name}(1) shows ${await row(1)}`);
+    if (/Values stopped/.test(await p.locator(".side").innerText())) errors.push(`${where}: ${name} has no values on its wires`);
+    await tick(1);
+    if ((await row(1)) !== whole) errors.push(`${where}: ${name}'s result ticked gives ${await row(1)}`);
+    await tick(0);
+    if ((await row(0)) !== "1") errors.push(`${where}: ${name} back from ${whole} gives ${await row(0)}: ${(await p.locator(".side").innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
+    if (name !== "sixtieth") continue;
+    await give(1, shown);
+    if ((await row(1)) !== shown || (await row(0)) === "1") errors.push(`${where}: ${shown} typed was taken as ${await row(1)}, from ${await row(0)}`);
+  }
+  await p.close();
+}
+
 // A pair Run prints, (7, 3), can be given back (I4012): it said "expected a
 // value at 1".
 async function pairGiven() {
@@ -1139,12 +1183,12 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs"],
-  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
+  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];
 const grouped = GROUPS.flat();
