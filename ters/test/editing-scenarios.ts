@@ -696,6 +696,8 @@ async function openInputs() {
   // And why spare is only some, as the program would write it (I4006).
   const side = (await p.locator(".side").innerText()).replace(/\s+/g, " ");
   if (!/Left over: spare ≠ 3(?! ?[;·])/.test(side)) errors.push(`${where}: left over reads ${/Left over.{0,60}/.exec(side)?.[0]}`);
+  // Nothing was given wrong, so no error: there are no values to show (I4011).
+  if (/doesn't read/.test(side)) errors.push(`${where}: an open input reads as a value given wrong: ${/Values stopped.{0,60}/.exec(side)?.[0]}`);
   await p.close();
 }
 

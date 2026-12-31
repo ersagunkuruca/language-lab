@@ -2394,7 +2394,9 @@ function traceInputs(info: T.Info): string[] | null {
   const known = knownPorts(info);
   const answer = known.length === portsOfDef(ui.def).length - 1 && !known.includes("out") ? null : runBackwards(info, known).answers[0];
   const texts = body.params.map((p) => (known.includes(p) ? portText(info, p) : answer?.values[p] ?? ""));
-  return texts.every((t) => t.trim()) ? texts : null;
+  // An input an answer leaves open (some, any) gives nothing to run on: no
+  // values, not a value given wrong (I4011).
+  return texts.every((t, i) => t.trim() && (known.includes(body.params[i]) || !("error" in readPort(info, body.params[i], t)))) ? texts : null;
 }
 
 // The effects a definition handles for a function it's given (Pig's `hold
