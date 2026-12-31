@@ -85,3 +85,16 @@ the C compiler's thread sanitizer, which reports what two threads used at once
 `holders.ts` says a closure's own first input may have more than one holder.
 Saying it has one changes no answer. That input is always the function itself,
 nothing writes into a function, and what it captured is followed apart from it.
+
+## Planted, and noticed by nothing
+
+Ten faults were planted in the newest passes on 12-31 (I2043). The random
+programs noticed eight. For these two no program is known that would:
+
+- `open-arrays.ts`: an array write put off to the end of a loop's turn, when
+  the new array is read before that (the check of `reads1`). The check that a
+  write may move past what follows it refuses the same loops, as far as tried.
+- `unchanged-columns.ts`: a column that a loop writes back unchanged, when the
+  value written was read at another place (`r.j === j.i`).
+
+A change to either check needs a program aimed at it first.
