@@ -40,7 +40,7 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4021 | rep-costs.test.ts, red on Check main twice in four days (a cons "grew 5.6×", then 3.4×, where it grows 1.0×), timed 10 ms batches by the clock, so another process on the machine could take all of one size's. It counts processor time, the two sizes in turn, and takes more batches while they disagree with the claim. Beside twelve busy processes here, the old one failed 2 of 13 runs and this one none of 7 | (this PR) |
+| I4021 | rep-costs.test.ts, red on Check main twice in four days (a cons "grew 5.6×", then 3.4×, where it grows 1.0×), timed 10 ms batches by the clock, so another process on the machine could take all of one size's. It counts processor time, the two sizes in turn, and takes more batches while they disagree with the claim. Beside twelve busy processes here, the old one failed 2 of 12 runs and this one none of 7 | (this PR) |
 | I4020 | Asked for 0.5, Tiles' `apart` said "subtract is Int's here": a function generic over its number runs at Float64 when given one that isn't whole (I227), but one that also compares it was missed. It gives −0.5 and 0.5 (backwards.test.ts). | #4782 |
 | I4019 | Clinic's `urgency line` opened with an internal id in its text where the case's name belongs: the run whose values the graph and Run show was given no names, which `case name` and `show any` write. It is given the program's (trace-copies.test.ts). | #4781 |
 | I4017 | A result asked for through `attempt` always had "No answer", as in Mnist's `float32 of`. `done(v)` now asks for the action that ends with v; `refused(…)` isn't searched for and is left over, or checked where the action is known (left-over.test.ts). | #4780 |
