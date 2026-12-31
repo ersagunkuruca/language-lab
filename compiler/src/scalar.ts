@@ -86,6 +86,7 @@ import { shareFoldItems } from "./fold-items.ts";
 import { finiteChecks } from "./finite-checks.ts";
 import { REST_FLAG, REST_FLAG_T, REST_USED } from "./rests.ts";
 import { envSet } from "./zero-parts.ts";
+import { statesInCells } from "./state-cells.ts";
 import { B } from "../../ters/src/prelude.ts";
 import { DUAL_TYPE, FLOAT32_TYPE, FLOAT32_V, LIBRARY } from "../../ters/src/lang/library.ts";
 import { SITES, STOPS } from "./stops.ts";
@@ -760,6 +761,11 @@ export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], o
       }
     }
   };
+  const refusedIn = (r: CoreIR) => roots.filter((d) => r.refused.has(d)).length;
+  // Every state in a cell from the start where that gives the same (I1610).
+  if (!opts.stateCells && !opts.shader && !envSet("TERS_NO_STATE_CELLS") && statesInCells(code, info, roots, typedOriginalOf)) {
+    try { const cells = lowered({ ...opts, stateCells: true }); if (!refusedIn(cells)) return cells; } catch { /* as before */ }
+  }
   const ir = lowered(opts);
   // State inside a search, with state outside it, refused as answered
   // later (I583): lowered again with the state in a cell (I583b), kept
@@ -768,7 +774,6 @@ export function lowerScalar(code: Code, info: Info, names: Names, roots: Id[], o
   if (opts.stateCells || opts.shader || !stateRefused(ir)) return ir;
   let cells: CoreIR;
   try { cells = lowered({ ...opts, stateCells: true }); } catch { return ir; }
-  const refusedIn = (r: CoreIR) => roots.filter((d) => r.refused.has(d)).length;
   return refusedIn(cells) < refusedIn(ir) ? cells : ir;
 }
 
