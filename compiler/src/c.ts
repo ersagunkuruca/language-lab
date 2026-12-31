@@ -22,7 +22,7 @@
 import { TICKET_V } from "../../ters/src/lang/std.ts";
 import { copiedArrays, writtenArrays } from "./written-arrays.ts";
 import { comparedPieces } from "./text-pieces.ts";
-import { originalOf, PRELUDE_DEFS, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
+import { originalOf, PRELUDE_DEFS, TREE_SIZES, typedOriginalOf } from "../../ters/src/lang/prelude-ids.ts";
 // Values are owned: whoever holds one gives it on (to a call, a field, a
 // let) or drops it, so a function owns its inputs. Each use of a local is
 // the last one or a `dup`, and a local that one branch doesn't use is
@@ -278,6 +278,13 @@ const COL_FN = /^array\.c(new|length|get(\d+)|set([\d_]+))\.a(\d+)$/;
 // untagged-ints.ts's ops on a loop's counts (C207e).
 const I64_FN = /^i64\.(eq|less|add|sub|addv|subv|mulv|and|shr|toNumber|box|unbox|small|start|stride|lit|range|rangeSplit|muladdv|mod|walkIn)$/;
 // A count stepped past the small Ints: some 2^62 steps, never in practice.
+// The size of a Map's or a Set's tree (I2036): fewer than 2^49 nodes fit in memory.
+const SMALL_SIZE_C = `static LAB_INLINE lab_int lab__small_size(lab_int x) {
+#if defined(__GNUC__)
+  if (!LAB_IS_SMALL(x) || x < 0 || x >= INT64_C(1) << 50) __builtin_unreachable();
+#endif
+  return x;
+}`;
 const I64_C = `static LAB_COLD void lab__i64_past(void) { fflush(stdout); fputs("a count went past 2^62\\n", stderr); exit(1); }
 static inline int lab__i64_near(lab_int x, int bits) { return LAB_IS_SMALL(x) & ((uint64_t)LAB_VAL(x) + (UINT64_C(1) << bits) < UINT64_C(2) << bits); }
 static inline int64_t lab__i64_add(int64_t a, int64_t b) { int64_t r = a + b; if (r < lab__min || r > lab__max) lab__i64_past(); return r; }
@@ -1105,6 +1112,12 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   // The Int-in-32-bits helpers the code calls (INT32_C).
   const int32Used = new Set<Op>();
   let i64Used = false; let i64vUsed = false; let i64RangeUsed = false;
+  // A Map's or a Set's size where it's read (I2036): said to be small, so the C
+  // compiler leaves out the tests for a big Int in what is worked out from
+  // it, the balance checks at every node of a put or a removal.
+  // Freeing or sharing a node passes its size over: nothing counts it.
+  const isSize = (t: DType, c: number, i: number) => TREE_SIZES.get(t.cases[c].variant) === i && t.cases[c].fields[i].t === "int";
+  const sized = (t: DType, c: number, i: number, at: string) => (isSize(t, c, i) ? `lab__small_size(${at})` : at);
   // And the names this file's own runtime parts define (I214).
   const used = new Set<string>([...C_RUNTIME, "iadd", "isub", "imul", "ineg", "iabs", "new", "free", "unused", "block", "block_end", "dup", "dec", "drop", "fields", "oom", "live", "st", "reason", "fuel", "mod", "in", "out", "bits", "run", "code", "argc", "argv", "hex", "hexd", "word", "token", ...reservedNames(), ...lowered.arrays.flatMap((_, i) => ["empty", "of", "ofBytes", "range", "rangeF", "getb", "atb", "has", "peek", "items", "length", "lengthb", "at", "push", "first", "rest", "pushFront", "get", "replaceAt"].map((op) => `array_${op}_a${i}`)), ...lowered.tables.flatMap((t, i) => [...["empty", "put", "remove", "has", "size", "at", "atb"].map((op) => `table_${op}_t${i}`), ...t.entries.map((_, j) => `table_entries_t${i}_e${j}`), `Table_t${i}`, `Store_t${i}`, ...["find", "change", "grow", "hash", "eq", "cmp", "sort", "isort", "made", "store", "reroot", "room", "gone"].map((h) => `_${h}_t${i}`), ...t.entries.flatMap((_, j) => lowered.arrays.map((_, k) => `_keys_t${i}_e${j}_a${k}`))])]);
   // A type's name is printed bare, so it must not be one of C's either.
@@ -1785,7 +1798,7 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
         continue;
       }
       const arms = d.cases.map((c, j) => {
-        const ks = c.fields.map((x, k) => ({ t: x.t, at: `((${cname(d, j)} *)c)->f${k}` })).filter((x) => counted(x.t));
+        const ks = c.fields.map((x, k) => ({ t: x.t, at: `((${cname(d, j)} *)c)->f${k}`, size: isSize(d, j, k) })).filter((x) => counted(x.t) && !x.size);
         return ks.length ? `case ${j}: ${ks.map((x) => each(x.t, x.at)).join(" ")} break;` : "";
       }).filter(Boolean);
       out.push(arms.length ? `case ${tnum.get(d.key)}: switch (c->tag) { ${arms.join(" ")} } break;` : "");
@@ -1891,6 +1904,7 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
     ...(int32Used.size || text.some((t) => t.includes("lab_fuel")) ? [`static ${TL}double lab_fuel = INFINITY; // outside any budget, as much as it takes`] : []),
     ...[...int32Used].map((op) => INT32_C[op]!),
     ...(i64Used ? [I64_C] : []),
+    ...(text.some((t) => t.includes("lab__small_size(")) ? [SMALL_SIZE_C] : []),
     ...(i64vUsed ? [I64V_C] : []),
     ...(text.some((t) => t.includes("lab_mod(")) ? ["static double lab_mod(double a, double b) { return fmod(fmod(a, b) + b, b); }"] : []),
     // A Float64 with no answer or too big (L125c2, stops.ts): the reason
@@ -3175,7 +3189,7 @@ int main(int argc, char **argv) {
         if (v.i === 0) return `((lab_stack *)${local(v.rec.i)})->it[((lab_stack *)${local(v.rec.i)})->n - 1]`;
         throw new Error(`C: a lent fold's stack read below its top into a local (${f.name})`);
       }
-      if (v.k === "field" && v.rec.k === "local" && !isCounted(v.rec.i)) return `((${cname(v.t, v.c)} *)${local(v.rec.i)})->f${v.i}`;
+      if (v.k === "field" && v.rec.k === "local" && !isCounted(v.rec.i)) return sized(v.t, v.c, v.i, `((${cname(v.t, v.c)} *)${local(v.rec.i)})->f${v.i}`);
       // A capture of a lent closure (C306).
       if (v.k === "cap" && !isCounted(0)) return `((${shapeName.get(v.shape)} *)p0)->c${v.i}`;
       if (v.k === "get" && !v.t.mutable && v.rec.k === "local" && !isCounted(v.rec.i)) return rawBytes && v.t.key === BYTES_T ? `lab__bytes_list(${local(v.rec.i)}.f${v.i})` : `${local(v.rec.i)}.f${v.i}`;
@@ -3767,7 +3781,7 @@ int main(int argc, char **argv) {
             if (e.i === 1) return borrow(e.rec, e.t, (r) => `lab_stack_below(${r}, ${tnum.get(e.t.key)})`, pre, d, after, true);
             return borrow(e.rec, e.t.cases[e.c].fields[0].t, (r) => `((lab_stack *)${r})->it[((lab_stack *)${r})->n - 1]`, pre, d, after);
           }
-          return borrow(e.rec, e.t.cases[e.c].fields[e.i].t, (r) => `((${cname(e.t, e.c)} *)${r})->f${e.i}`, pre, d, after);
+          return borrow(e.rec, e.t.cases[e.c].fields[e.i].t, (r) => sized(e.t, e.c, e.i, `((${cname(e.t, e.c)} *)${r})->f${e.i}`), pre, d, after);
         }
         case "tag": return borrow(e.rec, "i32", (r) => `(int32_t)${r}->tag`, pre, d, after);
         case "call": {
@@ -3928,7 +3942,7 @@ int main(int argc, char **argv) {
         ];
       }
       const n = cname(t, c), fields = t.cases[c].fields;
-      const at = (k: number) => `((${n} *)${local(s)})->f${k}`;
+      const at = (k: number) => sized(t, c, k, `((${n} *)${local(s)})->f${k}`);
       const kept = reads.filter((r) => used.has(r.i) || !counted(f.locals[r.i]));
       const moved = new Set(kept.map((r) => r.f));
       // The rest with the cell to give away; if some way through neither

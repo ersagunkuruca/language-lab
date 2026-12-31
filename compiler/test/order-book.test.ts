@@ -22,6 +22,11 @@ test("order-book: the same reports native, evaluated and by hand", { skip }, () 
     assert.equal(says(process.execPath, js, n), want);
   }
   assert.equal(says(process.execPath, cli, "run", "--evaluator", program, "50"), says(byHand, "50"));
+  // A tree's size is said to be small wherever it's read (I2036), and only
+  // written as it is. Freeing a node passes it over.
+  const c = readFileSync(`${exe}.c`, "utf8");
+  assert.match(c, /lab__small_size\(\(\(Map_tree_bin \*\)\w+\)->f0\)/);
+  assert.deepEqual([...c.matchAll(/^.*(?<!lab__small_size\()\(\(Map_tree_bin \*\)\w+\)->f0(?! = ).*$/gm)].map((m) => m[0]), []);
   assert.equal(says(byHand, "200000"), "messages 200000, reports 272622, checksum 489619232, bid 100849 x 111, ask 100853 x 3");
 });
 

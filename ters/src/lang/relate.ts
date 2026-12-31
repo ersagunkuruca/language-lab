@@ -70,6 +70,7 @@ import { FLOAT32_VARIANT, fractionCase } from "./prelude-ids.ts";
 import { infer } from "./infer.ts";
 import { ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, INSTANT_V, MAP_V, PAIR_V, SET_V, TIME_OF_DAY_V, TUPLES } from "./std.ts";
 import { sortedBy, type ArrayValue } from "./array-view.ts";
+import { leftOver, letters, type Asked } from "./left-over.ts";
 import { nearestPoint } from "./nearest.ts";
 import { ofAlg, toAlg, tupleVariant } from "./std-values.ts";
 import * as Alg from "./algebraic.ts";
@@ -169,7 +170,8 @@ interface Expr { k: "num" | "var" | "call"; v?: number; name?: string; f?: strin
 // exact: an Algebraic operation's, solved exactly (exactRoots), never by
 // the numeric solver.
 interface Eq { lhs: Expr; rhs: Expr; whole?: boolean; exact?: boolean; ratio?: boolean }
-type Wait =
+// `asked`: the call or comparison it is, to say it as (left-over.ts).
+type Wait = { asked?: Asked } & (
   | { k: "concat"; a: Term; b: Term; c: Term }
   | { k: "show"; n: Term; s: Term }
   | { k: "test"; args: Term[]; f: (...xs: Value[]) => boolean; text: string }
@@ -178,7 +180,7 @@ type Wait =
   // Runs `then` once `ready` says enough is known. `on`, when given, is
   // what `ready` reads, so the wait can sleep until one of them changes.
   // `less`, on a wait for a < b with `on` its two sides, is its answer.
-  | { k: "later"; ready: (s: State) => boolean; then: Goal; text: string; on?: Term[]; less?: Term };
+  | { k: "later"; ready: (s: State) => boolean; then: Goal; text: string; on?: Term[]; less?: Term });
 
 // `spend` is the search's step budget, carried in the state so the
 // equation solver, which runs outside the interpreter, spends from it too.
@@ -1316,6 +1318,8 @@ function fits(t: Term, s: State, depth: number): Fits | null {
 const list = (xs: Term[]): DataT => xs.reduceRight<DataT>((tail, x) => dataT(CONS, [x, tail]), dataT(NIL));
 
 const wait = (w: Wait): Goal => (s) => settle({ ...s, waits: [...s.waits, w] });
+// The waits of one call, which each say so.
+const waits = (of: Id | Term, args: Term[], out: Term): typeof wait => { const asked = { of, args, out }; return (w) => wait({ asked, ...w }); };
 
 // The rule a library type keeps for its values (L374), by its private
 // constructor: the days a month has, the seconds one day has. A program
@@ -1345,7 +1349,7 @@ const KEPT: Record<Id, (fields: unknown[]) => boolean> = {
 // A goal over a map or a set that waits until there is one (L362): a
 // search for a map from what it holds has no end, a map of any other keys
 // besides.
-const whenHeld = (holder: Term, text: string, go: Goal): Goal => (s) =>
+const heldBy = (wait: (w: Wait) => Goal) => (holder: Term, text: string, go: Goal): Goal => (s) =>
   (walk(holder, s) instanceof LVar ? wait({ k: "later", text, on: [holder], ready: (st) => !(walk(holder, st) instanceof LVar), then: go })(s) : go(s));
 
 // ---------------------------------------------------------------- the interpreter
@@ -2007,7 +2011,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       const undone = (s: State) => !!body && (((body === reverseDef || body === sortDef || body === numberedDef) && ins.length === 1) || ((body === appendDef || body === mapDef) && ins.length === 2)
         || (body === dropDef && ins.length === 2 && there(ins[1], s)) || (body === zippedDef && ins.length === 2 && ins.some((a) => there(a, s))));
       const ready = (s: State) => from.every((a) => there(a, s)) || (there(answer, s) && undone(s));
-      return (s) => (ready(s) || !from.every((a) => made(a, s)) ? g(s) : wait({ k: "later", text: "a call waiting for its input to be made", on: from, ready, then: g })(s));
+      return (s) => (ready(s) || !from.every((a) => made(a, s)) ? g(s) : wait({ k: "later", text: "a call waiting for its input to be made", asked: askedOf(e, f), on: from, ready, then: g })(s));
     };
     const goals = [...p.steps.filter(written), ...p.steps.filter(built), ...rest.slice(0, at < 0 ? rest.length : at), ...p.steps.filter(shaped), ...rest.slice(at < 0 ? rest.length : at)].map((e) => reading(e, exec(e, f)));
     if (p.branch) goals.push(choose(p.branch, f));
@@ -2027,7 +2031,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       // When it runs, it runs in the mode it's in then.
       const g = exec({ ...e, waits: undefined, ...("callee" in e ? { callee: undefined } : {}) }, f);
       const ready = needs(e, f);
-      const later = wait({ k: "later", text: waitText(e), ready, then: g, on: reads(e, f) });
+      const later = wait({ k: "later", text: waitText(e), asked: askedOf(e, f), ready, then: g, on: reads(e, f) });
       // One of a function that only answers, the same as one made before
       // on these inputs, is that one's answer (I418).
       const n = e.k === "call" ? nodes[e.node] as Call : undefined, head = n && nodes[n.fn], target = head?.kind === "ref" ? head.target : undefined;
@@ -2112,6 +2116,13 @@ export function interpreter(given: Code, opts: Options = {}) {
     if (e.k === "unfold") return [sl(f, e.part), sl(f, e.result)];
     return undefined;
   }
+  const askedOf = (e: Exec, f: Frame): Asked | undefined => {
+    if (e.k === "unfold") return { of: "fold", args: [sl(f, e.part)], out: sl(f, e.result) };
+    if (e.k === "solve") { const n = nodes[e.node] as Use, [b] = Object.values(bindsOf(n)); return { of: useTarget(nodes, n), args: Object.values(n.given).map((x) => sl(f, x)), out: b ? sl(f, b) : boolT(true) }; }
+    if (e.k !== "call") return undefined;
+    const n = nodes[e.node] as Call, h = nodes[n.fn], to = h.kind === "ref" ? nodes[h.target] : undefined;
+    return { of: h.kind === "ref" && to && to.kind !== "binder" ? h.target : sl(f, n.fn), args: n.args.map((a) => sl(f, a)), out: sl(f, n.id) };
+  };
   const waitText = (e: Exec): string => {
     if (e.k === "call") { const h = nodes[(nodes[e.node] as Call).fn]; return h.kind === "ref" ? opts.names?.[h.target] ?? stdNames[h.target] ?? "call" : "call"; }
     return e.k === "solve" ? "solve" : "fold";
@@ -2198,12 +2209,12 @@ export function interpreter(given: Code, opts: Options = {}) {
   function built(v: Term, made: DataT): Goal {
     const rule = KEPT[made.tag];
     if (!rule) return eq(v, made);
-    const kept = wait({ k: "later", text: "the type's rule", on: [made], ready: (s) => known(made, s), then: (s) => (rule(made.fields.map((x) => deep(x, s))) ? succeed(s) : null) });
+    const kept = wait({ k: "later", text: "the type's rule", asked: { made }, on: [made], ready: (s) => known(made, s), then: (s) => (rule(made.fields.map((x) => deep(x, s))) ? succeed(s) : null) });
     // Bytes whose count is known and some items not: each item is a byte,
     // tried from 0 to 255 at the end where nothing else pins it, so byte
     // count(x) = 1 lists bytes([0]) to bytes([255]).
     const items = made.tag === BYTES_V ? made.fields[0] : undefined;
-    const each: Goal | undefined = items === undefined ? undefined : wait({ k: "later", text: "the bytes' count", on: [items], ready: (s) => !!spine(items, s), then: (s) => {
+    const each: Goal | undefined = items === undefined ? undefined : wait({ k: "later", text: "the bytes' count", asked: { made }, on: [items], ready: (s) => !!spine(items, s), then: (s) => {
       let st: State | null = s;
       for (const x of spine(items, s)!) if (st) st = bounding(x, 0n, 255n, st);
       return st ? succeed(st) : null;
@@ -2423,6 +2434,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   }
 
   function apply(f: Term, args: Term[], out: Term, mode?: Mode): Goal {
+    const wait = waits(f, args, out), whenHeld = heldBy(wait);
     // Functions can't be guessed: wait until it's known which one this is.
     if (f instanceof LVar) return wait({ k: "later", ready: (s) => !(walk(f, s) instanceof LVar), then: (s) => apply(walk(f, s), args, out, mode)(s), text: "call", on: [f] });
     if (isData(f) && f.tag === RANDOM_OP && !args.length) {
@@ -3242,7 +3254,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           const w = BigInt(n.fields[0] as Int), half: QB = [1n, 2n];
           const sp: SpanQ = isFloor ? { lo: [w, 1n], hi: [w + 1n, 1n], loIn: true, hiIn: false }
             : { lo: bAdd([w, 1n], bNeg(half)), hi: bAdd([w, 1n], half), loIn: w > 0n, hiIn: w < 0n };
-          const other = wait({ k: "test", args: [args[0], out], f: (a, b) => !valueEqual(a, b), text: "not the whole one" });
+          const other = wait({ k: "test", args: [args[0], out], f: (a, b) => !valueEqual(a, b), text: "not the whole one", asked: { is: "≠", args: [args[0], out] } });
           return disj(whole, conj(spanned(args[0], sp), other, usual))(s);
         },
       });
@@ -3498,6 +3510,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // couldn't: undoing lowest terms has every multiple as an answer. Prior
   // art: Prolog's CLP(Q) (Holzbaur's clpqr), constraints over the rationals.
   function fractionGoal(op: FractionOp, args: Term[], out: Term): Goal {
+    const wait = waits(preludeDef(op)!, args, out);
     const sides = [...args, out];
     const value = (t: Term, s: State): Q | undefined => {
       const g = ground(t, s);
@@ -3553,6 +3566,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // the spaces down. A printer called with all its inputs known runs
   // forwards before it gets here (apply's `forward`).
   function grammarGoal(op: GrammarOp, args: Term[], out: Term): Goal {
+    const wait = waits(preludeDef(op)!, args, out);
     return wait({
       k: "later", text: op, on: [...args, out], ready: (s) => known(out, s), then: (s) => {
         const text = walk(out, s) as string;
@@ -3602,6 +3616,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   }
 
   function builtin(id: Id, args: Term[], out: Term, plain = false): Goal {
+    const wait = waits(id, args, out);
     // An Int to a known whole power of 1 or more, the Int unknown: the
     // product written out is its equation, whole, as x · x's is, so
     // power(x, 2) = 4 finds 2 and −2 (L299p). The power itself then runs
@@ -3983,7 +3998,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           if (x !== undefined && y !== undefined) return eq(out, boolT(valueEqual(x as Value, y as Value)))(s);
           const o = walk(out, s);
           const yes = conj(eq(out, boolT(true)), eq(a, b));
-          const no = conj(eq(out, boolT(false)), wait({ k: "test", args: [a, b], f: (x, y) => !valueEqual(x, y), text: "≠" }));
+          const no = conj(eq(out, boolT(false)), wait({ k: "test", args: [a, b], f: (x, y) => !valueEqual(x, y), text: "≠", asked: { is: "≠", args: [a, b] } }));
           return isData(o) ? (o.tag === TRUE ? yes : no)(s) : disj(yes, no)(s);
         };
       case S.and: case S.hence: return table(args, out, (x, y) => x && y);
@@ -4506,8 +4521,8 @@ export function interpreter(given: Code, opts: Options = {}) {
     return (s) => {
       const xs = args.map((a) => walk(a, s));
       if (xs.every((x) => typeof x === "number")) return eq(out, boolT(yes(...(xs as number[]))))(s);
-      const t = conj(eq(out, boolT(true)), wait({ k: "test", args, f: yes, text: "<" }));
-      const f = conj(eq(out, boolT(false)), wait({ k: "test", args, f: no, text: "≥" }));
+      const t = conj(eq(out, boolT(true)), wait({ k: "test", args, f: yes, text: "<", asked: { is: "<", args } }));
+      const f = conj(eq(out, boolT(false)), wait({ k: "test", args, f: no, text: "≥", asked: { is: "≥", args } }));
       const o = walk(out, s);
       return isData(o) ? (o.tag === TRUE ? t : f)(s) : disj(t, f)(s);
     };
@@ -4525,6 +4540,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // can't depend on anything else unknown; an answer not asked for is then
   // the one `decided` gives.
   function exists(f: Term, out: Term): Goal {
+    const wait = waits(S.exists, [f], out);
     return (s0) => {
       const [[x], s] = freshVars(s0, 1);
       const is = (d: Decided) => eq(out, dataT(VERDICT_V[d]));
@@ -4567,6 +4583,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // goal-order divergence, REVIEW-2026-10-22b.md §3). A list that never
   // becomes known leaves the wait as a residual.
   function member(xs: Term, out: Term): Goal {
+    const wait = waits(S.oneOf, [xs], out);
     return (s) => {
       const l = walk(xs, s);
       if (l instanceof LVar) return wait({ k: "later", text: "one of", ready: (st) => !(walk(xs, st) instanceof LVar), then: member(xs, out), on: [xs] })(s);
@@ -4586,6 +4603,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   // and each part is one call, which runs backwards like any other.
   // `total` is the parts added up.
   function parts(id: Id, args: Term[], out: Term): Goal {
+    const wait = waits(id, args, out);
     const sides = id === S.total ? [args[0]] : [...args.slice(1), ...(id === S.mapParts || id === S.zipParts ? [out] : [])];
     const shapeOf = (s: State) => sides.map((t) => walk(t, s)).find((t) => typeof t === "number" || isData(t));
     return wait({
@@ -4633,6 +4651,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   }
 
   function aggregate(id: Id, args: Term[], out: Term, forwardOnly = false): Goal {
+    const wait = waits(id, args, out);
     // first run backwards (I441): its answer known and the search's inputs
     // not, so the search can't be run to see its first answer. Either the
     // search gives the answer, checked to be its first once its inputs are
@@ -4762,9 +4781,14 @@ export interface Answer {
   // with unknowns in it, and `free` says so.
   values: Record<string, Term>;
   free: string[];
-  // Constraints left over: equations the solver couldn't finish, checks
-  // waiting for a value. Printed with unknowns as _1, _2, …
+  // Those of `free` that what is left over is about: not every value of
+  // one fits, or may not (I4005). Any value of the others does.
+  held: string[];
+  // What is left over: equations the solver couldn't finish and calls
+  // waiting for a value, as the program would write them (left-over.ts).
   residual: string[];
+  // An unknown inside a value, as residual names it.
+  letter: (n: number) => string;
 }
 
 // Settling (checking the equations, solving some, waking waits) spends
@@ -4803,6 +4827,21 @@ function keysInOrder(terms: Term[], compare: (a: Value, b: Value) => number): bo
     if (d instanceof LVar) sure = false;
   }
   return sure || undefined;
+}
+
+// The keys of a set or a map with an unknown on either side, two and two.
+function keysBeside(t: Term): [Term, Term][] {
+  if (!isData(t)) return [];
+  const out = t.fields.flatMap((f) => (t.tag === CONS ? [] : keysBeside(f as Term)));
+  for (let d: Term = t; isData(d) && d.tag === CONS; d = d.fields[1]) out.push(...keysBeside(d.fields[0]));
+  if (t.tag !== SET_V && t.tag !== MAP_V) return out;
+  let last: Term | undefined;
+  for (let d: Term = t.fields[0]; isData(d) && d.tag === CONS; d = d.fields[1]) {
+    const item = d.fields[0], key = t.tag === SET_V ? item : isData(item) && item.tag === PAIR_V ? item.fields[0] : undefined;
+    if (last !== undefined && key !== undefined && (hasVars(last) || hasVars(key))) out.push([last, key]);
+    last = key;
+  }
+  return out;
 }
 
 // Run `fn` with the ports in `known` given and every other port solved for.
@@ -4917,26 +4956,39 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
     // The search makes sets and maps of any items (I4003).
     const ordered = keysInOrder(ports.filter((p) => !(p in known)).map((p) => values[p]), (x, y) => compareValues(x, y, variantOrder(code), opts.ordered));
     if (ordered === false) continue;
-    const name = (n: number) => `_${n}`;
-    const shown = (e: Expr): string => eshow(rn(e));
-    const rn = (e: Expr): Expr => e.k === "var" && e.name!.startsWith("?") ? evar(name(+e.name!.slice(1))) as Expr : e.k === "call" ? { ...e, args: e.args!.map(rn) } : e;
-    // An unknown that is a port is written as the port's name; a number
-    // next to it gets its · back (the solver writes 5x).
+    // An unknown that is a port is written as the port's name.
     const portOf = new Map<number, string>();
     for (const p of ports) { const v = values[p]; if (v instanceof LVar && !portOf.has(v.n)) portOf.set(v.n, p === "out" ? "result" : opts.names?.[p] ?? p); }
-    const named = (t: string) => powers(t.replace(/(\d)(_\d+)/g, "$1 · $2").replace(/_(\d+)/g, (m, n) => portOf.get(+n) ?? m));
-    // Past a few dozen, what is left isn't something to read, and tidying
-    // it substitutes each into all the others, which a 16-part product run
-    // backwards (thousands of equations, BACKLOG I95) can't afford: say how
-    // many are left instead.
-    const left = everyEq(st);
-    const residual = left.length > TIDY_AT ? [`${left.length} equations are left`] : [
-      ...tidy(left, values).map((e) => `${shown(e.lhs)} = ${shown(e.rhs)}`),
-      ...everyWait(st).map((w) => w.k === "test" || w.k === "compute" ? `${w.text}(${w.args.map((a) => showTerm(deep(a, st))).join(", ")})` : w.k === "later" ? w.text : w.k),
-    ].map(named);
-    if (ordered === undefined && !residual.length) residual.push("keys in order");
+    const letter = letters(portOf, ports.map((p) => opts.names?.[p] ?? p)), left = everyEq(st), open = everyWait(st);
+    const free = ports.filter((p) => hasVars(values[p]));
+    // The unknowns what is left speaks of, or null where it may be of any.
+    const spoken = (): Set<number> | null => {
+      const eqs = left.length > TIDY_AT ? left : tidied(left, values).eqs, reads = open.map(waitReads);
+      if (ordered === undefined || reads.includes(null)) return null;
+      return new Set(unknownsIn([...eqs.flatMap((e) => [...varsOf(e.lhs), ...varsOf(e.rhs)]).filter((x) => x.startsWith("?")).map((x) => new LVar(+x.slice(1))), ...(reads as Term[][]).flat()], st));
+    };
+    const of = free.length && (left.length || open.length || ordered === undefined) ? spoken() : new Set<number>();
     answers++;
-    yield { values, free: ports.filter((p) => hasVars(values[p])), residual };
+    let residual: string[] | undefined;
+    yield {
+      values, free, held: free.filter((p) => !of || unknownsIn([values[p]], st).some((n) => of.has(n))), letter,
+      // Written only where it is read, as most answers have nothing left.
+      get residual() { return (residual ??= left.length || open.length || ordered === undefined ? remains() : []); },
+    };
+    function remains(): string[] {
+      const at = (t: Term) => deep(t, st);
+      const asked = open.flatMap((w): Asked[] => (!w.asked ? [] : "is" in w.asked ? [{ ...w.asked, args: w.asked.args.map(at) }] : "made" in w.asked ? [{ made: at(w.asked.made) }] : [{ of: typeof w.asked.of === "string" ? w.asked.of : at(w.asked.of), args: w.asked.args.map(at), out: at(w.asked.out) }]));
+      // Keys an unknown is among go up from each to the next.
+      if (ordered === undefined) for (const p of ports) if (!(p in known)) for (const [a, b] of keysBeside(values[p])) asked.push({ is: "<", args: [a, b] });
+      // Past a few dozen, what is left isn't something to read, and tidying
+      // it substitutes each into all the others, which a 16-part product run
+      // backwards (thousands of equations, BACKLOG I95) can't afford: say how
+      // many are left instead.
+      const many = left.length > TIDY_AT;
+      const eqs = many ? [] : tidied(left, { ...values, "": dataT("", asked.flatMap((a) => ("made" in a ? [a.made] : "is" in a ? a.args : [...a.args, a.out]))) }).eqs;
+      const said = leftOver(code, opts.names, { asked, eqs, values: ports.map((p) => values[p]), letter });
+      return [...(many ? [`${left.length} equations are left`] : []), ...said, ...(ordered === undefined && !said.length ? ["keys in order"] : [])];
+    }
   }
   if (read && !answers) opts.stuck!(read);
 }

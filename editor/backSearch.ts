@@ -12,7 +12,7 @@ import type { Info } from "../ters/src/lang/infer.ts";
 import { makeRunner, type Data } from "../ters/src/lang/run.ts";
 import { CONS } from "../ters/src/lang/std-ids.ts";
 
-export interface Found { answers: { values: Record<string, string>; free: string[]; residual: string[] }[]; more: boolean; error?: string; cut?: boolean }
+export interface Found { answers: { values: Record<string, string>; free: string[]; held: string[]; residual: string[] }[]; more: boolean; error?: string; cut?: boolean }
 export type BackAsk = { backwards: true; code: SentCode; names: Names; def: Id; values: Record<string, unknown> };
 
 // The known ports' values as the worker gets them (I319). A cons list
@@ -78,12 +78,13 @@ export function searchBackwards(code: Code, def: Id, values: Record<string, unkn
       // once relate's settles spent steps too (I200), its 20000 ran out and
       // the [] showed again (I219f).
       if (out.cut || steps >= STEPS) break;
-      const shown = Object.fromEntries(Object.entries(a.values).map(([k, v]) => [k, showTerm(v, names)]));
+      // An unknown in a value is called what the rest left over calls it.
+      const shown = Object.fromEntries(Object.entries(a.values).map(([k, v]) => { const t = showTerm(v, names); return [k, /^_\d+$/.test(t) ? t : t.replace(/"(?:[^"\\]|\\.)*"|_(\d+)/g, (all, n) => (n === undefined ? all : a.letter(+n)))]; }));
       const key = JSON.stringify(Object.values(shown).map((v) => (/^-?\d+(\.\d+)?(e[-+]?\d+)?$/.test(v) ? fmt(Number(v)) : v)));
       if (seen.has(key)) { if (++tries > 64) break; continue; }
       seen.add(key);
       if (out.answers.length === 6) { out.more = true; break; }
-      out.answers.push({ values: shown, free: a.free, residual: a.residual });
+      out.answers.push({ values: shown, free: a.free, held: a.held, residual: a.residual });
     }
     if (!out.cut && steps >= STEPS) out.error = "Stopped searching: this direction may go on forever. Give it more known ports.";
   } catch (e) { out.error = (e as Error).message; }

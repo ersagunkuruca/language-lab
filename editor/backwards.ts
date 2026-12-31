@@ -283,7 +283,7 @@ export function backwards(host: BackHost) {
       if (tr?.result === undefined || tr.error) return null;
       const t = resultText(tr, info);
       whole = t.whole;
-      return { answers: [{ values: { out: t.start }, free: [], residual: [] }], more: false };
+      return { answers: [{ values: { out: t.start }, free: [], held: [], residual: [] }], more: false };
     };
     const dt = info.typeOf.get(ui.def), dz = dt ? info.subst.zonk(dt) : null;
     // An open row chooses only through a function it's given.
@@ -308,6 +308,15 @@ export function backwards(host: BackHost) {
     // A Fixed reads as the number it stands for, as on the wires.
     const fixedAt = new RegExp(`\\b${(pres().names[FIXED_V] ?? "fixed").replace(/\W/g, "\\$&")}\\((-?\\d+)\\)`, "g");
     const nice = (v: string) => (NUMERIC.test(v) ? fmt(Number(v)) : v.replace(/^std\.bool\./, "").replace(fixedAt, (_, n: string) => fmt(Number(n) / 2 ** 32)));
+    // What an answer leaves open: every value fits (the angle of the
+    // origin), some do and the rest of the answer limits which, or it is
+    // the same as an input before it.
+    const open = (a: Found["answers"][number], p: string): [text: string, tip: string] | undefined => {
+      if (!a.free.includes(p) || !/^_\d+$/.test(a.values[p])) return undefined;
+      const same = ports.slice(0, ports.indexOf(p)).find((q) => a.values[q] === a.values[p]);
+      if (same) return [`= ${portName(same)}`, `The same value as ${portName(same)}`];
+      return a.held.includes(p) ? ["some", "Some values fit: Left over says which"] : ["any", "Any value fits here"];
+    };
     for (const p of ports) {
       const on = known.includes(p);
       const id = `f-port-${p}`;
@@ -317,18 +326,17 @@ export function backwards(host: BackHost) {
       const cb = h("input", { type: "checkbox", checked: on, "aria-label": `${label} is known`, title: on ? "Known: you give it. Untick to solve for it." : "Solved for. Tick to give it instead." }) as HTMLInputElement;
       cb.addEventListener("change", () => setKnown(info, p, cb.checked));
       const shown = r.answers[0]?.values[p];
-      // Left free: every value fits (the angle of the origin).
-      const any = !!r.answers[0]?.free.includes(p) && shown !== undefined && /^_\d+$/.test(shown);
+      const left = r.answers[0] && open(r.answers[0], p);
       // An Html is drawn below as the page draws it, not printed (I256).
       const part = p === "out" && !on && shown !== undefined && forwards && givesHtml(info, ui.def) ? ((r) => ((r as unknown) instanceof ShownText ? undefined : r))(traced(info)?.result) : undefined;
       const input = on
         ? h("input", { id, type: "text", value: portText(info, p), autocomplete: "off", spellcheck: "false", "aria-label": `${label}, the value given` }) as HTMLInputElement
-        : h("output", { class: shown === undefined ? "none" : "", title: any ? "Any value fits here" : "" }, shown === undefined ? "?" : any ? "any" : part !== undefined ? "an Html, drawn below" : nice(shown));
+        : h("output", { class: shown === undefined ? "none" : "", title: left?.[1] ?? "" }, shown === undefined ? "?" : left ? left[0] : part !== undefined ? "an Html, drawn below" : nice(shown));
       if (on) (input as HTMLInputElement).addEventListener("change", () => setPortText(p, (input as HTMLInputElement).value));
       // A multivector result says what it is (L43d).
       const kind = p === "out" && !on && shown !== undefined && forwards ? (() => { const tr = traced(info); return tr?.result !== undefined ? kindOf(info, tr.result) : null; })() : null;
       box.append(h("label", { class: `port-row${on ? " known" : ""}` }, cb, h("span", { class: "pname" }, label), input, h("span", { class: "unit" }, unitOf(p), kind ? ` ${kind}` : "")));
-      if (!on && shown !== undefined && !any && part === undefined) longValue(input, nice(shown), `${ui.def}\u0000${p}`, box, p === "out" && whole ? () => nice(whole!()) : undefined);
+      if (!on && shown !== undefined && !left && part === undefined) longValue(input, nice(shown), `${ui.def}\u0000${p}`, box, p === "out" && whole ? () => nice(whole!()) : undefined);
       if (part !== undefined) box.append(htmlPart(part, namer.name(ui.def)));
     }
     if (missing.length) box.append(h("p", { class: "status-line" }, `Give ${missing.map((k) => k === "out" ? "the result" : portName(k)).join(", ")} a value, or untick ${missing.length === 1 ? "it" : "them"} to solve for ${missing.length === 1 ? "it" : "them"}.`));
@@ -346,7 +354,7 @@ export function backwards(host: BackHost) {
       : h("p", { class: "status-line bad", title: "The known values contradict each other, or would need a complex number" }, "No answer"));
     if (r.answers.length > 1 || r.more) {
       const wanted = ports.filter((p) => !known.includes(p));
-      const alt = r.answers.slice(1).map((a) => wanted.map((p) => `${p === "out" ? "result" : portName(p)} ${nice(a.values[p])}`).join(", "));
+      const alt = r.answers.slice(1).map((a) => wanted.map((p) => `${p === "out" ? "result" : portName(p)} ${open(a, p)?.[0] ?? nice(a.values[p])}`).join(", "));
       box.append(h("details", { class: "alts" }, h("summary", {}, `${r.answers.length - 1}${r.more ? "+" : ""} other answer${r.answers.length > 2 || r.more ? "s" : ""} (other branches)${r.cut ? " so far" : ""}`),
         h("ul", {}, ...alt.map((a) => h("li", {}, a)))));
     }
@@ -369,7 +377,9 @@ export function backwards(host: BackHost) {
       else box.append(h("div", { class: "acts" }, accept("Accept answer")));
     }
     const residual = r.answers[0]?.residual ?? [];
-    if (residual.length) box.append(h("p", { class: "hint" }, `Left over: ${residual.join("; ")}`));
+    // Each as the program would write it; past a few, the rest on hovering.
+    const most = 4, all = residual.map(nice).join("; ");
+    if (residual.length) box.append(h("p", { class: "hint", title: residual.length > most ? all : "What must still hold" }, `Left over: ${residual.length > most ? `${residual.slice(0, most).map(nice).join("; ")}; ${residual.length - most} more` : all}`));
     if (r.plan?.status === "solved") box.append(h("details", { class: "alts" }, h("summary", {}, "Derived program"),
       h("pre", { class: "text" }, programText(namer, r.plan.steps))));
     return box;

@@ -11,7 +11,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as I from "../../ters/src/lang/int.ts";
 import { RUNTIME } from "../src/core-rt.ts";
-import { emitCoreJs, lowerCore } from "../src/core-js.ts";
+import { compiledDefs, emitCoreJs, lowerCore } from "../src/core-js.ts";
+import { Lang } from "../../ters/src/lang/dsl.ts";
+import { infer } from "../../ters/src/lang/infer.ts";
+import { base, baseNames, checkOptions } from "../../ters/src/lang/load.ts";
+import { LIBRARY } from "../../ters/src/lang/library.ts";
+import { INT_OPS } from "../../ters/src/lang/std.ts";
 import { kids, type SExpr } from "../src/scalar.ts";
 import { program } from "../gaps/mnist.ts";
 
@@ -26,6 +31,27 @@ test("remv and quov answer as int.ts's remainder and quotient, for every divisor
   // No −0.
   assert.ok(Object.is(RUNTIME.remv(-6, 3), 0));
   assert.ok(Object.is(RUNTIME.quov(-2, 3), -1) && Object.is(RUNTIME.quov(0, -3), 0));
+});
+
+test("a remainder and a quotient outside a first make no list either, and by 0 have no answer (I3010)", () => {
+  const k = new Lang(LIBRARY.code), ops = { remainder: INT_OPS.remainder, quotient: INT_OPS.quotient };
+  const defs: Record<string, ReturnType<Lang["def"]>> = {};
+  for (const [name, op] of Object.entries(ops)) {
+    const by = (n: string, d: number | null) => { defs[n] = k.def(n); k.define(defs[n], k.fn(d === null ? ["a", "b"] : ["a"], (a, b) => k.call(op, a, d === null ? b : k.int(d)))); };
+    by(name, null); by(`${name} by 7`, 7);
+  }
+  const code = base(k.code), names = baseNames(k.names), info = infer(code, names, undefined, checkOptions);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const { js } = emitCoreJs(lowerCore(code, info, names, Object.values(defs)));
+  assert.match(js, /R\.remk\(l0, 7\)/);
+  assert.match(js, /R\.quov\(l0, 7\)/);
+  const f = compiledDefs(code, info, names, Object.keys(defs));
+  const answers = (run: () => unknown): unknown[] => { try { const v = run(); return v === RUNTIME.FAIL ? [] : [v]; } catch (e) { if (e === RUNTIME.FAIL) return []; throw e; } };
+  const big = 2n ** 70n, xs: I.Int[] = [0, 1, -1, 7, -7, 12, -13, 2 ** 48 - 1, -(2 ** 48 - 1), big, -big];
+  for (const [name, exact] of [["remainder", I.remainder], ["quotient", I.quotient]] as const) for (const a of xs) {
+    assert.deepEqual(answers(() => f[`${name} by 7`](a)), exact(a, 7), `${name} ${a} by 7`);
+    for (const b of xs) assert.deepEqual(answers(() => f[name](a, b)), exact(a, b), `${name} ${a} ${b}`);
+  }
 });
 
 test("mnist's left of and times in make no list and try nothing; its table loops call their own λ (C303)", () => {

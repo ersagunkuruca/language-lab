@@ -7845,6 +7845,70 @@ round, nothing.)
   collector, bazaar 38%, strings 27% and pack 24%, each for reasons of its
   own.
 
+**JS1 to JS3 are done (I3008, I3009).** Zeros are filled once, and a loop
+opens its arrays once though it writes them or calls other functions, and
+again only after what may have turned a buffer to another version
+(compiler/src/open-arrays.ts). Before and after, with OB2 below (I3010) in
+the second column too, the same output, the least of several runs taken in
+turn:
+
+| one core | before | after | |
+|---|---|---|---|
+| related posts, 20,000 | 18.8 s | 8.0 s | -58% |
+| related posts, 20,000, three workers | 11.0 s | 6.1 s | -44% |
+| related posts, 5,000 | 1.90 s | 1.24 s | -35% |
+| pond | 2.09 s | 1.62 s | -22% |
+| greenhouse | 5.66 s | 4.55 s | -20% |
+| pack | 1.04 s | 0.89 s | -14% |
+| hail | 2.36 s | 2.09 s | -11% |
+| typeset | 1.66 s | 1.48 s | -11% |
+| moths | 1.59 s | 1.49 s | -7% |
+
+Flock, glider, strings, mini and bazaar stay within 3%, and scan's 10% is
+from one round of five. The machine was shared and single runs varied by up
+to a half, so read these to about 5%. For the six from pond to moths the
+medians of nine runs say 7 to 21%. The Language lane's changes of the same
+afternoon are in the second column as well. Related posts by hand takes 1.25 s,
+so Ters went from 15 times as long to 6.4.
+
+**Greenhouse, hail and glider, what is left (2026-12-30).** After JS1 to JS3
+and OB2, against JavaScript by hand with the same output, one core:
+greenhouse (900 ticks, 2,000 moths) 4.1 times as long, hail (100 ticks, 5,000
+discs) 4.1, glider (108,000 ticks) 2.5. Each cause was taken out by hand in
+the JavaScript Ters writes; the least of 4 to 8 runs taken in turn, the same
+bytes out. Where one builds on another, the shares are of the first time.
+
+| cause | greenhouse | hail | glider | flock |
+|---|---|---|---|---|
+| JP1. the search for near neighbours hashes its cells and asks how many parts a place has | | -4% to -10% | | -44% |
+| JP2. a helper called in a loop, and a loop called in a loop, give a record back through shared registers | -23% | -14% | -30% | |
+| JP3. a cell's number and list looked up with every question asked | -14% | | | |
+| JP4. a pure helper worked out again for the same record | | -16% | | |
+| JP5. a loop that changes each item of an array makes a new array of new items | | -6% to -9% | | |
+| JP6. a list of numbers for each cell, not one array of all | -8% | | | |
+
+With all of a program's own, greenhouse is 2.1 times as long as by hand,
+hail 2.3 and glider 1.7. Flock with JP1 alone takes as long as by hand (1.3 s).
+
+- **JP1** is ters/library/near.ts, in the runtime. By hand: cells numbered in a
+  plain grid where the places are close together, places kept in the order of
+  their cells, so a row of cells is one run.
+- **JP2 is the one all three share.** Letting the compiler put any small
+  helper in the loops that call it (inline-small.ts) was tried on twelve
+  programs and isn't enough: flock 13% less, but glider 46% more, scan and
+  order-book more too. In glider the helper gives one of two records; put in
+  place, that record is made for every mote, as chosen-parts.ts takes only
+  short choices with no calls. It needs a record made at the end of either
+  branch to be written straight to its parts. Greenhouse also needs a loop
+  inside a loop, which core-js.ts can't write yet.
+- **Worth nothing, or under the noise, in these four:** Float64s asked whether
+  they are finite, positions asked whether they are whole, Ints asked whether
+  they are small, fields read two ways, arrays asked what they are, and inputs
+  a function never reads. All but the arrays' question out at once, with JP1:
+  greenhouse gains nothing and hail 4%.
+- More inlining by the engine (node's flags) gives moths, pond and scan 10 to
+  13% and these three nothing.
+
 **Where this round ends (2026-12-30).** The same machine and hour, all with
 the same bytes out:
 
@@ -7934,7 +7998,8 @@ writes, one on top of the other, with the same line printed:
   Map in a record it passes along may have it.
 - **OB2: JavaScript's `int.remainder` and `int.quotient` answer in a new
   array**, since dividing by 0 has no answer. With a divisor written in the
-  program there always is one: 14%.
+  program there always is one: 14%. **Done (I3010)**: 1.34 to 1.13 s at
+  1,000,000 messages, 16%.
 - **OB3: put and remove make each node on the path again and ask for its
   balance**, even where only a child changed. In place it is 9% natively, 13%
   in JavaScript, and 19% there once OB1 is out. It needs OB1 first, and in
