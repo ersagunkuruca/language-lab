@@ -193,7 +193,17 @@ function program(seed: number, shapes: string): { defs: [string, string[], strin
 
 const word = (i: number) => `case ${String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))}`;
 
-for (const [seed, shapes] of SEEDS) test(`generated loops, built by the command line: the evaluator, JavaScript, C and WebAssembly give the same text (I2011, seed ${seed})`, { skip }, () => {
+// Each of the seeds run by default in a process of its own: checking one's
+// program keeps over a gigabyte until the process ends, and four in one ran
+// out of memory on Check main.
+if (!process.env.SEED) for (const [seed, shapes] of SEEDS) test(`generated loops, seed ${seed}, shapes ${shapes} (I2011)`, { skip }, () => {
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  const r = spawnSync(process.execPath, ["--test", "--test-reporter=tap", import.meta.filename], { env: { ...env, SEED: String(seed), KINDS: shapes }, encoding: "utf8", maxBuffer: 1 << 28 });
+  assert.equal(r.status, 0, `${r.signal ?? ""}\n${r.stdout}\n${r.stderr}`);
+  assert.match(r.stdout, /^# pass 1$/m);
+});
+
+if (process.env.SEED) for (const [seed, shapes] of SEEDS) test(`generated loops, built by the command line: the evaluator, JavaScript, C and WebAssembly give the same text (I2011, seed ${seed})`, { skip }, () => {
   const { defs, cases } = program(seed, shapes), top = mkdtempSync(join(tmpdir(), "fuzz-loops-")), dir = join(top, "p");
   mkdirSync(dir);
   writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
