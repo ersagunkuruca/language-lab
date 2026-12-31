@@ -32,6 +32,7 @@ import { answerKeys } from "./ports.ts";
 import { laterOps } from "./later-ops.ts";
 import { INT_CASES } from "./int-cases-ids.ts";
 import { packingOf, packingProblem, packs } from "./packing.ts";
+import { loopsThroughOperations } from "./operation-loops.ts";
 import { TOGETHER } from "./together.ts";
 import { fractionCase } from "./prelude-ids.ts";
 import { READING } from "./std-ids.ts";
@@ -447,14 +448,14 @@ function pinnedUnits(code: Code, names: Names, schemes: Map<Id, Scheme>, pins: P
   return out;
 }
 
-export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only: Set<Id>; units?: UnitsBefore; noUnits?: boolean; layer?: boolean }, opts: Options = {}): Info {
+export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only: Set<Id>; units?: UnitsBefore; noUnits?: boolean; layer?: boolean }, opts: Options = {}, way: { whole?: boolean; loops?: Set<Id> } = {}): Info {
   // A program on the library's layer (load.ts base, L217): the check's
   // scans of every node (uses, calls, number literals, each node's parent)
   // read the library's, made once per process, and look only at the
   // program's own nodes (E253: 40 ms of a one-literal edit's 120 ms in
   // Constructions scanned its 32,000 nodes).
-  if (layerOf(code) && !derived.has(code)) return scanningOnLayer(code, () => infer(code, names, reuse, opts));
-  if (!reuse) { const u = under(code, opts); if (u) return infer(code, names, { from: u.info, only: u.only, layer: true }, opts); }
+  if (layerOf(code) && !derived.has(code)) return scanningOnLayer(code, () => infer(code, names, reuse, opts, way));
+  if (!reuse) { const u = under(code, opts); if (u) return infer(code, names, { from: u.info, only: u.only, layer: true }, opts, { ...way, whole: true }); }
   // A solve that one of its relation's directions answers is checked as a
   // solve of that direction (directions.ts, POLAR.md).
   code = useDirections(code);
@@ -1371,7 +1372,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       else for (const c of calls) unifyRowAt(c.at, c.e, c.around);
     }
   };
-  const cached = (opts.cache ?? defaultCache)?.begin({ code, info, s, deps, layer, opts, searches, askSigns, valueDefs, typeDefs: code.defs.filter((d) => isTypeDef(d)) });
+  const cached = way.loops ? undefined : (opts.cache ?? defaultCache)?.begin({ code, info, s, deps, layer, opts, searches, askSigns, valueDefs, typeDefs: code.defs.filter((d) => isTypeDef(d)) });
   for (const group of groups) {
     current = group;
     if (cached?.take(group)) continue;
@@ -1479,6 +1480,12 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           if (lazy) err(lazy.at, lazy.message); else err(d, `${nm(d)} might not finish, and it is used where only a function that surely finishes fits`);
         }
       }
+    }
+    // One that comes back to itself through an operation that may not finish.
+    for (const d of way.loops ? group : []) if (way.loops!.has(d)) {
+      info.divergent.add(d);
+      const t = s.resolve(mono.get(d)!);
+      if (t.t === "fn") s.unifyRow(t.eff, { effs: [DIVERGE], tail: s.next++ });
     }
     // Solves whose givens waited for the definition's types (L38).
     for (const w of waiting.splice(0)) {
@@ -3031,7 +3038,22 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     const why = `; ${nm(d)}'s ${said} ${c}(${nm(a0.target)}) gives it for ${count === 2 ? "both" : `all ${count}`} of ${c}'s inputs. If ${nm(a0.target)} is one value, ${c} takes ${count} inputs: ${c}(${nm(a0.target)}, …)`;
     for (const e of info.errors) if (e.message.includes(whole) && !e.message.includes(said) && !/ takes \d+ inputs: given one/.test(e.message)) e.message += why;
   }
-  if (again) return infer(code, names, reuse, opts);
+  if (again) return infer(code, names, reuse, opts, way);
+  // A loop through an interface's operation shows only now that every use's
+  // type is known (I2052): an error where the operation must finish, and
+  // where it may not, the program is checked once more with the functions
+  // that turn in the loop said not to surely finish.
+  if ((way.whole || !reuse) && !way.loops && !opts.bodiesLater) {
+    const mine = (d: Id) => !library?.has(d) && !layer?.schemes.has(d);
+    const interfaceOf = (f: Id) => { const d = owner.get(f); return d !== undefined && typedefOf(d)?.interface && code.nodes[f]?.kind === "field" ? d : undefined; };
+    const loops = new Set<Id>();
+    for (const [f, ops] of loopsThroughOperations(code, info, mine, interfaceOf, (c, g, of) => g.every((d) => ends.has(d)) || terminates(c, g, of, settledInt))) {
+      const must = [...ops].find((op) => { const ty = code.nodes[(code.nodes[op] as NodeOf<"field">).type]; return !(ty?.kind === "tfun" && ty.effects?.includes(DIVERGE)); });
+      if (must) err(f, `${nm(must)} here might not finish: it comes back to itself through ${nm(must)}, on something not shown to be smaller than what it was given`);
+      else if (code.nodes[f]?.kind === "def" && code.nodes[(code.nodes[f] as NodeOf<"def">).body ?? ""]?.kind === "lambda") loops.add(f);
+    }
+    if (loops.size) return infer(code, names, reuse, opts, { ...way, loops });
+  }
   // Under a layer only this check's own are zonked: the layer's are already.
   const own = <V>(m: Map<Id, V>) => [...(m instanceof OverMap ? m.own() : m.entries())];
   // (A definition not rechecked has its earlier scheme's type, settled.)
