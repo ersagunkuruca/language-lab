@@ -37,6 +37,7 @@ items in 60 cells.
 
 | Taken for granted | Where | Why it holds | Noticed by |
 | --- | --- | --- | --- |
+| A sum or difference of two of a loop's counts fits an int64, and one that isn't a small Int is past the end of any array (C) | `positions.ts` | A count is a small Int, under 2^62 either way, and no array has 2^62 items | `positions`: cut to 32 bits, or taken the wrong way round |
 | A walk's places are all in the array | `checked-once.ts` | The first and the last are asked once, and the last without overflow | `walks` |
 | Nobody else holds a value, so it is changed in place | `holders.ts` | One holder is lost where a value is given twice, read after it was given, captured, or lent and kept | `fresh`, `arrays`, `lets`, `maps`, `recs` |
 | A call marked as last is the last thing its function does | `inline-small.ts`, `chosen-parts.ts` | A helper put in place in its caller loses the mark (`untail`) | `last-call` |

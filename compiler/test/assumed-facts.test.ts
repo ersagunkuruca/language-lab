@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { call } from "../../ters/mcp/server.ts";
@@ -95,4 +95,24 @@ main(arguments) = k = length(join all(arguments, "")); t = doubled("ab", k); (u 
   assert.equal(c.status, 0, c.stderr);
   const run = (k: number) => { const r = spawnSync(exe, [k ? "x".repeat(k) : ""], { encoding: "utf8" }); return r.status === 0 ? r.stdout.trim() : `${r.status}: ${r.stderr.trim()}`; };
   assert.deepEqual([0, 3, 7, 8, 9, 20].map(run), ["5 8", "33 50", "513 770", "3: out of memory", "3: out of memory", "3: out of memory"]);
+});
+
+// An array read at a sum of a loop's counts takes it as an int64 (I3019,
+// positions.ts): no Int is made of it on the way to the read, and the
+// function that reads is written into the loop. What it answers at every
+// edge is assumed/positions.txt's.
+test("a loop's array reads at sums of its counts make no Int", { skip }, () => {
+  const top = mkdtempSync(join(tmpdir(), "assumed-positions-")), exe = join(top, "exe");
+  const dir = written(`
+at(a, i) = first(item at(a, i), else 0)
+second(a, i) = at(a, i)
+run(a, i, j, n, most) = if n < most and at(a, i + n) = second(a, j - n) then run(a, i, j, n + 1, most) else n
+main(arguments) = z = length(join all(arguments, "")); print(show(run(array of([4 + z, 5, 4, 5, 4]), z, 4 + z, z, 9)))`, top);
+  const b = spawnSync(process.execPath, [ters, "native", dir, "-o", exe], { env: { ...process.env, TERS_NO_KEPT_OUTPUT: "1" }, encoding: "utf8" });
+  assert.equal(b.status, 0, b.stderr);
+  assert.equal(spawnSync(exe, [], { encoding: "utf8" }).stdout, "9\n");
+  const c = readFileSync(`${exe}.c`, "utf8"), from = c.indexOf("static lab_int lab_run_counted_b(", c.indexOf("static lab_int lab_run_counted_b(") + 1), loop = c.slice(from, c.indexOf("\n}\n", from));
+  assert.match(loop, /= \(p1 \+ p3\);/);
+  assert.match(loop, /= \(p2 - p3\);/);
+  assert.doesNotMatch(loop, /lab_int_add|lab_int_sub|lab__index|lab_at|lab_second/);
 });
