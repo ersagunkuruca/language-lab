@@ -972,6 +972,17 @@ async function newtonOpens() {
   await want("the first input typed", "cubic | ‹what main passes› | 2 | 1.324718");
   for (let i = 0; i < 10 && !(await rows()).includes("| 1 |"); i++) { await p.locator('button[data-act="undo"]').first().click(); await p.waitForTimeout(50); }
   await want("undone", "cubic | ‹what main passes› | 1 | 1.324718");
+  // The search can't take the slope, a function made on the way, so it isn't
+  // said to have found nothing (I9097): forwards from a guess whose
+  // run fails, and asked for the guess.
+  const side = async () => (await p.locator(".side").innerText()).replace(/\s+/g, " ");
+  await type(2, "1e200");
+  if (!(await side()).includes("Values stopped: the answer is too big for a Float64") || /Search found|No answer/.test(await side())) errors.push(`${where}: from 1e200, Run says ${(await side()).slice(-300)}`);
+  await type(2, "2");
+  const guess = p.locator('.port-row input[type="checkbox"]').nth(2);
+  await guess.click(); await p.waitForTimeout(50);
+  if (!(await side()).includes("Not solved here · slope only runs forwards") || (await side()).includes("No answer")) errors.push(`${where}: asked for the guess, Run says ${(await side()).slice(-300)}`);
+  await guess.click(); await p.waitForTimeout(50);
   // One that says true or false goes on saying it, not solving for its last input.
   await p.locator('[data-set="program"]', { hasText: /^Tumble/ }).first().click();
   await p.locator(".p-nav .nav-row[data-def]", { hasText: /^contains$/ }).first().click();

@@ -46,6 +46,8 @@ export interface BackHost {
   PASSED: string;
   // The values on the wires, forwards.
   traced(info: T.Info): Trace | null;
+  // Whether those are still being worked out, off the page.
+  working(info: T.Info): boolean;
   kindOf(info: T.Info, v: Value): string | null;
   handledForArgs(z: Type | null): Id[];
   // The program's own code, and a hash of a text.
@@ -54,7 +56,7 @@ export interface BackHost {
 }
 
 export function backwards(host: BackHost) {
-  const { doc, ui, pres, render, renderSide, commit, portsOfDef, returnsBool, seeded, pixelSeed, readPort, PASSED, traced, kindOf, handledForArgs } = host;
+  const { doc, ui, pres, render, renderSide, commit, portsOfDef, returnsBool, seeded, pixelSeed, readPort, PASSED, traced, working, kindOf, handledForArgs } = host;
   const fmt = (x: number) => (Number.isInteger(x) ? String(x) : String(Math.round(x * 1e6) / 1e6));
   // Known ports: as chosen in layout.json, else the usual direction.
   function knownPorts(info: T.Info): Id[] {
@@ -124,7 +126,8 @@ export function backwards(host: BackHost) {
       `${on ? "Gave" : "Asked for"} ${name}. Only the layout changed: same code, same hash, another direction.`);
   }
 
-  interface Backwards extends Found { stopped?: boolean; plan?: { status: string; needMore: number; steps: Step[] } }
+  // `unsearched`: the known ports whose values a search can't take.
+  interface Backwards extends Found { stopped?: boolean; unsearched?: Id[]; plan?: { status: string; needMore: number; steps: Step[] } }
 
   // A run's result as text, once a run: its start where it's longer than
   // the panel shows, and then the whole when it's asked for (I9005: a tank
@@ -179,7 +182,8 @@ export function backwards(host: BackHost) {
     const values = Object.fromEntries(read.map(([k, r]) => [k, (r as { value: Value }).value]));
     // A function main passed in (PASSED) runs only forwards: the search's
     // equations can't take it in. So does a value kept in main's worker.
-    if (Object.values(values).some((v) => typeof v === "function" || isHeld(v))) return { answers: [], more: false };
+    const unsearched = known.filter((k) => typeof values[k] === "function" || isHeld(values[k]));
+    if (unsearched.length) return { answers: [], more: false, unsearched };
     // When it reads as equations, the solver's plan for this direction is
     // the program it derives, shown as text.
     try {
@@ -355,9 +359,13 @@ export function backwards(host: BackHost) {
     // Every input given and none found: the search missed the one answer a
     // run forwards gives (relate's limits, I39), not a contradiction.
     else if (!r.answers.length && handles.length) box.append(h("p", { class: "hint", title: "It has values only where something calls it with a function: Run main to see it at work" }, `Handler of ${handles.map((e) => pres().names[e] ?? e).join(", ")} · no values alone`));
-    else if (!r.answers.length && acts.length) box.append(h("p", { class: "hint", title: "Show values runs it forwards with these inputs" }, `Uses ${acts.map((e) => pres().names[e] ?? e).join(", ")} · not solved here`));
+    else if (!r.answers.length && acts.length) box.append(h("p", { class: "hint", title: "A search can't perform effects" }, `Uses ${acts.map((e) => pres().names[e] ?? e).join(", ")} · not solved here`));
+    // Nothing was searched (I9097), or the run forwards may still answer:
+    // the line under the panel says how that went.
+    else if (!r.answers.length && r.unsearched && !forwards) box.append(h("p", { class: "hint", title: "A search can't take a function, or a value only main can give" }, `Not solved here · ${r.unsearched.map(portName).join(", ")} only run${r.unsearched.length === 1 ? "s" : ""} forwards`));
+    else if (!r.answers.length && forwards && (r.unsearched || working(info))) { /* said below */ }
     else if (!r.answers.length) box.append(forwards
-      ? h("p", { class: "status-line warn", title: "It works the function out as equations and can miss one a run forwards gives. Show values runs it forwards." }, "Search found no result")
+      ? h("p", { class: "status-line warn", title: "It works the function out as equations and can miss one a run forwards gives" }, "Search found no result")
       : h("p", { class: "status-line bad", title: "The known values contradict each other, or would need a complex number" }, "No answer"));
     if (r.answers.length > 1 || r.more) {
       const wanted = ports.filter((p) => !known.includes(p));
