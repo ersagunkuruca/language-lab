@@ -1174,6 +1174,7 @@ import { reachedImplementing } from "../../ters/src/lang/reached.ts";
 import { copied, passesAgain, settle } from "./ir-again.ts";
 import { ofGiven } from "../../ters/src/lang/given.ts";
 import { splitDeep } from "./split-deep.ts";
+import { splitLarge } from "./split-large.ts";
 
 // The library's `length` and `item at` (every version it keeps), by id: on a
 // list over one array (the runtime's ItemsList) they read it in place (C321).
@@ -1368,6 +1369,8 @@ function lowerCoreIn(code: Code, info: Info, names: Record<Id, string>, roots: I
   // call them (joined-parts.ts, I3013). After the passes that ask what a
   // local may hold, as `parts.to` sets locals no let binds.
   if (!envSet("TERS_NO_JOINED_PARTS")) joinedParts(ir, (i) => ir.info.divergent.has(ir.funcs[i].def));
+  // Functions too large for V8 to optimise, as several (split-large.ts, I3014).
+  if (!envSet("TERS_NO_SPLIT_LARGE")) splitLarge(ir);
   // Reads that wait on the places their values are used at (C162).
   trackReads(ir);
   return ir;
