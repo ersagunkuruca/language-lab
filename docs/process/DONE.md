@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4033 | "Not solved here · floor only runs forwards", said of Crew's input `floor` (a record), read as if it were about the library's `floor`, which does run backwards on exact numbers. It says "input floor can't be searched" | (this PR) |
+| I4034 | The type a definition keeps while it has a hole ("Type kept") was lost by Undo then Redo, by filling the hole and undoing that, and by opening another program and coming back: `fall`'s distance went from Float64 m to any number, and the palette offered what would change the type. It comes back with each version, and stays while another program is open. Found by random runs of edits in the browser (seeds kept) | (this PR) |
+| I4033 | "Not solved here · floor only runs forwards", said of Crew's input `floor` (a record), read as if it were about the library's `floor`, which does run backwards on exact numbers. It says "input floor can't be searched" | #4823 |
 | I9102 | A backwards search that gave up said "Give it more known ports" where only the one asked for was unknown (Spacetime's `combined speed`, asked for `train`). It says so only where another can be given | #4822 |
 | I9101 | A value of the wrong type typed into Run got two warnings: "a: takes Vec3.", and under it "Values stopped: a value doesn't read as one." Only the first is shown | #4821 |
 | I9100 | Asked backwards with a value that holds a function main made while running (Crew's `rank of`, asked for `name`: its `floor` keeps what each idle worker was doing), Run showed the search's own error. It says "Not solved here · floor only runs forwards", as for a function given alone (I9097), and "Not solved here · too deep for the search" where the search overflows the stack (Pond's `scent at`, 2 of 8 tries; not seen again here, so tested with a stand-in) | #4820 |
