@@ -127,3 +127,16 @@ test("a pin shows its units, and a hole the unit the pin holds it to", () => {
   // Unpinned, a written unit fixes it: `□ + 400.0 m` needs metres.
   assert.equal(formatUnit(hole("lap")!), "m");
 });
+
+// Units inside a list, a map or a tuple, and those a function's own calls
+// ask for: pinned at what it has, a definition keeps its pin (I2065).
+test("a pin of units inside a value, or of a function that calls itself, is one its definition keeps", () => {
+  const { s, def } = program();
+  def("numbered", ["items", "from"], "match items; nil → nil; cons(item, rest) → cons((from, item), numbered(rest, from + 1))");
+  def("apart", ["pair", "to"], "match pair; (a, b) → (a + to, b · to)");
+  def("horner", ["constant", "others", "x"], "match others; nil → constant; cons(next, rest) → constant + x · horner(next, rest, x)");
+  for (const f of ["numbered", "apart", "horner"]) s.pin(f);
+  assert.deepEqual(s.info.errors.map((e) => e.message), []);
+  const shown = (f: string) => showWithPinUnits(fresh(s.pins[defNamed(s, f)], new Subst()), s.pins[defNamed(s, f)].units!, s.allNames);
+  assert.equal(shown("horner"), "(a u, List (a u), a) -> a u where a is a Number");
+});

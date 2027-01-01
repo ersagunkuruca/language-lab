@@ -974,7 +974,25 @@ export function pinUnitsOf(code: Code, d: Id, keep: (port: string, slot: string)
   const kept = (key: string) => { const [p, s] = portOf(key); return keep(p, s); };
   const cs = project(b.cs, kept, d);
   const pu = parametrize(cs, b.order, (key) => kept(key) && (!portOf(key)[1] || cs.some((c) => c.terms.some(([t]) => t === key))));
-  return pu && Object.keys(pu).length ? pu : undefined;
+  return pu && Object.keys(pu).length ? settled(code, d, pu) : undefined;
+}
+// A function that calls itself says less of its units while it has no pin:
+// its own calls aren't followed again. Held to the pin they are, and may
+// ask for more (horner's list is in its result's unit), so the pin is what
+// the body makes of it, until that is the pin itself (I2065).
+function settled(code: Code, d: Id, pu: PinUnits): PinUnits | undefined {
+  const had = pinned.get(code);
+  try {
+    for (let i = 0; i < 8; i++) {
+      unitPins(code, { ...had?.pins, [d]: { units: pu } });
+      const now = pinUnitsBroken(code, d, pu);
+      if (!now) break;
+      pu = now;
+    }
+  } finally {
+    if (had) pinned.set(code, had); else pinned.delete(code);
+  }
+  return Object.keys(pu).length ? pu : undefined;
 }
 
 // Whether the body keeps the pin's units: everything it says of its ports
@@ -984,7 +1002,10 @@ export function pinUnitsBroken(code: Code, d: Id, pu: PinUnits): PinUnits | null
   const b = bodyUnits(code, d);
   if (!b) return null;
   const sys = new System();
-  for (const c of fromPin(pu, (i) => i, "", d)) sys.add(c);
+  // A slot named as the body's are ("0.1", bodyUnits), not as a call's
+  // are: a pin with a list's or a tuple's units was always refused (I2065).
+  const named = (t: string) => { const [base, slot] = baseOf(t); return slot ? `${base}.${slot.slice(SLOT.length)}` : t; };
+  for (const c of fromPin(pu, (i) => i, "", d)) sys.add({ ...c, terms: c.terms.map(([t, v]) => [named(t), v]) });
   // What it says of the ports the pin names: of an Int's, nothing.
   const cs = project(b.cs, (t) => t in pu, d);
   const kept = cs.every((c) => {
