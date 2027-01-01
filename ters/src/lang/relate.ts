@@ -171,7 +171,9 @@ interface Expr { k: "num" | "var" | "call"; v?: number; name?: string; f?: strin
 // that are fractions (L299j).
 // exact: an Algebraic operation's, solved exactly (exactRoots), never by
 // the numeric solver.
-interface Eq { lhs: Expr; rhs: Expr; whole?: boolean; exact?: boolean; ratio?: boolean }
+// open: the solver couldn't tell whether it has an answer (I2054), so it
+// waits, said with what is left over, until its unknowns are known.
+interface Eq { lhs: Expr; rhs: Expr; whole?: boolean; exact?: boolean; ratio?: boolean; open?: boolean }
 // `asked`: the call or comparison it is, to say it as (left-over.ts).
 type Wait = { asked?: Asked } & (
   | { k: "concat"; a: Term; b: Term; c: Term }
@@ -198,7 +200,13 @@ type Wait = { asked?: Asked } & (
 // gives the same answer, so as float64(x) + as float64(x) = 6.0 is one
 // unknown twice, as x + x is.
 interface Made { fn: Id; args: Term[]; out: Term; next?: Made }
-interface State { sub: Sub; eqs: Eq[]; waits: Wait[]; next: number; spend?: () => boolean; work?: () => boolean; asleep?: Asleep; read?: Reading; bounds?: Bound[]; counts?: LVar[]; made?: Made; spans?: Span[] }
+interface State { sub: Sub; eqs: Eq[]; waits: Wait[]; next: number; spend?: () => boolean; work?: () => boolean; asleep?: Asleep; read?: Reading; bounds?: Bound[]; counts?: LVar[]; made?: Made; spans?: Span[]; floats?: Marked; flops?: Flop; guessed?: Marked }
+// floats: the Float64s that are an Int's (as float64(n), both unknown),
+// which take only whole answers, exactly (I2054). flops: the Float64
+// operations run with an unknown in them, as they were. guessed: the
+// Float64s the solver worked out, each rounded, by undoing operations.
+interface Marked { v: LVar; next?: Marked }
+interface Flop { op: string; args: Term[]; out: Term; next?: Flop }
 // A fraction unknown said to lie between two fractions (Ersagun's card,
 // 2026-12-07): floor(as fraction(x) / 3) = 2 is every x from 6 to 8. The
 // fraction operations carry it to an unknown input, and an Int inside a
@@ -947,7 +955,13 @@ function solveSome(s: State): Stream | undefined {
     const roots = fractions ? inOrder.flatMap((r) => { const f = Alg.asFraction(r); return f ? [dataT(ratioTag!, [norm(f[0]), norm(f[1])])] : []; }) : inOrder.map((r) => fromValue(ofAlg(r)));
     return disj(...roots.map((r) => eq(new LVar(+found.x.slice(1)), r)))({ ...s, eqs: straight ? s.eqs : s.eqs.filter((e) => !exact.includes(e)) });
   }
-  if (s.eqs.every((e) => e.exact)) return undefined;
+  if (s.eqs.every((e) => e.exact || e.open)) return undefined;
+  const ints = s.floats && intFloats(s);
+  for (const x of ints ?? []) {
+    if (!s.eqs.some((e) => !e.exact && !e.whole && !e.open && (varsOf(e.lhs).has(x) || varsOf(e.rhs).has(x)))) continue;
+    const u = new LVar(+x.slice(1)), run = ofInt(s, u, ofWhole(s, u), (v, t) => eq(u, v)(t));
+    if (run) return run();
+  }
   // An Int's equations that are one polynomial of one unknown (L311): its
   // whole roots, exactly, in the same order. The scan below reaches a
   // thousand either way and can't tell a double root from none, so
@@ -963,14 +977,17 @@ function solveSome(s: State): Stream | undefined {
   // origin) says nothing about it: it's dropped, and the unknown stays free.
   // An Int's (x − x = 0) leaves it any Int, tried at the end (L419).
   const vars = (e: Eq) => [...new Set([...varsOf(e.lhs), ...varsOf(e.rhs)])];
-  const always = (e: Eq) => { const [x] = vars(e); return [0.37, -1.9, 2.6].every((t) => { const l = evalExpr(e.lhs, { [x]: t }), r = evalExpr(e.rhs, { [x]: t }); return Number.isFinite(l) && close(l, r); }); };
-  const empty = s.eqs.filter((e) => !e.exact && vars(e).length === 1 && always(e));
+  // One with its unknown there once is looked at far out too: x · 9e-10 is
+  // near 0 for every small x (I2054).
+  const times = (e: Expr): number => (e.k === "var" ? 1 : (e.args ?? []).reduce((n, a) => n + times(a), 0));
+  const always = (e: Eq) => { const [x] = vars(e); return [0.37, -1.9, 2.6, ...(times(e.lhs) + times(e.rhs) === 1 ? [7.3e17] : [])].every((t) => { const l = evalExpr(e.lhs, { [x]: t }), r = evalExpr(e.rhs, { [x]: t }); return Number.isFinite(l) && Number.isFinite(r) ? close(l, r) : t > 1e9; }); };
+  const empty = s.eqs.filter((e) => !e.exact && !e.open && vars(e).length === 1 && always(e));
   if (empty.length) {
     let t: State = { ...s, eqs: s.eqs.filter((e) => !empty.includes(e)) };
     for (const e of empty) if (e.whole) t = bounding(new LVar(+vars(e)[0].slice(1)), undefined, undefined, t, true)!;
     return settle(t);
   }
-  const numeric = s.eqs.filter((e) => !e.exact);
+  const numeric = s.eqs.filter((e) => !e.exact && !e.open);
   const one = numeric.filter((e) => new Set([...varsOf(e.lhs), ...varsOf(e.rhs)]).size === 1);
   // Each operation's output put where it is used, when that leaves one
   // equation of one unknown: x · (x − 1) · (x + 1) = 0 is t = x − 1,
@@ -1041,7 +1058,7 @@ function solveSome(s: State): Stream | undefined {
       const found = whole.size ? null : exactRoots(numeric, true);
       return (far = found && { x: found.x, beyond: found.roots.map(Alg.toNumber).filter((r) => Number.isFinite(r) && Math.abs(r) >= 1000).sort((p, q) => Math.abs(p) - Math.abs(q) || q - p) });
     };
-    const after = (): Stream => { const f = past(); return f?.beyond.length ? disj(...f.beyond.map((r) => eq(new LVar(+f.x.slice(1)), r as Term)))({ ...s, eqs: s.eqs.filter((e) => !numeric.includes(e)) }) : null; };
+    const after = (): Stream => { const f = past(); return f?.beyond.length ? disj(...f.beyond.map((r) => eq(new LVar(+f.x.slice(1)), r as Term)))({ ...s, guessed: { v: new LVar(+f.x.slice(1)), next: s.guessed }, eqs: s.eqs.filter((e) => !numeric.includes(e)) }) : null; };
     if (head.done) return after();
     if (!head.done && determined.every((x) => head.value.values[x] === null || head.value.values[x] === undefined)) continue;
     let first: IteratorResult<{ values: Record<string, number | null> }> | null = head;
@@ -1049,6 +1066,7 @@ function solveSome(s: State): Stream | undefined {
     // members fits what else is known, the rest won't either, and walking
     // them would never come back (it spends no fuel), so stop there.
     let left = PERIODS;
+    const tried = new Set<number>();
     // Each answer the solver hands back is a step of the search: a search
     // that solves many equations per unfolding (queens' safe, backwards)
     // would otherwise do unbounded work between steps.
@@ -1059,6 +1077,13 @@ function solveSome(s: State): Stream | undefined {
       if (r.done) return after();
       if (left-- <= 0) return null;
       // Past the scan the exact roots are the answers: what it found there itself is one of them, less exactly.
+      const near = ints && group.length === 1 && ports.length === 1 && ints.has(ports[0]) ? wholesNear(ofWhole(s, new LVar(+ports[0].slice(1))), r.value.values[ports[0]]) : null;
+      if (near) {
+        const u = new LVar(+ports[0].slice(1)), fresh = near.fits.filter((v) => !tried.has(v));
+        fresh.forEach((v) => tried.add(v));
+        const left: State | null = near.unsure ? { ...s, eqs: s.eqs.map((e) => (numeric.includes(e) ? { ...e, open: true } : e)) } : null;
+        return mplus(disj(...fresh.map((v) => eq(u, v)))(s), () => (left ? mplus(settle(left), next) : next()));
+      }
       if (determined.some((x) => Math.abs(r.value.values[x] ?? 0) >= 1000)) { const f = past(); if (f && Math.abs(r.value.values[f.x] ?? 0) >= 1000) return next(); }
       let t: State | null = s;
       for (const x of determined) {
@@ -1070,12 +1095,150 @@ function solveSome(s: State): Stream | undefined {
         const n = whole.has(x) ? Math.round(val) : val;
         if (n !== val && !close(n, val)) { t = null; break; }
         t = t && unify(new LVar(+x.slice(1)), whole.has(x) ? intLit(n) : n, t);
+        if (t && !whole.has(x)) t = { ...t, guessed: { v: new LVar(+x.slice(1)), next: t.guessed } };
       }
       return t ? mplus(settle(t), next) : next();
     };
     return next();
   }
   return undefined;
+}
+
+// ---- a Float64 made from an Int, run backwards (I2054)
+// as float64(n) · 9.31322575e-10 − 1.0 = o: undoing the arithmetic in
+// Float64s lands beside the whole number that gives o, as each step rounds.
+// So the whole numbers are tried forwards instead, and one is an answer
+// only where it gives o exactly.
+const intFloats = (s: State): Set<string> | undefined => {
+  const found = new Set<string>();
+  for (let f = s.floats; f; f = f.next) { const o = walk(f.v, s); if (o instanceof LVar) found.add(`?${o.n}`); }
+  return found.size ? found : undefined;
+};
+const FLOAT_OPS: Record<string, (...x: number[]) => number> = { ...(impl as Record<string, (...x: number[]) => number>), abs: Math.abs };
+// Run forwards as the program does, x being v; `seen` is told each number.
+const forwards = (e: Expr, v: number, seen?: (v: number) => void): number => {
+  const y = e.k === "num" ? e.v! : e.k === "var" ? v : FLOAT_OPS[e.f!](...e.args!.map((a) => forwards(a, v, seen)));
+  seen?.(y);
+  return y;
+};
+// The unknown a term is, bound or not.
+const rootOf = (t: Term, s: State): LVar | null => {
+  if (!(t instanceof LVar)) return null;
+  for (;;) { const b: Term | undefined = s.sub.get(t.n); if (!(b instanceof LVar)) return t; t = b; }
+};
+// What the operations run say of u alone: each equation as the program has
+// it, with every number the solver worked out on the way put back as the
+// operation it came of; and those numbers, to work out again.
+interface OfWhole { eqs: { lhs: Expr; rhs: Expr }[]; via: [number, Expr][] }
+function ofWhole(s: State, u: LVar): OfWhole {
+  const me = rootOf(u, s)!.n, guessed = new Set<number>(), defs = new Map<number, Flop>();
+  for (let g = s.guessed; g; g = g.next) guessed.add(rootOf(g.v, s)!.n);
+  for (let f = s.flops; f; f = f.next) { const o = rootOf(f.out, s); if (o && o.n !== me && (guessed.has(o.n) || walk(o, s) instanceof LVar)) defs.set(o.n, f); }
+  let size = 0;
+  const X = evar("x") as Expr;
+  // Null where another unknown is in it, or it is too long to write out.
+  const full = (t: Term, seen: number[]): Expr | null => {
+    if (++size > 4000) return null;
+    const o = rootOf(t, s);
+    if (o?.n === me) return X;
+    const d = o && !seen.includes(o.n) ? defs.get(o.n) : undefined;
+    if (d) return of(d, [...seen, o!.n]);
+    const v = walk(t, s);
+    return typeof v === "number" || typeof v === "bigint" ? enum_(Number(v)) as Expr : null;
+  };
+  const of = (f: Flop, seen: number[]): Expr | null => {
+    const args = f.args.map((a) => full(a, seen));
+    return args.some((a) => !a) ? null : ecall(f.op, ...(args as Expr[])) as Expr;
+  };
+  const eqs: OfWhole["eqs"] = [], via: OfWhole["via"] = [];
+  for (let f = s.flops; f; f = f.next) {
+    const o = rootOf(f.out, s), mine = o && defs.get(o.n) === f;
+    size = 0;
+    const rhs = of(f, o ? [o.n] : []);
+    if (!rhs) continue;
+    if (mine) { if (varsOf(rhs).size && guessed.has(o!.n)) via.push([o!.n, rhs]); continue; }
+    const lhs = full(f.out, []);
+    if (lhs && (varsOf(lhs).size || varsOf(rhs).size)) eqs.push({ lhs, rhs });
+  }
+  return { eqs, via };
+}
+const fitsWhole = (w: OfWhole, v: number) => w.eqs.every((e) => { const l = forwards(e.lhs, v); return Number.isFinite(l) && l === forwards(e.rhs, v); });
+// The numbers worked out on the way, as they are when u is v.
+const again = (w: OfWhole, v: number, s: State): State => ({ ...s, sub: w.via.reduce((sub, [n, e]) => sub.set(n, forwards(e, v)), s.sub) });
+// The whole Float64s in order, by their place: 0, 1, 2, … each Int to 2⁵³,
+// then each Float64 there is.
+const bits = new DataView(new ArrayBuffer(8));
+const bitsOf = (v: number): bigint => { bits.setFloat64(0, v); return bits.getBigInt64(0); };
+const WHOLE_TOP = 2n ** 53n, WHOLE_BITS = bitsOf(2 ** 53), WHOLE_LAST = WHOLE_TOP + bitsOf(Number.MAX_VALUE) - WHOLE_BITS;
+const wholeAt = (i: bigint): number => {
+  if (i < 0n) return -wholeAt(-i);
+  if (i <= WHOLE_TOP) return Number(i);
+  bits.setBigInt64(0, i - WHOLE_TOP + WHOLE_BITS);
+  return bits.getFloat64(0);
+};
+// Whether e goes only up (1) or only down (−1) as x does, over x above 0 or
+// below it: +, −, · and / with one side a number, each of which rounds in
+// order. Null for anything else, x twice among it.
+function slope(e: Expr, x: string, above: boolean): 1 | -1 | null {
+  if (e.k === "var") return e.name === x ? 1 : null;
+  if (e.k !== "call") return null;
+  const [a, b] = e.args!, num = (y?: Expr) => (y && !varsOf(y).size ? evalExpr(y, {}) : undefined);
+  const flip = (d: 1 | -1 | null, by: number): 1 | -1 | null => (d === null || by === 0 || !Number.isFinite(by) ? null : by < 0 ? (-d as 1 | -1) : d);
+  const p = num(a), q = num(b);
+  switch (e.f) {
+    case "neg": return flip(slope(a, x, above), -1);
+    case "add": return p !== undefined ? flip(slope(b, x, above), Number.isFinite(p) ? 1 : 0) : q !== undefined ? flip(slope(a, x, above), Number.isFinite(q) ? 1 : 0) : null;
+    case "sub": return p !== undefined ? flip(slope(b, x, above), Number.isFinite(p) ? -1 : 0) : q !== undefined ? flip(slope(a, x, above), Number.isFinite(q) ? 1 : 0) : null;
+    case "mul": return p !== undefined ? flip(slope(b, x, above), p) : q !== undefined ? flip(slope(a, x, above), q) : null;
+    // A number over x turns round at 0, so only x itself, on one side of it.
+    case "div": return q !== undefined ? flip(slope(a, x, above), q) : p !== undefined && b.k === "var" && b.name === x ? flip(-1, p) : null;
+  }
+  return null;
+}
+// The answers of an equation that goes one way with such an unknown: those
+// that give its other side exactly are a run of the whole numbers, whose
+// ends are found by halving; the nearest 0 first, the positive first.
+function ofInt(s: State, u: LVar, w: OfWhole, take: (v: number, s: State) => Stream): (() => Stream) | null {
+  for (const { lhs, rhs } of w.eqs) {
+    if (varsOf(lhs).size && varsOf(rhs).size) continue;
+    const [side, other] = varsOf(lhs).size ? [lhs, rhs] : [rhs, lhs];
+    const o = forwards(other, 0), up = slope(side, "x", true), down = slope(side, "x", false);
+    if (up === null || down === null) continue;
+    const at = (i: bigint) => forwards(side, wholeAt(i));
+    // The first place from `lo` to `hi` where `yes`, which stays so after it.
+    const first = (lo: bigint, hi: bigint, yes: (i: bigint) => boolean): bigint => {
+      hi += 1n;
+      while (lo < hi) { const m = (lo + hi) >> 1n; if (yes(m)) hi = m; else lo = m + 1n; }
+      return lo;
+    };
+    // The run on one side of 0, by its distance from 0.
+    const reach = (sign: 1n | -1n, d: 1 | -1): [bigint, bigint] => {
+      const way = sign === 1n ? d : -d, f = (i: bigint) => at(sign * i);
+      return [first(1n, WHOLE_LAST, (i) => (way > 0 ? f(i) >= o : f(i) <= o)), first(1n, WHOLE_LAST, (i) => (way > 0 ? f(i) > o : f(i) < o)) - 1n];
+    };
+    const above = reach(1n, up), below = reach(-1n, down);
+    const next = (p: bigint, q: bigint): Stream => {
+      const a = p <= above[1], b = q <= below[1];
+      if (!a && !b) return null;
+      if (s.spend && !s.spend()) return null;
+      const plus = a && (!b || p <= q), v = wholeAt(plus ? p : -q);
+      const rest = () => (plus ? next(p + 1n, q) : next(p, q + 1n));
+      return fitsWhole(w, v) ? mplus(take(v, again(w, v, s)), rest) : deeper(rest);
+    };
+    return () => (fitsWhole(w, 0) ? mplus(take(0, again(w, 0, s)), () => next(above[0], below[0])) : next(above[0], below[0]));
+  }
+  return null;
+}
+// The whole numbers beside a root the solver found, where such an unknown
+// is there twice or in another function: those that hold exactly, and
+// whether another might: where the two sides differ by no more than
+// rounding does.
+function wholesNear(w: OfWhole, root: number | null | undefined): { fits: number[]; unsure: boolean } | null {
+  if (root === null || root === undefined || !Number.isFinite(root) || !w.eqs.length) return null;
+  const by = Math.max(1, Math.abs(root) * 2 ** -52), low = Math.floor(root), at = [...new Set([-2, -1, 0, 1, 2, 3].map((k) => low + k * by))].filter(Number.isInteger);
+  const fits = at.filter((v) => fitsWhole(w, v)).sort((p, q) => Math.abs(p) - Math.abs(q) || q - p);
+  const near = (v: number) => w.eqs.every((e) => { let most = 0; const seen = (y: number) => { most = Math.max(most, Math.abs(y)); }; return Math.abs(forwards(e.lhs, v, seen) - forwards(e.rhs, v, seen)) <= most * 1e-13; });
+  return { fits, unsure: !fits.length && at.some(near) };
 }
 
 // Algebraic equations with one unknown left, as one polynomial with
@@ -3885,9 +4048,26 @@ export function interpreter(given: Code, opts: Options = {}) {
     // outwards; one with a fraction part is none.
     if (id === INT_OPS.toNumber && !plain && args.length === 1) {
       const usual = builtin(id, args, out, true);
-      return (s) => {
+      const self: Goal = (s) => {
         const x = walk(args[0], s), o = walk(out, s);
-        if (!(x instanceof LVar) || typeof o !== "number" || !Number.isInteger(o)) return x instanceof LVar && typeof o === "number" ? null : usual(s);
+        // Worked out by undoing operations, it is beside the whole number
+        // that gives the answer asked for, as each step rounds (I2054).
+        if (x instanceof LVar && typeof o === "number" && s.guessed && out instanceof LVar) {
+          const root = rootOf(out, s)!;
+          let g: Marked | undefined = s.guessed;
+          while (g && rootOf(g.v, s)!.n !== root.n) g = g.next;
+          if (g) {
+            const w = ofWhole(s, root), run = ofInt(s, root, w, (v, t) => self({ ...t, guessed: undefined, sub: t.sub.set(root.n, v) }));
+                        if (run) return run();
+            const near = wholesNear(w, o);
+            if (near) return mplus(disj(...near.fits.map((v): Goal => (t) => { const a = again(w, v, t); return self({ ...a, guessed: undefined, sub: a.sub.set(root.n, v) }); }))(s), () => (near.unsure ? wait({ k: "later", text: "a whole number", on: [args[0]], ready: (st) => !(walk(args[0], st) instanceof LVar), then: usual })(s) : null));
+          }
+        }
+        if (!(x instanceof LVar) || typeof o !== "number" || !Number.isInteger(o)) {
+          // Whichever is known first, the other follows.
+          if (x instanceof LVar && o instanceof LVar) return wait({ k: "later", text: id, on: [args[0], out], ready: (st) => !(walk(args[0], st) instanceof LVar && walk(out, st) instanceof LVar), then: self })({ ...s, floats: { v: o, next: s.floats } });
+          return x instanceof LVar && typeof o === "number" ? null : usual(s);
+        }
         const c = BigInt(o), fits = (v: bigint) => Number(v) === o;
         const next = (k: bigint): Stream => {
           if (s.spend && !s.spend()) return null;
@@ -3898,6 +4078,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         };
         return next(0n);
       };
+      return self;
     }
     // An Int's quotient run backwards (L317): quotient(x, 3) = 2 is 6, 7
     // and 8, as many as the divisor's size (division rounds down), the
@@ -3999,7 +4180,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         const es = args.map((a) => toExpr(a, s));
         const o = toExpr(out, s);
         if (!o || es.some((e) => !e)) return null;
-        return settle({ ...s, eqs: [...s.eqs, { lhs: o, rhs: ecall(op, ...es) as Expr }] });
+        return settle({ ...s, eqs: [...s.eqs, { lhs: o, rhs: ecall(op, ...es) as Expr }], flops: { op, args, out, next: s.flops } });
       };
     }
     const [a, b] = args;

@@ -7,10 +7,11 @@ import type { Code, Id, Node, NodeOf } from "../ters/src/model.ts";
 import { isCall, nodesWhere, refTargets, scanningOnLayer, type Call } from "../ters/src/model.ts";
 import type { Names, Presentation } from "../ters/src/presentation.ts";
 import { CONS, FALSE, NIL, S, TRUE } from "../ters/src/lang/std.ts";
-import { STRING, type Type } from "../ters/src/lang/types.ts";
+import type { Type } from "../ters/src/lang/types.ts";
 import { seedArithmetic } from "../ters/src/lang/arith.ts";
 import { definedAs, resolvedFor, resolvedKnown, type Value } from "../ters/src/lang/run.ts";
-import { fitsType, parseValue, withFloat32s } from "../ters/src/lang/values.ts";
+import { fitsType, type parseValue } from "../ters/src/lang/values.ts";
+import { readGiven } from "../ters/src/lang/read-given.ts";
 import { typeName } from "./palette.ts";
 import type * as T from "./typed.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
@@ -339,10 +340,8 @@ export function seeds(host: SeedHost) {
     }
     const def = info.typeOf.get(ui.def);
     const t = p === "out" ? (def && info.subst.resolve(def).t === "fn" ? (info.subst.resolve(def) as { ret: Type }).ret : undefined) : info.typeOf.get(p);
-    const z = t ? info.subst.resolve(t) : null;
-    if (z?.t === "con" && z.id === STRING && !/^\s*"/.test(text)) return { value: text };
-    const settled = (x: Type) => info.subst.resolve(x);
-    const read = parseValue(text, doc().code, pres().names), r = "value" in read && t ? { value: withFloat32s(read.value, t, doc().code, settled) } : read;
+    const settled = (x: Type) => info.subst.resolve(x), lam = defBody(ui.def);
+    const r = readGiven(text, t, doc().code, info, pres().names, !!lam && !!mainCopies.get(doc().code)?.get(lam.id));
     // One that reads but isn't of the input's type, said here: run, it
     // failed inside with JavaScript's own error (I4008). A relation's answer
     // is true, that it holds, whatever its results are (I2045: rotate's).

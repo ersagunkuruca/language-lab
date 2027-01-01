@@ -7582,6 +7582,78 @@ The generated programs (`node ters/test/reach.ts`) run 63% of the lines of
 `compiler/src` and 44% of `ters/src/lang`; this round added nothing to the
 generator.
 
+### What is left, measured again (2026-12-31)
+
+After I1609 to I1613's first half and I3017, on main b6bbf399: 1 MB, whole
+processes, one worker, least of three or more, the same archives. "Measured"
+is `ters decisions satchel --measure`, which keeps Lists as arrays and the Map
+as a hash table.
+
+| | text, pack | check | mixed, pack | check |
+|---|---|---|---|---|
+| JavaScript by hand | 0.18 s | 0.06 s | 0.38 s | 0.06 s |
+| Ters in JavaScript, as chosen | 3.5 s | 0.73 s | 18.5 s | 1.3 s |
+| Ters in JavaScript, measured | 1.3 s | 0.44 s | 3.1 s | 0.47 s |
+| Ters native, as chosen | 1.8 s | 0.14 s | 12.2 s | 0.38 s |
+| Ters native, measured | 0.53 s | 0.11 s | 1.0 s | 0.08 s |
+
+As chosen, the rest of the gap is how Lists and Maps are stored (SA4), which
+is settled. So the causes below were taken out of the measured build, by hand
+in its output, one at a time. Each number is the share of the time saved;
+under about 8% is noise. Variants that print anything else aren't counted.
+
+**In JavaScript:**
+
+| taken out | text, pack | mixed, pack | text, check | mixed, check | other programs |
+|---|---|---|---|---|---|
+| SA10. Bit operations as calls | about 0 | about 0 | 18 to 22% | 23 to 29% | fingerprint 25%; none of the other 14 with bit operations |
+| SA11. Byte runs compared through a checked read each | 9 to 20% | 0 to 8% | 2% | 7% | not sized in JavaScript |
+| SA12. Merge and sort put each item on a List that comes back | about 0 | 10% | not run | not run | the same shape in 12 programs, not sized |
+| Lists joined an item at a time | 0 | 5 to 7% | 3% | 6% | 33 change, none past the noise |
+| Ints checked for size | 2 to 13% | 5% | 0 | 10% | not sized |
+
+Left out for good: counting steps, asking whether a number is whole, and
+counting in one step gain nothing.
+
+**SA10.** `bitAnd`, `bitXor` and `shiftDown` are library calls in the
+JavaScript, even with a constant beside them. The CRC-32 loop is made of them.
+With a constant, they can be printed where they stand, with the call kept for
+a big Int: that alone is 25% of fingerprint (3.55 to 2.65 s) and 9 to 11% of
+checking. Where the value is known to fit in 32 bits, `^`, `&` and `>>>` do
+the rest. `known-bits.ts` already proves that, but only C and WebAssembly ask
+it. By hand the whole loop saves 22 to 29%.
+
+**SA11.** Satchel's `same run` compares two stretches of the data byte by
+byte. Natively it is half of the instructions that packing text runs. See
+below.
+
+**Natively:**
+
+| taken out | text, pack | mixed, pack |
+|---|---|---|
+| SA11, all of it | 23% | 4% |
+| only: positions added as machine numbers | 16% | 4% |
+| only: the array opened once before the loop | 9% | 2% |
+| Lists joined in bulk | 4% | 4% |
+| SA11, Lists in bulk and one more small one | 27% | 13% |
+
+Checking gains nothing from any of them; it is at 1.5 times the hand
+JavaScript. The loop's own count is a machine number already, but `at + n`
+beside it is added as an Int that might grow big, with the check at every
+byte. With that check off for every sum in a program, which no compiler may
+do and which only bounds the gain, typeset saves 12%, trek 3% and machine 2%.
+Plotter needs its big Ints, so it can't be tried that way.
+
+**All of it together** takes JavaScript from 1.2 to 0.8 s on text and 2.7 to
+1.5 s on mixed. That is still 4 to 5 times the hand version, spread over
+records for tokens, counting in a Map and small allocations, with no cause of
+10% among them. The hand version isn't quite the same algorithm: it looks at
+one byte before comparing a run, worth 0.03 s of its 0.2, and joins symbols
+as a tree.
+
+Order, if built: SA10 first, because fingerprint shares it, then SA11
+natively. SA12 only if a program with that shape shows it.
+
 ## Every benchmark again (2026-12-27)
 
 Each `compiler/gaps/bench-*.ts` run once, one after another with nothing

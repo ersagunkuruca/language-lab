@@ -14,9 +14,10 @@ const kept = new WeakMap<Info, { code: Code; names: Names; show: Shower }>();
 
 // A value as the worker showed it (traceAsk.ts, E319e): its text as a
 // wire shows it (numbers as numbers), as a result shows it, and its kind.
+// A result has its text to give back too (`exact`, I4026), where it has one.
 export class ShownText {
-  readonly text: string; readonly plain: string; readonly kind: string | null;
-  constructor(text: string, plain: string, kind: string | null) { this.text = text; this.plain = plain; this.kind = kind; }
+  readonly text: string; readonly plain: string; readonly kind: string | null; readonly exact: string | null;
+  constructor(text: string, plain: string, kind: string | null, exact: string | null = null) { this.text = text; this.plain = plain; this.kind = kind; this.exact = exact; }
 }
 
 // The start of a value's text, for where no more is looked at (I9005: a

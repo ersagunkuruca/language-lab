@@ -284,7 +284,7 @@ function answer(e: MessageEvent<Ask>) {
       // main's own values can be far longer than anyone reads (7 MB of grains,
       // seconds to write): the result's text stops at MOST_SHOWN there.
       const result = (v: Value): [string, string, string | null] => (mains ? [startOf(show, v, MOST_SHOWN, true), startOf(show, v, MOST_SHOWN), kind(v)] : shown(v));
-      return post({ values: [...tr.values].map(([id, v]) => [id, onWire(v)]), ...(tr.result !== undefined ? { result: result(tr.result) } : {}), ...(tr.error ? { error: tr.error } : {}) });
+      return post({ values: [...tr.values].map(([id, v]) => [id, onWire(v)]), ...(tr.result !== undefined ? { result: result(tr.result), exact: argText(tr.result, code, names, true) } : {}), ...(tr.error ? { error: tr.error } : {}) });
     } catch (err) {
       return post({ error: (err as Error).message });
     }

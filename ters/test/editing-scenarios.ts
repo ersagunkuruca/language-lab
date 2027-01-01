@@ -655,6 +655,10 @@ async function searchKept() {
   if (!/7, 8/.test(await result())) errors.push(`${where}: "7 8" reads ${await result()}`);
   await type("9"); await answer();
   if (!/\[9\]/.test(await result())) errors.push(`${where}: "9" reads ${await result()}`);
+  // One that gives up isn't the run's fault: its result shows (I4023).
+  await type("9 2");
+  searches().at(-1)!.onmessage?.({ data: { answers: [], more: false, error: "Stopped searching" } }); await p.waitForTimeout(50);
+  if (!/9, 2/.test(await result()) || /Stopped searching/.test(await p.locator(".side").innerText())) errors.push(`${where}: "9 2", its search given up, reads ${await result()}`);
   if (searches().length !== before || first.ended) errors.push(`${where}: three searches, one after another, took ${searches().length - before + 1} workers`);
   await type("5"); await type("6");
   const second = searches().at(-1)!;
@@ -698,6 +702,50 @@ async function openInputs() {
   if (!/Left over: spare ≠ 3(?! ?[;·])/.test(side)) errors.push(`${where}: left over reads ${/Left over.{0,60}/.exec(side)?.[0]}`);
   // Nothing was given wrong, so no error: there are no values to show (I4011).
   if (/doesn't read/.test(side)) errors.push(`${where}: an open input reads as a value given wrong: ${/Values stopped.{0,60}/.exec(side)?.[0]}`);
+  await p.close();
+}
+
+// A result Run rounds, given back by its tick, is the whole of it (I4026):
+// 0.016667 for 1 / 60 had no answer. What is typed there is taken as typed.
+async function resultGiven() {
+  where = "a rounded result given back";
+  const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  const isSearch = (a: unknown) => !!a && typeof a === "object" && "backwards" in a;
+  const settle = async () => {
+    await p.waitForTimeout(50);
+    const w = p.workers.filter((x) => x.asked.some(isSearch) && !x.ended).at(-1);
+    if (w) for (const m of await inWorker(w.asked.findLast(isSearch))) w.onmessage?.({ data: m });
+    await p.waitForTimeout(50);
+  };
+  const tick = async (i: number) => { await p.locator('.port-row input[type="checkbox"]').nth(i).click(); await settle(); };
+  const row = async (i: number) => (await p.locator(".port-row").evaluateAll((xs) => xs.map((x) => (x.querySelector("input[type=text]") as HTMLInputElement | null)?.value ?? x.querySelector("output")?.textContent ?? "")))[i];
+  const give = async (i: number, v: string) => { const x = p.locator(".port-row").nth(i).locator('input[type="text"]').first(); await x.fill(v); await x.dispatchEvent("change"); await settle(); };
+  for (const [name, body, shown, whole] of [
+    ["sixtieth", "as float64(x) / 60", "0.016667", "0.016666666666666666"],
+    ["parts", "(as float64(x) / 7, [as float64(x) / 60])", "(0.142857143, [0.016666667])", "(0.14285714285714285, [0.016666666666666666])"],
+    // Runs on fractions: given a plain 1 it showed no values on its wires.
+    ["exactly", "x / 60", "1/60", "1/60"],
+  ]) {
+    await p.locator(".nav-row", { hasText: "+ New definition" }).click();
+    await p.locator('[data-panel="node"]').click();
+    await p.locator("#f-def-name").fill(name); await p.locator("#f-def-inputs").fill("x");
+    await p.locator("button", { hasText: "Create" }).click();
+    await p.locator(".blocks-wrap .hole").first().click();
+    await p.locator(".palette .opt").first().waitFor({ timeout: 15000 });
+    await p.locator("#f-query").fill(body); await p.waitForTimeout(500); await p.keyboard.press("Enter"); await p.waitForTimeout(800);
+    await give(0, "1");
+    if ((await row(1)) !== shown) errors.push(`${where}: ${name}(1) shows ${await row(1)}`);
+    if (/Values stopped/.test(await p.locator(".side").innerText())) errors.push(`${where}: ${name} has no values on its wires`);
+    await tick(1);
+    if ((await row(1)) !== whole) errors.push(`${where}: ${name}'s result ticked gives ${await row(1)}`);
+    await tick(0);
+    if ((await row(0)) !== "1") errors.push(`${where}: ${name} back from ${whole} gives ${await row(0)}: ${(await p.locator(".side").innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
+    if (name !== "sixtieth") continue;
+    await give(1, shown);
+    if ((await row(1)) !== shown || (await row(0)) === "1") errors.push(`${where}: ${shown} typed was taken as ${await row(1)}, from ${await row(0)}`);
+  }
   await p.close();
 }
 
@@ -1135,12 +1183,12 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs"],
-  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
+  ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];
 const grouped = GROUPS.flat();

@@ -8,7 +8,10 @@ import { searchBackwards } from "../../editor/backSearch.ts";
 import { infer } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { loadProgram } from "../src/lang/load.ts";
+import { leftOver } from "../src/lang/left-over.ts";
+import { LVar, type Term } from "../src/lang/relate.ts";
 import { makeRunner } from "../src/lang/run.ts";
+import { CONS, NIL } from "../src/lang/std.ts";
 import { parseValue } from "../src/lang/values.ts";
 import { get } from "../src/model.ts";
 import { session } from "./text-session.ts";
@@ -61,4 +64,11 @@ test("left over: a call to a function's copy for its types has the function's na
   const { answers, error } = searchBackwards(p.code, d, { [params[1]]: value("ball(1, vec(1.68, 0.56), vec(0, 0))"), out: value("event(0.177674555, 0, 0, 1)") }, p.pres.names, () => Date.now() > until, info);
   assert.equal(error, undefined);
   assert.doesNotMatch(JSON.stringify(answers.map((a) => a.residual)), /[0-9a-z]{26}/);
+});
+
+test("left over: an answer's long list is looked through without overflowing (I4024)", () => {
+  const { code, names } = LIBRARY, x = new LVar(1);
+  let xs: Term = { tag: NIL, fields: [] };
+  for (let i = 0; i < 100_000; i++) xs = { tag: CONS, fields: [i ? i : x, xs] };
+  assert.deepEqual(leftOver(code, names, { asked: [], eqs: [], values: [xs], letter: () => "a" }), []);
 });

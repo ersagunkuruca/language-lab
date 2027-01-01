@@ -18,13 +18,13 @@ export type TraceAsk = { traceValues: true; code: SentCode; names: Names; pins: 
 // each input its place in main's call of `want`, or null for the next of `args`.
 export type MainsArgs = { main: Id; want: Id; at: (number | null)[] };
 type Shown = [string, string, string | null];
-export type TraceSays = { values: [Id, Shown][]; result?: Shown; error?: { id: Id; message: string } } | { error: string };
+export type TraceSays = { values: [Id, Shown][]; result?: Shown; exact?: string | null; error?: { id: Id; message: string } } | { error: string };
 
 // What the worker answered, as a trace of `def`.
 export function traceOf(def: Id, s: TraceSays): Trace {
-  const text = ([t, p, k]: Shown) => new ShownText(t, p, k) as unknown as Value;
+  const text = ([t, p, k]: Shown, exact?: string | null) => new ShownText(t, p, k, exact) as unknown as Value;
   if (!("values" in s)) return { values: new Map(), error: { id: def, message: (s as { error: string }).error } };
-  return { values: new Map(s.values.map(([id, v]) => [id, text(v)])), ...(s.result ? { result: text(s.result) } : {}), ...(s.error ? { error: s.error } : {}) };
+  return { values: new Map(s.values.map(([id, v]) => [id, text(v)])), ...(s.result ? { result: text(s.result, s.exact) } : {}), ...(s.error ? { error: s.error } : {}) };
 }
 
 export type Tracing = { done: Promise<Trace>; stop(): void };

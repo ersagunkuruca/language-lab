@@ -23,6 +23,7 @@ import { givesHtml, htmlPart } from "./htmlPart.ts";
 import { declaresUnits } from "./selectedParts.ts";
 import { newWorker } from "./runViews.ts";
 import { isHeld } from "./firstAsk.ts";
+import { argText } from "./mainRun.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
 import { searchBackwards, sendable, type BackAsk, type Found } from "./backSearch.ts";
 import { sendCode } from "./runCode.ts";
@@ -95,16 +96,22 @@ export function backwards(host: BackHost) {
     return exampleTexts(ui.def)?.[i] || seeded(info, ui.def)?.[i] || (p === "out" && returnsBool(info, ui.def) ? "true" : "");
   }
 
-  function setPortText(info: T.Info, p: Id, text: string) {
+  // The definition's saved values with this port's text in place.
+  function withPortText(info: T.Info, p: Id, text: string): string[] | Saved[] {
     const ports = portsOfDef(ui.def);
     // The other inputs keep what they show, main's values among them (I9009).
     const cur = ports.map((q, i) => (q === p ? text : q === "out" ? exampleTexts(ui.def)?.[i] ?? "" : portText(info, q))).map((t) => (t === PASSED ? "" : t));
     while (cur.length && cur.at(-1) === "") cur.pop();
-    ui.touched = [];
     // With answers accepted, new inputs go first, and the accepted ones stay.
-    const saved = savedOf(ui.def), inputs = cur.slice(0, ports.filter((q) => q !== "out").length);
+    // A result given goes after them, as where none is accepted (I4026).
+    const saved = savedOf(ui.def), inputs = cur;
     const kept = mains(ui.def);
-    const next = !saved ? (kept.length ? [{ inputs }, ...kept] : cur) : [...(saved[0].answer === undefined ? [{ inputs }, ...saved.slice(1)] : [{ inputs }, ...saved]), ...kept];
+    return !saved ? (kept.length ? [{ inputs }, ...kept] : cur) : [...(saved[0].answer === undefined ? [{ inputs }, ...saved.slice(1)] : [{ inputs }, ...saved]), ...kept];
+  }
+
+  function setPortText(info: T.Info, p: Id, text: string) {
+    const next = withPortText(info, p, text);
+    ui.touched = [];
     // One that says true or false and opened on main's values goes on saying
     // it: without a choice kept, values of its own would have it solve.
     const known = knownPorts(info), solves = returnsBool(info, ui.def) && !doc().layout.known[ui.def] && !doc().examples?.[ui.def] && !known.includes("out");
@@ -120,16 +127,33 @@ export function backwards(host: BackHost) {
       `Accepted ${answer} for these inputs. The program's tests check it from now on (ters test, on the command line).`);
   }
 
+  // The result a run forwards just gave, to give back: written in full, not
+  // rounded as Run shows it, so the inputs that made it are an answer (I4026).
+  // One that doesn't read back as itself (a function, a page) isn't given.
+  function resultGiven(info: T.Info, known: Id[]): string | null {
+    const ports = portsOfDef(ui.def);
+    if (returnsBool(info, ui.def) || known.includes("out") || known.length !== ports.length - 1) return null;
+    const tr = traced(info);
+    if (tr?.result === undefined || tr.error) return null;
+    const exact = (v: Value) => argText(v, doc().code, pres().names, true), plain = (tr.result as unknown) instanceof ShownText ? (tr.result as unknown as ShownText).exact : exact(tr.result);
+    if (plain === null) return null;
+    const as = (text: string) => { const r = readPort(info, "out", text); return "value" in r && exact(r.value) === plain; };
+    const t = resultText(tr, info);
+    return [...(t.whole ? [] : [t.start]), plain].find(as) ?? null;
+  }
+
   function setKnown(info: T.Info, port: Id, on: boolean) {
     const cur = knownPorts(info);
     const next = on ? [...cur, port] : cur.filter((p) => p !== port);
     const name = port === "out" ? "the result" : new Namer(doc().code, pres(), ui.def).name(port);
-    commit({ layout: { ...doc().layout, known: { ...doc().layout.known, [ui.def]: next } } }, ["layout.json"],
-      `${on ? "Gave" : "Asked for"} ${name}. Only the layout changed: same code, same hash, another direction.`);
+    const given = on && port === "out" ? resultGiven(info, cur) : null;
+    commit({ ...(given === null ? {} : { examples: { ...(doc().examples ?? {}), [ui.def]: withPortText(info, "out", given) } }), layout: { ...doc().layout, known: { ...doc().layout.known, [ui.def]: next } } }, [...(given === null ? [] : ["examples.json"]), "layout.json"],
+      `${on ? "Gave" : "Asked for"} ${name}${given === null ? "" : " Run showed, in full"}. Same code, same hash, another direction.`);
   }
 
   // `unsearched`: the known ports whose values a search can't take.
-  interface Backwards extends Found { stopped?: boolean; unsearched?: Id[]; plan?: { status: string; needMore: number; steps: Step[] } }
+  // `unread`: a value given that doesn't read, so nothing ran.
+  interface Backwards extends Found { stopped?: boolean; unsearched?: Id[]; unread?: boolean; plan?: { status: string; needMore: number; steps: Step[] } }
 
   // A run's result as text, once a run: its start where it's longer than
   // the panel shows, and then the whole when it's asked for (I9005: a tank
@@ -179,7 +203,7 @@ export function backwards(host: BackHost) {
       const t = bad[0] !== "out" ? info.typeOf.get(bad[0]) : undefined;
       const z = t ? info.subst.zonk(t) : null;
       const number = z?.t === "con" && z.id === NUMBER;
-      return { answers: [], more: false, error: number ? `${who} needs a Float64, like 3 or 2.5.` : `${who}: ${(bad[1] as { error: string }).error}.` };
+      return { answers: [], more: false, unread: true, error: number ? `${who} needs a Float64, like 3 or 2.5.` : `${who}: ${(bad[1] as { error: string }).error}.` };
     }
     const values = Object.fromEntries(read.map(([k, r]) => [k, (r as { value: Value }).value]));
     // A function main passed in (PASSED) runs only forwards: the search's
@@ -306,9 +330,13 @@ export function backwards(host: BackHost) {
     const acts = forwards && dz?.t === "fn" ? dz.eff.effs.filter((e) => e !== CHOICE && e !== DIVERGE) : [];
     const handles = handledForArgs(dz);
     let r: Backwards = (!chooses && forward()) || (missing.length || acts.length || handles.length ? { answers: [], more: false } : runBackwards(info, known, !forwards));
-    if (forwards && !missing.length && !r.answers.length && !r.error) {
+    // The search's own trouble (more steps than it takes, an array it can't
+    // give back) isn't the run's: the result it gave is shown, or the line
+    // under the panel says why there is none (I4023).
+    if (forwards && !missing.length && !r.answers.length && !r.unread) {
       const f = forward();
-      if (f) r = { ...r, answers: f.answers };
+      if (f) r = { ...r, answers: f.answers, error: undefined };
+      else if (r.error && traced(info)) r = { ...r, error: undefined, unsearched: [] };
     }
     const units = declaresUnits(doc().code) ? (() => { try { return unitInfer(doc().code, ui.def); } catch { return null; } })() : null;
     const unitOf = (p: Id) => { const u = p === "out" ? null : units?.unit(p); return u && Object.keys(u).length ? ` ${formatUnit(u)}` : ""; };
