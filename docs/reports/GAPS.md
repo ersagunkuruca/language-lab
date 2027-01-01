@@ -7651,8 +7651,21 @@ records for tokens, counting in a Map and small allocations, with no cause of
 one byte before comparing a run, worth 0.03 s of its 0.2, and joins symbols
 as a tree.
 
-Order, if built: SA10 first, because fingerprint shares it, then SA11
-natively. SA12 only if a program with that shape shows it.
+SA10 is done (I3018), and SA11 natively (I3019). One core, 1 MB, least of 9:
+
+| | before | after |
+|---|---|---|
+| JavaScript, check text | 0.39 s | 0.30 s |
+| JavaScript, check mixed | 0.40 s | 0.32 s |
+| fingerprint, JavaScript | 1.91 s | 1.37 s |
+| native, pack text | 0.51 s | 0.42 s |
+| native, pack mixed | 0.94 s | 0.91 s |
+
+SA10 asks at run time what makes JavaScript's operator right, which was as
+fast by hand as proving it beforehand. SA11 changes seven other programs
+natively (agent, compass, constructions, machine, pedal, trek, tuner), none
+faster or slower. What is left of it is opening the array once before the
+loop, about 6%. SA12 waits for a program with that shape to show it.
 
 ## Every benchmark again (2026-12-27)
 

@@ -9264,7 +9264,7 @@ export const runtime = (name: string): RtFn => {
   // a $huge; a value stepped past an i64 gives i64's least, which wasm.ts
   // takes as the round to start again as written. (Counts, i64.add and
   // i64.sub, aren't untagged on WebAssembly.)
-  const i64 = /^i64\.(eq|less|add|sub|addv|subv|mulv|and|shr|toNumber|box|unbox|small|start|stride|lit|range|rangeSplit|muladdv|mod|walkIn|walkLen)$/.exec(name);
+  const i64 = /^i64\.(eq|less|add|sub|addv|subv|mulv|and|shr|toNumber|box|unbox|small|start|stride|lit|range|rangeSplit|muladdv|mod|walkIn|walkLen|sum|diff|whole)$/.exec(name);
   if (i64) {
     const op = i64[1];
     // An array walk in range (C336, checked-once.ts; C336b here): n ≤ 0,
@@ -9326,6 +9326,9 @@ i64.lt_u`,
     const plain: Record<string, [string, VT]> = { eq: ["i64.eq", "i32"], less: ["i64.lt_s", "i32"], and: ["i64.and", "i64"], shr: ["i64.shr_s", "i64"] };
     // A remainder by a positive literal (round 13 P4): floored, as Ints' is.
     if (op === "mod") return { name, params: two, result: "i64", locals: [["r", "i64"]], uses: [], native: true, body: "local.get $a\nlocal.get $b\ni64.rem_s\nlocal.set $r\nlocal.get $r\nlocal.get $b\ni64.add\nlocal.get $r\nlocal.get $r\ni64.const 0\ni64.lt_s\nselect" };
+    // C's alone (positions.ts, I3019): a position as an int64, or an Int.
+    if (op === "sum" || op === "diff") return { name, params: two, result: "i64", locals: [], uses: [], native: true, body: "unreachable" };
+    if (op === "whole") return { name, params: [["a", "i64"]], result: "int", locals: [], uses: [], native: true, body: "unreachable" };
     if (plain[op]) return { name, params: two, result: plain[op][1], locals: [], uses: [], native: true, body: `local.get $a\nlocal.get $b\n${plain[op][0]}` };
     // A count stepped (C207e; C211b on WebAssembly): past 2^62 it stops,
     // as on C, where that many steps never finish in practice.
