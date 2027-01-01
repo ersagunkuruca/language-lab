@@ -91,10 +91,15 @@ export const raced = (c: string, args: string[] = []): string[] | null => {
 // points at them. Null where there is no sanitizer.
 export const freed = (c: string): { said: string; live: number } | null => {
   const src = join(dir, `a${builds}.c`), exe = join(dir, `a${builds++}`);
-  const told = c.replace(/(static void \*lab_run\([\s\S]*?)(\n  return 0;\n\})/, `$1\n  fprintf(stderr, "live %lld\\n", (long long)(lab_live + lab_pool_live));$2`);
+  const told = c.replace(/(static void \*lab_run\([\s\S]*?)(\n  return 0;\n\})/, `$1\n  fprintf(stderr, "live %lld\\n", (long long)(lab_live${/\blab_pool_live\b/.test(c) ? " + lab_pool_live" : ""}));$2`);
   if (told === c) throw new Error("no lab_run to count the cells at the end of");
   writeFileSync(src, told);
-  if (spawnSync(cc, [...CFLAGS, "-O1", "-g", "-pthread", "-fsanitize=address,undefined", "-w", "-o", exe, src, "-lm"]).status !== 0) return null;
+  if (spawnSync(cc, [...CFLAGS, "-O1", "-g", "-pthread", "-fsanitize=address,undefined", "-w", "-o", exe, src, "-lm"]).status !== 0) {
+    // No sanitizer here, or C that doesn't build, which isn't the same.
+    writeFileSync(src, "int main(void) { return 0; }\n");
+    if (spawnSync(cc, ["-fsanitize=address,undefined", "-o", exe, src]).status === 0) throw new Error("the C to count the cells of didn't build");
+    return null;
+  }
   const r = spawnSync(exe, [], { env: { ...process.env, TERS_WORKERS: "3", ASAN_OPTIONS: "detect_leaks=0" }, encoding: "utf8", maxBuffer: 1 << 28 });
   const live = /^live (-?\d+)$/m.exec(r.stderr);
   return { said: [...r.stderr.matchAll(/^SUMMARY: (.*)$|runtime error: (.*)$/gm)].map((m) => m[1] ?? m[2]).join("\n"), live: live ? Number(live[1]) : NaN };

@@ -1812,6 +1812,13 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
     );
   }
   const fieldsOf: string[] = [], sharesOf: string[] = [], holdsOf: string[] = [];
+  // A box with more than one field too: a slot of simulated's (its ticket,
+  // its rest, its value) gave up only its first, a number, so each was kept
+  // for good with all it held (GR4).
+  const boxFields = (out: string[], b: RType, each: (t: LType, x: string) => string) => {
+    const ks = b.fields.map((x, k) => ({ t: x.t, at: `((${sname.get(b.key)} *)c)->f${k}` })).filter((x) => counted(x.t));
+    out.push(ks.length ? `case ${tnum.get(b.key)}: ${ks.map((x) => each(x.t, x.at)).join(" ")} break;` : "");
+  };
   const kidsOf = (out: string[], each: (t: LType, x: string) => string) => {
     for (const d of data.values()) {
       if (stackOf(d)) {
@@ -1838,7 +1845,7 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
   if (threads) {
     kidsOf(sharesOf, share);
     kidsOf(holdsOf, hold);
-    for (const b of boxes) holdsOf.push(counted(b.fields[0].t) ? `case ${tnum.get(b.key)}: ${hold(b.fields[0].t, `((${sname.get(b.key)} *)c)->f0`)} break;` : "");
+    for (const b of boxes) boxFields(holdsOf, b, hold);
     for (const t of tables.values()) {
       const T = `lab_Table_t${t.index}`, k = counted(t.keyT) ? hold(t.keyT, "b->ks[j]") : "";
       const v = (x: string) => (counted(t.value) ? hold(t.value, x) : "");
@@ -1856,7 +1863,7 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
   if (rawBytes) { fieldsOf.push("case LAB_BYTES_T: lab_dec(((lab_bytes *)c)->list); break;"); if (threads) { sharesOf.push("case LAB_BYTES_T: lab_share(lab__bytes_list(c)); break;"); holdsOf.push("case LAB_BYTES_T: lab__hold(((lab_bytes *)c)->list); break;"); } }
   // A text's view gives up its base (I222).
   if (ints) { fieldsOf.push("case LAB_TEXT_T: lab_dec(((lab_text *)c)->base); break;"); if (threads) { sharesOf.push("case LAB_TEXT_T: lab_share(((lab_text *)c)->base); break;"); holdsOf.push("case LAB_TEXT_T: lab__hold(((lab_text *)c)->base); break;"); } }
-  for (const b of boxes) fieldsOf.push(counted(b.fields[0].t) ? `case ${tnum.get(b.key)}: ${dec(b.fields[0].t, `((${sname.get(b.key)} *)c)->f0`)} break;` : "");
+  for (const b of boxes) boxFields(fieldsOf, b, dec);
   for (const t of tables.values()) {
     const T = `lab_Table_t${t.index}`, k = counted(t.keyT) ? dec(t.keyT, "b->ks[j]") : "";
     const v = (x: string) => (counted(t.value) ? dec(t.value, x) : "");
