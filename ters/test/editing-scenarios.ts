@@ -541,6 +541,11 @@ async function newAndDeleteDefinition() {
   await p.locator("[data-def]", { hasText: /^double$/ }).first().click();
   await p.locator("button", { hasText: "Delete double" }).click();
   if ((await p.locator(".nav-row[data-def]").allInnerTexts()).some((s) => s.trim() === "double")) errors.push(`${where}: Delete left the definition in the list`);
+  // One of the program's own opens next, not the library's Console (I4036).
+  await p.locator('[data-set="program"]', { hasText: "Effects" }).first().click();
+  await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
+  await p.locator("button", { hasText: "Delete main" }).click();
+  if ((await p.locator(".nav-row[data-def].on").count()) !== 1) errors.push(`${where}: after Delete main the page shows ${JSON.stringify((await p.locator(".blocks-wrap").innerText()).slice(0, 60))}`);
   await p.close();
 }
 

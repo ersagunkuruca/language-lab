@@ -452,6 +452,9 @@ export function structure(host: StructureHost) {
     } else return null;
 
     const del = own.length > 1 ? once(`delete ${ui.def}`, () => Top.deleteDefinition(code, sh, ui.def)) : { ok: false as const, reason: "it's the program's only definition" };
+    // What opens next is the program's own: the one after it in the list, or
+    // before it. The edit's pick could be the library's Console (I4036).
+    const at = own.indexOf(ui.def), beside = own[at + 1] ?? own[at - 1];
     // Duplicating checks the whole program, so it's worked out on the click.
     const typeDef = code.nodes[(code.nodes[ui.def] as NodeOf<"def">).body ?? ""]?.kind === "typedef";
     const dup = () => { const r = T.duplicate(code, sh, info, ui.def); if (r.ok) { ui.def = r.select!; ui.back = []; } applyT(r); };
@@ -462,7 +465,7 @@ export function structure(host: StructureHost) {
     out.append(h("div", { class: "acts" },
       "host" in inside ? edit(`Put inside ${names[inside.host] ?? "its one use"}`, `${dname} as a let in ${names[inside.host] ?? "the definition using it"}, the one place it's used: the same meaning, one definition fewer. Undo puts it back`, { ok: true }, putIn) : null,
       edit(`Duplicate ${dname}`, "A copy to change, next to it; the original stays as it is", typeDef ? { ok: false, reason: "the copy's cases would share the original's names: make a new type with + New definition" } : { ok: true }, dup),
-      edit(`Delete ${dname}`, "Delete this definition", del, () => runTop(info, del, (r) => { ui.def = r.select; ui.selected = null; ui.back = []; }), "btn danger")));
+      edit(`Delete ${dname}`, "Delete this definition", del, () => runTop(info, del, () => { ui.def = beside; ui.selected = null; ui.back = []; }), "btn danger")));
     return out;
   }
 
