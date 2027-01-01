@@ -38,9 +38,19 @@ const CASES: [kind: string, text: string][] = [
   ["I3025", "length(show(map(range(7), (k) => first(with fuel(as float64(k), () => first((v0 = steps(z + 1); fail()), else 5)), else 0 - 9))))"],
   ["I3025", "length(show(map(range(9), (k) => first(with fuel(as float64(k), () => tried(z + 1) + tried(z + 2)), else 0 - 9))))"],
   ["I3025", "length(show(map(range(24), (k) => first(with fuel(as float64(k), () => length(all((v = one of([1, 2, 3]); steps(z + v); if v > z then v else fail())))), else 0 - 9))))"],
+  // An abort in what keep asks of each item.
+  ["I3026", "length(show(attempt(() => length(keep([z, 4], (v0) => v0 < refused(z))))))"],
+  ["I3026", "length(show(attempt(() => refused(z))))"],
+  ["I3026", "length(show(attempt(() => sum(map([z, 4], (v0) => v0 + refused(z))))))"],
+  ["I3026", "length(show(attempt(() => length(keep([z, 4], (v0) => refused(z) < v0)))))"],
+  ["I3026", "length(show(attempt(() => (if any pass([z, 4], (v0) => v0 < refused(z)) then 1 else 2))))"],
+  ["I3026", "length(show(attempt(() => first((v0 = refused(z); if v0 < 3 then v0 else fail()), else 5))))"],
+  ["I3026", "length(show(attempt(() => first(refused(z), else 5))))"],
+  ["I3026", "length(show(attempt(() => length(keep(range(z + 2), (v0) => v0 < refused(z))))))"],
+  ["I3026", "length(show(attempt(() => sum(map(keep([z, 4], (v0) => v0 < refused(z)), (q) => q + 1)))))"],
 ];
 
-test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023 to I3025)", { skip }, async () => {
+test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023 to I3026)", { skip }, async () => {
   // A program for each row: what a pass finds goes by all a program's cases.
   const differ: string[] = [];
   for (const id of new Set(CASES.map(([id]) => id))) differ.push(...await differing(CASES.filter(([of]) => of === id).map(([kind, text]) => ({ kind, text })), `kept, ${id}`));
