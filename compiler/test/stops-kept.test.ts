@@ -34,9 +34,13 @@ const CASES: [kind: string, text: string][] = [
   ["I3024", "length(show(map(range(7), (k) => first(with fuel(as float64(k + z), () => (if z = 0 then steps(z + 1) else 4)), else 0 - 9))))"],
   ["I3024", "length(show(map([0, 1, 2, 3], (k) => first(with fuel(as float64(k), () => (if z = 0 then steps(z + 1) else 4)), else 0 - 9))))"],
   ["I3024", "(if z = 0 then first(with fuel(as float64(z + 2), () => steps(z + 1)), else 0 - 9) else 7)"],
+  // A budget that runs out inside an inner first ends the whole action.
+  ["I3025", "length(show(map(range(7), (k) => first(with fuel(as float64(k), () => first((v0 = steps(z + 1); fail()), else 5)), else 0 - 9))))"],
+  ["I3025", "length(show(map(range(9), (k) => first(with fuel(as float64(k), () => tried(z + 1) + tried(z + 2)), else 0 - 9))))"],
+  ["I3025", "length(show(map(range(24), (k) => first(with fuel(as float64(k), () => length(all((v = one of([1, 2, 3]); steps(z + v); if v > z then v else fail())))), else 0 - 9))))"],
 ];
 
-test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023 to I3024)", { skip }, async () => {
+test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023 to I3025)", { skip }, async () => {
   // A program for each row: what a pass finds goes by all a program's cases.
   const differ: string[] = [];
   for (const id of new Set(CASES.map(([id]) => id))) differ.push(...await differing(CASES.filter(([of]) => of === id).map(([kind, text]) => ({ kind, text })), `kept, ${id}`));

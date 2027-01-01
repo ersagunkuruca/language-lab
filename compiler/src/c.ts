@@ -4135,7 +4135,10 @@ int main(int argc, char **argv) {
         lines.push(...okLines);
         if (to !== "return") lines.push(`${d}goto ${done};`);
         lines.push(...at(d, label), ...(budget ? [`${d}lab_fuel = ${budget.s};`] : []));
-        if (!sure) lines.push(`${d}if (lab_st != 1) {`, ...out(d + "  ", keep), `${d}}`, `${d}lab_st = 0;`);
+        // With the fuel run out, no answer is no answer out here too: the
+        // whole `with fuel` has none (SPEC 5.6, I3025), as on WebAssembly.
+        const spent = fuel && e.k === "attempt" && (f.partial || targets.length) ? " || lab_fuel < 0" : "";
+        if (!sure) lines.push(`${d}if (lab_st != 1${spent}) {`, ...out(d + "  ", keep), `${d}}`, `${d}lab_st = 0;`);
         lines.push(...drops(keep, free(e.otherwise), after, d), ...block(e.otherwise, to, d, after));
         if (to !== "return") lines.push(`${d}${done}:;`);
         return [...pre, ...lines];
