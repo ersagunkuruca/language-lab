@@ -1,0 +1,21 @@
+# Work that is the same for every item is done once, before the loop, only where it can't stop the
+# program: loops of no rounds and branches not taken, with an overflow used, `stop with` and fuel.
+
+zero(arguments) = length(join all(arguments, ""))
+compared(y) = a = y * y; if a < 1.0 then y else a
+divided(y) = divided or(1.0, y * y, 2.0)
+shown(y) = length(show(y * y))
+matched(y) = match y * y; 1.0 → 2.0; otherwise → 3.0
+same as(x, y) = x = y
+equal at(y) = if same as(y * y, 1.0) then 1 else 2
+keyed(y) = map size(put(empty map, y * y, 1))
+told(n) = if n = 0 then stop with("none here") else n
+carried(y) = y * y + y
+summed(xs) = sum(xs)
+steps(n) = if n < 1 then 0 else 1 + steps(n - 1)
+none(y, k) = [show(map(range(k), (x) => as float64(x) + compared(y))), show(map(range(k), (x) => divided(y) + as float64(x))), show(map(range(k), (x) => x + shown(y))), show(map(range(k), (x) => matched(y) + as float64(x))), show(map(range(k), (x) => x + equal at(y))), show(map(range(k), (x) => x + keyed(y))), show(map(range(k), (x) => x + told(k))), show(map(range(k), (x) => as float64(x) + carried(y)))]
+untaken(y, z) = map(range(3), (x) => if x > 5 then compared(y) + divided(y) + as float64(shown(y) + told(z)) else 1.0)
+kept(y, z) = keep(range(z + 4), (x) => x > 1 or told(z + 1) > x)
+taken(y, z) = xs = map(range(z + 5), (x) => x * 3 + z); map(range(4), (x) => x * summed(xs) + length(xs))
+fuelled(z, n) = first(with fuel(as float64(n), () => sum(map(range(z + 3), (x) => x + steps(z + 4)))), else 0 - 1)
+main(arguments) = z = zero(arguments); y = as float64(10 ^ 200 + z); print(join all([show(none(y, z)), show(untaken(y, z)), show(kept(y, z)), show(taken(y, z)), show(map(range(30), (n) => fuelled(z, n)))], "\n"))

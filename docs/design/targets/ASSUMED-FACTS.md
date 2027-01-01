@@ -76,6 +76,7 @@ the C compiler's thread sanitizer, which reports what two threads used at once
 | Taken for granted | Where | Why it holds | Noticed by |
 | --- | --- | --- | --- |
 | A call always answers, so it isn't asked whether it did | `answering.ts` | Its body has no failure outside a search, nor has any function it calls | `fails`, `finite`, `json`, `maps` |
+| A call moved before a loop can't stop the program, so a loop of no rounds still ends | `can-stop.ts`, asked by `hoist.ts` | Nothing it reaches uses a Float64 that may have overflowed or calls `stop with`: the definitions it names, and the orders, sums and ways to show of the types in it | `lifted`, `hoist.test.ts`: the rule taken out, or a type's own order not followed |
 
 ## The library
 
