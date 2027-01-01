@@ -1533,13 +1533,28 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       unifyAt(d, mono.get(d)!, t);
     }
     // The group's recursive calls' inputs, now that its bodies are checked.
-    for (const { call, params, args } of recursiveCalls.splice(0)) params.forEach((p, i) => {
-      try { s.unify(p, args[i]); }
-      catch (e) {
-        if (e instanceof TypeError) clash(call, call.args[i], callee(call), p, args[i]);
-        else unifyAt(call.args[i], p, args[i]);
+    for (const { call, params, args } of recursiveCalls.splice(0)) {
+      // What doesn't fit is said before the two are made one, which writes
+      // part of each over the other (run lines needs List Text here, got
+      // List Text, where a number was given; I2072).
+      const bad = params.flatMap((p, i) => { try { s.trial().unify(p, args[i]); return []; } catch { return [i]; } });
+      const wrong = (i: number, more = "") => {
+        const g = s.resolve(args[i]), w = s.resolve(params[i]);
+        if (g.t === "var" && s.arith.has(g.v) && w.t === "con") err(call.args[i], `${callee(call)} needs ${show(w)} here, and a number isn't one${asExtended(w)}${more}`);
+        else clash(call, call.args[i], callee(call), params[i], args[i], more);
+      };
+      if (bad.length === 2 && fitsSwapped(params, args, bad[0], bad[1])) {
+        const [i, j] = bad;
+        wrong(i, lookSwapped(i, j));
+        params.forEach((p, k) => s.unify(p, args[k === i ? j : k === j ? i : k]));
+        continue;
       }
-    });
+      for (const i of bad) wrong(i);
+      params.forEach((p, i) => {
+        try { s.unify(p, args[i]); }
+        catch (e) { if (!bad.includes(i)) { if (e instanceof TypeError) clash(call, call.args[i], callee(call), p, args[i]); else unifyAt(call.args[i], p, args[i]); } }
+      });
+    }
     // A call back into the group outside a search's body is what the
     // group does where it stands, one row (so Diverge, below, reaches a
     // lazy field's row); in a search's body it stays inside, and the
@@ -2392,6 +2407,12 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
               // of the others are another type, it is the odd one (I2070).
               const listed = fr?.kind === "ref" && fr.target === S.listOf && bad.length * 2 > n.args.length && conOf(bad[0]) !== null && bad.every((i) => conOf(i) === conOf(bad[0]));
               if (listed) args.forEach((a, i) => { if (!bad.includes(i)) clash(n, n.args[i], taker(n, i), args[bad[0]], a); });
+              // Two inputs each where the other goes are one mistake, said
+              // once (I2072), as Helium says it (Heeren, Hage and Swierstra).
+              else if (bad.length === 2 && fitsSwapped(ft.params, args, bad[0], bad[1])) {
+                const [i, j] = bad;
+                clash(n, n.args[i], taker(n, i), ft.params[i], args[i], lookSwapped(i, j));
+              }
               else for (const i of bad) {
                 const g = show(args[i]);
                 clash(n, n.args[i], taker(n, i), ft.params[i], args[i], show(ft.params[i]) === "Algebraic" && /^Float(64|32)$/.test(g) ? `: an Algebraic is exact, as square root gives; a ${g}'s square root is sqrt(x)` : "");
@@ -2649,6 +2670,11 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     catch (e) { if (e instanceof EffectError) err(n.id, `running ${nm(useTarget(code.nodes, n))} backwards performs ${effName(e)}, which nothing here handles`); else throw e; }
   }
 
+  function fitsSwapped(params: Type[], args: Type[], i: number, j: number): boolean {
+    const t = s.trial();
+    try { params.forEach((p, k) => t.unify(p, args[k === i ? j : k === j ? i : k])); return true; } catch { return false; }
+  }
+  function lookSwapped(i: number, j: number): string { return `: inputs ${i + 1} and ${j + 1} look swapped`; }
   // What an input is given to: a step's name, `cfg` in cfg = …, which is
   // the input of a function nobody wrote.
   function taker(n: Call, i: number): string {

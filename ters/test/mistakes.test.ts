@@ -149,3 +149,15 @@ test("acting while a Choice is open is said where it happens, not again at each 
   assert.equal(got.length, 1, got.join("; "));
   assert.match(got[0], /^shown does Console while a Choice is open/);
 });
+
+test("two inputs swapped are said once", () => {
+  const got = (swapped: boolean) => said((k) => {
+    const { bird, sky } = two(k), d = k.def("seen");
+    k.define(d, k.fn(["b", "s"], (b, s) => k.call(ARITH.add, k.call(bird.of, b), k.call(sky.of, s))));
+    const b = k.call(bird.make, k.lit(1)), s = k.call(sky.make, k.lit(1));
+    k.define(k.def("p"), swapped ? k.call(d, s, b) : k.call(d, k.x(TRUE), b));
+  });
+  assert.deepEqual(got(true), ["seen needs Bird here, got Sky: inputs 1 and 2 look swapped"]);
+  // Two inputs wrong that don't fit the other way round are both said.
+  assert.equal(got(false).length, 2);
+});
