@@ -9,9 +9,10 @@ import { Lang } from "../src/lang/dsl.ts";
 import { infer } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { base, baseNames } from "../src/lang/load.ts";
-import { runMain } from "../src/lang/run.ts";
+import { makeRunner, runMain } from "../src/lang/run.ts";
 import { ABORT_OP, S } from "../src/lang/std.ts";
 import { B } from "../src/prelude.ts";
+import { session } from "./text-session.ts";
 
 
 async function underHandler(inner: (k: Lang) => Id, why: RegExp) {
@@ -30,3 +31,28 @@ test("an overflow inside a handler of Abort still stops", () =>
 
 test("a stop with a reason inside a handler of Abort still stops", () =>
   underHandler((k) => k.call(S.stop, k.lit("shapes differ")), /shapes differ/));
+
+// A stop inside a function run backwards (SPEC §7.4, I2061). It ended the
+// run as soon as the search looked at the arm that stops, though another
+// gives an answer, and with a stack trace rather than the reason.
+const TOLD = `if n = 0 then stop with("none here") else n`;
+function program(body: string) {
+  const { s, fill } = session();
+  fill("told", ["n"], TOLD);
+  fill("q", ["k"], body);
+  const { code } = s, names = { ...LIBRARY.names, ...s.names }, info = infer(code, names);
+  assert.deepEqual(info.errors.map((e) => e.message), []);
+  const run = makeRunner(code, info, { print: () => {}, names }), q = code.defs.find((d) => names[d] === "q")!;
+  const js = (compiledDefs(code, info, names, ["q"]) as unknown as Record<string, (k: unknown) => unknown>).q;
+  return [(k: number) => [...run.call(run.value(q), k)][0], js];
+}
+test("a way that stops is no answer of a search, and the others are found", () => {
+  for (const ask of program(`show(all(inverse((n) => told(n), 9))) ++ show(all(inverse((n) => told(n), k)))`)) assert.equal(ask(0), "[9][]");
+  for (const ask of program(`show(all(inverse((v) => if v < 3 then v + told(k) else v + 0 * k, 9)))`)) assert.equal(ask(0), "[9]");
+});
+test("a stop every answer would go through ends the run with its reason", () => {
+  for (const ask of program(`first(inverse((v) => v + told(k), 9), else 5)`)) {
+    assert.equal(ask(1), 8);
+    assert.throws(() => ask(0), /none here/);
+  }
+});
