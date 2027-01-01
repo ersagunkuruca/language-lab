@@ -1114,6 +1114,8 @@ async function newtonOpens() {
   // JavaScript error (I4008); one that fits runs again.
   await type(0, "2");
   if (!(await side()).includes("items: takes List") || (await side()).includes("Cannot read")) errors.push(`${where}: given 2 for a List, Run says ${(await side()).slice(0, 300)}`);
+  // Said once, by the input's name (I9101).
+  if ((await side()).includes("Values stopped")) errors.push(`${where}: given 2 for a List, Run says so twice: ${(await side()).slice(0, 300)}`);
   await type(0, "[spot(0, 0)]");
   await want("contains given a list again", "[spot(0, 0)] | spot(0, 0) | true");
   // A relation's saved answer is true, that it holds, not its results (I2045).
