@@ -34,6 +34,7 @@ import { itemPaths } from "./item-paths.ts";
 import { chosenParts } from "./chosen-parts.ts";
 import { callParts } from "./call-parts.ts";
 import { keptItems, pushedInOrder } from "./kept-items.ts";
+import { BITS, bitsInPlace } from "./bits-in-place.ts";
 import { fieldRanges, intRanges } from "./int-ranges.ts";
 import { loopRecords } from "./loop-records.ts";
 import { arrayFree, boundedReads, COLUMN_READ, countedInts, keptArraysOf, keptColumns } from "./kept-arrays.ts";
@@ -216,7 +217,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
   const looks = (e: SExpr): boolean => (e.k === "rt" && LOOKS_INSIDE.test(e.fn) && !printedPlan(e.fn)) || kids(e).some(looks);
   const carries = ir.funcs.some((f) => looks(f.body));
   const rts = new Map<string, string>();
-  const noInlineInts = envSet("NO_INLINE_INTS");
+  const noInlineInts = envSet("NO_INLINE_INTS"), callBits = envSet("TERS_NO_BITS_IN_PLACE");
   const rtName = (n: string) => { if (!rts.has(n)) rts.set(n, `rt${rts.size}`); return rts.get(n)!; };
   // A runtime function that gives no answer as FAIL rather than throwing
   // it (core-rt.ts tableFn's atv): named rv…, so an attempt holding it
@@ -801,6 +802,12 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
               const num = xs.filter((x) => !lit(x)).map((x) => `typeof ${x} === "number" && `).join("");
               return `(${num}(${t} = ${xs[0]} ${op} ${xs[1]}) > -${I.SMALL} && ${t} < ${I.SMALL} ? ${op === "*" ? `${t} + 0` : t} : ${rtName(e.fn)}(${xs.join(", ")}))`;
             }
+          }
+          // Its bits, asked of small numbers where they are (I3018).
+          if (BITS[e.fn] && xs.length === 2 && !callBits) {
+            const [p, q] = xs.map((x) => { if (/^(\(?-?\d+\)?|[lt]\d+)$/.test(x)) return x; const t = temp(); pre.push(`${d}const ${t} = ${x};`); return t; });
+            const s = bitsInPlace(e.fn, p, q, `${rtName(e.fn)}(${p}, ${q})`);
+            return s ?? `${rtName(e.fn)}(${p}, ${q})`;
           }
           // The fuel is this module's own (C137c21).
           if (e.fn === "fuel.get") return fuel ? "fuel" : "Infinity";
