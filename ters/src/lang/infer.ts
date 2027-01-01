@@ -1275,6 +1275,15 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   const escapes: { n: Id; name: Id; tag: Id; types: Type[] }[] = [];
   // A name not yet known given alone for several inputs (I555): f(w) made
   // w the tuple of f's inputs, and a later refusal shows that tuple.
+  // Numbers written out and + − · / of them, through the names of steps.
+  const onlyNumber = (id: Id | undefined): boolean => {
+    const n = id === undefined ? undefined : code.nodes[id];
+    if (n?.kind === "lit") return typeof n.value === "number" || n.digits !== undefined;
+    if (n?.kind === "ref") return onlyNumber(letGiven.get(n.target));
+    if (!isCall(n) || !n.args.length) return false;
+    const f = code.nodes[n.fn];
+    return f?.kind === "ref" && [ARITH.add, ARITH.sub, ARITH.mul, ARITH.neg, DIVIDE].includes(f.target) && n.args.every(onlyNumber);
+  };
   const spreadNames: { name: string; callee: string; whole: Type; count: number }[] = [];
   const mono = new Map<Id, Type>();
   // A let's binders whose value is generic, and their schemes (L224).
@@ -1294,6 +1303,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   const lambdaParams = new Set<Id>();
   // A let's names are a lambda's inputs too, `(name ↦ body)(value)`: not
   // these, their value is there to type.
+  // What each step is given, `name = value`, for onlyNumber.
+  const letGiven = new Map<Id, Id>();
   const letBinders = new Set<Id>();
   // The calls of an input called both under a search (its first input:
   // first's, all's) and outside one, in a definition of the group: only
@@ -1978,7 +1989,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         // function written there (ML's value restriction): it does nothing
         // until called, so each use may take it at a type of its own.
         const fnLam = code.nodes[n.fn];
-        if (fnLam?.kind === "lambda") for (const p of fnLam.params) letBinders.add(p);
+        if (fnLam?.kind === "lambda") for (const [i, p] of fnLam.params.entries()) { letBinders.add(p); if (n.args[i]) letGiven.set(p, n.args[i]); }
         const pre = new Map<number, Type>();
         if (!early && !applied && fnLam?.kind === "lambda" && fnLam.params.length === n.args.length) for (const [i, a] of n.args.entries()) {
           if (code.nodes[a]?.kind !== "lambda") continue;
@@ -2117,7 +2128,13 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
           // A number written there is one input, not a tuple of all of them
           // (I558: g(1) with g(a, b) ran as g(1, 1), since a tuple of
           // numbers is a Number).
-          if (code.nodes[n.args[0]]?.kind === "lit") { err(id, `${callee(n)} takes ${fr.params.length} inputs, given 1`); t = fr.ret; break; }
+          // Nor is a number reached by name or worked out (I2067: with
+          // turn = 2 · π / rate, multiply(turn) made turn a pair of
+          // numbers and multiplied them): a type not settled yet that
+          // only a number has. A step's value is typed after the steps that
+          // use it, so there it is read off: numbers written out.
+          const one = s.resolve(args[0]);
+          if (code.nodes[n.args[0]]?.kind === "lit" || (one.t === "var" && (s.arith.get(one.v) === "arith" || onlyNumber(n.args[0])))) { err(id, `${callee(n)} takes ${fr.params.length} inputs, given 1`); t = fr.ret; break; }
           const a0 = code.nodes[n.args[0]];
           if (a0?.kind === "ref" && s.resolve(args[0]).t === "var") spreadNames.push({ name: nm(a0.target), callee: callee(n), whole, count: fr.params.length });
           s.unify(args[0], whole);
