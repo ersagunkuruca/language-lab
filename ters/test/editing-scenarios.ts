@@ -988,6 +988,13 @@ async function looseParts() {
   const loose = (t: string) => (t.match(/ loose: /g) ?? []).length;
   if (!after.includes("-- loose, not used yet") || loose(after) < 2) errors.push(`${where}: deleting named(…) didn't leave its inputs loose: ${after.slice(-300)}`);
   if (!(await p.locator(".p-graph .items > g.faded").count())) errors.push(`${where}: the graph doesn't show the loose parts`);
+  // No loose part is offered by its number, `_1`, as a definition (I4040).
+  for (const q of ["_1", "_2"]) {
+    await p.locator("#f-query").fill(q); await p.waitForTimeout(600);
+    const rows = (await p.locator("#f-query-list .opt").allInnerTexts()).map((r) => r.replace(/\s+/g, " ")).filter((r) => r.startsWith(q));
+    if (rows.length) errors.push(`${where}: the hole offers ${rows.join(" | ")}`);
+  }
+  await p.locator("#f-query").fill("");
   await p.locator('.p-graph button:has-text("Fit")').first().click().catch(() => {});
   // By the part's own last node's output, as the status says (BACKLOG E120):
   // the faded output furthest right, of a node, not of a lone literal (E122).
