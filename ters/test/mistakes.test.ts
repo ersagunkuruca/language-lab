@@ -8,6 +8,7 @@ import { isCall, type Id, type NodeOf } from "../src/model.ts";
 import { Lang } from "../src/lang/dsl.ts";
 import { infer } from "../src/lang/infer.ts";
 import { base, baseNames } from "../src/lang/load.ts";
+import { NUMBER } from "../src/lang/types.ts";
 import { ARITH, CONS, DIVIDE, NIL, S, TRUE } from "../src/lang/std.ts";
 
 // The errors, each with the name of the definition or the input it is at.
@@ -92,4 +93,47 @@ test("what leans on a definition with an error of its own says nothing more", ()
   });
   assert.equal(open(false).filter((m) => m.includes("while a Choice is open")).length, 1, open(false).join("; "));
   assert.ok(!open(true).some((m) => m.includes("while a Choice is open")), open(true).join("; "));
+});
+
+// A record of one number, and another, each with its field.
+const two = (k: Lang) => {
+  const made = (name: string) => { const field = `of ${name.toLowerCase()}`, t = k.type(name, [], [[name.toLowerCase(), [[field, () => k.tref(NUMBER)]]]]); return { of: t.f[`${name.toLowerCase()}.${field}`], make: t.v[name.toLowerCase()] }; };
+  return { bird: made("Bird"), sky: made("Sky") };
+};
+
+test("one wrong use of an input is said, not the right ones after it", () => {
+  const plus = (k: Lang, a: Id, b: Id) => k.call(ARITH.add, a, b);
+  for (const wrongAt of [0, 1, 2]) {
+    const got = said((k) => {
+      const { bird, sky } = two(k);
+      const use = (x: Id, i: number) => k.call(i === wrongAt ? bird.of : sky.of, x);
+      k.define(k.def("p"), k.fn(["s"], (s) => plus(k, plus(k, use(s, 0), use(s, 1)), use(s, 2))));
+    });
+    assert.equal(got.length, 1, got.join("; "));
+    assert.match(got[0], wrongAt === 0 ? /^of bird needs Bird here, and s is Sky in its 2 other uses$/ : /^of bird needs Bird here, got Sky$/);
+  }
+});
+
+test("one wrong item of a written list is said, not the others", () => {
+  for (const wrongAt of [0, 2]) {
+    const got = said((k) => k.define(k.def("p"), k.list(...[0, 1, 2].map((i) => i === wrongAt ? k.lit("x") : k.x(TRUE)))));
+    assert.deepEqual(got.map((m) => m.replace(/^.*? needs/, "needs")), ["needs Bool here, got Text"]);
+  }
+});
+
+test("a wrong use in a definition is said there, not at each of its callers", () => {
+  const said3 = (callers: number) => said((k) => {
+    const { bird, sky } = two(k), d = k.def("seen");
+    k.define(d, k.fn(["s"], (s) => k.call(bird.of, s)));
+    for (let i = 0; i < callers; i++) k.define(k.def(`caller ${i}`), k.call(d, k.call(sky.make, k.lit(1))));
+  });
+  assert.deepEqual(said3(3), ["of bird needs Bird here, and s is Sky where seen is called"]);
+  // One caller alone is as likely the wrong one, and is what is said.
+  assert.deepEqual(said3(1), ["seen needs Bird here, got Sky"]);
+});
+
+test("a wrong type given to a step is said by the step's name", () => {
+  const got = said((k) => k.define(k.def("p"), k.let("much", k.lit("x"), (much) => k.call(ARITH.add, much, k.lit(1)))));
+  assert.equal(got.length, 1, got.join("; "));
+  assert.match(got[0], /^much needs .* here, got Text$/);
 });

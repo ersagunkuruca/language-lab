@@ -525,6 +525,71 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     info.errors = info.errors.filter((e) => { const l = leaning.get(e); return !l || !l.on.some((d) => broken(d, l.deep)); });
   };
   const unitErrors = new Set<Problem>();
+  // Where a name's uses disagree, the first one read fixed its type, and
+  // each of the others was said to be wrong: one wrong word gave up to 13
+  // errors, none of them on the word (I2070). Where the uses said to be
+  // wrong all want one type and outnumber the ones that fit, those that
+  // fit are the odd ones: each is said, and the others aren't. What the
+  // callers of a definition give an input is its uses too. Helium's
+  // heuristics (Heeren, Hage and Swierstra 2003) weigh uses like this.
+  type Use1 = { at: Id; callee: string; type: Type; to?: Id };
+  type Clash = { e: Problem; want: Type; got: Type };
+  const fits = new Map<Id, Use1[]>(), clashes = new Map<Id, Clash[]>(), givers = new Map<Id, Clash[]>();
+  const inputs = new Map<Id, Id>();
+  const added = <V>(m: Map<Id, V[]>, k: Id, v: V) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
+  // The input of a definition that an argument is given to.
+  const inputOf = (call: Call, arg: Id): Id | undefined => {
+    const f = code.nodes[call.fn], d = f?.kind === "ref" ? code.nodes[f.target] : undefined, body = d?.kind === "def" && d.body ? code.nodes[d.body] : undefined;
+    if (!d || library?.has(d.id) || body?.kind !== "lambda" || body.params.length !== call.args.length) return undefined;
+    const b = body.params[call.args.indexOf(arg)];
+    inputs.set(b, d.id);
+    return b;
+  };
+  const clash = (call: Call, arg: Id, callee: string, want: Type, got: Type, more = "") => {
+    const [w, g] = showApart(want, got);
+    err(arg, `${callee} needs ${w} here, got ${g}${more}`);
+    const c = { e: info.errors.at(-1)!, want, got }, a = code.nodes[arg], to = inputOf(call, arg);
+    if (a?.kind === "ref" && code.nodes[a.target]?.kind === "binder") added(clashes, a.target, c);
+    if (to) added(givers, to, c);
+  };
+  const oddOnesOut = () => {
+    const head = (t: Type) => { const r = s.resolve(t); return r.t === "con" ? r.id : null; };
+    const gone = new Set<Problem>(), fitting = (b: Id) => { const wrong = new Set((clashes.get(b) ?? []).map((c) => c.e.id)); return (fits.get(b) ?? []).filter((f) => !wrong.has(f.at)); };
+    const say = (b: Id, real: Type, leave: Clash[], where: string) => {
+      for (const c of leave) gone.add(c.e);
+      for (const f of fitting(b)) {
+        const [n, w] = showApart(f.type, real);
+        err(f.at, `${f.callee} needs ${n} here, and ${nm(b)} is ${w} ${where}`);
+        if (f.to) added(givers, f.to, { e: info.errors.at(-1)!, want: f.type, got: real });
+      }
+    };
+    const uses = (n: number) => `in its ${n === 1 ? "other use" : `${n} other uses`}`;
+    // By a name's own uses first.
+    for (const [b, cs] of clashes) {
+      const want = head(cs[0].want), n = fitting(b).length;
+      if (want && n && cs.length > n && cs.every((c) => head(c.want) === want)) say(b, cs[0].want, [...cs, ...(givers.get(b) ?? []).filter((c) => head(c.got) === want)], uses(cs.length));
+    }
+    // Then with what callers give. A caller whose own name is used in two
+    // ways, here and somewhere else, gives what the other use wants.
+    const open = new Map<Id, Clash[]>();
+    for (const [b, cs] of clashes) if (!gone.has(cs[0].e)) for (const f of fitting(b)) if (f.to && f.to !== b) added(open, f.to, { ...cs[0], got: cs[0].want });
+    let calls: Map<Id, number> | undefined;
+    for (const b of [...givers.keys()]) {
+      const own = (clashes.get(b) ?? []).filter((c) => !gone.has(c.e)), direct = (givers.get(b) ?? []).filter((c) => !gone.has(c.e));
+      // One caller against the definition is that caller's mistake.
+      if (!direct.length || (!own.length && direct.length < 2)) continue;
+      const from = [...direct, ...(open.get(b) ?? []).filter((c) => !gone.has(c.e))];
+      const n = fitting(b).length, real = own[0]?.want ?? from[0]?.got, type = real && head(real);
+      if (!type || !n || own.some((c) => head(c.want) !== type) || from.some((c) => head(c.got) !== type)) continue;
+      if (!calls) {
+        calls = new Map();
+        for (const d of code.defs) if (!library?.has(d)) for (const id of subtree(code, d)) { const c = code.nodes[id], f = c && isCall(c) ? code.nodes[c.fn] : undefined; if (f?.kind === "ref") calls.set(f.target, (calls.get(f.target) ?? 0) + 1); }
+      }
+      const d = inputs.get(b)!, right = Math.max(0, (calls.get(d) ?? 0) - from.length);
+      if (own.length + from.length > n + right) say(b, real, [...own, ...from], own.length ? uses(own.length) : `where ${nm(d)} is called`);
+    }
+    if (gone.size) info.errors = info.errors.filter((e) => !gone.has(e));
+  };
   // A named handler's effect in a row is the effect tagged with the name's
   // binder (L213b): "E@b", shown as "E source".
   const nm = (id: Id): string => { const at = id.indexOf("@"); return at > 0 && !names[id] ? `${names[id.slice(0, at)] ?? id.slice(0, at)} ${names[id.slice(at + 1)] ?? "named"}` : names[id] ?? id; };
@@ -1454,7 +1519,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     for (const { call, params, args } of recursiveCalls.splice(0)) params.forEach((p, i) => {
       try { s.unify(p, args[i]); }
       catch (e) {
-        if (e instanceof TypeError) { const [w, g] = showApart(p, args[i]); err(call.args[i], `${callee(call)} needs ${w} here, got ${g}`); }
+        if (e instanceof TypeError) clash(call, call.args[i], callee(call), p, args[i]);
         else unifyAt(call.args[i], p, args[i]);
       }
     });
@@ -2192,6 +2257,13 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         const params = back ? args.map(() => s.fresh()) : args;
         if (back) recursiveCalls.push({ call: n, at: id, params, args });
         if (!back && fr.t === "fn" && fr.params.length === params.length) liftThrough(n, given?.kind === "ref" ? given.target : null, fr, params);
+        // What each use of a name asks of it, before they are made one
+        // (oddOnesOut).
+        if (!back && fr.t === "fn") n.args.forEach((a, i) => {
+          const r = code.nodes[a], p = fr.t === "fn" ? fr.params[i] : undefined;
+          if (r?.kind !== "ref" || !p || code.nodes[r.target]?.kind !== "binder" || s.resolve(p).t !== "con") return;
+          added(fits, r.target, { at: a, callee: taker(n, i), type: p, to: inputOf(n, a) });
+        });
         const reshapedBefore = s.reshaped;
         // What a search is given gives, before the call can open a Choice in
         // it: an Optional where it performs none is a value, not a search.
@@ -2280,6 +2352,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
               const misplaced = (x: Id) => { const l = code.nodes[x], t = info.typeOf.get(x); if (l?.kind !== "lit" || typeof l.value !== "number" || !t) return false; const r = s.resolve(t); return r.t === "con" && !isNumberType(r); };
               const inner = ft.t === "fn" ? ft.params.findIndex((p, i) => { const w = s.resolve(p); const a = code.nodes[n.args[i]]; return w.t === "con" && !isNumberType(w) && a?.kind !== "lit" && subtree(code, n.args[i]).some(misplaced); }) : -1;
               if (inner >= 0 && ft.t === "fn") err(n.args[inner], `${callee(n)} needs ${show(ft.params[inner])} here, and this has a number where that type has something else`);
+              else if (n.args.length === 1 && taker(n, 0) !== callee(n)) err(n.args[0], `${taker(n, 0)} needs ${ARITH_WHAT[e.kind]} here, got ${show(args[0])}`);
               else err(id, `${callee(n)} works only on ${ARITH_WHAT[e.kind]}`);
             }
           }
@@ -2296,8 +2369,16 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             if (ft.t !== "fn" && /infinite type/.test(e.message)) err(id, self ? `${callee(n)} is given itself here, so its input would have its own type, a type that holds itself` : `${callee(n)} would need a type that holds itself here`);
             else if (ft.t !== "fn") err(id, `${callee(n)} is ${show(f)}, not a function`);
             else {
-              let found = false;
-              ft.params.forEach((p, i) => { try { s.trial().unify(p, args[i]); } catch { found = true; const [w, g] = showApart(p, args[i]); err(n.args[i], `${callee(n)} needs ${w} here, got ${g}${w === "Algebraic" && /^Float(64|32)$/.test(g) ? `: an Algebraic is exact, as square root gives; a ${g}'s square root is sqrt(x)` : ""}`); } });
+              const bad = ft.params.flatMap((p, i) => { try { s.trial().unify(p, args[i]); return []; } catch { return [i]; } });
+              const found = bad.length > 0, conOf = (i: number) => { const r = s.resolve(args[i]); return r.t === "con" ? r.id : null; };
+              // A written list's first item fixed what it holds: where most
+              // of the others are another type, it is the odd one (I2070).
+              const listed = fr?.kind === "ref" && fr.target === S.listOf && bad.length * 2 > n.args.length && conOf(bad[0]) !== null && bad.every((i) => conOf(i) === conOf(bad[0]));
+              if (listed) args.forEach((a, i) => { if (!bad.includes(i)) clash(n, n.args[i], taker(n, i), args[bad[0]], a); });
+              else for (const i of bad) {
+                const g = show(args[i]);
+                clash(n, n.args[i], taker(n, i), ft.params[i], args[i], show(ft.params[i]) === "Algebraic" && /^Float(64|32)$/.test(g) ? `: an Algebraic is exact, as square root gives; a ${g}'s square root is sqrt(x)` : "");
+              }
               // Every input fits, so it's the effects: an effect's type
               // argument here differs from the one it has around this call
               // (Yield Int there, Yield Text here).
@@ -2551,6 +2632,12 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     catch (e) { if (e instanceof EffectError) err(n.id, `running ${nm(useTarget(code.nodes, n))} backwards performs ${effName(e)}, which nothing here handles`); else throw e; }
   }
 
+  // What an input is given to: a step's name, `cfg` in cfg = …, which is
+  // the input of a function nobody wrote.
+  function taker(n: Call, i: number): string {
+    const f = code.nodes[n.fn];
+    return f.kind === "lambda" && f.params[i] && names[f.params[i]] ? nm(f.params[i]) : callee(n);
+  }
   function callee(n: Call): string {
     const f = code.nodes[n.fn];
     return f.kind === "ref" ? nm(f.target) : "this function";
@@ -3115,6 +3202,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     h.expected = s.zonk(h.expected);
     h.scope = h.scope.map((b) => ({ id: b.id, type: s.zonk(b.type) }));
   }
+  oddOnesOut();
   dropLeaning();
   cached?.end();
   return info;
