@@ -109,10 +109,13 @@ export function palette(host: PaletteHost) {
   // What fits a hole, once per check of the code: the right-click menu and
   // the side panel show the same palette, and typing in either redraws both.
   const fitting = new WeakMap<T.Info, Map<Id, T.Filling[]>>();
+  // A loose part is no definition to call: it is wired in where it lies. It
+  // was offered by its number, `_1` (I4040).
+  const placed = (fs: T.Filling[]) => fs.filter((f) => !((f.kind === "call" || f.kind === "ref") && doc().loose?.[f.target]));
   function fillingsAt(info: T.Info, hole: Id): T.Filling[] {
     let m = fitting.get(info);
     if (!m) fitting.set(info, (m = new Map()));
-    if (!m.has(hole)) m.set(hole, T.fillings(doc().code, info, hole));
+    if (!m.has(hole)) m.set(hole, placed(T.fillings(doc().code, info, hole)));
     return m.get(hole)!;
   }
 
@@ -197,7 +200,7 @@ export function palette(host: PaletteHost) {
         finding = null;
         let m = fitting.get(info);
         if (!m) fitting.set(info, (m = new Map()));
-        m.set(hole, done);
+        m.set(hole, placed(done));
         render();
       };
       if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(go, 0)); else setTimeout(go, 0);
