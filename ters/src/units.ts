@@ -307,6 +307,7 @@ function collect(code: Code, defId: Id, prefix: string, bindings: Map<Id, string
         return;
       case "ref": {
         const target = code.nodes[n.target];
+        if (!target) return; // points at nothing, which the checker says
         if (target.kind === "binder") same(id, n.target, "variable", id);
         // A value named, `earth radius` (L257): what its definition says of
         // its value is said of this use, so 6371000.0 m is a length here.
@@ -335,6 +336,7 @@ function collect(code: Code, defId: Id, prefix: string, bindings: Map<Id, string
         }
         if (fn.kind !== "ref") return;
         const callee = code.nodes[fn.target];
+        if (!callee) return; // points at nothing, which the checker says
         // A list written out, [a, b]: one unit for its items (L252d).
         if (callee.kind === "builtin" && callee.op === "list.of") { n.args.forEach((a) => terms(t(id), [0], t(a), [], "a list's items", id)); return; }
         // An item of a list, and the answers of a search: the unit of what

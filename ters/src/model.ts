@@ -691,8 +691,8 @@ export function dependenciesOfAll(code: Code, roots: Id[], into?: Set<Id>): Set<
     for (let t of targetsUnder(code, id)) {
       t = owner.get(t) ?? t;
       if (seen.has(t)) continue;
-      const d = code.nodes[t];
-      if (d.kind === "def" || d.kind === "builtin") { seen.add(t); visit(t); }
+      const d = code.nodes[t] as Node | undefined; // a name may point at nothing
+      if (d?.kind === "def" || d?.kind === "builtin") { seen.add(t); visit(t); }
     }
   };
   for (const r of roots) visit(r);
