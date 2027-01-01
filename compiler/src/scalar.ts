@@ -55,7 +55,7 @@ import { unnameHandlers } from "./handler-names.ts";
 import { laterOps as laterOpsOf } from "../../ters/src/lang/later-ops.ts";
 import { answerKeys, givenInOrder } from "../../ters/src/lang/ports.ts";
 import { resolveArithmetic } from "../../ters/src/lang/arith.ts";
-import type { Code, Id, NodeOf } from "../../ters/src/model.ts";
+import type { Code, Id, Node, NodeOf } from "../../ters/src/model.ts";
 import { onlyLiteralValues, overLiterals } from "../../ters/src/lang/literals-again.ts";
 import { keptMap, heldSetting } from "../../ters/src/kept.ts";
 import { nodesOfKindIn, steadied, dependencies, dependenciesOfAll, nodesOfKind, portsOf, subtree, isCall, type Call, isUse, useTarget, type Use, nodeValues, dropNode, copyNodes } from "../../ters/src/model.ts";
@@ -90,6 +90,7 @@ import { statesInCells } from "./state-cells.ts";
 import { B } from "../../ters/src/prelude.ts";
 import { DUAL_TYPE, FLOAT32_TYPE, FLOAT32_V, LIBRARY } from "../../ters/src/lang/library.ts";
 import { SITES, STOPS } from "./stops.ts";
+import { stops } from "./can-stop.ts";
 import { fieldIndex, fieldPath } from "../../ters/src/lang/records.ts";
 import { expandDerivatives, recordVariant } from "../../ters/src/lang/derive.ts";
 import { expandArrayGradients } from "../../ters/src/lang/pullback.ts";
@@ -1168,6 +1169,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     acting.set(id, r);
     return r;
   };
+  // Or stop the program, which no type says (can-stop.ts, I3023), or have
+  // no answer where the first half is what says it has one: `z = 0 or
+  // first(six over(z), else …) = 1`, whose calls the checker marks answered.
+  // (Nothing stops a shader: an overflow there is an infinity.)
+  const onGpu = !!opts.shader && !opts.data;
+  let stopping: ((inside: readonly Node[]) => boolean) | undefined;
+  const mayStop = (id: Id): boolean => { const xs = subtree(code, id); return xs.some((x) => info.answered?.has(x)) || (stopping ??= stops(code, info))(xs.map((x) => code.nodes[x])); };
   // A divide the checker calls answered whose divisor may still be 0 once
   // rounded: 1 / (x · x) where x isn't 0 but x · x is too small (I2038).
   let rounding: ReturnType<typeof signAnalysis> | undefined;
@@ -2061,10 +2069,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         const target = (!tailOps.has(head.target) && !laterOps.has(head.target) && builtinOf.get(head.target)) || head.target;
         // `a and b` works out b only when a is true, `a or b` only when a
         // is false (L259, as the evaluator does): where b may have no
-        // answer, or several, or not finish, or act, it is an if. A b that
+        // answer, or several, or not finish, or act, or stop, it is an if. A b that
         // only computes gives the same either way and stays an op, which
         // early-and.ts and the loop finders read (queens' `safe`).
-        if ((target === S.and || target === S.or) && n.args.length === 2 && !given.has(n.id) && mayAct(n.args[1])) {
+        if ((target === S.and || target === S.or) && n.args.length === 2 && !given.has(n.id) && (mayAct(n.args[1]) || (!onGpu && mayStop(n.args[1])))) {
           const a = expr(n.args[0], env, f, false), b = expr(n.args[1], env, f, tail);
           return target === S.and ? { k: "if", cond: a, then: b, else: { k: "bool", v: false }, t: "i32" } : { k: "if", cond: a, then: { k: "bool", v: true }, else: b, t: "i32" };
         }

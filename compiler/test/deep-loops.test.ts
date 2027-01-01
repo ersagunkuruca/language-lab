@@ -16,7 +16,7 @@ import { infer } from "../../ters/src/lang/infer.ts";
 import { base, baseNames, checkOptions } from "../../ters/src/lang/load.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
 import { withLibraryRepresentations } from "../../ters/src/lang/library-reps.ts";
-import { CONS, FALSE, NIL, S, TRUE } from "../../ters/src/lang/std.ts";
+import { CONS, FALSE, INT_OPS as I, NIL, S, TRUE } from "../../ters/src/lang/std.ts";
 import { lowerScalar, type CoreIR } from "../src/scalar.ts";
 import { consLoops } from "../src/cons-loops.ts";
 import { deepLoops } from "../src/deep-loops.ts";
@@ -29,7 +29,9 @@ const L = (name: string) => LIBRARY.modules[0].exports.find((d) => LIBRARY.names
 // weighted(i, ys): the sum of each item times its place, added on the
 // way back up. summed(ys): the items added on the way back up, the call
 // given straight to + (C276, strings' `highest`). run(n): all five on
-// 0, 1, …, n − 1.
+// 0, 1, …, n − 1. ascending and anyAbove compare Ints: comparing Float64s
+// may stop the program, which makes the second side of `and` a branch and
+// the call a loop as it is lowered (I3023).
 function program() {
   const k = new Lang(LIBRARY.code);
   const bumped = k.def("bumped"), ascending = k.def("ascending"), anyAbove = k.def("any above"), weighted = k.def("weighted"), run = k.def("run"), summed = k.def("summed");
@@ -41,12 +43,12 @@ function program() {
     { variant: NIL, names: [], body: () => k.x(TRUE) },
     { variant: CONS, names: ["y", "more"], body: ([y, more]) => k.match(more, [
       { variant: NIL, names: [], body: () => k.x(TRUE) },
-      { variant: CONS, names: ["z", "rest"], body: ([z]) => k.call(S.and, k.call(S.less, y, z), k.call(ascending, more)) },
+      { variant: CONS, names: ["z", "rest"], body: ([z]) => k.call(S.and, k.call(I.less, y, z), k.call(ascending, more)) },
     ]) },
   ])));
   k.define(anyAbove, k.fn(["ys", "m"], (ys, m) => k.match(ys, [
     { variant: NIL, names: [], body: () => k.x(FALSE) },
-    { variant: CONS, names: ["y", "more"], body: ([y, more]) => k.call(S.or, k.call(S.less, m, y), k.call(anyAbove, more, m)) },
+    { variant: CONS, names: ["y", "more"], body: ([y, more]) => k.call(S.or, k.call(I.less, m, y), k.call(anyAbove, more, m)) },
   ])));
   k.define(weighted, k.fn(["i", "ys"], (i, ys) => k.match(ys, [
     { variant: NIL, names: [], body: () => k.lit(0) },
@@ -57,9 +59,9 @@ function program() {
     { variant: CONS, names: ["y", "more"], body: ([y, more]) => k.call(B.add, y, k.call(summed, more)) },
   ])));
   // Read by position too, so the lists are arrays.
-  k.define(run, k.fn(["n"], (n) => k.let("ys", k.call(L("map"), k.call(S.range, n), k.fn(["j"], (j) => k.call(B.add, j, k.lit(0)))), (ys) =>
-    k.call(B.add, k.call(weighted, k.lit(0), k.call(bumped, ys)), k.call(B.add, k.if(k.call(ascending, ys), k.lit(1), k.lit(0)),
-      k.call(B.add, k.if(k.call(anyAbove, ys, k.call(B.sub, n, k.lit(2))), k.lit(10), k.lit(0)), k.call(B.add, k.call(summed, ys), k.call(L("item at"), ys, k.int(3), k.lit(-1)))))))));
+  k.define(run, k.fn(["n"], (n) => k.let("ys", k.call(L("map"), k.call(S.range, n), k.fn(["j"], (j) => k.call(B.add, j, k.lit(0)))), (ys) => k.let("ks", k.call(I.range, k.call(L("length"), ys)), (ks) =>
+    k.call(B.add, k.call(weighted, k.lit(0), k.call(bumped, ys)), k.call(B.add, k.if(k.call(ascending, ks), k.lit(1), k.lit(0)),
+      k.call(B.add, k.if(k.call(anyAbove, ks, k.call(I.sub, k.call(L("length"), ys), k.int(2))), k.lit(10), k.lit(0)), k.call(B.add, k.call(summed, ys), k.call(L("item at"), ys, k.int(3), k.lit(-1))))))))));
   const code = base(k.code), names = baseNames(k.names);
   const info = infer(code, names, undefined, checkOptions);
   assert.deepEqual(info.errors.map((e) => e.message), []);

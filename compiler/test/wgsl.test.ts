@@ -201,7 +201,7 @@ test("recursion that isn't a loop is refused with the reason, and so is what cal
 
 test("an if inside an expression is a var set by an if statement; pow of a negative base is JavaScript's", () => {
   const c = corners();
-  const s = emitWgsl(lowerScalar(c.code, c.info, c.names, Object.values(c.defs)));
+  const s = emitWgsl(lowerScalar(c.code, c.info, c.names, Object.values(c.defs), { shader: true }));
   assert.match(s.wgsl, /var t0: f32;\n {2}if \(p0 < 0\.0\) \{\n {4}t0 = 0\.0;\n {2}\} else \{\n {4}let l1 = p0 \* p0;\n {4}t0 = l1 - p0;\n {2}\}\n {2}return 1\.0 \+ t0;/);
   assert.match(s.wgsl, /fn pick_\d+\(p0: bool, p1: f32\) -> f32/);
   // equal on Float64s is the evaluator's: exact (L197).
