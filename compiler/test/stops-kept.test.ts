@@ -62,9 +62,12 @@ const CASES: [kind: string, text: string][] = [
   ["I3029", "sum(map(numbered(range(z + 2)), (p) => if p.first = 7 then told(z) else p.second))"],
   ["I3029", "sum(map(numbered(range(z + 2)), (p) => if p.first = 7 then compared(y) else p.second))"],
   ["I3029", "sum(map(numbered(range(z)), (p) => if p.first = told(z) then 1 else p.second))"],
+  // An abort with an array lent to the loop it is met in.
+  ["I3030", "length(show(attempt(() => map size(tallied(range(z + 3))))))"],
+  ["I3030", "length(show(attempt(() => map size(tallied(range(z + 3000))))))"],
 ];
 
-test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023 to I3029)", { skip }, async () => {
+test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023 to I3030)", { skip }, async () => {
   // A program for each row: what a pass finds goes by all a program's cases.
   const differ: string[] = [];
   for (const id of new Set(CASES.map(([id]) => id))) differ.push(...await differing(CASES.filter(([of]) => of === id).map(([kind, text]) => ({ kind, text })), `kept, ${id}`));
