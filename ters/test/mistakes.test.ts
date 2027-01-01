@@ -4,11 +4,11 @@
 // somewhere else.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isCall, type Id } from "../src/model.ts";
+import { isCall, type Id, type NodeOf } from "../src/model.ts";
 import { Lang } from "../src/lang/dsl.ts";
 import { infer } from "../src/lang/infer.ts";
 import { base, baseNames } from "../src/lang/load.ts";
-import { ARITH, CONS, NIL, S } from "../src/lang/std.ts";
+import { ARITH, CONS, DIVIDE, NIL, S, TRUE } from "../src/lang/std.ts";
 
 // The errors, each with the name of the definition or the input it is at.
 const said = (build: (k: Lang) => void): string[] => {
@@ -66,4 +66,30 @@ test("a name that points at nothing is said once, not a crash", () => {
     const got = said((k) => { const d = k.def("double"); k.define(d, k.fn(["a", "b"], (a, b) => k.call(S.equal, b, part(k, a)))); k.results(d, "b"); });
     assert.equal(got[0], "points at nothing");
   }
+});
+
+test("what leans on a definition with an error of its own says nothing more", () => {
+  const nothing = (k: Lang): Id => { const id = k.x(S.not); k.code.nodes[id] = { id, kind: "ref", target: "gone" }; return id; };
+  // double: b = gone(a, 1), a name that points at nothing; one runs it
+  // backwards, and its own result can't be found either.
+  const got = said((k) => {
+    const d = k.def("double");
+    k.define(d, k.fn(["a", "b"], (a, b) => {
+      const sum = k.call(ARITH.add, a, k.lit(1)), n = k.code.nodes[sum];
+      if (isCall(n)) n.fn = nothing(k);
+      return k.call(S.equal, b, sum);
+    }));
+    k.results(d, "b");
+    const [a, b] = (k.code.nodes[(k.code.nodes[d] as NodeOf<"def">).body!] as NodeOf<"lambda">).params;
+    k.define(k.def("half of ten"), k.call(S.first, k.thunk(() => k.solve(d, { [b]: k.lit(10), out: k.x(TRUE) }, { [a]: "a" }, (found) => found[a])), k.thunk(() => k.lit(0))));
+  });
+  assert.deepEqual(got, ["points at nothing"]);
+  // A Choice that is open because the definition it comes from is wrong.
+  const open = (missing: boolean) => said((k) => {
+    const half = k.def("half");
+    k.define(half, k.fn(["x"], (x) => k.call(DIVIDE, x, missing ? nothing(k) : x)));
+    k.define(k.def("p"), k.fn(["y"], (y) => k.call(S.print, k.call(S.show, k.call(half, y)))));
+  });
+  assert.equal(open(false).filter((m) => m.includes("while a Choice is open")).length, 1, open(false).join("; "));
+  assert.ok(!open(true).some((m) => m.includes("while a Choice is open")), open(true).join("; "));
 });

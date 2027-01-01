@@ -498,6 +498,33 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     if (reuse) for (const d of reuse.only) for (const id of subtree(code, d)) { info.answered.delete(id); info.spread.delete(id); info.opAt.delete(id); info.reshape.delete(id); info.solveAt?.delete(id); }
   }
   const err = (id: Id, message: string, missing?: Problem["missing"]) => info.errors.push(missing ? { id, message, missing } : { id, message });
+  // An error that leans on other definitions being right (a relation that
+  // can't be run some way, a Choice one of them leaves open): where one of
+  // those has an error of its own, this says nothing more, and is left out
+  // (I2069: a wrong word in physics' polar also said its two rotations
+  // couldn't be run, and that polar's results couldn't be found).
+  // `deep`: or anything those call has one.
+  const leaning = new Map<Problem, { on: Id[]; deep: boolean }>();
+  const errOn = (on: Id[], id: Id, message: string, deep = true) => { err(id, message); leaning.set(info.errors.at(-1)!, { on, deep }); };
+  const dropLeaning = () => {
+    const bare = new Set(info.errors.filter((e) => !leaning.has(e) && !unitErrors.has(e)).map((e) => e.id));
+    if (!leaning.size || !bare.size) return;
+    const seen = new Map<Id, boolean>();
+    const broken = (d: Id, deep: boolean): boolean => {
+      const n = code.nodes[d];
+      if (!n) return true;
+      if (n.kind !== "def" || library?.has(d)) return false;
+      const k = `${d}|${deep}`;
+      if (!seen.has(k)) {
+        seen.set(k, false);
+        const ids = [...subtree(code, d)];
+        seen.set(k, ids.some((id) => bare.has(id)) || (deep && ids.some((id) => { const r = code.nodes[id]; return r?.kind === "ref" && r.target !== d && code.nodes[r.target]?.kind === "def" && broken(r.target, true); })));
+      }
+      return seen.get(k)!;
+    };
+    info.errors = info.errors.filter((e) => { const l = leaning.get(e); return !l || !l.on.some((d) => broken(d, l.deep)); });
+  };
+  const unitErrors = new Set<Problem>();
   // A named handler's effect in a row is the effect tagged with the name's
   // binder (L213b): "E@b", shown as "E source".
   const nm = (id: Id): string => { const at = id.indexOf("@"); return at > 0 && !names[id] ? `${names[id.slice(0, at)] ?? id.slice(0, at)} ${names[id.slice(at + 1)] ?? "named"}` : names[id] ?? id; };
@@ -580,6 +607,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   // own type says it may have no answer; through the program's own
   // definitions to the call that opens it: ["caesar", "shift",
   // "character code"].
+  // `seen` holds the definitions it went through after.
   const choiceFrom = (d: Id, seen = new Set<Id>()): string[] => {
     const def = code.nodes[d];
     if (def?.kind !== "def" || !def.body || seen.has(d) || seen.size > 8) return [];
@@ -1593,8 +1621,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       if (t.t === "fn") {
         const effs = s.resolveRow(t.eff).effs, w = effs.filter((e) => WORLD.includes(e));
         if (effs.includes(CHOICE) && w.length) {
-          const from = choiceFrom(d);
-          err(d, `${nm(d)} does ${w.map(nm).join(" and ")} while a Choice is open, so it would act on paths that are later abandoned: handle the Choice first (first, all, count or optional) and act on its result${from.length ? `. The Choice: ${from.at(-1)} may have no answer${from.length > 1 ? `, called through ${from.slice(0, -1).join(" → ")}` : ""}` : ""}`);
+          const through = new Set<Id>(), from = choiceFrom(d, through);
+          errOn(from.length ? [...through].filter((x) => x !== d) : [d], d, `${nm(d)} does ${w.map(nm).join(" and ")} while a Choice is open, so it would act on paths that are later abandoned: handle the Choice first (first, all, count or optional) and act on its result${from.length ? `. The Choice: ${from.at(-1)} may have no answer${from.length > 1 ? `, called through ${from.slice(0, -1).join(" → ")}` : ""}` : ""}`, false);
         }
       }
       // A pinned definition must keep its pin, and its callers see the pin
@@ -2408,6 +2436,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     // definition answers it, in the direction the field declares, with one
     // answer. Ports are positions.
     const field = code.nodes[useTarget(code.nodes, n)];
+    if (!field) { err(n.fn, "points at nothing"); return s.fresh(); }
     const fp = field?.kind === "field" ? fieldPorts(code.nodes, field) : null;
     if (field?.kind === "field" && fp) {
       const { ins, outs } = fp;
@@ -2427,7 +2456,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     try { p = planSolve(code, n); } catch (e) {
       // solve.ts says which function by its id; the message names it.
       const t = useTarget(code.nodes, n), m = (e as Error).message;
-      err(n.id, m.startsWith(`${t} `) ? `${nm(t)}${m.slice(t.length)}` : m);
+      errOn([t], n.id, m.startsWith(`${t} `) ? `${nm(t)}${m.slice(t.length)}` : m);
     }
     if (p?.mode === "relational") {
       // Whether this direction ends is its mode's (modes.ts, MODES.md):
@@ -2436,7 +2465,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       // gives an answer.
       const v = solveMode(code, n, names);
       // (A hole is a gap the editor already shows; the search runs up to it.)
-      if (v?.stuck.length && !v.stuck.includes("a hole")) err(n.id, `${nm(useTarget(code.nodes, n))} can't be run this way: ${v.stuck.find((x) => x.startsWith("nothing gives")) ?? `${v.stuck[0]} never gets what it needs`}`);
+      if (v?.stuck.length && !v.stuck.includes("a hole")) errOn([useTarget(code.nodes, n)], n.id, `${nm(useTarget(code.nodes, n))} can't be run this way: ${v.stuck.find((x) => x.startsWith("nothing gives")) ?? `${v.stuck[0]} never gets what it needs`}`);
       yield* relationalSolve(n, env, row, inner, v ? !v.ends : true, v?.loops[0], oneAnswer(code, n), givenTypes);
       return yield* useResult(n, inner, row);
     }
@@ -2447,7 +2476,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     // and an Int then makes this a whole-number solve, checked again.
     const open = Object.entries(n.given).filter(([k]) => !outTrue(k) && s.resolve(givenTypes.get(k)!).t === "var");
     if (open.length && runsBackwards(code, useTarget(code.nodes, n))) waiting.push({ solve: n.id, givens: open.map(([k, g]) => [g, givenTypes.get(k)!]) });
-    for (const [k, g] of Object.entries(n.given)) if (!open.some(([o]) => o === k) || !runsBackwards(code, useTarget(code.nodes, n))) unifyAt(g, outTrue(k) ? bool : num, givenTypes.get(k)!, "a given port");
+    // (Where there is no plan, what `out` is isn't known, and that was said.)
+    for (const [k, g] of Object.entries(n.given)) if ((p || k !== "out") && (!open.some(([o]) => o === k) || !runsBackwards(code, useTarget(code.nodes, n)))) unifyAt(g, outTrue(k) ? bool : num, givenTypes.get(k)!, "a given port");
     for (const [k, b] of answerPorts(n)) setPort(n, k, b, outTrue(k) ? bool : num, inner);
     if (p) {
       const ports = p.rel!.ports;
@@ -2850,8 +2880,8 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   // Units are part of a number's type: a conflict is a type error.
   // (Not when the palette checks a filling's units on their own: E103e.)
   if (!reuse?.noUnits && opts.units !== false) {
-    for (const u of unitProblems(code, names, reuse?.only, reuse?.units, false, opts.pins)) err(u.id, u.message);
-    for (const u of pinnedUnits(code, names, info.schemes, opts.pins, reuse?.only)) err(u.id, u.message);
+    for (const u of unitProblems(code, names, reuse?.only, reuse?.units, false, opts.pins)) { err(u.id, u.message); unitErrors.add(info.errors.at(-1)!); }
+    for (const u of pinnedUnits(code, names, info.schemes, opts.pins, reuse?.only)) { err(u.id, u.message); unitErrors.add(info.errors.at(-1)!); }
   }
 
   // Definitions with results (RESULTS.md, L95): a predicate whose result
@@ -2876,7 +2906,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       const r = resultsDirection(code, d, names);
       if ("effects" in r) (info.directions ??= new Map()).set(d, r.effects);
       const why = "why" in r ? r.why : null;
-      if (why) err(d, `${nm(d)}'s results can't all be found from ${from}: ${why}`);
+      if (why) errOn([d], d, `${nm(d)}'s results can't all be found from ${from}: ${why}`);
       // Another direction of a relation (POLAR.md, L97b): its ports, in
       // order, are the relation's, of the same types.
       const rel = directionOf(code.nodes, d);
@@ -2902,7 +2932,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         if (!helper) continue;
         const r = resultsDirection(l.code, helper, l.names);
         const ins = lam.params.filter((p) => !lam.results!.includes(p));
-        if ("why" in r) err(id, `this relation's results can't all be found from ${ins.length ? ins.map(nm).join(", ") : "nothing"}: ${r.why}`);
+        if ("why" in r) errOn(valueDefs.filter((d) => subtree(code, d).includes(id)), id, `this relation's results can't all be found from ${ins.length ? ins.map(nm).join(", ") : "nothing"}: ${r.why}`);
       }
     }
   }
@@ -3085,6 +3115,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     h.expected = s.zonk(h.expected);
     h.scope = h.scope.map((b) => ({ id: b.id, type: s.zonk(b.type) }));
   }
+  dropLeaning();
   cached?.end();
   return info;
 }
