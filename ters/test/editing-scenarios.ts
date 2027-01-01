@@ -1001,7 +1001,8 @@ async function looseParts() {
     const rows = (await p.locator("#f-query-list .opt").allInnerTexts()).map((r) => r.replace(/\s+/g, " ")).filter((r) => r.startsWith(q));
     if (rows.length) errors.push(`${where}: the hole offers ${rows.join(" | ")}`);
   }
-  await p.locator("#f-query").fill("");
+  // Read again once typing pauses, which draws the graph anew: not mid-drag.
+  await p.locator("#f-query").fill(""); await listed(p);
   await p.locator('.p-graph button:has-text("Fit")').first().click().catch(() => {});
   // By the part's own last node's output, as the status says (BACKLOG E120):
   // the faded output furthest right, of a node, not of a lone literal (E122).
@@ -1115,6 +1116,14 @@ async function fieldsTyped() {
   await p.close();
 }
 
+// Until the Fill box's list is there for what was just typed: what fits is
+// worked out after the hole is drawn, and what is typed is read once typing
+// pauses. A set wait was too short on a slow runner (Check main, 2027-01-01).
+async function listed(p: Awaited<ReturnType<typeof browser.newPage>>) {
+  await p.waitForTimeout(350);
+  for (let t = 0; t < 200 && /Checking…|Reading…/.test(await p.locator(".palette").innerText()); t++) await p.waitForTimeout(50);
+}
+
 // An if is a row of its own, found by the words people type for it (I4043).
 async function ifOffered() {
   where = "an if from the list";
@@ -1123,20 +1132,20 @@ async function ifOffered() {
   await p.goto(page);
   await p.locator(".nav-row", { hasText: "+ New program" }).click();
   for (const q of ["if", "if then", "if then else", "condition", "ternary"]) {
-    await p.locator("#f-query").fill(q); await p.waitForTimeout(600);
+    await p.locator("#f-query").fill(q); await listed(p);
     const first = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
     if (first !== "if □ then □ else □") errors.push(`${where}: ${q} finds ${first} first`);
   }
-  await p.locator("#f-query").fill("if"); await p.waitForTimeout(600);
+  await p.locator("#f-query").fill("if"); await listed(p);
   await p.locator("#f-query").press("Enter");
   const text = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
   if (!/if □(?: ?Bool)? then □\S* else □/.test(text)) errors.push(`${where}: if and Enter gave ${text}`);
   // A name that doesn't fit isn't told it is listed (I4046).
-  await p.locator("#f-query").fill("sum"); await p.waitForTimeout(600);
+  await p.locator("#f-query").fill("sum"); await listed(p);
   const why = await p.locator(".palette").innerText();
   if (!/sum doesn't fit here: .*expected Bool/.test(why)) errors.push(`${where}: sum where a Bool goes: ${why}`);
   for (const t of ["1 = 2", "3", "4"]) {
-    await p.locator("#f-query").fill(t); await p.waitForTimeout(600);
+    await p.locator("#f-query").fill(t); await listed(p);
     await p.locator("#f-query").press("Enter");
   }
   const done = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
@@ -1154,16 +1163,16 @@ async function enterByName() {
   await p.locator(".nav-row", { hasText: "+ New program" }).click();
   const text = async () => (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
   const empty = await text();
-  await p.locator("#f-query").fill("double click"); await p.waitForTimeout(600);
+  await p.locator("#f-query").fill("double click"); await listed(p);
   const row = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
   await p.locator("#f-query").press("Enter");
   if ((await text()) !== empty) errors.push(`${where}: words of a comment and Enter filled ${await text()}`);
   const at = await p.evaluate(() => document.activeElement?.querySelector(".opt-l")?.textContent ?? "");
   if (!row || at !== row) errors.push(`${where}: Enter went to ${JSON.stringify(at)}, not ${row}`);
-  await p.locator("#f-query").fill(">"); await p.waitForTimeout(600);
+  await p.locator("#f-query").fill(">"); await listed(p);
   const rows = await p.locator("#f-query-list .opt .opt-l").allInnerTexts();
   if (rows.some((r) => !r.includes(">"))) errors.push(`${where}: > finds ${rows.length} rows, ${rows[0]} first`);
-  await p.locator("#f-query").fill("leng"); await p.waitForTimeout(600);
+  await p.locator("#f-query").fill("leng"); await listed(p);
   await p.locator("#f-query").press("Enter");
   if (!(await text()).includes("length(")) errors.push(`${where}: leng and Enter gave ${await text()}`);
   await p.close();
@@ -1183,7 +1192,13 @@ async function typedAtOnce() {
   const starts = await p.locator("#f-query").inputValue();
   if (starts) errors.push(`${where}: a new program's box starts with ${starts}`);
   for (const t of ["if", "1 = 2", "3", "4"]) { await p.keyboard.type(t); await p.keyboard.press("Enter"); }
-  if (!(await text()).includes("if 1 = 2 then 3 else 4")) errors.push(`${where}: it reads ${await text()}, with ${JSON.stringify(await p.evaluate(() => (document.getElementById("f-query") as HTMLInputElement | null)?.value))} in the box`);
+  const first = await text();
+  await p.locator('[data-act="new-def"]').first().click();
+  await p.keyboard.type("fact"); await p.locator("#f-def-inputs").fill("n"); await p.locator("#f-def-inputs").press("Enter");
+  for (const t of ["if", "n = 0", "1", "n · fact(n - 1)"]) { await p.keyboard.type(t); await p.keyboard.press("Enter"); }
+  // if and Enter leaves n open: if n then … made it a Bool (I4049).
+  if (!(await text()).includes("if n = 0 then 1 else n · fact(n − 1)")) errors.push(`${where}: fact reads ${await text()}`);
+  if (!first.includes("if 1 = 2 then 3 else 4")) errors.push(`${where}: it reads ${first}, with ${JSON.stringify(await p.evaluate(() => (document.getElementById("f-query") as HTMLInputElement | null)?.value))} in the box`);
   await p.close();
 }
 
@@ -1195,8 +1210,8 @@ async function cellRead() {
   await p.goto(page);
   await p.locator(".nav-row", { hasText: "+ New program" }).click();
   for (const t of ["count = cell(0); □", "if", "count"]) {
-    if (t === "count") { await p.locator("#f-query").fill("1 = □"); await p.waitForTimeout(600); await p.locator("#f-query").press("Enter"); }
-    await p.locator("#f-query").fill(t); await p.waitForTimeout(600);
+    if (t === "count") { await p.locator("#f-query").fill("1 = □"); await listed(p); await p.locator("#f-query").press("Enter"); }
+    await p.locator("#f-query").fill(t); await listed(p);
     await p.locator("#f-query").press("Enter");
   }
   const text = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
@@ -1449,6 +1464,9 @@ async function groupedThenRemoved() {
   await p.locator("[data-def]", { hasText: /^fall$/ }).click();
   await p.locator(".p-graph g:has(> text:text-is('+')) > rect.cn").first().click({ button: "right" });
   await p.locator('.ctx-menu [data-menu="dot"]').click({ timeout: 2000 });
+  // Just after a menu the graph takes no click for 0.8 s (typedGraph.ts
+  // menuAt): picked sooner, on a fast runner, the first were left out.
+  await p.waitForTimeout(850);
   const dot = p.locator(".p-graph circle.reroute").first(), muls = p.locator(".p-graph g:has(> text:text-is('·')) > rect.cn");
   await dot.dispatchEvent("click", { shiftKey: true });
   await muls.nth(0).dispatchEvent("click", { shiftKey: true });
