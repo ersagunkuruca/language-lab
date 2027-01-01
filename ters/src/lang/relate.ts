@@ -184,7 +184,9 @@ type Wait = { asked?: Asked } & (
   // Runs `then` once `ready` says enough is known. `on`, when given, is
   // what `ready` reads, so the wait can sleep until one of them changes.
   // `less`, on a wait for a < b with `on` its two sides, is its answer.
-  | { k: "later"; ready: (s: State) => boolean; then: Goal; text: string; on?: Term[]; less?: Term });
+  // `cut`, on a wait for a list of texts that join to a text in more ways
+  // than one: the list, the text and what stands between (cutsTried).
+  | { k: "later"; ready: (s: State) => boolean; then: Goal; text: string; on?: Term[]; less?: Term; cut?: { parts: Term; text: string; by: string } });
 
 // `spend` is the search's step budget, carried in the state so the
 // equation solver, which runs outside the interpreter, spends from it too.
@@ -861,6 +863,68 @@ function* countsTried(st: State, open: (s: State) => boolean): Generator<State> 
     if (st.spend && !st.spend()) return;
     for (const s of pull(eq(n, norm(k) as Term)(st))) yield* countsTried(s, open);
   }
+}
+// The parts of a text joined with nothing between (I2056): every way to cut
+// it, the longest first part first, so the text whole comes first. One part
+// is cut at a time, and what reads the list (map) runs on it before the
+// next is, so a part it can't be stops there. An empty part leaves no
+// trace, and there may be any number of them: the lists with none come
+// first, then those with one, and so on, for as long as one more could be.
+// With something between (I2056) the list's length is known, and each part
+// but the last ends where the separator stands, the nearest first.
+const openCut = (s: State) => { for (const w of everyWait(s)) if (w.k === "later" && w.cut && hasVars(deep(w.cut.parts, s))) return w.cut; return undefined; };
+// Whether v is where a text's next part goes.
+const cutNext = (v: LVar, s: State): boolean => {
+  for (const w of everyWait(s)) if (w.k === "later" && w.cut) {
+    let d = walk(w.cut.parts, s);
+    while (isData(d) && d.tag === CONS) d = walk(d.fields[1], s);
+    if (d === v) return true;
+  }
+  return false;
+};
+function* cutsTried(st: State): Generator<State> {
+  if (!openCut(st)) { yield st; return; }
+  let more = true;
+  function* from(s: State, empties: number): Generator<State> {
+    const c = openCut(s);
+    if (!c) { if (empties === 0) yield s; return; }
+    let left = c.text, d = walk(c.parts, s);
+    for (; isData(d) && d.tag === CONS; d = walk(d.fields[1], s)) {
+      const part = walk(d.fields[0], s);
+      if (typeof part !== "string") break;
+      if (!left.startsWith(part)) return;
+      left = left.slice(part.length);
+      if (c.by === "") continue;
+      // The last part is all that is left, and the others end at a separator.
+      const last = !isData(walk(d.fields[1], s)) || (walk(d.fields[1], s) as DataT).tag === NIL;
+      if (last ? left !== "" : !left.startsWith(c.by)) return;
+      left = left.slice(c.by.length);
+    }
+    if (c.by !== "") {
+      const after = (d as DataT).fields[1], last = (walk(after, s) as DataT).tag === NIL, item = (d as DataT).fields[0];
+      if (last) { for (const t of pull(eq(item, left)(s))) yield* from(t, empties); return; }
+      for (let i = left.indexOf(c.by); i >= 0; i = left.indexOf(c.by, i + 1)) {
+        if (s.spend && !s.spend()) return;
+        for (const t of pull(eq(item, left.slice(0, i))(s))) yield* from(t, empties);
+      }
+      return;
+    }
+    const cs = Array.from(left);
+    // The list's next part (or a part of a list as long as it will be).
+    const next = (part: string): Goal => (t) => {
+      if (isData(d)) return eq((d as DataT).fields[0], part)(t);
+      const [[rest], u] = freshVars(t, 1);
+      return eq(d, dataT(CONS, [part, rest]))(u);
+    };
+    if (!isData(d) && !cs.length) for (const t of pull(eq(d, dataT(NIL))(s))) yield* from(t, empties);
+    for (let k = cs.length; k > 0; k--) {
+      if (s.spend && !s.spend()) return;
+      for (const t of pull(next(cs.slice(0, k).join(""))(s))) yield* from(t, empties);
+    }
+    if (s.spend && !s.spend()) return;
+    for (const t of pull(next("")(s))) { if (empties === 0) { more = true; return; } yield* from(t, empties - 1); }
+  }
+  for (let empties = 0; more; empties++) { more = false; yield* from(st, empties); }
 }
 // The largest whole power written out as a product (L299n).
 const POWER_MOST = 16;
@@ -3647,7 +3711,10 @@ export function interpreter(given: Code, opts: Options = {}) {
         // searched for its list without end.
         const fixes = (c.lambda === mapDef || c.lambda === appendDef) && args.length === 2 || (c.lambda === reverseDef || c.lambda === sortDef || c.lambda === numberedDef) && args.length === 1;
         const more = fixes && mode && !mode.known.includes("out") ? invoke(c, args, out, { known: [...mode.known, "out"], spec: mode.spec }) : g;
-        const pick: Goal = (s) => (args.every((a) => !(walk(a, s) instanceof LVar)) ? (mode?.known.includes("out") && walk(out, s) instanceof LVar ? now : !mode && args.some((a) => !known(a, s)) ? shapedNow : g)
+        // An answer that is the next part of a text to be cut (I2056) is
+        // waited for: it comes once all that can run has.
+        const pick: Goal = (s) => (mode?.known.includes("out") && walk(out, s) instanceof LVar && cutNext(walk(out, s) as LVar, s) ? wait({ k: "later", text: "a text cut", on: [out], asked: { of: c, args, out }, ready: (t) => !(walk(out, t) instanceof LVar), then: (t) => pick(t) })
+          : args.every((a) => !(walk(a, s) instanceof LVar)) ? (mode?.known.includes("out") && walk(out, s) instanceof LVar ? now : !mode && args.some((a) => !known(a, s)) ? shapedNow : g)
           : mode?.known.includes("out") && walk(out, s) instanceof LVar && ins.length > 0 && ins.every((x) => !(walk(args[Number(x)], s) instanceof LVar)) ? less
           : !(walk(out, s) instanceof LVar) ? more : g)(s);
         return isRecursive(c.lambda) ? step((s) => (outOfReach(c, args, out, s) ? null : pick(s))) : pick;
@@ -4372,6 +4439,15 @@ export function interpreter(given: Code, opts: Options = {}) {
           }
           const sep = walk(by, s) as string;
           if (known(parts, s)) return eq(out, fromValue(STD_IMPL[id](toValue(deep(parts, s))!, sep)))(s);
+          // With nothing between, every text holds the separator, and each
+          // way to cut it is a list (I2056): left to the end (cutsTried),
+          // and checked once the parts are known.
+          // So is a list whose length is known, where the separator stands
+          // in the text more often than between that many parts: some of
+          // them hold it (I2056).
+          const text = walk(out, s) as string, long = spine(parts, s)?.length;
+          const stands = () => { let n = 0; for (let i = text.indexOf(sep); i >= 0; i = text.indexOf(sep, i + 1)) n++; return n; };
+          if (sep === "" || (long && stands() >= long)) return wait({ k: "later", text: "join all", on: [parts], cut: { parts, text, by: sep }, ready: (t) => known(parts, t), then: (t) => ((fromList(toValue(deep(parts, t))!) as string[]).join(sep) === text ? settle(t) : null) })(s);
           return eq(parts, fromValue((STD_IMPL[TEXT_OPS.split] as (t: string, by: string) => Value)(walk(out, s) as string, sep)))(s);
         },
       });
@@ -5185,7 +5261,7 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
   let answers = 0;
   const [vs, s] = freshVars(start, ports.length);
   ports.forEach((p, i) => { if (!(p in at)) at[p] = vs[i]; });
-  for (const st of (function* () { for (const t of pull(it.relationGoal(fn, at)(s))) for (const u of boundsTried(t, (u, v) => ports.some((p) => hasVars(deep(at[p], u), v)))) for (const w of countsTried(u, (u) => ports.some((p) => hasVars(deep(at[p], u))))) if (opts.shortest) yield* tailsTried(w, () => ports.map((p) => at[p])); else yield w; })()) {
+  for (const st of (function* () { for (const t0 of pull(it.relationGoal(fn, at)(s))) for (const t of cutsTried(t0)) for (const u of boundsTried(t, (u, v) => ports.some((p) => hasVars(deep(at[p], u), v)))) for (const w of countsTried(u, (u) => ports.some((p) => hasVars(deep(at[p], u))))) if (opts.shortest) yield* tailsTried(w, () => ports.map((p) => at[p])); else yield w; })()) {
     const values = Object.fromEntries(ports.map((p) => [p, deep(at[p], st)]));
     // A number a generic show read back meets the caller's type here (I438).
     const types = callerTypes(values);
