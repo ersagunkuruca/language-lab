@@ -111,6 +111,7 @@ export function keptItems(ir: CoreIR, opts: { ints?: boolean } = {}): number {
       t: arrayT,
     };
     ir.funcs.push(g);
+    f.spends = c.spends ? false : f.spends; // the copy does (spent-once.ts)
     f.body = { k: "call", fn: gi, args: [given.args[0], ints ? { k: "int", v: 0n } : { k: "num", v: 0 }, { k: "rt", fn: `array.empty.a${n}`, args: [] }, ...rest], tail: true };
     made++;
   }

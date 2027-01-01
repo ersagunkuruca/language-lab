@@ -262,6 +262,22 @@ async function heldSeed() {
   await p.locator("#f-query").fill("die()"); await p.waitForTimeout(400);
   if (await die.count()) errors.push(`${where}: die() is offered while the type is held`);
   const loosen = p.locator(".held button", { hasText: "Loosen type" });
+  // The type is kept again where Redo brings the hole back, or Undo does
+  // once it was filled, and after another program was open (I4034).
+  const kept = async (after: string) => {
+    await p.waitForTimeout(50);
+    await p.locator(".blocks-wrap .hole").first().click({ timeout: 2000 }).catch(() => errors.push(`${where}: no hole after ${after}`));
+    if (!(await loosen.count())) errors.push(`${where}: after ${after} its type is no longer kept: ${(await p.locator(".p-text").innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
+  };
+  const press = (act: string) => p.locator(`button[data-act="${act}"]`).first().click();
+  await press("undo"); await press("redo"); await kept("Undo and Redo");
+  await p.locator("#f-query").fill("7"); await p.locator("#f-query").press("Enter"); await p.waitForTimeout(50);
+  if (await p.locator(".blocks-wrap .hole").count()) errors.push(`${where}: 7 doesn't fill it`);
+  await press("undo"); await kept("a fill and its Undo");
+  await p.locator('[data-set="program"]', { hasText: /^Pig/ }).first().click(); await p.waitForTimeout(50);
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).first().click(); await p.waitForTimeout(50);
+  await p.locator("[data-def]", { hasText: /^a hundred rolls$/ }).first().click();
+  await kept("another program was open");
   if (!(await loosen.count())) errors.push(`${where}: the hole's panel doesn't say the type is held, nor offer Loosen type`);
   else {
     await loosen.click();
@@ -525,6 +541,11 @@ async function newAndDeleteDefinition() {
   await p.locator("[data-def]", { hasText: /^double$/ }).first().click();
   await p.locator("button", { hasText: "Delete double" }).click();
   if ((await p.locator(".nav-row[data-def]").allInnerTexts()).some((s) => s.trim() === "double")) errors.push(`${where}: Delete left the definition in the list`);
+  // One of the program's own opens next, not the library's Console (I4036).
+  await p.locator('[data-set="program"]', { hasText: "Effects" }).first().click();
+  await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
+  await p.locator("button", { hasText: "Delete main" }).click();
+  if ((await p.locator(".nav-row[data-def].on").count()) !== 1) errors.push(`${where}: after Delete main the page shows ${JSON.stringify((await p.locator(".blocks-wrap").innerText()).slice(0, 60))}`);
   await p.close();
 }
 
@@ -999,6 +1020,28 @@ async function seededRun() {
   await p.close();
 }
 
+// A menu item that types into the Selected tab opens it first, and so does
+// Enter on a number: with Program open they did nothing (I4035).
+async function renameWithProgramOpen() {
+  where = "Rename… with the Program tab open";
+  const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).click();
+  await p.locator("[data-def]", { hasText: /^a hundred rolls$/ }).click();
+  await p.locator('[data-panel="program"]').click();
+  await p.locator(".p-graph circle.src").first().click({ button: "right" });
+  await p.locator('.ctx-menu [data-menu="name"]').click({ timeout: 2000 });
+  const at = () => p.evaluate(() => document.activeElement?.id ?? "");
+  if ((await at()) !== "f-name") errors.push(`${where}: the cursor is at ${JSON.stringify(await at())}, not in Name`);
+  await p.locator(".blocks-wrap .lit").first().click();
+  await p.locator('[data-panel="program"]').click();
+  await p.locator(".blocks-wrap").focus();
+  await p.keyboard.press("Enter");
+  if ((await at()) !== "f-lit") errors.push(`${where}: Enter on a number leaves the cursor at ${JSON.stringify(await at())}`);
+  await p.close();
+}
+
 // Run's inputs (E273-E275): calc's standard input starts with its own
 // lines; sheet's arguments and budget.txt show, and a change to the file
 // reaches the run, Reset giving the example's back.
@@ -1093,8 +1136,17 @@ async function newtonOpens() {
   await type(2, "2");
   const guess = p.locator('.port-row input[type="checkbox"]').nth(2);
   await guess.click(); await p.waitForTimeout(50);
-  if (!(await side()).includes("Not solved here · slope only runs forwards") || (await side()).includes("No answer")) errors.push(`${where}: asked for the guess, Run says ${(await side()).slice(-300)}`);
+  if (!(await side()).includes("Not solved here · input slope can't be searched") || (await side()).includes("No answer")) errors.push(`${where}: asked for the guess, Run says ${(await side()).slice(-300)}`);
   await guess.click(); await p.waitForTimeout(50);
+  // Nor one inside a record, which only the search meets: crew's floor keeps
+  // what each idle worker was doing (I9100).
+  await p.locator('[data-set="program"]', { hasText: /^Crew/ }).first().click();
+  await p.locator(".p-nav .nav-row[data-def]", { hasText: /^rank of$/ }).first().click();
+  for (let i = 0; i < 100 && !(await rows()).includes("what main passes"); i++) await p.waitForTimeout(100);
+  const ticks = p.locator('.port-row input[type="checkbox"]');
+  await ticks.nth(2).click(); await p.waitForTimeout(50);
+  await ticks.nth(1).click(); await p.waitForTimeout(300);
+  if (!(await side()).includes("Not solved here · input floor can't be searched") || (await side()).includes("came from outside")) errors.push(`${where}: crew's rank of asked for the name, Run says ${(await side()).slice(-300)}`);
   // One that says true or false goes on saying it, not solving for its last input.
   await p.locator('[data-set="program"]', { hasText: /^Tumble/ }).first().click();
   await p.locator(".p-nav .nav-row[data-def]", { hasText: /^contains$/ }).first().click();
@@ -1105,6 +1157,8 @@ async function newtonOpens() {
   // JavaScript error (I4008); one that fits runs again.
   await type(0, "2");
   if (!(await side()).includes("items: takes List") || (await side()).includes("Cannot read")) errors.push(`${where}: given 2 for a List, Run says ${(await side()).slice(0, 300)}`);
+  // Said once, by the input's name (I9101).
+  if ((await side()).includes("Values stopped")) errors.push(`${where}: given 2 for a List, Run says so twice: ${(await side()).slice(0, 300)}`);
   await type(0, "[spot(0, 0)]");
   await want("contains given a list again", "[spot(0, 0)] | spot(0, 0) | true");
   // A relation's saved answer is true, that it holds, not its results (I2045).
@@ -1219,11 +1273,11 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];

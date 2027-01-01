@@ -26,6 +26,7 @@ import { isHeld } from "./firstAsk.ts";
 import { argText } from "./mainRun.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
 import { searchBackwards, sendable, type BackAsk, type Found } from "./backSearch.ts";
+import { holdsOutside } from "../ters/src/lang/relate.ts";
 import { sendCode } from "./runCode.ts";
 import { programText, type Step } from "./solverText.ts";
 import type { Doc, UI } from "./main.ts";
@@ -230,6 +231,8 @@ export function backwards(host: BackHost) {
     if (look && info.layer && !bodiesTyped(info.layer)) look = false;
     if (look) Object.assign(out, searchBackwards(doc().code, ui.def, values, pres().names, () => Date.now() > until, info));
     else out.cut = true;
+    // One inside a record shows only once the search meets it (I9100).
+    if (out.outside) out.unsearched = known.filter((k) => holdsOutside(values[k]));
     if (out.cut && !searchOn(key, values, out.plan)) { out.cut = false; out.stopped = true; }
     backwardsCache.set(key, out);
     return out;
@@ -338,6 +341,8 @@ export function backwards(host: BackHost) {
       if (f) r = { ...r, answers: f.answers, error: undefined };
       else if (r.error && traced(info)) r = { ...r, error: undefined, unsearched: [] };
     }
+    // What the search can't do is said as that, not in its own words (I9100).
+    if (!forwards && (r.outside || r.deep)) r = { ...r, error: undefined, spent: r.answers.length > 0 };
     const units = declaresUnits(doc().code) ? (() => { try { return unitInfer(doc().code, ui.def); } catch { return null; } })() : null;
     const unitOf = (p: Id) => { const u = p === "out" ? null : units?.unit(p); return u && Object.keys(u).length ? ` ${formatUnit(u)}` : ""; };
     if (pixelSeed(ui.def) && !doc().examples?.[ui.def]) box.append(h("p", { class: "hint", title: "The picture above is this function at every pixel. Here it runs at one of them: change x, y or time to look at another." }, "One pixel of the picture"));
@@ -381,11 +386,12 @@ export function backwards(host: BackHost) {
       if (part !== undefined) box.append(htmlPart(part, namer.name(ui.def)));
     }
     if (missing.length) box.append(h("p", { class: "status-line" }, `Give ${missing.map((k) => k === "out" ? "the result" : portName(k)).join(", ")} a value, or untick ${missing.length === 1 ? "it" : "them"} to solve for ${missing.length === 1 ? "it" : "them"}.`));
-    else if (r.error) box.append(LIMIT.test(r.error) ? h("p", { class: "hint" }, `Doesn't run backwards · ${r.error}`) : h("p", { class: "status-line bad" }, r.error));
+    else if (r.error) box.append(LIMIT.test(r.error) ? h("p", { class: "hint" }, `Doesn't run backwards · ${r.error}`) : h("p", { class: "status-line bad", "data-unread": r.unread ? "" : undefined }, r.error));
     else if (r.cut) box.append(h("p", { class: "status-line" }, r.answers.length ? "Looking for more… " : "Searching… ",
       h("button", { class: "btn", type: "button", "data-act": "stop-search", title: "Keep what it has found so far" }, "Stop")));
-    else if (r.spent) box.append(h("p", { class: "status-line", title: "It took as many steps as a search may: this direction may go on forever" }, "Stopped looking for more"));
-    else if (r.stopped) box.append(h("p", { class: "status-line", title: r.answers.length ? "Run again to look further" : "Give it more known ports" }, r.answers.length ? "Stopped looking for more" : "Stopped looking · no answer yet"));
+    else if (r.deep && !r.answers.length) box.append(h("p", { class: "hint", title: "The search goes deeper than it can here" }, "Not solved here · too deep for the search"));
+    else if (r.spent) box.append(h("p", { class: "status-line", title: r.outside || r.deep ? "The search can't look further here" : "It took as many steps as a search may: this direction may go on forever" }, "Stopped looking for more"));
+    else if (r.stopped) box.append(h("p", { class: "status-line", title: r.answers.length ? "Run again to look further" : ports.length - known.length > 1 ? "Give it more known ports" : "This direction may go on forever" }, r.answers.length ? "Stopped looking for more" : "Stopped looking · no answer yet"));
     else if (r.plan && r.plan.status !== "solved") box.append(h("p", { class: "status-line warn", title: "Or it is a whole family of answers" }, `Not enough known · give ${r.plan.needMore} more port${r.plan.needMore === 1 ? "" : "s"}`));
     // Every input given and none found: the search missed the one answer a
     // run forwards gives (relate's limits, I39), not a contradiction.
@@ -393,7 +399,7 @@ export function backwards(host: BackHost) {
     else if (!r.answers.length && acts.length) box.append(h("p", { class: "hint", title: "A search can't perform effects" }, `Uses ${acts.map((e) => pres().names[e] ?? e).join(", ")} · not solved here`));
     // Nothing was searched (I9097), or the run forwards may still answer:
     // the line under the panel says how that went.
-    else if (!r.answers.length && r.unsearched && !forwards) box.append(h("p", { class: "hint", title: "A search can't take a function, or a value only main can give" }, `Not solved here · ${r.unsearched.map(portName).join(", ")} only run${r.unsearched.length === 1 ? "s" : ""} forwards`));
+    else if (!r.answers.length && r.unsearched && !forwards) box.append(h("p", { class: "hint", title: "A search can't take a function, or a value only main can give" }, `Not solved here · input${r.unsearched.length === 1 ? "" : "s"} ${r.unsearched.map(portName).join(", ")} can't be searched`));
     else if (!r.answers.length && forwards && (r.unsearched || working(info))) { /* said below */ }
     else if (!r.answers.length) box.append(forwards
       ? h("p", { class: "status-line warn", title: "It works the function out as equations and can miss one a run forwards gives" }, "Search found no result")

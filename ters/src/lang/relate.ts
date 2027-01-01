@@ -56,7 +56,7 @@ import { call as ecall, evaluate as evaluateSolverExpr, num as enum_, show as es
 import type { Code, Id, NodeOf, Use } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { children, dependencies, nodeIds, nodesOver, ownerOfTypeParts, subtree, useTarget, type Call, isCall, bindsOf } from "../model.ts";
-import { derivativeLambda, gradientLambda } from "./derive.ts";
+import { derivativeLambda, gradientLambda, recordVariant } from "./derive.ts";
 import { fieldShapes, look, type TypeEnv } from "./nested.ts";
 import { B, impl } from "../prelude.ts";
 import { bool, close, DEF_VALUE, fromList, makeRunner, resolvedAlready, resolvedFor, resolvedKnown, META, equal as valueEqual, showValue, caseName, compareValues, variantOrder, ORDER_VALUES, type Data, type Shared, type Value } from "./run.ts";
@@ -68,8 +68,8 @@ import { LIBRARY } from "./library.ts";
 import { ownEffects } from "./pure-branches.ts";
 import { reachedFrom } from "./reached.ts";
 import { FLOAT32_VARIANT, fractionCase } from "./prelude-ids.ts";
-import { infer } from "./infer.ts";
-import { ABORT, ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, INSTANT_V, MAP_V, OUTCOME_V, PAIR_V, SET_V, TIME_OF_DAY_V, TUPLES } from "./std.ts";
+import { implementationOf, infer } from "./infer.ts";
+import { ABORT, ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARITH, ARITH_FIELD, ARRAY_OPS, BYTES_V, DATE_V, INSTANT_V, MAP_V, OUTCOME_V, PAIR_V, SET_V, TIME_OF_DAY_V, TUPLES } from "./std.ts";
 import { sortedBy, type ArrayValue } from "./array-view.ts";
 import { leftOver, letters, type Asked } from "./left-over.ts";
 import { nearestPoint } from "./nearest.ts";
@@ -111,6 +111,8 @@ function casedFrom(op: string, locale: Value, forward: (t: string, l: Value) => 
 }
 
 export class NotInvertible extends Error {}
+// A function whose code isn't known: a caller made it while running.
+export class OutsideFunction extends NotInvertible {}
 
 // ---------------------------------------------------------------- terms
 
@@ -156,9 +158,25 @@ function fromLeaf(x: unknown): Term {
     const m = (x as unknown as Record<symbol, { lambda?: Id; env?: Env; prim?: Id }>)[META];
     if (m?.lambda) return { k: "closure", lambda: m.lambda, env: m.env!, orig: x };
     if (m?.prim) return { k: "prim", id: m.prim, orig: x };
-    throw new NotInvertible("this function came from outside the program, so it can't be looked inside");
+    throw new OutsideFunction("this function came from outside the program, so it can't be looked inside");
   }
   return x as Term;
+}
+// Whether a value holds such a function anywhere: what a caller was doing
+// when it stopped, say (crew's idle workers).
+export function holdsOutside(v: unknown): boolean {
+  const seen = new Set<unknown>(), todo = [v];
+  while (todo.length) {
+    const x = todo.pop();
+    if (typeof x === "function") {
+      const m = (x as unknown as Record<symbol, { lambda?: Id; prim?: Id } | undefined>)[META];
+      if (!m?.lambda && !m?.prim) return true;
+    } else if (typeof x === "object" && x !== null && !seen.has(x)) {
+      seen.add(x);
+      if (isData(x)) for (const f of x.fields) todo.push(f);
+    }
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------- states
@@ -5184,25 +5202,42 @@ function keysBeside(t: Term): [Term, Term][] {
 // when a whole literal gave it, arith.ts): `total price(net, rate) = net ·
 // (1 + rate)` is Int's. Given a number that isn't whole (rate 0.2) at a
 // port of that type, it runs as a caller at Float64 would have it: its
-// copy at Float64, whose ports are the function's own in order (I227).
+// copy at Float64, whose ports are the function's own in order (I227). So
+// given a body whose place is a vector, at vectors (I2060).
 // Null when it runs as it is.
 function atGivenNumbers(code: Code, fn: Id, known: Record<string, unknown>, opts: Options): { code: Code; info: ReturnType<typeof infer>; fn: Id; ports: Map<string, string> } | null {
   const own = lambdaOf(code, fn);
   const fraction = (v: unknown) => typeof v === "number" && !Number.isInteger(v);
-  if (!own || !Object.values(known).some(fraction)) return null;
+  const kind = (v: unknown) => fraction(v) || (typeof v === "object" && v !== null && "tag" in v);
+  if (!own || !Object.values(known).some(kind)) return null;
   const info = opts.info ?? infer(code);
   const sc = info.schemes.get(fn), t = sc && info.subst.resolve(sc.type);
   // Compared too (tiles' apart, how far from 0): its own list (I4020).
   const numbers = [...(sc?.arith ?? []), ...(sc?.ordered ?? []), ...(sc?.less ?? [])];
   if (!numbers.length || t?.t !== "fn") return null;
-  const float = new Set<number>();
-  // Not one a decimal gave: left open that is an exact fraction (L299),
-  // which holds the number given as it is (L299b).
-  const at = (ty: Type | undefined, v: unknown) => { const r = ty && info.subst.resolve(ty); if (r?.t === "var" && numbers.includes(r.v) && !sc!.decimal?.includes(r.v) && fraction(v)) float.add(r.v); };
-  own.params.forEach((p, i) => at(t.params[i], known[p]));
-  at(t.ret, known.out);
-  if (!float.size) return null;
-  const r = resolveArithmetic(code, info, opts.names ?? {}, undefined, { def: fn, float: [...float] });
+  const at = new Map<number, Type>(), float64: Type = { t: "con", id: NUMBER, args: [] };
+  const isNumber = (x: unknown) => typeof x === "number" || typeof x === "bigint";
+  const stands = (v: number, x: Value) => {
+    // Not one a decimal gave: left open that is an exact fraction (L299),
+    // which holds the number given as it is (L299b).
+    if (!numbers.includes(v) || sc!.decimal?.includes(v)) return;
+    if (fraction(x)) { if (!at.has(v)) at.set(v, float64); return; }
+    // A number with parts (I2060): a type with an arithmetic of its own (a
+    // Complex), or a record of Float64s, which has Float64's part by part
+    // (a vector, a pair). A function over an interface runs as its uses'
+    // copies (atGivenTypes).
+    if (typeof x !== "object" || x === null || !("tag" in x) || sc!.needs?.length || !sc!.arith?.includes(v)) return;
+    const { tag, fields } = x as Data, id = ownerOfTypeParts(code).get(tag), def = id && code.nodes[id], td = def && def.kind === "def" && def.body ? code.nodes[def.body] : null;
+    if (!id || td?.kind !== "typedef") return;
+    const type: Type = { t: "con", id, args: td.params.map(() => float64) };
+    const own = !td.params.length && implementationOf(info, ARITH_FIELD[ARITH.add].iface, type);
+    if (own || (fields.every(isNumber) && recordVariant(code, id))) at.set(v, type);
+  };
+  const look = (v: unknown, ty: Type | undefined) => { if (v !== undefined && ty) fitsType(v as Value, ty, code, (x) => info.subst.resolve(x), stands); };
+  own.params.forEach((p, i) => look(known[p], t.params[i]));
+  look(known.out, t.ret);
+  if (!at.size) return null;
+  const r = resolveArithmetic(code, info, opts.names ?? {}, undefined, { def: fn, at });
   if (!r.wanted || r.wanted === fn) return null;
   const copy = r.code.nodes[r.code.nodes[r.wanted]?.kind === "def" ? (r.code.nodes[r.wanted] as NodeOf<"def">).body ?? "" : ""];
   if (copy?.kind !== "lambda") return null;

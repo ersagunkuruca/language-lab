@@ -7,13 +7,15 @@
 import type { Code, Id } from "../ters/src/model.ts";
 import type { SentCode } from "./runCode.ts";
 import type { Names } from "../ters/src/presentation.ts";
-import { relate, showTerm } from "../ters/src/lang/relate.ts";
+import { OutsideFunction, relate, showTerm } from "../ters/src/lang/relate.ts";
 import type { Info } from "../ters/src/lang/infer.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
 import { makeRunner, type Data } from "../ters/src/lang/run.ts";
 import { CONS } from "../ters/src/lang/std-ids.ts";
 
-export interface Found { answers: { values: Record<string, string>; free: string[]; held: string[]; residual: string[] }[]; more: boolean; error?: string; cut?: boolean; spent?: boolean }
+export interface Found { answers: { values: Record<string, string>; free: string[]; held: string[]; residual: string[] }[]; more: boolean; error?: string; cut?: boolean; spent?: boolean;
+  // It met a function it can't look inside, or went deeper than the stack.
+  outside?: boolean; deep?: boolean }
 export type BackAsk = { backwards: true; code: SentCode; names: Names; pins: Pins; def: Id; values: Record<string, unknown> };
 
 // The known ports' values as the worker gets them (I319). A cons list
@@ -59,6 +61,12 @@ export function received(values: Record<string, unknown>): Record<string, unknow
 const STEPS = 100000;
 const fmt = (x: number) => (Number.isInteger(x) ? String(x) : String(Math.round(x * 1e6) / 1e6));
 
+// Whether another port could be given and still leave one to solve for (I9102).
+export function canGiveMore(code: Code, def: Id, known: number): boolean {
+  const n = code.nodes[def], b = n?.kind === "def" && n.body ? code.nodes[n.body] : undefined;
+  return b?.kind === "lambda" && b.params.length - known > 0;
+}
+
 // Searches until it has its answers, runs out of steps, or `stop` says so
 // (then `cut` is set: there may be more to find).
 export function searchBackwards(code: Code, def: Id, values: Record<string, unknown>, names: Names, stop: () => boolean = () => false, info?: Info): Found {
@@ -89,8 +97,12 @@ export function searchBackwards(code: Code, def: Id, values: Record<string, unkn
     }
     // With an answer found it is no failure: it only looks no further (I4028).
     if (!out.cut && steps >= STEPS && out.answers.length) out.spent = true;
-    else if (!out.cut && steps >= STEPS) out.error = "Stopped searching: this direction may go on forever. Give it more known ports.";
-  } catch (e) { out.error = (e as Error).message; }
+    else if (!out.cut && steps >= STEPS) out.error = `Stopped searching: this direction may go on forever.${canGiveMore(code, def, Object.keys(values).length) ? " Give it more known ports." : ""}`;
+  } catch (e) {
+    out.error = (e as Error).message;
+    if (e instanceof OutsideFunction) out.outside = true;
+    else if (/Maximum call stack|too much recursion/i.test(out.error)) out.deep = true;
+  }
   if (!out.cut) delete out.cut;
   return out;
 }

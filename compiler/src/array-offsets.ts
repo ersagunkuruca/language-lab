@@ -105,6 +105,7 @@ function offsetBy(ir: CoreIR, fi: number, p: number, ints: boolean): number {
   const body = put(mapLocals(f.body, shift));
   const g: SFunc = { ...f, name: `${f.name}$from`, params: [...f.params, ints ? "int" : "f64"], locals: [...f.locals.slice(0, at), ints ? "int" : "f64", ...f.locals.slice(at)], body, inner: true };
   ir.funcs.push(g);
+  f.spends = false; // the copy does (spent-once.ts)
   f.body = { k: "call", fn: gi, args: [...f.params.map((_, i): SExpr => ({ k: "local", i })), ints ? { k: "int", v: 0n } : { k: "num", v: 0 }], tail: true };
   return gi;
 }

@@ -149,11 +149,12 @@ export function typeOfField(code: Code, id: Id, subst: Map<Id, Type>): Type | nu
 // tell (I4008): 2 isn't a Vec3. What can't be told passes: a type left open,
 // one with no cases of its own, a definition named, a function's own type.
 // `resolve`: a type as inference settled it. A long value is looked at only
-// in part.
-export function fitsType(value: Value, type: Type, code: Code, resolve: (t: Type) => Type): boolean {
+// in part. `open`: told what stands at each type left open.
+export function fitsType(value: Value, type: Type, code: Code, resolve: (t: Type) => Type, open?: (v: number, value: Value) => void): boolean {
   const todo: [Value, Type][] = [[value, type]];
   for (let left = 10_000; todo.length && left > 0; left--) {
-    const [v, open] = todo.pop()!, t = resolve(open);
+    const [v, as] = todo.pop()!, t = resolve(as);
+    if (t.t === "var") open?.(t.v, v);
     const data = typeof v === "object" && v !== null && "tag" in v && Array.isArray(v.fields) ? v : null;
     if (t.t === "var" || data?.tag === DEF_VALUE || (typeof v === "object" && !data)) continue;
     if (t.t === "fn") { if (typeof v !== "function") return false; continue; }

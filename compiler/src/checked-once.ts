@@ -21,6 +21,7 @@
 // comes back. Every round it makes is still one of the walk, in range
 // when the walk is.
 
+import { intoCopy } from "./spent-once.ts";
 import { kids, mapKids, type CoreIR, type SExpr, type SFunc } from "./scalar.ts";
 import { calls } from "./sexpr.ts";
 
@@ -122,7 +123,7 @@ export function checkedOnce(ir: CoreIR, among: number[], opts: { lengths?: boole
       : { k: "rt", fn: "i64.walkIn", args: [{ k: "local", i: a }, { k: "local", i: p }, step.get(p)!, { k: "local", i: n }] });
     const cond = [...reads.values()].map(([k, a, p]) => walk(k, a, p)).reduce((x, y) => ({ k: "op", op: "and", args: [x, y] }));
     const go: SExpr = { k: "call", fn: g, tail: true, args: f.params.map((_, j): SExpr => ({ k: "local", i: j })) };
-    ir.funcs[i] = { ...f, body: { k: "if", cond, then: go, else: top, t: f.result } };
+    ir.funcs[i] = { ...f, body: { k: "if", cond, then: intoCopy(f, go), else: top, t: f.result } };
     made++;
   }
   return made;

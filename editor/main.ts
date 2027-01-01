@@ -467,6 +467,8 @@ function keepUndo() {
   const c: Doc = { ...d, code: { nodes: d.code.nodes, defs: d.code.defs } };
   const at = openWith.get(d);
   if (at) openWith.set(c, at);
+  const types = heldWith.get(d);
+  if (types) heldWith.set(c, types);
   cold.add(c);
   undo[i] = c;
 }
@@ -486,6 +488,8 @@ let wrapping: { hole: Id; kept: Code; info: T.Info; graph: boolean } | null = nu
 // (E193): Undo of + New definition to the one open before, Redo to the
 // new one.
 const openWith = new WeakMap<Doc, Id>();
+// And the types held at each (holdType), so they come back with it (I4034).
+const heldWith = new WeakMap<Doc, Pins>();
 // The one open before an edit's own step changed it (applyT's `then`).
 let openBefore: Id | null = null;
 // How the program's types are stored when main runs (E230), and which way
@@ -532,7 +536,7 @@ function commit(next: Partial<Doc>, touched: string[], note: string) {
   deleted = null;
   const filled = swapped && undo.length === swapped.at && next.code && next.code.nodes[swapped.hole] && next.code.nodes[swapped.hole].kind !== "hole";
   swapped = null;
-  if (!filled) { openWith.set(doc, openBefore ?? ui.def); undo.push(doc); keepUndo(); }
+  if (!filled) { openWith.set(doc, openBefore ?? ui.def); heldWith.set(doc, held); undo.push(doc); keepUndo(); }
   openBefore = null;
   redo.length = 0;
   // A program with a choice of how a type is stored (two representations
@@ -577,7 +581,9 @@ function save() {
   // An example as shipped isn't kept: it opens from the page again (I160:
   // opening every example one after another filled the store, 5 MB).
   const all = Object.fromEntries(Object.entries(docs).filter(([k, d]) => k.startsWith(MINE) || d.edited).map(([k, d]) => [k, kept(d)]));
-  try { localStorage.setItem(STORE, JSON.stringify({ current: doc.program, docs: all, held })); }
+  // The types held in the programs kept: a deleted or reset one's go with it.
+  const types = Object.fromEntries(Object.entries(held).filter(([d]) => Object.values(all).some((x) => x.code.nodes[d])));
+  try { localStorage.setItem(STORE, JSON.stringify({ current: doc.program, docs: all, held: types })); }
   catch { ui.note = ui.note ? `${ui.note} ${UNSAVED}` : UNSAVED; }
 }
 
@@ -934,9 +940,11 @@ function travel(from: Doc[], to: Doc[], label: string) {
   const d = from.pop();
   if (!d) return;
   openWith.set(doc, ui.def);
+  heldWith.set(doc, held);
   to.push(doc);
   const changed = files().filter((f) => !(f.same ? f.same(d, doc) : f.get(d) === f.get(doc))).map((f) => f.name);
   doc = d;
+  held = heldWith.get(d) ?? held;
   if (ui.selected && !doc.code.nodes[ui.selected]) ui.selected = null;
   const was = openWith.get(d);
   if (was && doc.code.nodes[was] && was !== ui.def) { ui.def = was; ui.selected = null; }
@@ -1024,11 +1032,15 @@ const typedInfo = new WeakMap<Code, { pins: Pins; info: T.Info }>();
 let heldPins: { sigs: Pins; held: Pins; all: Pins } | null = null;
 function typesOf(): T.Info | null {
   // A held type lasts until its definition has no holes (filled, or undone).
-  const done = Object.keys(held).filter((d) => !hasHole(doc.code, d));
+  // Another program's stay, for when it's opened again (I4034).
+  const done = Object.keys(held).filter((d) => doc.code.nodes[d] && !hasHole(doc.code, d));
   if (done.length) { held = { ...held }; for (const d of done) delete held[d]; }
-  const sigs = doc.signatures ?? NO_PINS;
-  if (!Object.keys(held).length) heldPins = null;
-  else if (heldPins?.sigs !== sigs || heldPins.held !== held) heldPins = { sigs, held, all: { ...held, ...sigs } };
+  const sigs = doc.signatures ?? NO_PINS, here = Object.keys(held).filter((d) => doc.code.nodes[d]);
+  if (!here.length) heldPins = null;
+  else if (heldPins?.sigs !== sigs || Object.keys(heldPins.held).join() !== here.join() || here.some((d) => heldPins!.held[d] !== held[d])) {
+    const mine = Object.fromEntries(here.map((d) => [d, held[d]]));
+    heldPins = { sigs, held: mine, all: { ...mine, ...sigs } };
+  }
   const pins = heldPins?.all ?? sigs;
   T.setProgramPins(pins);
   const hit = typedInfo.get(doc.code);
@@ -1718,6 +1730,15 @@ function paletteFor(hole: Id, m: NonNullable<UI["menu"]>) {
   document.getElementById("m-query")?.focus();
 }
 
+// The cursor in one of the Selected tab's fields, whichever tab was open
+// (I4035: Rename… did nothing while Program was).
+function toSide(field: string, id?: Id) {
+  ui.panel = "node";
+  if (onePane()) ui.pane = "side";
+  if (id && ui.selected !== id) select(id); else render();
+  document.getElementById(field)?.focus();
+}
+
 // The step a numbered dot stands for: the value its let binds; anything
 // else is its own step.
 function stepAt(id: Id): Id {
@@ -2066,7 +2087,7 @@ function toggleFolded(f: Id) {
 // Right-click in the graph or the Blocks pane (editor/graphMenu.ts, E228n).
 const { graphMenu, menuAction } = graphMenuOf({
   doc: () => doc, ui, graph: () => graph, view: () => view, undo, applyT: (e) => applyT(e), commit, render, select, openDef, calleeDef, typesOf, typedPres, defBody, stepAt, lkey, isNamed,
-  bindersOf, fnSet, groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, paletteFor, runTop, fillPalette, setShape,
+  bindersOf, fnSet, groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, toSide, paletteFor, runTop, fillPalette, setShape,
   setReveal: (f) => { revealNext = f; }, setSwapped: (s) => { swapped = s; }, setWrapping: (w) => { wrapping = w; },
 });
 
@@ -2250,7 +2271,7 @@ function graphHooks(info: T.Info) {
       };
     },
     addFrom: (row: Id, from: Id, binding: boolean) => { const r = T.rowAt(doc.code, row); if (r) applyT(T.addItemFrom(doc.code, doc.names.short, info, ui.def, r, from, binding)); },
-    addItem: (row: Id) => { const r = T.rowAt(doc.code, row); if (r && applyT(T.addItem(doc.code, doc.names.short, info, r, r.items.length))) document.getElementById("f-query")?.focus(); },
+    addItem: (row: Id) => { const r = T.rowAt(doc.code, row); if (r && applyT(T.addItem(doc.code, doc.names.short, info, r, r.items.length))) toSide("f-query"); },
   };
 }
 
@@ -2286,6 +2307,7 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
   // would only say so after the fact. Its values still show, the first
   // answer's.
   const choice = action && needsHandling(z).includes(CHOICE);
+  let panel: HTMLElement | null = null;
   // A page's main is the page: it is running above, and printing what it
   // gives back would only show the page's insides.
   if (action && !errorsIn(info) && !holesIn(info) && pageMain(ownDefs(), info, pres().names) === ui.def) {
@@ -2330,7 +2352,7 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
     // per guess: say so, instead of a panel that can only fail.
     const effs = z.eff.effs.filter((e) => WORLD.includes(e)).map((e) => pres().names[e] ?? e).join(" and ");
     box.append(h("p", { class: "hint", title: `It performs ${effs}, which can't be undone: it runs forwards where it's called` }, `Forwards only · performs ${effs}`));
-  } else if (z?.t === "fn") box.append(backwardsPanel(namer, info));
+  } else if (z?.t === "fn") box.append(panel = backwardsPanel(namer, info));
   // Values on the wires: a function shows them for the values above; an
   // action, once you ask (it may take a while, and its printing is left out).
   const ex = givenOf(ui.def);
@@ -2349,7 +2371,8 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
   // Nor is a run on values you didn't give: they're only a starting point.
   // Nor the graph's own time limit (E207): Run main runs it in full. Nor
   // standard input, which a page hasn't (calc's main reads it, E211).
-  if (tr?.error) box.append(tr.error.message === "reached a hole"
+  // Nor is one that Run has just said, by the input's name (I9101).
+  if (tr?.error && !(tr.error.message === UNREAD && panel?.querySelector("[data-unread]"))) box.append(tr.error.message === "reached a hole"
     ? h("p", { class: "hint", title: "Values show once the holes on their way are filled" }, "No values · holes on the way")
     : tr.error.message === WORKING ? h("p", { class: "hint", title: "It runs longer than the graph's first look, so it's run off the editor's thread" }, "Values · working them out…")
     : !givenOf(ui.def) || LIMIT.test(tr.error.message) || /the graph waits|has no standard input/.test(tr.error.message) ? h("p", { class: "hint" }, `No values · ${tr.error.message}`)
@@ -2386,6 +2409,7 @@ const quietWorld = () => browserWorld(localStorage, titleOf(doc), { log: () => {
 
 // The run on the examples, once per version of the code and examples.
 const traces = new WeakMap<Code, Map<string, Trace>>();
+const UNREAD = "a value doesn't read as one";
 // The inputs the graph shows values for: the values given, and for the
 // ports solved for, the first answer. None until every input has one.
 function traceInputs(info: T.Info): string[] | null {
@@ -2483,7 +2507,7 @@ function traced(info: T.Info): Trace | null {
     const code = doc.code, def = ui.def, map = m;
     // The worker's values, when they come, for this version of the code.
     const later = (tr: Trace) => { map.set(key, tr); if (doc.code === code && ui.def === def) render(); };
-    m.set(key, args.some((a) => "error" in a) ? { values: new Map(), error: { id: ui.def, message: "a value doesn't read as one" } }
+    m.set(key, args.some((a) => "error" in a) ? { values: new Map(), error: { id: ui.def, message: UNREAD } }
       : boundedTrace(info, args.map((a) => (a as { value: Value }).value), later));
   }
   return m.get(key)!;
@@ -3206,6 +3230,8 @@ document.addEventListener("keydown", (e) => {
     return menuForSelected();
   }
   if (e.key === "Enter" && inProgram && ui.selected) {
+    const kind = doc.code.nodes[ui.selected]?.kind;
+    if (ui.panel !== "node" && (kind === "hole" || kind === "lit")) { ui.panel = "node"; render(); }
     const edit = document.querySelector<HTMLElement>("#f-query, #f-lit");
     e.preventDefault();
     // A hole or a literal is edited in place; anything else offers what

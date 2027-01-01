@@ -4,10 +4,13 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { Lang } from "../src/lang/dsl.ts";
-import { base, baseNames } from "../src/lang/load.ts";
+import { base, baseNames, loadProgram } from "../src/lang/load.ts";
+import { infer } from "../src/lang/infer.ts";
 import { B } from "../src/prelude.ts";
-import { searchBackwards } from "../../editor/backSearch.ts";
+import { canGiveMore, searchBackwards } from "../../editor/backSearch.ts";
+import { holdsOutside } from "../src/lang/relate.ts";
 
 const inputs = (a: { values: Record<string, string> }) => Object.entries(a.values).filter(([k]) => k !== "out").map(([, v]) => v);
 
@@ -40,4 +43,31 @@ test("a search that ends on its own isn't cut", () => {
   const r = searchBackwards(base(k.code), twice, { out: 8 }, baseNames(k.names), () => false);
   assert.equal(r.cut, undefined);
   assert.deepEqual(r.answers.map(inputs), [["4"]]);
+});
+
+// What the search can't do is told apart from what the program does wrong,
+// so Run says it in its own words (I9100).
+test("a function from outside, and a search too deep, are told apart from a fault", () => {
+  const k = new Lang();
+  const twice = k.def("twice");
+  k.define(twice, k.fn(["x", "y"], (x, y) => k.call(B.add, x, y)));
+  const [code, names] = [base(k.code), baseNames(k.names)], x = (k.code.nodes[(k.code.nodes[twice] as { body: string }).body] as { params: string[] }).params[0];
+  const made = { tag: "record", fields: [1, { tag: "record", fields: [() => 1] }] };
+  const met = searchBackwards(code, twice, { [x]: made, out: 8 }, names);
+  assert.equal(met.outside, true);
+  assert.deepEqual([made, 3, { tag: "record", fields: [1, "a"] }].map(holdsOutside), [true, false, false]);
+  const deep = searchBackwards(code, twice, { [x]: 3, out: 8 }, names, () => { throw new RangeError("Maximum call stack size exceeded"); });
+  assert.equal(deep.deep, true);
+  assert.equal(deep.outside, undefined);
+});
+
+// "Give it more known ports" only where one can be given and still leave one
+// to solve for (I9102).
+test("a search out of steps asks for more known ports only where there are some", () => {
+  const p = loadProgram(fileURLToPath(new URL("../examples/spacetime", import.meta.url))), names = p.pres.names;
+  const speed = p.code.defs.find((d) => names[d] === "combined speed")!;
+  const [, ball] = (p.code.nodes[(p.code.nodes[speed] as { body: string }).body] as { params: string[] }).params;
+  const r = searchBackwards(p.code, speed, { [ball]: 0.6, out: 0.8823529411764706 }, names, () => false, infer(p.code, names, undefined, p.options));
+  assert.equal(r.error, "Stopped searching: this direction may go on forever.");
+  assert.deepEqual([1, 2].map((known) => canGiveMore(p.code, speed, known)), [true, false]);
 });

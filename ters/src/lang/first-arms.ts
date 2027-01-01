@@ -179,6 +179,10 @@ export function firstArms(code: Code, info: Info, names: Names): { code: Code; i
     for (const id of subtree(out, root)) {
       const n = out.nodes[id], d = n?.kind === "ref" ? out.nodes[n.target] : undefined;
       if (d?.kind === "def" && d.body) r.calls.push(d.body);
+      // Run backwards in a definition that chooses (`inverse`): the check
+      // knows a call of it has one answer by what it is given, and the
+      // code made for it still goes through its answers (I3027).
+      if (n?.kind === "call" && n.given !== undefined && stillChooses(c, root)) r.rounds = true;
       if (!isCall(n) || !c.answered?.has(id)) continue;
       const t = c.typeOf.get(id), z = t && c.subst.zonk(t);
       if ((!z || z.t === "var" || (z.t === "con" && z.id === NUMBER)) && !(rounding ??= signAnalysis(out, true)).answered(id)) r.rounds = true;

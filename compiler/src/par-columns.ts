@@ -29,7 +29,7 @@ export function parallelColumnMaps(ir: CoreIR): number {
   const n0 = ir.funcs.length;
   for (let i = 0; i < n0; i++) {
     const f = ir.funcs[i], b = f.body;
-    if (f.params.length !== 4 || f.params[1] !== "i64" || b.k !== "if") continue;
+    if (f.spends || f.params.length !== 4 || f.params[1] !== "i64" || b.k !== "if") continue;
     if (!(b.cond.k === "rt" && b.cond.fn === "i64.eq" && b.cond.args[0].k === "local" && b.cond.args[0].i === 1 && lit(b.cond.args[1], 0n))) continue;
     if (b.then.k !== "local" || b.then.i !== 2) continue;
     const s = b.else;
