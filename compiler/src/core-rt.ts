@@ -136,9 +136,9 @@ const OWN: Record<string, (...xs: never[]) => unknown> = {
   "int.wholePart": (x: number) => { if (!Number.isFinite(x)) throw FAIL; return I.floorOf(x); },
   // Small Ints as numbers, exactly (I375: larder's fractions went through
   // BigInt for every size, 3x): a remainder of two safe integers is exact,
-  // and so is a difference that divides, and so the quotient; past them,
-  // or by 0, BigInt as before.
-  "int.exact": (a: I.Int, b: I.Int) => (typeof a === "number" && typeof b === "number" && b !== 0 ? (a - (a % b)) / b + 0 : I.norm(big(a) / big(b))),
+  // and so is a difference that divides, and so the quotient; past them
+  // BigInt as before. 0 by 0, the gcd of two zeros (I3039: it stopped here).
+  "int.exact": (a: I.Int, b: I.Int) => (b === 0 ? 0 : typeof a === "number" && typeof b === "number" ? (a - (a % b)) / b + 0 : I.norm(big(a) / big(b))),
   // A remainder and a quotient, no list made for the one answer (I3010).
   "int.remainder": (a: I.Int, b: I.Int): I.Int => { if (b === 0) throw FAIL; return RUNTIME.remv(a, b); },
   "int.quotient": (a: I.Int, b: I.Int): I.Int => { if (b === 0) throw FAIL; return RUNTIME.quov(a, b); },
