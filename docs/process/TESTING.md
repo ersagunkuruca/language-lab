@@ -317,6 +317,12 @@ only its first definition's keyboard, menus, Tidy, map and folding, and
 Run in a worker once. The rule from here: a scenario that passes in Node
 moves there.
 
+The app pages have a nightly browser check of their own since 2027-01-01
+(`editor/apps-smoke.ts`, about 3 minutes, I4031): each opened, each of its
+controls pressed once, failing on any error a page throws or logs and on a
+page wider than a phone. Pond's buttons had failed for weeks with every
+test passing (I4029), since the tests ran its functions and not its page.
+
 ### T6. Rules against the paradigm pin (WORKFLOW.md)
 
 - **Tests speak the language's terms.** They state what a program does
