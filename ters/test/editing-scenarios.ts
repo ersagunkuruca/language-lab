@@ -1138,15 +1138,15 @@ async function newtonOpens() {
   await guess.click(); await p.waitForTimeout(50);
   if (!(await side()).includes("Not solved here · input slope can't be searched") || (await side()).includes("No answer")) errors.push(`${where}: asked for the guess, Run says ${(await side()).slice(-300)}`);
   await guess.click(); await p.waitForTimeout(50);
-  // Nor one inside a record, which only the search meets: crew's floor keeps
-  // what each idle worker was doing (I9100).
+  // One only held inside a record is no hindrance: crew's floor keeps what
+  // each idle worker was doing (I2063).
   await p.locator('[data-set="program"]', { hasText: /^Crew/ }).first().click();
   await p.locator(".p-nav .nav-row[data-def]", { hasText: /^rank of$/ }).first().click();
   for (let i = 0; i < 100 && !(await rows()).includes("what main passes"); i++) await p.waitForTimeout(100);
   const ticks = p.locator('.port-row input[type="checkbox"]');
   await ticks.nth(2).click(); await p.waitForTimeout(50);
   await ticks.nth(1).click(); await p.waitForTimeout(300);
-  if (!(await side()).includes("Not solved here · input floor can't be searched") || (await side()).includes("came from outside")) errors.push(`${where}: crew's rank of asked for the name, Run says ${(await side()).slice(-300)}`);
+  if (!(await side()).includes("lint") || /Not solved here|came from outside|No answer/.test(await side())) errors.push(`${where}: crew's rank of asked for the name, Run says ${(await side()).slice(-300)}`);
   // One that says true or false goes on saying it, not solving for its last input.
   await p.locator('[data-set="program"]', { hasText: /^Tumble/ }).first().click();
   await p.locator(".p-nav .nav-row[data-def]", { hasText: /^contains$/ }).first().click();
