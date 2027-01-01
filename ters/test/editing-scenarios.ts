@@ -1001,7 +1001,8 @@ async function looseParts() {
     const rows = (await p.locator("#f-query-list .opt").allInnerTexts()).map((r) => r.replace(/\s+/g, " ")).filter((r) => r.startsWith(q));
     if (rows.length) errors.push(`${where}: the hole offers ${rows.join(" | ")}`);
   }
-  await p.locator("#f-query").fill("");
+  // Read again once typing pauses, which draws the graph anew: not mid-drag.
+  await p.locator("#f-query").fill(""); await listed(p);
   await p.locator('.p-graph button:has-text("Fit")').first().click().catch(() => {});
   // By the part's own last node's output, as the status says (BACKLOG E120):
   // the faded output furthest right, of a node, not of a lone literal (E122).
@@ -1463,6 +1464,9 @@ async function groupedThenRemoved() {
   await p.locator("[data-def]", { hasText: /^fall$/ }).click();
   await p.locator(".p-graph g:has(> text:text-is('+')) > rect.cn").first().click({ button: "right" });
   await p.locator('.ctx-menu [data-menu="dot"]').click({ timeout: 2000 });
+  // Just after a menu the graph takes no click for 0.8 s (typedGraph.ts
+  // menuAt): picked sooner, on a fast runner, the first were left out.
+  await p.waitForTimeout(850);
   const dot = p.locator(".p-graph circle.reroute").first(), muls = p.locator(".p-graph g:has(> text:text-is('·')) > rect.cn");
   await dot.dispatchEvent("click", { shiftKey: true });
   await muls.nth(0).dispatchEvent("click", { shiftKey: true });
