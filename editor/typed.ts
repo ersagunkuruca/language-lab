@@ -3185,12 +3185,19 @@ export function deleteOne(code: Code, names: Names, info: Info, def: Id, of: Rec
   if (!isExpression(code, id)) return NOT_A_VALUE(code, id);
   const owner = of[at] ?? def;
   let c = code, o = of, hm = home, kept = 0;
+  const held = new Set<Id>();
   for (const r of inputsOf(code, id)) {
     if (!c.nodes[r] || c.nodes[r].kind === "hole") continue;
     const x = setLoose(c, o, hm, owner, r, scopeAt(c, at, r));
     c = x.code; o = x.of; hm = x.home; kept++;
+    for (const y of subtree(c, r)) held.add(y);
   }
-  const e = guardTyped(info, replace(c, id, () => ({ kind: "hole" })), inputNames(names, home, hm), id, kept
+  const without = replace(c, id, () => ({ kind: "hole" }));
+  // What was the node's own goes with it, a match's cases too: left behind,
+  // a case named its body after that was thrown away (I4041). Binders stay:
+  // a loose part's inputs say which one they stand for.
+  for (const y of subtree(code, id)) if (y !== id && !held.has(y) && code.nodes[y].kind !== "binder") dropNode(without.nodes, y);
+  const e = guardTyped(info, without, inputNames(names, home, hm), id, kept
     ? `Deleted it. What was wired into it is kept, loose, at the end of the text: wire it back in, or delete it too.`
     : "Deleted it: a hole is left. It knows its type: pick from the palette to fill it.");
   return e.ok ? { ...e, of: o, home: hm } : e;

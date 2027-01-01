@@ -15,7 +15,7 @@ import blocksStyle from "../ters/styles/blocks.json" with { type: "json" };
 import mathStyle from "../ters/styles/math.json" with { type: "json" };
 import plainStyle from "../ters/styles/plain.json" with { type: "json" };
 import lispStyle from "../ters/styles/lisp.json" with { type: "json" };
-import { nodesOfKindIn, changedFromLayer, children, directionOf, freshId, ID_PATTERN, isCall, isUse, portsOf, useTarget, type Call, merge, parentOf, resolveRefs, subtree, type Code, type Id, type Node, type NodeOf, copyNodes, nodeEntries, nodeIds, nodeValues, withNodes } from "../ters/src/model.ts";
+import { nodesOfKindIn, changedFromLayer, children, collect, directionOf, freshId, ID_PATTERN, isCall, isUse, portsOf, useTarget, type Call, merge, parentOf, resolveRefs, subtree, type Code, type Id, type Node, type NodeOf, copyNodes, nodeEntries, nodeIds, nodeValues, withNodes } from "../ters/src/model.ts";
 import { INT } from "../ters/src/lang/types.ts";
 import { layer, type Comments, type Hints, type Names, type Presentation, type Style } from "../ters/src/presentation.ts";
 import { implementationOps, isOperation } from "../ters/src/lang/records.ts";
@@ -310,7 +310,8 @@ if (!EMBED) try {
     docs = Object.fromEntries(Object.entries(saved.docs as Record<Program, Doc>)
       .filter(([k, d]) => (isExample(k) || k.startsWith(MINE)) && d.typed)
       .map(([k, d]) => [k, isExample(k) && !d.edited ? null : onToday(d)] as const)
-      .filter(([k, d]) => d && (!isExample(k) || resolves(d.code)))) as Record<Program, Doc>;
+      .map(([k, d]) => [k, d && isExample(k) ? whole(d) : d] as const)
+      .filter(([, d]) => d)) as Record<Program, Doc>;
     doc = docs[saved.current] ?? (isExample(saved.current) ? initialFor(saved.current) : doc);
   }
   const open = JSON.parse(localStorage.getItem(OPEN) ?? "null");
@@ -353,6 +354,15 @@ function onToday(d: Doc): Doc {
 // refers to.
 function resolves(code: Code): boolean {
   return nodeValues(code.nodes).every((n) => [...children(n), ...(n.kind === "ref" ? [n.target] : isUse(n) ? [useTarget(code.nodes, n)] : [])].every((c) => code.nodes[c]));
+}
+
+// A saved example if all it names is there, counting only what a definition
+// reaches: one left-over node that named a deleted one brought the example
+// back as shipped, every edit gone (I4041).
+function whole(d: Doc): Doc | null {
+  if (resolves(d.code)) return d;
+  const code = collect(d.code);
+  return resolves(code) ? { ...d, code } : null;
 }
 
 const START: Record<Program, string> = Object.fromEntries(manifest.programs.flatMap((p) => (p.start ? [[p.program, p.start]] : [])));
