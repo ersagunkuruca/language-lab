@@ -245,7 +245,7 @@ else {
 // The browser tests: the pages are built from editor/build.ts and what it
 // imports, plus the editor's own html and css, the examples, the library
 // and the styles.
-const pageInputs = closure(["editor/build.ts", "editor/smoke.ts", "editor/shaders-smoke.ts"]);
+const pageInputs = closure(["editor/build.ts", "editor/smoke.ts", "editor/shaders-smoke.ts", "editor/apps-smoke.ts"]);
 const page = all || setup || code.some((f) => pageInputs.has(f) || /^(editor\/|ters\/(examples|library|styles)\/)/.test(f));
 const gpu = all || setup || code.some((f) => closure(["compiler/gpu.ts"]).has(f));
 // A page with sound (AUDIO.md): what builds it and what it runs on, and the pedal.
@@ -386,6 +386,7 @@ if (page && browser && !shard) {
   runs.push({ what: "build the pages", cwd: "ters", cmd: ["node", "../editor/build.ts"] });
   runs.push({ what: "the editor in a browser", cwd: "ters", cmd: ["node", "../editor/smoke.ts"] });
   runs.push({ what: "shaders in a browser", cwd: "ters", cmd: ["node", "../editor/shaders-smoke.ts"] });
+  runs.push({ what: "the app pages in a browser", cwd: "ters", cmd: ["node", "../editor/apps-smoke.ts"] });
   runs.push({ what: "the editor's thread kept free", cwd: "ters", cmd: ["node", "../editor/thread-probe.ts"] });
 }
 if (gpu && browser && !shard) runs.push({ what: "WGSL on a GPU", cwd: "compiler", cmd: ["node", "gpu.ts"] });
