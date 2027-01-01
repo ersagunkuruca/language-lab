@@ -6,6 +6,7 @@
 import { isCall, ownNodes, portsOf, subtree, type Code, type Id, type NodeOf } from "../ters/src/model.ts";
 import type { Names } from "../ters/src/presentation.ts";
 import { showIn, type Type } from "../ters/src/lang/types.ts";
+import { BOOL } from "../ters/src/lang/std.ts";
 import { LIBRARY } from "../ters/src/lang/library.ts";
 import * as T from "./typed.ts";
 import { h, head as sectionHead } from "./dom.ts";
@@ -81,6 +82,9 @@ export function palette(host: PaletteHost) {
       case "set": return [`${nm(f.on)} with ${nm(f.field)} changed`, `set((…) ↦ ….${nm(f.field)}, ${nm(f.on)}, □): the same ${nm(f.type)}, only its ${nm(f.field)} new`, "one field changed"];
       // A match on values (E225): match op · by value.
       case "values": return [`match ${nm(f.on)} · by value`, `a case per ${f.type === "type.string" ? "Text" : nm(f.type)} value you write, then otherwise`, "case analysis"];
+      // A match on a Bool is written, and so looked for, as an if (I4043).
+      case "match": if (f.type === BOOL) return [`if ${f.on ? nm(f.on) : "□"} then □ else □`, f.on ? "a choice of two" : "a choice of two, on a Bool you give next", "case analysis"];
+      // falls through
       default: return words(f.type).effect
         ? [`handle ${nm(f.type)} in □`, `one case per operation of ${nm(f.type)}, on the computation you give next`, "case analysis"]
         : [`${f.kind} ${f.on ? nm(f.on) : "□"} · ${nm(f.type)}`, `one case per ${nm(f.type)}${f.kind === "fold" ? ", with each part already folded" : ""}${f.on ? "" : ", on a value you give next"}`, "case analysis"];
@@ -105,6 +109,7 @@ export function palette(host: PaletteHost) {
     sort: ["order"], sum: ["total", "add up"], "empty map": ["new map", "dictionary", "dict", "hash"], "empty set": ["new set"],
     sqrt: ["square root", "root"], "square root": ["sqrt", "root"], abs: ["absolute value", "magnitude", "modulus"], floor: ["round down"],
     log: ["ln", "natural log", "logarithm"], exp: ["exponential", "e to the"], sin: ["sine"], cos: ["cosine"], tan: ["tangent"],
+    if: ["condition", "conditional", "ternary", "choose", "when"], match: ["case", "switch", "when", "pattern"],
     power: ["pow", "exponent", "raise to"], mod: ["remainder", "modulo"], negate: ["minus", "opposite"],
   };
 
@@ -253,11 +258,13 @@ export function palette(host: PaletteHost) {
     // Then what it is called elsewhere (insert finds put), and last a word
     // of its comment (key finds value at: "What key holds").
     const symbol = (l: [string, string, string]) => SYMBOLS[l[0].replace(/\(.*$/, "")]?.includes(q) ?? false;
-    const also = (l: [string, string, string]) => (q.length > 1 ? ALSO[l[0].replace(/\(.*$/, "")]?.find((w) => w.startsWith(q)) : undefined);
+    const also = (l: [string, string, string]) => (q.length > 1 ? ALSO[/^(?:if|match)(?= )/.exec(l[0])?.[0] ?? l[0].replace(/\(.*$/, "")]?.find((w) => w.startsWith(q)) : undefined);
     const note = (f: T.Filling) => (q.length > 2 && (f.kind === "call" || f.kind === "ref") ? doc().comments[f.target] ?? LIBRARY.comments[f.target] ?? "" : "");
     const inNote = (f: T.Filling) => { const n = note(f).toLowerCase(); return q.includes(" ") ? n.includes(q) : n.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(q)); };
+    // if then finds if □ then □ else □.
+    const plainly = (l: [string, string, string]) => l[0].toLowerCase().replace(/ □(?= )/g, "");
     const rank = (x: (typeof all)[number]) => {
-      const name = x.l[0].toLowerCase();
+      const name = x.f.kind === "match" ? plainly(x.l) : x.l[0].toLowerCase();
       // A value of the name before a call of it: unit, the case, before
       // unit(□), a function of the same name (E188). A function itself still
       // comes after its call: random() before random.
@@ -269,7 +276,7 @@ export function palette(host: PaletteHost) {
       return w ? [x.l[0], `elsewhere called ${w} · ${x.l[1]}`, x.l[2]] : r === 5 ? [x.l[0], note(x.f).split(/(?<=\.)\s/)[0], x.l[2]] : x.l;
     };
     const half = T.unfinished(q);
-    const shown = !q ? all : all.filter((x) => symbol(x.l) || also(x.l) || x.l.some((s) => s.toLowerCase().includes(q)) || inNote(x.f)).map((x) => { const r = rank(x); return { ...x, l: found(x, r), r }; }).filter((x) => x.r < 3 || !half).sort((a, b) => a.r - b.r);
+    const shown = !q ? all : all.filter((x) => symbol(x.l) || also(x.l) || x.l.some((s) => s.toLowerCase().includes(q)) || (x.f.kind === "match" && plainly(x.l).includes(q)) || inNote(x.f)).map((x) => { const r = rank(x); return { ...x, l: found(x, r), r }; }).filter((x) => x.r < 3 || !half).sort((a, b) => a.r - b.r);
     // Unsearched, the first 40 (the rest are a search away); searched, all.
     const cap = q ? shown.length : 40;
     const input = h("input", { id: field, type: "search", value: ui.query, autocomplete: "off", spellcheck: "false", "aria-label": "Search what fits this hole", "aria-controls": `${field}-list`, placeholder: later ? "Working out what fits here…" : `${all.length} things fit here. Search…` }) as HTMLInputElement;
