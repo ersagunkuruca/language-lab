@@ -5,7 +5,8 @@
 // `PaletteHost`.
 import { isCall, ownNodes, portsOf, subtree, type Code, type Id, type NodeOf } from "../ters/src/model.ts";
 import type { Names } from "../ters/src/presentation.ts";
-import { showIn, type Type } from "../ters/src/lang/types.ts";
+import { CELL, showIn, type Type } from "../ters/src/lang/types.ts";
+import { BOOL } from "../ters/src/lang/std.ts";
 import { LIBRARY } from "../ters/src/lang/library.ts";
 import * as T from "./typed.ts";
 import { h, head as sectionHead } from "./dom.ts";
@@ -20,6 +21,8 @@ export interface PaletteHost {
   ui: UI;
   // Do an edit that was checked (main.ts applyT).
   applyT(e: T.LooseEdit): boolean;
+  // The cursor in the Fill box, where the next hole is selected.
+  toFill(): boolean;
   render(): void;
   // The definitions whose type is held while they have a hole (E179).
   held(): Record<Id, unknown>;
@@ -33,7 +36,7 @@ export interface PaletteHost {
 }
 
 export function palette(host: PaletteHost) {
-  const { doc, ui, applyT, render, held, heldReason, loosenButton, makeNamed, implementButton, ownDefs, shownNames, words } = host;
+  const { doc, ui, applyT, toFill, render, held, heldReason, loosenButton, makeNamed, implementButton, ownDefs, shownNames, words } = host;
   const BASE = LIBRARY.code;
   const node = (id: Id) => doc().code.nodes[id];
 
@@ -79,6 +82,9 @@ export function palette(host: PaletteHost) {
       case "set": return [`${nm(f.on)} with ${nm(f.field)} changed`, `set((…) ↦ ….${nm(f.field)}, ${nm(f.on)}, □): the same ${nm(f.type)}, only its ${nm(f.field)} new`, "one field changed"];
       // A match on values (E225): match op · by value.
       case "values": return [`match ${nm(f.on)} · by value`, `a case per ${f.type === "type.string" ? "Text" : nm(f.type)} value you write, then otherwise`, "case analysis"];
+      // A match on a Bool is written, and so looked for, as an if (I4043).
+      case "match": if (f.type === BOOL) return [`if ${f.on ? nm(f.on) : "□"} then □ else □`, f.on ? "a choice of two" : "a choice of two, on a Bool you give next", "case analysis"];
+      // falls through
       default: return words(f.type).effect
         ? [`handle ${nm(f.type)} in □`, `one case per operation of ${nm(f.type)}, on the computation you give next`, "case analysis"]
         : [`${f.kind} ${f.on ? nm(f.on) : "□"} · ${nm(f.type)}`, `one case per ${nm(f.type)}${f.kind === "fold" ? ", with each part already folded" : ""}${f.on ? "" : ", on a value you give next"}`, "case analysis"];
@@ -103,16 +109,20 @@ export function palette(host: PaletteHost) {
     sort: ["order"], sum: ["total", "add up"], "empty map": ["new map", "dictionary", "dict", "hash"], "empty set": ["new set"],
     sqrt: ["square root", "root"], "square root": ["sqrt", "root"], abs: ["absolute value", "magnitude", "modulus"], floor: ["round down"],
     log: ["ln", "natural log", "logarithm"], exp: ["exponential", "e to the"], sin: ["sine"], cos: ["cosine"], tan: ["tangent"],
+    if: ["condition", "conditional", "ternary", "choose", "when"], match: ["case", "switch", "when", "pattern"],
     power: ["pow", "exponent", "raise to"], mod: ["remainder", "modulo"], negate: ["minus", "opposite"],
   };
 
   // What fits a hole, once per check of the code: the right-click menu and
   // the side panel show the same palette, and typing in either redraws both.
   const fitting = new WeakMap<T.Info, Map<Id, T.Filling[]>>();
+  // A loose part is no definition to call: it is wired in where it lies. It
+  // was offered by its number, `_1` (I4040).
+  const placed = (fs: T.Filling[]) => fs.filter((f) => !((f.kind === "call" || f.kind === "ref") && doc().loose?.[f.target]));
   function fillingsAt(info: T.Info, hole: Id): T.Filling[] {
     let m = fitting.get(info);
     if (!m) fitting.set(info, (m = new Map()));
-    if (!m.has(hole)) m.set(hole, T.fillings(doc().code, info, hole));
+    if (!m.has(hole)) m.set(hole, placed(T.fillings(doc().code, info, hole)));
     return m.get(hole)!;
   }
 
@@ -144,8 +154,12 @@ export function palette(host: PaletteHost) {
   const STARTERS = ["print", "show", "map", "keep", "fold", "for each", "length", "range", "join", "sum", "read file", "write file", "read line", "first", "item at", "sort", "count"];
   const starter = (name: string) => { const i = STARTERS.indexOf(name); return i < 0 ? STARTERS.length : i; };
   const labels = new WeakMap<T.Filling, { key: Names; l: [string, string, string] }>();
+  let queryFor: Id | null = null;
   let finding: { info: T.Info; hole: Id } | null = null;
   function fillPalette(hole: Id, info: T.Info, names: Names, field = "f-query"): HTMLElement {
+    // What was typed for one hole isn't the next one's: + New program kept it,
+    // and what was typed there went in front of it (I4048).
+    if (queryFor !== hole && (field !== "f-query" || !ui.menu)) { if (queryFor) ui.query = ""; queryFor = hole; }
     let q = ui.query.trim().toLowerCase();
     // Most often wanted first; a function passed along uncalled last, since
     // at a hole of any type it would otherwise come before calling it.
@@ -197,7 +211,7 @@ export function palette(host: PaletteHost) {
         finding = null;
         let m = fitting.get(info);
         if (!m) fitting.set(info, (m = new Map()));
-        m.set(hole, done);
+        m.set(hole, placed(done));
         render();
       };
       if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(go, 0)); else setTimeout(go, 0);
@@ -248,11 +262,17 @@ export function palette(host: PaletteHost) {
     // Then what it is called elsewhere (insert finds put), and last a word
     // of its comment (key finds value at: "What key holds").
     const symbol = (l: [string, string, string]) => SYMBOLS[l[0].replace(/\(.*$/, "")]?.includes(q) ?? false;
-    const also = (l: [string, string, string]) => (q.length > 1 ? ALSO[l[0].replace(/\(.*$/, "")]?.find((w) => w.startsWith(q)) : undefined);
+    const also = (l: [string, string, string]) => (q.length > 1 ? ALSO[/^(?:if|match)(?= )/.exec(l[0])?.[0] ?? l[0].replace(/\(.*$/, "")]?.find((w) => w.startsWith(q)) : undefined);
     const note = (f: T.Filling) => (q.length > 2 && (f.kind === "call" || f.kind === "ref") ? doc().comments[f.target] ?? LIBRARY.comments[f.target] ?? "" : "");
     const inNote = (f: T.Filling) => { const n = note(f).toLowerCase(); return q.includes(" ") ? n.includes(q) : n.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(q)); };
-    const rank = (x: (typeof all)[number]) => {
-      const name = x.l[0].toLowerCase();
+    // if then finds if □ then □ else □.
+    const plainly = (l: [string, string, string]) => l[0].toLowerCase().replace(/ □(?= )/g, "");
+    // if n then … of an n nothing has typed yet makes n a Bool, which it
+    // rarely is: after if □ then … (I4049, fact(n): if, Enter, n = 0).
+    const untyped = (f: T.Filling) => f.kind === "match" && f.type === BOOL && !!f.on && info.subst.resolve(info.typeOf.get(f.on) ?? { t: "var", v: -1 }).t === "var";
+    const rank = (x: (typeof all)[number]): number => {
+      if (untyped(x.f)) return 2.5;
+      const name = x.f.kind === "match" ? plainly(x.l) : x.l[0].toLowerCase();
       // A value of the name before a call of it: unit, the case, before
       // unit(□), a function of the same name (E188). A function itself still
       // comes after its call: random() before random.
@@ -264,7 +284,10 @@ export function palette(host: PaletteHost) {
       return w ? [x.l[0], `elsewhere called ${w} · ${x.l[1]}`, x.l[2]] : r === 5 ? [x.l[0], note(x.f).split(/(?<=\.)\s/)[0], x.l[2]] : x.l;
     };
     const half = T.unfinished(q);
-    const shown = !q ? all : all.filter((x) => symbol(x.l) || also(x.l) || x.l.some((s) => s.toLowerCase().includes(q)) || inNote(x.f)).map((x) => { const r = rank(x); return { ...x, l: found(x, r), r }; }).filter((x) => x.r < 3 || !half).sort((a, b) => a.r - b.r);
+    // A sign is looked for among the names and their signs, not in the types:
+    // > is in every -> (I4045).
+    const sign = /^[^\p{L}\p{N}_\s]$/u.test(q);
+    const shown = !q ? all : sign ? all.filter((x) => symbol(x.l) || x.l[0].includes(q)).map((x) => ({ ...x, r: rank(x) })).sort((a, b) => a.r - b.r) : all.filter((x) => symbol(x.l) || also(x.l) || x.l.some((s) => s.toLowerCase().includes(q)) || (x.f.kind === "match" && plainly(x.l).includes(q)) || inNote(x.f)).map((x) => { const r = rank(x); return { ...x, l: found(x, r), r }; }).filter((x) => x.r < 3 || !half).sort((a, b) => a.r - b.r);
     // Unsearched, the first 40 (the rest are a search away); searched, all.
     const cap = q ? shown.length : 40;
     const input = h("input", { id: field, type: "search", value: ui.query, autocomplete: "off", spellcheck: "false", "aria-label": "Search what fits this hole", "aria-controls": `${field}-list`, placeholder: later ? "Working out what fits here…" : `${all.length} things fit here. Search…` }) as HTMLInputElement;
@@ -292,20 +315,35 @@ export function palette(host: PaletteHost) {
     // Read once per program, hole and text: a redraw reads it from the cache.
     const pending = readingPaused;
     const typed = q && !all.some(({ l }) => l[0].toLowerCase() === q) ? (pending ? peekTyped(info, hole, ui.query) : readTyped(info, hole, ui.query)) ?? null : null;
-    const value = typed?.ok ? typed : null;
-    const run = (x: (typeof all)[number]) => { ui.query = ""; applyT(T.fill(doc().code, doc().names.short, info, hole, x.f, x.l[0], ui.def)); };
-    const runValue = () => { ui.query = ""; applyT(value!); };
+    // A cell in scope, named where what it holds goes: reading it is what
+    // fits (I4047: count, a Cell, and Enter took the library's count(□)).
+    const cell = typed && !typed.ok && !pending ? T.scopeAt(doc().code, ui.def, hole).find((b) => { const t = info.typeOf.get(b), r = t && info.subst.resolve(t); return names[b]?.toLowerCase() === q && r?.t === "con" && r.id === CELL; }) : undefined;
+    const reading = cell ? readTyped(info, hole, `read(${names[cell]})`) : null;
+    const value = typed?.ok ? typed : reading?.ok ? reading : null;
+    // Enter takes the first row, where a word of its name starts with what
+    // was typed. Found only inside a word, or by its type or comment, it is
+    // gone to, and a second Enter takes it: show and Enter filled while
+    // waiting(□, □) (I4045), 6 filled as word16 (I4050).
+    const enter = (b: HTMLButtonElement | null | undefined) => (b?.dataset.by ? b.focus() : b?.click());
+    const take = (e: T.LooseEdit) => { ui.query = ""; if (applyT(e)) toFill(); };
+    const run = (x: (typeof all)[number]) => { take(T.fill(doc().code, doc().names.short, info, hole, x.f, x.l[0], ui.def)); };
+    const runValue = () => take(value!);
     input.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
-      if (pending || readingPaused) {
-        // Not read yet: read it now, then take the first row, as Enter does.
+      // Else the key presses the row the cursor is moved to as well.
+      e.preventDefault();
+      if (pending || readingPaused || later) {
+        // Not read yet, or what fits not listed yet: now, then take the first
+        // row, as Enter does. Pressed while it said Checking…, Enter did
+        // nothing (I4048); the keys after it wait for the next hole's box.
+        if (later) fillingsAt(info, hole);
         clearTimeout(typingTimer);
         ui.query = input.value;
         again(true);
-        document.getElementById(field)?.closest(".picker")?.querySelector<HTMLButtonElement>(".palette .opt")?.click();
+        enter(document.getElementById(field)?.closest(".picker")?.querySelector<HTMLButtonElement>(".palette .opt"));
         return;
       }
-      if (value) runValue(); else if (shown[0]) run(shown[0]);
+      if (value) runValue(); else enter(list.querySelector<HTMLButtonElement>(".opt"));
     });
     const list = h("div", { class: "opts palette", id: `${field}-list`, role: "group", "aria-label": "What fits here" });
     if (later) list.append(h("p", { class: "hint", role: "status" }, "Checking…"));
@@ -315,18 +353,19 @@ export function palette(host: PaletteHost) {
       list.append(h("div", { class: "pal-g" }, "the value typed, read as"), h("p", { class: "hint", title: "More than one type has these fields, and nothing here says which" }, "Which type?"));
       for (const c of value.choices) {
         const b = h("button", { class: "opt", type: "button" }, h("span", { class: "opt-l" }, ui.query.trim()), h("span", { class: "opt-d" }, c.label));
-        b.addEventListener("click", () => { ui.query = ""; applyT(c.edit); });
+        b.addEventListener("click", () => take(c.edit));
         list.append(b);
       }
     } else if (value) {
-      const b = h("button", { class: "opt", type: "button" }, h("span", { class: "opt-l" }, ui.query.trim()), h("span", { class: "opt-d" }, "this, written out"));
+      const b = h("button", { class: "opt", type: "button" }, h("span", { class: "opt-l" }, typed?.ok ? ui.query.trim() : `read(${names[cell!]})`), h("span", { class: "opt-d" }, typed?.ok ? "this, written out" : `what ${names[cell!]} holds`));
       b.addEventListener("click", runValue);
-      list.append(h("div", { class: "pal-g" }, "the value typed"), b);
+      list.append(h("div", { class: "pal-g" }, typed?.ok ? "the value typed" : "in scope"), b);
     }
     let group = "";
     for (const x of shown.slice(0, cap)) {
+      const r = (x as { r?: number }).r ?? 0;
       if (x.l[2] !== group) { group = x.l[2]; list.append(h("div", { class: "pal-g" }, group)); }
-      const b = h("button", { class: "opt", type: "button" }, h("span", { class: "opt-l" }, x.l[0]), h("span", { class: "opt-d" }, x.l[1]));
+      const b = h("button", { class: "opt", type: "button", "data-by": r >= 3 ? "words" : undefined }, h("span", { class: "opt-l" }, x.l[0]), h("span", { class: "opt-d" }, x.l[1]));
       b.addEventListener("click", () => run(x));
       list.append(b);
     }

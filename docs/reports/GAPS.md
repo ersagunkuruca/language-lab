@@ -8592,3 +8592,69 @@ natively, and sheet spends 0.01% of its time in it.
 
 The rest is under 10% each and isn't built. Whether the tree has one holder
 is still asked at each node and can't be left out: some nodes are shared.
+
+### Work that grows faster than its input (2027-01-01)
+
+kernels-nbody's shared arrays (I3020) and Sheet's rows (I3022) were slow
+because the work grew faster than the input, which the sizes of the other
+tables hide. `compiler/gaps/growth.ts` looks for more of that: 51 programs
+and sizes, each run at 1, 4, 16, … times its size until a run takes a
+second, natively, as JavaScript and on WebAssembly, and time and memory
+given as a power of the size. Measured on main 0333a2fc's compiler, 4
+cores, least of 2. Run it again with
+
+    node compiler/gaps/growth.ts <new folder> [program …]
+
+It takes about 25 minutes alone on the machine.
+
+**Five causes, sized by hand.** GR5 is fixed; the others are next.
+
+| | Where | What grows | Now | By hand |
+|---|---|---|---|---|
+| GR1 | JavaScript | Records sent between workers go as columns (branches-rt.ts recordsAsColumns), and Arrays of numbers of one length are taken for records. They come back as plain records, and each read of one item then copies the whole Array | Mandelbrot at 3,200: 2.67 s; at 6,400: 19.6 s | 0.43 s; 1.40 s (with no workers: 0.89; 3.42) |
+| GR2 | JavaScript | A search for the first answer, shared with workers (sharedUntil), sends its inputs at every call. What sending costs is weighed for a `map` (shared) but not here. It also takes the whole list apart before it starts | Larder at 128 recipes: 11.3 s; Rebuild at 3,200 modules: 1.58 s | 0.29 s; 0.49 s (with no workers at all) |
+| GR3 | all three | `simulated`'s clock (scalar.ts simBranches) goes over every action of a `together` at each step, for the soonest, and again to pick it | Quorum with 1,280 clients: 5.2 s natively, 91% of it there | about 0.5 s (the rest of its profile) |
+| GR4 | native | A finished action in `simulated` keeps the rest it last waited with, which holds the slots, which hold it: a ring that counting never frees. In real time nothing is kept, nor in any other program measured (25 of them end with 0 or 1 cells) | Quorum's 51,200 operations: 7.7 million cells, 395 MB | 264 MB with a finished action's rest let go; part of the ring is left, so less is possible |
+| GR5 | WebAssembly | Reading a JSON list takes a stack frame for each item, though SPEC 5.7 promises no stack limit | 4,000 items stop with "Maximum call stack size exceeded" in Node | natively and in JavaScript 40,000 are read. FIXED (I3032): see below |
+
+GR5, fixed (I3032). The same was true of JSON objects, of a long run of
+blanks between tokens, of `from json`, and of `text of utf8` from somewhere
+above 4,000 characters. All five now run at 50,000 on WebAssembly
+(deep-loops.ts, and reader.ts for the blanks). Strings, printing, `json of`,
+CSV read and printed, `split`, `graphemes`, `show` and `as map` already did,
+on every target.
+
+What is left is input that is **nested** deeply, where the functions of the
+reader and the printer call each other in turn. Lists or objects nested
+400 deep work on every target. At 1,000 deep JavaScript overflows, printing
+them (its map's callback calls the printer), and WebAssembly overflows
+somewhere between 1,000 and 1,200 for lists, and at 1,000 for objects.
+Natively 50,000 work. Not
+built: JSON that deep is rare, and it needs functions calling each other in
+a ring of four turned into one loop.
+
+GR4 and GR5 are faults rather than slowness. GR2's gain is an upper bound:
+Distances, Scan and Spectral norm gain from workers (1.4 to 2.6 times), so
+the cost has to be weighed, not the sharing dropped. Workers also cost
+Satchel's mixed files 1.5 times (bothPure, two halves of a sort side by
+side) and Bazaar 1.2 times; not looked into.
+
+**Not finds.** These grow as they are written:
+
+- Searches of a whole list for each item: Chapters with many chapters
+  (`unique`), Depot (`closest`), Larder, Marks (`fresh`), Rebuild with many
+  modules (`check module`, `is module`), and Related posts (posts that share
+  a tag).
+- Flock, Moths and Greenhouse with more in the same field: more neighbours
+  for each.
+- Hail's later frames have more stones than its first.
+
+Crew, Routes and Bazaar run 4.1 to 4.7 times the instructions for 4 times
+the input. The rest of their growth in time is memory getting slower as it
+fills. N-body and Distances on WebAssembly looked steep once and were
+linear when timed again.
+
+Large but in step with the input, so not counted: Mandelbrot's picture
+takes 40 bytes natively for each byte written, and machine's memory about
+150 bytes a cell in JavaScript where it takes under 13 natively. Both are
+about how a list or a Map is stored.

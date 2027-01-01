@@ -16,6 +16,11 @@ export const HELPERS: [string, string[], string][] = [
   ["deep told", ["n", "k"], "if k < 1 then told(n) else 0 + deep told(n, k - 1)"],
   ["missing", ["n"], "quotient(6, n)"],
   ["refused", ["n"], "if n = 0 then abort(\"no\") else n"],
+  ["refused each", ["n"], "if n < 0 then n else abort(join all(copies(n + 1, \"o\"), \"\"))"],
+  ["tallied", ["xs"], "fold xs\n  nil → empty map\n  cons(x, more) with counts → update at(counts, refused each(x), 0, (c) => c + 1)"],
+  ["walked out", ["xs", "sofar"], "match xs\n  nil → sofar\n  cons(x, more) → walked out(more, aloud(x + 50) + sofar)"],
+  ["there", ["o", "n"], "if n < 1 then (match o\n  none → 0\n  some(x) → 1) else there(o, n - 1)"],
+  ["carried", ["y", "n"], "a = y * y; k = there(some(a), n); if a < 1.0 then k else k + 1"],
   ["aloud", ["n"], "print(\"say \" ++ show(n)); n"],
   ["steps", ["n"], "if n = 0 then 0 else 1 + steps(n - 1)"],
   ["tried", ["n"], "first((v = steps(n); if v > n then v else fail()), else 5)"],
@@ -34,10 +39,10 @@ export const HELPERS: [string, string[], string][] = [
 ];
 export const HAZARDS: Record<string, (on: boolean) => string[]> = {
   stop: (on) => { const n = on ? "z" : "(z + 3)"; return [`told(${n})`, on ? "told(0)" : "told(4)", `deep told(${n}, z + 2)`, `(if ${n} = 0 then stop with("here") else 4)`]; },
-  overflow: (on) => { const y = on ? "y" : "w"; return [`compared(${y})`, `shown(${on ? "1.0e200" : "1.5"})`, `shown(${y})`, `over(${y})`, `keyed(${y})`, `grown(3, ${y}, ${y})`, `(if ${y} * ${y} < 1.0 then 3 else 4)`]; },
+  overflow: (on) => { const y = on ? "y" : "w"; return [`compared(${y})`, `shown(${on ? "1.0e200" : "1.5"})`, `shown(${y})`, `over(${y})`, `keyed(${y})`, `grown(3, ${y}, ${y})`, `carried(${y}, z + 2)`, `(if ${y} * ${y} < 1.0 then 3 else 4)`]; },
   missing: (on) => { const n = on ? "z" : "(z + 2)"; return [`missing(${n})`, `quotient(7, ${n})`, `first(missing(${n}), else missing(${n}))`, ...(on ? ["fail()"] : ["6"])]; },
-  abort: (on) => [`refused(${on ? "z" : "(z + 3)"})`],
-  print: () => ["aloud(z + 3)", "aloud(z + 4)", "aloud(4)"],
+  abort: (on) => [`refused(${on ? "z" : "(z + 3)"})`, ...(on ? ["refused each($)", "map size(tallied(range(z + 3)))", "map size(tallied(range(z + 3000)))"] : [])],
+  print: () => ["aloud(z + 3)", "aloud(z + 4)", "aloud(4)", "aloud($)", "walked out(map(range(z + 3), (w) => aloud(w)), 0)", "walked out(flat map(range(z + 3), (w) => [w, aloud(w)]), 0)"],
   fuel: () => ["steps(z + 3)", "steps(z + 1)", "tried(z + 2)"],
 };
 // A place whose work is done under a Choice, where the checker takes no print.
@@ -130,6 +135,15 @@ const SIDES: typeof PLACES = [
   (h, s) => `length(together([() => ${h}, () => ${s}]))`,
   (h, s, v, r) => `sum(together(map(${r}, (${v}) => () => ${v} + ${h})))`,
 ];
+// A place with h in it, `$` in h the place's item where it has one (an Int),
+// else z: items that print or abort alike don't tell in which order they ran.
+const put = (p: (typeof PLACES)[number], h: string, s: string, v: string, r: string): string => {
+  const text = p("@", s, v, r), item = `(${v}) => `;
+  const own = /numbered\(|characters\(|zipped\([^@]*\), \(/.test(text) ? -1 : text.indexOf(item);
+  let depth = 0, end = text.length;
+  for (let i = own < 0 ? end : own + item.length; i < end; i++) if (text[i] === "(" || text[i] === "[") depth++; else if (/[)\],]/.test(text[i]) && (text[i] === "," ? !depth : --depth < 0)) end = i;
+  return text.replace(/@/g, (_, i: number) => h.replaceAll("$", own >= 0 && i > own && i < end ? v : "z"));
+};
 // What the case's own kind needs around it.
 const ended = (kind: string, h: string) => kind === "missing" ? `first(${h}, else 0 - 9)` : kind === "abort" ? `length(show(attempt(() => ${h})))` : kind === "fuel" ? `length(show(map(range(24), (k) => first(with fuel(as float64(k), () => ${h}), else 0 - 9))))` : h;
 const quietPlaces = PLACES.filter((p) => !CHOICE.test(p("h", "s", "v", "r")));
@@ -137,7 +151,7 @@ const quietPlaces = PLACES.filter((p) => !CHOICE.test(p("h", "s", "v", "r")));
 // place: the `seed`th `count` of them, or none when there are no more.
 export function everyCase(seed: number, count: number, n: number, kinds: string[] = Object.keys(HAZARDS)): Case[] {
   const all = kinds.flatMap((kind) => HAZARDS[kind](true).slice(0, n).flatMap((h, hi) =>
-    (kind === "print" ? quietPlaces : PLACES).map((p, pi) => ({ kind, text: ended(kind, p(h, "5", "v0", (hi + pi) % 2 ? "range(z)" : "range(z + 3)")) }))));
+    (kind === "print" ? quietPlaces : PLACES).map((p, pi) => ({ kind, text: ended(kind, put(p, h, "5", "v0", (hi + pi) % 2 ? "range(z)" : "range(z + 3)")) }))));
   return all.slice((seed - 1) * count, seed * count);
 }
 // The program's cases: each a hazard in a place, or in a place in a place.
@@ -155,9 +169,9 @@ export function stopCases(seed: number, count: number, kinds: string[] = seed % 
         // Another stop, to see which comes first.
         ...((kind === "stop" || kind === "overflow") && rnd() < 0.3 ? [...HAZARDS.stop(true), ...HAZARDS.overflow(true)] : [])]);
       const places = kind === "print" ? quiet : all;
-      h = places[d ? Math.floor(rnd() * places.length) : at++ % places.length](h, safe, `v${d}`, pick(["range(z)", "range(z + 3)", "range(z)", "[z, 4]", "tail of(z)", ...(rnd() < 0.15 ? ["range(z + 3000)"] : [])]));
+      h = put(places[d ? Math.floor(rnd() * places.length) : at++ % places.length], h, safe, `v${d}`, pick(["range(z)", "range(z + 3)", "range(z)", "[z, 4]", "tail of(z)", ...(rnd() < 0.15 ? ["range(z + 3000)"] : [])]));
     }
-    const text = ended(kind, h);
+    const text = ended(kind, h).replaceAll("$", "z");
     out.push({ text, kind });
   }
   return out;

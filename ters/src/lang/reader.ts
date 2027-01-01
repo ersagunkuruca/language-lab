@@ -222,6 +222,14 @@ export function writeReader(code: Code, printer: Id, names: Record<Id, string>):
       const items = l?.kind === "call" && !isUse(l as never) && target(l.fn) === S.listOf ? l.args.map((x) => node(x)) : [];
       if (!items.length || items.some((x) => x?.kind !== "lit")) throw new Unsupported("reads one of something other than texts written out");
       const texts = items.map((x) => String(x!.value)).sort((a, b) => b.length - a.length);
+      // All of one length, at most one is there, so what comes after is
+      // read once, not inside each: a try for each text makes the code of a
+      // reader that calls itself (blank) too large for the loops a deep
+      // recursion becomes on WebAssembly (GR5).
+      const long = [...texts[0]].length;
+      if (texts.length > 1 && texts.every((t) => [...t].length === long))
+        return k.if(texts.slice(0, -1).reduceRight<Id>((rest, t) => k.if(startsWith(text, at, k.lit(t), k.int(long)), k.x(TRUE), rest), startsWith(text, at, k.lit(texts.at(-1)!), k.int(long))),
+          k.let("at", plus(at, long), (a) => next(a, env)), none());
       return texts.reduceRight<Id>((rest, t) => orElse(k.if(startsWith(text, at, k.lit(t), k.int([...t].length)), k.let("at", plus(at, [...t].length), (a) => next(a, env)), none()), rest), none());
     }
     // A definition that reads itself (L72e2b: blank), given only what is

@@ -3280,7 +3280,7 @@ int main(int argc, char **argv) {
     // (an unused label is a warning; C101).
     const jumped = new Set<string>();
     const at = (d: string, label: string) => (jumped.has(label) ? [`${d}${label}:`] : []);
-    const pending: { t: LType; v: string }[] = [];
+    const pending: { t: LType; v: string; lent?: boolean }[] = [];
     // Cells taken apart (takeApart) that the next new cell of the same
     // fields can have, innermost last: v holds the cell, or 0 if it was
     // shared. Every way on either uses it or frees it.
@@ -3310,7 +3310,7 @@ int main(int argc, char **argv) {
       if (t) jumped.add(t.label);
       if (t && !sure) unsure.add(t.label);
       const gone = [...after].filter((j) => !t?.keep.has(j)).map((j) => `${d}${drop(f.locals[j], local(j))}`);
-      const temps = pending.slice(t?.pending ?? 0).filter((x) => counted(x.t)).map((x) => `${d}${drop(x.t, x.v)}`);
+      const temps = pending.slice(t?.pending ?? 0).filter((x) => counted(x.t) && !x.lent).map((x) => `${d}${drop(x.t, x.v)}`);
       return [...gone, ...temps, ...letGo(tokens, d), t ? `${d}goto ${t.label};` : f.partial ? `${d}return ${zero(f.result)};` : `${d}abort(); // no answer, and nowhere to go`];
     };
     // A label to go to, with what it keeps.
@@ -3336,8 +3336,11 @@ int main(int argc, char **argv) {
       es.forEach((a, k) => {
         const later = laters[k];
         // The earlier ones go into temps (owned, so a way out drops them)
-        // if this one has statements: named before it's printed.
-        const held = open.map((j) => ({ j, t: typeOf(es[j], f.locals) })).map(({ j, t }) => ({ j, t, v: temp(t) }));
+        // if this one has statements: named before it's printed. An input
+        // lent to this function and lent on (to its next round) is its
+        // caller's to drop (I3030).
+        const lent = (e: SExpr, x: string) => e.k === "local" && !isCounted(e.i) && x === local(e.i);
+        const held = open.map((j) => ({ j, t: typeOf(es[j], f.locals), lent: lent(es[j], xs[j]) })).map((h) => ({ ...h, v: temp(h.t) }));
         pending.push(...held);
         const mine: string[] = [];
         const x = ex(a, mine, d, later);

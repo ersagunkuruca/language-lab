@@ -15,7 +15,7 @@ import blocksStyle from "../ters/styles/blocks.json" with { type: "json" };
 import mathStyle from "../ters/styles/math.json" with { type: "json" };
 import plainStyle from "../ters/styles/plain.json" with { type: "json" };
 import lispStyle from "../ters/styles/lisp.json" with { type: "json" };
-import { nodesOfKindIn, changedFromLayer, children, directionOf, freshId, ID_PATTERN, isCall, isUse, portsOf, useTarget, type Call, merge, parentOf, resolveRefs, subtree, type Code, type Id, type Node, type NodeOf, copyNodes, nodeEntries, nodeIds, nodeValues, withNodes } from "../ters/src/model.ts";
+import { nodesOfKindIn, changedFromLayer, children, collect, directionOf, freshId, ID_PATTERN, isCall, isUse, portsOf, useTarget, type Call, merge, parentAt, parentOf, resolveRefs, subtree, type Code, type Id, type Node, type NodeOf, copyNodes, nodeEntries, nodeIds, nodeValues, withNodes } from "../ters/src/model.ts";
 import { INT } from "../ters/src/lang/types.ts";
 import { layer, type Comments, type Hints, type Names, type Presentation, type Style } from "../ters/src/presentation.ts";
 import { implementationOps, isOperation } from "../ters/src/lang/records.ts";
@@ -310,7 +310,8 @@ if (!EMBED) try {
     docs = Object.fromEntries(Object.entries(saved.docs as Record<Program, Doc>)
       .filter(([k, d]) => (isExample(k) || k.startsWith(MINE)) && d.typed)
       .map(([k, d]) => [k, isExample(k) && !d.edited ? null : onToday(d)] as const)
-      .filter(([k, d]) => d && (!isExample(k) || resolves(d.code)))) as Record<Program, Doc>;
+      .map(([k, d]) => [k, d && isExample(k) ? whole(d) : d] as const)
+      .filter(([, d]) => d)) as Record<Program, Doc>;
     doc = docs[saved.current] ?? (isExample(saved.current) ? initialFor(saved.current) : doc);
   }
   const open = JSON.parse(localStorage.getItem(OPEN) ?? "null");
@@ -353,6 +354,15 @@ function onToday(d: Doc): Doc {
 // refers to.
 function resolves(code: Code): boolean {
   return nodeValues(code.nodes).every((n) => [...children(n), ...(n.kind === "ref" ? [n.target] : isUse(n) ? [useTarget(code.nodes, n)] : [])].every((c) => code.nodes[c]));
+}
+
+// A saved example if all it names is there, counting only what a definition
+// reaches: one left-over node that named a deleted one brought the example
+// back as shipped, every edit gone (I4041).
+function whole(d: Doc): Doc | null {
+  if (resolves(d.code)) return d;
+  const code = collect(d.code);
+  return resolves(code) ? { ...d, code } : null;
 }
 
 const START: Record<Program, string> = Object.fromEntries(manifest.programs.flatMap((p) => (p.start ? [[p.program, p.start]] : [])));
@@ -690,6 +700,7 @@ function newProgram() {
   ui.panel = "node";
   if (onePane()) ui.pane = "side";
   render();
+  toFill();
 }
 
 const slug = (s: string) => s.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "program";
@@ -945,7 +956,13 @@ function travel(from: Doc[], to: Doc[], label: string) {
   const changed = files().filter((f) => !(f.same ? f.same(d, doc) : f.get(d) === f.get(doc))).map((f) => f.name);
   doc = d;
   held = heldWith.get(d) ?? held;
-  if (ui.selected && !doc.code.nodes[ui.selected]) ui.selected = null;
+  // A filling undone leaves its hole selected, to fill again (I4042).
+  if (ui.selected && !doc.code.nodes[ui.selected]) {
+    const left = to[to.length - 1].code;
+    let up: Id | undefined = ui.selected;
+    while (up && !doc.code.nodes[up]) up = parentAt(left, up)?.parent;
+    ui.selected = up && doc.code.nodes[up].kind === "hole" ? up : null;
+  }
   const was = openWith.get(d);
   if (was && doc.code.nodes[was] && was !== ui.def) { ui.def = was; ui.selected = null; }
   if (!doc.code.nodes[ui.def] || doc.loose?.[ui.def]) ui.def = doc.loose?.[ui.def] ?? startDef();
@@ -1298,12 +1315,12 @@ const openChoice = (id: Id) => {
 // drawn again when it answers (E319k).
 const whereRunsOf = whereRuns({ code: () => doc.code, names: () => pres().names, pins: () => heldPins?.all ?? doc.signatures ?? NO_PINS, render: () => renderSide() });
 const { implementButton, makeNamed, newDefinitionForm, pick, row, runTop, structurePanel, words } = structure({
-  doc: () => doc, ui, applyT: (e, then, place, pins) => applyT(e, then, place, pins), render: () => render(), topT: (i, r) => topT(i, r), defBody: (d) => defBody(d), defNamed: (n) => defNamed(n),
+  doc: () => doc, ui, applyT: (e, then, place, pins) => applyT(e, then, place, pins), render: () => render(), toFill: () => toFill(), topT: (i, r) => topT(i, r), defBody: (d) => defBody(d), defNamed: (n) => defNamed(n),
   ownDefs: () => ownDefs(), typeText: (t, n) => typeText(t, n), pinRow, textField, seg,
   whereRuns: (d) => whereRunsOf(d),
 });
 const { fillPalette } = palette({
-  doc: () => doc, ui, applyT: (e) => applyT(e), render: () => render(), held: () => held, heldReason, loosenButton, makeNamed, implementButton,
+  doc: () => doc, ui, applyT: (e) => applyT(e), toFill: () => toFill(), render: () => render(), held: () => held, heldReason, loosenButton, makeNamed, implementButton,
   ownDefs: () => ownDefs(), shownNames, words,
 });
 const { rowSection, unitSection, sameLine } = selectedParts({ doc: () => doc, ui, applyT, typedPres: () => typedPres(), isTypeParam: (id) => isTypeParam(id) });
@@ -1723,11 +1740,20 @@ function paletteFor(hole: Id, m: NonNullable<UI["menu"]>) {
   ui.panel = "node";
   ui.menu = null;
   render();
-  const side = document.getElementById("f-query");
-  if (side?.offsetParent && !onePane()) return side.focus();
+  if (toFill()) return;
   ui.menu = { ...m, target: { kind: "hole", id: hole } };
   render();
   document.getElementById("m-query")?.focus();
+}
+
+// The cursor in the side panel's Fill box, where a hole is selected and the
+// box shows: what is typed next goes there (I4042: after + New program it
+// went nowhere, and Enter made another program).
+function toFill(): boolean {
+  const side = document.getElementById("f-query");
+  if (!side || onePane()) return false;
+  side.focus();
+  return document.activeElement === side;
 }
 
 // The cursor in one of the Selected tab's fields, whichever tab was open
@@ -1973,6 +1999,21 @@ function groupPicked(picked: Id[]) {
     `Grouped ${picked.length} into one box, which names what it holds; wires in end on its left, values out leave on its right. Unfold it (▸) to see them in their frame, or Ungroup from its menu. Only the layout changed.`);
 }
 
+// What a group holds: a group inside it as what that one holds, and without
+// the dots removed since, which Undo brings back into it (I4039).
+function groupHolds(g: Id, seen = new Set<Id>()): Id[] {
+  seen.add(g);
+  const groups = doc.layout.groups ?? {};
+  return (groups[g] ?? []).flatMap((m) => (groups[m] ? (seen.has(m) ? [] : groupHolds(m, seen)) : doc.code.nodes[m] ? [m] : []));
+}
+
+// The groups as the graph draws them: a dot of three nodes removed, the box
+// still holds the other two (it was gone, I4039).
+const drawnGroups = (): Record<Id, Id[]> => {
+  const groups = doc.layout.groups ?? {};
+  return Object.fromEntries(Object.entries(groups).map(([g, ms]) => [g, ms.filter((m) => groups[m] || doc.code.nodes[m])]));
+};
+
 // The nodes Make it a function takes from a right-click on `id`: the
 // picked ones, when it's among them, or else the group it's in, or else
 // just it.
@@ -1980,8 +2021,10 @@ function fnSet(id: Id, picked: Id[]): { members: Id[]; what: string; group?: Id 
   if (picked.includes(id)) return { members: picked, what: picked.length > 1 ? `The ${picked.length} picked` : "This node" };
   // A menu opened on a node beside the picked ones takes it with them.
   if (picked.length) return { members: [...picked, id], what: `The ${picked.length} picked and this one` };
-  const g = Object.entries(doc.layout.groups ?? {}).find(([, ms]) => ms.includes(id) || ms.some((m) => subtree(doc.code, m).includes(id)));
-  if (g) return { members: g[1], what: "The group it's in", group: g[0] };
+  for (const g of Object.keys(doc.layout.groups ?? {})) {
+    const members = groupHolds(g);
+    if (members.some((m) => subtree(doc.code, m).includes(id))) return { members, what: "The group it's in", group: g };
+  }
   return doc.code.nodes[id] ? { members: [id], what: "This node" } : null;
 }
 
@@ -2000,8 +2043,8 @@ function ungroup(g: Id) {
 // changes, and the group's frame gives way to the function's own, folded
 // if the group was.
 function groupToFunction(info: T.Info, g: Id, definition = false) {
-  const members = doc.layout.groups?.[g];
-  if (!members) return;
+  const members = groupHolds(g);
+  if (!members.length) return;
   const r = (definition ? T.definitionFrom : T.makeFunction)(doc.code, doc.names.short, info, ui.def, members);
   const { [g]: _, ...groups } = doc.layout.groups ?? {};
   const was = doc.layout.folded ?? [];
@@ -2087,7 +2130,7 @@ function toggleFolded(f: Id) {
 // Right-click in the graph or the Blocks pane (editor/graphMenu.ts, E228n).
 const { graphMenu, menuAction } = graphMenuOf({
   doc: () => doc, ui, graph: () => graph, view: () => view, undo, applyT: (e) => applyT(e), commit, render, select, openDef, calleeDef, typesOf, typedPres, defBody, stepAt, lkey, isNamed,
-  bindersOf, fnSet, groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, toSide, paletteFor, runTop, fillPalette, setShape,
+  bindersOf, fnSet, groupHolds, groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, toSide, paletteFor, runTop, fillPalette, setShape,
   setReveal: (f) => { revealNext = f; }, setSwapped: (s) => { swapped = s; }, setWrapping: (w) => { wrapping = w; },
 });
 
@@ -2253,7 +2296,7 @@ function graphHooks(info: T.Info) {
     home: doc.home ?? {},
     folded: graphFolded(),
     fold: toggleFolded,
-    groups: doc.layout.groups,
+    groups: drawnGroups(),
     tree: new Set(doc.layout.tree ?? []),
     order: (doc.layout.order ?? []).includes(ui.def),
     menu: (target: MenuTarget, at: Pos, world: Pos) => { ui.menu = { target, x: at.x, y: at.y, world }; ui.query = ""; render(); document.getElementById("m-query")?.focus(); },
@@ -2979,7 +3022,7 @@ document.addEventListener("click", (e) => {
   const set = t.closest<HTMLElement>("[data-set]");
   if (set) {
     if (set.dataset.set === "program") return switchProgram(set.dataset.value!);
-    if (set.dataset.set === "new-kind") { ui.newKind = set.dataset.value as UI["newKind"]; return render(); }
+    if (set.dataset.set === "new-kind") { ui.newKind = set.dataset.value as UI["newKind"]; render(); document.getElementById("f-def-name")?.focus(); return; }
     const k = set.dataset.set as "layer" | "style" | "text" | "fit";
     const all = [...(set.parentElement?.children ?? [])] as HTMLElement[];
     const shut = set.classList.contains("on") && set.parentElement?.classList.contains("cycle") && all.some((b) => b !== set && getComputedStyle(b).display === "none");
@@ -3239,6 +3282,14 @@ document.addEventListener("keydown", (e) => {
     // with first for anything else.
     if (edit) edit.focus();
     else menuForSelected(isCall(doc.code.nodes[ui.selected]) ? "swap" : "replace");
+    return;
+  }
+  // Typing with a hole selected fills it, from the program or from a button
+  // just pressed (Undo): the cursor is in the box before the key is typed.
+  const letter = e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey && !e.altKey;
+  if (letter && !ui.menu && (inProgram || (e.target as HTMLElement).tagName === "BUTTON") && ui.selected && doc.code.nodes[ui.selected]?.kind === "hole") {
+    if (ui.panel !== "node") { ui.panel = "node"; render(); }
+    toFill();
     return;
   }
   if (!typing && (e.key === "Delete" || e.key === "Backspace") && ui.selected) {

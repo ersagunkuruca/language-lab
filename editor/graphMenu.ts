@@ -38,6 +38,7 @@ export interface GraphMenuHost {
   isNamed(b: Id): boolean;
   bindersOf(d: Id): Id[];
   fnSet(id: Id, picked: Id[]): { members: Id[]; what: string; group?: Id } | null;
+  groupHolds(g: Id): Id[];
   groupable(picked: Id[]): string | undefined;
   groupPicked(picked: Id[]): void;
   groupToFunction(info: T.Info, g: Id, definition?: boolean): void;
@@ -62,7 +63,7 @@ export interface GraphMenuHost {
 }
 
 export function graphMenu(host: GraphMenuHost) {
-  const { doc, ui, graph, view, undo, applyT, commit, render, select, openDef, calleeDef, typesOf, typedPres, defBody, stepAt, lkey, isNamed, bindersOf, fnSet,
+  const { doc, ui, graph, view, undo, applyT, commit, render, select, openDef, calleeDef, typesOf, typedPres, defBody, stepAt, lkey, isNamed, bindersOf, fnSet, groupHolds,
     groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, paletteFor, toSide, runTop, fillPalette, setShape,
     setReveal, setSwapped, setWrapping } = host;
   let menuGen = 0;
@@ -184,7 +185,7 @@ export function graphMenu(host: GraphMenuHost) {
       if (kind === "frame" && n?.kind === "lambda" && (doc().code.nodes[ui.def] as { body?: Id } | undefined)?.body !== id)
         rows.push(item("Make definition", "lambda-def", "This function as a definition of its own, in the side menu: what it uses from around it becomes its first inputs. Changes the code; Undo puts it back", why(() => T.liftToDefinition(doc().code, doc().names.short, info, ui.def, id))));
       if (kind === "frame" && doc().layout.groups?.[id]) {
-        const members = doc().layout.groups![id];
+        const members = groupHolds(id);
         rows.push(item("Make function", "group-fn", "A function, part, of what comes in, called right here: name it, fold it, reuse it. Changes the code; Undo puts it back", why(() => T.makeFunction(doc().code, doc().names.short, info, ui.def, members))));
         rows.push(item("Make definition", "group-def", "The same function, as a definition of its own in the side menu, called right here. Changes the code; Undo puts it back", why(() => T.definitionFrom(doc().code, doc().names.short, info, ui.def, members))));
         rows.push(item("Ungroup", "ungroup", "Take the frame away: what it holds stays where it is"));
