@@ -14,7 +14,7 @@
 // that hits a degenerate case (0·x = 0, where x is free) hands the whole
 // call to the solver too, which knows how to report it.
 
-import { plan } from "../../invertible/src/relation.js";
+import { maybeNoise, plan } from "../../invertible/src/relation.js";
 
 export interface Expr { k: "num" | "var" | "call"; v?: number; name?: string; f?: string; args?: Expr[] }
 interface Branch { expr: Expr; guards: Expr[]; free: Expr[][]; params: string[] }
@@ -64,11 +64,14 @@ export function compileSolve(name: string, rel: Relation, known: string[], binds
   // one with a nonzero number among its coefficients can't happen.
   const live = (g: Expr[]) => !g.some((e) => e.k === "num" && Math.abs(e.v!) > 1e-9);
   const once = ways === 1 && p.steps.every((s) => s.type !== "solve" || s.branches.every((b) => !b.free.some(live)));
-  const answer = `[${binds.map((b) => `$clean(${id(b)})`).join(", ")}]`;
+  // Rounded as the solver rounds its answers: a tiny one is 0 only where
+  // it may be what rounding left of 0 (relation.js maybeNoise).
+  const clean = (x: string) => `$clean(${id(x)}${maybeNoise(p.steps, x) ? "" : ", true"})`;
+  const answer = `[${binds.map(clean).join(", ")}]`;
   const gen = (i: number, found = `out.push(${answer});`): string => {
     if (i === p.steps.length && ways === 1) return found;
     if (i === p.steps.length) {
-      const all = rel.ports.map((port) => `$clean(${id(port)})`);
+      const all = rel.ports.map(clean);
       const pick = binds.map((b) => `vals[${rel.ports.indexOf(b)}]`);
       return `const vals = [${all.join(", ")}], key = $key(vals);\nif (!seen.has(key)) { seen.add(key); out.push([${pick.join(", ")}]); }`;
     }
@@ -86,7 +89,7 @@ export function compileSolve(name: string, rel: Relation, known: string[], binds
     }).join("\n");
   };
 
-  const single = binds.length === 1 ? `$clean(${id(binds[0])})` : answer;
+  const single = binds.length === 1 ? clean(binds[0]) : answer;
   const one = once ? `\nfunction ${name}$one(${params.join(", ")}) {\n${gen(0, `return ${single};`)}\nreturn $no;\n}` : "";
   return { code: `${doc}\n${fallback}\nfunction ${name}$direct(${params.join(", ")}) {\nconst out = []${ways === 1 ? "" : ", seen = new Set()"};\n${gen(0)}\nreturn out;\n}\n` +
     `function ${name}(${params.join(", ")}) {\nreturn ${name}$direct(${params.join(", ")}) ?? ${viaSolver};\n}` + one, once };

@@ -1,6 +1,6 @@
 // A relation used one way on C (C195a): the solver's plan written as the
 // scalar profile's code, its answer rounded as the solver rounds it
-// (+x.toPrecision(12), 0 under 1e-12), so native code gives the
+// (+x.toPrecision(12), and 0 for what rounding left of 0), so native code gives the
 // evaluator's bits, halfway cases included.
 
 import { test } from "node:test";
@@ -62,8 +62,9 @@ test("a relation solved one way on C gives the evaluator's answer, rounded as th
   const at = (d: string) => lowered.funcs.findIndex((f) => f.def === d);
   const vs = values();
   const got = run(vs.map((v) => [at(p.back), [v]] as [number, number[]])).map((r) => r.value);
-  // The solver's rounding (invertible/src/relation.js clean).
-  const clean = (x: number) => (Math.abs(x) < 1e-12 ? 0 : +x.toPrecision(12));
+  // The solver's rounding (invertible/src/relation.js clean): x + 0 = v is
+  // v itself, so a tiny one isn't rounding's (I2057).
+  const clean = (x: number) => (Math.abs(x) < 1e-12 ? x : +x.toPrecision(12));
   const bad = vs.map((v, i) => [v, got[i], clean(v)]).filter(([, g, e]) => !Object.is(g, e));
   assert.deepEqual(bad, []);
   // lin solved for 7.3 is 2.15, then times 3; and the same as main on the evaluator.
@@ -98,6 +99,26 @@ async function throughDir(program: string, dir = mkdtempSync(join(tmpdir(), "sol
 }
 const lib = (name: string) => LIBRARY.modules.flatMap((m) => m.exports).find((d) => LIBRARY.names[d] === name)!;
 const firstParam = (k: Lang, d: string) => (k.code.nodes[(k.code.nodes[d] as { body: string }).body] as { params: string[] }).params[0];
+
+// An answer under 1e-12 is 0 only where it may be what rounding left of 0
+// (I2057). y / 60 is exact however small, and exp(−x) = y / 60 has an answer;
+// x + 1 = 1 + 1e-13 is a sum, and its x is 0 as it was.
+test("a tiny answer that isn't rounding's is kept on WebAssembly and C", async () => {
+  const k = new Lang(LIBRARY.code);
+  const ways: [string, (x: string) => string, number[]][] = [
+    ["sixty", (x) => k.call(B.mul, k.lit(60), x), [5.6e-12, 5.6e-16, -5.6e-13, 0, 1]],
+    ["fall", (x) => k.call(B.mul, k.lit(60), k.call(B.exp, k.call(B.mul, k.lit(-1), x))), [5.614573781304105e-12, 1]],
+    ["up", (x) => k.call(B.add, x, k.lit(1)), [1, 1 + 1e-13, 3]],
+  ];
+  const main = k.def("main");
+  k.define(main, k.call(SHOW_ANY, k.listOf(...ways.flatMap(([name, body, ys]) => {
+    const f = k.def(name);
+    k.define(f, k.fn(["x"], (x) => body(x)));
+    const x = firstParam(k, f);
+    return ys.map((y) => k.call(S.first, k.thunk(() => k.solve(f, { out: k.lit(y) }, { [x]: "x" }, ({ [x]: v }) => v)), k.thunk(() => k.lit(-77))));
+  }))));
+  assert.equal(await throughLab(k), "[9.333333333333334e-14, 9.333333333333335e-18, -9.333333333333334e-15, 0, 0.016666667, 30, 4.094344562, 0, 0, 2]\n");
+});
 
 // Each value solved for through plus nothing, against the solver's rounding.
 test("ters wasi and ters native solve a relation one way as ters run does", async () => {

@@ -33,9 +33,9 @@ export const $ok = Number.isFinite;
 // half away from where the product put it, or out of the powers' range,
 // it asks toPrecision (the pedal's tanh was mostly this string: GAPS.md P1).
 const TENS = Array.from({ length: 23 }, (_, i) => 10 ** i);
-export const $clean = (x) => {
+export const $clean = (x, exact = false) => {
   const a = Math.abs(x);
-  if (a < 1e-12) return 0;
+  if (a < 1e-12) return exact ? x : 0;
   if (!(a < 1e22)) return +x.toPrecision(12);
   const k = 11 - Math.floor(Math.log10(a));
   if (k > 22 || k < -22) return +x.toPrecision(12);
