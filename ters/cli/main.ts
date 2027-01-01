@@ -86,6 +86,7 @@ const { itemReads } = compiles ? await import("../../compiler/src/item-reads.ts"
 const { intArgs } = compiles ? await import("../../compiler/src/int-args.ts") : ({} as typeof import("../../compiler/src/int-args.ts"));
 const { i31Ranges } = compiles ? await import("../../compiler/src/int-ranges.ts") : ({} as typeof import("../../compiler/src/int-ranges.ts"));
 const { columns } = compiles ? await import("../../compiler/src/columns.ts") : ({} as typeof import("../../compiler/src/columns.ts"));
+const { countedPositions } = compiles ? await import("../../compiler/src/positions.ts") : ({} as typeof import("../../compiler/src/positions.ts"));
 const { inlineCalls } = compiles ? await import("../../compiler/src/inline-small.ts") : ({} as typeof import("../../compiler/src/inline-small.ts"));
 const { ownPushes, ownedPerValue, sharedHolders } = compiles ? await import("../../compiler/src/holders.ts") : ({} as typeof import("../../compiler/src/holders.ts"));
 const { chosenParts } = compiles ? await import("../../compiler/src/chosen-parts.ts") : ({} as typeof import("../../compiler/src/chosen-parts.ts"));
@@ -434,6 +435,9 @@ function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program)
     if (!process.env.NO_EARLY_AND) earlyAnd(lowered);
     // And a choice over a range's items as one int64, no list (C207p).
     if (!process.env.NO_RANGE_CHOICES) rangeChoices(lowered);
+    // And an array read at a sum of a loop's counts (I3019). After the
+    // passes that look for the Ints' own sums.
+    if (!process.env.TERS_NO_COUNTED_POSITIONS) countedPositions(lowered);
     // And such a map stepping slot by slot on the threads (par-columns.ts).
     parallelColumnMaps(lowered);
   }

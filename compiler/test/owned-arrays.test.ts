@@ -22,7 +22,7 @@ import { preludeDef } from "../../ters/src/lang/arith.ts";
 import type { Id } from "../../ters/src/model.ts";
 import { lowerCore, printed, runCoreMain } from "../src/core-js.ts";
 import { ownedArrays } from "../src/owned-arrays.ts";
-import { arrayOf, itemsIn, replaceOwned, restOf } from "../../ters/src/lang/array-view.ts";
+import { arrayOf, copiesArray, itemsIn, pushBack, replaceIn, replaceOwned, restOf, sliceOf, type ArrayView } from "../../ters/src/lang/array-view.ts";
 import { lowerScalar } from "../src/scalar.ts";
 import { emitWasm } from "../src/wasm.ts";
 import { wasiImports } from "../src/wasi-imports.ts";
@@ -147,4 +147,58 @@ test("a map in place over a shared array copies it once, so its reads stay const
   assert.ok(behind <= 1, `${behind}`);
   assert.deepEqual(itemsIn(made), Array.from({ length: n }, (_, i) => 2 * i));
   assert.deepEqual(itemsIn(a), Array.from({ length: n }, (_, i) => i));
+});
+
+// An array changed while an older version is held keeps what changed for
+// it, but no more notes than twice its items (I3020: kernels-nbody took
+// the rest of its array once, and every step after left notes, 2.3 GB).
+test("an older version held keeps a bounded number of changes", () => {
+  const notes = (v: ArrayView) => { let k = 0; for (let t = v.ver; t.next; t = t.next) k++; return k; };
+  for (const n of [1, 5, 16, 40]) for (const put of [replaceIn, replaceOwned]) {
+    const first = arrayOf(Array.from({ length: n }, (_, i) => i)), rest = restOf(first);
+    let now: ArrayView = first;
+    for (let i = 0; i < 1000; i++) now = put(now, i % n, i);
+    assert.ok(notes(first) <= Math.max(16, n) + 1, `${n}: ${notes(first)} notes`);
+    assert.deepEqual(itemsIn(first), Array.from({ length: n }, (_, i) => i));
+    assert.deepEqual(itemsIn(rest), Array.from({ length: n - 1 }, (_, i) => i + 1));
+    assert.deepEqual(itemsIn(now), Array.from({ length: n }, (_, i) => 999 - ((999 - i) % n)));
+  }
+});
+
+// A byte array stays one through the copy, unless the item put in it then
+// isn't a byte.
+test("bytes changed many times while shared take an item that isn't one", () => {
+  for (let k = 0; k < 60; k++) for (const put of [replaceIn, replaceOwned]) {
+    let now = copiesArray(20, 3);
+    const rest = restOf(now), xs = new Array<unknown>(20).fill(3);
+    for (let i = 0; i < k; i++) { now = put(now, i % 20, i); xs[i % 20] = i; }
+    now = put(now, 4, 0.5); xs[4] = 0.5;
+    assert.deepEqual(Array.from(itemsIn(now)), xs, `${k} changes`);
+    assert.deepEqual(Array.from(itemsIn(rest)), new Array(19).fill(3));
+  }
+});
+
+// Every version, rest, slice and push ever made, read at any time, holds
+// what a plain copy of it holds. `owned` is written by replaceOwned, which
+// nobody reads the older of again.
+test("versions made, changed and read in any order hold their own items", () => {
+  let seed = 7;
+  const r = (k: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % k; };
+  for (let round = 0; round < 300; round++) {
+    const n = 1 + r(30), bytes = round % 3 === 0;
+    const all: { v: ArrayView; xs: unknown[] }[] = [], start = () => ({ v: bytes ? copiesArray(n + 16, 3) : arrayOf(new Array(n).fill(3)), xs: new Array<unknown>(bytes ? n + 16 : n).fill(3) });
+    let owned = start();
+    all.push(start());
+    for (let i = 0; i < 400; i++) {
+      const from = r(3) ? owned : all[r(all.length)], k = r(from.xs.length + 1), x = bytes && r(20) ? r(256) : r(1000) + 0.5, what = r(60);
+      if (what < 30) { const v = replaceOwned(owned.v, k, x), xs = [...owned.xs]; if (k < xs.length) xs[k] = x; owned = { v, xs }; }
+      else if (what < 54) { const at = r(all.length), { v, xs } = all[at], j = r(xs.length + 1), ys = [...xs]; if (j < ys.length) ys[j] = x; all[r(4) ? at : all.length] = { v: replaceIn(v, j, x), xs: ys }; }
+      else if (what < 56) all.push({ v: restOf(from.v), xs: from.xs.slice(1) });
+      else if (what < 58) { const c = r(from.xs.length + 1); all.push({ v: sliceOf(from.v, k, c), xs: from.xs.slice(k, k + c) }); }
+      else if (what < 59) all.push({ v: pushBack(from.v, x), xs: [...from.xs, x] });
+      const seen = all[r(all.length)];
+      assert.deepEqual(Array.from(itemsIn(seen.v)), seen.xs, `round ${round}, step ${i}`);
+    }
+    for (const { v, xs } of [owned, ...all]) assert.deepEqual(Array.from(itemsIn(v)), xs, `round ${round}, at the end`);
+  }
 });

@@ -702,6 +702,42 @@ async function openInputs() {
   if (!/Left over: spare ≠ 3(?! ?[;·])/.test(side)) errors.push(`${where}: left over reads ${/Left over.{0,60}/.exec(side)?.[0]}`);
   // Nothing was given wrong, so no error: there are no values to show (I4011).
   if (/doesn't read/.test(side)) errors.push(`${where}: an open input reads as a value given wrong: ${/Values stopped.{0,60}/.exec(side)?.[0]}`);
+  // Nor is an open text one: read as the text "_0", it ran on that (I4027).
+  await p.locator(".nav-row", { hasText: "+ New definition" }).click();
+  await p.locator('[data-panel="node"]').click();
+  await p.locator("#f-def-name").fill("not b"); await p.locator("#f-def-inputs").fill("t");
+  await p.locator("button", { hasText: "Create" }).click();
+  await p.locator(".blocks-wrap .hole").first().click();
+  await p.locator(".palette .opt").first().waitFor({ timeout: 15000 });
+  await p.locator("#f-query").fill('if t = "b" then 2 else 1'); await p.waitForTimeout(500); await p.keyboard.press("Enter"); await p.waitForTimeout(800);
+  for (const i of [1, 0]) { await p.locator('.port-row input[type="checkbox"]').nth(i).click(); await p.waitForTimeout(50); }
+  const given = p.locator('.port-row.known input[type="text"]').first();
+  await given.fill("1"); await given.dispatchEvent("change"); await p.waitForTimeout(50);
+  const asked = p.workers.filter((x) => x.asked.some(isSearch)).at(-1);
+  if (asked && !asked.ended) for (const m of await inWorker(asked.asked.findLast(isSearch))) asked.onmessage?.({ data: m });
+  await p.waitForTimeout(50);
+  const t = (await p.locator(".port-row").first().innerText()).replace(/\s+/g, " ").trim();
+  if (!/^t ?some$/.test(t)) errors.push(`${where}: a text that isn't "b" says ${t}`);
+  if (await p.locator(".step-bar").count()) errors.push(`${where}: an open text has values to step through`);
+  // An answer found before the search gives up is no error (I4028): this has
+  // one every 2147483647.
+  await p.locator(".nav-row", { hasText: "+ New definition" }).click();
+  await p.locator('[data-panel="node"]').click();
+  await p.locator("#f-def-name").fill("next seed"); await p.locator("#f-def-inputs").fill("s");
+  await p.locator("button", { hasText: "Create" }).click();
+  await p.locator(".blocks-wrap .hole").first().click();
+  await p.locator(".palette .opt").first().waitFor({ timeout: 15000 });
+  await p.locator("#f-query").fill("first(remainder(s * 16807, 2147483647), else 1)"); await p.waitForTimeout(500); await p.keyboard.press("Enter"); await p.waitForTimeout(800);
+  for (const i of [1, 0]) { await p.locator('.port-row input[type="checkbox"]').nth(i).click(); await p.waitForTimeout(50); }
+  const seed = p.locator('.port-row.known input[type="text"]').first();
+  await seed.fill("207482415"); await seed.dispatchEvent("change"); await p.waitForTimeout(50);
+  const last = p.workers.filter((x) => x.asked.some(isSearch)).at(-1);
+  if (last && !last.ended) for (const m of await inWorker(last.asked.findLast(isSearch))) last.onmessage?.({ data: m });
+  await p.waitForTimeout(50);
+  const s = (await p.locator(".port-row").first().innerText()).replace(/\s+/g, " ").trim();
+  if (!/^s ?12345$/.test(s)) errors.push(`${where}: the seed before 207482415 is ${s}`);
+  const bad = await p.locator(".side .status-line.bad").allInnerTexts(), said = (await p.locator(".side").innerText()).replace(/\s+/g, " ");
+  if (bad.length || !said.includes("Stopped looking for more")) errors.push(`${where}: with an answer found it says ${bad.join(" ") || said.slice(-200)}`);
   await p.close();
 }
 

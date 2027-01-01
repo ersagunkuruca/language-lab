@@ -1,0 +1,23 @@
+# An array read at a sum or a difference of a loop's counts is read at an int64: sums before the
+# start, past the end, past 2^32 and past the small Ints, and readers that also want the Int.
+
+zero(arguments) = length(join all(arguments, ""))
+at(a, i) = first(item at(a, i), else 0)
+second(a, i) = at(a, i)
+named(a, i) = first(item at(a, i), else i)
+twice(a, i) = at(a, i) * 100 + at(a, i)
+both(a, b, i) = at(a, i) * 10 + at(b, i)
+half(xs, i) = first(item at(xs, i), else 0.5)
+run(a, i, j, n, most) = if n < most and at(a, i + n) = at(a, j + n) then run(a, i, j, n + 1, most) else n
+seen(a, i, n, most, t) = if n < most then seen(a, i, n + 1, most, t * 3 + second(a, i + n)) else t
+less(a, i, n, most, t) = if n < most then less(a, i, n + 1, most, t * 3 + at(a, i - n)) else t
+from(a, i, n, most, t) = if n < most then from(a, i, n + 1, most, t * 3 + at(a, n - i)) else t
+names(a, i, n, most, t) = if n < most then names(a, i, n + 1, most, t + named(a, i + n)) else t
+twos(a, i, n, most, t) = if n < most then twos(a, i, n + 1, most, t + twice(a, i + n)) else t
+pairs(a, b, i, n, most, t) = if n < most then pairs(a, b, i, n + 1, most, t * 3 + both(a, b, i + n)) else t
+halves(xs, i, n, most, t) = if n < most then halves(xs, i, n + 1, most, t + half(xs, i + n)) else t
+parts(a, i, n, most, t) = if n < most then parts(a, i, n + 1, most, t * 3 + at(slice of array(a, 1, 3), i + n)) else t
+rows(z) = a = array of([4, 5, 4, 5, 7 + z]); b = array of(map(range(z), (x) => x * 1)); [run(a, z, 2, z, 9), run(a, z, z, z, 9), run(a, 5, 9, z, 6), run(b, z, 1, z, 3), run(a, z - 2, z, z, 4), run(a, 2 ^ 32, z, z, 3), run(a, z, 2 ^ 31 - 1, 2 ^ 32, 2 ^ 32 + 3), run(a, 2 - 2 ^ 31, z, 2 ^ 31 - 2, 2 ^ 31 + 1), run(a, 2 ^ 32, 2 ^ 33, z, 3), run(a, 2 ^ 61 - 1, 2 ^ 60, z, 3), run(a, 2 ^ 62 - 1, 7, z, 3), run(a, 2 ^ 63 - 1, 7, z, 3), run(a, 2 ^ 64, z, z, 3), run(a, z - 2 ^ 61, 7, z, 3), run(a, z - 2 ^ 64, z, z, 3)]
+sums(z) = a = array of([4, 5, 4, 5, 7 + z]); [seen(a, z, z, 7, 0), seen(a, z - 3, z, 9, 0), seen(a, 2 ^ 32, z, 3, 0), seen(a, 1 + z, 2 ^ 32, 2 ^ 32 + 3, 0), seen(a, 1 - 2 ^ 31, 2 ^ 31 - 2, 2 ^ 31 + 6, 0), seen(a, 2 ^ 61 - 1, 2 ^ 61 - 3, 2 ^ 61 - 1, 0), seen(a, 1 - 2 ^ 61, 2 ^ 61 - 3, 2 ^ 61 - 1, 0), seen(a, 2 ^ 32 - 2 ^ 61, 2 ^ 61 - 3, 2 ^ 61 - 1, 0), less(a, 4 + z, z, 6, 0), less(a, z, z, 3, 0), less(a, 2 ^ 32 + 2, z, 4, 0), less(a, z + 3, 2 ^ 32, 2 ^ 32 + 3, 0), less(a, 2 ^ 31 - 1, 2 ^ 31 - 4, 2 ^ 31 + 1, 0), less(a, 1 - 2 ^ 61, 2 ^ 61 - 3, 2 ^ 61 - 1, 0), less(a, 2 ^ 61 - 1, 2 ^ 61 - 4, 2 ^ 61 - 1, 0), from(a, z + 1, z, 7, 0), from(a, 2 ^ 61 - 3, 2 ^ 61 - 4, 2 ^ 61 - 1, 0), from(a, z - 2 ^ 32, z, 3, 0), from(a, z, 2 ^ 32, 2 ^ 32 + 3, 0), parts(a, z, z, 5, 0), parts(a, z - 1, z, 3, 0), parts(a, z, 2 ^ 32, 2 ^ 32 + 3, 0), parts(a, z + 9, 2 ^ 61 - 9, 2 ^ 61 - 2, 0)]
+wants(z) = a = array of([4, 5, 4, 5, 7 + z]); [names(a, z, z, 7, 0), names(a, z - 2, z, 4, 0), names(a, 2 ^ 61 - 1, 2 ^ 61 - 3, 2 ^ 61 - 1, 0), twos(a, z, z, 6, 0), pairs(a, array of([1, 2 + z]), z, z, 6, 0)]
+main(arguments) = z = zero(arguments); print(show(rows(z)) ++ "\n" ++ show(sums(z)) ++ "\n" ++ show(wants(z)) ++ "\n" ++ show(halves(array of([1.5, 2.0]), z, z, 4, 0.0)))

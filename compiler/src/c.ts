@@ -278,7 +278,7 @@ static int lab_grid_order(const void *a, const void *b) {
 // its slot.
 const COL_FN = /^array\.c(new|length|get(\d+)|set([\d_]+))\.a(\d+)$/;
 // untagged-ints.ts's ops on a loop's counts (C207e).
-const I64_FN = /^i64\.(eq|less|add|sub|addv|subv|mulv|and|shr|toNumber|box|unbox|small|start|stride|lit|range|rangeSplit|muladdv|mod|walkIn)$/;
+const I64_FN = /^i64\.(eq|less|add|sub|addv|subv|mulv|and|shr|toNumber|box|unbox|small|start|stride|lit|range|rangeSplit|muladdv|mod|walkIn|sum|diff|whole)$/;
 // A count stepped past the small Ints: some 2^62 steps, never in practice.
 // The size of a Map's or a Set's tree (I2036): fewer than 2^49 nodes fit in memory.
 const SMALL_SIZE_C = `static LAB_INLINE lab_int lab__small_size(lab_int x) {
@@ -3349,6 +3349,8 @@ int main(int argc, char **argv) {
     function index(k: SExpr, pre: string[], d: string, after: Set<number>): string {
       if (k.k === "int" && k.v >= 0n && k.v < 1n << 32n) return `INT64_C(${k.v})`;
       if (k.k === "rt" && k.fn === "i64.box" && k.args[0].k === "local") return local(k.args[0].i);
+      // A sum of counts (I3019): one that isn't small is past any array too.
+      if (k.k === "rt" && k.fn === "i64.whole") return ex(k.args[0], pre, d, after);
       return `lab__index(${args([k], pre, d, after)[0]})`;
     }
     // An item of an open array replaced: in the array the loop holds, whose
@@ -3610,6 +3612,7 @@ int main(int argc, char **argv) {
             if (i64[1] === "rangeSplit") splits = true;
             return stated(`lab__i64_range${i64[1] === "rangeSplit" ? "_split" : ""}(${args(e.args, pre, d, after)[0]})`, "i64", pre, d);
           }
+          if (i64?.[1] === "whole") return `lab__int64(${ex(e.args[0], pre, d, after)})`;
           if (i64) {
             const gone: number[] = [];
             const xs = e.args.map((a, k) => {
@@ -3635,7 +3638,7 @@ int main(int argc, char **argv) {
               pre.push(`${d}if (lab__i64_${i64[1]}(${xs[0]}, ${xs[1]}, &${v})) goto lab_bail;`);
               return v;
             }
-            const c = ({ eq: `(${xs[0]} == ${xs[1]})`, less: `(${xs[0]} < ${xs[1]})`, add: `lab__i64_add(${xs[0]}, ${xs[1]})`, sub: `lab__i64_sub(${xs[0]}, ${xs[1]})`, and: `(${xs[0]} & ${xs[1]})`, mod: `(((${xs[0]} % ${xs[1]}) + ${xs[1]}) % ${xs[1]})`, shr: `(${xs[0]} >> ${xs[1]})`, toNumber: `((double)${xs[0]})`, box: `LAB_SMALL(${xs[0]})`, unbox: `LAB_VAL(${xs[0]})`, small: `LAB_IS_SMALL(${xs[0]})`, start: `lab__i64_near(${xs[0]}, 61)`, stride: `lab__i64_near(${xs[0]}, 31)`, lit: xs[0], walkIn: `lab__walk_in((int64_t)${xs[0]}.n, ${xs[1]}, ${xs[2]}, ${xs[3]})` } as Record<string, string>)[i64[1]];
+            const c = ({ eq: `(${xs[0]} == ${xs[1]})`, less: `(${xs[0]} < ${xs[1]})`, add: `lab__i64_add(${xs[0]}, ${xs[1]})`, sub: `lab__i64_sub(${xs[0]}, ${xs[1]})`, and: `(${xs[0]} & ${xs[1]})`, mod: `(((${xs[0]} % ${xs[1]}) + ${xs[1]}) % ${xs[1]})`, shr: `(${xs[0]} >> ${xs[1]})`, toNumber: `((double)${xs[0]})`, sum: `(${xs[0]} + ${xs[1]})`, diff: `(${xs[0]} - ${xs[1]})`, box: `LAB_SMALL(${xs[0]})`, unbox: `LAB_VAL(${xs[0]})`, small: `LAB_IS_SMALL(${xs[0]})`, start: `lab__i64_near(${xs[0]}, 61)`, stride: `lab__i64_near(${xs[0]}, 31)`, lit: xs[0], walkIn: `lab__walk_in((int64_t)${xs[0]}.n, ${xs[1]}, ${xs[2]}, ${xs[3]})` } as Record<string, string>)[i64[1]];
             if (!gone.length) return c;
             const v = stated(c, rtType(e.fn), pre, d);
             pre.push(...gone.map((j) => `${d}${drop(f.locals[j], local(j))}`));

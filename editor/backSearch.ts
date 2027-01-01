@@ -13,7 +13,7 @@ import type { Pins } from "../ters/src/lang/signatures.ts";
 import { makeRunner, type Data } from "../ters/src/lang/run.ts";
 import { CONS } from "../ters/src/lang/std-ids.ts";
 
-export interface Found { answers: { values: Record<string, string>; free: string[]; held: string[]; residual: string[] }[]; more: boolean; error?: string; cut?: boolean }
+export interface Found { answers: { values: Record<string, string>; free: string[]; held: string[]; residual: string[] }[]; more: boolean; error?: string; cut?: boolean; spent?: boolean }
 export type BackAsk = { backwards: true; code: SentCode; names: Names; pins: Pins; def: Id; values: Record<string, unknown> };
 
 // The known ports' values as the worker gets them (I319). A cons list
@@ -87,7 +87,9 @@ export function searchBackwards(code: Code, def: Id, values: Record<string, unkn
       if (out.answers.length === 6) { out.more = true; break; }
       out.answers.push({ values: shown, free: a.free, held: a.held, residual: a.residual });
     }
-    if (!out.cut && steps >= STEPS) out.error = "Stopped searching: this direction may go on forever. Give it more known ports.";
+    // With an answer found it is no failure: it only looks no further (I4028).
+    if (!out.cut && steps >= STEPS && out.answers.length) out.spent = true;
+    else if (!out.cut && steps >= STEPS) out.error = "Stopped searching: this direction may go on forever. Give it more known ports.";
   } catch (e) { out.error = (e as Error).message; }
   if (!out.cut) delete out.cut;
   return out;

@@ -7651,8 +7651,92 @@ records for tokens, counting in a Map and small allocations, with no cause of
 one byte before comparing a run, worth 0.03 s of its 0.2, and joins symbols
 as a tree.
 
-Order, if built: SA10 first, because fingerprint shares it, then SA11
-natively. SA12 only if a program with that shape shows it.
+SA10 is done (I3018), and SA11 natively (I3019). One core, 1 MB, least of 9:
+
+| | before | after |
+|---|---|---|
+| JavaScript, check text | 0.39 s | 0.30 s |
+| JavaScript, check mixed | 0.40 s | 0.32 s |
+| fingerprint, JavaScript | 1.91 s | 1.37 s |
+| native, pack text | 0.51 s | 0.42 s |
+| native, pack mixed | 0.94 s | 0.91 s |
+
+SA10 asks at run time what makes JavaScript's operator right, which was as
+fast by hand as proving it beforehand. SA11 changes seven other programs
+natively (agent, compass, constructions, machine, pedal, trek, tuner), none
+faster or slower. What is left of it is opening the array once before the
+loop, about 6%. SA12 waits for a program with that shape to show it.
+
+### The default storage against the measured one (2027-01-01)
+
+How much slower is a program as the compiler stores it by default than as
+`ters decisions --measure` picks? Every gaps program and example that takes
+long enough to time was built both ways, natively and for JavaScript: 50 of
+them (Arm and Looper in JavaScript only), measured on a small input and timed on a large one, one worker, least
+of 3, on main 16ca9495. Each was also built with all its Lists, its Maps and
+its Sets held each other way the library has, since the measured pick could
+be wrong too.
+
+**Measuring changes 5 programs of the 46 it could be run on**, and only
+Satchel by much. (Agent, Langford, Swarm and Swarm pool take no input and were
+still running under the evaluator after 20 minutes. Langford was stopped at
+60 s compiled, so it has no time to compare.)
+
+| program | | default | measured | best found | best over default | does measuring settle it? |
+|---|---|---|---|---|---|---|
+| satchel, mixed files | native | 6.80 s | 0.64 s | as measured | 10.6x | yes |
+| | JS | 9.35 s | 1.64 s | as measured | 5.7x | yes |
+| satchel, text | native | 1.14 s | 0.30 s | as measured | 3.8x | yes |
+| | JS | 2.18 s | 0.85 s | as measured | 2.6x | yes |
+| mini | native | 0.40 s | 0.40 s | 0.23 s, plain lists | 1.7x | no |
+| | JS | 0.64 s | 0.64 s | 0.43 s, plain lists | 1.5x | no |
+| sheet | JS | 0.58 s | 0.61 s | 0.35 s, plain lists | 1.7x | no |
+| distances | JS | 3.14 s | 3.14 s | 2.15 s, plain lists | 1.5 to 1.7x | no |
+
+Strings loses 1.2 to 1.3x and measuring settles it. Everything else is within
+1.25x of the best way tried, apart from the two faults below. One way held for
+a whole program is all that was tried, not one for some Lists and another for
+others.
+
+*Why.* Satchel: one `smallest key` and a few `append`s outweigh everything
+else in the estimate (SA4). Mini, Sheet and Distances: their Lists are mostly
+made and taken apart from the front, which costs the same at every length
+either way, so the estimate sees no difference. But a step on an array writes
+or reads through a view, and a plain list's is one cell. Counting jobs can't
+show that, so measuring doesn't either (C414 found the same of Mini).
+
+*What a decisions file would do.* Saved beside the program, `--measure`'s file
+settles Satchel, and a `held` line settles all four. It isn't safe as a new
+default: with plain lists Pack is over 60 times slower in JavaScript, Moths
+60, Flock 38 and Greenhouse 15, and Hail was stopped at 60 s against 1.5 s.
+
+**Two larger losses turned up that aren't about the choice.**
+
+**DS1. An array shared once keeps a record of every later change
+(JavaScript).** `kernels-nbody`, 500,000 steps, takes 5.4 s, and 0.30 s with
+its Lists plain. Taking the rest of its array once, before the first step,
+marks the array as shared, and every later write then goes through
+`replaceIn`, which leaves a note of what was there before. Nothing ever clears
+the mark. The notes hang off the array the program began with, which is still
+held, so they pile up, and 83% of the time is garbage collection. By hand, in
+`replaceOwned`: after as many such writes as the array is long, copy it once
+and write in place from then on. **5.4 to 0.37 s**, the same output. The other
+programs take the same time with it. Native code copies at the first write
+and doesn't have this.
+
+*Fixed (I3020):* `replaceIn` counts the notes, and at as many as the array has
+items it copies the newest version out. 5.4 to 0.42 s, and 2.3 GB to 5 MB
+held at the end.
+
+**DS2. Work that is the same for every item is done again for each
+(native and WebAssembly).** Sheet with 3,000 rows takes 52 s natively and
+0.6 s in JavaScript. `hoist.ts` (C81) takes `columns used(sheet)` and
+`width of(results)` out of the loop over the rows, but only `core-js.ts` calls
+it, since C137d16. Called in the native build too, as a trial: **52 to 0.34 s**, the same
+output. It finds something to lift in 10 more of the programs here, and
+those timed don't change. Larder's build stops with an error in `model.ts`
+when it is added this simply, so it needs care with the order of the steps.
+With it in, Sheet natively takes 0.19 s with its Lists as arrays, 1.8x.
 
 ## Every benchmark again (2026-12-27)
 

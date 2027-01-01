@@ -37,6 +37,7 @@ items in 60 cells.
 
 | Taken for granted | Where | Why it holds | Noticed by |
 | --- | --- | --- | --- |
+| A sum or difference of two of a loop's counts fits an int64, and one that isn't a small Int is past the end of any array (C) | `positions.ts` | A count is a small Int, under 2^62 either way, and no array has 2^62 items | `positions`: cut to 32 bits, or taken the wrong way round |
 | A walk's places are all in the array | `checked-once.ts` | The first and the last are asked once, and the last without overflow | `walks` |
 | Nobody else holds a value, so it is changed in place | `holders.ts` | One holder is lost where a value is given twice, read after it was given, captured, or lent and kept | `fresh`, `arrays`, `lets`, `maps`, `recs` |
 | A call marked as last is the last thing its function does | `inline-small.ts`, `chosen-parts.ts` | A helper put in place in its caller loses the mark (`untail`) | `last-call` |
@@ -47,6 +48,7 @@ items in 60 cells.
 | A field given back as it was read needn't be written (JavaScript) | `unchanged-columns.ts` | The value is the one read from the same array and place, and nothing but reads touched the array between (I3015) | `fuzz-loops-2.test.ts`, seed 7001 |
 | A loop printed inside the loop that calls it never leaves the outer one (JavaScript) | `core-js.ts` `nestedLoop` | Each way it answers goes through `leave`, which leaves its own block (I3016) | `nested`, `fuzz-loops-2.test.ts` |
 | A value written out whole is never freed or changed | `c.ts` `laidOut` | Its count is 0, which no drop lowers and no change in place accepts | `static`, `arrays`, `doubled` |
+| The newest version of a shared array can be copied out and written in place from then on (JavaScript) | `array-view.ts` `replaceIn` | The older versions keep the old array and its notes, which are no longer added to, and every later write goes through the one holding the copy | `versions`, `owned-arrays.test.ts`: the older array written as well, a note left out, or none copied |
 
 ## Text
 

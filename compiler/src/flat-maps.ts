@@ -33,7 +33,6 @@ export const FLAT_MAP_ITEMS = new Set<Id>();
 // `own`: the program's own definitions, whose flat maps are the ones
 // written so (the library's stay as they are).
 export function flatMapsShared(code: Code, info: Info, names: Names, own: readonly Id[]): { code: Code; info: Info; names: Names } {
-  if (envSet("TERS_NO_FLAT_MAPS")) return { code, info, names };
   const FLAT_MAP = preludeDef("flat map"), FLATTEN = preludeDef("flatten"), MAP = preludeDef("map");
   if (!FLAT_MAP || !FLATTEN || !MAP || !code.nodes[FLATTEN] || !code.nodes[MAP]) return { code, info, names };
   const out: Code = { nodes: copyNodes(code.nodes), defs: [...code.defs] };

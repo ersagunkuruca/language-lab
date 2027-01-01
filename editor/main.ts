@@ -2395,7 +2395,8 @@ function traceInputs(info: T.Info): string[] | null {
   const answer = known.length === portsOfDef(ui.def).length - 1 && !known.includes("out") ? null : runBackwards(info, known).answers[0];
   const texts = body.params.map((p) => (known.includes(p) ? portText(info, p) : answer?.values[p] ?? ""));
   // An input an answer leaves open (some, any) gives nothing to run on: no
-  // values, not a value given wrong (I4011).
+  // values, not a value given wrong (I4011), nor a text that reads "_0" (I4027).
+  if (answer && body.params.some((p) => !known.includes(p) && answer.free.includes(p))) return null;
   return texts.every((t, i) => t.trim() && (known.includes(body.params[i]) || !("error" in readPort(info, body.params[i], t)))) ? texts : null;
 }
 
