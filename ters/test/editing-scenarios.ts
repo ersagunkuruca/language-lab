@@ -1131,6 +1131,10 @@ async function ifOffered() {
   await p.locator("#f-query").press("Enter");
   const text = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
   if (!/if □(?: ?Bool)? then □\S* else □/.test(text)) errors.push(`${where}: if and Enter gave ${text}`);
+  // A name that doesn't fit isn't told it is listed (I4046).
+  await p.locator("#f-query").fill("sum"); await p.waitForTimeout(600);
+  const why = await p.locator(".palette").innerText();
+  if (!/sum doesn't fit here: .*expected Bool/.test(why)) errors.push(`${where}: sum where a Bool goes: ${why}`);
   for (const t of ["1 = 2", "3", "4"]) {
     await p.locator("#f-query").fill(t); await p.waitForTimeout(600);
     await p.locator("#f-query").press("Enter");

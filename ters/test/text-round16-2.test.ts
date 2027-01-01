@@ -601,3 +601,15 @@ test("the steps after => are all the function's", () => {
   assert.equal(fill("a", ["n"], "with state(1, () => put state(n); get state())"), "a(n) =\n‹with state›(\n1,\n‹put state›(n)\n‹get state›()\n)");
   assert.equal(fill("b", ["n"], "f = (x) => x + 1; f(n)"), "b(n) =\nf = (x) => x + 1\nf(n)");
 });
+
+// I4046: an if typed as far as its condition, or as its else, said "nothing
+// is named if n here", and "if n here" has no meaning.
+test("an if half typed says what comes next", () => {
+  const { fill } = session();
+  const rest = "refused: an if needs a then and an else, as in if x > 1 then a else b";
+  assert.equal(fill("a", ["n"], "if n = 1"), rest);
+  assert.equal(fill("b", ["n"], "show(if n"), rest);
+  assert.equal(fill("c", ["n"], "if n = 1 then 0 else if n = 2"), rest);
+  assert.equal(fill("d", ["n"], "if n = 1 then 0 else"), "refused: a value goes after else, as in if x > 1 then a else b");
+  assert.equal(fill("e", ["n"], "if fooo then 1 else 2"), "refused: nothing is named fooo here");
+});

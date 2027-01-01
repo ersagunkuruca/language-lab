@@ -355,6 +355,10 @@ const FOREIGN: [RegExp, string, true?][] = [
   // I722: Python's if c: a, an if with braces and no parentheses, Ruby's
   // end, and an if with nothing after then said "nothing is named if x".
   [/(?<![\p{L}\p{N}_'])if\s[^{:]*(?:\{|:)|(?<![\p{L}\p{N}_'])else\s*:|(?<![\p{L}\p{N}_'])(?:if|then|else)\b[^]*\send\s*$|(?<![\p{L}\p{N}_'])then\s*$/u, "a choice of two is if c then a else b, as in if x > 1 then 1 else 2", true],
+  // I4046: an if typed as far as its condition, or its else, said "nothing is
+  // named if n here".
+  [/(?:^|[(\[,=>→]|(?<![\p{L}\p{N}_'])(?:then|else))\s*if\s(?:(?!(?<![\p{L}\p{N}_'])then\b)[^])+$/u, "an if needs a then and an else, as in if x > 1 then a else b", true],
+  [/(?<![\p{L}\p{N}_'])then\b[^]*\selse\s*$/u, "a value goes after else, as in if x > 1 then a else b", true],
   [/^\s*unless\s/, "unless isn't Ters: a choice of two is if not c then a else b", true],
   [/(?<![\p{L}\p{N}_'])match\s+[^]*?\swith\b|(?<=[\p{L}\p{N}_')\]]\s+)match\s*\{/u, "a match is written match x, then each case on a line below it, as in 1 → 2, and otherwise → 3", true],
   [/^\s*try\s/, "Ters has no exceptions: abort(reason) stops with a reason, and attempt(() => …) keeps it as data, or a match with an abort(reason) case catches it", true],
@@ -668,8 +672,12 @@ export function fillValue(code: Code, names: Names, info: Info, hole: Id, text: 
   const r0 = typedOut(text, code, all, scope);
   if ("error" in r0) return { ok: false, reason: readError(text, fieldsTold(code, all, info, scope, text, r0.error), code, all, scope) };
   const r = unlisted(info, r0);
-  // A name alone is already in the palette's list.
-  if ("ref" in r) return { ok: false, reason: "a name alone is listed already" };
+  // A name alone is already in the palette's list, where it fits; where it
+  // doesn't, it says why (I4046: area where a Bool goes was told it was listed).
+  if ("ref" in r) {
+    const alone = fill(code, names, info, hole, { kind: "ref", target: r.ref, type: { t: "var", v: -1 } }, text.trim(), defId);
+    return { ok: false, reason: alone.ok ? "a name alone is listed already" : alone.reason };
+  }
   // A whole number where an Int goes is an Int: 0 in slice's position. And
   // where a Rational goes, a whole number or one over another is a
   // fraction: 1/2 is one half, not 0.5.
