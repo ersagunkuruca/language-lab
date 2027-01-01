@@ -15,17 +15,20 @@ export const lab = join(import.meta.dirname, "../../ters/cli/ters.ts");
 export const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1" };
 
 const CHATTY = "{ print(name); t = start timer(ms); await(t); print(show(ms)); name }";
+// Where what is printed depends on which timer is ready first, the two are
+// 200 ms apart or more: with 20, a stall on a busy machine put them in the
+// other order (I2074).
 export const programs: [string, string, [string, string[], string][]?][] = [
-  ["x\nz\nq\nz\n10\n10\n30\n30\n[[\"x\", \"z\"], [\"q\", \"z\"]]\n",
-    "print(show(together([() => together([() => chatty(\"x\", 30.0), () => chatty(\"z\", 10.0)]), () => together([() => chatty(\"q\", 30.0), () => chatty(\"z\", 10.0)])])))"],
-  ["slow\nquick\n30\n\"quick\"\n", "print(show(race([() => chatty(\"slow\", 60.0), () => chatty(\"quick\", 30.0)])))"],
-  ["slow\nrefused(\"no luck\")\n", "print(show(attempt(() => together([() => chatty(\"slow\", 60.0), () => { t = start timer(10.0); await(t); abort(\"no luck\") }]))))"],
-  ["a\n5\nrefused(\"after\")\n", "print(show(attempt(() => { v = attempt(() => race([() => chatty(\"a\", 5.0), () => { t = start timer(20.0); await(t); \"b\" }])); abort(\"after\") })))"],
+  ["x\nz\nq\nz\n10\n10\n300\n300\n[[\"x\", \"z\"], [\"q\", \"z\"]]\n",
+    "print(show(together([() => together([() => chatty(\"x\", 300.0), () => chatty(\"z\", 10.0)]), () => together([() => chatty(\"q\", 300.0), () => chatty(\"z\", 10.0)])])))"],
+  ["slow\nquick\n30\n\"quick\"\n", "print(show(race([() => chatty(\"slow\", 300.0), () => chatty(\"quick\", 30.0)])))"],
+  ["slow\nrefused(\"no luck\")\n", "print(show(attempt(() => together([() => chatty(\"slow\", 300.0), () => { t = start timer(10.0); await(t); abort(\"no luck\") }]))))"],
+  ["a\n5\nrefused(\"after\")\n", "print(show(attempt(() => { v = attempt(() => race([() => chatty(\"a\", 5.0), () => { t = start timer(300.0); await(t); \"b\" }])); abort(\"after\") })))"],
   // An Optional of an Optional Float64 (within's answer, inside race's
   // first done) was held as one f64 on JavaScript, so some(none) read as
   // none and the timer's none never won; C's race answered a boxed
   // Optional where its actions gave the f64 (I488).
-  ["none\nsome(5)\n", "print(show(within(5.0, () => slow(30.0)))); print(show(within(30.0, () => slow(5.0))))"],
+  ["none\nsome(5)\n", "print(show(within(5.0, () => slow(300.0)))); print(show(within(300.0, () => slow(5.0))))"],
   // A program's own handler around a together, and inside a branch: a
   // branch's rest parks with the frames over the outermost together, so
   // they are on again when it runs (WebAssembly refused "handles Ask
