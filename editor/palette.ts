@@ -5,7 +5,7 @@
 // `PaletteHost`.
 import { isCall, ownNodes, portsOf, subtree, type Code, type Id, type NodeOf } from "../ters/src/model.ts";
 import type { Names } from "../ters/src/presentation.ts";
-import { showIn, type Type } from "../ters/src/lang/types.ts";
+import { CELL, showIn, type Type } from "../ters/src/lang/types.ts";
 import { BOOL } from "../ters/src/lang/std.ts";
 import { LIBRARY } from "../ters/src/lang/library.ts";
 import * as T from "./typed.ts";
@@ -311,7 +311,11 @@ export function palette(host: PaletteHost) {
     // Read once per program, hole and text: a redraw reads it from the cache.
     const pending = readingPaused;
     const typed = q && !all.some(({ l }) => l[0].toLowerCase() === q) ? (pending ? peekTyped(info, hole, ui.query) : readTyped(info, hole, ui.query)) ?? null : null;
-    const value = typed?.ok ? typed : null;
+    // A cell in scope, named where what it holds goes: reading it is what
+    // fits (I4047: count, a Cell, and Enter took the library's count(□)).
+    const cell = typed && !typed.ok && !pending ? T.scopeAt(doc().code, ui.def, hole).find((b) => { const t = info.typeOf.get(b), r = t && info.subst.resolve(t); return names[b]?.toLowerCase() === q && r?.t === "con" && r.id === CELL; }) : undefined;
+    const reading = cell ? readTyped(info, hole, `read(${names[cell]})`) : null;
+    const value = typed?.ok ? typed : reading?.ok ? reading : null;
     // Enter takes the first row, where it was found by its name. Found only
     // by words of its type or its comment, it is gone to, and a second Enter
     // takes it: show and Enter filled while waiting(□, □) (I4045).
@@ -348,9 +352,9 @@ export function palette(host: PaletteHost) {
         list.append(b);
       }
     } else if (value) {
-      const b = h("button", { class: "opt", type: "button" }, h("span", { class: "opt-l" }, ui.query.trim()), h("span", { class: "opt-d" }, "this, written out"));
+      const b = h("button", { class: "opt", type: "button" }, h("span", { class: "opt-l" }, typed?.ok ? ui.query.trim() : `read(${names[cell!]})`), h("span", { class: "opt-d" }, typed?.ok ? "this, written out" : `what ${names[cell!]} holds`));
       b.addEventListener("click", runValue);
-      list.append(h("div", { class: "pal-g" }, "the value typed"), b);
+      list.append(h("div", { class: "pal-g" }, typed?.ok ? "the value typed" : "in scope"), b);
     }
     let group = "";
     for (const x of shown.slice(0, cap)) {

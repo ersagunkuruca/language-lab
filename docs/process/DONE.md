@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4048 | Typing ahead of the list: Enter pressed while it said Checking… did nothing, and what was typed for one hole was still in the box for the next program's, in front of what was typed there. Enter works out what fits at once, and each hole's box starts empty | (this PR) |
+| I4047 | With count a cell in scope, typing count where a number goes found only the library's `count(□)`, and Enter took it. Reading the cell is offered, `read(count)`, and Enter takes that | (this PR) |
+| I4048 | Typing ahead of the list: Enter pressed while it said Checking… did nothing, and what was typed for one hole was still in the box for the next program's, in front of what was typed there. Enter works out what fits at once, and each hole's box starts empty | #4854 |
 | I4046 | Two messages in the Fill box misled: a name that doesn't fit, sum where a Bool goes, said "a name alone is listed already" though it wasn't, and now says what it is and what is expected; an if typed as far as its condition or its else said "nothing is named if n here", and now says what comes next | #4852 |
 | I4045 | In the list of what fits a hole, Enter took the first row however it was found: show and Enter filled while waiting(□, □), whose comment has the word. A row found only by words of its type or comment is now gone to, and a second Enter takes it. Searching for > listed every function, for the -> in its type; a sign is looked for among names only | #4851 |
 | I4043 | An `if` couldn't be found in the list of what fits a hole: it was `match □ · Bool`, and typing if and Enter took first of array if any. It is a row of its own, `if □ then □ else □`, found by if, then, else, condition and ternary; case, switch and when find the matches | #4850 |
