@@ -23,8 +23,22 @@ const CASES: [kind: string, text: string][] = [
   ["I3023", "(if z = 1 and map size(put(put(empty map, 1, (if z = 0 then stop with(\"here\") else 4)), 1, (z + 9))) = 1 then 2 else 5)"],
   ["I3023", "(if z = 1 and told(z) = 1 and told(z) = 2 then 2 else 5)"],
   ["I3023", "((if z = 0 or (z = 1 and told(z) = 1) then told(z + 2) else 4) + 1)"],
+  // A budget's calls counted once where a function goes on in its copy.
+  ["I3024", "length(show(map(range(5), (k) => first(with fuel(as float64(k), () => steps(z + 1)), else 0 - 9))))"],
+  ["I3024", "length(show(map(range(7), (k) => first(with fuel(as float64(k), () => (if z = 0 then steps(z + 1) else 4)), else 0 - 9))))"],
+  ["I3024", "length(show(map(range(7), (k) => first(with fuel(as float64(k), () => (v = steps(z + 1); 5)), else 0 - 9))))"],
+  ["I3024", "first(with fuel(as float64(z + 2), () => steps(z + 1)), else 0 - 9)"],
+  ["I3024", "first(with fuel(as float64(z + 1), () => steps(z + 1)), else 0 - 9)"],
+  ["I3024", "first(with fuel(as float64(z + 1), () => steps(z)), else 0 - 9)"],
+  ["I3024", "first(with fuel(as float64(z), () => steps(z)), else 0 - 9)"],
+  ["I3024", "length(show(map(range(7), (k) => first(with fuel(as float64(k + z), () => (if z = 0 then steps(z + 1) else 4)), else 0 - 9))))"],
+  ["I3024", "length(show(map([0, 1, 2, 3], (k) => first(with fuel(as float64(k), () => (if z = 0 then steps(z + 1) else 4)), else 0 - 9))))"],
+  ["I3024", "(if z = 0 then first(with fuel(as float64(z + 2), () => steps(z + 1)), else 0 - 9) else 7)"],
 ];
 
-test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023)", { skip }, async () => {
-  assert.deepEqual(await differing(CASES.map(([kind, text]) => ({ kind, text })), "kept"), []);
+test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023 to I3024)", { skip }, async () => {
+  // A program for each row: what a pass finds goes by all a program's cases.
+  const differ: string[] = [];
+  for (const id of new Set(CASES.map(([id]) => id))) differ.push(...await differing(CASES.filter(([of]) => of === id).map(([kind, text]) => ({ kind, text })), `kept, ${id}`));
+  assert.deepEqual(differ, []);
 });

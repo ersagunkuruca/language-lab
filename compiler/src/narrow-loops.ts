@@ -22,6 +22,7 @@
 // that function's checks go: elsewhere the checks are only the counting,
 // which costs little.
 
+import { intoCopy } from "./spent-once.ts";
 import { kids, mapKids, mapLocals, type CoreIR, type LType, type SExpr, type SFunc } from "./scalar.ts";
 import { calls, found, op, size } from "./sexpr.ts";
 
@@ -203,7 +204,7 @@ export function narrowLoops(ir: CoreIR): number {
       // gcc keeps the sum in memory again.
       ir.funcs[i] = {
         ...f, apart: true, locals,
-        body: { k: "if", cond: op("u64less", all, lit(1n << width)), then: body, else: { k: "call", fn: was, tail: true, args: f.params.map((_, j): SExpr => ({ k: "local", i: j })) }, t: f.result },
+        body: { k: "if", cond: op("u64less", all, lit(1n << width)), then: body, else: intoCopy({ ...f, locals }, { k: "call", fn: was, tail: true, args: f.params.map((_, j): SExpr => ({ k: "local", i: j })) }), t: f.result },
       };
       made++;
       break;
