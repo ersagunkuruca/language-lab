@@ -20,6 +20,8 @@ export interface PaletteHost {
   ui: UI;
   // Do an edit that was checked (main.ts applyT).
   applyT(e: T.LooseEdit): boolean;
+  // The cursor in the Fill box, where the next hole is selected.
+  toFill(): boolean;
   render(): void;
   // The definitions whose type is held while they have a hole (E179).
   held(): Record<Id, unknown>;
@@ -33,7 +35,7 @@ export interface PaletteHost {
 }
 
 export function palette(host: PaletteHost) {
-  const { doc, ui, applyT, render, held, heldReason, loosenButton, makeNamed, implementButton, ownDefs, shownNames, words } = host;
+  const { doc, ui, applyT, toFill, render, held, heldReason, loosenButton, makeNamed, implementButton, ownDefs, shownNames, words } = host;
   const BASE = LIBRARY.code;
   const node = (id: Id) => doc().code.nodes[id];
 
@@ -296,8 +298,9 @@ export function palette(host: PaletteHost) {
     const pending = readingPaused;
     const typed = q && !all.some(({ l }) => l[0].toLowerCase() === q) ? (pending ? peekTyped(info, hole, ui.query) : readTyped(info, hole, ui.query)) ?? null : null;
     const value = typed?.ok ? typed : null;
-    const run = (x: (typeof all)[number]) => { ui.query = ""; applyT(T.fill(doc().code, doc().names.short, info, hole, x.f, x.l[0], ui.def)); };
-    const runValue = () => { ui.query = ""; applyT(value!); };
+    const take = (e: T.LooseEdit) => { ui.query = ""; if (applyT(e)) toFill(); };
+    const run = (x: (typeof all)[number]) => { take(T.fill(doc().code, doc().names.short, info, hole, x.f, x.l[0], ui.def)); };
+    const runValue = () => take(value!);
     input.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
       if (pending || readingPaused) {
@@ -318,7 +321,7 @@ export function palette(host: PaletteHost) {
       list.append(h("div", { class: "pal-g" }, "the value typed, read as"), h("p", { class: "hint", title: "More than one type has these fields, and nothing here says which" }, "Which type?"));
       for (const c of value.choices) {
         const b = h("button", { class: "opt", type: "button" }, h("span", { class: "opt-l" }, ui.query.trim()), h("span", { class: "opt-d" }, c.label));
-        b.addEventListener("click", () => { ui.query = ""; applyT(c.edit); });
+        b.addEventListener("click", () => take(c.edit));
         list.append(b);
       }
     } else if (value) {
