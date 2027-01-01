@@ -226,7 +226,7 @@ export const replaceIn = (a: ArrayValue, i: I.Int, x: unknown): ArrayView => {
   const b = t.cur!, slot = v.start + k, items = b.items;
   // Changes enough to have paid for a copy: see the top.
   if (t.notes >= v.n && t.notes >= FEW) {
-    const w = items instanceof Uint8Array && isByte(x) ? byteArray(items.slice(v.start, v.start + v.n)) : arrayOf(items, v.start, v.start + v.n);
+    const w = items instanceof Uint8Array && isByte(x) ? byteArray((items as Uint8Array).slice(v.start, v.start + v.n)) : arrayOf(items, v.start, v.start + v.n);
     w.ver.cur!.items[w.start + k] = x;
     return w;
   }
