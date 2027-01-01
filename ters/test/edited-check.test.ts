@@ -10,7 +10,7 @@ import { infer, inferEdited, type Info } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { checkOptions, loadProgram } from "../src/lang/load.ts";
 import { showIn } from "../src/lang/types.ts";
-import { parentOf, subtree, type Code, type Id, type Node, withNodes } from "../src/model.ts";
+import { nodesWhere, parentOf, subtree, type Code, type Id, type Node, withNodes } from "../src/model.ts";
 import type { Names } from "../src/presentation.ts";
 
 const libDefs = new Set(LIBRARY.code.defs);
@@ -105,4 +105,20 @@ test("what the check before said of a node of a definition checked again is said
   const whole = infer(next, names, undefined, opts);
   assert.ok([...(info.answered ?? [])].some((id) => !whole.answered?.has(id)), "the edit takes an answer away");
   assert.deepEqual(seen(next, edited!, names), seen(next, whole, names));
+});
+
+// Undo, where the pins changed in between (a definition with a hole keeps
+// its type as one), checks the program before the edit over the edited one,
+// which was made from it. Each was then read through the other, endlessly,
+// and the page stopped drawing (I4037).
+for (const [example, seed] of RUNS.slice(0, 2)) test(`${example}: an edit undone is checked over the edited program as from scratch`, () => {
+  const p = loadProgram(join(root, "examples", example)), names = p.pres.names;
+  const mine = p.code.defs.filter((d) => !libDefs.has(d) && p.code.nodes[d]?.kind === "def");
+  const r = random(seed), first = infer(p.code, names, undefined, checkOptions);
+  let next = edit(p.code, mine, r);
+  while (!inferEdited(p.code, next, names, first, checkOptions)) next = edit(p.code, mine, r);
+  const opts = { ...checkOptions }, back = inferEdited(next, p.code, names, infer(next, names, undefined, opts), opts);
+  assert.ok(back, "checked over the edited program");
+  assert.deepEqual(seen(p.code, back!, names), seen(p.code, first, names));
+  for (const code of [p.code, next]) assert.ok(nodesWhere(code, "every call, asked here only", (n) => n.kind === "call").length > 0);
 });

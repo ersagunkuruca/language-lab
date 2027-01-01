@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4036 | Deleting a definition opened the library's Console effect, which isn't in the program's list. The program's next definition in the list opens, or the one before it | (this PR) |
+| I4037 | The editor could stop drawing for good ("Maximum call stack size exceeded") after Undo and Redo where a definition kept its type beside a hole. Undo checks the older program over the newer, and each was then read through the other, endlessly | (this PR) |
+| I4036 | Deleting a definition opened the library's Console effect, which isn't in the program's list. The program's next definition in the list opens, or the one before it | #4830 |
 | I4035 | "Rename…" in the graph's and the text's menu puts the cursor in Name also while the Program tab is open at the side; before, it did nothing. The same for Enter on a selected number or hole | #4829 |
 | I4034 | The type a definition keeps while it has a hole ("Type kept") was lost by Undo then Redo, by filling the hole and undoing that, and by opening another program and coming back: `fall`'s distance went from Float64 m to any number, and the palette offered what would change the type. It comes back with each version, and stays while another program is open. Found by random runs of edits in the browser (seeds kept) | #4828 |
 | I4033 | "Not solved here · floor only runs forwards", said of Crew's input `floor` (a record), read as if it were about the library's `floor`, which does run backwards on exact numbers. It says "input floor can't be searched" | #4823 |
