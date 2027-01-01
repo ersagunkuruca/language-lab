@@ -8607,12 +8607,12 @@ cores, least of 2. Run it again with
 
 It takes about 25 minutes alone on the machine.
 
-**Five causes, sized by hand.** GR1 and GR5 are fixed; the others are next.
+**Five causes, sized by hand.** GR1, GR2 and GR5 are fixed; the others are next.
 
 | | Where | What grows | Now | By hand |
 |---|---|---|---|---|
 | GR1 | JavaScript | Records sent between workers go as columns (branches-rt.ts recordsAsColumns), and Arrays of numbers of one length are taken for records. They come back as plain records, and each read of one item then copies the whole Array | Mandelbrot at 3,200: 2.67 s; at 6,400: 19.6 s | 0.43 s; 1.40 s (with no workers: 0.89; 3.42). FIXED (I3033): 2.2 to 0.39 s; 14.0 to 1.1 s |
-| GR2 | JavaScript | A search for the first answer, shared with workers (sharedUntil), sends its inputs at every call. What sending costs is weighed for a `map` (shared) but not here. It also takes the whole list apart before it starts | Larder at 128 recipes: 11.3 s; Rebuild at 3,200 modules: 1.58 s | 0.29 s; 0.49 s (with no workers at all) |
+| GR2 | JavaScript | A search for the first answer, shared with workers (sharedUntil), sends its inputs at every call. What sending costs is weighed for a `map` (shared) but not here. It also takes the whole list apart before it starts | Larder at 128 recipes: 11.3 s; Rebuild at 3,200 modules: 1.58 s | 0.29 s; 0.49 s (with no workers at all). FIXED (I3034): 10.4 to 0.40 s; 1.27 to 0.63 s, and at 12,800 modules 28.9 to 8.0 s (6.0 with no workers) |
 | GR3 | all three | `simulated`'s clock (scalar.ts simBranches) goes over every action of a `together` at each step, for the soonest, and again to pick it | Quorum with 1,280 clients: 5.2 s natively, 91% of it there | about 0.5 s (the rest of its profile) |
 | GR4 | native | A finished action in `simulated` keeps the rest it last waited with, which holds the slots, which hold it: a ring that counting never frees. In real time nothing is kept, nor in any other program measured (25 of them end with 0 or 1 cells) | Quorum's 51,200 operations: 7.7 million cells, 395 MB | 264 MB with a finished action's rest let go; part of the ring is left, so less is possible |
 | GR5 | WebAssembly | Reading a JSON list takes a stack frame for each item, though SPEC 5.7 promises no stack limit | 4,000 items stop with "Maximum call stack size exceeded" in Node | natively and in JavaScript 40,000 are read. FIXED (I3032): see below |
