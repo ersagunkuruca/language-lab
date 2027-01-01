@@ -127,8 +127,12 @@ type Env = Map<Id, unknown>;
 interface Closure { k: "closure"; lambda: Id; env: Env; orig?: unknown; gradient?: true }
 // A builtin, a constructor (a variant with fields) or a projection (a field).
 interface Prim { k: "prim"; id: Id; orig?: unknown }
+// A function the program didn't make (crew's idle workers hold what each was
+// doing). It is carried as it is, equal only to itself: only calling it stops
+// the search, since there is no code to run backwards (I2063).
+interface Outside { k: "outside"; orig: unknown }
 interface DataT { tag: Id; fields: Term[] }
-export type Term = number | bigint | string | DataT | Closure | Prim | LVar;
+export type Term = number | bigint | string | DataT | Closure | Prim | Outside | LVar;
 
 const isData = (t: unknown): t is DataT => typeof t === "object" && t !== null && "tag" in t;
 const dataT = (tag: Id, fields: Term[] = []): DataT => ({ tag, fields });
@@ -159,7 +163,7 @@ function fromLeaf(x: unknown): Term {
     const m = (x as unknown as Record<symbol, { lambda?: Id; env?: Env; prim?: Id }>)[META];
     if (m?.lambda) return { k: "closure", lambda: m.lambda, env: m.env!, orig: x };
     if (m?.prim) return { k: "prim", id: m.prim, orig: x };
-    throw new OutsideFunction("this function came from outside the program, so it can't be looked inside");
+    return { k: "outside", orig: x };
   }
   if (typeof x === "number" && x - x !== 0) overflows = true;
   return x as Term;
@@ -469,6 +473,7 @@ function unify(a: Term, b: Term, s: State): State | null {
   // Functions are equal only when they are the same function.
   if ("k" in a && "k" in b && a.k === b.k) {
     if (a.k === "prim") return a.id === (b as Prim).id ? s : null;
+    if (a.k === "outside") return a.orig === (b as Outside).orig ? s : null;
     return a.lambda === (b as Closure).lambda && a.env === (b as Closure).env ? s : null;
   }
   return null;
@@ -2179,6 +2184,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   const fnOf = (t: Term): Fn | null => {
     if (typeof t !== "object" || t instanceof LVar || isData(t)) return null;
     if (t.k === "closure") return t.gradient ? null : { k: "lambda", id: t.lambda };
+    if (t.k === "outside") return null;
     const k = nodes[t.id]?.kind;
     return k === "builtin" || k === "variant" || k === "field" ? { k, id: t.id } : null;
   };
@@ -2763,6 +2769,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       return (s) => eq(out, next())(s);
     }
     if (typeof f !== "object" || isData(f)) throw new NotInvertible("calling something that isn't a function");
+    if (f.k === "outside") throw new OutsideFunction("this function came from outside the program, so it can't be looked inside");
     if (f.k === "closure" && f.gradient) {
       const g = f;
       return wait({
