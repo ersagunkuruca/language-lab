@@ -32,13 +32,19 @@ import { itemsOf } from "./std-values.ts";
 // does (Table below: Baker's shallow binding, "Shallow binding makes
 // functional arrays fast", 1991). A list kept by one holder only reads
 // its newest version, so each replace stays constant.
+//
+// The changes hang off the oldest version somebody still holds, so they are
+// counted (`notes`): at as many as the array has items, the newest version
+// gets a buffer of its own, which costs what the changes did, and an old
+// version keeps no more than it has items itself (I3020: an array whose
+// rest was taken once, before a loop, kept one for every later step).
 type Buffer = { items: unknown[]; lo: number; hi: number };
 // The newest version holds the buffer; an older one, the change from the
 // version after it: `slot` held `old`.
 // `shared`: another view was made on this version's buffer (a rest, a
 // push into its room), so it is never written in place (replaceOwned).
-type Version = { cur: Buffer | null; next: Version | null; slot: number; old: unknown; shared?: true };
-const versionOf = (b: Buffer): Version => ({ cur: b, next: null, slot: 0, old: undefined });
+type Version = { cur: Buffer | null; next: Version | null; slot: number; old: unknown; notes: number; shared?: true };
+const versionOf = (b: Buffer): Version => ({ cur: b, next: null, slot: 0, old: undefined, notes: 0 });
 function rerootArray(t: Version) {
   if (t.cur) return;
   const path: Version[] = [];
@@ -211,14 +217,21 @@ export const sliceOf = (a: ArrayValue, from: I.Int, count: I.Int): ArrayView => 
 // The item at position i replaced by x (C93c), or the array as it is
 // outside it, as `replace at` on a list: written into the buffer, and the
 // version given becomes the change back.
+const FEW = 16;
 export const replaceIn = (a: ArrayValue, i: I.Int, x: unknown): ArrayView => {
   const v = a instanceof ArrayView ? a : arrayView(a), k = typeof i === "number" ? i : Number(i);
   if (!(k >= 0 && k < v.n && Math.floor(k) === k)) return v;
   const t = v.ver;
   if (!t.cur) rerootArray(t);
   const b = t.cur!, slot = v.start + k, items = b.items;
+  // Changes enough to have paid for a copy: see the top.
+  if (t.notes >= v.n && t.notes >= FEW) {
+    const w = items instanceof Uint8Array && isByte(x) ? byteArray(items.slice(v.start, v.start + v.n)) : arrayOf(items, v.start, v.start + v.n);
+    w.ver.cur!.items[w.start + k] = x;
+    return w;
+  }
   // Views on the older version may reroot through this one.
-  const newest: Version = t.shared ? { cur: b, next: null, slot: 0, old: undefined, shared: true } : { cur: b, next: null, slot: 0, old: undefined };
+  const newest: Version = t.shared ? { cur: b, next: null, slot: 0, old: undefined, notes: t.notes + 1, shared: true } : { cur: b, next: null, slot: 0, old: undefined, notes: t.notes + 1 };
   t.cur = null; t.next = newest; t.slot = slot; t.old = items[slot];
   if (items instanceof Uint8Array && !isByte(x)) b.items = Array.from(items);
   b.items[slot] = x;
