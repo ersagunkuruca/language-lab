@@ -14,6 +14,7 @@ import { infer } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { base, loadProgram } from "../src/lang/load.ts";
 import { askAll } from "./backwards-questions.ts";
+import { session } from "./text-session.ts";
 import { analyzer, describeVerdict, type Fn, type Verdict } from "../src/lang/modes.ts";
 import { relate } from "../src/lang/relate.ts";
 import { makeRunner, toList, bool } from "../src/lang/run.ts";
@@ -309,4 +310,20 @@ test("an arm that can't be followed may answer, and a step that ends goes before
   assert.equal(said("smaller", ["0", "out"]), "ends, any number of answers");
   const sum = { text: "sum(keys of(put(m, x, 2)))", inputs: { m: "as map([(5, 1)])", x: "1" } };
   assert.deepEqual(askAll([sum]).wrong, []);
+});
+
+// I2059: the step that may not end was made so dear that sum waited for a
+// list that waited for x, and neither ran.
+test("a sum over a list another call makes finds what is in the list", () => {
+  const asked = [
+    ["sum(flat map([2, x, 1], (v) => [v]))", 7, 4], ["sum(flat map([1, x, 4], (v) => range(v)))", 9, 3],
+  ] as const;
+  for (const [text, out, x] of asked) {
+    const { s, fill } = session();
+    assert.doesNotMatch(fill("f", ["x"], text) ?? "", /^refused/);
+    const names = { ...LIBRARY.names, ...s.names }, q = s.code.defs.find((d) => names[d] === "f")!, [p] = get(s.code, get(s.code, q, "def").body!, "lambda").params;
+    let steps = 0, found: unknown;
+    for (const a of relate(s.code, q, { out }, { names, info: infer(s.code, names), spend: () => ++steps < 3000 })) { if (!a.residual.length) found = a.values[p]; break; }
+    assert.equal(found, x, text);
+  }
 });
