@@ -466,6 +466,13 @@ a search of its own must keep the order. The order is the reference
 implementation's rather than written out here, and may be stated as a rule
 later; a change to it is a change of meaning, made on this page.
 
+A stop (§8.4) met while a use runs: where every answer would have to go
+through it, as when the function stops on inputs it is given, it ends the
+run with its reason. On a way the search is only trying, that way has no
+answer: with `told(n) = if n = 0 then stop with("none") else n`, the n
+for 9 is 9. An engine may take a stop for the second kind once its search
+has tried more than one way (I2061).
+
 A program that doesn't care about the order says so by what it does with
 the answers (L427): `as set(all(…))`, `count(…)`, `sort(all(…))`, the least
 or the greatest of them, or whether there is one, are the same whatever

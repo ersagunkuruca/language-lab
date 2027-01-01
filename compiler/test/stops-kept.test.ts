@@ -48,9 +48,23 @@ const CASES: [kind: string, text: string][] = [
   ["I3026", "length(show(attempt(() => first(refused(z), else 5))))"],
   ["I3026", "length(show(attempt(() => length(keep(range(z + 2), (v0) => v0 < refused(z))))))"],
   ["I3026", "length(show(attempt(() => sum(map(keep([z, 4], (v0) => v0 < refused(z)), (q) => q + 1)))))"],
+  // The else of a first around something run backwards, whose Choice the
+  // check drops for what it is given.
+  ["I3027", "sum(map(range(z + 3), (v1) => first(inverse((v0) => v0 + 4, 9), else 5) + v1))"],
+  ["I3027", "sum(map(range(z + 3), (v1) => first(inverse((v0) => v0 + 4.0, 9.0), else 5.0)))"],
+  ["I3027", "first(inverse((v0) => v0 + compared(y), 9), else 5)"],
+  ["I3027", "map size(put(put(empty map, 1, (v1 = (q) => q + first(inverse((v0) => v0 + compared(y), 9), else length(ws)); v1(1) + v1(2))), 1, (z + 9)))"],
+  // The stand-in of an item read, where the list has no such item.
+  ["I3028", "item at([z, 4], 0, compared(y))"],
+  ["I3028", "item at(range(z + 3), 0, shown(y))"],
+  ["I3028", "sum(map(range(z + 3), (v) => item at(range(z + 3), v, compared(y))))"],
+  // An item replaced where the list has none.
+  ["I3029", "sum(map(numbered(range(z + 2)), (p) => if p.first = 7 then told(z) else p.second))"],
+  ["I3029", "sum(map(numbered(range(z + 2)), (p) => if p.first = 7 then compared(y) else p.second))"],
+  ["I3029", "sum(map(numbered(range(z)), (p) => if p.first = told(z) then 1 else p.second))"],
 ];
 
-test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023 to I3026)", { skip }, async () => {
+test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023 to I3029)", { skip }, async () => {
   // A program for each row: what a pass finds goes by all a program's cases.
   const differ: string[] = [];
   for (const id of new Set(CASES.map(([id]) => id))) differ.push(...await differing(CASES.filter(([of]) => of === id).map(([kind, text]) => ({ kind, text })), `kept, ${id}`));

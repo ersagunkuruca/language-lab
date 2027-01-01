@@ -56,7 +56,7 @@ import { call as ecall, evaluate as evaluateSolverExpr, num as enum_, show as es
 import type { Code, Id, NodeOf, Use } from "../model.ts";
 import type { Names } from "../presentation.ts";
 import { children, dependencies, nodeIds, nodesOver, ownerOfTypeParts, subtree, useTarget, type Call, isCall, bindsOf } from "../model.ts";
-import { derivativeLambda, gradientLambda } from "./derive.ts";
+import { derivativeLambda, gradientLambda, recordVariant } from "./derive.ts";
 import { fieldShapes, look, type TypeEnv } from "./nested.ts";
 import { B, impl } from "../prelude.ts";
 import { bool, close, DEF_VALUE, fromList, makeRunner, resolvedAlready, resolvedFor, resolvedKnown, META, equal as valueEqual, showValue, caseName, compareValues, variantOrder, ORDER_VALUES, type Data, type Shared, type Value } from "./run.ts";
@@ -68,8 +68,8 @@ import { LIBRARY } from "./library.ts";
 import { ownEffects } from "./pure-branches.ts";
 import { reachedFrom } from "./reached.ts";
 import { FLOAT32_VARIANT, fractionCase } from "./prelude-ids.ts";
-import { infer } from "./infer.ts";
-import { ABORT, ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARRAY_OPS, BYTES_V, DATE_V, INSTANT_V, MAP_V, OUTCOME_V, PAIR_V, SET_V, TIME_OF_DAY_V, TUPLES } from "./std.ts";
+import { implementationOf, infer } from "./infer.ts";
+import { ABORT, ABORT_OP, ALGEBRAIC_OPS, ALGEBRAIC_V, ARITH, ARITH_FIELD, ARRAY_OPS, BYTES_V, DATE_V, INSTANT_V, MAP_V, OUTCOME_V, PAIR_V, SET_V, TIME_OF_DAY_V, TUPLES } from "./std.ts";
 import { sortedBy, type ArrayValue } from "./array-view.ts";
 import { leftOver, letters, type Asked } from "./left-over.ts";
 import { nearestPoint } from "./nearest.ts";
@@ -85,6 +85,7 @@ import { CHOICE, DIVERGE, INT, NUMBER, type Type } from "./types.ts";
 import { around, aroundFraction, resultBounds, within, type Fractions, type Iv } from "./bounds.ts";
 import { Subst } from "./types.ts";
 import { fitsType } from "./values.ts";
+import { Aborted, noAnswer, overflowed } from "./run-values.ts";
 import { filled } from "./ports.ts";
 
 
@@ -126,8 +127,12 @@ type Env = Map<Id, unknown>;
 interface Closure { k: "closure"; lambda: Id; env: Env; orig?: unknown; gradient?: true }
 // A builtin, a constructor (a variant with fields) or a projection (a field).
 interface Prim { k: "prim"; id: Id; orig?: unknown }
+// A function the program didn't make (crew's idle workers hold what each was
+// doing). It is carried as it is, equal only to itself: only calling it stops
+// the search, since there is no code to run backwards (I2063).
+interface Outside { k: "outside"; orig: unknown }
 interface DataT { tag: Id; fields: Term[] }
-export type Term = number | bigint | string | DataT | Closure | Prim | LVar;
+export type Term = number | bigint | string | DataT | Closure | Prim | Outside | LVar;
 
 const isData = (t: unknown): t is DataT => typeof t === "object" && t !== null && "tag" in t;
 const dataT = (tag: Id, fields: Term[] = []): DataT => ({ tag, fields });
@@ -158,8 +163,9 @@ function fromLeaf(x: unknown): Term {
     const m = (x as unknown as Record<symbol, { lambda?: Id; env?: Env; prim?: Id }>)[META];
     if (m?.lambda) return { k: "closure", lambda: m.lambda, env: m.env!, orig: x };
     if (m?.prim) return { k: "prim", id: m.prim, orig: x };
-    throw new OutsideFunction("this function came from outside the program, so it can't be looked inside");
+    return { k: "outside", orig: x };
   }
+  if (typeof x === "number" && x - x !== 0) overflows = true;
   return x as Term;
 }
 // Whether a value holds such a function anywhere: what a caller was doing
@@ -178,6 +184,10 @@ export function holdsOutside(v: unknown): boolean {
   }
   return false;
 }
+// Whether any search has carried a Float64 too big to hold (SPEC 3.3): it
+// stops only where it is used, and is looked for only from then on (I2062).
+let overflows = false;
+const tooBig = (x: unknown) => typeof x === "number" && x - x !== 0;
 
 // ---------------------------------------------------------------- states
 
@@ -220,7 +230,8 @@ type Wait = { asked?: Asked } & (
 // gives the same answer, so as float64(x) + as float64(x) = 6.0 is one
 // unknown twice, as x + x is.
 interface Made { fn: Id; args: Term[]; out: Term; next?: Made }
-interface State { sub: Sub; eqs: Eq[]; waits: Wait[]; next: number; spend?: () => boolean; work?: () => boolean; asleep?: Asleep; read?: Reading; bounds?: Bound[]; counts?: LVar[]; made?: Made; spans?: Span[]; floats?: Marked; flops?: Flop; guessed?: Marked }
+// began: how often searches had gone two ways when this one began.
+interface State { began?: number; sub: Sub; eqs: Eq[]; waits: Wait[]; next: number; spend?: () => boolean; work?: () => boolean; asleep?: Asleep; read?: Reading; bounds?: Bound[]; counts?: LVar[]; made?: Made; spans?: Span[]; floats?: Marked; flops?: Flop; guessed?: Marked }
 // floats: the Float64s that are an Int's (as float64(n), both unknown),
 // which take only whole answers, exactly (I2054). flops: the Float64
 // operations run with an unknown in them, as they were. guessed: the
@@ -462,6 +473,7 @@ function unify(a: Term, b: Term, s: State): State | null {
   // Functions are equal only when they are the same function.
   if ("k" in a && "k" in b && a.k === b.k) {
     if (a.k === "prim") return a.id === (b as Prim).id ? s : null;
+    if (a.k === "outside") return a.orig === (b as Outside).orig ? s : null;
     return a.lambda === (b as Closure).lambda && a.env === (b as Closure).env ? s : null;
   }
   return null;
@@ -638,7 +650,7 @@ function bind(a: Stream, g: Goal): Stream {
     if (a === null) return null;
     if (typeof a === "function") return suspendBind(a, g);
     const s = a[0];
-    const r = deeper(() => g(s));
+    const r = deeper(() => { try { return g(s); } catch (e) { return stopped(e, s); } });
     const rest = a[1];
     if (r !== null) return mplus(r, () => bind(rest(), g));
     a = deeper(rest);
@@ -647,7 +659,15 @@ function bind(a: Stream, g: Goal): Stream {
 const succeed: Goal = unit;
 const failG: Goal = () => null;
 const conj = (...gs: Goal[]): Goal => (s) => gs.reduce<Stream>((st, g) => bind(st, g), unit(s));
-const disj = (...gs: Goal[]): Goal => (s) => gs.reduceRight<() => Stream>((rest, g) => () => mplus(g(s), rest), () => null)();
+// How often any search has gone two ways. One that hasn't since it began
+// (State.began) has only done what every answer needs, so a stop it meets
+// is the program's (I2061); after that, the way it is on has no answer.
+let splits = 0;
+const split = (a: () => Stream, b: () => Stream): Stream => { splits++; return mplus(tried(a), b); };
+const tried = (a: () => Stream): Stream => { try { return a(); } catch (e) { return stopped(e); } };
+// A stop (`stop with`, an overflow used: SPEC 7.4), where it was met.
+const stopped = (e: unknown, s?: State): null => { if (!(e instanceof Aborted) || (s && s.began === splits)) throw e; return null; };
+const disj = (...gs: Goal[]): Goal => (s) => (gs.length > 1 && splits++, gs).reduceRight<() => Stream>((rest, g) => () => mplus(gs.length > 1 ? tried(() => g(s)) : g(s), rest), () => null)();
 const eq = (a: Term, b: Term): Goal => (s) => { const t = unify(a, b, s); return t ? settle(t) : null; };
 
 // ---------------------------------------------------------------- constraints
@@ -773,7 +793,7 @@ function family(r: bigint, b: bigint, s: State, each: (x: bigint) => Goal): Stre
   const m = b < 0n ? -b : b, low = ((r % m) + m) % m;
   const next = (p: bigint, n: bigint): Stream => {
     if (s.spend && !s.spend()) return null;
-    return p <= -n ? mplus(each(p)(s), () => next(p + m, n)) : mplus(each(n)(s), () => next(p, n - m));
+    return p <= -n ? split(() => each(p)(s), () => next(p + m, n)) : split(() => each(n)(s), () => next(p, n - m));
   };
   return next(low, low - m);
 }
@@ -802,6 +822,7 @@ function bounding(t: Term, lo: bigint | undefined, hi: bigint | undefined, s: St
 // are (Ersagun's card, 12-01). Each Int tried spends a step of the run.
 function* boundsTried(st: State, open: (s: State, v?: LVar) => boolean): Generator<State> {
   if (!open(st)) { yield st; return; }
+  splits++;
   for (const b of [...(st.bounds ?? [])].reverse()) {
     const v = walk(b.v, st);
     // Only an unknown the answer shows, and nothing still waits to test,
@@ -906,6 +927,7 @@ const cutNext = (v: LVar, s: State): boolean => {
 };
 function* cutsTried(st: State): Generator<State> {
   if (!openCut(st)) { yield st; return; }
+  splits++;
   let more = true;
   function* from(s: State, empties: number): Generator<State> {
     const c = openCut(s);
@@ -1168,7 +1190,7 @@ function solveSome(s: State): Stream | undefined {
         const u = new LVar(+ports[0].slice(1)), fresh = near.fits.filter((v) => !tried.has(v));
         fresh.forEach((v) => tried.add(v));
         const left: State | null = near.unsure ? { ...s, eqs: s.eqs.map((e) => (numeric.includes(e) ? { ...e, open: true } : e)) } : null;
-        return mplus(disj(...fresh.map((v) => eq(u, v)))(s), () => (left ? mplus(settle(left), next) : next()));
+        return split(() => disj(...fresh.map((v) => eq(u, v)))(s), () => (left ? split(() => settle(left), next) : next()));
       }
       if (determined.some((x) => Math.abs(r.value.values[x] ?? 0) >= 1000)) { const f = past(); if (f && Math.abs(r.value.values[f.x] ?? 0) >= 1000) return next(); }
       let t: State | null = s;
@@ -1183,7 +1205,7 @@ function solveSome(s: State): Stream | undefined {
         t = t && unify(new LVar(+x.slice(1)), whole.has(x) ? intLit(n) : n, t);
         if (t && !whole.has(x)) t = { ...t, guessed: { v: new LVar(+x.slice(1)), next: t.guessed } };
       }
-      return t ? mplus(settle(t), next) : next();
+      return t ? split(() => settle(t), next) : next();
     };
     return next();
   }
@@ -1311,9 +1333,9 @@ function ofInt(s: State, u: LVar, w: OfWhole, take: (v: number, s: State) => Str
       if (s.spend && !s.spend()) return null;
       const plus = a && (!b || p <= q), v = wholeAt(plus ? p : -q);
       const rest = () => (plus ? next(p + 1n, q) : next(p, q + 1n));
-      return fitsWhole(w, v) ? mplus(take(v, again(w, v, s)), rest) : deeper(rest);
+      return fitsWhole(w, v) ? split(() => take(v, again(w, v, s)), rest) : deeper(rest);
     };
-    return () => (fitsWhole(w, 0) ? mplus(take(0, again(w, 0, s)), () => next(above[0], below[0])) : next(above[0], below[0]));
+    return () => (fitsWhole(w, 0) ? split(() => take(0, again(w, 0, s)), () => next(above[0], below[0])) : next(above[0], below[0]));
   }
   return null;
 }
@@ -2162,6 +2184,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   const fnOf = (t: Term): Fn | null => {
     if (typeof t !== "object" || t instanceof LVar || isData(t)) return null;
     if (t.k === "closure") return t.gradient ? null : { k: "lambda", id: t.lambda };
+    if (t.k === "outside") return null;
     const k = nodes[t.id]?.kind;
     return k === "builtin" || k === "variant" || k === "field" ? { k, id: t.id } : null;
   };
@@ -2511,7 +2534,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       if (!near) return holds(s);
       // Not found and not ruled out: unknown again, and said as left over.
       const open: Goal = (t) => { const [[y], u] = freshVars(t, 1); return wait({ k: "later", text: "a Float32", on: [y], ready: (v) => !(walk(y, v) instanceof LVar), then: holds })({ ...u, guessed: others(u, root!), sub: u.sub.set(root!.n, y) }); };
-      return mplus(disj(...near.fits.map((y): Goal => (t) => { const a = again(w, y, t); return settle({ ...a, guessed: others(a, root!), sub: a.sub.set(root!.n, y) }); }))(s), () => (near.unsure ? open(s) : null));
+      return split(() => disj(...near.fits.map((y): Goal => (t) => { const a = again(w, y, t); return settle({ ...a, guessed: others(a, root!), sub: a.sub.set(root!.n, y) }); }))(s), () => (near.unsure ? open(s) : null));
     };
   }
 
@@ -2746,6 +2769,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       return (s) => eq(out, next())(s);
     }
     if (typeof f !== "object" || isData(f)) throw new NotInvertible("calling something that isn't a function");
+    if (f.k === "outside") throw new OutsideFunction("this function came from outside the program, so it can't be looked inside");
     if (f.k === "closure" && f.gradient) {
       const g = f;
       return wait({
@@ -2841,7 +2865,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       return (s) => {
         const answer = spine(args[0], s) ? null : spine(out, s);
         if (!answer) return usual(s);
-        const from = (k: number): Stream => (k > answer.length ? null : mplus(conj(eq(args[0], list(answer.slice(0, k).reverse())), eq(args[1], list(answer.slice(k))))(s), () => from(k + 1)));
+        const from = (k: number): Stream => (k > answer.length ? null : split(() => conj(eq(args[0], list(answer.slice(0, k).reverse())), eq(args[1], list(answer.slice(k))))(s), () => from(k + 1)));
         return from(0);
       };
     }
@@ -2869,7 +2893,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           const taken = walk(o, st) instanceof LVar
             ? conj(apply(fn, [xs[i]], dataT(TRUE)), kept(i + 1, rest), eq(o, dataT(CONS, [xs[i], rest])))
             : conj(eq(o, dataT(CONS, [xs[i], rest])), apply(fn, [xs[i]], dataT(TRUE)), kept(i + 1, rest));
-          return mplus(taken(st2),
+          return split(() => taken(st2),
             () => conj(apply(fn, [xs[i]], dataT(FALSE)), kept(i + 1, o))(st));
         };
         return kept(0, out)(s);
@@ -2904,7 +2928,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         const runs = (i: number, from: number): Goal => (st) => {
           if (i === xs.length) return from === ys.length ? unit(st) : null;
           const cut = (n: number): Stream => (n > ys.length ? null
-            : mplus(conj(apply(fn, [xs[i]], list(ys.slice(from, n))), runs(i + 1, n))(st), () => cut(n + 1)));
+            : split(() => conj(apply(fn, [xs[i]], list(ys.slice(from, n))), runs(i + 1, n))(st), () => cut(n + 1)));
           return i === xs.length - 1 ? conj(apply(fn, [xs[i]], list(ys.slice(from))), runs(i + 1, ys.length))(st) : cut(from);
         };
         return runs(0, 0)(s);
@@ -2965,9 +2989,9 @@ export function interpreter(given: Code, opts: Options = {}) {
             const order = eq(args[0], list(taken.map((i) => answer[i] as Term)));
             if (args.length === 2) {
               const [[sorted], s1] = freshVars(s, 1);
-              return mplus(conj(order, apply(f, args, sorted), eq(sorted, out))(s1), then);
+              return split(() => conj(order, apply(f, args, sorted), eq(sorted, out))(s1), then);
             }
-            return mplus(conj(order, usual)(s), then);
+            return split(() => conj(order, usual)(s), then);
           }
           const tried = new Set<string>();
           const at = (i: number): Stream => {
@@ -3023,7 +3047,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         const length = spine(out, s)?.length;
         if (length === undefined) return usual(s);
         if (length > 0) return conj(eq(args[0], norm(BigInt(length)) as Term), usual)(s);
-        const from = (k: number): Stream => (k > PERIODS ? null : mplus(eq(args[0], norm(BigInt(-k)) as Term)(s), () => from(k + 1)));
+        const from = (k: number): Stream => (k > PERIODS ? null : split(() => eq(args[0], norm(BigInt(-k)) as Term)(s), () => from(k + 1)));
         return from(0);
       };
       return go;
@@ -3040,7 +3064,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (walk(out, s) instanceof LVar) return wait({ k: "later", text: "copies onto", on: [args[0], out], ready: (st) => !(walk(args[0], st) instanceof LVar) || !(walk(out, st) instanceof LVar), then: go })(s);
         const length = spine(out, s)?.length;
         if (length === undefined) return usual(s);
-        const from = (k: number): Stream => (k > length + PERIODS ? null : mplus(conj(eq(args[0], norm(BigInt(k <= length ? k : length - k)) as Term), usual)(s), () => from(k + 1)));
+        const from = (k: number): Stream => (k > length + PERIODS ? null : split(() => conj(eq(args[0], norm(BigInt(k <= length ? k : length - k)) as Term), usual)(s), () => from(k + 1)));
         return from(0);
       };
       return go;
@@ -3076,7 +3100,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (length === undefined) return usual(s);
         const places = Array.from({ length }, (_, i) => i);
         for (let k = 1; k <= PERIODS; k++) places.push(-k, length + k - 1);
-        const from = (i: number): Stream => (i >= places.length ? null : mplus(conj(eq(args[1], norm(BigInt(places[i])) as Term), usual)(s), () => from(i + 1)));
+        const from = (i: number): Stream => (i >= places.length ? null : split(() => conj(eq(args[1], norm(BigInt(places[i])) as Term), usual)(s), () => from(i + 1)));
         return from(0);
       };
     }
@@ -3096,7 +3120,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (all !== null && left === null && walk(out, s) instanceof LVar) {
           const rounds = Array.from({ length: PERIODS }, (_, k) => k + 1);
           const counts = [...Array.from({ length: all + 1 }, (_, k) => k), ...rounds.flatMap((k) => [-k, all + k])];
-          const from = (i: number): Stream => (i >= counts.length ? null : mplus(conj(eq(args[1], norm(BigInt(counts[i])) as Term), usual)(s), () => from(i + 1)));
+          const from = (i: number): Stream => (i >= counts.length ? null : split(() => conj(eq(args[1], norm(BigInt(counts[i])) as Term), usual)(s), () => from(i + 1)));
           return from(0);
         }
         if (all === null || left === null) return usual(s);
@@ -3108,7 +3132,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         else if (kept === 0) counts.push(0, ...rounds.map((k) => -k));
         else if (kept === all) counts.push(all, ...rounds.map((k) => all + k));
         else counts.push(kept);
-        const from = (i: number): Stream => (i >= counts.length ? null : mplus(conj(eq(args[1], norm(BigInt(counts[i])) as Term), usual)(s), () => from(i + 1)));
+        const from = (i: number): Stream => (i >= counts.length ? null : split(() => conj(eq(args[1], norm(BigInt(counts[i])) as Term), usual)(s), () => from(i + 1)));
         return from(0);
       };
     }
@@ -3177,8 +3201,8 @@ export function interpreter(given: Code, opts: Options = {}) {
               const place = (n: number, entries: [Term, number][], same: Goal[]): Stream => {
                 if (n === mine.length) return conj(...same, eq(out, dataT(MAP_V, [list(entries.map(([key, i]) => dataT(PAIR_V, [key, pairs[i] === undefined ? key : (pairs[i] as DataT).fields[1] as Term])))])), usual)(s);
                 const [p, i] = mine[n], u = p.fields[0] as Term;
-                const gap = (j: number): Stream => (j > entries.length ? null : mplus(place(n + 1, [...entries.slice(0, j), [u, i], ...entries.slice(j)], same), () => gap(j + 1)));
-                const one = (j: number): Stream => (j >= entries.length ? gap(0) : mplus(place(n + 1, entries.map((e, x): [Term, number] => (x === j ? [e[0], Math.max(e[1], i)] : e)), [...same, eq(u, entries[j][0])]), () => one(j + 1)));
+                const gap = (j: number): Stream => (j > entries.length ? null : split(() => place(n + 1, [...entries.slice(0, j), [u, i], ...entries.slice(j)], same), () => gap(j + 1)));
+                const one = (j: number): Stream => (j >= entries.length ? gap(0) : split(() => place(n + 1, entries.map((e, x): [Term, number] => (x === j ? [e[0], Math.max(e[1], i)] : e)), [...same, eq(u, entries[j][0])]), () => one(j + 1)));
                 return one(0);
               };
               return place(0, first, []);
@@ -3211,7 +3235,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (!(walk(args[1], s) instanceof LVar) || !isData(m) || m.tag !== MAP_V) return usual(s);
         const entries = pairsOf(m.fields[0], s);
         if (!entries) return usual(s);
-        const from = (i: number): Stream => (i >= entries.length ? null : mplus(conj(eq(args[1], entries[i].fields[0]), eq(out, entries[i].fields[1]))(s), () => from(i + 1)));
+        const from = (i: number): Stream => (i >= entries.length ? null : split(() => conj(eq(args[1], entries[i].fields[0]), eq(out, entries[i].fields[1]))(s), () => from(i + 1)));
         return from(0);
       });
     }
@@ -3227,7 +3251,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (!(walk(args[1], s) instanceof LVar) || !isData(set) || set.tag !== SET_V || !isData(o) || o.tag !== TRUE) return usual(s);
         const items = spine(set.fields[0], s);
         if (!items) return usual(s);
-        const from = (i: number): Stream => (i >= items.length ? null : mplus(eq(args[1], items[i])(s), () => from(i + 1)));
+        const from = (i: number): Stream => (i >= items.length ? null : split(() => eq(args[1], items[i])(s), () => from(i + 1)));
         return from(0);
       });
     }
@@ -3251,7 +3275,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (typeof t !== "string" || !(part instanceof LVar) || !isData(o) || o.tag !== TRUE) return usual(s);
         const cs = Array.from(t);
         const from = (n: number): Stream => (n > cs.length ? null
-          : mplus(eq(args[1], (starts ? cs.slice(0, n) : cs.slice(cs.length - n)).join(""))(s), () => from(n + 1)));
+          : split(() => eq(args[1], (starts ? cs.slice(0, n) : cs.slice(cs.length - n)).join(""))(s), () => from(n + 1)));
         return from(0);
       };
     }
@@ -3342,7 +3366,7 @@ export function interpreter(given: Code, opts: Options = {}) {
             if (seen.has(part)) continue;
             seen.add(part);
             const at = n, next = i + 1;
-            return mplus(eq(args[1], part)(s), () => from(at, next));
+            return split(() => eq(args[1], part)(s), () => from(at, next));
           }
           return null;
         };
@@ -3374,7 +3398,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (!(walk(args[1], s) instanceof LVar) || !isData(m) || m.tag !== MAP_V || !isData(o) || o.tag !== TRUE) return usual(s);
         const keys = pairsOf(m.fields[0], s)?.map((p) => p.fields[0]);
         if (!keys) return usual(s);
-        const from = (i: number): Stream => (i >= keys.length ? null : mplus(eq(args[1], keys[i])(s), () => from(i + 1)));
+        const from = (i: number): Stream => (i >= keys.length ? null : split(() => eq(args[1], keys[i])(s), () => from(i + 1)));
         return from(0);
       });
     }
@@ -3429,8 +3453,8 @@ export function interpreter(given: Code, opts: Options = {}) {
         const place = (i: number, items: Term[], same: Goal[]): Stream => {
           if (i === open.length) return conj(...same, eq(out, dataT(SET_V, [list(items)])), usual)(s);
           const u = open[i];
-          const gap = (j: number): Stream => (j > items.length ? null : mplus(place(i + 1, [...items.slice(0, j), u, ...items.slice(j)], same), () => gap(j + 1)));
-          const one = (j: number): Stream => (j >= items.length ? gap(0) : mplus(place(i + 1, items, [...same, eq(u, items[j])]), () => one(j + 1)));
+          const gap = (j: number): Stream => (j > items.length ? null : split(() => place(i + 1, [...items.slice(0, j), u, ...items.slice(j)], same), () => gap(j + 1)));
+          const one = (j: number): Stream => (j >= items.length ? gap(0) : split(() => place(i + 1, items, [...same, eq(u, items[j])]), () => one(j + 1)));
           return one(0);
         };
         return place(0, sorted, []);
@@ -3470,15 +3494,15 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (walk(args[1], s) instanceof LVar && walk(out, s) instanceof LVar && known(args[0], s) && isData(had) && had.tag === SET_V) {
           const items: Term[] = [], u = args[1];
           for (let d = deep(had.fields[0], s); isData(d) && d.tag === CONS; d = d.fields[1] as Term) items.push(d.fields[0] as Term);
-          const gap = (j: number): Stream => (j > items.length ? null : mplus(conj(eq(out, dataT(SET_V, [list([...items.slice(0, j), u, ...items.slice(j)])])), usual)(s), () => gap(j + 1)));
-          const one = (j: number): Stream => (j >= items.length ? gap(0) : mplus(conj(eq(u, items[j]), usual)(s), () => one(j + 1)));
+          const gap = (j: number): Stream => (j > items.length ? null : split(() => conj(eq(out, dataT(SET_V, [list([...items.slice(0, j), u, ...items.slice(j)])])), usual)(s), () => gap(j + 1)));
+          const one = (j: number): Stream => (j >= items.length ? gap(0) : split(() => conj(eq(u, items[j]), usual)(s), () => one(j + 1)));
           return one(0);
         }
         if (walk(args[1], s) instanceof LVar && !known(out, s)) return wait({ k: "later", text: "add item", on: [args[1], out], ready: (st) => !(walk(args[1], st) instanceof LVar) || known(out, st), then: go })(s);
         if (!(walk(args[1], s) instanceof LVar) || !known(args[0], s) || !known(out, s) || !isData(o) || o.tag !== SET_V) return usual(s);
         const held = spine(o.fields[0], s);
         if (!held) return usual(s);
-        const from = (i: number): Stream => (i >= held.length ? null : mplus(conj(eq(args[1], held[i]), usual)(s), () => from(i + 1)));
+        const from = (i: number): Stream => (i >= held.length ? null : split(() => conj(eq(args[1], held[i]), usual)(s), () => from(i + 1)));
         return from(0);
       };
       return go;
@@ -3529,7 +3553,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         const from = (i: number, chosen: Term[]): Stream => {
           if (i === got.length) return conj(eq(args[1], dataT(MAP_V, [list(chosen)])), usual)(s);
           const e = dataT(PAIR_V, [got[i][0], got[i][1]]);
-          return shared[i] ? mplus(from(i + 1, chosen), () => from(i + 1, [...chosen, e])) : from(i + 1, [...chosen, e]);
+          return shared[i] ? split(() => from(i + 1, chosen), () => from(i + 1, [...chosen, e])) : from(i + 1, [...chosen, e]);
         };
         return from(0, []);
       };
@@ -3687,7 +3711,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           // The day number of 1 January (days from civil, as day number's).
           const first = (year: bigint) => { const y = year - 1n, era = (y >= 0n ? y : y - 399n) / 400n, yoe = y - era * 400n; return era * 146097n + yoe * 365n + yoe / 4n - yoe / 100n + 306n - 719468n; };
           const y = BigInt(o), from = first(y), to = first(y + 1n);
-          const day = (n: bigint): Stream => (n >= to ? null : mplus(conj(apply({ k: "closure", lambda: dateOf, env: new Map() }, [norm(n) as Term], args[0]), usual)(s), () => day(n + 1n)));
+          const day = (n: bigint): Stream => (n >= to ? null : split(() => conj(apply({ k: "closure", lambda: dateOf, env: new Map() }, [norm(n) as Term], args[0]), usual)(s), () => day(n + 1n)));
           return day(from);
         },
       });
@@ -3937,6 +3961,26 @@ export function interpreter(given: Code, opts: Options = {}) {
   }
 
   function builtin(id: Id, args: Term[], out: Term, plain = false): Goal {
+    const g = reading(id, args, out, plain);
+    return (s) => {
+      if (!overflows || !args.some((a) => tooBig(walk(a, s)))) return g(s);
+      // + − · and ∞ / x carry it on; the rest that read a number use it. In
+      // a list or a record it isn't looked at. A way only tried ends where
+      // it is reckoned with again, so that Fibonacci numbers past the
+      // Float64s end a search; an answer that reckons with one and then
+      // drops it is missed.
+      const xs = args.map((a) => walk(a, s)), op = NUMERIC[id];
+      if (op === "add" || op === "sub" || op === "mul" || op === "neg" || op === "abs" || (op === "div" && !tooBig(xs[1]))) {
+        if (s.began !== splits) return null;
+        const o = walk(out, s);
+        return typeof o === "number" && !tooBig(o) || (op === "div" && xs[1] === 0) ? null : o instanceof LVar ? eq(o, NaN)(s) : unit(s);
+      }
+      const t = SIGS[id]?.(new Subst());
+      if (op || id === S.equal || id === COMPARE || (t?.t === "fn" && xs.some((x, i) => { const p = t.params[i]; return tooBig(x) && p?.t === "con" && p.id === NUMBER; }))) overflowed();
+      return g(s);
+    };
+  }
+  function reading(id: Id, args: Term[], out: Term, plain: boolean): Goal {
     const wait = waits(id, args, out);
     // An Int to a known whole power of 1 or more, the Int unknown: the
     // product written out is its equation, whole, as x · x's is, so
@@ -4025,7 +4069,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         const length = spine(out, s)?.length;
         if (length === undefined) return usual(s);
         if (length > 0) return conj(eq(args[0], norm(BigInt(length)) as Term), usual)(s);
-        const from = (k: number): Stream => (k > PERIODS ? null : mplus(eq(args[0], norm(BigInt(-k)) as Term)(s), () => from(k + 1)));
+        const from = (k: number): Stream => (k > PERIODS ? null : split(() => eq(args[0], norm(BigInt(-k)) as Term)(s), () => from(k + 1)));
         return from(0);
       };
     }
@@ -4065,7 +4109,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           const from = (k: number): Stream => (k < 0 ? null : both(big[k], () => from(k - 1)));
           const both = (v: bigint, rest: () => Stream): Stream => {
             const tries = [v, -v].filter(fits);
-            const go = (j: number): Stream => (j >= tries.length ? rest() : mplus(conj(eq(args[1], norm(tries[j]) as Term), usual)(s), () => go(j + 1)));
+            const go = (j: number): Stream => (j >= tries.length ? rest() : split(() => conj(eq(args[1], norm(tries[j]) as Term), usual)(s), () => go(j + 1)));
             return go(0);
           };
           return sizes(1n);
@@ -4090,9 +4134,9 @@ export function interpreter(given: Code, opts: Options = {}) {
             return conj(past, usual)({ ...t, eqs: [...t.eqs, sum] });
           };
           const next = (k: bigint): Stream => {
-            if (k > size) return mplus(beyond(true)(s), () => beyond(false)(s));
+            if (k > size) return split(() => beyond(true)(s), () => beyond(false)(s));
             if (s.spend && !s.spend()) return null;
-            return mplus(at(k)(s), () => mplus(at(-k)(s), () => next(k + 1n)));
+            return split(() => at(k)(s), () => split(() => at(-k)(s), () => next(k + 1n)));
           };
           return next(1n);
         }
@@ -4153,7 +4197,7 @@ export function interpreter(given: Code, opts: Options = {}) {
             for (;;) {
               if (s.spend && !s.spend()) return null;
               const later = n > 0n ? -n : 1n - n;
-              if ((n & k) === ov) return mplus(eq(unknown, norm(n) as Term)(s), () => next(later));
+              if ((n & k) === ov) return split(() => eq(unknown, norm(n) as Term)(s), () => next(later));
               n = later;
             }
           };
@@ -4167,7 +4211,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         const next = (sub: bigint): Stream => {
           if (s.spend && !s.spend()) return null;
           const later = up ? ((sub | ~k) + 1n) & k : (sub - 1n) & k;
-          return mplus(eq(unknown, norm(base | sub) as Term)(s), () => (sub === (up ? k : 0n) ? null : next(later)));
+          return split(() => eq(unknown, norm(base | sub) as Term)(s), () => (sub === (up ? k : 0n) ? null : next(later)));
         };
         return next(up ? 0n : k);
       };
@@ -4190,7 +4234,7 @@ export function interpreter(given: Code, opts: Options = {}) {
             const w = ofWhole(s, root), run = ofInt(s, root, w, (v, t) => self({ ...t, guessed: undefined, sub: t.sub.set(root.n, v) }));
                         if (run) return run();
             const near = wholesNear(w, o);
-            if (near) return mplus(disj(...near.fits.map((v): Goal => (t) => { const a = again(w, v, t); return self({ ...a, guessed: undefined, sub: a.sub.set(root.n, v) }); }))(s), () => (near.unsure ? wait({ k: "later", text: "a whole number", on: [args[0]], ready: (st) => !(walk(args[0], st) instanceof LVar), then: usual })(s) : null));
+            if (near) return split(() => disj(...near.fits.map((v): Goal => (t) => { const a = again(w, v, t); return self({ ...a, guessed: undefined, sub: a.sub.set(root.n, v) }); }))(s), () => (near.unsure ? wait({ k: "later", text: "a whole number", on: [args[0]], ready: (st) => !(walk(args[0], st) instanceof LVar), then: usual })(s) : null));
           }
         }
         if (!(x instanceof LVar) || typeof o !== "number" || !Number.isInteger(o)) {
@@ -4204,7 +4248,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           const up = fits(c + k), down = k > 0n && fits(c - k);
           if (!up && !down) return null;
           const here = [...(up ? [c + k] : []), ...(down ? [c - k] : [])];
-          return mplus(disj(...here.map((v) => eq(args[0], norm(v) as Term)))(s), () => next(k + 1n));
+          return split(() => disj(...here.map((v) => eq(args[0], norm(v) as Term)))(s), () => next(k + 1n));
         };
         return next(0n);
       };
@@ -4250,9 +4294,9 @@ export function interpreter(given: Code, opts: Options = {}) {
             return t ? conj(eq(out, norm(q) as Term), past, usual)(t) : null;
           };
           const next = (k: bigint): Stream => {
-            if (k > size) return mplus(beyond(true)(s), () => beyond(false)(s));
+            if (k > size) return split(() => beyond(true)(s), () => beyond(false)(s));
             if (s.spend && !s.spend()) return null;
-            return mplus(at(k)(s), () => mplus(at(-k)(s), () => next(k + 1n)));
+            return split(() => at(k)(s), () => split(() => at(-k)(s), () => next(k + 1n)));
           };
           return next(1n);
         }
@@ -4277,7 +4321,7 @@ export function interpreter(given: Code, opts: Options = {}) {
             if (s.spend && !s.spend()) return null;
             const takeUp = u && (!d || up <= down);
             const v = takeUp ? up : -down;
-            return mplus(conj(eq(args[1], norm(v) as Term), usual)(s), () => (takeUp ? next(up + 1n, down) : next(up, down + 1n)));
+            return split(() => conj(eq(args[1], norm(v) as Term), usual)(s), () => (takeUp ? next(up + 1n, down) : next(up, down + 1n)));
           };
           return next(pl, nl);
         }
@@ -4292,7 +4336,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           if (s.spend && !s.spend()) return null;
           const takeUp = down < lo || (up <= hi && (up < -down || (up === -down && turn)));
           const v = takeUp ? up : down;
-          return mplus(eq(args[0], norm(v) as Term)(s), () => (takeUp ? next(up + 1n, down, false) : next(up, down - 1n, true)));
+          return split(() => eq(args[0], norm(v) as Term)(s), () => (takeUp ? next(up + 1n, down, false) : next(up, down - 1n, true)));
         };
         return lo > 0n ? next(lo, lo - 1n, true) : hi < 0n ? next(hi + 1n, hi, true) : next(0n, -1n, true);
       };
@@ -4305,7 +4349,8 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (xs.every((x) => typeof x === "number")) {
           const f = op === "abs" ? Math.abs : (impl as Record<string, (...x: number[]) => number>)[op];
           const v = f(...(xs as number[]));
-          return Number.isFinite(v) ? eq(out, v)(s) : null;
+          if (!Number.isFinite(v)) { if (noAnswer(op, xs as number[])) return null; overflows = true; }
+          return eq(out, v)(s);
         }
         const es = args.map((a) => toExpr(a, s));
         const o = toExpr(out, s);
@@ -4560,7 +4605,7 @@ export function interpreter(given: Code, opts: Options = {}) {
               return eq(t, made)(s);
             }
             const options = pieces(i).flatMap((xs, n) => xs.map((x) => [x, n + 1] as const));
-            const next = (k: number): Stream => (k >= options.length ? null : mplus(at(i + options[k][1], made + options[k][0]), () => next(k + 1)));
+            const next = (k: number): Stream => (k >= options.length ? null : split(() => at(i + options[k][1], made + options[k][0]), () => next(k + 1)));
             return next(0);
           };
           return at(0, "");
@@ -4598,14 +4643,14 @@ export function interpreter(given: Code, opts: Options = {}) {
               if (i > length) return null;
               if (j > length) return both(i + 1, i + 1);
               const a = norm(BigInt(i)) as Term, b = norm(BigInt(j)) as Term;
-              return run(a, b) === want ? mplus(conj(eq(args[1], a), eq(args[2], b))(s), () => both(i, j + 1)) : both(i, j + 1);
+              return run(a, b) === want ? split(() => conj(eq(args[1], a), eq(args[2], b))(s), () => both(i, j + 1)) : both(i, j + 1);
             };
             return both(0, 0);
           }
           const from = (n: number): Stream => {
             if (n > length) return null;
             const place = norm(BigInt(n)) as Term, got = at === 1 ? run(place, args[2]) : run(args[1], place);
-            return got === want ? mplus(eq(args[at], place)(s), () => from(n + 1)) : from(n + 1);
+            return got === want ? split(() => eq(args[at], place)(s), () => from(n + 1)) : from(n + 1);
           };
           return from(0);
         },
@@ -4628,7 +4673,7 @@ export function interpreter(given: Code, opts: Options = {}) {
               if (seen.has(part)) continue;
               seen.add(part);
               const at = n, next = i + 1;
-              return mplus(conj(eq(args[1], part), disj(...forward(t, part).map((v) => eq(out, fromValue(v)))))(s), () => from(at, next));
+              return split(() => conj(eq(args[1], part), disj(...forward(t, part).map((v) => eq(out, fromValue(v)))))(s), () => from(at, next));
             }
             return null;
           };
@@ -4853,7 +4898,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
     // Each builtin either has a reading above or says here why it has none
     // (compiler/test/builtins.test.ts checks every one).
-    if (id === S.stop) throw new NotInvertible(`${stdNames[id] ?? id} stops the program: there is no answer to run backwards from`);
+    if (id === S.stop) return (s) => { const why = walk(args[0], s); if (typeof why === "string") throw new Aborted(why); return null; };
     if (WORLD_OPS.has(id)) throw new NotInvertible(`${stdNames[id] ?? id} touches the world (the console, files): that can't be undone, and a search would do it once per guess`);
     if (id === S.supports) throw new NotInvertible(`${stdNames[id] ?? id} asks about the platform the program runs on, answered before it runs: it relates no values`);
     if (CELL_IDS.has(id)) throw new NotInvertible(`${stdNames[id] ?? id} works on cells, the runtime's state, which only runs forward`);
@@ -5202,25 +5247,42 @@ function keysBeside(t: Term): [Term, Term][] {
 // when a whole literal gave it, arith.ts): `total price(net, rate) = net ·
 // (1 + rate)` is Int's. Given a number that isn't whole (rate 0.2) at a
 // port of that type, it runs as a caller at Float64 would have it: its
-// copy at Float64, whose ports are the function's own in order (I227).
+// copy at Float64, whose ports are the function's own in order (I227). So
+// given a body whose place is a vector, at vectors (I2060).
 // Null when it runs as it is.
 function atGivenNumbers(code: Code, fn: Id, known: Record<string, unknown>, opts: Options): { code: Code; info: ReturnType<typeof infer>; fn: Id; ports: Map<string, string> } | null {
   const own = lambdaOf(code, fn);
   const fraction = (v: unknown) => typeof v === "number" && !Number.isInteger(v);
-  if (!own || !Object.values(known).some(fraction)) return null;
+  const kind = (v: unknown) => fraction(v) || (typeof v === "object" && v !== null && "tag" in v);
+  if (!own || !Object.values(known).some(kind)) return null;
   const info = opts.info ?? infer(code);
   const sc = info.schemes.get(fn), t = sc && info.subst.resolve(sc.type);
   // Compared too (tiles' apart, how far from 0): its own list (I4020).
   const numbers = [...(sc?.arith ?? []), ...(sc?.ordered ?? []), ...(sc?.less ?? [])];
   if (!numbers.length || t?.t !== "fn") return null;
-  const float = new Set<number>();
-  // Not one a decimal gave: left open that is an exact fraction (L299),
-  // which holds the number given as it is (L299b).
-  const at = (ty: Type | undefined, v: unknown) => { const r = ty && info.subst.resolve(ty); if (r?.t === "var" && numbers.includes(r.v) && !sc!.decimal?.includes(r.v) && fraction(v)) float.add(r.v); };
-  own.params.forEach((p, i) => at(t.params[i], known[p]));
-  at(t.ret, known.out);
-  if (!float.size) return null;
-  const r = resolveArithmetic(code, info, opts.names ?? {}, undefined, { def: fn, float: [...float] });
+  const at = new Map<number, Type>(), float64: Type = { t: "con", id: NUMBER, args: [] };
+  const isNumber = (x: unknown) => typeof x === "number" || typeof x === "bigint";
+  const stands = (v: number, x: Value) => {
+    // Not one a decimal gave: left open that is an exact fraction (L299),
+    // which holds the number given as it is (L299b).
+    if (!numbers.includes(v) || sc!.decimal?.includes(v)) return;
+    if (fraction(x)) { if (!at.has(v)) at.set(v, float64); return; }
+    // A number with parts (I2060): a type with an arithmetic of its own (a
+    // Complex), or a record of Float64s, which has Float64's part by part
+    // (a vector, a pair). A function over an interface runs as its uses'
+    // copies (atGivenTypes).
+    if (typeof x !== "object" || x === null || !("tag" in x) || sc!.needs?.length || !sc!.arith?.includes(v)) return;
+    const { tag, fields } = x as Data, id = ownerOfTypeParts(code).get(tag), def = id && code.nodes[id], td = def && def.kind === "def" && def.body ? code.nodes[def.body] : null;
+    if (!id || td?.kind !== "typedef") return;
+    const type: Type = { t: "con", id, args: td.params.map(() => float64) };
+    const own = !td.params.length && implementationOf(info, ARITH_FIELD[ARITH.add].iface, type);
+    if (own || (fields.every(isNumber) && recordVariant(code, id))) at.set(v, type);
+  };
+  const look = (v: unknown, ty: Type | undefined) => { if (v !== undefined && ty) fitsType(v as Value, ty, code, (x) => info.subst.resolve(x), stands); };
+  own.params.forEach((p, i) => look(known[p], t.params[i]));
+  look(known.out, t.ret);
+  if (!at.size) return null;
+  const r = resolveArithmetic(code, info, opts.names ?? {}, undefined, { def: fn, at });
   if (!r.wanted || r.wanted === fn) return null;
   const copy = r.code.nodes[r.code.nodes[r.wanted]?.kind === "def" ? (r.code.nodes[r.wanted] as NodeOf<"def">).body ?? "" : ""];
   if (copy?.kind !== "lambda") return null;
@@ -5319,7 +5381,7 @@ export function* relate(code: Code, fn: Id, known: Record<string, unknown>, opts
   };
   const at: Record<string, Term> = Object.fromEntries(Object.entries(known).map(([k, v]) => [k, given(exact(k, v))]));
   const read: Reading | undefined = opts.stuck && typeof known.out === "string" ? { text: known.out, at: 0, expected: new Set(), found: new Map() } : undefined;
-  const start: State = { sub: new Sub(), eqs: [], waits: [], next: 0, spend: opts.spend, work: opts.work, read };
+  const start: State = { began: splits, sub: new Sub(), eqs: [], waits: [], next: 0, spend: opts.spend, work: opts.work, read };
   const ports = portsOf(code, fn, Object.keys(known));
   let answers = 0;
   const [vs, s] = freshVars(start, ports.length);
