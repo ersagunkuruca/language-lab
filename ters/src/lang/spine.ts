@@ -101,19 +101,20 @@ function through(summary: Size, args: Size[]): Size {
   };
 }
 
-// What two cases' values both are.
+// What two cases' values both are. (A case built with an input too many or
+// too few is an error the checker says; only the fields both have count.)
 function meet(a: Size, b: Size, n: number): Size {
   if (a.top) return b;
   if (b.top) return a;
   const at = (s: Size, i: number): boolean | undefined => s.le.has(i) ? s.le.get(i) : s.one ? false : undefined;
   const le = new Map<number, boolean>();
   for (let i = 0; i < n; i++) { const x = at(a, i), y = at(b, i); if (x !== undefined && y !== undefined) le.set(i, x && y); }
-  const of = a.of && b.of && a.of.variant === b.of.variant ? { variant: a.of.variant, fields: a.of.fields.map((f, k) => meet(f, b.of!.fields[k], n)) } : undefined;
+  const of = a.of && b.of && a.of.variant === b.of.variant ? { variant: a.of.variant, fields: a.of.fields.slice(0, b.of.fields.length).map((f, k) => meet(f, b.of!.fields[k], n)) } : undefined;
   return { le, ...(a.one && b.one ? { one: true } : {}), ...(of ? { of } : {}) };
 }
 const same = (a: Size, b: Size): boolean =>
   !!a.top === !!b.top && !!a.one === !!b.one && a.le.size === b.le.size && [...a.le].every(([i, s]) => b.le.get(i) === s)
-  && (!a.of ? !b.of : !!b.of && a.of.variant === b.of.variant && a.of.fields.every((f, k) => same(f, b.of!.fields[k])));
+  && (!a.of ? !b.of : !!b.of && a.of.variant === b.of.variant && a.of.fields.length === b.of.fields.length && a.of.fields.every((f, k) => same(f, b.of!.fields[k])));
 
 // Reading a function's body for sizes. `self`: what a call to the
 // definition being summarized gives (its summary so far); `onCall`: each

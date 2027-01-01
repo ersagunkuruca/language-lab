@@ -543,6 +543,7 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
     const n = nodes[id];
     if (n.kind === "ref") {
       const t = nodes[letNamed(n.target) ?? n.target];
+      if (!t) return null; // points at nothing, which the checker says
       if (t.kind === "def" || t.kind === "builtin" || t.kind === "variant" || t.kind === "field") return { k: t.kind, id: t.id };
       return ctx.fns.get(slot(n.target)) ?? null;
     }
@@ -810,7 +811,7 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
         case "lit": out.push(given(id, `${JSON.stringify(n.value)}`)); return;
         case "ref": {
           const t = nodes[n.target];
-          if (t.kind !== "binder") out.push(given(id, nm(n.target)));
+          if (t?.kind !== "binder") out.push(given(id, nm(n.target)));
           return;
         }
         case "lambda": out.push(closure(id)); return;
