@@ -7738,6 +7738,12 @@ those timed don't change. Larder's build stops with an error in `model.ts`
 when it is added this simply, so it needs care with the order of the steps.
 With it in, Sheet natively takes 0.19 s with its Lists as arrays, 1.8x.
 
+*Fixed (I3022):* native and WebAssembly builds do the same lifting. Larder's
+build stopped because the trial cut the program down to what it reaches
+first; now the whole program is kept and only what `main` reaches is looked
+at. Planning it showed that the JavaScript lifting could stop a program that
+should have gone on, when the loop had no items (I3021).
+
 ## Every benchmark again (2026-12-27)
 
 Each `compiler/gaps/bench-*.ts` run once, one after another with nothing
@@ -8502,6 +8508,36 @@ After both, at 2,000,000 messages, median of 5 (Blood wasn't run again):
 | Ters in WebAssembly | 2.9 s | 2.60 s |
 
 Ters native is now 11 times slower than the C and 9 times slower than Blood.
+
+**Both programs again, and the end of this round (2027-01-01).** The machine
+was slower than on 12-30, so these are to be read across, not against the
+tables above: the order book ran the very same number of instructions as
+after I2036. Blood wasn't run. One core, least of 7 to 15:
+
+| | Ters | Ters after I2055 | C by hand |
+|---|---|---|---|
+| order book, 2,000,000 messages | 1.46 s | 1.21 s | 0.10 s |
+| related posts, 20,000 posts | 2.53 s | the same | 0.49 s |
+
+- **OB6: a book taken out of a pair was lent (I2055, done).** `left over` is
+  given a book and a number and changes the book. C lent it the pair, as it
+  does a record that is only read, so its caller still held the book and the
+  tree was copied at each message: 628,000 of the 1.3 million cells made at
+  200,000 messages. C already handed over a record whose own field is a Map
+  or an array. Now it does so too where the field is a record holding one.
+  15% fewer instructions, 16% less time on one core and 19% on four. Of 128
+  programs 6 more compile differently. They print the same, and those that
+  run long enough to time (greenhouse, scan and mnist) run as many
+  instructions as before. Counting
+  trees kept as plain data in the same way made the order book 3% slower, so
+  it isn't done.
+- **RP10 and RP11 again.** With both loops made twice by hand related posts
+  takes 1.89 s, 26% less, on one core and on four. Still not built, for the
+  reason above: only related posts and fannkuch gain.
+- Nothing else that can be taken out by hand gives a tenth. What is left over
+  the C is the trees' nodes, where the C has arrays by price, and Ints of any
+  size: taking every one to be small is worth about 10 to 20% more on each
+  program, and can't be proven.
 
 All of it by hand: native 0.99 to 0.63 s, JavaScript 2.9 to 1.4 s. What is
 left natively, against 0.22 s in C++, isn't one cause. About a quarter is

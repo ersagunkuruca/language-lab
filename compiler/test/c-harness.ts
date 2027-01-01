@@ -85,6 +85,20 @@ export const raced = (c: string, args: string[] = []): string[] | null => {
   if (/FATAL: ThreadSanitizer/.test(r.stderr)) return null;
   return [...new Set([...r.stderr.matchAll(/^SUMMARY: ThreadSanitizer: (.*)$/gm)].map((m) => m[1]))];
 };
+// The program built with the address sanitizer and run on four threads: what
+// it says of a cell used after it is freed, and the cells still live at the
+// end, which its leak checker can't tell where old memory of the stack still
+// points at them. Null where there is no sanitizer.
+export const freed = (c: string): { said: string; live: number } | null => {
+  const src = join(dir, `a${builds}.c`), exe = join(dir, `a${builds++}`);
+  const told = c.replace(/(static void \*lab_run\([\s\S]*?)(\n  return 0;\n\})/, `$1\n  fprintf(stderr, "live %lld\\n", (long long)(lab_live + lab_pool_live));$2`);
+  if (told === c) throw new Error("no lab_run to count the cells at the end of");
+  writeFileSync(src, told);
+  if (spawnSync(cc, [...CFLAGS, "-O1", "-g", "-pthread", "-fsanitize=address,undefined", "-w", "-o", exe, src, "-lm"]).status !== 0) return null;
+  const r = spawnSync(exe, [], { env: { ...process.env, TERS_WORKERS: "3", ASAN_OPTIONS: "detect_leaks=0" }, encoding: "utf8", maxBuffer: 1 << 28 });
+  const live = /^live (-?\d+)$/m.exec(r.stderr);
+  return { said: [...r.stderr.matchAll(/^SUMMARY: (.*)$|runtime error: (.*)$/gm)].map((m) => m[1] ?? m[2]).join("\n"), live: live ? Number(live[1]) : NaN };
+};
 // sin, cos and the rest are fdlibm's here, the same bits as the evaluator's
 // (Node's Math), so a test can compare to the bit; the platform's libm,
 // within a few ulp (C144), is checked by c.test.ts on its own.
