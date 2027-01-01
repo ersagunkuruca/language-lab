@@ -1115,6 +1115,31 @@ async function fieldsTyped() {
   await p.close();
 }
 
+// An if is a row of its own, found by the words people type for it (I4043).
+async function ifOffered() {
+  where = "an if from the list";
+  const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  for (const q of ["if", "if then", "if then else", "condition", "ternary"]) {
+    await p.locator("#f-query").fill(q); await p.waitForTimeout(600);
+    const first = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
+    if (first !== "if □ then □ else □") errors.push(`${where}: ${q} finds ${first} first`);
+  }
+  await p.locator("#f-query").fill("if"); await p.waitForTimeout(600);
+  await p.locator("#f-query").press("Enter");
+  const text = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
+  if (!/if □(?: ?Bool)? then □\S* else □/.test(text)) errors.push(`${where}: if and Enter gave ${text}`);
+  for (const t of ["1 = 2", "3", "4"]) {
+    await p.locator("#f-query").fill(t); await p.waitForTimeout(600);
+    await p.locator("#f-query").press("Enter");
+  }
+  const done = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
+  if (!done.includes("if 1 = 2 then 3 else 4")) errors.push(`${where}: filled in order it reads ${done}`);
+  await p.close();
+}
+
 // A function that gives back a function, folded: by its ▾, and where a value
 // added in it makes the graph deep enough to fold it. Nothing was drawn (I4038).
 async function functionGivenFolded() {
@@ -1394,11 +1419,11 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, ifOffered, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "functionGivenFolded", "groupedThenRemoved"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "ifOffered", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];

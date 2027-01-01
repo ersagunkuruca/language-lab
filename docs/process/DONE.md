@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4044 | Adding a case's fields took five gestures each: Enter in New field did nothing, the field added was selected in the case's place, and a name half typed moved to the next case picked. Enter adds the field and the cursor stays for the next one, as New case does | (this PR) |
+| I4043 | An `if` couldn't be found in the list of what fits a hole: it was `match □ · Bool`, and typing if and Enter took first of array if any. It is a row of its own, `if □ then □ else □`, found by if, then, else, condition and ternary; case, switch and when find the matches | (this PR) |
+| I4044 | Adding a case's fields took five gestures each: Enter in New field did nothing, the field added was selected in the case's place, and a name half typed moved to the next case picked. Enter adds the field and the cursor stays for the next one, as New case does | #4849 |
 | I4042 | Writing a program from nothing, what was typed went nowhere, though a hole was selected: after + New program (where Enter made another program), after Create, after Undo (which also left no hole selected) and after a row clicked. The cursor is now in the Fill box after each, and a letter typed with a hole selected goes there. Choosing a kind in New definition keeps the cursor in Name | #4848 |
 | I4041 | Deleting a match left its cases behind in the code; throwing one's loose body away then left a case naming nothing, and at the next reload an edited example came back as shipped, every edit gone. Delete takes the cases along, and a saved example is judged only by what its definitions reach | #4846 |
 | I4040 | The list of what fits a hole offered loose parts as definitions to call, by their numbers (`_2(□)`). They are left out: a loose part is wired in where it lies | #4845 |
