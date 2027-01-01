@@ -2286,6 +2286,7 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
   // would only say so after the fact. Its values still show, the first
   // answer's.
   const choice = action && needsHandling(z).includes(CHOICE);
+  let panel: HTMLElement | null = null;
   // A page's main is the page: it is running above, and printing what it
   // gives back would only show the page's insides.
   if (action && !errorsIn(info) && !holesIn(info) && pageMain(ownDefs(), info, pres().names) === ui.def) {
@@ -2330,7 +2331,7 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
     // per guess: say so, instead of a panel that can only fail.
     const effs = z.eff.effs.filter((e) => WORLD.includes(e)).map((e) => pres().names[e] ?? e).join(" and ");
     box.append(h("p", { class: "hint", title: `It performs ${effs}, which can't be undone: it runs forwards where it's called` }, `Forwards only · performs ${effs}`));
-  } else if (z?.t === "fn") box.append(backwardsPanel(namer, info));
+  } else if (z?.t === "fn") box.append(panel = backwardsPanel(namer, info));
   // Values on the wires: a function shows them for the values above; an
   // action, once you ask (it may take a while, and its printing is left out).
   const ex = givenOf(ui.def);
@@ -2349,7 +2350,8 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
   // Nor is a run on values you didn't give: they're only a starting point.
   // Nor the graph's own time limit (E207): Run main runs it in full. Nor
   // standard input, which a page hasn't (calc's main reads it, E211).
-  if (tr?.error) box.append(tr.error.message === "reached a hole"
+  // Nor is one that Run has just said, by the input's name (I9101).
+  if (tr?.error && !(tr.error.message === UNREAD && panel?.querySelector("[data-unread]"))) box.append(tr.error.message === "reached a hole"
     ? h("p", { class: "hint", title: "Values show once the holes on their way are filled" }, "No values · holes on the way")
     : tr.error.message === WORKING ? h("p", { class: "hint", title: "It runs longer than the graph's first look, so it's run off the editor's thread" }, "Values · working them out…")
     : !givenOf(ui.def) || LIMIT.test(tr.error.message) || /the graph waits|has no standard input/.test(tr.error.message) ? h("p", { class: "hint" }, `No values · ${tr.error.message}`)
@@ -2386,6 +2388,7 @@ const quietWorld = () => browserWorld(localStorage, titleOf(doc), { log: () => {
 
 // The run on the examples, once per version of the code and examples.
 const traces = new WeakMap<Code, Map<string, Trace>>();
+const UNREAD = "a value doesn't read as one";
 // The inputs the graph shows values for: the values given, and for the
 // ports solved for, the first answer. None until every input has one.
 function traceInputs(info: T.Info): string[] | null {
@@ -2483,7 +2486,7 @@ function traced(info: T.Info): Trace | null {
     const code = doc.code, def = ui.def, map = m;
     // The worker's values, when they come, for this version of the code.
     const later = (tr: Trace) => { map.set(key, tr); if (doc.code === code && ui.def === def) render(); };
-    m.set(key, args.some((a) => "error" in a) ? { values: new Map(), error: { id: ui.def, message: "a value doesn't read as one" } }
+    m.set(key, args.some((a) => "error" in a) ? { values: new Map(), error: { id: ui.def, message: UNREAD } }
       : boundedTrace(info, args.map((a) => (a as { value: Value }).value), later));
   }
   return m.get(key)!;

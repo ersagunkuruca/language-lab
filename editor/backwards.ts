@@ -386,7 +386,7 @@ export function backwards(host: BackHost) {
       if (part !== undefined) box.append(htmlPart(part, namer.name(ui.def)));
     }
     if (missing.length) box.append(h("p", { class: "status-line" }, `Give ${missing.map((k) => k === "out" ? "the result" : portName(k)).join(", ")} a value, or untick ${missing.length === 1 ? "it" : "them"} to solve for ${missing.length === 1 ? "it" : "them"}.`));
-    else if (r.error) box.append(LIMIT.test(r.error) ? h("p", { class: "hint" }, `Doesn't run backwards · ${r.error}`) : h("p", { class: "status-line bad" }, r.error));
+    else if (r.error) box.append(LIMIT.test(r.error) ? h("p", { class: "hint" }, `Doesn't run backwards · ${r.error}`) : h("p", { class: "status-line bad", "data-unread": r.unread ? "" : undefined }, r.error));
     else if (r.cut) box.append(h("p", { class: "status-line" }, r.answers.length ? "Looking for more… " : "Searching… ",
       h("button", { class: "btn", type: "button", "data-act": "stop-search", title: "Keep what it has found so far" }, "Stop")));
     else if (r.deep && !r.answers.length) box.append(h("p", { class: "hint", title: "The search goes deeper than it can here" }, "Not solved here · too deep for the search"));
