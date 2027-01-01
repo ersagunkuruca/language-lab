@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { call } from "../../ters/mcp/server.ts";
 import { wasiImportsSource } from "../src/wasi-imports.ts";
-import { raced, skip } from "./c-harness.ts";
+import { freed, raced, skip } from "./c-harness.ts";
 
 const ters = join(import.meta.dirname, "../../ters/cli/ters.ts"), at = join(import.meta.dirname, "assumed"), node = process.execPath;
 // On four threads (threads*.txt), however few cores there are.
@@ -90,6 +90,12 @@ process.exitCode = w.start(new WebAssembly.Instance(await WebAssembly.compile(re
       if (name !== "stops") assert.ok(!want.includes("[stopped]") && want.length > 20, `the evaluator: ${want}`);
       targets.forEach(([how], i) => assert.equal(got[i], want, how));
       if (name.startsWith("threads")) assert.deepEqual(raced(readFileSync(out("exe.c"), "utf8")) ?? [], []);
+      if (name === "threads-handed") {
+        const c = readFileSync(out("exe.c"), "utf8"), lent = (f: string) => c.includes(` lab_${f}_b(`);
+        assert.deepEqual(freed(c) ?? { said: "", live: 0 }, { said: "", live: 0 });
+        // Handed the pair, each of these may change what it takes out in place; one that only reads is lent it.
+        assert.deepEqual(["left_over", "bids_of", "slots_of", "deep", "one", "count_of"].filter(lent), ["count_of"]);
+      }
       rmSync(top, { recursive: true, force: true });
     });
   }

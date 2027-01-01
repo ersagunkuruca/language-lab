@@ -1,0 +1,37 @@
+# A record with a Map or an array in it, taken out of an input, is handed over and not lent: the
+# same pair or book kept by the caller, a closure, a list, a Map or the other threads, and only one
+# part of it taken (I2055).
+
+type Book = book(bids: Map (Int, Int) Int, live: Map Int Text, slots: Array Int, n: Int)
+type Desk = desk(now: Book, old: Book, name: Text)
+type Asked = asked(desk: Desk, by: Int)
+zero(arguments) = length(join all(arguments, ""))
+added(b, k, x) = book(put(b.bids, tuple(k, x), x), put(b.live, k, show(x)), replace in array(b.slots, remainder(k, 4), x), b.n + 1)
+opened(i, n, b) = if i = n then b else opened(i + 1, n, added(b, i * 7, i + 100))
+# The book out of a pair, and changed: what the order book's `left over` does.
+left over(p, x) = if p.second < 1 then p.first else added(p.first, p.second, x)
+# One part only: a Map, the array, the number, or nothing that is counted.
+bids of(p, x) = put(p.first.bids, tuple(x, 0), x)
+slots of(p, x) = b = p.first; replace in array(b.slots, 1, x)
+count of(p) = p.first.n + p.second
+# Two steps down, and one record given back in another.
+turned(d, x) = desk(added(d.now, x, 1), d.now, d.name ++ "'")
+undone(d) = desk(d.old, d.now, d.name)
+deep(q, x) = d = q.desk; b = d.now; put(b.live, x, d.name)
+went(d, i) = if i = 0 then d else went(if remainder(i, 3) = 0 then undone(d) else turned(d, i), i - 1)
+part(b) = first(value at(b.bids, tuple(7, 101)), else 0 - 1) * 3 + first(value at(b.bids, tuple(5, 9)), else 0 - 2) + map size(b.bids) * 11 + length(first(value at(b.live, 5), else "")) + first(item at(b.slots, 1), else 0 - 3) + b.n * 1009
+told(b) = show(part(b)) ++ ":" ++ show(map size(b.live)) ++ ":" ++ show(b.slots)
+told desk(d) = told(d.now) ++ "|" ++ told(d.old) ++ "|" ++ d.name
+# The caller reads the pair again, or the book that is in it.
+kept pair(b, x) = p = tuple(b, 5); c = left over(p, x); told(c) ++ " " ++ told(p.first) ++ " " ++ show(p.second)
+kept book(b, x) = c = left over(tuple(b, 5), x); told(c) ++ " " ++ told(b)
+not kept(z, x) = told(left over(tuple(opened(z, 5, book(empty map, empty map, array of([0, 1, 2, 3]), 0)), 5), x))
+held in closure(b, x) = p = tuple(b, 5); f = (y) => told(left over(p, y)); f(x) ++ " " ++ f(x + 1) ++ " " ++ told(p.first)
+held in list(b, x) = ps = map(range(3), (i) => tuple(b, i)); qs = map(ps, (p) => told(left over(p, x))); join all(qs, " ") ++ " " ++ join all(map(ps, (p) => told(p.first)), " ")
+held in map(b, x) = m = put(put(empty map, 1, tuple(b, 5)), 2, tuple(added(b, 1, 1), 5)); p = first(value at(m, 1), else tuple(b, 0)); c = left over(p, x); told(c) ++ " " ++ show(map(range(3), (i) => first((q = value at(m, i); part(q.first)), else 0)))
+parts(b, x) = p = tuple(b, 5); m = bids of(p, x); a = slots of(p, x); show(map size(m)) ++ show(a) ++ show(count of(p)) ++ " " ++ told(p.first)
+desks(b) = d = desk(b, added(b, 2, 2), "d"); e = went(d, 7); m = deep(asked(e, 1), 400); told desk(e) ++ " " ++ told desk(d) ++ " " ++ show(map size(m)) ++ first(value at(m, 400), else "") ++ " " ++ told desk(undone(e))
+# Every thread is given the same pair, and each takes the book out and changes it.
+one(p, k) = part(left over(p, k)) + map size(bids of(p, k)) + first(item at(slots of(p, k), 1), else 0) + count of(p)
+halves(p, lo, hi) = mid = shifted down(lo + hi, 1); if hi - lo < 2 then one(p, lo) else halves(p, lo, mid) + halves(p, mid, hi)
+main(arguments) = z = zero(arguments); b = opened(z, 6, book(empty map, empty map, array of([z, 1, 2, 3]), 0)); p = tuple(b, 5); print(join all([kept pair(b, 9), kept book(b, 9), not kept(z, 9), held in closure(b, 9), held in list(b, 9), held in map(b, 9), parts(b, 9), desks(b), show(halves(p, z, 2000)), show(sum(map(range(2000), (k) => one(p, k)))), told(b)], "\n"))

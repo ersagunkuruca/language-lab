@@ -1586,10 +1586,18 @@ export function emitC(lowered: CoreIR, opts: { harness?: boolean; main?: string;
   // so each change to it is a copy or a new version rather than in place.
   // A field let to a local that is only read or lent on in turn is not
   // taken out (C58l: `pool item` reads its pool's items and generations).
-  const isBox = (e: SExpr, j: number): e is SExpr & { k: "get" } => e.k === "get" && e.rec.k === "local" && e.rec.i === j && (isArray(e.t.fields[e.i].t) || isTable(e.t.fields[e.i].t));
+  // So is a record with such a field, at any depth: who changes it holds
+  // what is in it (the order book's `left over`, taking its book out of a
+  // pair).
+  const holdsBox = (t: LType, seen: string[] = []): boolean => isArray(t) || isTable(t) || (isRecord(t) && !seen.includes(t.key) && t.fields.some((f) => holdsBox(f.t, [...seen, t.key])));
+  const partOf = (e: SExpr, j: number): e is SExpr & { k: "get" } => e.k === "get" && ((e.rec.k === "local" && e.rec.i === j) || partOf(e.rec, j));
   const container = (e: SExpr, j: number): boolean => {
-    if (e.k === "let" && isBox(e.value, j)) return owns(e.body, e.i) || container(e.body, j);
-    return isBox(e, j) || kids(e).some((x) => container(x, j));
+    if (partOf(e, j)) return holdsBox(e.t.fields[e.i].t);
+    if (e.k === "let" && partOf(e.value, j)) return (holdsBox(e.value.t.fields[e.value.i].t) && (owns(e.body, e.i) || container(e.body, e.i))) || container(e.body, j);
+    // A record given to a call that only reads it isn't taken out either
+    // (mnist's `pixel`, a byte of its digits' Bytes).
+    if (e.k === "call") return e.args.some((x, k) => !(partOf(x, j) && isRecord(x.t.fields[x.i].t) && lent.get(e.fn)?.has(k)) && container(x, j));
+    return kids(e).some((x) => container(x, j));
   };
   // Each round of a loop goes on, at a lent data input, with one of the
   // function's lent inputs or a part of one it holds no count of (C241):
