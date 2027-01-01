@@ -7724,6 +7724,10 @@ and write in place from then on. **5.4 to 0.37 s**, the same output. The other
 programs take the same time with it. Native code copies at the first write
 and doesn't have this.
 
+*Fixed (I3020):* `replaceIn` counts the notes, and at as many as the array has
+items it copies the newest version out. 5.4 to 0.42 s, and 2.3 GB to 5 MB
+held at the end.
+
 **DS2. Work that is the same for every item is done again for each
 (native and WebAssembly).** Sheet with 3,000 rows takes 52 s natively and
 0.6 s in JavaScript. `hoist.ts` (C81) takes `columns used(sheet)` and

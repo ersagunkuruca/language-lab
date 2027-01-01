@@ -1,0 +1,18 @@
+# An older version of an array reads its own items after many changes to a newer one: held beside it,
+# in a function, in a list and in a search, as a part of it, with both changed in turn.
+
+zero(arguments) = length(join all(arguments, ""))
+at(a, i) = first(item at(a, i), else 0 - 1)
+total(a, i, t) = if i < array length(a) then total(a, i + 1, t * 7 + at(a, i)) else t
+churn(a, n, k) = if n = 0 then a else churn(replace in array(a, first(remainder(n * 5, array length(a)), else 0), n + k), n - 1, k)
+fill(z, n) = array of(map(range(n), (x) => x * 3 + z))
+parted(z, n) = a = fill(z, n); p = slice of array(a, 1, n - 1); (b = churn(a, 100 + z, 7); c = churn(b, 3 + z, 1); [total(a, 0, 0), total(p, 0, 0), total(b, 0, 0), total(c, 0, 0), total(a, 0, 0)])
+in turn(a, b, n, t) = if n = 0 then [t, total(a, 0, 0), total(b, 0, 0)] else in turn(replace in array(a, remainder(n, 5), n), replace in array(b, remainder(n, 3), at(a, 1) + n), n - 1, remainder(t * 3 + at(a, 2) + at(b, 2), 1000003))
+turned(z) = a = fill(z, 5); in turn(a, a, 90 + z, 0)
+held(z) = a = fill(z, 6); old = (i) => at(a, i); (b = churn(a, 80 + z, 2); [old(0), old(5), at(b, 0), at(b, 5), old(0)])
+kept(a, n, all) = if n = 0 then map(all, (x) => total(x, 0, 0)) else kept(replace in array(a, remainder(n, 4), n * n), n - 1, if remainder(n, 9) = 0 then cons(a, all) else all)
+searched(z) = a = fill(z, 4); all(() => { k = one of([1, 2, 3]); b = churn(a, 30 * k + z, k); [total(b, 0, 0), total(a, 0, 0)] })
+bytes(z) = a = fill(z, 20); p = slice of array(a, 2, 9); (b = churn(a, 60 + z, 3); c = replace in array(b, 4, 2 ^ 70); [total(p, 0, 0), total(b, 0, 0), total(c, 0, 0), total(a, 0, 0)])
+one(z) = a = fill(z + 4, 1); b = churn(a, 50 + z, 5); [at(a, 0), at(b, 0)]
+parts each time(a, n, t) = if n = 0 then [t, total(a, 0, 0)] else parts each time(replace in array(a, remainder(n, 5), n), n - 1, remainder(t * 3 + total(slice of array(a, 1, 3), 0, 0), 1000003))
+main(arguments) = z = zero(arguments); print(join all([show(parted(z, 5)), show(parted(z, 30)), show(turned(z)), show(held(z)), show(kept(fill(z, 4), 70 + z, [])), show(searched(z)), show(bytes(z)), show(one(z)), show(parts each time(fill(z, 5), 60 + z, 0))], "\n"))
