@@ -320,9 +320,10 @@ export function palette(host: PaletteHost) {
     const cell = typed && !typed.ok && !pending ? T.scopeAt(doc().code, ui.def, hole).find((b) => { const t = info.typeOf.get(b), r = t && info.subst.resolve(t); return names[b]?.toLowerCase() === q && r?.t === "con" && r.id === CELL; }) : undefined;
     const reading = cell ? readTyped(info, hole, `read(${names[cell]})`) : null;
     const value = typed?.ok ? typed : reading?.ok ? reading : null;
-    // Enter takes the first row, where it was found by its name. Found only
-    // by words of its type or its comment, it is gone to, and a second Enter
-    // takes it: show and Enter filled while waiting(□, □) (I4045).
+    // Enter takes the first row, where a word of its name starts with what
+    // was typed. Found only inside a word, or by its type or comment, it is
+    // gone to, and a second Enter takes it: show and Enter filled while
+    // waiting(□, □) (I4045), 6 filled as word16 (I4050).
     const enter = (b: HTMLButtonElement | null | undefined) => (b?.dataset.by ? b.focus() : b?.click());
     const take = (e: T.LooseEdit) => { ui.query = ""; if (applyT(e)) toFill(); };
     const run = (x: (typeof all)[number]) => { take(T.fill(doc().code, doc().names.short, info, hole, x.f, x.l[0], ui.def)); };
@@ -364,7 +365,7 @@ export function palette(host: PaletteHost) {
     for (const x of shown.slice(0, cap)) {
       const r = (x as { r?: number }).r ?? 0;
       if (x.l[2] !== group) { group = x.l[2]; list.append(h("div", { class: "pal-g" }, group)); }
-      const b = h("button", { class: "opt", type: "button", "data-by": r > 3 ? "words" : undefined }, h("span", { class: "opt-l" }, x.l[0]), h("span", { class: "opt-d" }, x.l[1]));
+      const b = h("button", { class: "opt", type: "button", "data-by": r >= 3 ? "words" : undefined }, h("span", { class: "opt-l" }, x.l[0]), h("span", { class: "opt-d" }, x.l[1]));
       b.addEventListener("click", () => run(x));
       list.append(b);
     }

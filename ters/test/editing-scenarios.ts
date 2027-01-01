@@ -1172,6 +1172,9 @@ async function enterByName() {
   await p.locator("#f-query").fill(">"); await listed(p);
   const rows = await p.locator("#f-query-list .opt .opt-l").allInnerTexts();
   if (rows.some((r) => !r.includes(">"))) errors.push(`${where}: > finds ${rows.length} rows, ${rows[0]} first`);
+  await p.locator("#f-query").fill("engt"); await listed(p);
+  await p.locator("#f-query").press("Enter");
+  if ((await text()) !== empty) errors.push(`${where}: engt and Enter filled ${await text()}`);
   await p.locator("#f-query").fill("leng"); await listed(p);
   await p.locator("#f-query").press("Enter");
   if (!(await text()).includes("length(")) errors.push(`${where}: leng and Enter gave ${await text()}`);
