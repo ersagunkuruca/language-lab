@@ -443,6 +443,9 @@ printer that joins its fields has its reader in `inverse` (L172):
 `inverse((r) ↦ joined([show(r.n), r.name], "|"), "12|Ada")` is
 `row(12, "Ada")`. A part that may hold the separator, or a `floor` on
 the way, has no single answer, and the checker says so.
+Joined with nothing between (`join all(xs, "")`), every way to cut the
+text is a list, one part cut at a time; and where a list's length is
+known, its parts may hold the separator (I2056).
 
 All of these run in the evaluator, the compiler (`$int`, `$impl`, `$many`
 in its runtime) and forward in the relational interpreter.

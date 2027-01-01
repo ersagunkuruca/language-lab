@@ -1076,7 +1076,12 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
     // join all backwards (L172): the parts are the text split at the
     // separator, the one list of parts that hold none of it, as show run
     // backwards reads the one way a number is written.
-    if (id === TEXT_OPS.joinAll) return sided(text, sides, call, [forward, { needs: [1, 2], gives: [0], answers: ONE }]);
+    // With nothing between, each way to cut the text is one, empty parts
+    // and all, so they have no end (I2056).
+    if (id === TEXT_OPS.joinAll) {
+      const by = nodes[n.args[1]];
+      return sided(text, sides, call, [forward, { needs: [1, 2], gives: [0], ...(by?.kind === "lit" && by.value !== "" ? { answers: ONE } : { answers: MANY, ends: false, why: "a text cut in every way" }) }]);
+    }
     // An array's front run backwards (C137 s3e): the first item and the
     // rest known, the array they make; so `array of List`'s match and
     // cons run backwards as a cons cell's do.
