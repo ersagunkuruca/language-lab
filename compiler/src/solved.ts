@@ -129,14 +129,15 @@ export function roundedKey(x: SExpr, fresh: () => number, then: (key: SExpr) => 
     then(iff(atMost(num(0.5), op("sub", local(v), local(r))), op("add", local(r), num(1)), local(r), "f64"))));
 }
 
-// $clean, the solver's +x.toPrecision(12) (0 under 1e-12), as arithmetic:
+// $clean, the solver's +x.toPrecision(12) (0 under 1e-12, or as it is with
+// `exact`), as arithmetic:
 // |x| between 10^e and 10^(e+1) is scaled by 10^(11−e) to a whole number
 // of 12 digits, rounded half up from the product's exact value (Dekker's
 // product, or the quotient's exact remainder), then scaled back by one
 // correctly rounded operation, which is what reading the 12 digits back
 // gives. Outside 1e-11 to 1e34 the number is left as it is (the 10^k
 // used aren't exact there).
-export function cleanBody(fresh: () => number): SExpr {
+export function cleanBody(fresh: () => number, exact = false): SExpr {
   const x = 0;
   const a = fresh();
   const SPLIT = 134217729;
@@ -173,7 +174,7 @@ export function cleanBody(fresh: () => number): SExpr {
   for (let e = 33; e >= -11; e--) chain = iff(op("less", local(a), num(Number(`1e${e + 1}`))), at(e), chain, "f64");
   const m = fresh();
   return let_(a, op("abs", local(x)),
-    iff(op("less", local(a), num(1e-12)), num(0),
+    iff(op("less", local(a), num(1e-12)), exact ? local(x) : num(0),
       iff(op("less", local(a), num(1e-11)), local(x),
         let_(m, chain, iff(op("less", local(x), num(0)), op("neg", local(m)), local(m), "f64")), "f64"), "f64"));
 }

@@ -349,10 +349,32 @@ function tearRoots(s, env, ks, tol, range, maxRoots) {
   return out;
 }
 
-const clean = (x) => {
-  if (Math.abs(x) < 1e-12) return 0;
-  return +x.toPrecision(12);
-};
+// Whether a tiny number a plan works out for a variable may be what rounding
+// left of 0, as sin π is 1.2e-16: a sum, a sine or a logarithm may come that
+// near 0. What is only multiplied, divided, raised or exp'd from numbers
+// that aren't 0 is as exact as they are, however small (I2057: 5.6e-12 / 60
+// was taken for 0, so 60 · exp(x) = 5.6e-12 had no answer). Compiled solves
+// ask the same (compiler/src/relation.ts, scalar.ts).
+const EXACT = new Set(['mul', 'div', 'neg', 'abs', 'pow', 'sqrt', 'exp']);
+export function maybeNoise(steps, name) {
+  const made = new Map();
+  for (const s of steps) {
+    if (s.type === 'solve') made.set(s.x, s.branches.map((b) => b.expr));
+    else if (s.type === 'linear') for (const x of s.xs) made.set(x, [s.exprs[x]]);
+    else if (s.type !== 'check') for (const x of [...(s.xs ?? []), ...(s.inner ?? []).map((t) => t.x), ...(s.tear ? [s.tear] : [])]) made.set(x, null);
+  }
+  const seen = new Set();
+  const of = (e) => (e.k === 'num' ? false : e.k === 'var' ? noisy(e.name) : !EXACT.has(e.f) || e.args.some(of));
+  const noisy = (n) => {
+    if (seen.has(n) || !made.has(n)) return false;
+    seen.add(n);
+    return made.get(n) === null || made.get(n).some(of);
+  };
+  return noisy(name);
+}
+// (A number under 1e-12 that isn't noise stays as it is: compiled code
+// rounds to 12 digits only above that.)
+const clean = (x, noise) => (Math.abs(x) < 1e-12 ? (noise ? 0 : x) : +x.toPrecision(12));
 
 // Execute a plan on concrete values. Branch parameters k are enumerated over
 // 0, 1, −1, ..., ±window. Every complete, consistent assignment is a solution;
@@ -363,6 +385,7 @@ export function run(rel, p, values, { window = 1, limit = 64, tol = 1e-9, guess 
   const seen = new Set();
   const solutions = [];
   const ok = (x) => Number.isFinite(x);
+  const noisy = new Map(rel.ports.map((n) => [n, maybeNoise(p.steps, n)]));
 
   // `free` holds variables the equations leave unconstrained (0·x = 0).
   // Anything computed from a free variable is free too, and checks that
@@ -383,7 +406,7 @@ export function run(rel, p, values, { window = 1, limit = 64, tol = 1e-9, guess 
         if (!ok(l) || !ok(r) || Math.abs(l - r) > tol * (1 + Math.abs(l) + Math.abs(r))) return;
       }
       const ports = rel.ports.filter((n) => n in env || free.has(n));
-      const sol = Object.fromEntries(ports.map((n) => [n, free.has(n) ? null : clean(env[n])]));
+      const sol = Object.fromEntries(ports.map((n) => [n, free.has(n) ? null : clean(env[n], noisy.get(n))]));
       const key = Object.values(sol).map((x) => (x === null ? 'free' : Math.round(x * 1e8))).join();
       if (!seen.has(key)) {
         seen.add(key);

@@ -75,8 +75,8 @@ import { fieldShapes } from "../../ters/src/lang/nested.ts";
 import { resolvedAlready, solvesOnce } from "../../ters/src/lang/run.ts";
 import { planSolve } from "../../ters/src/lang/solve.ts";
 import { NUMERIC, relationFor, unknownsNamed } from "../../ters/src/lang/equations.ts";
-import { writablePlan, type Expr } from "./relation.ts";
-import { relation } from "../../invertible/src/relation.js";
+import { writablePlan, type Expr, type Step } from "./relation.ts";
+import { maybeNoise, relation } from "../../invertible/src/relation.js";
 import { cleanBody, live, NotWritten, roundedKey, writtenExpr, writtenSteps, type Written } from "./solved.ts";
 import { tornRoots } from "./torn.ts";
 import { solveMode, determinism, analyzer, KEPT_TAGS, wrapperOf, type Plan as ModePlanT } from "../../ters/src/lang/modes.ts";
@@ -3026,9 +3026,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const at = (v: string) => { let i = vars.get(v); if (i === undefined) vars.set(v, (i = f.locals.push("f64") - 1)); return i; };
     const known = p.known.map((k) => ({ i: at(k), value: expr(n.given[k], env, f, false) }));
     let inner = new Map(env);
-    const answers = keys.map((k) => { const i = f.locals.push("f64") - 1; inner = new Map(inner).set(binds[k], i); return { i, v: at(k) }; });
-    const clean = (x: SExpr): SExpr => ({ k: "call", fn: cleanFn(), args: [x], tail: false });
-    const answered = (): SExpr => answers.reduceRight<SExpr>((e, a) => ({ k: "let", i: a.i, value: clean({ k: "local", i: a.v }), body: e }), expr(bodyOf(n), inner, f, tail));
+    const answers = keys.map((k) => { const i = f.locals.push("f64") - 1; inner = new Map(inner).set(binds[k], i); return { i, v: at(k), name: k }; });
+    const clean = (x: SExpr, name: string): SExpr => ({ k: "call", fn: cleanFn(!maybeNoise(steps, name)), args: [x], tail: false });
+    const answered = (): SExpr => answers.reduceRight<SExpr>((e, a) => ({ k: "let", i: a.i, value: clean({ k: "local", i: a.v }, a.name), body: e }), expr(bodyOf(n), inner, f, tail));
     // Where a way gives no answer: none, in a search or a partial function;
     // otherwise the evaluator's abort, which a shader (no data) can't print.
     const fail = (): SExpr => {
@@ -3063,7 +3063,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         const earlier = (path: number[]): SExpr[] => Array.from({ length: path[0] }, (_, w) => {
           const mine = new Map<string, number>(p.known.map((k) => [k, at(k)]));
           const again = (v: string) => { let i = mine.get(v); if (i === undefined) mine.set(v, (i = fresh())); return i; };
-          const same = (): SExpr => ports.map((x) => (rest: SExpr) => roundedKey(clean({ k: "local", i: at(x) }), fresh, (a) => roundedKey(clean({ k: "local", i: again(x) }), fresh, (b) => ({ k: "if", cond: { k: "op", op: "equal", args: [a, b] }, then: rest, else: NONE, t: "f64" }))))
+          const same = (): SExpr => ports.map((x) => (rest: SExpr) => roundedKey(clean({ k: "local", i: at(x) }, x), fresh, (a) => roundedKey(clean({ k: "local", i: again(x) }, x), fresh, (b) => ({ k: "if", cond: { k: "op", op: "equal", args: [a, b] }, then: rest, else: NONE, t: "f64" }))))
             .reduceRight<SExpr>((rest, test) => test(rest), { k: "num", v: 1 });
           return attempt(writtenSteps(steps, again, same, () => NONE, "f64", undefined, [w], wr), () => ({ k: "num", v: 1 }), { k: "num", v: 0 }, "f64");
         });
@@ -4252,13 +4252,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // with the rest after it, in the solver's order, one an earlier way
       // gave too given once (the solver's key, as writtenSolve's search).
       const wayLater = new Map<number, number>();
-      const clean = (x: SExpr): SExpr => ({ k: "call", fn: cleanFn(), args: [x], tail: false });
+      const clean = (x: SExpr, name: string): SExpr => ({ k: "call", fn: cleanFn(!maybeNoise(written as Step[], name)), args: [x], tail: false });
       const unknown = [...slots.keys()].filter((v) => !known.includes(v));
       const fresh = () => g.locals.push("f64") - 1;
       const seenBefore = (path: number[]): SExpr[] => Array.from({ length: path[0] ?? 0 }, (_, w) => {
         const mine = new Map<string, number>(known.map((v) => [v, at(v)]));
         const again = (v: string) => { let k = mine.get(v); if (k === undefined) mine.set(v, (k = fresh())); return k; };
-        const same = (): SExpr => unknown.map((x) => (rest: SExpr) => roundedKey(clean(local(at(x))), fresh, (a) => roundedKey(clean(local(again(x))), fresh, (b) => ({ k: "if", cond: { k: "op", op: "equal", args: [a, b] }, then: rest, else: NONE, t: "f64" }))))
+        const same = (): SExpr => unknown.map((x) => (rest: SExpr) => roundedKey(clean(local(at(x)), x), fresh, (a) => roundedKey(clean(local(again(x)), x), fresh, (b) => ({ k: "if", cond: { k: "op", op: "equal", args: [a, b] }, then: rest, else: NONE, t: "f64" }))))
           .reduceRight<SExpr>((rest, t) => t(rest), { k: "num", v: 1 });
         const res = fresh();
         return { k: "attempt", body: writtenSteps(written, again, same, () => NONE, "f64", undefined, [w]), res, ok: { k: "num", v: 1 }, otherwise: { k: "num", v: 0 }, t: "f64" };
@@ -4266,19 +4266,19 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       try {
         // Each unknown rounded as the solver rounds its answers (C195a).
         return writtenSteps(written, at, (path) => {
-          const e = count > 1 ? new Map(env).set(SOLVED_TOGETHER, -1) : new Map(env), lets: [number, number][] = [];
+          const e = count > 1 ? new Map(env).set(SOLVED_TOGETHER, -1) : new Map(env), lets: [number, number, string][] = [];
           for (const [v, s] of slots) {
             if (e.has(s)) continue;
             if (!made.has(v)) throw new ModeUnsupported("equations solved together, leaving one free");
             const r = g.locals.push("f64") - 1;
-            lets.push([r, made.get(v)!]);
+            lets.push([r, made.get(v)!, v]);
             e.set(s, r);
           }
           const was = collecting.get(g), several = path.length > 0 && was !== undefined;
           if (several && !wayLater.has(path[0])) wayLater.set(path[0], g.locals.push(rt) - 1);
           if (several) collecting.set(g, wayLater.get(path[0])!);
           let body: SExpr;
-          try { body = lets.reduceRight<SExpr>((b, [r, x]) => ({ k: "let", i: r, value: clean(local(x)), body: b }), steps(i + count, e)); } finally { if (several) collecting.set(g, was!); }
+          try { body = lets.reduceRight<SExpr>((b, [r, x, v]) => ({ k: "let", i: r, value: clean(local(x), v), body: b }), steps(i + count, e)); } finally { if (several) collecting.set(g, was!); }
           return several ? seenBefore(path).reduceRight<SExpr>((rest, seen) => ({ k: "if", cond: { k: "op", op: "equal", args: [seen, { k: "num", v: 1 }] }, then: NONE, else: rest, t: rt }), body) : body;
         }, () => NONE, rt, (_, each) => {
           const after = collecting.get(g);
@@ -4435,12 +4435,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     if (h.target === S.show || h.target === INT_OPS.show) return res === undefined;
     return res === undefined;
   }
-  function cleanFn(): number {
-    const key = "number.clean";
+  function cleanFn(exact: boolean): number {
+    const key = exact ? "number.clean exact" : "number.clean";
     if (index.has(key)) return index.get(key)!;
-    const g: SFunc = { def: "", name: "number clean", params: ["f64"], result: "f64", locals: ["f64"], body: { k: "num", v: 0 }, spends: false, budgeted: false, inner: true };
+    const g: SFunc = { def: "", name: exact ? "number clean exact" : "number clean", params: ["f64"], result: "f64", locals: ["f64"], body: { k: "num", v: 0 }, spends: false, budgeted: false, inner: true };
     index.set(key, funcs.push(g) - 1);
-    g.body = cleanBody(() => g.locals.push("f64") - 1);
+    g.body = cleanBody(() => g.locals.push("f64") - 1, exact);
     return index.get(key)!;
   }
   // A definition relate.ts runs backwards by a rule of its own may give

@@ -218,3 +218,12 @@ test('two numbers alike to six digits stay two numbers', () => {
   assert.equal(evaluate(simplify(two), { x: 1 }), evaluate(two, { x: 1 }));
   assert.equal(simplify(product(0.1234561, 0.1234561)).f, 'pow');
 });
+
+test('a tiny answer is 0 only where rounding may have left it of 0', () => {
+  const one = (eq, known) => { const r = relation({ name: 'r', ports: ['x', 'y'], eqs: [eq] }); return [...stream(r, plan(r, Object.keys(known)), known)].map((a) => a.values.x); };
+  assert.deepEqual(one('y = 60 * x', { y: 5.6e-12 }), [5.6e-12 / 60]);
+  assert.deepEqual(one('y = 60 * x', { y: 0 }), [0]);
+  assert.deepEqual(one('x = sin(y)', { y: Math.PI }), [0]);
+  assert.deepEqual(one('y = x + 1', { y: 1 + 1e-13 }), [0]);
+  close(one('y = 60 * exp(0 - x)', { y: 5.614573781304105e-12 })[0], 30);
+});
