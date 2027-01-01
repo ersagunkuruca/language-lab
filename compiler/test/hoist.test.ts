@@ -145,9 +145,14 @@ test("a call whose comparing stops the program stays in the lambda; with an orde
     const all = (name: string, given: (p: Id) => Id) => { const d = k.def(name); k.define(d, k.fn(["xs", "p"], (xs, p) => k.call(lib("map"), xs, k.fn(["x"], (x) => k.call(S.concat, k.call(SHOW_ANY, x), k.call(placed, given(p))))))); };
     all("all placed", (n) => k.call(P.v.priority, n));
     all("any placed", (p) => p);
+    // One that asks nothing of values of any type can't (Sheet's `columns
+    // used` reads a Map's keys, in `grid`, whatever its values are).
+    const counted = k.def("counted"), counts = k.def("all counted");
+    k.define(counted, k.fn(["m", "n"], (m, n) => k.call(SHOW_ANY, k.call(lib("has key"), m, k.call(INT_OPS.add, n, n)))));
+    k.define(counts, k.fn(["xs", "m", "n"], (xs, m, n) => k.call(lib("map"), xs, k.fn(["x"], (x) => k.call(S.concat, k.call(SHOW_ANY, x), k.call(counted, m, n))))));
     const code = base(k.code), names = baseNames(k.names), info = infer(code, names, undefined, checkOptions);
     assert.deepEqual(info.errors.map((e) => e.message), []);
-    const once = Object.values(hoistInvariants(code, info, names).names).filter((n) => /^placed, once$/.test(n));
-    assert.equal(once.length, stopping ? 0 : 1);
+    const once = Object.values(hoistInvariants(code, info, names).names).filter((n) => /^(placed|counted), once$/.test(n)).sort();
+    assert.deepEqual(once, stopping ? ["counted, once"] : ["counted, once", "placed, once"]);
   }
 });
