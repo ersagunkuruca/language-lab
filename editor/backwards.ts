@@ -391,7 +391,7 @@ export function backwards(host: BackHost) {
       h("button", { class: "btn", type: "button", "data-act": "stop-search", title: "Keep what it has found so far" }, "Stop")));
     else if (r.deep && !r.answers.length) box.append(h("p", { class: "hint", title: "The search goes deeper than it can here" }, "Not solved here · too deep for the search"));
     else if (r.spent) box.append(h("p", { class: "status-line", title: r.outside || r.deep ? "The search can't look further here" : "It took as many steps as a search may: this direction may go on forever" }, "Stopped looking for more"));
-    else if (r.stopped) box.append(h("p", { class: "status-line", title: r.answers.length ? "Run again to look further" : "Give it more known ports" }, r.answers.length ? "Stopped looking for more" : "Stopped looking · no answer yet"));
+    else if (r.stopped) box.append(h("p", { class: "status-line", title: r.answers.length ? "Run again to look further" : ports.length - known.length > 1 ? "Give it more known ports" : "This direction may go on forever" }, r.answers.length ? "Stopped looking for more" : "Stopped looking · no answer yet"));
     else if (r.plan && r.plan.status !== "solved") box.append(h("p", { class: "status-line warn", title: "Or it is a whole family of answers" }, `Not enough known · give ${r.plan.needMore} more port${r.plan.needMore === 1 ? "" : "s"}`));
     // Every input given and none found: the search missed the one answer a
     // run forwards gives (relate's limits, I39), not a contradiction.

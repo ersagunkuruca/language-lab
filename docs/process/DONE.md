@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I9101 | A value of the wrong type typed into Run got two warnings: "a: takes Vec3.", and under it "Values stopped: a value doesn't read as one." Only the first is shown | (this PR) |
+| I9102 | A backwards search that gave up said "Give it more known ports" where only the one asked for was unknown (Spacetime's `combined speed`, asked for `train`). It says so only where another can be given | (this PR) |
+| I9101 | A value of the wrong type typed into Run got two warnings: "a: takes Vec3.", and under it "Values stopped: a value doesn't read as one." Only the first is shown | #4821 |
 | I9100 | Asked backwards with a value that holds a function main made while running (Crew's `rank of`, asked for `name`: its `floor` keeps what each idle worker was doing), Run showed the search's own error. It says "Not solved here · floor only runs forwards", as for a function given alone (I9097), and "Not solved here · too deep for the search" where the search overflows the stack (Pond's `scent at`, 2 of 8 tries; not seen again here, so tested with a stand-in) | #4820 |
 | I4032 | The editor's browser check said "Shift+F10 opened no menu" in Rain on the Nightly of 2027-01-01, most likely with nothing wrong in the editor: when reading which part is selected took over 200 ms, the check went on without it, pressed Tab on the last part, and so left the program (the same message comes here that way, and not in 48 other tries). It reads the parts and the selected one together now, with no time limit | Nightly 53072221283 | #4809 |
 | I4031 | Every night each app page is opened in a browser and each of its controls pressed once; an error thrown or logged, or a page wider than a phone, is red (editor/apps-smoke.ts, about 3 minutes, in the Nightly's browser job). It fails on Pond as it was before I4029 and on Break as it was before I4030. | #4808 |
