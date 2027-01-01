@@ -48,6 +48,7 @@ items in 60 cells.
 | A field given back as it was read needn't be written (JavaScript) | `unchanged-columns.ts` | The value is the one read from the same array and place, and nothing but reads touched the array between (I3015) | `fuzz-loops-2.test.ts`, seed 7001 |
 | A loop printed inside the loop that calls it never leaves the outer one (JavaScript) | `core-js.ts` `nestedLoop` | Each way it answers goes through `leave`, which leaves its own block (I3016) | `nested`, `fuzz-loops-2.test.ts` |
 | A value written out whole is never freed or changed | `c.ts` `laidOut` | Its count is 0, which no drop lowers and no change in place accepts | `static`, `arrays`, `doubled` |
+| The newest version of a shared array can be copied out and written in place from then on (JavaScript) | `array-view.ts` `replaceIn` | The older versions keep the old array and its notes, which are no longer added to, and every later write goes through the one holding the copy | `versions`, `owned-arrays.test.ts`: the older array written as well, a note left out, or none copied |
 
 ## Text
 
