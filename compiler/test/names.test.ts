@@ -61,7 +61,10 @@ test("a generated program renamed, or written in another order, says the same on
 test("a program's functions named as the compiler's own still run in together and race", () => {
   // The last is simulated's.
   const simulated = programs.find(([, , defs]) => defs?.[0]?.[2].startsWith("simulated("))!;
-  for (const name of MADE) runAll([name === "sim world" ? simulated : programs[0]], (names) => Object.fromEntries(Object.entries(names).map(([id, n]) => [id, n === "main" ? n : name])));
+  // What the others print is the same whichever timer is ready first, as
+  // it isn't what is asked here: every branch waits, and is gone on with.
+  const waits: (typeof programs)[number] = ["[[3, 1], [4, 2]]\n", "print(show(together([() => together([() => slow(3.0), () => slow(1.0)]), () => together([() => slow(4.0), () => slow(2.0)])])))"];
+  for (const name of MADE) runAll([name === "sim world" ? simulated : waits], (names) => Object.fromEntries(Object.entries(names).map(([id, n]) => [id, n === "main" ? n : name])));
 });
 
 const lab = join(import.meta.dirname, "../../ters/cli/ters.ts"), examples = join(import.meta.dirname, "../../ters/examples");
