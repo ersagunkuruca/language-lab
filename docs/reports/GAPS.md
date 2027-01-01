@@ -8633,6 +8633,18 @@ Natively 50,000 work. Not
 built: JSON that deep is rare, and it needs functions calling each other in
 a ring of four turned into one loop.
 
+**Measured again with the five in** (1 January, main d051b806). None of them
+shows any more: Mandelbrot and Larder in JavaScript grow as the work does or
+nearly (powers 0.97 and 1.25, from 1.67 and 1.96), Quorum's memory stays at
+81 MB, and nothing overflows. Two lines were new, as runs now go on to sizes
+not reached before:
+
+- GR6, fixed (I3037): Binary trees natively, 1.9 s at depth 21 and 7.9 s at
+  22. Lists of freed cells are put aside for other threads, with room for 64
+  of a size, and past that every cell freed took a lock. Now 5.0 s.
+- Not a find: Quorum with 5,120 clients, 8.0 s natively. `client ops` goes
+  over every op for each client, which is as it is written.
+
 What GR3 leaves: in a program with a `with state` around a `together`, every
 `together` still asks the world for its next action by a list of them all, as
 before, and no tree is used. No program measured does that with many actions.
