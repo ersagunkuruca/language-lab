@@ -1187,6 +1187,23 @@ async function typedAtOnce() {
   await p.close();
 }
 
+// A cell named where what it holds goes: reading it is offered (I4047).
+async function cellRead() {
+  where = "a cell named where its value goes";
+  const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  for (const t of ["count = cell(0); □", "if", "count"]) {
+    if (t === "count") { await p.locator("#f-query").fill("1 = □"); await p.waitForTimeout(600); await p.locator("#f-query").press("Enter"); }
+    await p.locator("#f-query").fill(t); await p.waitForTimeout(600);
+    await p.locator("#f-query").press("Enter");
+  }
+  const text = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
+  if (!text.includes("if 1 = read(count) then")) errors.push(`${where}: it reads ${text}`);
+  await p.close();
+}
+
 // A function that gives back a function, folded: by its ▾, and where a value
 // added in it makes the graph deep enough to fold it. Nothing was drawn (I4038).
 async function functionGivenFolded() {
@@ -1466,11 +1483,11 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, ifOffered, enterByName, typedAtOnce, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, ifOffered, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "ifOffered", "enterByName", "typedAtOnce", "functionGivenFolded", "groupedThenRemoved"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "ifOffered", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];
