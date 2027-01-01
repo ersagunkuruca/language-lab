@@ -5806,13 +5806,20 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // The j-th waiting one.
     const nth = simFn(`sim nth waiting.${ak}`, g.def, [sl, "int"], slot);
     if (nth.body.k === "num") { const s = nth.locals.push(sl) - 1; nth.body = { k: "case", scrut: sL(0), s, t: sl, result: slot, arms: [{ k: "abort", reason: { k: "text", v: "no such branch waiting" } }, sIf(state(s, 1), sIf(sRt("int.equal", [sL(1), sInt(0)]), one(s, 0), sCall(nth, [one(s, 1), sRt("int.sub", [sL(1), sInt(1)], "int")], true), slot), sCall(nth, [one(s, 1), sL(1)], true), slot)] }; }
+    // A slot's rest, run with v: taken out of the slot first, since it
+    // runs once. Left there it held the closures of the action, which hold
+    // the slots, and counts never free a ring (GR4).
+    const restRun = (sv: SExpr, v: SExpr, h: SFunc): SExpr => {
+      const r = h.locals.push(kt) - 1;
+      return { k: "let", i: r, value: sGet(sv, slot, 2), body: sSet(sv, slot, 2, { k: "zero", t: kt }, { k: "apply", fn: sL(r), t: kt, args: [v], tail: false, tmp: h.locals.push(kt) - 1 }) };
+    };
     // settle(slots' box, running's box, where the answer goes, det, pb).
     if (settle.body.k === "num") {
       const W = settle.locals.push(TL) - 1;
       // The branch of slot sv, given its ticket's answer, then the rest of
       // the together's steps.
       const resumedOf = (sv: SExpr, caps: SExpr[], name: string): SExpr => madeClosure(kt, [sv, ...caps], [slot, sb, cb, kr, det, pb], `${settle.name}.${name}`, g.def, ["int"], "i32", true, (c2, h2) => sSet(c2(2), cb, 0, c2(0), sSet(c2(0), slot, 0, sNum(0),
-          { k: "let", i: h2.locals.push("i32") - 1, value: { k: "apply", fn: sGet(c2(0), slot, 2), t: kt, args: [sL(1)], tail: false, tmp: h2.locals.push(kt) - 1 },
+          { k: "let", i: h2.locals.push("i32") - 1, value: restRun(c2(0), sL(1), h2),
             body: sIf(kept(), sSet(c2(4), det, 0, sYes, sYes), sCall(settle, [c2(1), c2(2), c2(3), c2(4), c2(5)], true), "i32") })));
       const picked = madeClosure(kt, [sL(0), sL(1), sL(2), sL(3), sL(4)], [sb, cb, kr, det, pb], `${settle.name}.picked`, g.def, ["int"], "i32", true, (cap, h) => {
         const sv = h.locals.push(slot) - 1;
@@ -5863,7 +5870,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
       // One that waits on a list of tickets awaits it now, as one picked
       // by the world does (picked above): a second draw picks inside it.
       const again = resumedOf(sL(sv), [0, 1, 2, 3, 4].map(sL), "now"), tk = settle.locals.push(T) - 1;
-      const alone: SExpr = sSet(sL(1), cb, 0, sL(sv), sSet(sL(sv), slot, 0, sNum(0), { k: "let", i: settle.locals.push("i32") - 1, value: { k: "apply", fn: sGet(sL(sv), slot, 2), t: kt, args: [sInt(0)], tail: false, tmp: settle.locals.push(kt) - 1 },
+      const alone: SExpr = sSet(sL(1), cb, 0, sL(sv), sSet(sL(sv), slot, 0, sNum(0), { k: "let", i: settle.locals.push("i32") - 1, value: restRun(sL(sv), sInt(0), settle),
         body: sIf(kept(), sSet(sL(3), det, 0, sYes, sYes), sCall(settle, [sL(0), sL(1), sL(2), sL(3), sL(4)], true), "i32") }));
       const resume = (): SExpr => ({ k: "case", scrut: sGet(sL(sv), slot, 1), s: tk, t: T, result: "i32", arms: [alone, simAwait(sL(tk), again, settle, true)] });
       const nt = (): SExpr => sGet(sL(nl), nb, 0);
@@ -5876,11 +5883,16 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         body: { k: "let", i: m, value: sIf(sRt(`hat:${SIMBR}`, [sGet(sL(wl), w, 5)]), sNum(NaN), sCall(scan, [slots(), sNum(Infinity), sL(nl)]), "f64"), body: sIf(sOp("less", sL(m), sNum(Infinity)), inPlace, listed, "i32") } } };
       if (!race) settle.body = step;
       else {
-        // race: the first done, in order, wins, before each step.
+        // race: the first done, in order, wins, before each step. Each
+        // that lost still holds its rest, which holds it: let go of, all
+        // of them, before the answer goes on (GR4).
+        const won = settle.locals.push(A) - 1, lose = simFn(`sim let go.${ak}`, g.def, [sl], "i32");
+        if (lose.body.k === "num") { const s = lose.locals.push(sl) - 1; lose.body = { k: "case", scrut: sL(0), s, t: sl, result: "i32", arms: [sYes, sSet(one(s, 0), slot, 2, { k: "zero", t: kt }, sCall(lose, [one(s, 1)], true))] }; }
+        const raced = (v: SExpr): SExpr => ({ k: "let", i: won, value: v, body: { k: "let", i: settle.locals.push("i32") - 1, value: sCall(lose, [sGet(sL(0), sb, 0)]), body: answer(sL(won)) } });
         const ended = simFn(`sim ended.${ak}`, g.def, [sl], "i32"), first = simFn(`sim first done.${ak}`, g.def, [sl], A);
         if (ended.body.k === "num") { const s = ended.locals.push(sl) - 1; ended.body = { k: "case", scrut: sL(0), s, t: sl, result: "i32", arms: [{ k: "bool", v: false }, sIf(state(s, 2), sYes, sCall(ended, [one(s, 1)], true), "i32")] }; }
         if (first.body.k === "num") { const s = first.locals.push(sl) - 1; first.body = { k: "case", scrut: sL(0), s, t: sl, result: A, arms: [{ k: "abort", reason: { k: "text", v: "no branch done" } }, sIf(state(s, 2), sGet(one(s, 0), slot, 3), sCall(first, [one(s, 1)], true), A)] }; }
-        settle.body = sIf(sCall(ended, [sGet(sL(0), sb, 0)]), answer(sCall(first, [sGet(sL(0), sb, 0)])), step, "i32");
+        settle.body = sIf(sCall(ended, [sGet(sL(0), sb, 0)]), raced(sCall(first, [sGet(sL(0), sb, 0)])), step, "i32");
       }
     }
     // This together's frame's case: the branch running waits on the
