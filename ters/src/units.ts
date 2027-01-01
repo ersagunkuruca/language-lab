@@ -426,26 +426,37 @@ function collect(code: Code, defId: Id, prefix: string, bindings: Map<Id, string
 // (its body's and, through the summaries it used, its callees'), so a
 // program made from another by a few nodes (each filling the palette
 // tries) finds it again while those nodes are the same.
-type Summary = { out: Constraint[]; read: [Id, Node][]; pins: string };
+const holdsStill = (code: Code, read: Map<Id, Node>) => { for (const [id, n] of read) if (code.nodes[id] !== n) return false; return true; };
+type Summary = { out: Constraint[]; read: Map<Id, Node>; pins: string };
 const summaries = new WeakMap<Node, Summary>();
 const PORT = "\u0000";
 let summarising: Set<Id> = new Set();
 const stack: Id[] = [];
-let cuts = 0;
-let reading: [Id, Node][][] = [];
+// A summary made while one it calls, not itself, was cut short (a group
+// calling each other) lacks what that one says. It is used again only until
+// one it was cut at is finished, and made in full after: made anew at every
+// call, pinning a function of mini's checker took a minute (I2066). `at`:
+// where it was cut; `cutAt`: the same for each of `stack`.
+const partial = new Map<Id, { out: Constraint[]; read: Map<Id, Node>; at: Set<Id> }>();
+const cutAt: Set<Id>[] = [];
+// Each node once: a group whose summaries aren't kept reads the same ones
+// again and again, and mini's parser held too many to pass on (I2066).
+let reading: Map<Id, Node>[] = [];
+const passOn = (read: Map<Id, Node>) => { const to = reading[reading.length - 1]; if (to) for (const [id, n] of read) to.set(id, n); };
 function summaryOf(code: Code, fn: Id): Constraint[] {
   const def = code.nodes[fn];
   const was = summaries.get(def);
-  if (was && was.pins === pinsKey(code) && was.read.every(([id, n]) => code.nodes[id] === n)) { reading[reading.length - 1]?.push(...was.read); return was.out; }
+  if (was && was.pins === pinsKey(code) && holdsStill(code, was.read)) { passOn(was.read); return was.out; }
   // A callee being summarised calls itself: as when inlining, the inner
-  // call adds nothing. A summary made while one it calls, not itself, was
-  // cut short so (a group calling each other) isn't kept: it lacks what
-  // that one says, which its own check reads in full.
-  if (summarising.has(fn)) { if (stack[stack.length - 1] !== fn) cuts++; return []; }
+  // call adds nothing.
+  if (summarising.has(fn)) { if (stack[stack.length - 1] !== fn) cutAt[cutAt.length - 1].add(fn); return []; }
+  const some = partial.get(fn);
+  if (some) { passOn(some.read); for (const a of some.at) cutAt[cutAt.length - 1].add(a); return some.out; }
   summarising.add(fn);
   stack.push(fn);
-  const cutsBefore = cuts;
-  const read: [Id, Node][] = [];
+  const at = new Set<Id>();
+  cutAt.push(at);
+  const read = new Map<Id, Node>();
   reading.push(read);
   try {
     const cdef = get(code, fn, "def");
@@ -455,7 +466,7 @@ function summaryOf(code: Code, fn: Id): Constraint[] {
       cb.params.forEach((p) => map.set(p, PORT + p));
       map.set(cb.body, PORT + "out");
     } else if (cdef.body) map.set(cdef.body, PORT + "out");
-    for (const id of subtreeIds(code, fn)) read.push([id, code.nodes[id]]);
+    for (const id of subtreeIds(code, fn)) read.set(id, code.nodes[id]);
     // Every slot of every port, so a caller's finds what its own slots
     // follow here: reverse's answer's parts are its input's.
     const was = following, fs: Follows[] = [];
@@ -463,15 +474,28 @@ function summaryOf(code: Code, fn: Id): Constraint[] {
     let cs: Constraint[];
     try { cs = cb ? collect(code, fn, "\u0001/", map, [], new Map(), fs) : []; } finally { following = was; }
     const seeds = [...map.values()].flatMap((p) => [...KNOWN].filter(Boolean).map((k) => slotTerm(p, k)));
-    const out = project(close(cs, fs, seeds), (t) => t.startsWith(PORT), fn);
-    if (cuts === cutsBefore) summaries.set(def, { out, read, pins: pinsKey(code) });
+    const out = telling(project(close(cs, fs, seeds), (t) => t.startsWith(PORT), fn));
+    // Cut only at itself, by one it calls: all there is to say from here.
+    at.delete(fn);
+    if (at.size) partial.set(fn, { out, read, at });
+    else summaries.set(def, { out, read, pins: pinsKey(code) });
     return out;
   } finally {
     summarising.delete(fn);
     stack.pop();
+    cutAt.pop();
+    const above = cutAt[cutAt.length - 1];
+    if (above) for (const a of at) above.add(a);
+    for (const [d, p] of partial) if (!stack.length || p.at.has(fn)) partial.delete(d);
     reading.pop();
-    reading[reading.length - 1]?.push(...read);
+    passOn(read);
   }
+}
+// Those that say something the ones before don't, and those that contradict
+// them: kept as they came, a group's grew with every way around it (I2066).
+function telling(cs: Constraint[]): Constraint[] {
+  const sys = new System();
+  return cs.filter((c) => { const had = sys.rows.length; return !sys.add(c) || sys.rows.length > had; });
 }
 const subtreeIds = (code: Code, root: Id): Id[] => { const out: Id[] = []; const walk = (id: Id) => { out.push(id); for (const c of children(code.nodes[id])) walk(c); }; walk(root); return out; };
 

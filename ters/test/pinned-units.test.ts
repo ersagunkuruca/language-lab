@@ -12,11 +12,14 @@ import { tmpdir } from "node:os";
 import { Session } from "../mcp/session.ts";
 import { publishVersion, upgrade } from "../src/lang/modules.ts";
 import { merge, subtree, type NodeOf } from "../src/model.ts";
-import { baseNames } from "../src/lang/load.ts";
+import { base, baseNames, checkOptions, optionsWith } from "../src/lang/load.ts";
+import { Lang } from "../src/lang/dsl.ts";
+import { infer } from "../src/lang/infer.ts";
+import { ARITH } from "../src/lang/std.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { formatUnit, holeUnit } from "../src/units.ts";
 import { showWithPinUnits } from "../src/lang/unit-types.ts";
-import { fresh, showPin } from "../src/lang/signatures.ts";
+import { fresh, pinsOf, showPin } from "../src/lang/signatures.ts";
 import { Subst } from "../src/lang/types.ts";
 
 function program() {
@@ -139,4 +142,17 @@ test("a pin of units inside a value, or of a function that calls itself, is one 
   assert.deepEqual(s.info.errors.map((e) => e.message), []);
   const shown = (f: string) => showWithPinUnits(fresh(s.pins[defNamed(s, f)], new Subst()), s.pins[defNamed(s, f)].units!, s.allNames);
   assert.equal(shown("horner"), "(a u, List (a u), a) -> a u where a is a Number");
+});
+
+// Seven functions that all call each other: each one's units were worked out
+// anew on every path between them, until they overflowed the stack (I2066).
+test("a group of functions that all call each other can be pinned", () => {
+  const k = new Lang();
+  const defs = Array.from({ length: 7 }, (_, i) => k.def(`f${i}`));
+  defs.forEach((d, i) => k.define(d, k.fn(["x", "n"], (x, n) => k.if(k.call(ARITH.less, n, k.lit(1)), x,
+    defs.filter((_, j) => j !== i).reduce((sum: string, g) => k.call(ARITH.add, sum, k.call(g, x, k.call(ARITH.sub, n, k.lit(1)))), x)))));
+  const code = base(k.code), names = baseNames(k.names), info = infer(code, names, undefined, checkOptions);
+  const pins = pinsOf(info, defs, code);
+  for (const d of defs) assert.deepEqual(pins[d].units, { "0": { "~0": 1 }, "1": {}, out: { "~0": 1 } });
+  assert.deepEqual(infer(code, names, undefined, optionsWith(pins)).errors.filter((e) => /pinned/.test(e.message)), []);
 });
