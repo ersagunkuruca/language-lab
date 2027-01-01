@@ -982,10 +982,13 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
           // With its result unknown and an input unknown too, the call
           // makes that input up: only when nothing else can run (relate.ts
           // computes a call's inputs before it, for the same reason).
-          // Dearer still is one run backwards that may not end: in
-          // sum(keys of(put(m, x, 2))) = 1, sum searched for its list
-          // without end where put makes it, its key unknown (I2053).
-          dynamic: v.dynamic[0], cost: (v.answers.many ? 3 : 0) + (v.ends ? 0 : forward || !byBody ? 10 : 29) + (v.dynamic.length ? 20 : 0) + (known.has("out") ? 1 : known.size < o ? 25 : 0),
+          // One run backwards that may not end isn't dearer for a + whose
+          // type isn't settled: the search plans the program with its +
+          // settled (arith.ts), so sum(keys of(put(m, x, 2))) = 1 was said
+          // to end where the search, its sum first, didn't (I2053). It
+          // stays the first: sum(flat map([2, x, 1], f)) = 7 finds x by it
+          // (I2059).
+          dynamic: v.dynamic[0], cost: (v.answers.many ? 3 : 0) + (v.ends ? 0 : 10) + (v.dynamic.length && (v.ends || forward || !byBody) ? 20 : 0) + (known.has("out") ? 1 : known.size < o ? 25 : 0),
         };
       },
     };
