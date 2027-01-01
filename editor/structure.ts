@@ -145,6 +145,16 @@ export function structure(host: StructureHost) {
     applyT(topT(info, r), r.ok && then ? () => then(r) : undefined);
   }
 
+  // Adds one of several (a type's cases, a case's fields): what it is added
+  // to stays selected, with the cursor in the field for the next one's name.
+  function addOn(e: T.LooseEdit, field: string) {
+    const at = ui.selected;
+    if (!applyT(e)) return;
+    ui.selected = at;
+    render();
+    document.getElementById(field)?.focus();
+  }
+
   const row = (...kids: Kid[]) => h("div", { class: "srow" }, ...kids);
   const pick = (id: Id, label: string, detail?: string) => h("button", { class: "slink", type: "button", "data-act": "goto-node", "data-target": id }, label, detail ? h("span", { class: "opt-d" }, ` ${detail}`) : null);
 
@@ -260,13 +270,7 @@ export function structure(host: StructureHost) {
       const add = h("button", { class: "btn", type: "button" }, `Add ${w.case}`);
       // The type stays selected, so the next case is typed straight after
       // (E183); select a case to give it fields.
-      add.addEventListener("click", () => {
-        const at = ui.selected;
-        if (!applyT(T.addCase(code, sh, info, ui.def, c.input.value, []))) return;
-        ui.selected = at;
-        render();
-        (document.getElementById("f-new-case") as HTMLInputElement | null)?.focus();
-      });
+      add.addEventListener("click", () => addOn(T.addCase(code, sh, info, ui.def, c.input.value, []), "f-new-case"));
       c.input.addEventListener("keydown", (e) => { if (e.key === "Enter") add.click(); });
       out.append(c.el, h("div", { class: "acts" }, add));
       // The steps of an effect (L229): a derived type and handler, made once.
@@ -378,7 +382,11 @@ export function structure(host: StructureHost) {
       const c = textField("f-new-field", `New ${w.field}`, "its name");
       const t = typePicker("f-new-field-type", type, names, null, () => {}, undefined, w.effect ? sel : undefined);
       const add = h("button", { class: "btn", type: "button" }, `Add ${w.field}`);
-      add.addEventListener("click", () => { const sp = t.spec(); if (sp) runTop(info, Top.addField(code, sh, type, sel, c.input.value, sp)); });
+      // The case stays selected, so the next field is typed straight after,
+      // and a name half typed is this case's, not the next one's (I4044).
+      c.input.dataset.for = sel;
+      add.addEventListener("click", () => { const sp = t.spec(); if (sp) addOn(topT(info, Top.addField(code, sh, type, sel, c.input.value, sp)), "f-new-field"); });
+      c.input.addEventListener("keydown", (e) => { if (e.key === "Enter") add.click(); });
       // Or another case's field, the same one (L168, E227): one not here yet,
       // that isn't itself another's.
       const mine = new Set(fs.map(rootOf));
