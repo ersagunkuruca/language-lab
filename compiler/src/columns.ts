@@ -284,9 +284,12 @@ function stored(ir: CoreIR, a: AType, r: RType | DType, roots: number[], whole: 
     const sent = sites(funcs[i].body), kernels = sent.length ? kernelSites(ir) : undefined;
     if (sent.some((s) => kernels!.has(s))) { if (typeof process !== "undefined" && process.env.COLUMNS_WHY) console.error("columns:", r.name, "kept rows, sent to the GPU in", funcs[i].name); return false; }
   }
+  for (const i of live) if (worth?.has(i)) { fnNow = funcs[i]; funcs[i].body = inTurn(funcs[i].body); }
   // In a page the map hands its answer on to a function (cps.ts), so the
   // test's own type isn't the array (I4029: Pond's plans, read as columns,
   // came from the workers as rows). The array stays rows, and the map goes.
+  // A map over an array of a runs in turn by now, and its answer is columns
+  // still (flock's birds).
   const handsOn = (e: SExpr): boolean => {
     if (e.k !== "world" || e.op !== "mapAway") return false;
     const to = e.args[e.args.length - 1], t = to?.k === "closure" ? to.t : to?.k === "local" ? fnNow.locals[to.i] : undefined;
@@ -296,7 +299,6 @@ function stored(ir: CoreIR, a: AType, r: RType | DType, roots: number[], whole: 
     fnNow = funcs[i];
     if (found(funcs[i].body, handsOn)) { if (typeof process !== "undefined" && process.env.COLUMNS_WHY) console.error("columns:", isRecord(r) ? r.name : a.name, "kept rows, made on the workers in", funcs[i].name); return false; }
   }
-  for (const i of live) if (worth?.has(i)) { fnNow = funcs[i]; funcs[i].body = inTurn(funcs[i].body); }
   const run = [...live].some((i) => worth?.has(i)) ? reached(work, roots) : live;
   const near = touching(funcs, a, ofA), now = new Set([...run].filter((i) => near.has(i)));
 
