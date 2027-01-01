@@ -56,3 +56,18 @@ test("a stop every answer would go through ends the run with its reason", () => 
     assert.throws(() => ask(0), /none here/);
   }
 });
+
+// A Float64 too big to hold stops where it is used, and one nothing uses
+// never does (SPEC §3.3), in a search too (I2062): it took any way that
+// made one for a way without an answer.
+const BIG = "if k = 0 then as float64(1e200) else 2.0";
+test("an overflow nothing uses loses no answer of a search", () => {
+  for (const ask of program(`y = ${BIG}; show(all(inverse((v) => (b = [y * y]; v + length(b)), 9))) ++ show(all(inverse((v) => (b = (v, y * y); b.first), 9)))`)) assert.equal(ask(0), "[8][9]");
+});
+test("an overflow every answer would use stops the run, and on a way only tried it is no answer", () => {
+  for (const ask of program(`y = ${BIG}; first(inverse((v) => v + (if y * y < 1.0 then 1 else 2), 9), else 5)`)) {
+    assert.equal(ask(1), 7);
+    assert.throws(() => ask(0), /too big for a Float64/);
+  }
+  for (const ask of program(`y = ${BIG}; show(all(inverse((v) => if v < 3 then (if y * y + 1.0 < 1.0 then 9 else 2) else v, 9)))`)) assert.equal(ask(0), "[9]");
+});

@@ -85,7 +85,7 @@ import { CHOICE, DIVERGE, INT, NUMBER, type Type } from "./types.ts";
 import { around, aroundFraction, resultBounds, within, type Fractions, type Iv } from "./bounds.ts";
 import { Subst } from "./types.ts";
 import { fitsType } from "./values.ts";
-import { Aborted } from "./run-values.ts";
+import { Aborted, noAnswer, overflowed } from "./run-values.ts";
 import { filled } from "./ports.ts";
 
 
@@ -161,6 +161,7 @@ function fromLeaf(x: unknown): Term {
     if (m?.prim) return { k: "prim", id: m.prim, orig: x };
     throw new OutsideFunction("this function came from outside the program, so it can't be looked inside");
   }
+  if (typeof x === "number" && x - x !== 0) overflows = true;
   return x as Term;
 }
 // Whether a value holds such a function anywhere: what a caller was doing
@@ -179,6 +180,10 @@ export function holdsOutside(v: unknown): boolean {
   }
   return false;
 }
+// Whether any search has carried a Float64 too big to hold (SPEC 3.3): it
+// stops only where it is used, and is looked for only from then on (I2062).
+let overflows = false;
+const tooBig = (x: unknown) => typeof x === "number" && x - x !== 0;
 
 // ---------------------------------------------------------------- states
 
@@ -640,7 +645,7 @@ function bind(a: Stream, g: Goal): Stream {
     if (a === null) return null;
     if (typeof a === "function") return suspendBind(a, g);
     const s = a[0];
-    const r = deeper(() => g(s));
+    const r = deeper(() => { try { return g(s); } catch (e) { return stopped(e, s); } });
     const rest = a[1];
     if (r !== null) return mplus(r, () => bind(rest(), g));
     a = deeper(rest);
@@ -653,8 +658,11 @@ const conj = (...gs: Goal[]): Goal => (s) => gs.reduce<Stream>((st, g) => bind(s
 // (State.began) has only done what every answer needs, so a stop it meets
 // is the program's (I2061); after that, the way it is on has no answer.
 let splits = 0;
-const split = (a: () => Stream, b: () => Stream): Stream => { splits++; return mplus(a(), b); };
-const disj = (...gs: Goal[]): Goal => (s) => (gs.length > 1 && splits++, gs).reduceRight<() => Stream>((rest, g) => () => mplus(g(s), rest), () => null)();
+const split = (a: () => Stream, b: () => Stream): Stream => { splits++; return mplus(tried(a), b); };
+const tried = (a: () => Stream): Stream => { try { return a(); } catch (e) { return stopped(e); } };
+// A stop (`stop with`, an overflow used: SPEC 7.4), where it was met.
+const stopped = (e: unknown, s?: State): null => { if (!(e instanceof Aborted) || (s && s.began === splits)) throw e; return null; };
+const disj = (...gs: Goal[]): Goal => (s) => (gs.length > 1 && splits++, gs).reduceRight<() => Stream>((rest, g) => () => mplus(gs.length > 1 ? tried(() => g(s)) : g(s), rest), () => null)();
 const eq = (a: Term, b: Term): Goal => (s) => { const t = unify(a, b, s); return t ? settle(t) : null; };
 
 // ---------------------------------------------------------------- constraints
@@ -3946,6 +3954,26 @@ export function interpreter(given: Code, opts: Options = {}) {
   }
 
   function builtin(id: Id, args: Term[], out: Term, plain = false): Goal {
+    const g = reading(id, args, out, plain);
+    return (s) => {
+      if (!overflows || !args.some((a) => tooBig(walk(a, s)))) return g(s);
+      // + − · and ∞ / x carry it on; the rest that read a number use it. In
+      // a list or a record it isn't looked at. A way only tried ends where
+      // it is reckoned with again, so that Fibonacci numbers past the
+      // Float64s end a search; an answer that reckons with one and then
+      // drops it is missed.
+      const xs = args.map((a) => walk(a, s)), op = NUMERIC[id];
+      if (op === "add" || op === "sub" || op === "mul" || op === "neg" || op === "abs" || (op === "div" && !tooBig(xs[1]))) {
+        if (s.began !== splits) return null;
+        const o = walk(out, s);
+        return typeof o === "number" && !tooBig(o) || (op === "div" && xs[1] === 0) ? null : o instanceof LVar ? eq(o, NaN)(s) : unit(s);
+      }
+      const t = SIGS[id]?.(new Subst());
+      if (op || id === S.equal || id === COMPARE || (t?.t === "fn" && xs.some((x, i) => { const p = t.params[i]; return tooBig(x) && p?.t === "con" && p.id === NUMBER; }))) overflowed();
+      return g(s);
+    };
+  }
+  function reading(id: Id, args: Term[], out: Term, plain: boolean): Goal {
     const wait = waits(id, args, out);
     // An Int to a known whole power of 1 or more, the Int unknown: the
     // product written out is its equation, whole, as x · x's is, so
@@ -4314,7 +4342,8 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (xs.every((x) => typeof x === "number")) {
           const f = op === "abs" ? Math.abs : (impl as Record<string, (...x: number[]) => number>)[op];
           const v = f(...(xs as number[]));
-          return Number.isFinite(v) ? eq(out, v)(s) : null;
+          if (!Number.isFinite(v)) { if (noAnswer(op, xs as number[])) return null; overflows = true; }
+          return eq(out, v)(s);
         }
         const es = args.map((a) => toExpr(a, s));
         const o = toExpr(out, s);
@@ -4862,8 +4891,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
     // Each builtin either has a reading above or says here why it has none
     // (compiler/test/builtins.test.ts checks every one).
-    // A stop (SPEC 7.4): no answer where the search is only trying this way.
-    if (id === S.stop) return (s) => { const why = walk(args[0], s); if (s.began === splits && typeof why === "string") throw new Aborted(why); return null; };
+    if (id === S.stop) return (s) => { const why = walk(args[0], s); if (typeof why === "string") throw new Aborted(why); return null; };
     if (WORLD_OPS.has(id)) throw new NotInvertible(`${stdNames[id] ?? id} touches the world (the console, files): that can't be undone, and a search would do it once per guess`);
     if (id === S.supports) throw new NotInvertible(`${stdNames[id] ?? id} asks about the platform the program runs on, answered before it runs: it relates no values`);
     if (CELL_IDS.has(id)) throw new NotInvertible(`${stdNames[id] ?? id} works on cells, the runtime's state, which only runs forward`);
