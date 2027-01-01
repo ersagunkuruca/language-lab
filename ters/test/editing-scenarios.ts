@@ -1084,6 +1084,37 @@ async function typingFills() {
   await p.close();
 }
 
+// A case's fields typed one after another, as a type's cases are (I4044).
+async function fieldsTyped() {
+  where = "fields typed one after another";
+  const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  await p.locator('[data-act="new-def"]').first().click();
+  await p.locator('[data-set="new-kind"][data-value="type"]').click();
+  await p.locator("#f-def-name").fill("Shape");
+  await p.locator("#f-def-case").fill("rect");
+  await p.locator("#f-def-case").press("Enter");
+  await p.locator("#f-new-case").fill("dot");
+  await p.locator("#f-new-case").press("Enter");
+  await p.locator(".structure .slink", { hasText: /^rect/ }).first().click();
+  for (const f of ["width", "height"]) {
+    await p.locator("#f-new-field").fill(f);
+    await p.locator("#f-new-field").press("Enter");
+    const at = await p.evaluate(() => `${document.activeElement?.id} ${(document.activeElement as HTMLInputElement | null)?.value}`);
+    if (at !== "f-new-field ") errors.push(`${where}: after ${f} the cursor is at ${JSON.stringify(at)}`);
+  }
+  const fields = (await p.locator(".structure .srow .slink").allInnerTexts()).join(" | ");
+  if (!/^width.*\| height/.test(fields)) errors.push(`${where}: rect's fields are ${fields}`);
+  // A name half typed stays behind with its case.
+  await p.locator("#f-new-field").click(); await p.keyboard.type("dep");
+  await p.locator(".p-text .blocks-wrap", { hasText: "dot" }).locator("span", { hasText: /^dot$/ }).first().click();
+  const left = await p.locator("#f-new-field").inputValue();
+  if (left) errors.push(`${where}: dot's New field starts with ${left}`);
+  await p.close();
+}
+
 // A function that gives back a function, folded: by its ▾, and where a value
 // added in it makes the graph deep enough to fold it. Nothing was drawn (I4038).
 async function functionGivenFolded() {
@@ -1363,11 +1394,11 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "functionGivenFolded", "groupedThenRemoved"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];
