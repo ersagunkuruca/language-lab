@@ -919,10 +919,17 @@ async function keptExampleEdit() {
   const saved = open.at(-1)!.window.localStorage.getItem("projectional-editor-v5") ?? "";
   const stored = JSON.parse(saved || "{}").docs?.numbers?.code?.nodes ?? {};
   if (!Object.keys(stored).some((id) => id.includes("."))) errors.push(`${where}: no dotted part of the program's own nodes was kept`);
-  const again = openEditor(saved);
-  open.push(again);
-  for (let t = 0; t < 100 && !again.texts("[data-def]").some((t) => t.trim() === "grows"); t++) await new Promise((r) => setTimeout(r, 50));
-  if (!again.texts("[data-def]").some((t) => t.trim() === "grows")) errors.push(`${where}: grows isn't there when the page is opened again`);
+  // And with a case nothing reaches, whose body is gone: a Delete before
+  // I4041 left one, and every edit to the example went at the next reload.
+  const left = JSON.parse(saved);
+  const arm = "0000000000000000000000000a";
+  left.docs.numbers.code.nodes[arm] = { id: arm, kind: "arm", variant: "std.list.nil", binds: [], results: [], body: "0000000000000000000000000b" };
+  for (const [s, how] of [[saved, ""], [JSON.stringify(left), ", with a left-over case"]]) {
+    const again = openEditor(s);
+    open.push(again);
+    for (let t = 0; t < 100 && !again.texts("[data-def]").some((t) => t.trim() === "grows"); t++) await new Promise((r) => setTimeout(r, 50));
+    if (!again.texts("[data-def]").some((t) => t.trim() === "grows")) errors.push(`${where}: grows isn't there when the page is opened again${how}`);
+  }
 }
 
 // An edited example left for more than a few others keeps only its own nodes

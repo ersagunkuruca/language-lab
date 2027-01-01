@@ -7,9 +7,9 @@ import type { Code, Id, NodeOf, Call } from "../src/model.ts";
 import type { Names } from "../src/presentation.ts";
 import { infer } from "../src/lang/infer.ts";
 import { base, baseNames } from "../src/lang/load.ts";
-import { CONS, S } from "../src/lang/std.ts";
+import { CONS, NIL, S } from "../src/lang/std.ts";
 import { join, looseOf, setLoose, split } from "../../editor/drafts.ts";
-import { copyNodes, nodeIds, withNodes } from "../src/model.ts";
+import { children, copyNodes, nodeIds, withNodes } from "../src/model.ts";
 
 // greet = (name) => "Hi " ++ (name ++ "!")
 function greet(): { code: Code; names: Names } {
@@ -109,6 +109,34 @@ test("Delete on a loose part's top node takes that node alone: what fed it lies 
   const one = T.deleteOne(d.code, d.names, infer(d.code, baseNames(d.names)), "greet", d.of!, d.home!, leaf);
   if (!one.ok) assert.fail(one.reason);
   assert.deepEqual(looseOf(one.code, one.of!, "greet"), [parts[1]]);
+});
+
+test("Delete on a match takes its cases with it, so throwing one's body away leaves nothing that names it (I4041)", async () => {
+  // Chapters, 2027-01-01: the case stayed, its body thrown away, and the
+  // example's edits were all gone at the next reload.
+  const T = await import("../../editor/typed.ts");
+  const nodes: Code["nodes"] = {
+    xs: { id: "xs", kind: "binder" }, use: { id: "use", kind: "ref", target: "xs" },
+    head: { id: "head", kind: "binder" }, tail: { id: "tail", kind: "binder" },
+    none: { id: "none", kind: "lit", value: "none" }, some: { id: "some", kind: "lit", value: "some" },
+    nil: { id: "nil", kind: "arm", variant: NIL, binds: [], results: [], body: "none" } as never,
+    cons: { id: "cons", kind: "arm", variant: CONS, binds: ["head", "tail"], results: [], body: "some" } as never,
+    m: { id: "m", kind: "match", scrutinee: "use", arms: ["nil", "cons"] } as never,
+    lam: { id: "lam", kind: "lambda", params: ["xs"], body: "m" }, says: { id: "says", kind: "def", body: "lam" },
+  };
+  const code = base({ nodes, defs: ["says"] }), names = { says: "says", xs: "xs", head: "head", tail: "tail" };
+  const d = T.deleteOne(code, names, infer(code, baseNames(names)), "says", {}, {}, "m");
+  if (!d.ok) assert.fail(d.reason);
+  assert.equal(d.code.nodes.m.kind, "hole");
+  assert.ok(!d.code.nodes.nil && !d.code.nodes.cons, "the cases go with the match");
+  const part = looseOf(d.code, d.of!, "says").find((p) => (d.code.nodes[p] as NodeOf<"def">).body === "none")!;
+  assert.ok(part, "a case's body lies loose");
+  const gone = T.deleteOne(d.code, d.names, infer(d.code, baseNames(d.names)), "says", d.of!, d.home!, part);
+  if (!gone.ok) assert.fail(gone.reason);
+  for (const id of nodeIds(nodes)) {
+    const n = gone.code.nodes[id];
+    if (n) for (const c of children(n)) assert.ok(gone.code.nodes[c], `${id} names ${c}, which is gone`);
+  }
 });
 
 test("pulling a value off its input leaves the input a hole and the value loose", async () => {
