@@ -3927,3 +3927,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2066 | Functions of a group that call each other can be pinned: their units were worked out anew on every path between them, until the stack overflowed (15 of mini's functions, 29 of marks'). None now takes half a second (pinned-units.test.ts). | #4840 |
 | I2067 | An input left out is said when the one given is a number reached by a name: `multiply(turn)` took `turn` for both inputs and gave a wrong number silently (mistakes.test.ts). | #4858 |
 | I2068 | An input left out of a case in a recursive function, and a name that points at nothing where units or directions are worked out, are said; both stopped the checker (mistakes.test.ts). | #4859 |
+| I2069 | An error that only follows from another definition's error is left out while that one is there (mistakes.test.ts). | #4860 |
