@@ -130,10 +130,11 @@ function textParts(text: string): [bigint, bigint] | null {
 // can change which way gives a field (WAYS.md "Costs"); target-neutral
 // when not given.
 // `want`: a copy of a definition with some of its scheme's number-type
-// variables at Float64 (relate.ts, I227: a generic function run backwards
-// from a Float64 its default, Int, can't hold), given as `wanted` (the
-// definition itself when that is its default).
-export function resolveArithmetic(code: Code, info: Info, names: Names = {}, costOf: BuiltinCost = NEUTRAL, want?: { def: Id; float: number[] }, floats = false): { code: Code; info: Info; names: Names; wanted?: Id } {
+// variables at the types given (relate.ts: a generic function run backwards
+// from a Float64 its default, Int, can't hold (I227), or from a vector
+// (I2060)), given as `wanted` (the definition itself when those are its
+// defaults).
+export function resolveArithmetic(code: Code, info: Info, names: Names = {}, costOf: BuiltinCost = NEUTRAL, want?: { def: Id; at: Map<number, Type> }, floats = false): { code: Code; info: Info; names: Names; wanted?: Id } {
   const on = want ? code : onLibrary(code);
   const r = scanningOnLayer(on, () => resolving(on, info, names, costOf, want ? null : seedFor(on, info, names, costOf), false, want, floats)) as { code: Code; info: Info; names: Names; wanted?: Id };
   return r.code === on && on !== code ? { ...r, code } : r;
@@ -275,7 +276,7 @@ function sameUpToVariables(a: Type, b: Type): boolean {
   return same(a, b);
 }
 type Snapshot = Omit<Seed, "layer" | "check">;
-function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, seed: Seed | null, snapshot = false, want?: { def: Id; float: number[] }, floats = false): { code: Code; info: Info; names: Names; wanted?: Id } | (Snapshot & { layer: true }) {
+function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, seed: Seed | null, snapshot = false, want?: { def: Id; at: Map<number, Type> }, floats = false): { code: Code; info: Info; names: Names; wanted?: Id } | (Snapshot & { layer: true }) {
   const given = { code, info };
   // A relation's own directions first (directions.ts), so the evaluator and
   // the compiler run a solve the way the checker typed it.
@@ -867,7 +868,7 @@ function resolving(code: Code, info: Info, names: Names, costOf: BuiltinCost, se
     resolve(n.body, new Map((sc ? constrained(sc) : []).map((v) => [v, otherwise(v)])));
   }
   const wantedSc = want ? schemes.get(want.def) : undefined;
-  const wanted = want && wantedSc ? instance(want.def, new Map(want.float.map((v) => [v, num])), wantedSc) : undefined;
+  const wanted = want && wantedSc ? instance(want.def, new Map(want.at), wantedSc) : undefined;
   while (todo.length) { const { root, env } = todo.pop()!; resolve(root, env); }
   if (snapshot) {
     const added = (m: Names) => Object.fromEntries(Object.entries(m).filter(([id]) => !(id in names)));
