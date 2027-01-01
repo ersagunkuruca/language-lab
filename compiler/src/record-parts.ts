@@ -34,7 +34,7 @@ function readsOf(e: SExpr, out = new Map<number, { whole: number; parts: Set<num
 }
 
 export function recordParts(ir: CoreIR): number {
-  const pure = pureFuncs(ir);
+  const pure = pureFuncs(ir, true);
   let changed = 0;
   const small = (g: number) => { const b = ir.funcs[g].body; return pure.has(g) && pureTree(b, pure) && size(b) <= 64 && !calls(b, g); };
   // Input j of g, a record, read in half its parts or fewer (a vector read

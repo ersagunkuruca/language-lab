@@ -66,7 +66,7 @@ const splittable = (t: LType): t is RType => isRecord(t) && !t.mutable && t.fiel
 let pure: Set<number> = new Set();
 export function chosenParts(ir: CoreIR): number {
   let n = 0;
-  pure = pureFuncs(ir);
+  pure = pureFuncs(ir, true);
   // A function whose body may be put in place for V.
   const inlinable = (g: SFunc) => !g.inner && !g.partial && !g.spends && !g.budgeted && !g.multi && !g.piece && !g.value && g.bail === undefined && size(g.body) <= MAX_SIZE && choice(g.body);
   ir.funcs.forEach((f, fi) => {

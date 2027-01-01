@@ -31,7 +31,7 @@ function itemAt(g: SFunc): boolean {
 export function itemReads(ir: CoreIR, only?: number[]): number {
   const targets = new Set(ir.funcs.flatMap((g, i) => (itemAt(g) ? [i] : [])));
   if (!targets.size) return 0;
-  const pure = pureFuncs(ir);
+  const pure = pureFuncs(ir, true);
   const lazy = (e: SExpr): boolean => e.k === "local" || e.k === "int" || e.k === "num" || e.k === "bool" || e.k === "text"
     || (e.k === "call" && !e.cps && pure.has(e.fn) && e.args.every(lazy));
   let n = 0;
