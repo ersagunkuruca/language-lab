@@ -160,11 +160,13 @@ async function visit(saved: string | null, only?: string) {
           // from the only part both leave, and it is selected already. The
           // parts are the ones Tab steps through: no glyphs, no head, not
           // the definition itself.
-          const ids = await p.locator(".blocks-wrap [data-id]:not(.op):not(.head)").evaluateAll((els) => {
-            const own = els.find((e) => e.classList.contains("def"))?.dataset.id;
-            return [...new Set(els.map((e) => (e as HTMLElement).dataset.id))].filter((id) => id !== own);
+          // Which is selected is read with them, at once: asked for with a
+          // time limit, a slow runner gave none, Tab on the last part left
+          // the program, and Shift+F10 had no part to open a menu for (I4032).
+          const [ids, at] = await p.locator(".blocks-wrap").first().evaluate((blocks) => {
+            const els = [...blocks.querySelectorAll<HTMLElement>("[data-id]:not(.op):not(.head)")], own = els.find((e) => e.classList.contains("def"))?.dataset.id;
+            return [[...new Set(els.map((e) => e.dataset.id))].filter((id) => id !== own), blocks.querySelector<HTMLElement>(".sel[data-id]")?.dataset.id ?? null] as const;
           });
-          const at = await p.locator(".blocks-wrap .sel[data-id]").first().getAttribute("data-id", { timeout: 200 }).catch(() => null);
           await p.locator(".blocks-wrap").first().focus();
           if (!(ids.length === 1 && at === ids[0])) await p.keyboard.press(at && at === ids.at(-1) ? "Shift+Tab" : "Tab");
           if (!(await p.locator(".blocks-wrap .sel").count())) errors.push(`${where}: Tab in the blocks selected nothing`);
