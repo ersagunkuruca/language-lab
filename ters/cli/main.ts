@@ -958,7 +958,12 @@ switch (command) {
     {
       const q = kept ? representedHere() : p;
       try { process.exitCode = runProgram(q.code, q.info, main, rest, { print: (s) => console.log(s), names: q.names, world: world(), hosts }); }
-      catch (e) { const at = (e as { hole?: Id }).hole; if (!at) throw e; process.stderr.write(`ters: ${holeSaid(q.code, q.names, at)}\n`); process.exitCode = 1; }
+      catch (e) {
+        // Text read by a printer run backwards (descent.ts) takes the stack
+        // for each level of nesting, some 150 of JSON (I3038).
+        if (e instanceof RangeError && /call stack/.test(e.message)) fail("out of stack: something here is nested too deeply for the evaluator (a program built with ters native or ters compile goes deeper)");
+        const at = (e as { hole?: Id }).hole; if (!at) throw e; process.stderr.write(`ters: ${holeSaid(q.code, q.names, at)}\n`); process.exitCode = 1;
+      }
     }
     break;
   }
