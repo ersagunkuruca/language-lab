@@ -33,7 +33,7 @@ const callsSelf = (e: SExpr, g: number): boolean => ((e.k === "call" || e.k === 
 
 export function knownClosures(ir: CoreIR): number {
   const { funcs } = ir;
-  const pure = pureFuncs(ir);
+  const pure = pureFuncs(ir, true);
   // A body that is a choice of closures written there.
   const choice = (e: SExpr): boolean => {
     switch (e.k) {

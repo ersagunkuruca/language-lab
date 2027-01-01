@@ -1592,7 +1592,12 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       const pin = opts.pins?.[d];
       if (pin && code.nodes[d]) {
         const p = fresh(pin, s);
-        if (!fitsPin(sc, p) && !liftPinned((code.nodes[d] as NodeOf<"def">).body!, sc, p)) err(d, `${nm(d)} is pinned to ${showT(p.type, names, schemeArith(p), [], schemeNeeds(p), p.effectsAt)}, and this makes it ${showT(t, names, schemeArith(sc), [], schemeNeeds(sc), sc.effectsAt)}`);
+        if (!fitsPin(sc, p) && !liftPinned((code.nodes[d] as NodeOf<"def">).body!, sc, p)) {
+          const said = showT(p.type, names, schemeArith(p), [], schemeNeeds(p), p.effectsAt), now = showT(t, names, schemeArith(sc), [], schemeNeeds(sc), sc.effectsAt);
+          err(d, said === now && (sc.fractional?.length ?? 0) > (p.fractional?.length ?? 0)
+            ? `${nm(d)} is pinned to ${said} at any number, and a number with a fraction part here can't be an Int`
+            : `${nm(d)} is pinned to ${said}, and this makes it ${now}`);
+        }
         // Inside, the body's types are the pin's too: an input whose only
         // use was cleared is still the Float64 the pin says, and a hole
         // there expects what the pin does.
@@ -4325,6 +4330,10 @@ function callsOf(c: Code, d: Id, defs: Set<Id>): { calls: Set<Id>; relational: b
   return r;
 }
 const callsIn = (c: Code, d: Id, defs: Set<Id>) => callsOf(c, d, defs).calls;
+// An edit undone is checked over the edited program, which is itself derived
+// from this one: linking them both ways made every scan of either endless
+// (I4037). Such a program is scanned as the one it is, derived from none.
+const comesFrom = (code: Code, from: Code): boolean => { for (let c: Code | undefined = code; c; c = derived.get(c)?.base) if (c === from) return true; return false; };
 export function inferEdited(before: Code, next: Code, names: Names, info: Info, opts: Options, most = 400, deep = 8): Info | null {
   if (next === before || info.options !== opts) return null;
   const depth = (editedDepth.get(info) ?? 0) + 1;
@@ -4340,7 +4349,7 @@ export function inferEdited(before: Code, next: Code, names: Names, info: Info, 
   } else if ((over = changedOver(before.nodes, next.nodes))) {
     if (over.length > most) return null;
     changed = new Set(over);
-    derivedFrom(next, before, changed, !over.some((id) => next.nodes[id] === undefined));
+    if (!comesFrom(before, next)) derivedFrom(next, before, changed, !over.some((id) => next.nodes[id] === undefined));
   } else {
     changed = new Set<Id>();
     let made = 0;
@@ -4353,7 +4362,7 @@ export function inferEdited(before: Code, next: Code, names: Names, info: Info, 
     let gone = nodeIds(before.nodes).length - (nodeIds(next.nodes).length - made);
     const noneGone = gone === 0;
     if (gone > 0) for (const id of nodeIds(before.nodes)) if (next.nodes[id] === undefined) { changed.add(id); if (changed.size > most) return null; if (--gone === 0) break; }
-    derivedFrom(next, before, changed, noneGone);
+    if (!comesFrom(before, next)) derivedFrom(next, before, changed, noneGone);
   }
   // Nothing changed (a comment's edit): the same check.
   if (!changed.size) return info;

@@ -67,8 +67,11 @@ export function binds(e: SExpr): number[] {
 export const SAFE_RT = (fn: string) => /^(int\.|text\.|number\.|pick:|array\.(first|rest|length|at|of|items|empty)\.)/.test(fn);
 
 // Functions that only compute: no world, no closures called, no effects
-// handled or performed, no boxes set; and that always answer.
-export function pureFuncs(ir: CoreIR): Set<number> {
+// handled or performed, no boxes set; and that always answer. One may
+// still stop the program (a number too big, compared), which is fine for
+// a pass that leaves a call where it surely runs; one that moves a call to
+// where it may not run, or drops it, asks for those that are `sure` not to.
+export function pureFuncs(ir: CoreIR, sure = false): Set<number> {
   const calls = ir.funcs.map(() => new Set<number>());
   // Effects nowhere in it (but calls), and no answer only inside an attempt.
   const answers = ir.funcs.map(() => true);
@@ -79,6 +82,7 @@ export function pureFuncs(ir: CoreIR): Set<number> {
       switch (e.k) {
         case "world": case "apply": case "abort": case "handle": case "released": case "set": case "choose": case "search": case "budget": ok = false; return;
         case "fail": if (!tried) answers[i] = false; return;
+        case "op": if (sure && e.op === "stop") { ok = false; return; } break;
         case "rt": if (e.host || !SAFE_RT(e.fn)) { ok = false; return; } break;
         case "zero": if (e.none && !tried) answers[i] = false; break;
         case "call": if (e.cps) { ok = false; return; } if (ir.funcs[e.fn].partial && !tried) answers[i] = false; calls[i].add(e.fn); break;

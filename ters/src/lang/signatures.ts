@@ -21,7 +21,7 @@ import type { Info } from "./infer.ts";
 import type { Code } from "../model.ts";
 import { pinUnitsOf, type PinUnits } from "../units.ts";
 import { showWithPinUnits } from "./unit-types.ts";
-import { CONSOLE, NUMBER, instantiate, schemeArith, schemeNeeds, showType, Subst, TypeError, type Row, type Scheme, type Type } from "./types.ts";
+import { CONSOLE, FRACTION, NUMBER, instantiate, schemeArith, schemeNeeds, showType, Subst, TypeError, type Row, type Scheme, type Type } from "./types.ts";
 
 // A scheme with its variables numbered 0, 1, … by first appearance, rows
 // after them. Equal pins are equal JSON.
@@ -38,6 +38,8 @@ const effArgs = (r: Row, go: (t: Type) => Type): { args?: Record<Id, Type[]> } =
   const es = Object.keys(r.args ?? {}).filter((e) => r.args![e].length).sort();
   return es.length ? { args: Object.fromEntries(es.map((e) => [e, r.args![e].map(go)])) } : {};
 };
+
+const LITERAL_MARKS = ["fractional", "whole", "decimal"] as const;
 
 export function canonical(sc: Scheme): Pin {
   const vars = new Map<number, number>();
@@ -62,7 +64,10 @@ export function canonical(sc: Scheme): Pin {
   // Only when there are any, so every signature written before keeps its hash.
   const nums = [...vars].filter(([v]) => numbers.has(v)).map(([, i]) => i);
   if (nums.length) out.numbers = nums;
-  for (const k of ["arith", "less", "ordered"] as const) {
+  // A number that can't be an Int (0.5 is used with it), and what one left
+  // open is: a pin without them let a caller give an Int, which the body
+  // then met 0.5 at (I2064).
+  for (const k of ["arith", "less", "ordered", ...LITERAL_MARKS] as const) {
     const these = new Set(sc[k] ?? []);
     const at = [...vars].filter(([v]) => these.has(v)).map(([, i]) => i);
     if (at.length) out[k] = at;
@@ -129,6 +134,7 @@ export function fresh(p: Pin, s: Subst): Scheme {
   };
   return { vars: p.vars.map((v) => m.get(v)!), rows: p.rows.map((r) => m.get(r)!), type: go(p.type), plain: (p.plain ?? []).map((v) => m.get(v)!), numbers: (p.numbers ?? []).map((v) => m.get(v)!),
     ...(p.arith ? { arith: p.arith.map((v) => m.get(v)!) } : {}), ...(p.less ? { less: p.less.map((v) => m.get(v)!) } : {}), ...(p.ordered ? { ordered: p.ordered.map((v) => m.get(v)!) } : {}),
+    ...Object.fromEntries(LITERAL_MARKS.flatMap((k) => (p[k] ? [[k, p[k]!.map((v) => m.get(v)!)]] : []))),
     ...(p.noWorld ? { noWorld: p.noWorld.map((r) => m.get(r)!) } : {}), ...(p.subs ? { subs: p.subs.map(([f, t]): [number, number] => [m.get(f)!, m.get(t)!]) } : {}),
     ...(p.needs ? { needs: p.needs.map(([v, i]): [number, Id] => [m.get(v)!, i]) } : {}),
     ...(p.effectsAt ? { effectsAt: p.effectsAt.map(([v, i, f, r]): [number, Id, number, number | null] => [m.get(v)!, i, f, r === null ? null : m.get(r) ?? null]) } : {}) };
@@ -145,8 +151,8 @@ export function rigid(sc: Scheme): Type {
   const noWorld = new Set(sc.noWorld ?? []);
   const inside = (r: number): string[] => [`${RIGID}row.${r}`, ...(sc.subs ?? []).filter(([, t]) => t === r).flatMap(([f]) => inside(f))];
   const plain = new Set(sc.plain ?? []), numbers = new Set(sc.numbers ?? []);
-  const arith = new Set(sc.arith ?? []), less = new Set(sc.less ?? []), ordered = new Set(sc.ordered ?? []);
-  const kind = (v: number) => (numbers.has(v) ? "numbers" : ordered.has(v) ? "ordered" : arith.has(v) ? "arith" : less.has(v) ? "less" : plain.has(v) ? "plain" : "any");
+  const arith = new Set(sc.arith ?? []), less = new Set(sc.less ?? []), ordered = new Set(sc.ordered ?? []), fractional = new Set(sc.fractional ?? []);
+  const kind = (v: number) => (numbers.has(v) ? "numbers" : ordered.has(v) ? "ordered" : arith.has(v) ? "arith" : less.has(v) ? "less" : plain.has(v) ? "plain" : "any") + (fractional.has(v) ? FRACTION : "");
   const go = (t: Type): Type => {
     if (t.t === "var") return sc.vars.includes(t.v) ? { t: "con", id: `${RIGID}${kind(t.v)}.${t.v}`, args: [] } : t;
     if (t.t === "con") return { t: "con", id: t.id, args: t.args.map(go) };

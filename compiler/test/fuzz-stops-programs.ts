@@ -19,7 +19,13 @@ export const HELPERS: [string, string[], string][] = [
   ["aloud", ["n"], "print(\"say \" ++ show(n)); n"],
   ["steps", ["n"], "if n = 0 then 0 else 1 + steps(n - 1)"],
   ["tried", ["n"], "first((v = steps(n); if v > n then v else fail()), else 5)"],
+  ["idle", ["i", "n", "u"], "if i < n then idle(i + 1, n, u) else i"],
+  ["every", ["xs", "k"], "match xs\n  nil → 1 = 1\n  cons(x, more) → every(more, k) and x < k"],
+  ["paired", ["i", "p", "k"], "if i < 1 then p.first else paired(i - 1, (p.first + 1, p.second + k), k)"],
+  ["grown", ["i", "x", "y"], "if i < 1 then (if x < 1.0 then 1 else 2) else grown(i - 1, x * y, y)"],
   ["second of", ["a", "b"], "b"],
+  ["still", ["xs", "y"], "fold xs\n  nil → 1 = 1\n  cons(x, more) with b → (k = if as float64(2 - x) * y * y < 1.0 then 1 else 2; b and x < k)"],
+  ["filled", ["xs", "from"], "fold xs\n  nil → from\n  cons(x, more) with s → replace in array(s, 0, x)"],
   ["either", ["c", "a", "b"], "if c then a else b"],
   ["ask when", ["c", "f"], "if c then f(1) else 7"],
   ["counted", ["i", "n", "t"], "if i < n then counted(i + 1, n, t + i) else t"],
@@ -28,10 +34,10 @@ export const HELPERS: [string, string[], string][] = [
 ];
 export const HAZARDS: Record<string, (on: boolean) => string[]> = {
   stop: (on) => { const n = on ? "z" : "(z + 3)"; return [`told(${n})`, on ? "told(0)" : "told(4)", `deep told(${n}, z + 2)`, `(if ${n} = 0 then stop with("here") else 4)`]; },
-  overflow: (on) => { const y = on ? "y" : "w"; return [`compared(${y})`, `shown(${on ? "1.0e200" : "1.5"})`, `shown(${y})`, `over(${y})`, `keyed(${y})`, `(if ${y} * ${y} < 1.0 then 3 else 4)`]; },
+  overflow: (on) => { const y = on ? "y" : "w"; return [`compared(${y})`, `shown(${on ? "1.0e200" : "1.5"})`, `shown(${y})`, `over(${y})`, `keyed(${y})`, `grown(3, ${y}, ${y})`, `(if ${y} * ${y} < 1.0 then 3 else 4)`]; },
   missing: (on) => { const n = on ? "z" : "(z + 2)"; return [`missing(${n})`, `quotient(7, ${n})`, `first(missing(${n}), else missing(${n}))`, ...(on ? ["fail()"] : ["6"])]; },
   abort: (on) => [`refused(${on ? "z" : "(z + 3)"})`],
-  print: () => ["aloud(z + 3)", "aloud(z + 4)"],
+  print: () => ["aloud(z + 3)", "aloud(z + 4)", "aloud(4)"],
   fuel: () => ["steps(z + 3)", "steps(z + 1)", "tried(z + 2)"],
 };
 // A place whose work is done under a Choice, where the checker takes no print.
@@ -78,6 +84,9 @@ const PLACES: ((h: string, s: string, v: string, r: string) => string)[] = [
   (h, s, v, r) => `halved(z, length(${r}) + 1, ${h})`,
   (h, s) => `(if ${h} < ${s} then ${s} else ${s})`,
   (h, s) => `(${h} * 0 + ${s})`,
+  (h, s, v) => `first(inverse((${v}) => ${v} + ${h}, 9), else ${s})`,
+  (h, s, v) => `first(inverse((${v}) => if ${v} < 3 then ${v} + ${s} else ${v} + ${h}, 7), else 1)`,
+  (h, s, v) => `first(inverse((${v}) => (${v} + ${h}, 5).second + ${v}, 9), else ${s})`,
   (h, s) => `with state(${s}, () => { put state(get state() + ${h}); 5 }).second`,
   (h, s) => `with state(0, () => (put state(get state() + ${h}); ${s})).second`,
   (h, s, v, r) => `with state(0, () => sum(map(${r}, (${v}) => (put state(get state() + ${h}); ${v})))).second`,
@@ -98,6 +107,22 @@ const PLACES: ((h: string, s: string, v: string, r: string) => string)[] = [
   (h, s, v, r) => `first(largest item(as set(map(${r}, (${v}) => ${v} + ${h}))), else ${s})`,
   (h, s) => `length("a" ++ show(${h}))`,
   (h, s) => `(if show(${h}) = "4" then 1 else ${s})`,
+  (h, s, v, r) => `idle(0, length(${r}), ${h})`,
+  (h, s, v, r) => `(if every(${r}, ${h}) then ${s} else 2)`,
+  (h, s, v, r) => `paired(length(${r}), (${s}, 1), ${h})`,
+  (h, s, v) => `paired(z, (${s}, ${h}), 1)`,
+  (h, s, v, r) => `item at(sort by(${r}, (${v}) => ${v} + ${h}), 0, ${s})`,
+  (h, s, v, r) => `item at(${r}, 0, ${h})`,
+  (h, s) => `(if still(range(z + 3), y) then ${h} else ${s})`,
+  (h, s, v, r) => `array length(filled(${r}, replace in array(array of(range(z + 4)), 1, ${h})))`,
+  (h, s) => `(if z = 1 then ${h} else if z = 2 then ${h} + 1 else ${s})`,
+  (h, s, v, r) => `sum(map(${r}, (${v}) => if ${v} = 7 then ${h} else if ${v} = 8 then ${h} + 1 else ${v}))`,
+  (h, s, v, r) => `sum(map(numbered(${r}), (${v}) => if ${v}.first = 7 then ${h} else ${v}.second))`,
+  (h, s, v, r) => `sum(map(numbered(${r}), (${v}) => if ${v}.first = ${h} then ${s} else ${v}.second))`,
+  (h, s, v) => `length(map(characters(show(z)), (${v}) => ${h}))`,
+  (h, s) => `(if z = 0 then (${s}, ${h}) else (${h}, ${s})).first`,
+  (h, s, v, r) => `sum(map(zipped(map(${r}, (${v}) => ${v} + ${h}), map(${r}, (q${v}) => q${v} + ${s})), (p${v}) => p${v}.second))`,
+  (h, s, v, r) => `length(flat map(${r}, (${v}) => map(range(z), (q${v}) => q${v} + ${h})))`,
 ];
 // Actions side by side, which no target compiles in a program that searches
 // too: every fourth seed's program has them, and no search.
@@ -105,22 +130,34 @@ const SIDES: typeof PLACES = [
   (h, s) => `length(together([() => ${h}, () => ${s}]))`,
   (h, s, v, r) => `sum(together(map(${r}, (${v}) => () => ${v} + ${h})))`,
 ];
+// What the case's own kind needs around it.
+const ended = (kind: string, h: string) => kind === "missing" ? `first(${h}, else 0 - 9)` : kind === "abort" ? `length(show(attempt(() => ${h})))` : kind === "fuel" ? `length(show(map(range(24), (k) => first(with fuel(as float64(k), () => ${h}), else 0 - 9))))` : h;
+const quietPlaces = PLACES.filter((p) => !CHOICE.test(p("h", "s", "v", "r")));
+// Every place with each of the first `n` hazards of each kind, no place in a
+// place: the `seed`th `count` of them, or none when there are no more.
+export function everyCase(seed: number, count: number, n: number, kinds: string[] = Object.keys(HAZARDS)): Case[] {
+  const all = kinds.flatMap((kind) => HAZARDS[kind](true).slice(0, n).flatMap((h, hi) =>
+    (kind === "print" ? quietPlaces : PLACES).map((p, pi) => ({ kind, text: ended(kind, p(h, "5", "v0", (hi + pi) % 2 ? "range(z)" : "range(z + 3)")) }))));
+  return all.slice((seed - 1) * count, seed * count);
+}
 // The program's cases: each a hazard in a place, or in a place in a place.
 export function stopCases(seed: number, count: number, kinds: string[] = seed % 4 ? Object.keys(HAZARDS) : ["stop", "overflow", "abort"]): Case[] {
   let a = (seed * 7919 + 17) >>> 0;
   const rnd = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  const quiet = PLACES.filter((p) => !CHOICE.test(p("h", "s", "v", "r"))), all = seed % 4 ? PLACES : [...SIDES, ...quiet, ...SIDES];
+  const quiet = quietPlaces, all = seed % 4 ? PLACES : [...SIDES, ...quiet, ...SIDES];
   const pick = <T,>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)], out: Case[] = [];
   let at = Math.floor(rnd() * all.length);
   for (let i = 0; i < count; i++) {
     const kind = kinds[i % kinds.length], deep = 1 + Math.floor(rnd() * 3);
     let h = pick(HAZARDS[kind](rnd() < 0.8));
     for (let d = 0; d < deep; d++) {
-      const safe = pick(["5", "(z + 9)", "length(ws)", ...(rnd() < 0.3 ? HAZARDS[kind](false) : [])]);
+      const safe = pick(["5", "(z + 9)", "length(ws)", ...(rnd() < 0.3 ? HAZARDS[kind](false) : []),
+        // Another stop, to see which comes first.
+        ...((kind === "stop" || kind === "overflow") && rnd() < 0.3 ? [...HAZARDS.stop(true), ...HAZARDS.overflow(true)] : [])]);
       const places = kind === "print" ? quiet : all;
       h = places[d ? Math.floor(rnd() * places.length) : at++ % places.length](h, safe, `v${d}`, pick(["range(z)", "range(z + 3)", "range(z)", "[z, 4]", "tail of(z)", ...(rnd() < 0.15 ? ["range(z + 3000)"] : [])]));
     }
-    const text = kind === "missing" ? `first(${h}, else 0 - 9)` : kind === "abort" ? `length(show(attempt(() => ${h})))` : kind === "fuel" ? `length(show(map(range(24), (k) => first(with fuel(as float64(k), () => ${h}), else 0 - 9))))` : h;
+    const text = ended(kind, h);
     out.push({ text, kind });
   }
   return out;
