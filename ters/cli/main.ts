@@ -1,4 +1,5 @@
 // The commands of ters (cli/ters.ts says what each does).
+import { reachedImplementing } from "../src/lang/reached.ts";
 import { showTypeWithUnits } from "../src/lang/unit-types.ts";
 import type { Plugin } from "esbuild";
 import { gradeMistakes } from "../src/lang/grades.ts";
@@ -108,6 +109,7 @@ const { intoAsSets, ownedRecords } = compiles ? await import("../../compiler/src
 const { lowerScalar } = compiles ? await import("../../compiler/src/scalar.ts") : ({} as typeof import("../../compiler/src/scalar.ts"));
 const { Aborted: CoreAborted, FAIL, Unsupported, codeLines, coreCall, coreMap, coreModule, hostOpsOf, loadCoreJs, lowerCore, plainValue, printedMain, runCoreMain, runPrintedMain } = compiles ? await import("../../compiler/src/core-js.ts") : ({} as typeof import("../../compiler/src/core-js.ts"));
 const { withInverses } = compiles ? await import("../../compiler/src/inverses.ts") : ({} as typeof import("../../compiler/src/inverses.ts"));
+const { hoistInvariants } = compiles ? await import("../../compiler/src/hoist.ts") : ({} as typeof import("../../compiler/src/hoist.ts"));
 const { withOperationLambdas } = compiles ? await import("../../compiler/src/operation-values.ts") : ({} as typeof import("../../compiler/src/operation-values.ts"));
 const { withEvidence } = compiles ? await import("../../compiler/src/evidence.ts") : ({} as typeof import("../../compiler/src/evidence.ts"));
 const { withSearches } = compiles ? await import("../../compiler/src/searches.ts") : ({} as typeof import("../../compiler/src/searches.ts"));
@@ -371,7 +373,10 @@ function nativeLowered(main: Id, wasm = false, page = false, from: Program = p) 
   return idsSeeded(`native ${main} ${wasm} ${page}`, () => nativeLoweredNow(main, wasm, page, from));
 }
 function nativeLoweredNow(main: Id, wasm: boolean, page: boolean, from: Program) {
-  const q00 = withInverses(from.code, from.info, from.names, [main]);
+  // Work that is the same for every call of a lambda done once, before it
+  // (hoist.ts, C81; here since I3022), in what main reaches.
+  const h = process.env.TERS_NO_NATIVE_HOIST ? from : hoistInvariants(from.code, from.info, from.names, new Set(reachedImplementing(from.code, [main], from.info).defs));
+  const q00 = withInverses(h.code, h.info, h.names, [main]);
   // An operation with an effect given as a value, the lambda calling it (C235).
   const q01 = withOperationLambdas(q00.code, q00.info, q00.names);
   // A map over a text's characters, a fold over them (C239).

@@ -32,7 +32,10 @@ import { ownFlag } from "./rests.ts";
 import { envSet } from "./zero-parts.ts";
 import { stops } from "./can-stop.ts";
 
-export function hoistInvariants(code: Code, info: Info, names: Names): { code: Code; info: Info; names: Names; hoisted: number } {
+// `within`: only in these definitions, where the code holds more than the
+// program reaches (ters native's: cutting it down first would leave the
+// implementations inverses.ts asks about without their nodes, as Larder's).
+export function hoistInvariants(code: Code, info: Info, names: Names, within?: ReadonlySet<Id>): { code: Code; info: Info; names: Names; hoisted: number } {
   const nodes = copyNodes(code.nodes);
   const ty = (id: Id): Type => info.subst.zonk(info.typeOf.get(id) ?? { t: "var", v: -1 });
   // Can only give its value: a call of a definition or builtin whose own
@@ -108,7 +111,7 @@ export function hoistInvariants(code: Code, info: Info, names: Names): { code: C
   // copy would split: such a program is checked again, as before.
   let carried = true;
   // The lambdas given to calls, outermost first.
-  const ids = code.defs.flatMap((d) => subtree(code, d));
+  const ids = (within ? code.defs.filter((d) => within.has(d)) : code.defs).flatMap((d) => subtree(code, d));
   for (const id of ids) {
     const call = nodes[id];
     if (!isCall(call) || nodes[call.fn]?.kind === "lambda") continue;
