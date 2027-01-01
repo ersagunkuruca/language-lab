@@ -262,6 +262,22 @@ async function heldSeed() {
   await p.locator("#f-query").fill("die()"); await p.waitForTimeout(400);
   if (await die.count()) errors.push(`${where}: die() is offered while the type is held`);
   const loosen = p.locator(".held button", { hasText: "Loosen type" });
+  // The type is kept again where Redo brings the hole back, or Undo does
+  // once it was filled, and after another program was open (I4034).
+  const kept = async (after: string) => {
+    await p.waitForTimeout(50);
+    await p.locator(".blocks-wrap .hole").first().click({ timeout: 2000 }).catch(() => errors.push(`${where}: no hole after ${after}`));
+    if (!(await loosen.count())) errors.push(`${where}: after ${after} its type is no longer kept: ${(await p.locator(".p-text").innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
+  };
+  const press = (act: string) => p.locator(`button[data-act="${act}"]`).first().click();
+  await press("undo"); await press("redo"); await kept("Undo and Redo");
+  await p.locator("#f-query").fill("7"); await p.locator("#f-query").press("Enter"); await p.waitForTimeout(50);
+  if (await p.locator(".blocks-wrap .hole").count()) errors.push(`${where}: 7 doesn't fill it`);
+  await press("undo"); await kept("a fill and its Undo");
+  await p.locator('[data-set="program"]', { hasText: /^Pig/ }).first().click(); await p.waitForTimeout(50);
+  await p.locator('[data-set="program"]', { hasText: "Two dice" }).first().click(); await p.waitForTimeout(50);
+  await p.locator("[data-def]", { hasText: /^a hundred rolls$/ }).first().click();
+  await kept("another program was open");
   if (!(await loosen.count())) errors.push(`${where}: the hole's panel doesn't say the type is held, nor offer Loosen type`);
   else {
     await loosen.click();

@@ -467,6 +467,8 @@ function keepUndo() {
   const c: Doc = { ...d, code: { nodes: d.code.nodes, defs: d.code.defs } };
   const at = openWith.get(d);
   if (at) openWith.set(c, at);
+  const types = heldWith.get(d);
+  if (types) heldWith.set(c, types);
   cold.add(c);
   undo[i] = c;
 }
@@ -486,6 +488,8 @@ let wrapping: { hole: Id; kept: Code; info: T.Info; graph: boolean } | null = nu
 // (E193): Undo of + New definition to the one open before, Redo to the
 // new one.
 const openWith = new WeakMap<Doc, Id>();
+// And the types held at each (holdType), so they come back with it (I4034).
+const heldWith = new WeakMap<Doc, Pins>();
 // The one open before an edit's own step changed it (applyT's `then`).
 let openBefore: Id | null = null;
 // How the program's types are stored when main runs (E230), and which way
@@ -532,7 +536,7 @@ function commit(next: Partial<Doc>, touched: string[], note: string) {
   deleted = null;
   const filled = swapped && undo.length === swapped.at && next.code && next.code.nodes[swapped.hole] && next.code.nodes[swapped.hole].kind !== "hole";
   swapped = null;
-  if (!filled) { openWith.set(doc, openBefore ?? ui.def); undo.push(doc); keepUndo(); }
+  if (!filled) { openWith.set(doc, openBefore ?? ui.def); heldWith.set(doc, held); undo.push(doc); keepUndo(); }
   openBefore = null;
   redo.length = 0;
   // A program with a choice of how a type is stored (two representations
@@ -577,7 +581,9 @@ function save() {
   // An example as shipped isn't kept: it opens from the page again (I160:
   // opening every example one after another filled the store, 5 MB).
   const all = Object.fromEntries(Object.entries(docs).filter(([k, d]) => k.startsWith(MINE) || d.edited).map(([k, d]) => [k, kept(d)]));
-  try { localStorage.setItem(STORE, JSON.stringify({ current: doc.program, docs: all, held })); }
+  // The types held in the programs kept: a deleted or reset one's go with it.
+  const types = Object.fromEntries(Object.entries(held).filter(([d]) => Object.values(all).some((x) => x.code.nodes[d])));
+  try { localStorage.setItem(STORE, JSON.stringify({ current: doc.program, docs: all, held: types })); }
   catch { ui.note = ui.note ? `${ui.note} ${UNSAVED}` : UNSAVED; }
 }
 
@@ -934,9 +940,11 @@ function travel(from: Doc[], to: Doc[], label: string) {
   const d = from.pop();
   if (!d) return;
   openWith.set(doc, ui.def);
+  heldWith.set(doc, held);
   to.push(doc);
   const changed = files().filter((f) => !(f.same ? f.same(d, doc) : f.get(d) === f.get(doc))).map((f) => f.name);
   doc = d;
+  held = heldWith.get(d) ?? held;
   if (ui.selected && !doc.code.nodes[ui.selected]) ui.selected = null;
   const was = openWith.get(d);
   if (was && doc.code.nodes[was] && was !== ui.def) { ui.def = was; ui.selected = null; }
@@ -1024,11 +1032,15 @@ const typedInfo = new WeakMap<Code, { pins: Pins; info: T.Info }>();
 let heldPins: { sigs: Pins; held: Pins; all: Pins } | null = null;
 function typesOf(): T.Info | null {
   // A held type lasts until its definition has no holes (filled, or undone).
-  const done = Object.keys(held).filter((d) => !hasHole(doc.code, d));
+  // Another program's stay, for when it's opened again (I4034).
+  const done = Object.keys(held).filter((d) => doc.code.nodes[d] && !hasHole(doc.code, d));
   if (done.length) { held = { ...held }; for (const d of done) delete held[d]; }
-  const sigs = doc.signatures ?? NO_PINS;
-  if (!Object.keys(held).length) heldPins = null;
-  else if (heldPins?.sigs !== sigs || heldPins.held !== held) heldPins = { sigs, held, all: { ...held, ...sigs } };
+  const sigs = doc.signatures ?? NO_PINS, here = Object.keys(held).filter((d) => doc.code.nodes[d]);
+  if (!here.length) heldPins = null;
+  else if (heldPins?.sigs !== sigs || Object.keys(heldPins.held).join() !== here.join() || here.some((d) => heldPins!.held[d] !== held[d])) {
+    const mine = Object.fromEntries(here.map((d) => [d, held[d]]));
+    heldPins = { sigs, held: mine, all: { ...mine, ...sigs } };
+  }
   const pins = heldPins?.all ?? sigs;
   T.setProgramPins(pins);
   const hit = typedInfo.get(doc.code);
