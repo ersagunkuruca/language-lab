@@ -111,6 +111,8 @@ function casedFrom(op: string, locale: Value, forward: (t: string, l: Value) => 
 }
 
 export class NotInvertible extends Error {}
+// A function whose code isn't known: a caller made it while running.
+export class OutsideFunction extends NotInvertible {}
 
 // ---------------------------------------------------------------- terms
 
@@ -156,9 +158,25 @@ function fromLeaf(x: unknown): Term {
     const m = (x as unknown as Record<symbol, { lambda?: Id; env?: Env; prim?: Id }>)[META];
     if (m?.lambda) return { k: "closure", lambda: m.lambda, env: m.env!, orig: x };
     if (m?.prim) return { k: "prim", id: m.prim, orig: x };
-    throw new NotInvertible("this function came from outside the program, so it can't be looked inside");
+    throw new OutsideFunction("this function came from outside the program, so it can't be looked inside");
   }
   return x as Term;
+}
+// Whether a value holds such a function anywhere: what a caller was doing
+// when it stopped, say (crew's idle workers).
+export function holdsOutside(v: unknown): boolean {
+  const seen = new Set<unknown>(), todo = [v];
+  while (todo.length) {
+    const x = todo.pop();
+    if (typeof x === "function") {
+      const m = (x as unknown as Record<symbol, { lambda?: Id; prim?: Id } | undefined>)[META];
+      if (!m?.lambda && !m?.prim) return true;
+    } else if (typeof x === "object" && x !== null && !seen.has(x)) {
+      seen.add(x);
+      if (isData(x)) for (const f of x.fields) todo.push(f);
+    }
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------- states

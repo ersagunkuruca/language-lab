@@ -39,7 +39,6 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | added |
 |---|---|---|---|
-| I9100 | Asked backwards with a value only `main` can give, Run can show the search's own error: Crew's `rank of`, asked for `name`, says "this function came from outside the program, so it can't be looked inside" (its `floor` holds a map). Pond's `scent at` overflowed the stack in 2 of 8 tries. Say "Not solved here", as I9097 does for a function | [QA-2027-01-01](docs/reports/qa/QA-2027-01-01.md) L1 | 2027-01-01 |
 | I9101 | A value of the wrong type typed into Run gets two warning lines: "a: takes Vec3." and "Values stopped: a value doesn't read as one." (Glider's `scaled`, 2 for a). Keep the first | [QA-2027-01-01](docs/reports/qa/QA-2027-01-01.md) L2 | 2027-01-01 |
 | I9102 | "Give it more known ports" is said when only the port asked for is unknown (Spacetime's `combined speed`, asked for `train`; editor/backSearch.ts) | [QA-2027-01-01](docs/reports/qa/QA-2027-01-01.md) L3 | 2027-01-01 |
 | I1613 | WAITS on Ersagun, a question of taste for the library: may it say a part of some Bytes, and the Bytes of an Array? The compiler's half is done (I1613a, DONE.md). `bytes of(map(range from(…), …))` still goes through a list, about 0.15 of 0.87 s in JavaScript on satchel's check of text and 0.3 of 1.14 s on mixed files | [GAPS](docs/reports/GAPS.md) round 31 SA8 | 2026-12-31 |

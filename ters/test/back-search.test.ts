@@ -8,6 +8,7 @@ import { Lang } from "../src/lang/dsl.ts";
 import { base, baseNames } from "../src/lang/load.ts";
 import { B } from "../src/prelude.ts";
 import { searchBackwards } from "../../editor/backSearch.ts";
+import { holdsOutside } from "../src/lang/relate.ts";
 
 const inputs = (a: { values: Record<string, string> }) => Object.entries(a.values).filter(([k]) => k !== "out").map(([, v]) => v);
 
@@ -40,4 +41,20 @@ test("a search that ends on its own isn't cut", () => {
   const r = searchBackwards(base(k.code), twice, { out: 8 }, baseNames(k.names), () => false);
   assert.equal(r.cut, undefined);
   assert.deepEqual(r.answers.map(inputs), [["4"]]);
+});
+
+// What the search can't do is told apart from what the program does wrong,
+// so Run says it in its own words (I9100).
+test("a function from outside, and a search too deep, are told apart from a fault", () => {
+  const k = new Lang();
+  const twice = k.def("twice");
+  k.define(twice, k.fn(["x", "y"], (x, y) => k.call(B.add, x, y)));
+  const [code, names] = [base(k.code), baseNames(k.names)], x = (k.code.nodes[(k.code.nodes[twice] as { body: string }).body] as { params: string[] }).params[0];
+  const made = { tag: "record", fields: [1, { tag: "record", fields: [() => 1] }] };
+  const met = searchBackwards(code, twice, { [x]: made, out: 8 }, names);
+  assert.equal(met.outside, true);
+  assert.deepEqual([made, 3, { tag: "record", fields: [1, "a"] }].map(holdsOutside), [true, false, false]);
+  const deep = searchBackwards(code, twice, { [x]: 3, out: 8 }, names, () => { throw new RangeError("Maximum call stack size exceeded"); });
+  assert.equal(deep.deep, true);
+  assert.equal(deep.outside, undefined);
 });
