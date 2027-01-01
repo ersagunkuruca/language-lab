@@ -58,7 +58,8 @@ function open(script: string, workers: number, errors: string[] = [], fast = 1) 
   const settled = async () => { for (let i = 0; i < 400; i++) await new Promise((r) => setTimeout(r, 5)); };
   // Till the status line says `steps`, the workers' answers coming in.
   const drawn = async (steps: number) => { for (let i = 0; i < 2000 && !status().startsWith(`${steps} steps`); i++) await new Promise((r) => setTimeout(r, 5)); assert.match(status(), new RegExp(`^${steps} steps`)); };
-  return { status, picture, draw, drawn, settled, jobs };
+  const says = () => all("p").map((e) => e.textContent).join("\n"), press = (label: string) => all("button").find((b) => b.textContent === label)!.fire("click");
+  return { status, picture, draw, drawn, settled, jobs, says, press };
 }
 
 test("a map in a page's handler goes to the page's workers and draws the picture drawn in turn, the page held meanwhile", async () => {
@@ -149,4 +150,26 @@ test("a count, an all and a first of a search in a page's handler go to the work
   assert.equal(alone.second, "8: 92 92 [3, 1, 6, 2, 5, 7, 4, 0]");
   assert.deepEqual(shared, { ...alone, sent: shared.sent });
   assert.ok(shared.sent > 0, "the pieces went to the workers");
+});
+
+// An array the workers make is read as they give it, as rows (I4029): Pond's
+// plans were laid out in columns, and every Step failed.
+test("records a page's workers make are read by the handler that asked for them", async () => {
+  const out = join(dir, "pond.html");
+  const r = spawnSync(process.execPath, [lab, "build-web", join(import.meta.dirname, "../../ters/examples/pond-page"), "-o", out], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const script = /<script>([\s\S]*)<\/script>/.exec(readFileSync(out, "utf8"))![1];
+  const [alone, shared] = await Promise.all([0, 3].map(async (workers) => {
+    const errors: string[] = [], page = open(script, workers, errors, 100), said: string[] = [];
+    for (let n = 1; n <= 3; n++) {
+      page.press("Step");
+      for (let i = 0; i < 1000 && !page.says().includes(`tick ${n} `) && !errors.length; i++) await new Promise((r) => setTimeout(r, 5));
+      said.push(/tick .*/.exec(page.says())![0]);
+    }
+    return { said, errors, sent: page.jobs.sent };
+  }));
+  assert.deepEqual(shared.errors, []);
+  assert.match(shared.said[2], /^tick 3 /);
+  assert.deepEqual(shared.said, alone.said);
+  assert.ok(shared.sent > 0, "the plans went to the workers");
 });
