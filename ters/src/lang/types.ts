@@ -137,6 +137,8 @@ export class ArithError extends TypeError {
 // (WHAT-NUMBER-MEANS.md; Haskell's Fractional). Carried by type variables
 // like `numbers`.
 export class FractionError extends TypeError {}
+// How a pin's variable that may not be an Int is marked (signatures.ts rigid).
+export const FRACTION = ".fraction";
 
 // One row contained in another: what a search's function does is in what
 // the call of the search does, without being all of it (Koka's subeffecting
@@ -422,6 +424,9 @@ export class Subst {
     t = this.resolve(t);
     if (t.t === "var") { this.fractional.add(t.v); return; }
     if (t.t === "con" && t.id === INT) throw new FractionError("an Int is whole");
+    // A pin's variable may be an Int unless the pin says not (signatures.ts
+    // rigid); a record of Float64s never is.
+    if (t.t === "con" && t.id.startsWith("pin.") && !t.id.startsWith("pin.numbers") && !t.id.includes(`${FRACTION}.`)) throw new FractionError("its pin lets it be an Int");
   }
 
   // Require t to be a record of Float64s: its fields become Float64s.

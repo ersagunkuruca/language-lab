@@ -1592,7 +1592,12 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
       const pin = opts.pins?.[d];
       if (pin && code.nodes[d]) {
         const p = fresh(pin, s);
-        if (!fitsPin(sc, p) && !liftPinned((code.nodes[d] as NodeOf<"def">).body!, sc, p)) err(d, `${nm(d)} is pinned to ${showT(p.type, names, schemeArith(p), [], schemeNeeds(p), p.effectsAt)}, and this makes it ${showT(t, names, schemeArith(sc), [], schemeNeeds(sc), sc.effectsAt)}`);
+        if (!fitsPin(sc, p) && !liftPinned((code.nodes[d] as NodeOf<"def">).body!, sc, p)) {
+          const said = showT(p.type, names, schemeArith(p), [], schemeNeeds(p), p.effectsAt), now = showT(t, names, schemeArith(sc), [], schemeNeeds(sc), sc.effectsAt);
+          err(d, said === now && (sc.fractional?.length ?? 0) > (p.fractional?.length ?? 0)
+            ? `${nm(d)} is pinned to ${said} at any number, and a number with a fraction part here can't be an Int`
+            : `${nm(d)} is pinned to ${said}, and this makes it ${now}`);
+        }
         // Inside, the body's types are the pin's too: an input whose only
         // use was cleared is still the Float64 the pin says, and a hole
         // there expects what the pin does.
