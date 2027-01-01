@@ -399,7 +399,7 @@ export function backwards(host: BackHost) {
     else if (!r.answers.length && acts.length) box.append(h("p", { class: "hint", title: "A search can't perform effects" }, `Uses ${acts.map((e) => pres().names[e] ?? e).join(", ")} · not solved here`));
     // Nothing was searched (I9097), or the run forwards may still answer:
     // the line under the panel says how that went.
-    else if (!r.answers.length && r.unsearched && !forwards) box.append(h("p", { class: "hint", title: "A search can't take a function, or a value only main can give" }, `Not solved here · ${r.unsearched.map(portName).join(", ")} only run${r.unsearched.length === 1 ? "s" : ""} forwards`));
+    else if (!r.answers.length && r.unsearched && !forwards) box.append(h("p", { class: "hint", title: "A search can't take a function, or a value only main can give" }, `Not solved here · input${r.unsearched.length === 1 ? "" : "s"} ${r.unsearched.map(portName).join(", ")} can't be searched`));
     else if (!r.answers.length && forwards && (r.unsearched || working(info))) { /* said below */ }
     else if (!r.answers.length) box.append(forwards
       ? h("p", { class: "status-line warn", title: "It works the function out as equations and can miss one a run forwards gives" }, "Search found no result")
