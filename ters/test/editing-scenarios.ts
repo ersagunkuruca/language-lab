@@ -1169,6 +1169,24 @@ async function enterByName() {
   await p.close();
 }
 
+// Typed without waiting for the list: Enter counts while it says Checking…,
+// and each hole's box starts empty (I4048).
+async function typedAtOnce() {
+  where = "typing without waiting";
+  const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  const text = async () => (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  await p.keyboard.type("left over");
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  const starts = await p.locator("#f-query").inputValue();
+  if (starts) errors.push(`${where}: a new program's box starts with ${starts}`);
+  for (const t of ["if", "1 = 2", "3", "4"]) { await p.keyboard.type(t); await p.keyboard.press("Enter"); }
+  if (!(await text()).includes("if 1 = 2 then 3 else 4")) errors.push(`${where}: it reads ${await text()}, with ${JSON.stringify(await p.evaluate(() => (document.getElementById("f-query") as HTMLInputElement | null)?.value))} in the box`);
+  await p.close();
+}
+
 // A function that gives back a function, folded: by its ▾, and where a value
 // added in it makes the graph deep enough to fold it. Nothing was drawn (I4038).
 async function functionGivenFolded() {
@@ -1448,11 +1466,11 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, ifOffered, enterByName, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, ifOffered, enterByName, typedAtOnce, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "ifOffered", "enterByName", "functionGivenFolded", "groupedThenRemoved"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "ifOffered", "enterByName", "typedAtOnce", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];
