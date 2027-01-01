@@ -154,8 +154,12 @@ export function palette(host: PaletteHost) {
   const STARTERS = ["print", "show", "map", "keep", "fold", "for each", "length", "range", "join", "sum", "read file", "write file", "read line", "first", "item at", "sort", "count"];
   const starter = (name: string) => { const i = STARTERS.indexOf(name); return i < 0 ? STARTERS.length : i; };
   const labels = new WeakMap<T.Filling, { key: Names; l: [string, string, string] }>();
+  let queryFor: Id | null = null;
   let finding: { info: T.Info; hole: Id } | null = null;
   function fillPalette(hole: Id, info: T.Info, names: Names, field = "f-query"): HTMLElement {
+    // What was typed for one hole isn't the next one's: + New program kept it,
+    // and what was typed there went in front of it (I4048).
+    if (queryFor !== hole && (field !== "f-query" || !ui.menu)) { if (queryFor) ui.query = ""; queryFor = hole; }
     let q = ui.query.trim().toLowerCase();
     // Most often wanted first; a function passed along uncalled last, since
     // at a hole of any type it would otherwise come before calling it.
@@ -319,8 +323,11 @@ export function palette(host: PaletteHost) {
       if (e.key !== "Enter") return;
       // Else the key presses the row the cursor is moved to as well.
       e.preventDefault();
-      if (pending || readingPaused) {
-        // Not read yet: read it now, then take the first row, as Enter does.
+      if (pending || readingPaused || later) {
+        // Not read yet, or what fits not listed yet: now, then take the first
+        // row, as Enter does. Pressed while it said Checking…, Enter did
+        // nothing (I4048); the keys after it wait for the next hole's box.
+        if (later) fillingsAt(info, hole);
         clearTimeout(typingTimer);
         ui.query = input.value;
         again(true);
