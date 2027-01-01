@@ -8,6 +8,7 @@ import { STD_IMPL, STD_MANY } from "../../ters/src/lang/std-impl.ts";
 import { VERDICT_V } from "../../ters/src/lang/std-ids.ts";
 import { META, equal, makeRunner, resolvedFor, solveAnswers, type Value } from "../../ters/src/lang/run.ts";
 import type { Runtime } from "../../ters/src/lang/run.ts";
+import { Aborted } from "../../ters/src/lang/run-values.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
 import { decided, leftOpen, leftOpenValue, nearest } from "../../ters/src/lang/relate.ts";
 import { answerKeys, filled, givenInOrder } from "../../ters/src/lang/ports.ts";
@@ -22,7 +23,7 @@ import { planSolve } from "../../ters/src/lang/solve.ts";
 import { bindsOf } from "./uses.ts";
 import { $FN, $clean, $close, $key, $ok, $planned, $solveRuntime, plans } from "./plan-rt.js";
 import { ownerOfTypeParts, useTarget, type Code, type Id, type NodeOf, type Use } from "../../ters/src/model.ts";
-import { FAIL, Unsupported, inn, lazyList, usePlans, useSolver, type Solver } from "./core-rt.ts";
+import { FAIL, Stopped, Unsupported, inn, lazyList, usePlans, useSolver, type Solver } from "./core-rt.ts";
 
 // derivative(f) or gradient(f) of a function value (C137c20, scalar.ts):
 // the evaluator's, on the program's code, which looks inside f (a printed
@@ -55,7 +56,10 @@ export function solveFn(id: Id, code?: Code, all = false, spend?: () => boolean)
   // A Float32 answered is its number, as compiled code holds one (C373):
   // the solver's record of it reached `first` and the program's show of a
   // Float32 as it was (I436). pick:f32 takes either.
-  const own = function* (bound: Iterable<Value[]>): Iterable<Value[]> { for (const b of bound) yield b.map((v) => (typeof v === "object" && v !== null && (v as { tag?: unknown }).tag === FLOAT32_VARIANT ? (v as { fields: Value[] }).fields[0] : v)); };
+  // A stop the search met (I2061) is the program's, as one in printed code.
+  const own = function* (bound: Iterable<Value[]>): Iterable<Value[]> {
+    try { for (const b of bound) yield b.map((v) => (typeof v === "object" && v !== null && (v as { tag?: unknown }).tag === FLOAT32_VARIANT ? (v as { fields: Value[] }).fields[0] : v)); } catch (e) { throw e instanceof Aborted ? new Stopped(e.reason) : e; }
+  };
   const answers = (xs: unknown[]) => {
     if (written === undefined) written = planWritten(code, id);
     return own(written ? written(...xs.map(inn)) : solveAnswers(code, n, Object.fromEntries(keys.map((k, i) => [k, inn(xs[i])])), { spend }));
