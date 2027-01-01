@@ -407,6 +407,7 @@ const ground = (t: Term, s: State): Term | undefined => { const d = deep(t, s); 
 const ARRAY_HELD = "array of (held)";
 const isHeld = (t: Term): t is DataT => isData(t) && t.tag === ARRAY_HELD;
 function unify(a: Term, b: Term, s: State): State | null {
+  const [from, to] = [a, b];
   a = walk(a, s);
   b = walk(b, s);
   if (a === b) return s;
@@ -422,8 +423,11 @@ function unify(a: Term, b: Term, s: State): State | null {
   // points at the one it meets and no chain of them grows a level at a
   // time (mandelbrot's `line` backwards walked chains 182 long).
   if (a instanceof LVar && b instanceof LVar && a.n < b.n) return bindVar(s, b, a);
-  if (a instanceof LVar) return bindVar(s, a, b);
-  if (b instanceof LVar) return bindVar(s, b, a);
+  // A number the solver worked out is pointed at, not copied: a Float32 it
+  // is meant for may put it right (I2058).
+  const shared = (t: Term, v: Term): Term => (s.guessed && typeof v === "number" && rootOf(t, s)) || v;
+  if (a instanceof LVar) return bindVar(s, a, shared(to, b));
+  if (b instanceof LVar) return bindVar(s, b, shared(from, a));
   // Near (run.ts close): the solver checks an answer it computed in floats,
   // so √2 squared is 2 here, though `equal` is exact (L197). An Int is a JS
   // number below 2^48 and a BigInt beyond (int.ts), so two whole numbers
@@ -1229,6 +1233,8 @@ function ofWhole(s: State, u: LVar): OfWhole {
 const fitsWhole = (w: OfWhole, v: number) => w.eqs.every((e) => { const l = forwards(e.lhs, v); return Number.isFinite(l) && l === forwards(e.rhs, v); });
 // The numbers worked out on the way, as they are when u is v.
 const again = (w: OfWhole, v: number, s: State): State => ({ ...s, sub: w.via.reduce((sub, [n, e]) => sub.set(n, forwards(e, v)), s.sub) });
+// What is still as the solver worked it out, once u has been put right.
+const others = (s: State, u: LVar): Marked | undefined => { let left: Marked | undefined; for (let g = s.guessed; g; g = g.next) if (rootOf(g.v, s)!.n !== u.n) left = { v: g.v, next: left }; return left; };
 // The whole Float64s in order, by their place: 0, 1, 2, … each Int to 2⁵³,
 // then each Float64 there is.
 const bits = new DataView(new ArrayBuffer(8));
@@ -1301,8 +1307,30 @@ function wholesNear(w: OfWhole, root: number | null | undefined): { fits: number
   if (root === null || root === undefined || !Number.isFinite(root) || !w.eqs.length) return null;
   const by = Math.max(1, Math.abs(root) * 2 ** -52), low = Math.floor(root), at = [...new Set([-2, -1, 0, 1, 2, 3].map((k) => low + k * by))].filter(Number.isInteger);
   const fits = at.filter((v) => fitsWhole(w, v)).sort((p, q) => Math.abs(p) - Math.abs(q) || q - p);
-  const near = (v: number) => w.eqs.every((e) => { let most = 0; const seen = (y: number) => { most = Math.max(most, Math.abs(y)); }; return Math.abs(forwards(e.lhs, v, seen) - forwards(e.rhs, v, seen)) <= most * 1e-13; });
-  return { fits, unsure: !fits.length && at.some(near) };
+  return { fits, unsure: !fits.length && at.some((v) => nearly(w, v)) };
+}
+// Whether v misses by no more than rounding does.
+const nearly = (w: OfWhole, v: number) => w.eqs.every((e) => { let most = 0; const seen = (y: number) => { most = Math.max(most, Math.abs(y)); }; return Math.abs(forwards(e.lhs, v, seen) - forwards(e.rhs, v, seen)) <= most * 1e-13; });
+// The same for a Float64 that is a Float32's (I2058): as float64(x) · 1.26
+// undone lands beside the Float32 that gives the answer. Those next to it
+// are tried forwards, and as far out either way as one misses by no more
+// than rounding does; `unsure` where that is further than FLOAT32S of them.
+const FLOAT32S = 2048;
+function float32sNear(w: OfWhole, root: number): { fits: number[]; unsure: boolean } | null {
+  if (!Number.isFinite(root) || !w.eqs.length) return null;
+  const place = (x: number) => { bits.setFloat32(0, x); const i = bits.getInt32(0); return i < 0 ? -(i & 0x7fffffff) : i; };
+  const from = (i: number) => { bits.setInt32(0, Math.abs(i)); const x = bits.getFloat32(0); return i < 0 ? -x : x; };
+  const c = place(root), at = [from(c)].filter(Number.isFinite);
+  let unsure = false;
+  for (const way of [1, -1]) for (let k = 1; ; k++) {
+    const v = from(c + way * k);
+    if (!Number.isFinite(v)) break;
+    const close = nearly(w, v);
+    if (k > 2 && !close) break;
+    if (k > FLOAT32S) { unsure = true; break; }
+    at.push(v);
+  }
+  return { fits: at.filter((v) => fitsWhole(w, v)).sort((p, q) => Math.abs(p - root) - Math.abs(q - root)), unsure };
 }
 
 // Algebraic equations with one unknown left, as one polynomial with
@@ -2438,7 +2466,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   function built(v: Term, made: DataT): Goal {
     const rule = KEPT[made.tag];
     if (!rule) return eq(v, made);
-    const kept = wait({ k: "later", text: "the type's rule", asked: { made }, on: [made], ready: (s) => known(made, s), then: (s) => (rule(made.fields.map((x) => deep(x, s))) ? succeed(s) : null) });
+    const holds: Goal = (s) => (rule(made.fields.map((x) => deep(x, s))) ? succeed(s) : null);
+    const kept = wait({ k: "later", text: "the type's rule", asked: { made }, on: [made], ready: (s) => known(made, s), then: made.tag === FLOAT32_VARIANT ? beside32(made.fields[0], holds) : holds });
     // Bytes whose count is known and some items not: each item is a byte,
     // tried from 0 to 255 at the end where nothing else pins it, so byte
     // count(x) = 1 lists bytes([0]) to bytes([255]).
@@ -2450,6 +2479,22 @@ export function interpreter(given: Code, opts: Options = {}) {
     } });
     const rules = each ? conj(kept, each) : kept;
     return (s) => (isData(walk(v, s)) ? eq(v, made)(s) : conj(eq(v, made), rules)(s));
+  }
+
+  // A Float32's number worked out by undoing operations: the Float32s
+  // beside it that give what was asked (I2058).
+  function beside32(x: Term, holds: Goal): Goal {
+    return (s) => {
+      const root = rootOf(x, s), v = walk(x, s);
+      let g = root ? s.guessed : undefined;
+      while (g && rootOf(g.v, s)!.n !== root!.n) g = g.next;
+      if (!g || typeof v !== "number") return holds(s);
+      const w = ofWhole(s, root!), near = float32sNear(w, v);
+      if (!near) return holds(s);
+      // Not found and not ruled out: unknown again, and said as left over.
+      const open: Goal = (t) => { const [[y], u] = freshVars(t, 1); return wait({ k: "later", text: "a Float32", on: [y], ready: (v) => !(walk(y, v) instanceof LVar), then: holds })({ ...u, guessed: others(u, root!), sub: u.sub.set(root!.n, y) }); };
+      return mplus(disj(...near.fits.map((y): Goal => (t) => { const a = again(w, y, t); return settle({ ...a, guessed: others(a, root!), sub: a.sub.set(root!.n, y) }); }))(s), () => (near.unsure ? open(s) : null));
+    };
   }
 
   function choose(c: Choice, f: Frame): Goal {
