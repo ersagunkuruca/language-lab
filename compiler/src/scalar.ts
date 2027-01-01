@@ -2343,8 +2343,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         // A together whose actions only compute, likewise in C (C201,
         // c.ts `par:together`): on the threads, not on fibers.
         if (opts.threads && target === TOGETHER && !onMain.c.has(n.id) && (parallel ??= parallelTogethers(code, info)).has(n.id)) {
-          const t = stype(zonk(id));
-          if (t && isData(t)) return onThreads({ k: "rt", fn: "par:together", args: args(), host: { t, partial: true } }, n.id, "together");
+          const t = stype(zonk(id)), tl = stype(zonk(n.args[0]));
+          // Nor actions that take the rest, as of map below (I3031: a
+          // together among with state's operations, in a case several ways
+          // on come to): the threads call an action with nothing.
+          const rests = !!tl && isData(tl) && tl.cases.some((c) => c.fields.some((x) => typeof x.t === "object" && "params" in x.t && !!(x.t as FType).several));
+          if (t && isData(t) && !rests) return onThreads({ k: "rt", fn: "par:together", args: args(), host: { t, partial: true } }, n.id, "together");
         }
         // And a keep (C202), its items that pass in order; all pass and
         // any pass, the first test that decides.
