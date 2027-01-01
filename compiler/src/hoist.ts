@@ -5,10 +5,12 @@
 // row. A call of a definition inside a lambda given to a call (`map`,
 // `keep`, `for each`, any definition), whose inputs are all bound outside
 // that lambda and which can do nothing but give its value (no effect in
-// its type, not even Diverge, so it always ends), is worked out once, just
-// before the call the lambda is given to: `(h ↦ map(rows, (r) ↦ grid row(r,
-// h, …)))(columns used(sheet))`. A lambda that is never called then costs
-// the call once; one that is called many times saves all but one.
+// its type, not even Diverge, so it always ends, and nothing in it that
+// stops the program: can-stop.ts), is worked out once, just before the call
+// the lambda is given to: `(h ↦ map(rows, (r) ↦ grid row(r, h, …)))(columns
+// used(sheet))`. A lambda that is never called then costs the call once; one
+// that is called many times saves all but one. Were the call one that stops (an overflow used, `stop with`), a map over no items
+// would stop too, as it did (I3021).
 //
 // Prior art: loop-invariant code motion; in a functional language, GHC's
 // full-laziness transformation (Peyton Jones, Partain and Santos, "Let-
@@ -28,6 +30,7 @@ import { OverMap, OverSet, Subst, type Row, type Type } from "../../ters/src/lan
 import { HTML_V, SIGS } from "../../ters/src/lang/std.ts";
 import { ownFlag } from "./rests.ts";
 import { envSet } from "./zero-parts.ts";
+import { stops } from "./can-stop.ts";
 
 export function hoistInvariants(code: Code, info: Info, names: Names): { code: Code; info: Info; names: Names; hoisted: number } {
   const nodes = copyNodes(code.nodes);
@@ -83,6 +86,7 @@ export function hoistInvariants(code: Code, info: Info, names: Names): { code: C
     handing.set(key, all);
     return all;
   };
+  const canStop = stops(code, info);
   let hoisted = 0;
   // Each new node's type, from the nodes it was made of (I203: no check
   // again). A call's facts keyed by its id go with its contents.
@@ -121,7 +125,7 @@ export function hoistInvariants(code: Code, info: Info, names: Names): { code: C
       const walk = (x: Id) => {
         const n = nodes[x];
         if (!n || n.kind === "lambda") return;
-        if (isCall(n) && pure(n) && quiet(x) && !subtree({ nodes, defs: [] }, x).some((y) => nodes[y]?.kind === "ref" && inside.has((nodes[y] as NodeOf<"ref">).target))) {
+        if (isCall(n) && pure(n) && quiet(x) && !subtree({ nodes, defs: [] }, x).some((y) => nodes[y]?.kind === "ref" && inside.has((nodes[y] as NodeOf<"ref">).target)) && !canStop(subtree({ nodes, defs: [] }, x).map((y) => nodes[y]))) {
           found.push(x);
           return;
         }

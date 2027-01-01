@@ -9,9 +9,10 @@ import { infer } from "../../ters/src/lang/infer.ts";
 import { LIBRARY } from "../../ters/src/lang/library.ts";
 import { makeRunner } from "../../ters/src/lang/run.ts";
 import { B } from "../../ters/src/prelude.ts";
-import { CONS, HTML_V, NIL, S, UNIT_V } from "../../ters/src/lang/std.ts";
+import { COMPARE, CONS, HTML_V, INT_OPS, NIL, ORDERED_V, S, SHOW_ANY, UNIT_V } from "../../ters/src/lang/std.ts";
 import type { Id } from "../../ters/src/model.ts";
 import { compiledDefs } from "../src/core-js.ts";
+import { INT } from "../../ters/src/lang/types.ts";
 import { toList } from "../../ters/src/lang/run.ts";
 import { hoistInvariants } from "../src/hoist.ts";
 import { elaborate, verify } from "../../ters/src/lang/verify.ts";
@@ -125,4 +126,28 @@ test("a handler's work stays in it, given to `on` or to `button`; a frame's is d
   assert.deepEqual(info.errors.map((e) => e.message), []);
   const once = Object.values(hoistInvariants(code, info, names).names).filter((n) => n === "total of, once");
   assert.equal(once.length, 1);
+});
+
+// A stop is no effect, so a type doesn't say a call has one (can-stop.ts,
+// I3021). Here it is in the order a type was given, which the call finds by
+// the type of what it compares.
+test("a call whose comparing stops the program stays in the lambda; with an order that can't stop it is done once", () => {
+  for (const stopping of [true, false]) {
+    const k = new Lang(LIBRARY.code);
+    const P = k.type("Priority", [], [["priority", [["level", () => k.tref(INT)]]]]);
+    const level = (x: Id, f: (l: Id) => Id) => k.match(x, [{ variant: P.v.priority, names: ["level"], body: ([l]) => f(l) }]);
+    const higher = k.def("higher");
+    k.define(higher, k.fn(["a", "b"], (a, b) => level(a, (la) => level(b, (lb) => stopping ? k.call(S.stop, k.lit("not compared")) : k.call(INT_OPS.less, lb, la)))));
+    k.define(k.def("ordered at priority"), k.call(ORDERED_V, k.x(higher)));
+    const placed = k.def("placed");
+    k.define(placed, k.fn(["p"], (p) => k.call(SHOW_ANY, k.call(COMPARE, p, p))));
+    // At a type of its own, and at any.
+    const all = (name: string, given: (p: Id) => Id) => { const d = k.def(name); k.define(d, k.fn(["xs", "p"], (xs, p) => k.call(lib("map"), xs, k.fn(["x"], (x) => k.call(S.concat, k.call(SHOW_ANY, x), k.call(placed, given(p))))))); };
+    all("all placed", (n) => k.call(P.v.priority, n));
+    all("any placed", (p) => p);
+    const code = base(k.code), names = baseNames(k.names), info = infer(code, names, undefined, checkOptions);
+    assert.deepEqual(info.errors.map((e) => e.message), []);
+    const once = Object.values(hoistInvariants(code, info, names).names).filter((n) => /^placed, once$/.test(n));
+    assert.equal(once.length, stopping ? 0 : 1);
+  }
 });
