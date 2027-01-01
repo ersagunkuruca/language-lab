@@ -25,7 +25,7 @@ const word = (i: number) => `case ${[...String(i)].map((c) => "abcdefghij"[Numbe
 // made and added up in one walk meets the last item's. REASONS=1 compares them.
 const why = (x: string) => !process.env.REASONS ? "" : (/^NotInvertible \[Error\]: (.*)$/m.exec(x)?.[1] ?? x).trimEnd().replace(/ \(in [^()]*(\([^()]*\)[^()]*)*\)$/, "");
 
-export async function differing(cases: Case[], name: string): Promise<string[]> {
+export async function differing(cases: Case[], name: string, left: Record<string, number> = {}): Promise<string[]> {
   const top = mkdtempSync(join(tmpdir(), "fuzz-stops-")), dir = join(top, "p");
   mkdirSync(dir);
   writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
@@ -103,7 +103,7 @@ process.exitCode = w.start(new WebAssembly.Instance(await WebAssembly.compile(re
       if (got !== wanted[i + j]) differ.push(`${name}, ${word(i + j)}, ${how}, ${kind}: ${text}\n  is ${JSON.stringify(wanted[i + j])}\n  gave ${JSON.stringify(got)}`);
     }));
     if (!whole) main(cases.map((_, i) => i));
-    assert.ok(/^(given|kept)/.test(name) || out.length <= cases.length / 2, `${name}, ${how}: left out ${out.join("; ")}`);
+    left[how] = (left[how] ?? 0) + out.length;
     if (process.env.WHY) console.error(how, out.join("\n"));
   }
   if (process.env.KEEP) cpSync(top, process.env.KEEP, { recursive: true });
