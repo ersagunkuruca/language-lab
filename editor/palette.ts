@@ -276,7 +276,10 @@ export function palette(host: PaletteHost) {
       return w ? [x.l[0], `elsewhere called ${w} · ${x.l[1]}`, x.l[2]] : r === 5 ? [x.l[0], note(x.f).split(/(?<=\.)\s/)[0], x.l[2]] : x.l;
     };
     const half = T.unfinished(q);
-    const shown = !q ? all : all.filter((x) => symbol(x.l) || also(x.l) || x.l.some((s) => s.toLowerCase().includes(q)) || (x.f.kind === "match" && plainly(x.l).includes(q)) || inNote(x.f)).map((x) => { const r = rank(x); return { ...x, l: found(x, r), r }; }).filter((x) => x.r < 3 || !half).sort((a, b) => a.r - b.r);
+    // A sign is looked for among the names and their signs, not in the types:
+    // > is in every -> (I4045).
+    const sign = /^[^\p{L}\p{N}_\s]$/u.test(q);
+    const shown = !q ? all : sign ? all.filter((x) => symbol(x.l) || x.l[0].includes(q)).map((x) => ({ ...x, r: rank(x) })).sort((a, b) => a.r - b.r) : all.filter((x) => symbol(x.l) || also(x.l) || x.l.some((s) => s.toLowerCase().includes(q)) || (x.f.kind === "match" && plainly(x.l).includes(q)) || inNote(x.f)).map((x) => { const r = rank(x); return { ...x, l: found(x, r), r }; }).filter((x) => x.r < 3 || !half).sort((a, b) => a.r - b.r);
     // Unsearched, the first 40 (the rest are a search away); searched, all.
     const cap = q ? shown.length : 40;
     const input = h("input", { id: field, type: "search", value: ui.query, autocomplete: "off", spellcheck: "false", "aria-label": "Search what fits this hole", "aria-controls": `${field}-list`, placeholder: later ? "Working out what fits here…" : `${all.length} things fit here. Search…` }) as HTMLInputElement;
@@ -305,20 +308,26 @@ export function palette(host: PaletteHost) {
     const pending = readingPaused;
     const typed = q && !all.some(({ l }) => l[0].toLowerCase() === q) ? (pending ? peekTyped(info, hole, ui.query) : readTyped(info, hole, ui.query)) ?? null : null;
     const value = typed?.ok ? typed : null;
+    // Enter takes the first row, where it was found by its name. Found only
+    // by words of its type or its comment, it is gone to, and a second Enter
+    // takes it: show and Enter filled while waiting(□, □) (I4045).
+    const enter = (b: HTMLButtonElement | null | undefined) => (b?.dataset.by ? b.focus() : b?.click());
     const take = (e: T.LooseEdit) => { ui.query = ""; if (applyT(e)) toFill(); };
     const run = (x: (typeof all)[number]) => { take(T.fill(doc().code, doc().names.short, info, hole, x.f, x.l[0], ui.def)); };
     const runValue = () => take(value!);
     input.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
+      // Else the key presses the row the cursor is moved to as well.
+      e.preventDefault();
       if (pending || readingPaused) {
         // Not read yet: read it now, then take the first row, as Enter does.
         clearTimeout(typingTimer);
         ui.query = input.value;
         again(true);
-        document.getElementById(field)?.closest(".picker")?.querySelector<HTMLButtonElement>(".palette .opt")?.click();
+        enter(document.getElementById(field)?.closest(".picker")?.querySelector<HTMLButtonElement>(".palette .opt"));
         return;
       }
-      if (value) runValue(); else if (shown[0]) run(shown[0]);
+      if (value) runValue(); else enter(list.querySelector<HTMLButtonElement>(".opt"));
     });
     const list = h("div", { class: "opts palette", id: `${field}-list`, role: "group", "aria-label": "What fits here" });
     if (later) list.append(h("p", { class: "hint", role: "status" }, "Checking…"));
@@ -338,8 +347,9 @@ export function palette(host: PaletteHost) {
     }
     let group = "";
     for (const x of shown.slice(0, cap)) {
+      const r = (x as { r?: number }).r ?? 0;
       if (x.l[2] !== group) { group = x.l[2]; list.append(h("div", { class: "pal-g" }, group)); }
-      const b = h("button", { class: "opt", type: "button" }, h("span", { class: "opt-l" }, x.l[0]), h("span", { class: "opt-d" }, x.l[1]));
+      const b = h("button", { class: "opt", type: "button", "data-by": r > 3 ? "words" : undefined }, h("span", { class: "opt-l" }, x.l[0]), h("span", { class: "opt-d" }, x.l[1]));
       b.addEventListener("click", () => run(x));
       list.append(b);
     }
