@@ -1973,6 +1973,21 @@ function groupPicked(picked: Id[]) {
     `Grouped ${picked.length} into one box, which names what it holds; wires in end on its left, values out leave on its right. Unfold it (▸) to see them in their frame, or Ungroup from its menu. Only the layout changed.`);
 }
 
+// What a group holds: a group inside it as what that one holds, and without
+// the dots removed since, which Undo brings back into it (I4039).
+function groupHolds(g: Id, seen = new Set<Id>()): Id[] {
+  seen.add(g);
+  const groups = doc.layout.groups ?? {};
+  return (groups[g] ?? []).flatMap((m) => (groups[m] ? (seen.has(m) ? [] : groupHolds(m, seen)) : doc.code.nodes[m] ? [m] : []));
+}
+
+// The groups as the graph draws them: a dot of three nodes removed, the box
+// still holds the other two (it was gone, I4039).
+const drawnGroups = (): Record<Id, Id[]> => {
+  const groups = doc.layout.groups ?? {};
+  return Object.fromEntries(Object.entries(groups).map(([g, ms]) => [g, ms.filter((m) => groups[m] || doc.code.nodes[m])]));
+};
+
 // The nodes Make it a function takes from a right-click on `id`: the
 // picked ones, when it's among them, or else the group it's in, or else
 // just it.
@@ -1980,8 +1995,10 @@ function fnSet(id: Id, picked: Id[]): { members: Id[]; what: string; group?: Id 
   if (picked.includes(id)) return { members: picked, what: picked.length > 1 ? `The ${picked.length} picked` : "This node" };
   // A menu opened on a node beside the picked ones takes it with them.
   if (picked.length) return { members: [...picked, id], what: `The ${picked.length} picked and this one` };
-  const g = Object.entries(doc.layout.groups ?? {}).find(([, ms]) => ms.includes(id) || ms.some((m) => subtree(doc.code, m).includes(id)));
-  if (g) return { members: g[1], what: "The group it's in", group: g[0] };
+  for (const g of Object.keys(doc.layout.groups ?? {})) {
+    const members = groupHolds(g);
+    if (members.some((m) => subtree(doc.code, m).includes(id))) return { members, what: "The group it's in", group: g };
+  }
   return doc.code.nodes[id] ? { members: [id], what: "This node" } : null;
 }
 
@@ -2000,8 +2017,8 @@ function ungroup(g: Id) {
 // changes, and the group's frame gives way to the function's own, folded
 // if the group was.
 function groupToFunction(info: T.Info, g: Id, definition = false) {
-  const members = doc.layout.groups?.[g];
-  if (!members) return;
+  const members = groupHolds(g);
+  if (!members.length) return;
   const r = (definition ? T.definitionFrom : T.makeFunction)(doc.code, doc.names.short, info, ui.def, members);
   const { [g]: _, ...groups } = doc.layout.groups ?? {};
   const was = doc.layout.folded ?? [];
@@ -2087,7 +2104,7 @@ function toggleFolded(f: Id) {
 // Right-click in the graph or the Blocks pane (editor/graphMenu.ts, E228n).
 const { graphMenu, menuAction } = graphMenuOf({
   doc: () => doc, ui, graph: () => graph, view: () => view, undo, applyT: (e) => applyT(e), commit, render, select, openDef, calleeDef, typesOf, typedPres, defBody, stepAt, lkey, isNamed,
-  bindersOf, fnSet, groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, toSide, paletteFor, runTop, fillPalette, setShape,
+  bindersOf, fnSet, groupHolds, groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, toSide, paletteFor, runTop, fillPalette, setShape,
   setReveal: (f) => { revealNext = f; }, setSwapped: (s) => { swapped = s; }, setWrapping: (w) => { wrapping = w; },
 });
 
@@ -2253,7 +2270,7 @@ function graphHooks(info: T.Info) {
     home: doc.home ?? {},
     folded: graphFolded(),
     fold: toggleFolded,
-    groups: doc.layout.groups,
+    groups: drawnGroups(),
     tree: new Set(doc.layout.tree ?? []),
     order: (doc.layout.order ?? []).includes(ui.def),
     menu: (target: MenuTarget, at: Pos, world: Pos) => { ui.menu = { target, x: at.x, y: at.y, world }; ui.query = ""; render(); document.getElementById("m-query")?.focus(); },

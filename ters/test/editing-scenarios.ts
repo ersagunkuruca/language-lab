@@ -1277,6 +1277,34 @@ async function pickedAfterOpening() {
   await p.close();
 }
 
+// A dot of a group removed: the menu of any other node failed to open, and
+// the other two lost their box (I4039).
+async function groupedThenRemoved() {
+  where = "a grouped dot removed";
+  const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator("[data-def]", { hasText: /^fall$/ }).click();
+  await p.locator(".p-graph g:has(> text:text-is('+')) > rect.cn").first().click({ button: "right" });
+  await p.locator('.ctx-menu [data-menu="dot"]').click({ timeout: 2000 });
+  const dot = p.locator(".p-graph circle.reroute").first(), muls = p.locator(".p-graph g:has(> text:text-is('·')) > rect.cn");
+  await dot.dispatchEvent("click", { shiftKey: true });
+  await muls.nth(0).dispatchEvent("click", { shiftKey: true });
+  await muls.nth(1).dispatchEvent("click", { shiftKey: true });
+  await muls.nth(1).click({ button: "right" });
+  await p.locator('.ctx-menu [data-menu="group-picked"]').click({ timeout: 2000 });
+  // Unfolded from the blocks: just after a menu the graph takes no click.
+  await p.locator(".blocks-wrap .grp-t").first().click();
+  await dot.click({ button: "right" });
+  await p.locator('.ctx-menu [data-menu="undot"]').click({ timeout: 2000 });
+  if (await dot.count()) errors.push(`${where}: the dot is still drawn`);
+  if (!(await p.locator(".p-graph .rg.group").count())) errors.push(`${where}: the other two have no box`);
+  await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
+  await p.locator(".p-graph rect.cn").first().click({ button: "right" });
+  if (!(await p.locator(".ctx-menu .ctx-item").count())) errors.push(`${where}: another node's menu is empty`);
+  await p.close();
+}
+
 // Build targets, told from its type at once (L22b): with no worker to
 // lower it, a definition taking a List of Text is still told it can't be
 // a shader. A List taken is held as an Array (G15a2), so its Text says.
@@ -1293,11 +1321,11 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, functionGivenFolded, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "functionGivenFolded"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];

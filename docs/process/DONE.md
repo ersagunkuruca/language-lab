@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4038 | Folding the function that a function gives back (Markov's `rooms`), or adding a value inside it, made the editor fail to draw until Undo: the outer frame's result still pointed at the frame the fold had replaced by a box | (this PR) |
+| I4039 | With a dot of a group removed, right-clicking any node that was in no group failed, in every definition, and the group's other nodes lost their box. A group now holds what is left of it, and Undo brings the dot back into it | (this PR) |
+| I4038 | Folding the function that a function gives back (Markov's `rooms`), or adding a value inside it, made the editor fail to draw until Undo: the outer frame's result still pointed at the frame the fold had replaced by a box | #4843 |
 | I4037 | The editor could stop drawing for good ("Maximum call stack size exceeded") after Undo and Redo where a definition kept its type beside a hole. Undo checks the older program over the newer, and each was then read through the other, endlessly | #4837 |
 | I4036 | Deleting a definition opened the library's Console effect, which isn't in the program's list. The program's next definition in the list opens, or the one before it | #4830 |
 | I4035 | "Rename…" in the graph's and the text's menu puts the cursor in Name also while the Program tab is open at the side; before, it did nothing. The same for Enter on a selected number or hole | #4829 |
