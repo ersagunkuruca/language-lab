@@ -25,6 +25,8 @@ export interface StructureHost {
   // Do an edit that was checked (main.ts applyT).
   applyT(e: T.LooseEdit, then?: () => void, place?: Record<Id, Pos>, pins?: Pins): boolean;
   render(): void;
+  // The cursor in the Fill box, where a hole is selected.
+  toFill(): boolean;
   topT(info: T.Info, r: Top.Top): T.TEdit;
   defBody(d: Id): Node | null;
   defNamed(name: string): Id | undefined;
@@ -38,7 +40,7 @@ export interface StructureHost {
 }
 
 export function structure(host: StructureHost) {
-  const { doc, ui, applyT, render, topT, defBody, defNamed, ownDefs, typeText, pinRow, textField, seg, whereRuns } = host;
+  const { doc, ui, applyT, render, toFill, topT, defBody, defNamed, ownDefs, typeText, pinRow, textField, seg, whereRuns } = host;
   const node = (id: Id) => doc().code.nodes[id];
   // What a button would do, worked out once a version of the program: the
   // side column is drawn again on each of the worker's answers, and a large
@@ -540,6 +542,7 @@ export function structure(host: StructureHost) {
         ui.selected = kind === "type" || kind === "effect" || kind === "interface" ? null : r.select;
         ui.mode = null;
       });
+      toFill();
     });
     for (const f of [name, extra]) f?.input.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); });
     return h("div", { class: "insp" },
