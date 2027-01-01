@@ -8,13 +8,14 @@
 // stops nothing until its value is used, so a sum or a product is no stop
 // (run-values.ts finiteFloat), and a comparison, a division or a printed
 // number is. One that takes any type (equal, a Map's put) is a stop only
-// where there may be Float64s, as in a generic definition. Running out of memory isn't asked about.
+// where there may be Float64s, as at a type that isn't known. Running out of
+// memory isn't asked about.
 
 import { dependenciesOfAll, subtreeKept, type Code, type Id, type Node } from "../../ters/src/model.ts";
 import type { Info } from "../../ters/src/lang/infer.ts";
 import { COMPARE, ORDERED, SHOW_ANY, SHOWN } from "../../ters/src/lang/std-ids.ts";
 import { S, SIGS } from "../../ters/src/lang/std.ts";
-import { NUMBER, Subst } from "../../ters/src/lang/types.ts";
+import { freeVars, HASH_SET, NUMBER, Subst, TABLE, type Type } from "../../ters/src/lang/types.ts";
 
 // Float64 operations that carry an overflow along, and operations at any
 // type that only move the values they are given, or pick one.
@@ -31,6 +32,17 @@ function useOf(b: Id): Use {
   return u;
 }
 const comparing = (n: Node | undefined) => n?.kind === "arm" && n.value !== undefined;
+// Whether a type has one in it that isn't known, as in a generic definition,
+// whose values may be compared, shown or added: then it must be plain data, a
+// number or have an interface, or is a hash table's key, which its builtins
+// don't ask anything of. A Map's values of any type are only handed on.
+// (`asked`: the variables the definitions' own types say so of.)
+function asksOfAny(t: Type, s: Subst, asked: ReadonlySet<number>): boolean {
+  t = s.resolve(t);
+  if (t.t === "var") return asked.has(t.v) || s.plain.has(t.v) || s.arith.has(t.v) || s.fractional.has(t.v) || s.decimal.has(t.v) || !!s.needs.get(t.v)?.size;
+  if (t.t === "fn") return t.params.some((x) => asksOfAny(x, s, asked)) || asksOfAny(t.ret, s, asked);
+  return ((t.id === TABLE || t.id === HASH_SET) && freeVars(t.args[0], s).vars.size > 0) || t.args.some((x) => asksOfAny(x, s, asked));
+}
 const typesIn = (said: string): Id[] => [...said.matchAll(/"t":"con","id":"([^"]+)"/g)].map((m) => m[1]);
 
 // For a program: whether the call these nodes are can. The nodes are given,
@@ -41,13 +53,14 @@ export function stops(code: Code, info: Info): (inside: readonly Node[]) => bool
     const iface = key.slice(0, key.indexOf("|")), rest = key.slice(iface.length + 1);
     return { iface, def, at: rest.startsWith("@") ? [rest.slice(1)] : typesIn(rest) };
   });
+  const variables = new Set([...info.schemes.values()].flatMap((c) => [...(c.plain ?? []), ...(c.arith ?? []), ...(c.ordered ?? []), ...(c.less ?? []), ...(c.fractional ?? []), ...(c.decimal ?? []), ...(c.needs ?? []).map(([v]) => v)]));
   const found = new Map<string, boolean>();
   return (inside) => {
     const types = new Set<Id>(), named = new Set<Id>();
     let open = false;
     for (const n of inside) {
       const t = info.typeOf.get(n.id);
-      if (t) { const said = JSON.stringify(info.subst.zonk(t)); open ||= said.includes('"t":"var"'); typesIn(said).forEach((c) => types.add(c)); }
+      if (t) { open ||= asksOfAny(t, info.subst, variables); typesIn(JSON.stringify(info.subst.zonk(t))).forEach((c) => types.add(c)); }
       if (n.kind === "ref") { const k = code.nodes[n.target]?.kind; if (k === "def" || k === "builtin") named.add(n.target); }
     }
     if (inside.some(comparing)) return true;
