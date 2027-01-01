@@ -7738,6 +7738,12 @@ those timed don't change. Larder's build stops with an error in `model.ts`
 when it is added this simply, so it needs care with the order of the steps.
 With it in, Sheet natively takes 0.19 s with its Lists as arrays, 1.8x.
 
+*Fixed (I3022):* native and WebAssembly builds do the same lifting. Larder's
+build stopped because the trial cut the program down to what it reaches
+first; now the whole program is kept and only what `main` reaches is looked
+at. Planning it showed that the JavaScript lifting could stop a program that
+should have gone on, when the loop had no items (I3021).
+
 ## Every benchmark again (2026-12-27)
 
 Each `compiler/gaps/bench-*.ts` run once, one after another with nothing
