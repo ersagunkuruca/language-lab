@@ -1776,6 +1776,15 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // a pipe (I1403), both lowered as one copy with no Send. Such an
     // effect the callee's own row has here is put back.
     const here = code.nodes[n.fn]?.kind === "ref" ? zonk(n.fn) : undefined;
+    // What the callee itself does may be a row no input names (`keep`'s, its
+    // predicate's less the Choice it answers): an abort of the predicate's
+    // is in the callee's own row here alone (I3026). That row has what the
+    // call is among too, so only what an input given does is taken.
+    if (ct?.t === "fn" && here?.t === "fn" && ct.params.some((p) => p.t === "fn")) {
+      const does = (ts: Type[]) => new Set(ts.flatMap((p) => (p.t === "fn" ? info.subst.resolveRow(p.eff).effs : [])));
+      const own = info.subst.resolveRow(here.eff), given = does(here.params), answered = does(ct.params);
+      bindRow(ct.eff, { ...own, effs: own.effs.filter((e) => given.has(e) && !answered.has(e)), tail: null }, types);
+    }
     if (ct?.t === "fn" && here?.t === "fn") restoreNamed(ct, here, types);
     return types;
   }
