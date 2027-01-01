@@ -18,7 +18,8 @@
 // `let r = f(…)` with nothing of f after it but r's uses, its input there
 // the rest of an array input of its own (or a field of a case on it, or
 // an index into an array one on), so that it goes as deep as the array is
-// long.
+// long; or one going along a text it hands on, by another place in it (a
+// JSON list read by descent, GR5).
 
 import { freeLocals, kids, mapKids, mapLocals, OPS, type CoreIR, type DType, type LType, type SExpr, type SFunc } from "./scalar.ts";
 import { runtime } from "./wasm-rt.ts";
@@ -67,7 +68,10 @@ function deepLoop(ir: CoreIR, fi: number): boolean {
     const inner = mapLocals(g.body, (i) => at[i]);
     return r.args.reduceRight<SExpr>((b, value, j) => ({ k: "let", i: at[j], value, body: b }), r.tail ? inner : untailed(inner));
   };
-  if (callsTo(f.body, fi) || !plain(f.body)) return deepLoopIn(ir, fi);
+  if (!plain(f.body)) return deepLoopIn(ir, fi);
+  // One that calls itself too (GR5: utf8's characters, a following byte
+  // read by itself), when it isn't taken as it is.
+  if (callsTo(f.body, fi) && deepLoopIn(ir, fi)) return true;
   f.body = inline(f.body);
   if (put && deepLoopIn(ir, fi)) return true;
   f.body = body;
@@ -102,8 +106,8 @@ function deepLoopIn(ir: CoreIR, fi: number): boolean {
   const fieldDown = (e: SExpr, j: number): boolean => {
     const v = val(e);
     if (v.k !== "field" || v.rec.k !== "local" || v.t !== f.params[j]) return false;
-    const src = scruts.get(v.rec.i) ?? v.rec.i;
-    return src === j || (bound.has(src) && fieldDown(bound.get(src)!, j));
+    const src = val({ k: "local", i: scruts.get(v.rec.i) ?? v.rec.i });
+    return src.k === "local" ? src.i === j : fieldDown(src, j);
   };
   const decr = (e: SExpr, j: number): boolean => { const v = val(e); return v.k === "rt" && (v.fn === "int.sub" || v.fn === "i64.sub") && !!v.args[0] && one(v.args[1]) && (atJ(v.args[0], j) || decr(v.args[0], j)); };
   const indexes = (j: number): boolean => { let r = false; const go = (e: SExpr) => { if (e.k === "rt" && /^array\.(at|get|atb|getb)\.a\d+$/.test(e.fn) && e.args[1] && atJ(e.args[1], j)) r = true; kids(e).forEach(go); }; go(f.body); return r; };
@@ -120,6 +124,10 @@ function deepLoopIn(ir: CoreIR, fi: number): boolean {
     if (decr(v, j)) return true;
     return fieldDown(v, j);
   };
+  // Or a text read on from another place (GR5, a list read by descent):
+  // the text as it is, its position another, as deep as the text is long.
+  const along = (c: Call): boolean => c.args.some((a, j) => f.params[j] === "text" && atJ(val(a), j))
+    && c.args.some((a, j) => (f.params[j] === "int" || f.params[j] === "i64") && !atJ(val(a), j));
   const sites: Site[] = [];
   // Every path: control (let, if, case) with no call of f in what it
   // tests or binds, down to a leaf with none either, a call of f in tail
@@ -129,7 +137,7 @@ function deepLoopIn(ir: CoreIR, fi: number): boolean {
       case "let": {
         if (e.value.k === "call" && e.value.fn === fi && !e.value.cps && !e.value.args.some(calls)) {
           const c = e.value;
-          if (!c.args.some((a, j) => down(a, j))) return false;
+          if (!c.args.some((a, j) => down(a, j)) && !along(c)) return false;
           sites.push({ at: e, call: c, live: freeLocals(e.body).filter((i) => i !== e.i) });
           // What comes after may call f again (a tree's `size(a) +
           // size(b)`, I802): its frame is pushed on the way back up.
@@ -159,11 +167,56 @@ function deepLoopIn(ir: CoreIR, fi: number): boolean {
       default: return null;
     }
   };
+    const typeOf = (x: SExpr): LType | null => {
+      switch (x.k) {
+        case "call": return x.fn !== fi && !x.cps && !ir.funcs[x.fn].multi ? ir.funcs[x.fn].result : null;
+        case "case": return x.result;
+        case "if": return x.t;
+        case "attempt": return x.t;
+        case "released": return x.t;
+        // A list written out, its items consed (`[n]`, where List is as
+        // written, I9047c).
+        case "new": case "make": case "list": return x.t;
+        case "let": return typeOf(x.body);
+        case "rt": case "op": return typeOfE(x);
+        default: return null;
+      }
+    };
+  const later = (x: SExpr): boolean => (x.k === "call" && !!x.cps) || opaque(x) || kids(x).some(later);
+  // A let, if or match v with a call of f in it, lifted out of what it is
+  // given to: `around` put in each of its branches.
+  const lifted = (v: SExpr, around: (x: SExpr) => SExpr): SExpr | null => {
+    if (!calls(v)) return null;
+    if (v.k === "let") return hoist({ ...v, body: around(v.body) });
+    if (v.k === "if" && !calls(v.cond)) return { ...v, then: hoist(around(v.then)), else: hoist(around(v.else)), t: f.result };
+    if (v.k === "case") return hoist({ ...v, arms: v.arms.map((x) => x && around(x)), result: f.result });
+    return null;
+  };
   const hoist = (e: SExpr): SExpr => {
     switch (e.k) {
-      case "let": return { ...e, body: hoist(e.body) };
+      case "let": {
+        // A call of f inside a let, if or match that is the let's value.
+        const out = lifted(e.value, (value) => ({ ...e, value }));
+        if (out) return out;
+        return { ...e, body: hoist(e.body) };
+      }
       case "if": return { ...e, then: hoist(e.then), else: hoist(e.else) };
-      case "case": return { ...e, arms: e.arms.map((x) => x && hoist(x)) };
+      case "case": {
+        // What a match looks at is a call of f, or holds one (GR5, a
+        // reader by descent: `match (match read(t, p) …) …`).
+        if (e.scrut.k === "call" && e.scrut.fn === fi && !e.scrut.cps && !e.scrut.args.some(calls)) {
+          const r = f.locals.push(f.result) - 1;
+          return { k: "let", i: r, value: { ...e.scrut, tail: false }, body: hoist({ ...e, scrut: { k: "local", i: r } }) };
+        }
+        // A branch that answers a case known here goes to that case's arm
+        // only, so a chain of them (`blank`, four characters tried in
+        // turn) doesn't take every arm into every branch.
+        const out = lifted(e.scrut, (scrut): SExpr => {
+          const arm = scrut.k === "new" ? e.arms[scrut.c] : null;
+          return !arm ? { ...e, scrut } : freeLocals(arm).includes(e.s) ? { k: "let", i: e.s, value: scrut, body: arm } : scrut.k === "new" && !scrut.args.length ? arm : { ...e, scrut };
+        });
+        return out ?? { ...e, arms: e.arms.map((x) => x && hoist(x)) };
+      }
       default: {
         if (!(e.k === "call" || e.k === "rt" || e.k === "op" || e.k === "new" || e.k === "make") || (e.k === "call" && e.fn === fi) || calls(e) < 1) return e;
         // The one call of f inside a let, if or match given to it, what is
@@ -179,12 +232,12 @@ function deepLoopIn(ir: CoreIR, fi: number): boolean {
         // next apart the same way; what is given before that isn't only
         // read is worked out first, into a local, so the order stays.
         const lifts = ax && !(ax.k === "call" && ax.fn === fi) && (calls(e) === 1 || ax.k === "let" || ax.k === "if" || ax.k === "case");
-        const pre = lifts ? e.args.slice(0, jx).map((x) => (reads(x) ? null : calls(x) || OPAQUE.has(x.k) ? undefined : typeOfE(x) ?? undefined)) : [];
+        const pre = lifts ? e.args.slice(0, jx).map((x) => (reads(x) ? null : calls(x) || later(x) ? undefined : typeOf(x) ?? undefined)) : [];
         if (lifts && pre.every((x) => x !== undefined)) {
           const ls = pre.map((x) => (x === null ? -1 : f.locals.push(x) - 1));
           const at = (x: SExpr): SExpr => ({ ...e, args: e.args.map((y, i) => (i === jx ? x : ls[i] >= 0 ? { k: "local", i: ls[i] } : y)) } as SExpr);
           const bound = (x: SExpr): SExpr => ls.reduceRight<SExpr>((b, l, i) => (l < 0 ? b : { k: "let", i: l, value: e.args[i], body: b } as SExpr), x);
-          const t = typeOfE(e);
+          const t = typeOf(e);
           if (ax.k === "let") return bound(hoist({ ...ax, body: at(ax.body) }));
           if (t !== null && ax.k === "if" && !calls(ax.cond)) return bound({ ...ax, then: hoist(at(ax.then)), else: hoist(at(ax.else)), t });
           if (t !== null && ax.k === "case" && !calls(ax.scrut)) return bound({ ...ax, arms: ax.arms.map((x) => x && hoist(at(x))), result: t });
@@ -206,22 +259,6 @@ function deepLoopIn(ir: CoreIR, fi: number): boolean {
         // Or anything else of a type known here (a match's value, `(match
         // …) + areas(rest)`), with no call of f and nothing that goes on
         // after a call.
-        const typeOf = (x: SExpr): LType | null => {
-          switch (x.k) {
-            case "call": return x.fn !== fi && !x.cps && !ir.funcs[x.fn].multi ? ir.funcs[x.fn].result : null;
-            case "case": return x.result;
-            case "if": return x.t;
-            case "attempt": return x.t;
-            case "released": return x.t;
-            // A list written out, its items consed (`[n]`, where List is as
-            // written, I9047c).
-            case "new": case "make": case "list": return x.t;
-            case "let": return typeOf(x.body);
-            case "rt": case "op": return typeOfE(x);
-            default: return null;
-          }
-        };
-        const later = (x: SExpr): boolean => (x.k === "call" && !!x.cps) || opaque(x) || kids(x).some(later);
         const first = (x: SExpr, i: number) => i < j && !calls(x) && !later(x) && typeOf(x) !== null;
         // What is given after it is worked out after it, as before.
         if (j < 0 || !e.args.every((x, i) => i === j || reads(x) || first(x, i) || (i > j && !calls(x)))) return e;

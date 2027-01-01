@@ -8607,7 +8607,7 @@ cores, least of 2. Run it again with
 
 It takes about 25 minutes alone on the machine.
 
-**Five causes, sized by hand.** Nothing is built yet.
+**Five causes, sized by hand.** GR5 is fixed; the others are next.
 
 | | Where | What grows | Now | By hand |
 |---|---|---|---|---|
@@ -8615,7 +8615,23 @@ It takes about 25 minutes alone on the machine.
 | GR2 | JavaScript | A search for the first answer, shared with workers (sharedUntil), sends its inputs at every call. What sending costs is weighed for a `map` (shared) but not here. It also takes the whole list apart before it starts | Larder at 128 recipes: 11.3 s; Rebuild at 3,200 modules: 1.58 s | 0.29 s; 0.49 s (with no workers at all) |
 | GR3 | all three | `simulated`'s clock (scalar.ts simBranches) goes over every action of a `together` at each step, for the soonest, and again to pick it | Quorum with 1,280 clients: 5.2 s natively, 91% of it there | about 0.5 s (the rest of its profile) |
 | GR4 | native | A finished action in `simulated` keeps the rest it last waited with, which holds the slots, which hold it: a ring that counting never frees. In real time nothing is kept, nor in any other program measured (25 of them end with 0 or 1 cells) | Quorum's 51,200 operations: 7.7 million cells, 395 MB | 264 MB with a finished action's rest let go; part of the ring is left, so less is possible |
-| GR5 | WebAssembly | Reading a JSON list takes a stack frame for each item, though SPEC 5.7 promises no stack limit | 4,000 items stop with "Maximum call stack size exceeded" in Node | natively and in JavaScript 40,000 are read |
+| GR5 | WebAssembly | Reading a JSON list takes a stack frame for each item, though SPEC 5.7 promises no stack limit | 4,000 items stop with "Maximum call stack size exceeded" in Node | natively and in JavaScript 40,000 are read. FIXED (I3032): see below |
+
+GR5, fixed (I3032). The same was true of JSON objects, of a long run of
+blanks between tokens, of `from json`, and of `text of utf8` from somewhere
+above 4,000 characters. All five now run at 50,000 on WebAssembly
+(deep-loops.ts, and reader.ts for the blanks). Strings, printing, `json of`,
+CSV read and printed, `split`, `graphemes`, `show` and `as map` already did,
+on every target.
+
+What is left is input that is **nested** deeply, where the functions of the
+reader and the printer call each other in turn. Lists or objects nested
+400 deep work on every target. At 1,000 deep JavaScript overflows, printing
+them (its map's callback calls the printer), and WebAssembly overflows
+somewhere between 1,000 and 1,200 for lists, and at 1,000 for objects.
+Natively 50,000 work. Not
+built: JSON that deep is rare, and it needs functions calling each other in
+a ring of four turned into one loop.
 
 GR4 and GR5 are faults rather than slowness. GR2's gain is an upper bound:
 Distances, Scan and Spectral norm gain from workers (1.4 to 2.6 times), so
