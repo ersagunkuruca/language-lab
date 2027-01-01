@@ -1596,7 +1596,9 @@ function fold(scene: Scene, at: Record<Id, Pos>, folded?: Set<Id>): Scene {
     const a = map(x, true), b = map(y, false);
     if (!(a.in && a.in === b.in)) then.push([a.e, b.e]);
   }
-  for (const f of frames.values()) if (f.out) { const o = map(f.out, true); if (o.in) frames.set(f.id, { ...f, out: o.e }); }
+  // A frame's result too, also where it is a folded function itself: left
+  // as it was, it pointed at a frame no longer drawn (I4038).
+  for (const f of frames.values()) if (f.out) { const o = map(f.out, true); if (o.e !== f.out) frames.set(f.id, { ...f, out: o.e }); }
   const sources = new Map<Id, End>();
   for (const [k, e] of scene.sources) { const m = map(e, true); if (!m.in) sources.set(k, m.e); }
   return { ...scene, items, frames, wires, then, sources, result: scene.result && map(scene.result, true).e };

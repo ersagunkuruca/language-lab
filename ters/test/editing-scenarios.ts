@@ -1042,6 +1042,26 @@ async function renameWithProgramOpen() {
   await p.close();
 }
 
+// A function that gives back a function, folded: by its ▾, and where a value
+// added in it makes the graph deep enough to fold it. Nothing was drawn (I4038).
+async function functionGivenFolded() {
+  for (const how of ["Fold", "Add value before…"]) {
+    where = `Markov's rooms, ${how}`;
+    const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+    p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+    await p.goto(page);
+    await p.locator('[data-set="program"]', { hasText: "Where a Markov chain settles" }).first().click();
+    await p.locator("[data-def]", { hasText: /^rooms$/ }).first().click();
+    if (how === "Fold") await p.locator(".p-graph [data-fold]").first().click();
+    else {
+      await p.locator(".blocks-wrap .lit").first().click({ button: "right" });
+      await p.locator('.ctx-menu [data-menu="add-before"]').click({ timeout: 2000 });
+    }
+    if (!(await p.locator(".p-graph .folded").count())) errors.push(`${where}: no folded box: ${(await p.locator("body").innerText()).match(/The editor failed[^.]*/)?.[0] ?? "but the graph is drawn"}`);
+    await p.close();
+  }
+}
+
 // Run's inputs (E273-E275): calc's standard input starts with its own
 // lines; sheet's arguments and budget.txt show, and a change to the file
 // reaches the run, Reset giving the example's back.
@@ -1273,11 +1293,11 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, functionGivenFolded, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "functionGivenFolded"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];
