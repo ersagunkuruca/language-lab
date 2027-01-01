@@ -23,6 +23,7 @@
 // i64.start and i64.stride (one that is far enough from 2^62 to count from,
 // or by),
 // i64.unbox (a small Int's count) and i64.lit (a literal as a count).
+import { intoCopy } from "./spent-once.ts";
 import { kids, mapKids, type CoreIR, type SExpr, type SFunc } from "./scalar.ts";
 import { finiteChecks } from "./finite-checks.ts";
 import { envSet } from "./zero-parts.ts";
@@ -105,7 +106,7 @@ export function untaggedLoops(ir: CoreIR, wasm = false): number {
     })(f.body);
     const cond = ps.map((j): SExpr => ({ k: "rt", fn: strides.has(j) ? "i64.stride" : "i64.start", args: [{ k: "local", i: j }] })).reduce((a, b) => ({ k: "op", op: "and", args: [a, b] }));
     const go: SExpr = { k: "call", fn: g, tail: true, args: f.params.map((_, j): SExpr => (params.has(j) ? { k: "rt", fn: "i64.unbox", args: [{ k: "local", i: j }] } : { k: "local", i: j })) };
-    ir.funcs[i] = { ...f, body: { k: "if", cond, then: go, else: f.body, t: f.result } };
+    ir.funcs[i] = { ...f, body: { k: "if", cond, then: intoCopy(f, go), else: f.body, t: f.result } };
     made++;
     // A call giving counts known small (a small literal, an array's length:
     // queens' `safe` from 0 to the queens placed) goes to the copy at once.
@@ -221,10 +222,10 @@ function valueLoop(ir: CoreIR, i: number, total = false): boolean {
   // range starts again in, then the loop: to the copy when its inputs are
   // small.
   ir.funcs.push({ ...f, name: `${f.name} counted`, inner: true, params: f.params.map(() => "i64"), locals, body, bail: g + 1, ...(total ? { partial: false } : {}) });
-  ir.funcs.push({ ...f, name: `${f.name} as written`, inner: true });
+  ir.funcs.push({ ...f, name: `${f.name} as written`, inner: true, spends: false });
   const cond = f.params.map((_, j): SExpr => ({ k: "rt", fn: "i64.small", args: [{ k: "local", i: j }] })).reduce((a, b) => ({ k: "op", op: "and", args: [a, b] }));
   const go: SExpr = { k: "call", fn: g, tail: true, args: f.params.map((_, j): SExpr => ({ k: "rt", fn: "i64.unbox", args: [{ k: "local", i: j }] })) };
-  ir.funcs[i] = { ...f, body: { k: "if", cond, then: go, else: f.body, t: f.result } };
+  ir.funcs[i] = { ...f, body: { k: "if", cond, then: intoCopy(f, go), else: f.body, t: f.result } };
   return true;
 }
 
@@ -343,10 +344,10 @@ export function untaggedFunctions(ir: CoreIR): number {
     copies.push(g);
     untagged.set(i, g);
     if (steps <= SHORT) short.add(g);
-    ir.funcs.push({ ...f, name: `${f.name} as written`, inner: true });
+    ir.funcs.push({ ...f, name: `${f.name} as written`, inner: true, spends: false });
     const cond = f.params.map((_, j): SExpr => ({ k: "rt", fn: "i64.small", args: [{ k: "local", i: j }] })).reduce((a, b) => ({ k: "op", op: "and", args: [a, b] }));
     const go: SExpr = { k: "call", fn: g, tail: true, args: f.params.map((_, j): SExpr => ({ k: "rt", fn: "i64.unbox", args: [{ k: "local", i: j }] })) };
-    ir.funcs[i] = { ...f, body: { k: "if", cond, then: go, else: f.body, t: f.result } };
+    ir.funcs[i] = { ...f, body: { k: "if", cond, then: intoCopy(f, go), else: f.body, t: f.result } };
     made++;
   }
   // A call given a loop's counts (untaggedLoops) goes to the copy at once

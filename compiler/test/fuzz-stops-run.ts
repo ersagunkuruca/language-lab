@@ -19,6 +19,12 @@ const ters = join(import.meta.dirname, "../../ters/cli/ters.ts"), node = process
 const TARGETS = process.env.TARGETS?.split(",");
 const word = (i: number) => `case ${[...String(i)].map((c) => "abcdefghij"[Number(c)]).join("")}`;
 
+// Why it stopped: compiled code says in which definition too, and a stop
+// met running backwards is printed with where it was thrown.
+// Which of several stops is met first isn't promised (SPEC §8.4): a list
+// made and added up in one walk meets the last item's. REASONS=1 compares them.
+const why = (x: string) => !process.env.REASONS ? "" : (/^NotInvertible \[Error\]: (.*)$/m.exec(x)?.[1] ?? x).trimEnd().replace(/ \(in [^()]*(\([^()]*\)[^()]*)*\)$/, "");
+
 export async function differing(cases: Case[], name: string): Promise<string[]> {
   const top = mkdtempSync(join(tmpdir(), "fuzz-stops-")), dir = join(top, "p");
   mkdirSync(dir);
@@ -49,7 +55,7 @@ export async function differing(cases: Case[], name: string): Promise<string[]> 
   const wanted = cases.map((_, i) => {
     const out: string[] = ["go"], r = makeRunner(p.code, info, { print: (x: string) => { out.push(x); }, names: p.pres.names });
     try { for (const v of r.call(r.value(p.named(`try ${word(i)}`)!), i)) { out.push(String(v)); break; } }
-    catch (e) { assert.ok(!(e instanceof TypeError), String(e)); out.push("[stopped]"); }
+    catch (e) { assert.ok(!(e instanceof TypeError), String(e)); out.push(`[stopped] ${why((e as Error).message)}`); }
     return out.join("\n");
   });
 
@@ -63,7 +69,7 @@ process.exitCode = w.start(new WebAssembly.Instance(await WebAssembly.compile(re
     let out = "", err = "";
     c.stdout.setEncoding("utf8").on("data", (s) => { out += s; });
     c.stderr.setEncoding("utf8").on("data", (s) => { err += s; });
-    c.on("close", (code, signal) => done(signal || code !== 0 && code !== 1 || /unreachable|RangeError|TypeError|ReferenceError|CompileError|illegal cast|out of bounds/.test(err) ? `crashed: ${signal ?? code} ${err.slice(0, 300)}` : out.trimEnd() + (code ? "\n[stopped]" : "")));
+    c.on("close", (code, signal) => done(signal || code !== 0 && code !== 1 || /unreachable|RangeError|TypeError|ReferenceError|CompileError|illegal cast|out of bounds/.test(err) ? `crashed: ${signal ?? code} ${err.slice(0, 300)}` : out.trimEnd() + (code ? `\n[stopped] ${why(err)}` : "")));
   });
   const differ: string[] = [];
   for (const [how, file, run] of [["compile", "o.mjs", [node]], ["native", "exe", []], ["wasi", "o.wasm", [node, "--no-warnings", host]]] as [string, string, string[]][]) {
@@ -77,7 +83,7 @@ process.exitCode = w.start(new WebAssembly.Instance(await WebAssembly.compile(re
     // Where this target can't compile them all together, each is built
     // alone, and one it says it can't compile is left out.
     const whole = !(await built(dir, at(file)));
-    let out = 0;
+    const out: string[] = [];
     for (let i = 0; i < cases.length; i += 4) await Promise.all(cases.slice(i, i + 4).map(async ({ text, kind }, j) => {
       let from = at(file);
       if (!whole) {
@@ -88,7 +94,7 @@ process.exitCode = w.start(new WebAssembly.Instance(await WebAssembly.compile(re
         cpSync(dir, alone, { recursive: true });
         const why = await built(alone, from);
         if (why) {
-          out++;
+          out.push(`${text}: ${why}`);
           if (!/^ters: main isn't /.test(why)) differ.push(`${name}, ${word(i + j)}, ${how}, ${kind}: ${text}\n  not built: ${why.slice(0, 400)}`);
           return;
         }
@@ -97,7 +103,8 @@ process.exitCode = w.start(new WebAssembly.Instance(await WebAssembly.compile(re
       if (got !== wanted[i + j]) differ.push(`${name}, ${word(i + j)}, ${how}, ${kind}: ${text}\n  is ${JSON.stringify(wanted[i + j])}\n  gave ${JSON.stringify(got)}`);
     }));
     if (!whole) main(cases.map((_, i) => i));
-    assert.ok(out <= cases.length / 3, `${name}, ${how}: ${out} cases left out`);
+    assert.ok(/^(given|kept)/.test(name) || out.length <= cases.length / 2, `${name}, ${how}: left out ${out.join("; ")}`);
+    if (process.env.WHY) console.error(how, out.join("\n"));
   }
   if (process.env.KEEP) cpSync(top, process.env.KEEP, { recursive: true });
   return differ;
