@@ -50,7 +50,7 @@ function encode(x: unknown, names: Map<Fn, string>): unknown {
   if (x instanceof ArrayView) {
     const ns = numbers(x.buf.items, x.start, x.n);
     if (ns) return { ...ns, view: true };
-    const k = byShape(x.buf.items, x.start, x.n);
+    const k = arraysAsOne(x.buf.items, x.start, x.n) ?? byShape(x.buf.items, x.start, x.n);
     if (k) return { ...k, view: true };
     const items: unknown[] = [];
     for (let i = 0; i < x.n; i++) { const e = encode(x.buf.items[x.start + i], names); if (e === NO) return NO; items.push(e); }
@@ -64,7 +64,7 @@ function encode(x: unknown, names: Map<Fn, string>): unknown {
   }
   if (x instanceof Uint8Array || x instanceof Float64Array || x instanceof Int32Array) return x;
   if (x instanceof Table) return encodeTable(x, names);
-  if (Array.isArray(x)) { const r = recordsAsColumns(x) ?? byShape(x, 0, x.length); if (r) return r; }
+  if (Array.isArray(x)) { const r = arraysAsOne(x, 0, x.length) ?? recordsAsColumns(x) ?? byShape(x, 0, x.length); if (r) return r; }
   if (Array.isArray(x)) { const ns = numbers(x, 0, x.length); if (ns) return ns; }
   if (Array.isArray(x)) { const xs = x.map((v) => encode(v, names)); return xs.includes(NO) ? NO : xs; }
   const t = x as { tag?: unknown; fields?: unknown[]; f0?: unknown; f1?: unknown };
@@ -129,7 +129,7 @@ function encodeTable(t: Table, names: Map<Fn, string>): unknown {
   let tag: unknown, w = -1;
   for (const [k, v] of m) {
     const r = v as { tag?: unknown; fields?: unknown[] };
-    if (typeof k !== "number" || typeof r !== "object" || r === null || r.tag === undefined || !Array.isArray(r.fields) || (w >= 0 && (r.tag !== tag || r.fields.length !== w)) || !r.fields.every((f) => typeof f === "number")) { w = -2; break; }
+    if (typeof k !== "number" || typeof r !== "object" || r === null || r instanceof ArrayView || r.tag === undefined || !Array.isArray(r.fields) || (w >= 0 && (r.tag !== tag || r.fields.length !== w)) || !r.fields.every((f) => typeof f === "number")) { w = -2; break; }
     tag = r.tag; w = r.fields.length;
   }
   if (w >= 0 && n) {
@@ -143,13 +143,37 @@ function encodeTable(t: Table, names: Map<Fn, string>): unknown {
   // A pair table (table.ts PairMap) is made one again where it's read.
   return m instanceof PairMap ? { $m: es, pair: true } : { $m: es };
 }
+// Items that are each an Array of numbers (mandelbrot's rows): every one's
+// numbers in one Float64Array and how many each has, made Arrays again
+// where they are read. An Array's `fields` are its length and then its
+// items, so Arrays of one length passed for records of one case; they came
+// back as plain records, and each read of one of their items copied the
+// whole of it (GR1: mandelbrot at 3,200 2.67 s, 0.43 s without).
+function arraysAsOne(xs: unknown[], start: number, n: number): unknown {
+  if (n < 4 || !(xs[start] instanceof ArrayView)) return undefined;
+  const lens = new Int32Array(n);
+  let all = 0;
+  for (let i = 0; i < n; i++) { const x = xs[start + i]; if (!(x instanceof ArrayView)) return undefined; all += lens[i] = x.n; }
+  const out = new Float64Array(all);
+  for (let i = 0, k = 0; i < n; i++) {
+    if (over()) return undefined;
+    const x = xs[start + i] as ArrayView, its = x.buf.items;
+    for (let j = 0; j < x.n; j++) { const v = its[x.start + j]; if (typeof v !== "number") return undefined; out[k++] = v; }
+  }
+  return { $as: out, lens };
+}
+function arraysFromOne(ns: Float64Array, lens: Int32Array): unknown[] {
+  const xs = new Array<unknown>(lens.length);
+  for (let i = 0, k = 0; i < lens.length; i++) { xs[i] = arrayOf(fromNumbers(ns, k, k + lens[i])); k += lens[i]; }
+  return xs;
+}
 // A run's answers that are records of one case whose fields are numbers
 // (herd's animals moved): their fields, record by record, in one
 // Float64Array, which crosses as bytes rather than as objects.
 function recordsAsColumns(xs: unknown[]): unknown {
   if (xs.length < 4) return undefined;
   const r0 = xs[0] as { tag?: unknown; fields?: unknown[] };
-  if (typeof r0 !== "object" || r0 === null || r0.tag === undefined || !Array.isArray(r0.fields)) return undefined;
+  if (typeof r0 !== "object" || r0 === null || r0 instanceof ArrayView || r0.tag === undefined || !Array.isArray(r0.fields)) return undefined;
   const tag = r0.tag, w = r0.fields.length, out = new Float64Array(xs.length * w);
   for (let i = 0; i < xs.length; i++) {
     const r = xs[i] as { tag?: unknown; fields?: unknown[] };
@@ -168,14 +192,18 @@ function recordsAsColumns(xs: unknown[]): unknown {
 // each record, which every worker would be sent a copy of.
 type Shape = "n" | "b" | { c: unknown } | { t: unknown; f: Shape[] };
 const SHAPES = 16;
-function shapeOf(x: unknown): Shape | undefined {
+// None for a list or anything else as deep: a list of 60,000 would take a
+// frame for each of its cells, and lists of one length are rare.
+const DEEPEST = 24;
+function shapeOf(x: unknown, deep = 0): Shape | undefined {
+  if (deep > DEEPEST) return undefined;
   if (typeof x === "number") return "n";
   if (typeof x === "bigint") return "b";
   if (x === null || x === undefined || typeof x === "boolean" || typeof x === "string") return { c: x };
   const r = x as { tag?: unknown; fields?: unknown[] };
   if (typeof r !== "object" || r.tag === undefined || x instanceof ArrayView || !Array.isArray(r.fields)) return undefined;
   const f: Shape[] = [];
-  for (const v of r.fields) { const s = shapeOf(v); if (!s) return undefined; f.push(s); }
+  for (const v of r.fields) { const s = shapeOf(v, deep + 1); if (!s) return undefined; f.push(s); }
   return { t: r.tag, f };
 }
 function fits(x: unknown, s: Shape, nums: number[], bigs: bigint[]): boolean {
@@ -249,6 +277,7 @@ function decode(x: unknown, fns: Record<string, Fn>, closure: (code: Fn, caps: u
   const o = x as { $k?: Shape[]; $a?: unknown[]; $r?: Float64Array; $s?: SharedArrayBuffer; $m?: unknown[]; pair?: true; n?: number; w?: number; tag?: unknown; $f?: string; caps?: unknown[]; $t?: unknown; fields?: unknown[] };
   if (o.$k) { const xs = unshaped(o as never); return (o as { view?: true }).view ? arrayOf(xs) : xs; }
   if ((o as { $n?: Float64Array }).$n) { const xs = fromNumbers((o as { $n: Float64Array }).$n); return (o as { view?: true }).view ? arrayOf(xs) : xs; }
+  if ((o as { $as?: Float64Array }).$as) { const xs = arraysFromOne((o as { $as: Float64Array }).$as, (o as { lens: Int32Array }).lens); return (o as { view?: true }).view ? arrayOf(xs) : xs; }
   if (o.$a) return arrayOf(o.$a.map((v) => decode(v, fns, closure)));
   if (o.$r) { const xs: unknown[] = [], c = o.$r, w = o.w!; for (let i = 0; i < c.length; i += w) { const fields = new Array<number>(w); for (let f = 0; f < w; f++) fields[f] = c[i + f]; xs.push({ tag: o.tag, fields }); } return xs; }
   if (o.$s) return new Table(new SharedEntries(o.$s, o.n!, o.w!, o.tag) as unknown as Map<unknown, unknown>, true);
