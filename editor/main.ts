@@ -1730,6 +1730,15 @@ function paletteFor(hole: Id, m: NonNullable<UI["menu"]>) {
   document.getElementById("m-query")?.focus();
 }
 
+// The cursor in one of the Selected tab's fields, whichever tab was open
+// (I4035: Rename… did nothing while Program was).
+function toSide(field: string, id?: Id) {
+  ui.panel = "node";
+  if (onePane()) ui.pane = "side";
+  if (id && ui.selected !== id) select(id); else render();
+  document.getElementById(field)?.focus();
+}
+
 // The step a numbered dot stands for: the value its let binds; anything
 // else is its own step.
 function stepAt(id: Id): Id {
@@ -2078,7 +2087,7 @@ function toggleFolded(f: Id) {
 // Right-click in the graph or the Blocks pane (editor/graphMenu.ts, E228n).
 const { graphMenu, menuAction } = graphMenuOf({
   doc: () => doc, ui, graph: () => graph, view: () => view, undo, applyT: (e) => applyT(e), commit, render, select, openDef, calleeDef, typesOf, typedPres, defBody, stepAt, lkey, isNamed,
-  bindersOf, fnSet, groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, paletteFor, runTop, fillPalette, setShape,
+  bindersOf, fnSet, groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, toSide, paletteFor, runTop, fillPalette, setShape,
   setReveal: (f) => { revealNext = f; }, setSwapped: (s) => { swapped = s; }, setWrapping: (w) => { wrapping = w; },
 });
 
@@ -2262,7 +2271,7 @@ function graphHooks(info: T.Info) {
       };
     },
     addFrom: (row: Id, from: Id, binding: boolean) => { const r = T.rowAt(doc.code, row); if (r) applyT(T.addItemFrom(doc.code, doc.names.short, info, ui.def, r, from, binding)); },
-    addItem: (row: Id) => { const r = T.rowAt(doc.code, row); if (r && applyT(T.addItem(doc.code, doc.names.short, info, r, r.items.length))) document.getElementById("f-query")?.focus(); },
+    addItem: (row: Id) => { const r = T.rowAt(doc.code, row); if (r && applyT(T.addItem(doc.code, doc.names.short, info, r, r.items.length))) toSide("f-query"); },
   };
 }
 
@@ -3221,6 +3230,8 @@ document.addEventListener("keydown", (e) => {
     return menuForSelected();
   }
   if (e.key === "Enter" && inProgram && ui.selected) {
+    const kind = doc.code.nodes[ui.selected]?.kind;
+    if (ui.panel !== "node" && (kind === "hole" || kind === "lit")) { ui.panel = "node"; render(); }
     const edit = document.querySelector<HTMLElement>("#f-query, #f-lit");
     e.preventDefault();
     // A hole or a literal is edited in place; anything else offers what

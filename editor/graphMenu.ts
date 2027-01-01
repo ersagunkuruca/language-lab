@@ -50,6 +50,7 @@ export interface GraphMenuHost {
   toggleNamed(b: Id): void;
   allNamed(on: boolean): void;
   paletteFor(hole: Id, m: NonNullable<UI["menu"]>): void;
+  toSide(field: string, id?: Id): void;
   runTop(info: T.Info, r: Top.Top): void;
   fillPalette(hole: Id, info: T.Info, names: Names, field?: string): HTMLElement;
   setShape(id: Id, to: Shape | null): void;
@@ -62,7 +63,7 @@ export interface GraphMenuHost {
 
 export function graphMenu(host: GraphMenuHost) {
   const { doc, ui, graph, view, undo, applyT, commit, render, select, openDef, calleeDef, typesOf, typedPres, defBody, stepAt, lkey, isNamed, bindersOf, fnSet,
-    groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, paletteFor, runTop, fillPalette, setShape,
+    groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, paletteFor, toSide, runTop, fillPalette, setShape,
     setReveal, setSwapped, setWrapping } = host;
   let menuGen = 0;
   function menuFor(info: T.Info): HTMLElement | null {
@@ -290,7 +291,7 @@ export function graphMenu(host: GraphMenuHost) {
       case "named-all": return allNamed(true);
       case "named-none": return allNamed(false);
       case "fold": return toggleFolded(target!);
-      case "name": { select(target!); document.getElementById("f-name")?.focus(); return; }
+      case "name": return toSide("f-name", target!);
       case "undot": return void applyT(T.removeDot(doc().code, doc().names.short, info, ui.def, target!, { of: doc().loose ?? {}, home: doc().home ?? {} }));
       case "goto": { const d = calleeDef(target!); if (d) openDef(d); return; }
       case "inline": return toggleInline(target!);
