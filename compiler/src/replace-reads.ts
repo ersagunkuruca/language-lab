@@ -15,7 +15,8 @@
 // past its end. Where c is the position, v is given there. The two read c
 // and v a different number of times (the map once an item, `replace at`
 // once), so both only compute: no effect, not even running long (a v that
-// never ends, asked of a position past the end, the map never asks).
+// never ends, asked of a position past the end, the map never asks),
+// and no stop (can-stop.ts, I3029), which no type says.
 //
 // Taken in the program's own definitions, before the list chooser
 // (ters/cli/represented.ts).
@@ -25,6 +26,7 @@ import type { Names } from "../../ters/src/presentation.ts";
 import { infer, inferRewritten, type Info, type Options } from "../../ters/src/lang/infer.ts";
 import { preludeDef } from "../../ters/src/lang/arith.ts";
 import { FALSE, FIRST, SECOND, TRUE } from "../../ters/src/lang/std.ts";
+import { stops } from "./can-stop.ts";
 import { does } from "./fuse-steps.ts";
 
 const MAP = preludeDef("map"), NUMBERED = preludeDef("numbered"), REPLACE_AT = preludeDef("replace at");
@@ -35,8 +37,10 @@ interface Read { at: Id; xs: Id; c: Id; v: Id; gone: Id[] }
 export function replaceReads(code: Code, info: Info, names: Names, own: Id[], opts: Options): { code: Code; info: Info; read: number } | null {
   if (!MAP || !NUMBERED || !REPLACE_AT) return null;
   const reads: Read[] = [];
+  let asked: ReturnType<typeof stops> | undefined;
+  const canStop = (x: Id) => (asked ??= stops(code, info))(subtree(code, x).map((y) => code.nodes[y]));
   for (const d of own) for (const id of subtree(code, d)) {
-    const r = readOf(code, info, id);
+    const r = readOf(code, info, id, canStop);
     if (r) reads.push(r);
   }
   if (!reads.length) return null;
@@ -55,7 +59,7 @@ export function replaceReads(code: Code, info: Info, names: Names, own: Id[], op
 }
 
 // The call at `id`, when it is such a map.
-function readOf(code: Code, info: Info, id: Id): Read | null {
+function readOf(code: Code, info: Info, id: Id, canStop: (x: Id) => boolean): Read | null {
   const n = code.nodes[id];
   if (!isCall(n) || n.args?.length !== 2 || refTo(code, n.fn) !== MAP) return null;
   const [made, fn] = n.args;
@@ -82,7 +86,7 @@ function readOf(code: Code, info: Info, id: Id): Read | null {
   const reads = (x: Id) => subtree(code, x).some((y) => refTo(code, y) === p);
   if (reads(c) || reads(yes)) return null;
   const pure = (x: Id) => does(code, info, x)?.size === 0;
-  if (!pure(c) || !pure(yes)) return null;
+  if (!pure(c) || !pure(yes) || canStop(c) || canStop(yes)) return null;
   const xs = m.args[0];
   const kept = new Set([...subtree(code, xs), ...subtree(code, c), ...subtree(code, yes)]);
   const gone = [...subtree(code, made), ...subtree(code, fn), n.fn].filter((x) => !kept.has(x));

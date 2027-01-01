@@ -58,9 +58,13 @@ const CASES: [kind: string, text: string][] = [
   ["I3028", "item at([z, 4], 0, compared(y))"],
   ["I3028", "item at(range(z + 3), 0, shown(y))"],
   ["I3028", "sum(map(range(z + 3), (v) => item at(range(z + 3), v, compared(y))))"],
+  // An item replaced where the list has none.
+  ["I3029", "sum(map(numbered(range(z + 2)), (p) => if p.first = 7 then told(z) else p.second))"],
+  ["I3029", "sum(map(numbered(range(z + 2)), (p) => if p.first = 7 then compared(y) else p.second))"],
+  ["I3029", "sum(map(numbered(range(z)), (p) => if p.first = told(z) then 1 else p.second))"],
 ];
 
-test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023 to I3028)", { skip }, async () => {
+test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023 to I3029)", { skip }, async () => {
   // A program for each row: what a pass finds goes by all a program's cases.
   const differ: string[] = [];
   for (const id of new Set(CASES.map(([id]) => id))) differ.push(...await differing(CASES.filter(([of]) => of === id).map(([kind, text]) => ({ kind, text })), `kept, ${id}`));
