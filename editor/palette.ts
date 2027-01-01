@@ -267,7 +267,11 @@ export function palette(host: PaletteHost) {
     const inNote = (f: T.Filling) => { const n = note(f).toLowerCase(); return q.includes(" ") ? n.includes(q) : n.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(q)); };
     // if then finds if □ then □ else □.
     const plainly = (l: [string, string, string]) => l[0].toLowerCase().replace(/ □(?= )/g, "");
-    const rank = (x: (typeof all)[number]) => {
+    // if n then … of an n nothing has typed yet makes n a Bool, which it
+    // rarely is: after if □ then … (I4049, fact(n): if, Enter, n = 0).
+    const untyped = (f: T.Filling) => f.kind === "match" && f.type === BOOL && !!f.on && info.subst.resolve(info.typeOf.get(f.on) ?? { t: "var", v: -1 }).t === "var";
+    const rank = (x: (typeof all)[number]): number => {
+      if (untyped(x.f)) return 2.5;
       const name = x.f.kind === "match" ? plainly(x.l) : x.l[0].toLowerCase();
       // A value of the name before a call of it: unit, the case, before
       // unit(□), a function of the same name (E188). A function itself still

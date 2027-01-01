@@ -1183,7 +1183,13 @@ async function typedAtOnce() {
   const starts = await p.locator("#f-query").inputValue();
   if (starts) errors.push(`${where}: a new program's box starts with ${starts}`);
   for (const t of ["if", "1 = 2", "3", "4"]) { await p.keyboard.type(t); await p.keyboard.press("Enter"); }
-  if (!(await text()).includes("if 1 = 2 then 3 else 4")) errors.push(`${where}: it reads ${await text()}, with ${JSON.stringify(await p.evaluate(() => (document.getElementById("f-query") as HTMLInputElement | null)?.value))} in the box`);
+  const first = await text();
+  await p.locator('[data-act="new-def"]').first().click();
+  await p.keyboard.type("fact"); await p.locator("#f-def-inputs").fill("n"); await p.locator("#f-def-inputs").press("Enter");
+  for (const t of ["if", "n = 0", "1", "n · fact(n - 1)"]) { await p.keyboard.type(t); await p.keyboard.press("Enter"); }
+  // if and Enter leaves n open: if n then … made it a Bool (I4049).
+  if (!(await text()).includes("if n = 0 then 1 else n · fact(n − 1)")) errors.push(`${where}: fact reads ${await text()}`);
+  if (!first.includes("if 1 = 2 then 3 else 4")) errors.push(`${where}: it reads ${first}, with ${JSON.stringify(await p.evaluate(() => (document.getElementById("f-query") as HTMLInputElement | null)?.value))} in the box`);
   await p.close();
 }
 
