@@ -506,6 +506,23 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
   // `deep`: or anything those call has one.
   const leaning = new Map<Problem, { on: Id[]; deep: boolean }>();
   const errOn = (on: Id[], id: Id, message: string, deep = true) => { err(id, message); leaning.set(info.errors.at(-1)!, { on, deep }); };
+  // The world reached while a Choice is open is said of the definition
+  // that does it, and was said again of each that calls it, on up to main
+  // (I2071: a print put in rain's shadow gave five). Only the ones that
+  // call no other with that error are said.
+  const acts = new Set<Problem>();
+  const acting = (say: () => void) => { const n = info.errors.length; say(); for (const e of info.errors.slice(n)) acts.add(e); };
+  const dropCallers = () => {
+    const at = new Set([...acts].map((e) => e.id).filter((id) => code.nodes[id]?.kind === "def"));
+    if (!at.size || acts.size < 2) return;
+    const calls = (id: Id) => [...subtree(code, id)].flatMap((x) => { const r = code.nodes[x]; return r?.kind === "ref" && at.has(r.target) && r.target !== id ? [r.target] : []; });
+    const next = new Map([...at].map((d) => [d, calls(d)]));
+    const reaches = (from: Id, to: Id) => { const seen = new Set<Id>(), go = (d: Id): boolean => d === to || (!seen.has(d) && (seen.add(d), next.get(d)!.some(go))); return next.get(from)!.some(go); };
+    // Of definitions that call each other, the first is said.
+    const order = [...at];
+    const said = (d: Id) => next.get(d)!.every((o) => reaches(o, d) && order.indexOf(d) < order.indexOf(o));
+    info.errors = info.errors.filter((e) => !acts.has(e) || (at.has(e.id) ? said(e.id) : !calls(e.id).length));
+  };
   const dropLeaning = () => {
     const bare = new Set(info.errors.filter((e) => !leaning.has(e) && !unitErrors.has(e)).map((e) => e.id));
     if (!leaning.size || !bare.size) return;
@@ -1687,7 +1704,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
         const effs = s.resolveRow(t.eff).effs, w = effs.filter((e) => WORLD.includes(e));
         if (effs.includes(CHOICE) && w.length) {
           const through = new Set<Id>(), from = choiceFrom(d, through);
-          errOn(from.length ? [...through].filter((x) => x !== d) : [d], d, `${nm(d)} does ${w.map(nm).join(" and ")} while a Choice is open, so it would act on paths that are later abandoned: handle the Choice first (first, all, count or optional) and act on its result${from.length ? `. The Choice: ${from.at(-1)} may have no answer${from.length > 1 ? `, called through ${from.slice(0, -1).join(" → ")}` : ""}` : ""}`, false);
+          acting(() => errOn(from.length ? [...through].filter((x) => x !== d) : [d], d, `${nm(d)} does ${w.map(nm).join(" and ")} while a Choice is open, so it would act on paths that are later abandoned: handle the Choice first (first, all, count or optional) and act on its result${from.length ? `. The Choice: ${from.at(-1)} may have no answer${from.length > 1 ? `, called through ${from.slice(0, -1).join(" → ")}` : ""}` : ""}`, false));
         }
       }
       // A pinned definition must keep its pin, and its callers see the pin
@@ -2320,7 +2337,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             // runs under its Choice?
             const ft = s.resolve(f);
             const given = ft.t === "fn" ? ft.params.findIndex((p, i) => { const t = s.trial(); try { t.unify(p, args[i]); return false; } catch (x) { return x instanceof WorldError; } }) : -1;
-            if (given >= 0) err(n.args[given], `this does ${effName(e)} while a Choice is open (${callee(n)} runs it under one), so it would act on paths that are later abandoned: handle the Choice first and act on its result`);
+            if (given >= 0) acting(() => err(n.args[given], `this does ${effName(e)} while a Choice is open (${callee(n)} runs it under one), so it would act on paths that are later abandoned: handle the Choice first and act on its result`));
             else err(id, worldMessage(callee(n), e));
           }
           else if (e instanceof EffectError) err(id, `${callee(n)} performs ${effName(e)}, which nothing here handles`);
@@ -3203,6 +3220,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     h.scope = h.scope.map((b) => ({ id: b.id, type: s.zonk(b.type) }));
   }
   oddOnesOut();
+  dropCallers();
   dropLeaning();
   cached?.end();
   return info;

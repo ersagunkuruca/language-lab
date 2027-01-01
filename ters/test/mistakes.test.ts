@@ -137,3 +137,15 @@ test("a wrong type given to a step is said by the step's name", () => {
   assert.equal(got.length, 1, got.join("; "));
   assert.match(got[0], /^much needs .* here, got Text$/);
 });
+
+test("acting while a Choice is open is said where it happens, not again at each caller", () => {
+  const got = said((k) => {
+    const half = k.def("half"), shown = k.def("shown"), main = k.def("main");
+    k.define(half, k.fn(["x"], (x) => k.call(DIVIDE, k.lit(1), x)));
+    k.define(shown, k.fn(["y"], (y) => k.call(S.print, k.call(S.show, k.call(half, y)))));
+    k.define(main, k.fn(["z"], (z) => k.call(shown, z)));
+    k.define(k.def("all"), k.fn(["z"], (z) => k.call(main, z)));
+  });
+  assert.equal(got.length, 1, got.join("; "));
+  assert.match(got[0], /^shown does Console while a Choice is open/);
+});

@@ -3929,3 +3929,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2068 | An input left out of a case in a recursive function, and a name that points at nothing where units or directions are worked out, are said; both stopped the checker (mistakes.test.ts). | #4859 |
 | I2069 | An error that only follows from another definition's error is left out while that one is there (mistakes.test.ts). | #4860 |
 | I2070 | One wrong use of an input is said, not its right uses: they gave up to 14 errors, often none at the mistake. Callers and the items of a written list count as uses too. As Helium weighs a type's uses (mistakes.test.ts). | #4861 |
+| I2071 | Acting on the world while a Choice is open is said where it happens, not again at every caller up to main (mistakes.test.ts). | #4862 |
