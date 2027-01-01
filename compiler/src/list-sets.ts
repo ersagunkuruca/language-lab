@@ -33,7 +33,6 @@ const KEYS = new Set(["type.string", "type.int"]);
 // `ownDefs`: the program's own definitions; only their types' fields are
 // made sets.
 export function listsAsSets(code: Code, info: Info, names: Names, ownDefs: readonly Id[]): { code: Code; info: Info; names: Names } {
-  if (envSet("TERS_NO_LIST_SETS")) return { code, info, names };
   const CONTAINS = preludeDef("contains"), HAS = preludeDef("has item"), ADD = preludeDef("add item"), EMPTY = preludeDef("empty set");
   if (!CONTAINS || !HAS || !ADD || !EMPTY) return { code, info, names };
   const nodes = code.nodes;

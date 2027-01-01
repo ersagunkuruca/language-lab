@@ -99,7 +99,6 @@ export function zippedMaps(code: Code, names: Names): { code: Code; names: Names
 }
 
 export function withZippedMaps(code: Code, info: Info, names: Names): { code: Code; info: Info; names: Names } {
-  if (envSet("TERS_NO_ZIPPED_MAPS")) return { code, info, names };
   const r = zippedMaps(code, names);
   if (!r.made.length) return { code, info, names };
   const checked = infer(r.code, r.names, undefined, info.options);
