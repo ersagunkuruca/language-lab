@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4052 | Nothing in the list started a list: `[`, list and array found everything else. Each finds `[□]`, where a list fits | (this PR) |
+| I4053 | `>`, `≥`, `≤`, greater and not equal found nothing in the list, though `x > 3` could be typed. They find `more than`, `at least`, `at most` and `□ ≠ □` | (this PR) |
+| I4052 | Nothing in the list started a list: `[`, list and array found everything else. Each finds `[□]`, where a list fits | #4889 |
 | I4051 | Seven rows for a tuple's `first`, `first(□: (a, b))` and on, stood near the top of almost every list, as starters for their name. Reading a field of a library type comes last, and first where a value of that type is in scope | #4888 |
 | I4050 | Where a function goes, 6 and Enter took as word16, for the 6 in its name. Enter takes a row at once only where a word of its name starts with what was typed | #4857 |
 | I4049 | In fact(n), n not typed yet, if and Enter took `if n then □ else □`, which makes n a Bool. `if □ then □ else □` comes first there; where n is a Bool already, `if n` still does | #4856 |
