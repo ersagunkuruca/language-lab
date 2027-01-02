@@ -210,16 +210,37 @@ export function readMap(path: string): TestMap {
 }
 
 // The map Check main and the Nightly record on the branch test-map, fetched
-// each time and kept in .lab/ for when there is no network.
+// each time and kept in .lab/ for when there is no network. TEST_MAP_AT
+// names one commit of it: the shares of one run on GitHub all start from the
+// map as it was when the run began (I2093).
 export function fetchMap(top: string): TestMap {
   const kept = join(top, ".lab", "test-map.json");
   try {
-    execFileSync("git", ["fetch", "-q", "--depth=1", "origin", "+refs/heads/test-map:refs/remotes/origin/test-map"], { cwd: top, stdio: "ignore", timeout: 60_000 });
-    const text = execFileSync("git", ["show", "refs/remotes/origin/test-map:map.json"], { cwd: top, encoding: "utf8", maxBuffer: 1 << 30 });
+    const at = process.env.TEST_MAP_AT;
+    execFileSync("git", ["fetch", "-q", "--depth=1", "origin", at || "+refs/heads/test-map:refs/remotes/origin/test-map"], { cwd: top, stdio: "ignore", timeout: 60_000 });
+    const text = execFileSync("git", ["show", `${at || "refs/remotes/origin/test-map"}:map.json`], { cwd: top, encoding: "utf8", maxBuffer: 1 << 30 });
     mkdirSync(dirname(kept), { recursive: true });
     writeFileSync(kept, text);
   } catch {}
   return readMap(kept);
+}
+
+// The map for one share of a run. Shares are dealt by the map's times, and
+// Check main records new ones as they run: with the map fetched for each
+// share, files fell between shares run one after another, and no share ran
+// them (I2093: seven files, one of them red on main). So the first share
+// keeps its map in .lab/, and the others of the same work use that one.
+// `work` names what is tested: the base, the changes and how many shares.
+// `moved` is set when an earlier share was of other changes on that base.
+export function shareMap(top: string, work: { base: string; of: number; changes: string }, fetch: () => TestMap = () => fetchMap(top)): { map: TestMap; moved: boolean } {
+  const kept = join(top, ".lab", "share-map.json"), about = join(top, ".lab", "share-map-of.json");
+  const was = existsSync(kept) && existsSync(about) ? (JSON.parse(readFileSync(about, "utf8")) as typeof work) : null;
+  if (was && was.base === work.base && was.of === work.of && was.changes === work.changes) return { map: readMap(kept), moved: false };
+  const map = fetch();
+  mkdirSync(dirname(kept), { recursive: true });
+  writeFileSync(kept, printMap(map));
+  writeFileSync(about, JSON.stringify(work));
+  return { map, moved: was !== null && was.base === work.base && was.of === work.of };
 }
 
 // Two maps as one: for each test, the entry that ran last.
