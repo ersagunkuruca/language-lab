@@ -3946,3 +3946,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2078 | `csv rows` keeps a carriage return that no line feed follows: `a\rb` read as `ab` (json.test.ts). | #4877 |
 | I2079 | `bytes of base64` takes `=` only as the last group's filling: `Zg==Zg==` read as 102, 6, 96 (bytes.test.ts). | #4878 |
 | I2080 | `date text` writes a year before 0 as `-0005`, and `date read` and `instant read` read it: it was `00-5` (dates.test.ts). | #4879 |
+| I2081 | `round` of a Float64 just above −½ is 0: it was −1 (rounding.test.ts). | #4880 |

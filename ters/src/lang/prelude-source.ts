@@ -103,10 +103,13 @@ export function buildPrelude(): Module {
   // Int rounds too (to itself), and an exact number exactly.
   const ceiling = k.def("ceiling");
   k.define(ceiling, k.fn(["x"], (x) => k.call(ARITH.neg, k.call(ROUNDING_OPS.floor, k.call(ARITH.neg, x)))));
+  // What is left is taken from the whole number towards 0, which a Float64
+  // has exactly: −0.49999999999999994 less its floor is a half already, and
+  // rounded to −1 (I2081).
   const round = k.def("round");
+  const twiceUnderOne = (x: Id, y: Id) => k.call(ARITH.less, k.let("what is left", k.call(ARITH.sub, x, y), (left) => k.call(ARITH.add, left, left)), k.lit(1));
   k.define(round, k.fn(["x"], (x) => k.let("floor", k.call(ROUNDING_OPS.floor, x), (f) => k.let("up", k.call(ARITH.add, f, k.lit(1)), (up) =>
-    k.let("twice what is left", k.call(ARITH.add, k.call(ARITH.sub, x, f), k.call(ARITH.sub, x, f)), (twice) =>
-      k.if(k.call(ARITH.less, twice, k.lit(1)), f, k.if(k.call(ARITH.less, k.lit(1), twice), up, k.if(k.call(ARITH.less, x, k.lit(0)), f, up))))))));
+    k.if(k.call(ARITH.less, x, k.lit(0)), k.if(twiceUnderOne(up, x), up, f), k.if(twiceUnderOne(x, f), f, up))))));
   // as int (L296, Ersagun 2026-11-30): a cast is a function. A literal is
   // any number until its place settles it, and a count the checker reads
   // has to be an Int (counting.ts), so `k ≤ as int(0)` says so in the

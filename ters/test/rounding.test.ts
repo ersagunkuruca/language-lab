@@ -107,6 +107,9 @@ test("ceiling and round, typed, and compiled as evaluated", () => {
     ["round(0.1 + 0.2 + 0.2) = 1", "true : Bool"],
     ["ceiling(2.1) = 3", "true : Bool"], ["ceiling(−2.5) = −2", "true : Bool"], ["ceiling(3) = 3", "true : Bool"],
     ["round(as float64(2.5))", "3 : Float64"], ["ceiling(as float64(−0.5))", "0 : Float64"],
+    // Just under a half, and whole numbers past 2^52 (I2081).
+    ["round(as float64(−0.49999999999999994))", "0 : Float64"], ["round(as float64(0.49999999999999994))", "0 : Float64"], ["round(as float64(−0.5))", "-1 : Float64"],
+    ["round(as float64(−9007199254740991)) = −9007199254740991", "true : Bool"], ["round(as float64(−4503599627370495.5)) = −4503599627370496", "true : Bool"], ["round(as float64(−1e300)) = −1e300", "true : Bool"],
     ["round(square root(2))", "1 : Algebraic"], ["ceiling(square root(2))", "2 : Algebraic"],
     ["round(length([1, 2, 3]))", "3 : Int"],
     ["first(whole part(round(7 / 2)), else 0)", "4 : Int"],
@@ -119,12 +122,13 @@ test("ceiling and round, typed, and compiled as evaluated", () => {
     "half under": shown("half under", () => k.call(lib("round"), k.lit(-2.5))),
     up: shown("up", () => k.call(lib("ceiling"), k.lit(2.1))),
     "float half": shown("float half", () => k.call(lib("round"), k.at(NUMBER, 2.5))),
+    "float under half": shown("float under half", () => k.call(lib("round"), k.at(NUMBER, -0.49999999999999994))),
     "float up": shown("float up", () => k.call(lib("ceiling"), k.at(NUMBER, -2.5))),
   };
   const code = base(k.code), names = baseNames(k.names);
   const info = infer(code, names, undefined, checkOptions);
   assert.deepEqual(info.errors.map((e) => e.message), []);
-  const want = { half: "3", "half under": "-3", up: "3", "float half": "3", "float up": "-2" };
+  const want = { half: "3", "half under": "-3", up: "3", "float half": "3", "float under half": "0", "float up": "-2" };
   const r = makeRunner(code, info, { print: () => {}, names });
   assert.deepEqual(Object.fromEntries(Object.entries(defs).map(([n, d]) => [n, r.value(d)])), want);
   const made = compiledDefs(code, info, names, Object.keys(want)) as Record<string, unknown>;
@@ -161,7 +165,7 @@ test("typed: floor, ceiling and round of an Int's fraction run backwards list ev
   assert.equal(all("ceiling(as fraction(x) / 3), 2"), "= [6, 4, 5]");
   // A half goes away from 0: x / 3 from 1.5 up to (not with) 2.5.
   assert.equal(all("round(as fraction(x) / 3), 2"), "= [6, 7, 5]");
-  assert.equal(all("round(as fraction(x) / 4), -1"), "= [-4, -3, -5, -2]");
+  assert.equal(all("round(as fraction(x) / 4), -1"), "= [-5, -4, -3, -2]");
   assert.equal(all("floor(as fraction(x) / 3 + 1 / 2), 2"), "= [5, 6, 7]");
   assert.equal(all("floor(as fraction(x) · 2 / 5), 1"), "= [3, 4]");
   assert.equal(all("floor(1 - as fraction(x) / 2), 0"), "= [2, 1]");
