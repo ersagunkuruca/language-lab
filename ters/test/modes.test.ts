@@ -327,3 +327,23 @@ test("a sum over a list another call makes finds what is in the list", () => {
     assert.equal(found, x, text);
   }
 });
+
+// I9103: I2059's order made sum go before a call that makes its input up
+// and ends, and then it never did. One that makes its input up without end
+// still goes after it.
+test("a sum goes after what makes its list and ends, and before what would make lists without end", () => {
+  const asked: { text: string; inputs: Record<string, string>; solved: string[]; ended?: boolean }[] = [
+    { text: "sum(values of(remove key(as map([(1, 4), (2, 0)]), y)))", inputs: { y: "2" }, solved: ["2"], ended: true },
+    { text: "sum(items of(add item(as set([]), x)))", inputs: { x: "3" }, solved: ["3"], ended: true },
+    { text: "sum(values of(put(as map([(0, 1)]), x, x)))", inputs: { x: "0" }, solved: ["0", "-1"], ended: true },
+    { text: "sum(items of(set intersection(s, as set([2, 4]))))", inputs: { s: "as set([1])" }, solved: [], ended: true },
+    { text: "sum(items of(add item(s, 3)))", inputs: { s: "as set([0])" }, solved: ["set of([0, 3])"] },
+    { text: "sum(items of(remove item(s, 1)))", inputs: { s: "as set([1])" }, solved: ["set of([1])"] },
+  ];
+  for (const { text, inputs, solved, ended } of asked) {
+    const r = askAll([{ text, inputs }]);
+    assert.deepEqual(r.wrong, [], text);
+    for (const x of solved) assert.ok(r.asked[0].solved.includes(x), `${text} finds ${r.asked[0].solved.join("; ")}`);
+    if (ended) assert.ok(r.asked[0].ended, `${text} ends`);
+  }
+});

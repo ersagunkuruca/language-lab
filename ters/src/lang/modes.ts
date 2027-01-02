@@ -50,6 +50,9 @@ import { spineTerminates } from "./spine.ts";
 
 // Definitions relate.ts runs by rules of its own, whatever their bodies say.
 const RULED: ReadonlySet<Id> = new Set([...RULED_LIST_DEFS, ...RULED_KEYED_DEFS].map((n) => PRELUDE_DEFS[n]));
+// Those whose rule waits for both sets whatever else is known: their value
+// known first is no help (relate.ts wholeReaders).
+const READ_WHOLE: ReadonlySet<Id> = new Set(["set difference", "set intersection"].map((n) => PRELUDE_DEFS[n as keyof typeof PRELUDE_DEFS]));
 
 // How many answers: whether there can be none, and whether there can be
 // more than one. det = neither, semidet = may fail, multi = may give
@@ -80,6 +83,9 @@ export interface Verdict {
   order: string[];
   // The schedule relate.ts runs (MODES.md, step 3).
   plan: Plan;
+  // Of an analyzer of plans, which doesn't check what ends: it calls itself
+  // on nothing smaller, or calls one that does (see the cost of a call).
+  grows?: true;
 }
 
 // A mode, as relate.ts asks for one: the ports known, and the functions
@@ -444,6 +450,7 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
     return c;
   };
   const memo = new Map<string, Verdict>();
+  const growing = new Set<string>();
   // The modes being worked out now, each by how deep it started.
   const running = new Map<string, number>();
   const kept = keptFor(names, plansOnly);
@@ -526,6 +533,7 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
     // still being worked out is checked again at the end, in checked()).
     const t = plansOnly ? { ok: true } : terminates(key);
     if (!t.ok) v = { ...v, ends: false, loops: [...v.loops, `${def ? nm(def) : "a function"} calls itself on something that isn't smaller`] };
+    if (growing.has(key)) v = { ...v, grows: true };
     memo.set(key, v);
     if (low < depth) memoLow.set(key, low);
     else if (fixed) kept.m.set(kept.prefix + key, { v, graphs: reachable(key) });
@@ -952,7 +960,7 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
         if (v.stuck.length) return null;
         // Its body says how this runs: forward, or backwards by no rule of
         // relate.ts's own (length's list is as long as said, and ends).
-        const forward = known.size === o && !known.has("out"), byBody = !(fn.k === "def" && RULED.has(writtenAs(fn.id)));
+        const forward = known.size === o && !known.has("out"), byBody = !(fn.k === "def" && RULED.has(writtenAs(fn.id))), whole = fn.k === "def" && READ_WHOLE.has(writtenAs(fn.id));
         // The size-change graph of this call, from the caller's measured
         // ports to the callee's known ones.
         const calleeKey = keyOf(fn, known, spec);
@@ -973,6 +981,7 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
             all.forEach((j) => { if (c.has(`${n.id}:${j}`)) arcs.push([j, j, true]); });
           }
           if (!plansOnly) graphs.push({ from: ctx.key, to: calleeKey, arcs });
+          else if (v.grows || calleeKey === ctx.key && !arcs.some(([i, j, strictly]) => i === j && strictly)) growing.add(ctx.key);
         };
         return {
           // A call that makes an input up and may not end doing it (a
@@ -983,17 +992,34 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
           // With its result unknown and an input unknown too, the call
           // makes that input up: only when nothing else can run (relate.ts
           // computes a call's inputs before it, for the same reason).
-          // One run backwards that may not end isn't dearer for a + whose
-          // type isn't settled: the search plans the program with its +
-          // settled (arith.ts), so sum(keys of(put(m, x, 2))) = 1 was said
-          // to end where the search, its sum first, didn't (I2053). It
-          // stays the first: sum(flat map([2, x, 1], f)) = 7 finds x by it
-          // (I2059).
-          dynamic: v.dynamic[0], cost: (v.answers.many ? 3 : 0) + (v.ends ? 0 : 10) + (v.dynamic.length && (v.ends || forward || !byBody) ? 20 : 0) + (known.has("out") ? 1 : known.size < o ? 25 : 0),
+          // One run backwards that may not end is dearer than one that makes
+          // its input up and ends: sum(values of(remove key(m, y))) = 4 takes
+          // a key out of m first, and ends, where sum first tries every list
+          // (I2053, I9103). It is cheaper than one that makes its input up
+          // without end: sum(items of(add item(s, 3))) = 3 finds its sets by
+          // sum first, as sum(flat map([2, x, 1], f)) = 7 does x (I2059). The
+          // checker knows the second by what ends, a plan by what grows. A
+          // list written out has a length, so what reads it does end, unless
+          // a function it is given doesn't.
+          // Its + not settled yet adds nothing: the search plans the program
+          // with its + settled (arith.ts), and the two must agree.
+          dynamic: v.dynamic[0], cost: (v.answers.many ? 3 : 0) + (v.ends ? 0 : forward || !byBody ? 10 : 29) + (v.dynamic.length && (v.ends || forward || !byBody) ? 20 : 0) + (known.has("out") ? 1 : known.size < o ? 25 + (v.ends && v.grows && !whole && (spec.size || !n.args.every((a) => st.known.has(slot(a)) || shaped(a, st))) ? 10 : 0) : 0),
         };
       },
     };
   }
+
+  // Whether a value with unknowns in it has a shape all the same: a list
+  // written item by item, however many of them are known, or what a call
+  // makes of such.
+  const shaped = (id: Id, st: St): boolean => {
+    const n = nodes[id];
+    if (!isCall(n) || isUse(n)) return false;
+    const f = nodes[n.fn];
+    if (f?.kind !== "ref") return false;
+    if (f.target === S.listOf || nodes[f.target]?.kind === "variant") return true;
+    return nodes[f.target]?.kind === "def" && n.args.every((a) => st.known.has(slot(a)) || shaped(a, st));
+  };
 
   function keyOf(f: Fn, known: Set<string>, spec: Map<number, Fn>): string | null {
     const lam = f.k === "lambda" ? f.id : f.k === "def" ? (nodes[(nodes[f.id] as NodeOf<"def">).body!]?.kind === "lambda" ? (nodes[f.id] as NodeOf<"def">).body! : null) : null;
