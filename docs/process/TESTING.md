@@ -246,6 +246,13 @@ moves when all five pass. One job had hit its 30-minute limit every night
 from 10-31: 195 CPU-minutes of test files, core-js alone 24 minutes.
 Measure the times again when a share nears its 45-minute limit.
 
+Shares are dealt by the test map's times, so all shares of one run must use
+one map. With each fetching its own, seven files fell between shares on
+2027-01-02, and one of them was red on main (I2093). On one machine the
+first share keeps its map for the others of the same changes; if the
+changes differ, `affected.ts` says to run every share again. On GitHub the
+first job names the map's commit (`TEST_MAP_AT`) for all of them.
+
 ### T8. The browser tests leave the per-merge run (2026-10-29)
 
 Ersagun, 2026-10-29: the browser tests take too long and cost either

@@ -45,10 +45,11 @@
 // and prose and pictures run nothing.
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { availableParallelism } from "node:os";
-import { breakersOf, fetchMap, fullLimitFor, learnBreaker, limitFor, LONGEST_FULL_SECONDS, LONGEST_SECONDS, printMap, readMap, recordOne, type TestMap } from "./test-map.ts";
+import { breakersOf, fetchMap, fullLimitFor, learnBreaker, limitFor, LONGEST_FULL_SECONDS, LONGEST_SECONDS, printMap, readMap, recordOne, shareMap, type TestMap } from "./test-map.ts";
 import { changeFrom, cover, haveCommit, reached, reachedTests, type Change } from "./select.ts";
 import { intervalDays, isDue, streakAfter } from "./schedule.ts";
 import { bisect } from "./bisect.ts";
@@ -62,7 +63,8 @@ const all = argv.includes("--all");
 // with every sweep in full (nightly-times.json), and no browser test;
 // `--all --browser-only` runs only the browser tests.
 // Check main (T15) shares out the files a merge reaches the same way:
-// `<base> HEAD --full --shard 2/6`.
+// `<base> HEAD --full --shard 2/6`. Shares run one after another on one
+// machine use one test map (test-map.ts shareMap).
 const shardArg = argv.find((a) => a.startsWith("--shard="))?.slice(8) ?? (argv.includes("--shard") ? argv[argv.indexOf("--shard") + 1] : undefined);
 const shard = shardArg ? shardArg.split("/").map(Number) as [number, number] : null;
 const browserOnly = argv.includes("--browser-only");
@@ -137,7 +139,15 @@ const byImports = (t: string) => {
 const mapFile = argv.includes("--map") ? argv[argv.indexOf("--map") + 1] : undefined;
 function loadMap(): TestMap | undefined {
   if (mapFile) { const m = readMap(mapFile); return Object.keys(m.tests).length ? m : undefined; }
-  const map = fetchMap(top);
+  let map: TestMap;
+  if (shard && !sinceMap && !due) {
+    const hash = createHash("sha256").update(git("rev-parse", `${head ?? "HEAD"}^{tree}`));
+    // What isn't committed: files changed or new, by what they hold.
+    if (!head) for (const f of git("ls-files", "-m", "-o", "--exclude-standard").split("\n").filter(Boolean)) hash.update(f).update(existsSync(join(top, f)) ? readFileSync(join(top, f)) : "gone");
+    const got = shareMap(top, { base: git("merge-base", base, head ?? "HEAD"), of: shard[1], changes: hash.digest("hex") });
+    if (got.moved) console.log("the work has changed since the last share ran, so a file may be in neither: run every share again");
+    map = got.map;
+  } else map = fetchMap(top);
   return Object.keys(map.tests).length ? map : undefined;
 }
 const map = all || setup || timing || argv.includes("--no-map") ? undefined : loadMap();

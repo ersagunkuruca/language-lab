@@ -8,12 +8,26 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BREAKERS_KEPT, breakersOf, fromRanges, fullLimitFor, learnBreaker, limitFor, mergeMaps, printMap, recordOne, toRanges, type TestMap } from "./test-map.ts";
+import { BREAKERS_KEPT, breakersOf, fromRanges, fullLimitFor, learnBreaker, limitFor, mergeMaps, printMap, recordOne, shareMap, toRanges, type TestMap } from "./test-map.ts";
 
 test("ranges read back as the lines written", () => {
   assert.equal(toRanges([7, 1, 2, 3, 9, 10]), "1-3,7,9-10");
   assert.deepEqual(fromRanges("1-3,7,9-10"), [[1, 3], [7, 7], [9, 10]]);
   assert.deepEqual(fromRanges(""), []);
+});
+
+test("shares of the same work use the map of the first one (I2093)", () => {
+  const top = mkdtempSync(join(tmpdir(), "ters-share-map-"));
+  try {
+    // Each fetch finds other times, as when Check main records in between.
+    let n = 0;
+    const fetch = (): TestMap => ({ tests: { "a.test.ts": { ran: "2027-01-02T00:00:00Z", commit: "c", ok: true, seconds: ++n, lines: {}, files: {} } } as unknown as TestMap["tests"] });
+    const seconds = (changes: string, of = 6) => { const g = shareMap(top, { base: "b", of, changes }, fetch); return [g.map.tests["a.test.ts"].seconds, g.moved]; };
+    assert.deepEqual([seconds("x"), seconds("x"), seconds("x")], [[1, false], [1, false], [1, false]]);
+    // Other changes: a new map, and said, as the shares don't fit together.
+    assert.deepEqual([seconds("y"), seconds("y")], [[2, true], [2, false]]);
+    assert.deepEqual(seconds("y", 4), [3, false]);
+  } finally { rmSync(top, { recursive: true, force: true }); }
 });
 
 test("an entry has the lines a test ran and the files it read", async () => {

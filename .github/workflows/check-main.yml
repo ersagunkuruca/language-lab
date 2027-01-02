@@ -41,6 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       base: ${{ steps.base.outputs.base }}
+      map: ${{ steps.base.outputs.map }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +53,8 @@ jobs:
         run: |
           base=$(gh run list -R "$GITHUB_REPOSITORY" -w check-main.yml -b main -L 100 --json headSha,conclusion -q '[.[] | select(.conclusion == "success" or .conclusion == "failure")][0].headSha // ""' || true)
           if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then echo "base=$base" >> "$GITHUB_OUTPUT"; else echo "base=$(git rev-parse HEAD^)" >> "$GITHUB_OUTPUT"; fi
+          # One test map for all nine shares (I2093).
+          echo "map=$(git rev-parse -q --verify refs/remotes/origin/test-map || true)" >> "$GITHUB_OUTPUT"
 
   # Every file the change reaches, the slow ones too: before the merge
   # only the fast set ran (T13, ters/test/slow.json). The big sweeps check
@@ -70,6 +73,8 @@ jobs:
     needs: base
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      TEST_MAP_AT: ${{ needs.base.outputs.map }}
     strategy:
       fail-fast: false
       matrix:

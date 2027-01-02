@@ -30,6 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.changed.outputs.run }}
+      map: ${{ steps.changed.outputs.map }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,12 +39,16 @@ jobs:
         id: changed
         run: |
           if [ "$(git rev-parse -q --verify 'refs/tags/good^{commit}')" = "$(git rev-parse HEAD)" ]; then echo "run=no" >> "$GITHUB_OUTPUT"; else echo "run=yes" >> "$GITHUB_OUTPUT"; fi
+          # One test map for all four shares (I2093).
+          echo "map=$(git rev-parse -q --verify refs/remotes/origin/test-map || true)" >> "$GITHUB_OUTPUT"
 
   tests:
     needs: changed
     if: needs.changed.outputs.run == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      TEST_MAP_AT: ${{ needs.changed.outputs.map }}
     strategy:
       fail-fast: false
       matrix:
