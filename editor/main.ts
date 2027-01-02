@@ -48,6 +48,7 @@ import { palette, typeName } from "./palette.ts";
 import { structure } from "./structure.ts";
 import { parentsOf, selection, warmParents } from "./selection.ts";
 import { typeahead } from "./typeahead.ts";
+import { passDown, type Passed } from "./passDown.ts";
 import { filesPanels, fnv, userCode } from "./filesPanel.ts";
 import { changesPanels } from "./changesPanel.ts";
 import { graphMenu as graphMenuOf } from "./graphMenu.ts";
@@ -909,6 +910,34 @@ function applyT(e: T.LooseEdit, then?: () => void, place?: Record<Id, Pos>, pins
   return true;
 }
 
+// A caller's variable passed down to a hole (passDown.ts). The definitions
+// it goes through are given an input on purpose, so a type held while they
+// have a hole is let go; Undo brings it back.
+const passing = (info: T.Info, hole: Id, p: Passed) => passDown(doc.code, doc.names.short, info, ownDefs(), hole, p, (d) => !!doc.signatures?.[d]);
+const heldWithout = (ds: Id[]) => Object.fromEntries(Object.entries(held).filter(([d]) => !ds.includes(d)));
+function passOn(hole: Id, p: Passed): boolean {
+  const was = held, before = doc;
+  held = heldWithout(p.path);
+  const info = typesOf();
+  const e: T.TEdit = info ? passing(info, hole, p) : { ok: false, reason: "the program is being checked" };
+  if (!e.ok) { held = was; typesOf(); }
+  const ok = applyT(e);
+  if (ok) heldWith.set(before, was);
+  return ok;
+}
+// Whether it would be taken. One through a pinned type is, to say so when
+// it is chosen.
+function passesOn(hole: Id, p: Passed): boolean {
+  if (p.path.some((d) => doc.signatures?.[d])) return true;
+  const info = typesOf();
+  if (!info) return false;
+  const free = p.path.some((d) => held[d]);
+  if (free) T.setProgramPins({ ...heldWithout(p.path), ...doc.signatures });
+  const ok = passing(info, hole, p).ok;
+  if (free) typesOf();
+  return ok;
+}
+
 // A number literal's drag (scrub.ts, E272): every value on the way is an
 // edit from where it began, so the drag is one step to undo; the browser
 // keeps the program once, at the end. A Run of the open definition on
@@ -1348,7 +1377,7 @@ const { implementButton, makeNamed, newDefinitionForm, pick, row, runTop, struct
   whereRuns: (d) => whereRunsOf(d),
 });
 const { fillPalette } = palette({
-  doc: () => doc, ui, applyT: (e) => applyT(e), toFill: () => toFill(), render: () => render(), held: () => held, heldReason, loosenButton, makeNamed, implementButton,
+  doc: () => doc, ui, applyT: (e) => applyT(e), passDown: (hole, p) => passOn(hole, p), passes: (hole, p) => passesOn(hole, p), toFill: () => toFill(), render: () => render(), held: () => held, heldReason, loosenButton, makeNamed, implementButton,
   ownDefs: () => ownDefs(), shownNames, words,
 });
 const { rowSection, unitSection, sameLine } = selectedParts({ doc: () => doc, ui, applyT, typedPres: () => typedPres(), isTypeParam: (id) => isTypeParam(id) });

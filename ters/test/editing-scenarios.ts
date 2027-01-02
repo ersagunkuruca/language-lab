@@ -1784,13 +1784,45 @@ async function usedByListed() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, usedByListed, abortRuns, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+// A caller's variable passed down to a hole, as one edit (I4071): minutes of
+// keeps its type while its body is a hole, and is given the input all the same.
+async function passedDown() {
+  where = "a caller's variable passed down";
+  const p = await browser.newPage();
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator('[data-set="program"]', { hasText: /^Crew/ }).first().click();
+  const open = (n: RegExp) => p.locator(".p-nav [data-def]", { hasText: n }).click();
+  const text = async () => (await p.locator(".blocks-wrap").innerText()).replace(/\s+/g, " ");
+  await open(/^minutes of$/);
+  await p.evaluate(() => { const e = [...document.querySelectorAll<HTMLElement>(".blocks-wrap [data-id]")].find((e) => /^(?:match |first\()/.test(e.innerText.trim())); e?.click(); });
+  await p.keyboard.press("Delete");
+  await p.locator(".blocks-wrap .hole").first().waitFor({ timeout: 15000 }).catch(() => errors.push(`${where}: no hole`));
+  const empty = await text();
+  // starts has latest, an Int. tails' task is a key, of any
+  // type: an Int there would leave its other callers wrong, so it isn't offered.
+  const row = p.locator("#f-query-list .opt", { hasText: /^latest\s*starts/ }).first();
+  await row.waitFor({ timeout: 15000 }).catch(async () => errors.push(`${where}: the list ends ${JSON.stringify((await p.locator("#f-query-list .opt").allTextContents()).slice(-9))}`));
+  const last = (await p.locator("#f-query-list .opt").allTextContents()).join("; ");
+  if (!/lateststarts · leaves 4 holes · Int/.test(last) || /task(?:tails|check)/.test(last)) errors.push(`${where}: from callers are ${last.slice(-400)}`);
+  await row.click();
+  for (let i = 0; i < 100 && (await text()) === empty; i++) await p.waitForTimeout(50);
+  if (!/\(tasks, name, latest\) = latest( |$)/.test(await text())) errors.push(`${where}: minutes of reads ${await text()}; ${await p.locator("#app [role=status]").allInnerTexts()}`);
+  await open(/^starts$/);
+  if (!/‹minutes of›\([^()]*, latest\)/.test(await text())) errors.push(`${where}: starts reads ${await text()}`);
+  await p.locator('[data-act="undo"]').click();
+  await open(/^minutes of$/);
+  if ((await text()) !== empty) errors.push(`${where}: one Undo leaves ${await text()}`);
+  await p.close();
+}
+
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, usedByListed, passedDown, abortRuns, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "redoOpens", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
-  ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn", "holesElsewhere", "tallCallWrapped", "abortRuns", "usedByListed"],
+  ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn", "holesElsewhere", "tallCallWrapped", "abortRuns", "usedByListed", "passedDown"],
 ];
 const grouped = GROUPS.flat();
 if (grouped.length !== Object.keys(scenarios).length || Object.keys(scenarios).some((n) => !grouped.includes(n))) throw new Error("editing-scenarios.ts: every scenario goes in exactly one group");
