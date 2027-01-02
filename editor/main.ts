@@ -651,7 +651,23 @@ const kept = (d: Doc): Doc => {
   if (!code) keptCode.set(d.code, (code = { nodes: Object.fromEntries((ids ? [...ids] : nodeIds(d.code.nodes)).filter((id) => ownNode(id) && d.code.nodes[id]).map((id) => [id, d.code.nodes[id]])), defs: d.code.defs.filter(own) }));
   return { ...d, code };
 };
-const UNSAVED = "Not kept in this browser: its storage is full. Save file keeps this program; deleting a program you no longer need makes room.";
+// Why the last save didn't keep what it was to; null when it did.
+let notKept: string | null = null;
+// Versions written to a file: safe there, kept here or not.
+const inFile = new WeakSet<Doc>();
+// The programs with work only this tab has.
+const onlyHere = (): Doc[] => (notKept ? Object.values(docs).filter((d) => keepable(d.program, d) && written.get(d.program)?.doc !== d && !inFile.has(d)) : []);
+// Said until the work is safe (I4079): in the status line it was gone at the
+// next click, and the work at the next reload.
+function onlyHereLine(): HTMLElement | null {
+  const at = onlyHere();
+  if (!at.length) return null;
+  return h("div", { class: "only-here", role: "alert" },
+    h("span", { title: "Deleting a program you no longer need makes room: the next edit is then kept" }, `Not kept in this browser, ${notKept}: ${at.map(titleOf).join(", ")}`),
+    at.includes(doc) ? h("button", { class: "btn", type: "button", "data-act": "save-file" }, "Save file")
+      : h("button", { class: "btn", type: "button", "data-set": "program", "data-value": at[0].program }, `Open ${titleOf(at[0])}`));
+}
+if (!EMBED && typeof window === "object") window.addEventListener("beforeunload", (e) => { if (onlyHere().length) e.preventDefault(); });
 
 function save() {
   docs[doc.program] = doc;
@@ -660,8 +676,9 @@ function save() {
   try {
     for (const k of [...written.keys()]) if (!docs[k] || !keepable(k, docs[k])) { localStorage.removeItem(keyOf(k)); written.delete(k); }
     for (const k in docs) if (docs[k] === doc || written.get(k)?.doc !== docs[k]) keep(k);
+    notKept = null;
   }
-  catch { ui.note = ui.note ? `${ui.note} ${UNSAVED}` : UNSAVED; }
+  catch (e) { notKept = (e as Error)?.name === "SecurityError" ? "which keeps nothing" : "its storage is full"; }
 }
 
 // One program, with the types held in it: a deleted or reset one's go with it.
@@ -742,7 +759,7 @@ const woken = (p: Program): Doc | undefined => {
   return docs[p];
 };
 // The same program in another form: not an edit.
-function became(p: Program, d: Doc) { const was = written.get(p); if (was?.doc === docs[p]) written.set(p, { ...was, doc: d }); docs[p] = d; }
+function became(p: Program, d: Doc) { const was = written.get(p); if (was?.doc === docs[p]) written.set(p, { ...was, doc: d }); if (inFile.has(docs[p])) inFile.add(d); docs[p] = d; }
 
 function showProgram() {
   changes.opened(doc);
@@ -820,6 +837,7 @@ function download(text: string, title: string): string {
 function saveFile() {
   const text = toFile({ title: titleOf(doc), typed: true, code: prog(), drafts: draftsOf(doc), names: doc.names.short, descriptive: doc.names.descriptive, comments: doc.comments, layout: doc.layout, examples: doc.examples ?? {}, signatures: doc.signatures ?? {}, ...(Object.keys(doc.hints).length ? { hints: doc.hints } : {}), ...(doc.heldReps ? { held: doc.heldReps } : {}), ...(doc.modules ? { modules: doc.modules } : {}), ...(doc.store ? { store: doc.store } : {}) }, baseFor(doc.typed));
   ui.note = `Saved ${download(text, titleOf(doc))}`;
+  inFile.add(doc);
   ui.touched = [];
   render();
 }
@@ -3063,7 +3081,7 @@ function draw() {
           h("div", { class: "body" }, textView))),
       h("div", { class: "gutter", "data-gutter": onPage ? "page-w" : "side-w", style: "grid-area: g2", "aria-hidden": "true" }),
       later ? h("aside", { class: "side" }) : sideColumn(namer, info, p)),
-    status,
+    ...[onlyHereLine()].filter((x) => x !== null), status,
     // At phone width one pane at a time, picked here (page.html).
     h("nav", { class: "panes", "aria-label": "Panes" }, ...([["nav", "Programs"], ["graph", "Graph"], ["text", "Text"], ["side", "Panels"]] as const).map(([k, label]) =>
       h("button", { type: "button", class: k === ui.pane ? "on" : "", "aria-pressed": String(k === ui.pane), "data-pane": k }, label))),

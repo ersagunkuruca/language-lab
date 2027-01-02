@@ -90,6 +90,8 @@ button { font: inherit; color: inherit; }
 
 /* the status bar: what just happened, or why an edit was refused */
 .status { flex: none; order: 9; padding: 3px 10px 5px; color: var(--muted); font-size: 12.5px; min-height: 24px; }
+/* Work only this tab has: stays until it's safe (main.ts onlyHereLine). */
+.only-here { flex: none; order: 8; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border-radius: 8px; background: var(--hot-soft); color: var(--hot); font-size: 13px; font-weight: 500; }
 .status.live { color: var(--fg); }
 .status.live::before { content: "● "; color: var(--hot); }
 

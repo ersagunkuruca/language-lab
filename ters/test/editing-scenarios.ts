@@ -980,6 +980,42 @@ async function damagedKept() {
   await p.close();
 }
 
+// Work the store had no room for is said until it's safe (I4079): the words
+// were gone at the next click.
+async function storageFull() {
+  where = "the browser's storage full";
+  const p = await browser.newPage();
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  const w = open.at(-1)!.window, set = w.localStorage.setItem;
+  const writes = (f: typeof set) => Object.defineProperty(w.localStorage, "setItem", { configurable: true, value: f });
+  const said = async () => (await p.locator(".only-here").allInnerTexts()).join("");
+  const leaves = () => { const e = new w.Event("beforeunload", { cancelable: true }); w.dispatchEvent(e); return !e.defaultPrevented; };
+  const define = async (name: string) => {
+    await p.locator(".nav-row", { hasText: "+ New definition" }).click();
+    await p.locator('[data-panel="node"]').click();
+    await p.locator("#f-def-name").fill(name);
+    await p.locator("button", { hasText: "Create" }).click();
+  };
+  if (await said() || !leaves()) errors.push(`${where}: said before it was`);
+  writes(() => { throw new w.DOMException("full", "QuotaExceededError"); });
+  try {
+    await define("one");
+    await p.locator("[data-def]", { hasText: /^main$/ }).first().click();
+    if (!/its storage is full: Untitled 1/.test(await said())) errors.push(`${where}: after an edit and a click it says "${await said()}"`);
+    if (leaves()) errors.push(`${where}: the page can be left without a word`);
+    await p.locator(".only-here [data-act=save-file]").click();
+    await p.locator(".only-here [data-act=save-file]").click();
+    if (await said() || !leaves()) errors.push(`${where}: still said once in a file`);
+    await define("two");
+    if (!await said()) errors.push(`${where}: not said after an edit to what is in the file`);
+  } finally { writes(set); }
+  await define("three");
+  if (await said() || !leaves()) errors.push(`${where}: still said once kept`);
+  const names = Object.values(Object.values(keptDocs(w))[0].names.short);
+  if (!["one", "two", "three"].every((n) => names.includes(n))) errors.push(`${where}: with room again ${names} are kept`);
+  await p.close();
+}
+
 // An edit to an example is there when the page is opened again (I1154):
 // the program's own nodes are kept with their dotted parts (`….part`,
 // `….of`, ports.ts), which the reload once dropped, so the example
@@ -1904,11 +1940,11 @@ async function passedDown() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, usedByListed, passedDown, abortRuns, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, otherTabsPrograms, damagedKept, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, usedByListed, passedDown, abortRuns, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, otherTabsPrograms, damagedKept, storageFull, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "otherTabsPrograms", "damagedKept", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "redoOpens", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "otherTabsPrograms", "damagedKept", "storageFull", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "redoOpens", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn", "holesElsewhere", "tallCallWrapped", "abortRuns", "usedByListed", "passedDown"],
 ];
