@@ -46,12 +46,16 @@ export interface ProgramFile {
   // Where nodes were put (world coordinates, by `def/id`), which bindings
   // are shown as let and get nodes, what you give each definition when you
   // run it backwards, and which calls are shown inline. All views.
-  layout: { at?: Record<string, { x: number; y: number }>; named?: Id[]; wired?: Id[]; known: Record<Id, Id[]>; inline?: Id[]; folded?: Id[]; groups?: Record<Id, Id[]>; tree?: Id[]; order?: Id[]; size?: Record<string, { w: number; h: number }> };
+  layout: { at?: Record<string, { x: number; y: number }>; named?: Id[]; wired?: Id[]; known: Record<Id, Id[]>; inline?: Id[]; folded?: Id[]; groups?: Record<Id, Id[]>; tree?: Id[]; order?: Id[]; unfolded?: Id[]; shape?: Record<Id, string>; size?: Record<string, { w: number; h: number }> };
   // Inputs per definition, or inputs and accepted answers (tests.ts Saved).
   examples: Record<Id, string[] | Saved[]>;
   needs?: Record<Id, string>;
   signatures?: Pins;
   drafts?: Drafts;
+  // How definitions are drawn in the text (hints.json), and the types whose
+  // representation is held in Decisions, by type.
+  hints?: Record<Id, Record<string, unknown>>;
+  held?: Record<Id, string>;
   modules?: Module[];
   store?: Module;
 }
@@ -74,6 +78,9 @@ export function toFile(p: Omit<ProgramFile, "format" | "version" | "needs">, bas
   return printSaved(file);
 }
 
+const texts = (x: unknown): x is string[] => Array.isArray(x) && x.every((t) => typeof t === "string");
+// Inputs with the answer accepted for them, or what main is to do (tests.ts).
+const isSaved = (e: unknown): boolean => isObj(e) && (isObj(e.main) ? texts(e.main.printed) : texts(e.inputs) && (e.answer === undefined || typeof e.answer === "string"));
 const strings = (x: unknown): x is Record<string, string> => isObj(x) && Object.values(x).every((v) => typeof v === "string");
 
 // Parse and check a file against the base it will be merged onto. Returns
@@ -138,18 +145,17 @@ export function fromFile(text: string, baseFor: (typed: boolean) => Code): { fil
     names: x.names as Names,
     descriptive: (x.descriptive as Names) ?? {},
     comments: withCredits((x.comments as Comments) ?? {}, x.credits),
-    examples: isObj(x.examples) ? (Object.fromEntries(Object.entries(x.examples).filter(([, v]) => Array.isArray(v) && (v.every((t) => typeof t === "string") || v.every((e) => isObj(e) && Array.isArray(e.inputs) && e.inputs.every((t: unknown) => typeof t === "string") && (e.answer === undefined || typeof e.answer === "string"))))) as Record<Id, string[] | Saved[]>) : {},
+    examples: isObj(x.examples) ? (Object.fromEntries(Object.entries(x.examples).filter(([, v]) => Array.isArray(v) && (v.every((t) => typeof t === "string") || v.every(isSaved)))) as Record<Id, string[] | Saved[]>) : {},
+    ...(isObj(x.hints) && Object.values(x.hints).every(isObj) ? { hints: x.hints as ProgramFile["hints"] } : {}),
+    ...(strings(x.held) ? { held: x.held } : {}),
     layout: {
       // `positions` (offsets from the automatic layout, before free
       // placement) is dropped: those nodes go back to the automatic place.
       ...(isObj(l.at) ? { at: l.at as Record<string, { x: number; y: number }> } : {}),
-      ...(Array.isArray(l.named) && l.named.every((c) => typeof c === "string") ? { named: l.named as Id[] } : {}),
-      ...(Array.isArray(l.wired) && l.wired.every((c) => typeof c === "string") ? { wired: l.wired as Id[] } : {}),
+      ...Object.fromEntries((["named", "wired", "inline", "folded", "unfolded", "tree", "order"] as const).flatMap((k) => (texts(l[k]) ? [[k, l[k] as Id[]]] : []))),
       known: isObj(l.known) ? (l.known as Record<Id, Id[]>) : {},
-      ...(Array.isArray(l.inline) && l.inline.every((c) => typeof c === "string") ? { inline: l.inline as Id[] } : {}),
-      ...(Array.isArray(l.folded) && l.folded.every((c) => typeof c === "string") ? { folded: l.folded as Id[] } : {}),
-      ...(Array.isArray(l.tree) && l.tree.every((c) => typeof c === "string") ? { tree: l.tree as Id[] } : {}),
       ...(isObj(l.size) && Object.values(l.size).every((z) => isObj(z) && typeof z.w === "number" && typeof z.h === "number") ? { size: l.size as Record<string, { w: number; h: number }> } : {}),
+      ...(strings(l.shape) ? { shape: l.shape } : {}),
       ...(isObj(l.groups) && Object.values(l.groups).every((g) => Array.isArray(g) && g.every((c) => typeof c === "string")) ? { groups: l.groups as Record<Id, Id[]> } : {}),
     },
   };
