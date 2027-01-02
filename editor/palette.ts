@@ -114,6 +114,14 @@ export function palette(host: PaletteHost) {
     power: ["pow", "exponent", "raise to"], mod: ["remainder", "modulo"], negate: ["minus", "opposite"],
   };
 
+  // What is written with signs has no name to search: a list (I4052). Found
+  // by what it is called, it is read as if typed.
+  const SPELLED: Record<string, string[]> = {
+    "[□]": ["[", "list", "array", "new list"],
+  };
+  const SPELLED_AS: Record<string, string> = { "[□]": "a list, its items between the brackets" };
+  const spelled = (q: string) => Object.keys(SPELLED).find((t) => SPELLED[t].some((w) => w === q || (q.length > 3 && w.startsWith(q))));
+
   // What fits a hole, once per check of the code: the right-click menu and
   // the side panel show the same palette, and typing in either redraws both.
   const fitting = new WeakMap<T.Info, Map<Id, T.Filling[]>>();
@@ -330,7 +338,12 @@ export function palette(host: PaletteHost) {
     // fits (I4047: count, a Cell, and Enter took the library's count(□)).
     const cell = typed && !typed.ok && !pending ? T.scopeAt(doc().code, ui.def, hole).find((b) => { const t = info.typeOf.get(b), r = t && info.subst.resolve(t); return names[b]?.toLowerCase() === q && r?.t === "con" && r.id === CELL; }) : undefined;
     const reading = cell ? readTyped(info, hole, `read(${names[cell]})`) : null;
-    const value = typed?.ok ? typed : reading?.ok ? reading : null;
+    // A list, found by its name or its [ (I4052), unless the program has
+    // something of that very name.
+    const bySign = typed?.ok || cell || pending || later || all.some(({ l }) => l[0].toLowerCase().replace(/\(.*$/, "") === q) ? undefined : spelled(q);
+    const signed = bySign ? readTyped(info, hole, bySign) : null;
+    const value = typed?.ok ? typed : reading?.ok ? reading : signed?.ok ? signed : null;
+    const written = typed?.ok ? ui.query.trim() : reading?.ok ? `read(${names[cell!]})` : bySign;
     // Enter takes the first row, where a word of its name starts with what
     // was typed. Found only inside a word, or by its type or comment, it is
     // gone to, and a second Enter takes it: show and Enter filled while
@@ -368,9 +381,9 @@ export function palette(host: PaletteHost) {
         list.append(b);
       }
     } else if (value) {
-      const b = h("button", { class: "opt", type: "button" }, h("span", { class: "opt-l" }, typed?.ok ? ui.query.trim() : `read(${names[cell!]})`), h("span", { class: "opt-d" }, typed?.ok ? "this, written out" : `what ${names[cell!]} holds`));
+      const b = h("button", { class: "opt", type: "button" }, h("span", { class: "opt-l" }, written!), h("span", { class: "opt-d" }, typed?.ok ? "this, written out" : reading?.ok ? `what ${names[cell!]} holds` : SPELLED_AS[bySign!]));
       b.addEventListener("click", runValue);
-      list.append(h("div", { class: "pal-g" }, typed?.ok ? "the value typed" : "in scope"), b);
+      list.append(h("div", { class: "pal-g" }, typed?.ok ? "the value typed" : reading?.ok ? "in scope" : "literals"), b);
     }
     let group = "";
     for (const x of shown.slice(0, cap)) {

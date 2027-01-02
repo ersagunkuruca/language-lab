@@ -1153,6 +1153,35 @@ async function ifOffered() {
   await p.close();
 }
 
+// A list is started from a row, found by its name and its [ (I4052). A
+// program's own function of that name still comes first.
+async function listStarted() {
+  where = "a list from the list of what fits";
+  const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  const box = p.locator("#f-query");
+  for (const q of ["[", "list", "array"]) {
+    await box.fill(q); await listed(p);
+    const first = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
+    if (first !== "[□]") errors.push(`${where}: ${q} finds ${first} first`);
+  }
+  await box.fill("list of"); await listed(p);
+  const named = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
+  if (named !== "list of(□)") errors.push(`${where}: list of finds ${named} first`);
+  await box.fill("["); await listed(p); await box.press("Enter");
+  await box.fill("1"); await listed(p); await box.press("Enter");
+  const text = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
+  if (!text.includes("main() = [1]")) errors.push(`${where}: [ and 1 gave ${text}`);
+  // Where no list goes, it isn't offered.
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  await box.fill("if"); await listed(p); await box.press("Enter");
+  await box.fill("list"); await listed(p);
+  if ((await p.locator("#f-query-list .opt .opt-l").allInnerTexts()).includes("[□]")) errors.push(`${where}: a list is offered where a Bool goes`);
+  await p.close();
+}
+
 // Reading a tuple's parts is offered among the first rows where a tuple is in
 // scope, and not in a new main, where its seven rows stood (I4051).
 async function tupleReads() {
@@ -1524,11 +1553,11 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, ifOffered, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, ifOffered, listStarted, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "ifOffered", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "ifOffered", "listStarted", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];
