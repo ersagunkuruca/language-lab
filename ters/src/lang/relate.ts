@@ -1289,6 +1289,17 @@ const fitsWhole = (w: OfWhole, v: number) => w.eqs.every((e) => { const l = forw
 const again = (w: OfWhole, v: number, s: State): State => ({ ...s, sub: w.via.reduce((sub, [n, e]) => sub.set(n, forwards(e, v)), s.sub) });
 // What is still as the solver worked it out, once u has been put right.
 const others = (s: State, u: LVar): Marked | undefined => { let left: Marked | undefined; for (let g = s.guessed; g; g = g.next) if (rootOf(g.v, s)!.n !== u.n) left = { v: g.v, next: left }; return left; };
+// What the operations say of a number the solver worked out; null of another.
+const workedOut = (t: Term, s: State): OfWhole | null => {
+  const root = s.guessed && rootOf(t, s);
+  for (let g = root ? s.guessed : undefined; g; g = g.next) if (rootOf(g.v, s)!.n === root!.n) return ofWhole(s, root!);
+  return null;
+};
+// Such a number as each that fits beside it in turn; `open` where another might.
+const putRight = (t: Term, w: OfWhole, near: { fits: number[]; unsure: boolean }, then: Goal, open: Goal): Goal => (s) => {
+  const root = rootOf(t, s)!, at = (v: number): Goal => (u) => { const a = again(w, v, u); return then({ ...a, guessed: others(a, root), sub: a.sub.set(root.n, v) }); };
+  return split(() => disj(...near.fits.map(at))(s), () => (near.unsure ? open(s) : null));
+};
 // The whole Float64s in order, by their place: 0, 1, 2, … each Int to 2⁵³,
 // then each Float64 there is.
 const bits = new DataView(new ArrayBuffer(8));
@@ -1862,10 +1873,6 @@ export function interpreter(given: Code, opts: Options = {}) {
   const appendDef = bodyOf("append"), mapDef = bodyOf("map"), attemptDef = bodyOf("attempt"), numberedDef = bodyOf("numbered");
   // as map (L360): its lambda.
   const asMapDef = bodyOf("as map");
-  // value at (L345): its lambda.
-  const valueAtDef = bodyOf("value at");
-  // has item (L346): its lambda.
-  const hasItemDef = bodyOf("has item");
   // is digit and is letter (L355), with the characters each holds of.
   const kinds: [unknown, string][] = [[bodyOf("is digit"), "0123456789"], [bodyOf("is letter"), "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]];
   // A text of a library type and its reader (L371): their lambdas, and
@@ -1935,8 +1942,6 @@ export function interpreter(given: Code, opts: Options = {}) {
   // What reads a set or a map whole (L363): their lambdas, and how many
   // of their inputs are the sets.
   const wholeReaders: [unknown, number][] = [[bodyOf("set difference"), 2], [bodyOf("set intersection"), 2], [bodyOf("smallest item"), 1], [bodyOf("largest item"), 1], [bodyOf("smallest key"), 1], [bodyOf("largest key"), 1]];
-  // has key (L348): its lambda.
-  const hasKeyDef = bodyOf("has key");
   // floor at a fraction and at an Algebraic, and round (L349): their
   // lambdas.
   const wholeDown = [bodyOf("floor of fraction"), bodyOf("floor of algebraic"), bodyOf("round")].filter((d) => d !== undefined);
@@ -1988,7 +1993,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   const ruled = new Map([
     "mod of fractions", "mod of ints", "reverse", "reverse onto", "repeated", "after prefix", "keep", "flat map", "flatten", "length", "zipped",
     "as map", "contains text", "as set", "divided or", "merge maps", "transposed", "add item", "copies", "copies onto", "item at", "replace at",
-    "take", "drop", "starts with", "ends with", "map size", "set size"
+    "take", "drop", "starts with", "ends with", "map size", "set size", "value at", "has item", "has key"
   ].flatMap((n): [Id, string][] => { const b = bodyOf(n); return b ? [[b, n]] : []; }));
   const isRecursive = (lambda: Id) => {
     if (!recursive.has(lambda)) {
@@ -2519,15 +2524,10 @@ export function interpreter(given: Code, opts: Options = {}) {
   // beside it that give what was asked (I2058).
   function beside32(x: Term, holds: Goal): Goal {
     return (s) => {
-      const root = rootOf(x, s), v = walk(x, s);
-      let g = root ? s.guessed : undefined;
-      while (g && rootOf(g.v, s)!.n !== root!.n) g = g.next;
-      if (!g || typeof v !== "number") return holds(s);
-      const w = ofWhole(s, root!), near = float32sNear(w, v);
-      if (!near) return holds(s);
+      const v = walk(x, s), w = typeof v === "number" ? workedOut(x, s) : null, near = w && float32sNear(w, v as number);
       // Not found and not ruled out: unknown again, and said as left over.
-      const open: Goal = (t) => { const [[y], u] = freshVars(t, 1); return wait({ k: "later", text: "a Float32", on: [y], ready: (v) => !(walk(y, v) instanceof LVar), then: holds })({ ...u, guessed: others(u, root!), sub: u.sub.set(root!.n, y) }); };
-      return split(() => disj(...near.fits.map((y): Goal => (t) => { const a = again(w, y, t); return settle({ ...a, guessed: others(a, root!), sub: a.sub.set(root!.n, y) }); }))(s), () => (near.unsure ? open(s) : null));
+      const open: Goal = (t) => { const root = rootOf(x, s)!, [[y], u] = freshVars(t, 1); return wait({ k: "later", text: "a Float32", on: [y], ready: (v) => !(walk(y, v) instanceof LVar), then: holds })({ ...u, guessed: others(u, root), sub: u.sub.set(root.n, y) }); };
+      return near ? putRight(x, w, near, settle, open)(s) : holds(s);
     };
   }
 
@@ -3199,33 +3199,19 @@ export function interpreter(given: Code, opts: Options = {}) {
       };
       return go;
     }
-    // value at run backwards for the key (L345): each entry of the map in
-    // turn, its key where its value is the answer (so the keys that hold a
-    // value, in the map's order). Run as its own code it listed nothing:
-    // the comparisons with the key waited for it.
-    if (f.k === "closure" && f.lambda === valueAtDef && valueAtDef !== undefined && args.length === 2) {
-      const usual = called(f);
-      return whenHeld(args[0], "value at", (s) => {
-        const m = walk(args[0], s);
-        if (!(walk(args[1], s) instanceof LVar) || !isData(m) || m.tag !== MAP_V) return usual(s);
-        const entries = pairsOf(m.fields[0], s);
-        if (!entries) return usual(s);
-        return inTurn(entries, (e) => conj(eq(args[1], e.fields[0]), eq(out, e.fields[1])))(s);
-      });
-    }
-    // has item run backwards for the item (L346): where the answer is
-    // true, the set's items, each in turn in the set's order, as contains
-    // lists a list's. Run as its own code it listed nothing: the
-    // comparisons with the item waited for it. (Which items a set doesn't
-    // have is everything else, and stays unlisted.)
-    if (f.k === "closure" && f.lambda === hasItemDef && hasItemDef !== undefined && args.length === 2) {
-      const usual = called(f);
-      return whenHeld(args[0], "has item", (s) => {
-        const set = walk(args[0], s), o = walk(out, s);
-        if (!(walk(args[1], s) instanceof LVar) || !isData(set) || set.tag !== SET_V || !isData(o) || o.tag !== TRUE) return usual(s);
-        const items = spine(set.fields[0], s);
-        if (!items) return usual(s);
-        return inTurn(items, (x) => eq(args[1], x))(s);
+    // value at, has item and has key run backwards for the key or the item
+    // (L345, L346, L348): each the map or the set holds, in its order, where
+    // its value is the answer, or where the answer is true. Run as their own
+    // code they listed nothing: the comparisons with it waited for it.
+    // (What a set or a map doesn't have is everything else, and stays
+    // unlisted.)
+    if (rule === "value at" || rule === "has item" || rule === "has key") {
+      const keyed = rule === "value at";
+      return whenHeld(args[0], rule, (s) => {
+        const m = walk(args[0], s), o = walk(out, s);
+        if (!(walk(args[1], s) instanceof LVar) || !isData(m) || !(keyed || (isData(o) && o.tag === TRUE))) return usual(s);
+        const held = m.tag === SET_V ? spine(m.fields[0], s)?.map((x) => [x, out]) : m.tag === MAP_V ? pairsOf(m.fields[0], s)?.map((p) => [p.fields[0], keyed ? p.fields[1] : out]) : null;
+        return held ? inTurn(held, ([key, v]) => conj(eq(args[1], key), eq(out, v)))(s) : usual(s);
       });
     }
     // starts with and ends with run backwards for the part (L347): where
@@ -3356,20 +3342,6 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (!(walk(args[0], s) instanceof LVar) || !isData(o) || o.tag !== TRUE) return usual(s);
         return disj(...[...kind[1]].map((c) => eq(args[0], c)))(s);
       };
-    }
-    // has key run backwards for the key (L348): where the answer is true,
-    // the map's keys, each in turn in the map's order, as has item lists a
-    // set's items (L346). Run as its own code it listed nothing: the
-    // comparisons with the key waited for it.
-    if (f.k === "closure" && f.lambda === hasKeyDef && hasKeyDef !== undefined && args.length === 2) {
-      const usual = called(f);
-      return whenHeld(args[0], "has key", (s) => {
-        const m = walk(args[0], s), o = walk(out, s);
-        if (!(walk(args[1], s) instanceof LVar) || !isData(m) || m.tag !== MAP_V || !isData(o) || o.tag !== TRUE) return usual(s);
-        const keys = pairsOf(m.fields[0], s)?.map((p) => p.fields[0]);
-        if (!keys) return usual(s);
-        return inTurn(keys, (x) => eq(args[1], x))(s);
-      });
     }
     // map size and set size run backwards (L362): the one map with no
     // entries is listed for 0, and any other size waits for the map (a
@@ -4183,16 +4155,11 @@ export function interpreter(given: Code, opts: Options = {}) {
         const x = walk(args[0], s), o = walk(out, s);
         // Worked out by undoing operations, it is beside the whole number
         // that gives the answer asked for, as each step rounds (I2054).
-        if (x instanceof LVar && typeof o === "number" && s.guessed && out instanceof LVar) {
-          const root = rootOf(out, s)!;
-          let g: Marked | undefined = s.guessed;
-          while (g && rootOf(g.v, s)!.n !== root.n) g = g.next;
-          if (g) {
-            const w = ofWhole(s, root), run = ofInt(s, root, w, (v, t) => self({ ...t, guessed: undefined, sub: t.sub.set(root.n, v) }));
-                        if (run) return run();
-            const near = wholesNear(w, o);
-            if (near) return split(() => disj(...near.fits.map((v): Goal => (t) => { const a = again(w, v, t); return self({ ...a, guessed: undefined, sub: a.sub.set(root.n, v) }); }))(s), () => (near.unsure ? wait({ k: "later", text: "a whole number", on: [args[0]], ready: (st) => !(walk(args[0], st) instanceof LVar), then: usual })(s) : null));
-          }
+        const w = x instanceof LVar && typeof o === "number" ? workedOut(out, s) : null;
+        if (w) {
+          const root = rootOf(out, s)!, run = ofInt(s, root, w, (v, t) => self({ ...t, guessed: undefined, sub: t.sub.set(root.n, v) })), near = run ? null : wholesNear(w, o as number);
+          if (run) return run();
+          if (near) return putRight(out, w, near, (t) => self({ ...t, guessed: undefined }), wait({ k: "later", text: "a whole number", on: [args[0]], ready: (st) => !(walk(args[0], st) instanceof LVar), then: usual }))(s);
         }
         if (!(x instanceof LVar) || typeof o !== "number" || !Number.isInteger(o)) {
           // Whichever is known first, the other follows.
