@@ -54,6 +54,9 @@ const CASES: [kind: string, text: string][] = [
   ["I3027", "sum(map(range(z + 3), (v1) => first(inverse((v0) => v0 + 4.0, 9.0), else 5.0)))"],
   ["I3027", "first(inverse((v0) => v0 + compared(y), 9), else 5)"],
   ["I3027", "map size(put(put(empty map, 1, (v1 = (q) => q + first(inverse((v0) => v0 + compared(y), 9), else length(ws)); v1(1) + v1(2))), 1, (z + 9)))"],
+  // The lowest terms of two zeros, which are zeros: JavaScript divided them by 0.
+  ["I3039", "length(show(lowest terms(z, z * 4)))"],
+  ["I3039", "(match lowest terms(0 - z, z)\n  (p, q) → p + q + 3)"],
   // The stand-in of an item read, where the list has no such item.
   ["I3028", "item at([z, 4], 0, compared(y))"],
   ["I3028", "item at(range(z + 3), 0, shown(y))"],
@@ -71,7 +74,7 @@ const CASES: [kind: string, text: string][] = [
   ["I3031", "length(show(attempt(() => with state(0, () => (put state(get state() + length(together([() => refused(z), () => length(ws)]))); 5)).second)))"],
 ];
 
-test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023 to I3031)", { skip }, async () => {
+test("work that isn't to be done isn't, and how the rest ends isn't lost (I3023 to I3039)", { skip }, async () => {
   // A program for each row: what a pass finds goes by all a program's cases.
   const differ: string[] = [];
   for (const id of new Set(CASES.map(([id]) => id))) differ.push(...await differing(CASES.filter(([of]) => of === id).map(([kind, text]) => ({ kind, text })), `kept, ${id}`));
