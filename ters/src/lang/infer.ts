@@ -568,6 +568,12 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
     const c = { e: info.errors.at(-1)!, want, got }, a = code.nodes[arg], to = inputOf(call, arg);
     if (a?.kind === "ref" && code.nodes[a.target]?.kind === "binder") added(clashes, a.target, c);
     if (to) added(givers, to, c);
+    // What a function written here is given by what runs it is a use of
+    // its input too: keep gives it an Edge, and two of its three uses want
+    // an Edge (I2075).
+    const wf = s.resolve(want), gf = s.resolve(got);
+    if (a?.kind === "lambda" && wf.t === "fn" && gf.t === "fn" && wf.params.length === a.params.length && gf.params.length === a.params.length)
+      a.params.forEach((b, k) => { const x = s.resolve(wf.params[k]), y = s.resolve(gf.params[k]); if (x.t === "con" && y.t === "con" && x.id !== y.id) added(clashes, b, { e: c.e, want: x, got: y }); });
   };
   const oddOnesOut = () => {
     const head = (t: Type) => { const r = s.resolve(t); return r.t === "con" ? r.id : null; };

@@ -7,13 +7,13 @@ import assert from "node:assert/strict";
 import { isCall, type Id, type NodeOf } from "../src/model.ts";
 import { Lang } from "../src/lang/dsl.ts";
 import { infer } from "../src/lang/infer.ts";
+import { LIBRARY } from "../src/lang/library.ts";
 import { base, baseNames } from "../src/lang/load.ts";
 import { NUMBER } from "../src/lang/types.ts";
 import { ARITH, CONS, DIVIDE, NIL, S, TRUE } from "../src/lang/std.ts";
 
 // The errors, each with the name of the definition or the input it is at.
-const said = (build: (k: Lang) => void): string[] => {
-  const k = new Lang();
+const said = (build: (k: Lang) => void, k = new Lang()): string[] => {
   build(k);
   return infer(base(k.code), baseNames(k.names)).errors.map((e) => e.message);
 };
@@ -160,4 +160,13 @@ test("two inputs swapped are said once", () => {
   assert.deepEqual(got(true), ["seen needs Bird here, got Sky: inputs 1 and 2 look swapped"]);
   // Two inputs wrong that don't fit the other way round are both said.
   assert.equal(got(false).length, 2);
+});
+
+test("one wrong use in a function given to map is said once, in the function", () => {
+  const map = LIBRARY.code.defs.find((d) => LIBRARY.names[d] === "map")!;
+  const got = said((k) => {
+    const { bird, sky } = two(k);
+    k.define(k.def("p"), k.call(map, k.list(k.call(sky.make, k.lit(1))), k.fn(["s"], (s) => k.call(ARITH.add, k.call(bird.of, s), k.call(sky.of, s)))));
+  }, new Lang(LIBRARY.code));
+  assert.deepEqual(got, ["of bird needs Bird here, and s is Sky in its 2 other uses"]);
 });
