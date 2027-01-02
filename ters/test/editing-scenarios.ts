@@ -494,6 +494,18 @@ async function partToFunction() {
   await p.locator('.ctx-menu [data-menu="part-fn"]').click({ timeout: 15000 });
   const text = (await p.locator(".p-text .body").innerText()).replace(/\s+/g, " ");
   if (!/= \(speed, time\) => speed · time/.test(text) || !/drift = part\(speed, time\)/.test(text)) errors.push(`${where}: no function part made and called: ${text.slice(200, 600)}`);
+  // Made a definition, its name is ready to be typed over (I4069).
+  await p.locator('button[data-act="undo"]').first().click();
+  await p.locator(".blocks-wrap .op", { hasText: "·" }).first().click({ button: "right" });
+  await p.locator('.ctx-menu [data-menu="part-def"]').click({ timeout: 15000 });
+  const at = await p.evaluate(() => { const a = document.activeElement as HTMLInputElement; return `${a.id} ${a.value} ${a.selectionStart}-${a.selectionEnd}`; });
+  if (!/^f-name(-short)? part 0-4$/.test(at)) errors.push(`${where}: after Make definition the keyboard is at ${at}`);
+  const field = p.locator(`#${at.split(" ")[0]}`);
+  await field.fill("travel");
+  await field.press("Enter");
+  const named = (await p.locator(".p-text .body").innerText()).replace(/\s+/g, " ");
+  if (!/drift = travel\(speed, time\)/.test(named)) errors.push(`${where}: typing a name gives ${named.slice(200, 600)}`);
+  if (!(await p.locator(".p-nav [data-def]", { hasText: /^travel$/ }).count())) errors.push(`${where}: travel isn't in the program list`);
   await p.close();
 }
 
@@ -1651,13 +1663,166 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+// A change that leaves holes in other definitions says where (I4062): a new
+// input of start crew leaves one in simulate, counted beside its name in the
+// program list and listed in Checks, and the page says what it waits for
+// instead of printing its insides (I4063).
+async function holesElsewhere() {
+  where = "holes in other definitions";
+  const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator('[data-set="program"]', { hasText: /^Crew/ }).first().click();
+  const row = (name: RegExp) => p.locator(".p-nav [data-def]", { hasText: name });
+  await row(/^start crew$/).click();
+  await p.locator("#f-new-input").fill("setup");
+  await p.locator("#f-new-input").press("Enter");
+  await p.locator(".p-nav [data-holes]").first().waitFor({ timeout: 15000 }).catch(() => errors.push(`${where}: no definition is marked in the program list`));
+  const marked = await p.locator(".p-nav [data-holes]").evaluateAll((es) => es.map((e) => `${e.textContent} ${(e as HTMLElement).dataset.holes}`));
+  if (marked.join() !== "start crew 1,simulate 1") errors.push(`${where}: marked ${marked.join()}`);
+  await p.locator('[data-panel="checks"]').click();
+  const item = p.locator(".chk-item", { hasText: /^□ in simulate: / });
+  if ((await item.count()) !== 1) errors.push(`${where}: Checks lists ${await p.locator(".chk-item").allInnerTexts()}`);
+  await item.first().click();
+  if ((await p.locator(".p-nav [data-def].on").innerText()).trim() !== "simulate") errors.push(`${where}: choosing the hole doesn't open simulate`);
+  if (!(await p.locator(".blocks-wrap .hole.sel").count())) errors.push(`${where}: the hole isn't the selected part`);
+  // A page's main.
+  await p.locator('[data-set="program"]', { hasText: /^Board/ }).first().click();
+  await p.locator('[data-act="page-pick"]').click();
+  if (!(await p.locator(".page-pick", { hasText: "No canvas to pick from." }).count())) errors.push(`${where}: Pick says nothing on a page with no canvas`);
+  await p.locator('[data-act="page-pick"]').click();
+  await row(/^clock text$/).click();
+  await p.locator('[data-panel="node"]').click();
+  await p.locator("#f-new-input").fill("short");
+  await p.locator("#f-new-input").press("Enter");
+  await p.locator(".p-nav [data-holes]").first().waitFor({ timeout: 15000 }).catch(() => {});
+  await row(/^main$/).click();
+  await p.locator(".status-line", { hasText: /^Page waits on \d holes?$/ }).waitFor({ timeout: 15000 }).catch(() => errors.push(`${where}: Run on main doesn't say what the page waits for`));
+  if (await p.locator('[data-act="t-run"]').count()) errors.push(`${where}: Run is offered for a page with a hole`);
+  await p.close();
+}
+
+// A long call's name picks the call, as on one line (I4064), and wrapped in
+// +, the keyboard goes on to the input still empty (I4065).
+async function tallCallWrapped() {
+  where = "a long call picked by its name";
+  const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator('[data-set="program"]', { hasText: /^Crew/ }).first().click();
+  await p.locator(".p-nav [data-def]", { hasText: /^starts$/ }).click();
+  await p.locator(".blocks-wrap .fn", { hasText: /^larger$/ }).click();
+  const head = (await p.locator(".insp-head").first().innerText()).trim();
+  if (head !== "Step (call)") errors.push(`${where}: larger picks ${JSON.stringify(head)}`);
+  await p.locator(".blocks-wrap .fn", { hasText: /^larger$/ }).click({ button: "right" });
+  if (!(await p.locator('.ctx-menu [data-menu="swap"]').count())) errors.push(`${where}: its menu has no Swap function`);
+  // Letters go to the item they start (I4068).
+  for (const k of "wrap") await p.keyboard.press(k);
+  if ((await p.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.menu)) !== "wrap") errors.push(`${where}: typing wrap in its menu is on ${await p.evaluate(() => document.activeElement?.textContent)}`);
+  // A redraw that comes on its own leaves the keyboard on the item.
+  for (const v of ["plain", "math"]) await p.evaluate((v) => document.querySelector<HTMLElement>(`[data-set="style"][data-value="${v}"]`)!.click(), v);
+  if ((await p.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.menu)) !== "wrap") errors.push(`${where}: after a redraw the keyboard has left the menu`);
+  await p.locator('.ctx-menu [data-menu="wrap"]').click();
+  await p.keyboard.type("+");
+  await listed(p);
+  await p.keyboard.press("Enter");
+  await p.locator(".blocks-wrap .hole").first().waitFor({ timeout: 15000 }).catch(() => errors.push(`${where}: + has no empty input`));
+  await p.waitForTimeout(200);
+  if ((await p.evaluate(() => document.activeElement?.id)) !== "f-query") errors.push(`${where}: after Wrap the keyboard isn't in the palette`);
+  // A hole's menu is its list, ready to type in.
+  await p.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await p.keyboard.press("Shift+F10");
+  if ((await p.evaluate(() => document.activeElement?.id)) !== "m-query") errors.push(`${where}: a hole's menu isn't ready to type in`);
+  await p.keyboard.press("Escape");
+  await p.locator(".blocks-wrap .hole").first().click();
+  await p.locator("#f-query").click();
+  await p.keyboard.type("1");
+  await listed(p);
+  await p.keyboard.press("Enter");
+  await p.locator(".blocks-wrap .hole").first().waitFor({ state: "detached", timeout: 15000 }).catch(() => errors.push(`${where}: 1 doesn't fill the other input`));
+  await p.close();
+}
+
+// A definition that may abort runs forwards (I4067): to its result, or to
+// the reason it gave. Crew's plan of.
+async function abortRuns() {
+  where = "a definition that may abort";
+  const p = await browser.newPage();
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator('[data-set="program"]', { hasText: /^Crew/ }).first().click();
+  await p.locator(".p-nav [data-def]", { hasText: /^plan of$/ }).click();
+  const run = async () => (await p.locator(".side .run").first().innerText()).replace(/\s+/g, " ");
+  const input = p.locator(".side .port-row input[type=text]").first();
+  const says = async (what: RegExp) => { for (let i = 0; i < 200 && !what.test(await run()); i++) await p.waitForTimeout(50); if (!what.test(await run())) errors.push(`${where}: Run says ${(await run()).slice(0, 400)}, not ${what}`); };
+  await input.fill('"a 3\\nb 2 after a"');
+  await input.press("Enter");
+  await says(/plan\(/);
+  await input.fill('"a 3 after b"');
+  await input.press("Enter");
+  await says(/Aborts · \S+/);
+  if (/not solved here|Values stopped/.test(await run())) errors.push(`${where}: Run also says ${await run()}`);
+  await p.close();
+}
+
+// Who uses a definition, each opening at the use (I4070).
+async function usedByListed() {
+  where = "used by";
+  const p = await browser.newPage();
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator('[data-set="program"]', { hasText: /^Crew/ }).first().click();
+  await p.locator(".p-nav [data-def]", { hasText: /^tail of$/ }).click();
+  await p.locator('[data-panel="node"]').click();
+  const used = p.locator(".side details", { hasText: /^Used by \d/ });
+  if (!(await used.count())) errors.push(`${where}: tail of's panel has no Used by`);
+  await used.locator("summary").click();
+  await used.locator(".slink", { hasText: /^slack/ }).first().click();
+  if ((await p.locator(".p-nav [data-def].on").innerText()).trim() !== "slack") errors.push(`${where}: choosing slack doesn't open it`);
+  const sel = await p.locator(".blocks-wrap .sel").first().innerText();
+  if (!/^‹tail of›\(/.test(sel)) errors.push(`${where}: in slack ${JSON.stringify(sel)} is selected`);
+  await p.close();
+}
+
+// A caller's variable passed down to a hole, as one edit (I4071): minutes of
+// keeps its type while its body is a hole, and is given the input all the same.
+async function passedDown() {
+  where = "a caller's variable passed down";
+  const p = await browser.newPage();
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator('[data-set="program"]', { hasText: /^Crew/ }).first().click();
+  const open = (n: RegExp) => p.locator(".p-nav [data-def]", { hasText: n }).click();
+  const text = async () => (await p.locator(".blocks-wrap").innerText()).replace(/\s+/g, " ");
+  await open(/^minutes of$/);
+  await p.evaluate(() => { const e = [...document.querySelectorAll<HTMLElement>(".blocks-wrap [data-id]")].find((e) => /^(?:match |first\()/.test(e.innerText.trim())); e?.click(); });
+  await p.keyboard.press("Delete");
+  await p.locator(".blocks-wrap .hole").first().waitFor({ timeout: 15000 }).catch(() => errors.push(`${where}: no hole`));
+  const empty = await text();
+  // starts has latest, an Int. tails' task is a key, of any
+  // type: an Int there would leave its other callers wrong, so it isn't offered.
+  const row = p.locator("#f-query-list .opt", { hasText: /^latest\s*starts/ }).first();
+  await row.waitFor({ timeout: 15000 }).catch(async () => errors.push(`${where}: the list ends ${JSON.stringify((await p.locator("#f-query-list .opt").allTextContents()).slice(-9))}`));
+  const last = (await p.locator("#f-query-list .opt").allTextContents()).join("; ");
+  if (!/lateststarts · leaves 4 holes · Int/.test(last) || /task(?:tails|check)/.test(last)) errors.push(`${where}: from callers are ${last.slice(-400)}`);
+  await row.click();
+  for (let i = 0; i < 100 && (await text()) === empty; i++) await p.waitForTimeout(50);
+  if (!/\(tasks, name, latest\) = latest( |$)/.test(await text())) errors.push(`${where}: minutes of reads ${await text()}; ${await p.locator("#app [role=status]").allInnerTexts()}`);
+  await open(/^starts$/);
+  if (!/‹minutes of›\([^()]*, latest\)/.test(await text())) errors.push(`${where}: starts reads ${await text()}`);
+  await p.locator('[data-act="undo"]').click();
+  await open(/^minutes of$/);
+  if ((await text()) !== empty) errors.push(`${where}: one Undo leaves ${await text()}`);
+  await p.close();
+}
+
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, usedByListed, passedDown, abortRuns, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "redoOpens", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
-  ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
+  ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn", "holesElsewhere", "tallCallWrapped", "abortRuns", "usedByListed", "passedDown"],
 ];
 const grouped = GROUPS.flat();
 if (grouped.length !== Object.keys(scenarios).length || Object.keys(scenarios).some((n) => !grouped.includes(n))) throw new Error("editing-scenarios.ts: every scenario goes in exactly one group");

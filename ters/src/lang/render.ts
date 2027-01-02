@@ -720,7 +720,8 @@ function blocksBare(code: Code, pres: Presentation, info: Info | null, defId: Id
     if (isCall(n)) {
       // A call with a tall argument: the tall parts go on their own lines.
       const f = node(n.fn);
-      const head = f.kind === "ref" ? [part("ref fn", [nameOf(f.target)], n.fn)] : [pn("("), ...inline(n.fn).p, pn(")")];
+      // Its name is the call's, as on one line (I4064): clicked, it picks the call.
+      const head = f.kind === "ref" ? [part("ref fn head", [nameOf(f.target)], n.fn)] : [pn("("), ...inline(n.fn).p, pn(")")];
       // An operator's operands one under another, each after the operator:
       //   show(…)
       //   ++ " · "

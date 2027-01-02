@@ -23,7 +23,7 @@ import { renderLet } from "../ters/src/render/letseq.ts";
 import { renderNested } from "../ters/src/render/nested.ts";
 import { renderSexpr } from "../ters/src/render/sexpr.ts";
 import { Namer } from "../ters/src/render/namer.ts";
-import { BOOL, CHECK, CONS, FALSE, SOME, TRUE } from "../ters/src/lang/std.ts";
+import { ABORT, BOOL, CHECK, CONS, FALSE, SOME, TRUE } from "../ters/src/lang/std.ts";
 import { readSaved } from "../ters/src/saved.ts";
 import { CHOICE, DIVERGE, WORLD, showIn, type Type } from "../ters/src/lang/types.ts";
 import { renderBlocks, type Blk, type Shape } from "../ters/src/lang/render.ts";
@@ -47,6 +47,8 @@ import { selectedParts } from "./selectedParts.ts";
 import { palette, typeName } from "./palette.ts";
 import { structure } from "./structure.ts";
 import { parentsOf, selection, warmParents } from "./selection.ts";
+import { typeahead } from "./typeahead.ts";
+import { passDown, type Passed } from "./passDown.ts";
 import { filesPanels, fnv, userCode } from "./filesPanel.ts";
 import { changesPanels } from "./changesPanel.ts";
 import { graphMenu as graphMenuOf } from "./graphMenu.ts";
@@ -390,6 +392,18 @@ const inLoose = (id: Id): boolean => {
 // Loose parts are called _1, _2, … in the order their definition got them.
 const looseNames = (d: Doc = doc): Names => Object.fromEntries([...new Set(Object.values(d.loose ?? {}))].flatMap((o) => looseOf(d.code, d.loose ?? {}, o).map((x, i) => [x, `_${i + 1}`])));
 const holesIn = (info: T.Info) => [...info.holes.keys()].filter((h) => !inLoose(h)).length;
+// The definition a part is in.
+function defOf(id: Id): Id | null {
+  const ps = parentsOf(doc.code);
+  for (let at: Id | undefined = id, n = 0; at && n < 10000; at = ps.get(at)?.parent, n++) if (node(at)?.kind === "def") return at;
+  return null;
+}
+// How many holes each definition has, for the program list (I4062).
+const holesBy = (info: T.Info): Map<Id, number> => {
+  const by = new Map<Id, number>();
+  for (const id of info.holes.keys()) { const d = inLoose(id) ? null : defOf(id); if (d) by.set(d, (by.get(d) ?? 0) + 1); }
+  return by;
+};
 const errorsIn = (info: T.Info) => info.errors.filter((e) => !inLoose(e.id)).length;
 const defNamed = (name: string) => ownDefs().find((d) => (doc.names.short[d] ?? "") === name);
 // A program opens on `main`, with the definition that shows it off in the
@@ -896,6 +910,34 @@ function applyT(e: T.LooseEdit, then?: () => void, place?: Record<Id, Pos>, pins
   return true;
 }
 
+// A caller's variable passed down to a hole (passDown.ts). The definitions
+// it goes through are given an input on purpose, so a type held while they
+// have a hole is let go; Undo brings it back.
+const passing = (info: T.Info, hole: Id, p: Passed) => passDown(doc.code, doc.names.short, info, ownDefs(), hole, p, (d) => !!doc.signatures?.[d]);
+const heldWithout = (ds: Id[]) => Object.fromEntries(Object.entries(held).filter(([d]) => !ds.includes(d)));
+function passOn(hole: Id, p: Passed): boolean {
+  const was = held, before = doc;
+  held = heldWithout(p.path);
+  const info = typesOf();
+  const e: T.TEdit = info ? passing(info, hole, p) : { ok: false, reason: "the program is being checked" };
+  if (!e.ok) { held = was; typesOf(); }
+  const ok = applyT(e);
+  if (ok) heldWith.set(before, was);
+  return ok;
+}
+// Whether it would be taken. One through a pinned type is, to say so when
+// it is chosen.
+function passesOn(hole: Id, p: Passed): boolean {
+  if (p.path.some((d) => doc.signatures?.[d])) return true;
+  const info = typesOf();
+  if (!info) return false;
+  const free = p.path.some((d) => held[d]);
+  if (free) T.setProgramPins({ ...heldWithout(p.path), ...doc.signatures });
+  const ok = passing(info, hole, p).ok;
+  if (free) typesOf();
+  return ok;
+}
+
 // A number literal's drag (scrub.ts, E272): every value on the way is an
 // edit from where it began, so the drag is one step to undo; the browser
 // keeps the program once, at the end. A Run of the open definition on
@@ -1335,7 +1377,7 @@ const { implementButton, makeNamed, newDefinitionForm, pick, row, runTop, struct
   whereRuns: (d) => whereRunsOf(d),
 });
 const { fillPalette } = palette({
-  doc: () => doc, ui, applyT: (e) => applyT(e), toFill: () => toFill(), render: () => render(), held: () => held, heldReason, loosenButton, makeNamed, implementButton,
+  doc: () => doc, ui, applyT: (e) => applyT(e), passDown: (hole, p) => passOn(hole, p), passes: (hole, p) => passesOn(hole, p), toFill: () => toFill(), render: () => render(), held: () => held, heldReason, loosenButton, makeNamed, implementButton,
   ownDefs: () => ownDefs(), shownNames, words,
 });
 const { rowSection, unitSection, sameLine } = selectedParts({ doc: () => doc, ui, applyT, typedPres: () => typedPres(), isTypeParam: (id) => isTypeParam(id) });
@@ -1556,7 +1598,7 @@ function typedInspector(namer: Namer, p: Presentation, info: T.Info): HTMLElemen
       const input = h("input", { id: fid, type: "text", value: doc.names[l][id] ?? "", placeholder: l === "descriptive" ? doc.names.short[id] ?? "" : "", autocomplete: "off", spellcheck: "false", "data-commit": true }) as HTMLInputElement;
       input.addEventListener("change", () => rename(id, input.value, l));
       // Enter saves (the change) and goes back to the program.
-      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); input.blur(); toProgram(); } });
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); input.blur(); toProgram(); } else if (e.key === "Escape") { input.value = input.defaultValue; toProgram(); } });
       return h("label", { class: "field", for: fid }, h("span", { class: "field-head" }, l === "short" ? "Short name" : "Descriptive name", fileTag(`names.${l}`)), input);
     };
     out.append(...(ui.layer === "short" ? ["short", "descriptive"] as const : ["descriptive", "short"] as const).map(field));
@@ -2064,7 +2106,19 @@ function groupToFunction(info: T.Info, g: Id, definition = false) {
   const { [g]: _, ...groups } = doc.layout.groups ?? {};
   const was = doc.layout.folded ?? [];
   const folded = was.filter((x) => x !== g);
-  applyT(r, undefined, undefined, undefined, { ...doc.layout, groups, folded });
+  if (applyT(r, undefined, undefined, undefined, { ...doc.layout, groups, folded }) && definition) nameMade();
+}
+
+// What was just made, selected, has a name the editor gave it (part): it
+// is ready to be typed over in its field, and Enter or Escape leaves it
+// (I4069). Not with one pane at a time, where it would leave the program.
+function nameMade() {
+  if (onePane()) return;
+  const id = ui.layer === "short" ? "f-name" : "f-name-short", field = () => document.getElementById(id) as HTMLInputElement | null;
+  if (!field()) toSide(id);
+  const f = field();
+  f?.focus({ preventScroll: false });
+  f?.select();
 }
 
 // A framed part (a function, an action, a case of a match or a fold)
@@ -2145,7 +2199,7 @@ function toggleFolded(f: Id) {
 // Right-click in the graph or the Blocks pane (editor/graphMenu.ts, E228n).
 const { graphMenu, menuAction } = graphMenuOf({
   doc: () => doc, ui, graph: () => graph, view: () => view, undo, applyT: (e) => applyT(e), commit, render, select, openDef, calleeDef, typesOf, typedPres, defBody, stepAt, lkey, isNamed,
-  bindersOf, fnSet, groupHolds, groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, toSide, paletteFor, runTop, fillPalette, setShape,
+  bindersOf, fnSet, groupHolds, groupable, groupPicked, groupToFunction, nameMade, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, toSide, paletteFor, runTop, fillPalette, setShape,
   setReveal: (f) => { revealNext = f; }, setSwapped: (s) => { swapped = s; }, setWrapping: (w) => { wrapping = w; },
 });
 
@@ -2368,8 +2422,16 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
   let panel: HTMLElement | null = null;
   // A page's main is the page: it is running above, and printing what it
   // gives back would only show the page's insides.
-  if (action && !errorsIn(info) && !holesIn(info) && pageMain(ownDefs(), info, pres().names) === ui.def) {
+  const aPage = action && pageMain(ownDefs(), info, pres().names) === ui.def;
+  const gaps = aPage ? [...info.holes.keys()].filter((id) => !inLoose(id)) : [];
+  if (aPage && !errorsIn(info) && !gaps.length) {
     box.append(h("p", { class: "hint", title: "It runs as the page above; Restart runs it again from the start" }, "Runs as the page"));
+  } else if (aPage && gaps.length) {
+    // One with a hole anywhere in the program isn't shown: say what it
+    // waits for and where, not the page's insides printed (I4063).
+    const first = gaps.find((id) => defOf(id) === ui.def) ?? gaps[0], d = defOf(first);
+    box.append(h("p", { class: "status-line warn", title: "A page runs when nothing in its program is open. Checks lists every hole" }, `Page waits on ${gaps.length} hole${gaps.length === 1 ? "" : "s"}`));
+    if (d) box.append(h("button", { class: "btn", type: "button", "data-act": "goto-stop", "data-def": d, "data-target": first }, d === ui.def ? "Show hole" : `Show hole in ${namer.name(d)}`));
   } else if (needs.length) {
     const effs = needs.map((e) => pres().names[e] ?? e).join(" and ");
     // The program's own effect is the host's to answer outside a handler
@@ -2430,7 +2492,8 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
   // Nor the graph's own time limit (E207): Run main runs it in full. Nor
   // standard input, which a page hasn't (calc's main reads it, E211).
   // Nor is one that Run has just said, by the input's name (I9101).
-  if (tr?.error && !(tr.error.message === UNREAD && panel?.querySelector("[data-unread]"))) box.append(tr.error.message === "reached a hole"
+  // Nor one that aborted, whose reason is under its result (I4067).
+  if (tr?.error && !(tr.error.aborted && panel?.querySelector("[data-aborts]")) && !(tr.error.message === UNREAD && panel?.querySelector("[data-unread]"))) box.append(tr.error.message === "reached a hole"
     ? h("p", { class: "hint", title: "Values show once the holes on their way are filled" }, "No values · holes on the way")
     : tr.error.message === WORKING ? h("p", { class: "hint", title: "It runs longer than the graph's first look, so it's run off the editor's thread" }, "Values · working them out…")
     : !givenOf(ui.def) || LIMIT.test(tr.error.message) || /the graph waits|has no standard input/.test(tr.error.message) ? h("p", { class: "hint" }, `No values · ${tr.error.message}`)
@@ -2554,8 +2617,9 @@ function traced(info: T.Info): Trace | null {
   if (z?.t === "fn" && needsHandling(z).some((e) => e !== CHOICE)) return null;
   if (handledForArgs(z).length) return null;
   // One that reaches the world (prints, writes a file, fetches) runs only
-  // when asked (Show values), never just because it's finished being written.
-  if (z?.t === "fn" && z.eff.effs.some((e) => e !== CHOICE && e !== DIVERGE) && !givenOf(ui.def)) return null;
+  // when asked (Show values), never just because it's finished being
+  // written. An Abort reaches nothing: it only ends the run (I4067).
+  if (z?.t === "fn" && z.eff.effs.some((e) => e !== CHOICE && e !== DIVERGE && e !== ABORT) && !givenOf(ui.def)) return null;
   const key = `${ui.def}\u0000${texts.join("\u0000")}`;
   let m = traces.get(doc.code);
   if (!m) traces.set(doc.code, (m = new Map()));
@@ -2632,11 +2696,18 @@ const TYPED_CLASSES: { key: string; title: string; how: string }[] = [
   { key: "runtime", title: "Domain errors", how: "at run time: ÷ 0 fails in evaluate, √ of a negative is NaN" },
 ];
 
+// How many of a kind Checks lists before it says how many more.
+const CHECKS_LISTED = 8;
 function typedChecks(namer: Namer, info: T.Info): HTMLElement {
-  const def = node(ui.def) as NodeOf<"def">;
-  const mine = new Set(def.body ? subtree(doc.code, def.body) : []);
-  const errs = info.errors.filter((e) => mine.has(e.id) || e.id === ui.def);
-  const holes = [...info.holes.keys()].filter((k) => mine.has(k));
+  // The whole program's, the open definition's first: a new input or case
+  // leaves holes in others, and a page with one anywhere doesn't run (I4062).
+  const at = new Map<Id, Id>(), first = <X,>(xs: X[], id: (x: X) => Id): X[] => {
+    for (const x of xs) { const d = defOf(id(x)); if (d) at.set(id(x), d); }
+    const here = (x: X) => at.get(id(x)) === ui.def;
+    return [...xs.filter(here), ...xs.filter((x) => !here(x) && at.has(id(x)) && !inLoose(id(x)))];
+  };
+  const errs = first(info.errors, (e) => e.id);
+  const holes = first([...info.holes.keys()], (k) => k);
   const box = h("div", { class: "checks" });
   for (const c of TYPED_CLASSES) {
     const items = c.key === "type" ? errs.filter((e) => !/performs/.test(e.message)) : c.key === "effect" ? errs.filter((e) => /performs/.test(e.message))
@@ -2647,7 +2718,11 @@ function typedChecks(namer: Namer, info: T.Info): HTMLElement {
     box.append(h("div", { class: `chk ${state}` },
       h("span", { class: "chk-n" }, div ? "∞" : items.length ? String(items.length) : state === "later" ? "…" : "0"),
       h("span", { class: "chk-t", title: div ? "This definition carries Diverge: run it under with fuel" : c.how }, c.title, h("small", {}, div ? "carries Diverge" : c.how.split(":")[0]))));
-    for (const x of items.slice(0, 4)) box.append(h("button", { class: "chk-item", type: "button", "data-act": "goto-node", "data-target": x.id }, `${node(x.id)?.kind === "hole" ? "□" : namer.name(x.id)}: ${x.message}`));
+    for (const x of items.slice(0, CHECKS_LISTED)) {
+      const d = at.get(x.id), other = d && d !== ui.def ? d : null, what = node(x.id)?.kind === "hole" ? "□" : namer.name(x.id);
+      box.append(h("button", { class: "chk-item", type: "button", "data-act": "goto-stop", "data-def": d ?? ui.def, "data-target": x.id }, `${what}${other ? ` in ${namer.name(other)}` : ""}: ${x.message}`));
+    }
+    if (items.length > CHECKS_LISTED) box.append(h("p", { class: "hint" }, `${items.length - CHECKS_LISTED} more`));
   }
   return box;
 }
@@ -2707,7 +2782,7 @@ function definitionPanel(p: Presentation): HTMLElement | null {
 
 const { navigator } = navigatorPanel({
   doc: () => doc, docs: () => docs, ui, ownDefs: () => ownDefs(), defBody: (d) => defBody(d), titleOf, initialFor: (k) => initialFor(k), isExample: (k) => isExample(k), exampleHere, readExamples,
-  examples: () => EXAMPLES, mine: MINE, isLibrary: (id) => !!BASE.nodes[id],
+  examples: () => EXAMPLES, mine: MINE, isLibrary: (id) => !!BASE.nodes[id], holesBy: () => { const info = typesOf(); return info ? holesBy(info) : new Map(); },
 });
 
 // The dock's sizes: the outline's and the side's widths and the text pane's
@@ -3000,6 +3075,9 @@ function keepPlaces(): () => void {
   // A button that had the keyboard keeps it across the redraw, or hands it
   // to the one standing in for it: Run becomes Stop and back (E231c).
   const act = (document.activeElement as HTMLElement | null)?.dataset?.act;
+  // So does an item of an open menu: the page's own work finishing drew
+  // everything again, and Enter no longer took the item (I4068).
+  const item = (document.activeElement as HTMLElement | null)?.dataset?.menu;
   return () => {
     for (const [id, value, was, of] of typed) {
       const e = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
@@ -3017,6 +3095,7 @@ function keepPlaces(): () => void {
       const q = (a: string) => document.querySelector<HTMLElement>(`[data-act="${a}"]`);
       (q(act) ?? q(FOCUS_NEXT[act] ?? ""))?.focus({ preventScroll: true });
     }
+    else if (item) document.querySelector<HTMLElement>(`.ctx-menu [data-menu="${item}"]`)?.focus({ preventScroll: true });
   };
 }
 
@@ -3052,7 +3131,9 @@ document.addEventListener("click", (e) => {
     if (node(found.dataset.goto!)) { ui.find = ""; openDef(found.dataset.goto!); ui.back = []; }
     return;
   }
-  const def = t.closest<HTMLElement>("[data-def]");
+  // Not a button that names a definition for its own act: Show where it
+  // stopped in another one only opened it (I4062).
+  const def = t.closest<HTMLElement>("[data-def]:not([data-act])");
   // Drawn once, with the pane picked (the open drew it twice, I192). The
   // definition picked is selected, its panel on the right, as a click on
   // its name in the blocks does (I9019: the panel showed its first hole).
@@ -3095,7 +3176,17 @@ document.addEventListener("click", (e) => {
       forgetCompiled();
       return commit({ heldReps }, ["decisions"], a === "choice-hold" ? `Held ${what} ${act.dataset.prep ?? "as"} ${act.dataset.rep}` : `${what} is the compiler's to pick again`);
     }
-    if (a === "goto-stop") { const d = act.dataset.def!, n = act.dataset.target!; if (d !== ui.def) openDef(d); return select(doc.code.nodes[n] ? n : null); }
+    if (a === "goto-stop") { const d = act.dataset.def!, n = act.dataset.target!; const on = doc.code.nodes[n] ? n : null;
+      // Brought on screen in the graph and the text (I4062).
+      const show = () => { if (on) revealNext = (x) => x === on; };
+      show();
+      if (d !== ui.def) openDef(d);
+      show();
+      select(on);
+      revealDrawn();
+      document.querySelector(".blocks-wrap .sel")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     // The form is in the side panel's first tab: show it, whichever tab
     // (the Guide, on a first visit) was open.
     if (a === "new-def") { ui.mode = ui.mode === "new-def" ? null : "new-def"; if (ui.mode) { ui.newKind = "function"; ui.panel = "node"; if (onePane()) ui.pane = "side"; } render(); document.getElementById("f-def-name")?.focus(); return; }
@@ -3219,6 +3310,7 @@ document.addEventListener("dblclick", (e) => {
   if (d) openDef(d);
 });
 
+const menuTyped = typeahead();
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && cancelPick()) return toProgram();
   if (e.key === "Escape" && ui.menu) { ui.menu = null; render(); return toProgram(); }
@@ -3233,6 +3325,13 @@ document.addEventListener("keydown", (e) => {
   }
   const field = (e.target as HTMLElement).closest<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
   const typing = !!field;
+  if (!ui.menu) menuTyped.forget();
+  else if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && menuTyped.takes(e.key)) {
+    const items = [...document.querySelectorAll<HTMLElement>(".ctx-menu .ctx-item:not([aria-disabled])")];
+    e.preventDefault();
+    items[menuTyped.to(items.map((b) => b.textContent ?? ""), e.key, items.indexOf(document.activeElement as HTMLElement))]?.focus();
+    return;
+  }
   if (e.key === "Escape" && !typing && ui.selected) return select(null);
   // In a field whose text is still what it was drawn with (a rename just
   // saved, the palette's empty search box on a hole just added: I127), the

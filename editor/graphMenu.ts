@@ -42,6 +42,7 @@ export interface GraphMenuHost {
   groupable(picked: Id[]): string | undefined;
   groupPicked(picked: Id[]): void;
   groupToFunction(info: T.Info, g: Id, definition?: boolean): void;
+  nameMade(): void;
   ungroup(g: Id): void;
   partCalls(id: Id): Id[];
   wrappable(id: Id): boolean;
@@ -64,8 +65,9 @@ export interface GraphMenuHost {
 
 export function graphMenu(host: GraphMenuHost) {
   const { doc, ui, graph, view, undo, applyT, commit, render, select, openDef, calleeDef, typesOf, typedPres, defBody, stepAt, lkey, isNamed, bindersOf, fnSet, groupHolds,
-    groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, paletteFor, toSide, runTop, fillPalette, setShape,
+    groupable, groupPicked, groupToFunction, nameMade, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, paletteFor, toSide, runTop, fillPalette, setShape,
     setReveal, setSwapped, setWrapping } = host;
+  const makeDefinition = (e: T.TEdit) => { if (applyT(e)) nameMade(); };
   let menuGen = 0;
   function menuFor(info: T.Info): HTMLElement | null {
     const m = ui.menu;
@@ -356,17 +358,17 @@ export function graphMenu(host: GraphMenuHost) {
       case "ungroup": return ungroup(target!);
       case "group-fn": return groupToFunction(info, target!);
       case "group-def": return groupToFunction(info, target!, true);
-      case "lambda-def": return applyT(T.liftToDefinition(doc().code, doc().names.short, info, ui.def, target!));
+      case "lambda-def": return makeDefinition(T.liftToDefinition(doc().code, doc().names.short, info, ui.def, target!));
       case "turn-back": return applyT(T.turnBack(doc().code, doc().names.short, info, target!));
       case "picked-def": {
         const set = fnSet(target!, graph()?.picked() ?? []);
         if (!set) return;
         if (set.group) return groupToFunction(info, set.group, true);
         graph()?.unpickAll();
-        return applyT(T.definitionFrom(doc().code, doc().names.short, info, ui.def, set.members));
+        return makeDefinition(T.definitionFrom(doc().code, doc().names.short, info, ui.def, set.members));
       }
       case "part-fn": return applyT(T.makeFunction(doc().code, doc().names.short, info, ui.def, partCalls(target!)));
-      case "part-def": return applyT(T.definitionFrom(doc().code, doc().names.short, info, ui.def, partCalls(target!)));
+      case "part-def": return makeDefinition(T.definitionFrom(doc().code, doc().names.short, info, ui.def, partCalls(target!)));
       case "picked-fn": {
         const set = fnSet(target!, graph()?.picked() ?? []);
         if (!set) return;

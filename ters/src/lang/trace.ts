@@ -19,10 +19,12 @@ import type { Code, Id, NodeOf } from "../model.ts";
 import { isCall, isUse } from "../model.ts";
 import type { Info } from "./infer.ts";
 import { INT_CASES } from "./int-cases-ids.ts";
-import { DEF_VALUE, makeRunner, type Data, type Runtime, type Value } from "./run.ts";
+import { Aborted, DEF_VALUE, makeRunner, type Data, type Runtime, type Value } from "./run.ts";
 import type { Names } from "../presentation.ts";
 
-export interface Trace { values: Map<Id, Value>; result?: Value; error?: { id: Id; message: string } }
+export interface Trace { values: Map<Id, Value>; result?: Value; error?: TraceError }
+// `aborted`: the message is the reason an Abort nothing here handles gave.
+export interface TraceError { id: Id; message: string; aborted?: true }
 
 // `world` is what the world effects do (run.ts Runtime); without one they
 // abort saying so.
@@ -159,7 +161,7 @@ function traceOn(written: Code, info: Info, def: Id, args: Value[], entered: Run
       out.result = walk(body.body, env);
     } else if (body && body.kind !== "typedef") out.result = walk(body.id, new Map());
   } catch (e) {
-    out.error = { id: orig((e as { id?: Id }).id ?? def), message: (e as Error).message };
+    out.error = e instanceof Aborted ? { id: def, message: e.reason, aborted: true } : { id: orig((e as { id?: Id }).id ?? def), message: (e as Error).message };
   }
   return out;
 }

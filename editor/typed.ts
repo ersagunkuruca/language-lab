@@ -3104,7 +3104,10 @@ export function wrapInto(code: Code, names: Names, before: Info, at: Id, kept: C
       if (!thunk) dropNode(next.nodes, part);
       const r = guardTyped(before, next, names, at, wrapper.kind === "lambda" ? (inserted ? "Inserted a function after it: it is the body." : "Wrapped it in a function: it is the body.")
         : `${inserted ? "Inserted the call after it: it feeds one of its inputs" : "Wrapped it in the call: it is one of its inputs"}${thunk ? ", as () => it, since a function of nothing goes there" : ""}.`);
-      if (r.ok) return r;
+      // On to its next empty input, as a call picked from the palette goes
+      // (I4065); with none left, the wrapper.
+      const rest = open.find((x) => x !== slot);
+      if (r.ok) return rest ? { ...r, select: rest } : r;
       last ??= r;
     }
   }
@@ -3893,6 +3896,13 @@ export function makeFunction(code: Code, names: Names, info: Info, defId: Id, me
     next = swapIn(next, x, r);
     next.nodes[r] = { id: r, kind: "ref", target: params[firsts.findIndex((y) => keyOf(y) === keyOf(x))] };
   }
+  // A variable that comes in and is also read inside a frame in the group
+  // (a function, a match) is the same input there (I4061): Make definition
+  // gave it a second one.
+  for (const x of region) {
+    const n = next.nodes[x], i = n?.kind === "ref" ? firsts.findIndex((y) => keyOf(y) === `v ${n.target}`) : -1;
+    if (i >= 0) next.nodes[x] = { ...(n as NodeOf<"ref">), target: params[i] };
+  }
   for (const q of params) next.nodes[q] = { id: q, kind: "binder" };
   next.nodes[fn] = { id: fn, kind: "binder" };
   next.nodes[fref] = { id: fref, kind: "ref", target: fn };
@@ -4578,7 +4588,10 @@ export function liftToDefinition(code: Code, names: Names, info: Info, defId: Id
   // Its name: what it's bound to (part = (z) => …), else the definition's.
   const at = parentOf(code, lam), p = at && code.nodes[at.parent];
   const boundTo = at?.slot === "args" && isCall(p) && code.nodes[p.fn]?.kind === "lambda" ? (code.nodes[p.fn] as NodeOf<"lambda">).params[at.index!] : undefined;
-  const taken = new Set(code.defs.map((x) => names[x] ?? display[x]));
+  // No name of a definition here, nor of anything from outside that this
+  // definition reads: part(…) beside a page's own part(…) (I4061).
+  const read = subtree(code, defId).map((x) => code.nodes[x]).flatMap((n) => (n?.kind === "ref" && code.nodes[n.target]?.kind !== "binder" ? [n.target] : []));
+  const taken = new Set([...code.defs, ...read].map((x) => names[x] ?? display[x]));
   const base = (boundTo && names[boundTo] && names[boundTo] !== "_" ? names[boundTo] : `${names[defId] ?? "a"} part`);
   let label = base;
   for (let k = 2; taken.has(label); k++) label = `${base} ${k}`;

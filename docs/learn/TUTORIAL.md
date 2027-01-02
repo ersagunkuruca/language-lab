@@ -877,6 +877,7 @@ language borrows freely:
 - continued-fraction arithmetic from Gosper
 - cells from Solid.js
 - reroute dots from Blender's node editor
+- passing a caller's value down through functions from IntelliJ IDEA's Change Signature
 
 The *Shader: ray marching* example uses John C. Hart's sphere tracing, and
 Inigo Quilez's torus, smooth minimum and soft shadow formulas. Each

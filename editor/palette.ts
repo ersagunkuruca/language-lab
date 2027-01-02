@@ -10,6 +10,7 @@ import { isOperation } from "../ters/src/lang/records.ts";
 import { BOOL } from "../ters/src/lang/std.ts";
 import { LIBRARY } from "../ters/src/lang/library.ts";
 import * as T from "./typed.ts";
+import { fromCallers, type Passed } from "./passDown.ts";
 import { h, head as sectionHead } from "./dom.ts";
 import type { Doc, UI } from "./main.ts";
 
@@ -22,6 +23,10 @@ export interface PaletteHost {
   ui: UI;
   // Do an edit that was checked (main.ts applyT).
   applyT(e: T.LooseEdit): boolean;
+  // A caller's variable passed down to the hole, as one edit (passDown.ts).
+  passDown(hole: Id, p: Passed): boolean;
+  // Whether that edit would be taken, without making it.
+  passes(hole: Id, p: Passed): boolean;
   // The cursor in the Fill box, where the next hole is selected.
   toFill(): boolean;
   render(): void;
@@ -37,7 +42,7 @@ export interface PaletteHost {
 }
 
 export function palette(host: PaletteHost) {
-  const { doc, ui, applyT, toFill, render, held, heldReason, loosenButton, makeNamed, implementButton, ownDefs, shownNames, words } = host;
+  const { doc, ui, applyT, passDown, passes, toFill, render, held, heldReason, loosenButton, makeNamed, implementButton, ownDefs, shownNames, words } = host;
   const BASE = LIBRARY.code;
   const node = (id: Id) => doc().code.nodes[id];
 
@@ -135,6 +140,16 @@ export function palette(host: PaletteHost) {
     let m = fitting.get(info);
     if (!m) fitting.set(info, (m = new Map()));
     if (!m.has(hole)) m.set(hole, placed(T.fillings(doc().code, info, hole)));
+    return m.get(hole)!;
+  }
+
+  // The callers' variables that fit, found once what fits here is listed.
+  const callers = new WeakMap<T.Info, Map<Id, Passed[]>>();
+  const tried = new WeakMap<Passed, boolean>();
+  function callersAt(info: T.Info, hole: Id): Passed[] {
+    let m = callers.get(info);
+    if (!m) callers.set(info, (m = new Map()));
+    if (!m.has(hole)) m.set(hole, fromCallers(doc().code, shownNames(), info, ownDefs(), ui.def, hole));
     return m.get(hole)!;
   }
 
@@ -402,15 +417,58 @@ export function palette(host: PaletteHost) {
       list.append(b);
     }
     if (shown.length > cap) list.append(h("p", { class: "hint", title: "Type to search them" }, `${shown.length - cap} more`));
+    // Last, a caller's variable, passed down to here (I4071): listed a moment
+    // after the rest, so the list waits for nothing. Enter goes to one found
+    // by its name, and a second Enter takes it, as it changes the callers.
+    const starts = (p: Passed) => { const n = names[p.variables[0]].toLowerCase(); return n.startsWith(q) || n.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(q)); };
+    const nm = (d: Id) => names[d] ?? "it";
+    const down = (ps: Passed[]) => (!ps.length ? [] : [h("div", { class: "pal-g" }, "from callers"), ...ps.map((p) => {
+      const b = h("button", { class: "opt", type: "button", "data-by": "words", title: `Adds it as an input of ${p.path.map(nm).join(", ")}, and passes it at each call${p.holes ? `. Calls that don't have it get a hole` : ""}` },
+        h("span", { class: "opt-l" }, nm(p.variables[0])), h("span", { class: "opt-d" }, `${nm(p.from)}${p.holes ? ` · leaves ${p.holes} hole${p.holes === 1 ? "" : "s"}` : ""} · ${T.typeOf(info, p.variables[0], names) ?? ""}`));
+      b.addEventListener("click", () => { ui.query = ""; if (passDown(hole, p)) toFill(); });
+      return b;
+    })]);
+    // Of the very type needed, all are taken once the first is: a place may
+    // take no variable at all (inside a path of fields).
+    const trusted = (all: Passed[]) => { const first = all.find((p) => p.sure); return first && tried.get(first); };
+    // Those to show, as far as is known: null while one is still to be tried.
+    const settled = (): Passed[] | null => {
+      const all = callers.get(info)?.get(hole), out: Passed[] = [];
+      if (!all) return null;
+      const trust = trusted(all);
+      for (const p of all) {
+        if (q && !starts(p)) continue;
+        const ok = tried.get(p) ?? (p.sure && trust ? true : undefined);
+        if (ok === undefined) return null;
+        if (ok && out.push(p) === (q ? 40 : 12)) break;
+      }
+      return out;
+    };
+    const at_ = doc().code, known = later ? [] : settled();
+    const passed = known ? down(known) : [];
+    const trying = !known;
+    list.append(...passed);
+    // One try a task, the page given back between them.
+    const go = () => {
+      if (!list.isConnected || doc().code !== at_) return;
+      const all = callersAt(info, hole), trust = trusted(all);
+      const first = trust === undefined ? all.find((x) => x.sure) : undefined;
+      const p = first ?? all.find((p) => !tried.has(p) && !(p.sure && trust) && (!q || starts(p)));
+      if (p && !settled()) { tried.set(p, passes(hole, p)); setTimeout(go, 0); return; }
+      if (none) render(); else list.append(...down(settled() ?? []));
+    };
+    // (Nothing while letters still come: the pause after them draws it again.)
+    if (trying && !pending) setTimeout(go, 0);
     const whyKey = `why ${hole} ${ui.query}`, whyRead = () => T.whyNotHere(doc().code, doc().names.short, info, hole, ui.query);
-    const why = !later && !shown.length && !value && q ? (pending ? peekCached<string | null>(info, whyKey) : cachedTyped(info, whyKey, whyRead)) ?? pureHole(info, hole) : "";
+    const none = !shown.length && !passed.length;
+    const why = !later && !trying && none && !value && q ? (pending ? peekCached<string | null>(info, whyKey) : cachedTyped(info, whyKey, whyRead)) ?? pureHole(info, hole) : "";
     // What's typed is refused because its type has no implementation of an
     // interface it needs: say so, and offer to write one (BACKLOG E140).
     const lacks = typed && !typed.ok ? typed.missing : undefined;
     if (lacks) list.append(h("p", { class: "hint" }, `${ui.query.trim()} doesn't fit here: ${T.sentence(typed!.ok ? "" : typed!.reason)}`), h("div", { class: "acts" }, implementButton(info, lacks.iface, lacks.type, `Implement ${names[lacks.iface] ?? "it"} for ${showIn(lacks.type, names, info.subst)}`)));
     // Refused, it says why (E174): the reading's own reason, when the text
     // is an expression or nothing listed matches it.
-    else if (typed && !typed.ok && !value && !why && (!shown.length || /[^\p{L}\p{N}_' ]/u.test(q))) {
+    else if (typed && !typed.ok && !value && !why && ((none && !trying) || /[^\p{L}\p{N}_' ]/u.test(q))) {
       // Refused because the definition's type is held while it has a hole:
       // the way out is offered right there (E179).
       const reason = heldReason(typed.reason.replace(/\.$/, ""));
@@ -418,9 +476,9 @@ export function palette(host: PaletteHost) {
       const missing = T.missingName(typed.reason);
       list.prepend(h("p", { class: "hint refused" }, `${ui.query.trim()} doesn't fit here: ${T.sentence(reason)}`), ...(loosen ? [loosen] : []), ...(missing ? [h("div", { class: "acts" }, makeNamed(info, missing))] : []));
     }
-    else if (!shown.length && !value && later) list.append(h("p", { class: "hint", role: "status" }, "Checking…"));
-    else if (!shown.length && !value && pending && q) list.append(h("p", { class: "hint", role: "status" }, "Reading…"));
-    else if (!shown.length && !value) list.append(h("p", { class: "hint", title: "Values and arithmetic can be typed too: 3, \"text\", [1, 2], x * 2, (x) => x + 1" }, why ? `No match · ${why}` : "No match"));
+    else if (none && !value && (later || trying)) list.append(h("p", { class: "hint", role: "status" }, "Checking…"));
+    else if (none && !value && pending && q) list.append(h("p", { class: "hint", role: "status" }, "Reading…"));
+    else if (none && !value) list.append(h("p", { class: "hint", title: "Values and arithmetic can be typed too: 3, \"text\", [1, 2], x * 2, (x) => x + 1" }, why ? `No match · ${why}` : "No match"));
     // By keyboard (E231d): Down from the search goes into the list, Up and
     // Down move through it, Home and End to its ends, and Up from its first
     // row back to the search.
