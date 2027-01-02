@@ -3948,3 +3948,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2080 | `date text` writes a year before 0 as `-0005`, and `date read` and `instant read` read it: it was `00-5` (dates.test.ts). | #4879 |
 | I2081 | `round` of a Float64 just above −½ is 0: it was −1 (rounding.test.ts). | #4880 |
 | I2082 | `json read` stops on `01`, `+1`, `.5` and `1.`, which JSON doesn't have (json-spelled.test.ts). | #4881 |
+| I2083 | `tensor of` and `reshaped` stop on a length below 0: −1 × −1 took one item (tensors.test.ts). | #4882 |

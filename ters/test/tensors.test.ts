@@ -12,7 +12,7 @@ import { infer } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { base, baseNames, checkOptions } from "../src/lang/load.ts";
 import { Aborted, runMain } from "../src/lang/run.ts";
-import { ARITH, PAIR_V, S, SHOW_ANY, TENSOR_V } from "../src/lang/std.ts";
+import { ARITH, NIL, PAIR_V, S, SHOW_ANY, TENSOR_V } from "../src/lang/std.ts";
 
 const lib = (name: string) => LIBRARY.modules.flatMap((m) => m.exports).find((d) => LIBRARY.names[d] === name)!;
 
@@ -65,6 +65,10 @@ test("a shape mismatch stops and names both shapes", () => {
     assert.throws(() => ran(p), (e: unknown) => e instanceof Aborted && why.test(e.reason));
   };
   stops((k) => k.call(lib("tensor of"), k.listOf(k.int(2), k.int(2)), k.listOf(k.lit(1))), /a 2 × 2 shape holds 4 items, not 1/);
+  // −1 × −1 took one item (I2083).
+  stops((k) => k.call(lib("tensor of"), k.listOf(k.int(-1), k.int(-1)), k.listOf(k.lit(1))), /a -1 × -1 shape has a length below 0/);
+  stops((k) => k.call(lib("tensor of"), k.listOf(k.int(0), k.int(-2)), k.x(NIL)), /a 0 × -2 shape has a length below 0/);
+  stops((k) => k.call(lib("reshaped"), k.call(lib("tensor of"), k.listOf(k.int(2)), k.listOf(k.lit(1), k.lit(2))), k.listOf(k.int(-1), k.int(-2))), /a 2 tensor can't be read as -1 × -2/);
   stops((k, t) => k.call(lib("tensor zip with"), k.fn(["x", "y"], (x) => x), t, k.call(lib("reshaped"), t, k.listOf(k.int(6)))), /a 2 × 3 tensor and a 6 one/);
   stops((k, t) => k.call(lib("reshaped"), t, k.listOf(k.int(4))), /a 2 × 3 tensor can't be read as 4/);
 });
