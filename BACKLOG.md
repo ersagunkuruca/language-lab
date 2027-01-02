@@ -61,6 +61,7 @@ New items land here until the next triage gives them a lane and a priority.
 
 | id | item | source | pri | size | status |
 |---|---|---|---|---|---|
+| I4072 | PARKED, the coordinator's pick and not Ersagun's (2027-01-02). Pick on a page's words and buttons selects the call that made them; on a page with no canvas it now says it has nothing to pick from. Two ways, their size and risks, and the prior art to credit are in [PICK-WORDS](docs/design/editor/PICK-WORDS-2027-01-02.md). First step: how much slower the preview is when each call notes its id | big changes to Crew, Sheet and Board, 2027-01-02 | P3 | L | ⏸ |
 
 ### Trying a program where it runs ([RUN-INPUTS-2026-11-17](docs/reports/RUN-INPUTS-2026-11-17.md))
 
