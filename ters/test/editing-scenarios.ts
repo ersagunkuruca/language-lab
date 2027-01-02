@@ -1765,13 +1765,32 @@ async function abortRuns() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, abortRuns, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+// Who uses a definition, each opening at the use (I4070).
+async function usedByListed() {
+  where = "used by";
+  const p = await browser.newPage();
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator('[data-set="program"]', { hasText: /^Crew/ }).first().click();
+  await p.locator(".p-nav [data-def]", { hasText: /^tail of$/ }).click();
+  await p.locator('[data-panel="node"]').click();
+  const used = p.locator(".side details", { hasText: /^Used by \d/ });
+  if (!(await used.count())) errors.push(`${where}: tail of's panel has no Used by`);
+  await used.locator("summary").click();
+  await used.locator(".slink", { hasText: /^slack/ }).first().click();
+  if ((await p.locator(".p-nav [data-def].on").innerText()).trim() !== "slack") errors.push(`${where}: choosing slack doesn't open it`);
+  const sel = await p.locator(".blocks-wrap .sel").first().innerText();
+  if (!/^‹tail of›\(/.test(sel)) errors.push(`${where}: in slack ${JSON.stringify(sel)} is selected`);
+  await p.close();
+}
+
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, usedByListed, abortRuns, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "redoOpens", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
-  ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn", "holesElsewhere", "tallCallWrapped", "abortRuns"],
+  ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn", "holesElsewhere", "tallCallWrapped", "abortRuns", "usedByListed"],
 ];
 const grouped = GROUPS.flat();
 if (grouped.length !== Object.keys(scenarios).length || Object.keys(scenarios).some((n) => !grouped.includes(n))) throw new Error("editing-scenarios.ts: every scenario goes in exactly one group");
