@@ -2780,7 +2780,14 @@ export function buildPrelude(): Module {
       ])) },
     ], b64Bad()) },
   ])));
-  const bytesOfBase64 = def("bytes of base64", ["text"], (t) => Bt(k.call(b64Bytes, k.call(map, k.call(keep, k.call(TEXT_OPS.characters, t), k.fn(["character"], (c) => k.call(S.not, jIs(c, "=")))), k.fn(["character"], (c) => b64Value(c))))));
+  // = only fills the last group: one or two at the end of whole groups of
+  // four. Left out it reads too (RFC 4648 §3.2). One anywhere else was
+  // passed over, and what came after it read as other bytes (I2079).
+  const bytesOfBase64 = def("bytes of base64", ["text"], (t) => k.let("length", k.call(TEXT_OPS.length, t), (size) => {
+    const cut = (by: number) => k.call(TEXT_OPS.slice, t, k.int(0), iAdd(size, k.int(-by)));
+    return k.let("digits", k.if(k.call(S.and, k.call(endsWith, t, k.lit("=")), iSame(fmod(size, 4), k.int(0))), k.if(k.call(endsWith, t, k.lit("==")), cut(2), cut(1)), t), (ds) =>
+      Bt(k.call(b64Bytes, k.call(map, k.call(TEXT_OPS.characters, ds), k.fn(["character"], (c) => b64Value(c))))));
+  }));
   const hexOf = def("hex of", ["bytes"], (b) => bytesIn(b, (xs) => k.call(TEXT_OPS.joinAll, k.call(map, xs, k.fn(["byte"], (x) => texts(hexAt(sh(x, 4)), hexAt(band(x, 15))))), k.lit(""))));
   const hexBad = () => k.call(ABORT_OP, k.lit("bytes of hex: two hex digits a byte, 0 to 9 and a to f"));
   const hexRead = k.def("hex value");

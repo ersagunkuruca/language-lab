@@ -67,6 +67,14 @@ test("base64 of and hex of match Node's Buffer, and hex is read in capitals too 
   assert.throws(() => runMain(p.code, p.info, p.main, { print: () => {}, names: p.names }), /bytes of hex/);
 });
 
+// An = was passed over wherever it stood, and what came after it read as
+// other bytes: two texts one after the other gave 102, 6, 96.
+test("bytes of base64 takes = only as the last group's filling, or left out (I2079)", async () => {
+  const read = (t: string) => both((k) => k.call(lib("byte items"), k.call(lib("bytes of base64"), k.lit(t))));
+  for (const [t, want] of [["", "[]"], ["Zg==", "[102]"], ["Zg", "[102]"], ["Zm8=", "[102, 111]"], ["Zm8", "[102, 111]"], ["Zm9v", "[102, 111, 111]"]]) assert.equal(await read(t), want, t);
+  for (const bad of ["Zg==Zg==", "=Zg=", "Zg=", "Zm9v=", "Z", "====", "=", "Zm8=Zm8="]) await assert.rejects(read(bad), (e: unknown) => e instanceof Aborted && /with = at the end/.test(String((e as Aborted).message ?? e)), bad);
+});
+
 // L375: byte items run backwards built Bytes of any items asked for
 // ([1, 300] gave a byte of 300). The search keeps Bytes it builds to the
 // type's rule, as it does a date (L374).
