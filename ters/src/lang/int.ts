@@ -141,7 +141,8 @@ export function lowestTerms(a: Int, b: Int): [Int, Int] {
 export const show = (a: Int): string => String(a);
 // The nearest float; exact up to 2^53.
 export const toNumber = (a: Int): number => Number(a);
-// Rounds down. Infinity and NaN aren't whole numbers: no answer.
+// Rounds down. Infinity and NaN aren't whole numbers: no answer here, and
+// where a program uses one it stops (run.ts, L218).
 export function wholePart(x: number): Int[] {
   return Number.isFinite(x) ? [floorOf(x)] : [];
 }

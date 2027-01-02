@@ -1508,8 +1508,8 @@ export const FILE_INFO_V = "std.file info.file facts";
 // runs (arith.ts). Float64 has them (the prelude's) and so does an exact
 // fraction (the numbers module's), exactly: a decimal nothing settles is
 // one (L299), and through Float64 `floor((0.7 + 0.1) · 10)` was 7 and
-// `show decimals(1.005, 2)` "1.00". whole part has Choice for Float64's
-// sake (infinity has none). The last type
+// `show decimals(1.005, 2)` "1.00". whole part has Choice for a number
+// type that may have none; an overflowed Float64 stops (I2101). The last type
 // made, so no id above moves.
 export const ROUNDING = typedef("std.rounding", "Rounding", ["a"], [
   ["rounding", [["floor", ([a]) => tfun([tref(a)], tref(a), [])], ["whole part", ([a]) => tfun([tref(a)], tref(INT), [CHOICE])], ["show decimals", ([a]) => tfun([tref(a), tref(INT)], tref(STRING), [])],

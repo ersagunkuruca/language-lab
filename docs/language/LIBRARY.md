@@ -33,7 +33,7 @@ There are six kinds of number. Int is a whole number of any size. Float64 is a f
 - **divide** : `(a, a) -[Choice]-> a where a has Division`. a ÷ b, at any number but Int: exact at Rational, Fixed and Algebraic, floating point at Float64, the complex quotient at Complex. Dividing by 0 has no answer, so it has Choice.
 - **Rounding** (type). An interface: rounding, floor, whole part and show decimals, for any number that implements it. Float64 does, and so do an exact fraction (Rational), a Fixed and an Algebraic, exactly: floor((0.7 + 0.1) · 10) is 8 on the decimals as written, and floor(square root(2)) is 1.
 - **floor** : `(a) -> a where a has Rounding`. x rounded down to a whole number of its own type: floor(2.7) is 2, floor(−0.5) is −1. Exact on an exact fraction. whole part gives an Int.
-- **whole part** : `(a) -[Choice]-> Int where a has Rounding`. x rounded down, as an Int: whole part(2.7) is 2. Exact on an exact fraction. No answer for a Float64 that is infinity or not-a-number, so it has Choice.
+- **whole part** : `(a) -[Choice]-> Int where a has Rounding`. x rounded down, as an Int: whole part(2.7) is 2. Exact on an exact fraction. It has Choice for a number type that may have no whole part; each of the library's has one, and an overflowed Float64 stops there, as it does wherever it is used.
 - **show decimals** : `(a, Int) -> Text where a has Rounding`. x as text with `places` digits after the point, rounded half away from 0 and keeping trailing zeros: show decimals(2.5, 3) is "2.500", show decimals(−0.0004, 3) is "0.000". Exact on an exact fraction: show decimals(1.005, 2) is "1.01". A Float64 is rounded as the number it exactly is, which for 1.005 is just under: "1.00". With places below 0, rounded to tens, hundreds and so on: show decimals(1250, -2) is "1300".
 - **mod** : `(a, a) -[Choice]-> a where a has Rounding`. What is left of a after whole steps of b, with b's sign: mod(7.5, 2) is 1.5 and mod(−7.5, 2) is 0.5. Exact on an exact fraction: mod(0.3, 0.1) is 0. No answer by 0, so Choice; none is needed when b is known not to be 0.
 - **ceiling** : `(a) -> a where a is a Number, and a has Rounding`. x rounded up to a whole number of its own type: ceiling(2.1) is 3, ceiling(−2.5) is −2. Exact on an exact number. whole part(ceiling(x)) is the Int.
@@ -62,7 +62,7 @@ There are six kinds of number. Int is a whole number of any size. Float64 is a f
 - **lowest terms** : `(Int, Int) -> (Int, Int)`. Both divided by their greatest common divisor, the second made positive: how a fraction is kept.
 - **read whole number** : `(Text) -[Choice]-> Int`. The Int a text spells, as show writes it: "42" or "-42". No answer for anything else, "+42", "042" and " 42" among them; read number takes the first two.
 - **as float64** : `(Int) -> Float64`. The Int as a Float64.
-- **whole part** : `(Float64) -[Choice]-> Int`. The Float64 rounded down, as an Int: whole part(2.7) is 2. No answer for infinity or not-a-number.
+- **whole part** : `(Float64) -[Choice]-> Int`. The Float64 rounded down, as an Int: whole part(2.7) is 2. An overflowed one stops there.
 - **abs** : `(Int) -> Int`. The size of an Int without its sign.
 - **shifted down** : `(Int, Int) -> Int`. floor(a / 2ⁿ): a shifted down n places, rounded towards −∞, so shifted down(−1, 1) is −1. A negative n shifts up. Fixed's · uses it.
 - **show** : `(Int) -> Text`. An Int as text.

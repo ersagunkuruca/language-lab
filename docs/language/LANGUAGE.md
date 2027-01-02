@@ -410,8 +410,7 @@ because names are presentation; the types tell them apart. An Int given
 where a Float64 is needed goes into it, and a Float64 becomes an Int only
 by `whole part`. Where there is no
 whole answer there is no answer: `quotient` and `remainder` by zero, a
-negative `power`, `whole part` of infinity and `read whole number` of
-"007" are `Choice`, not a crash or a NaN. Where the checker sees the
+negative `power` and `read whole number` of "007" are `Choice`, not a crash or a NaN. Where the checker sees the
 divisor can't be 0 (a literal, or the `else` of `if d = 0`), there is no
 Choice, as for Float64's `/` (L125b): `remainder(n, 3)` is just an Int, and
 `power(n, 2)` too. std's numbers module also has **`Nat`** (L249), the

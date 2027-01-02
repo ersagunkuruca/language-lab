@@ -193,8 +193,8 @@ so `sin` at a Steady is `steady sin`.
   program as an answer (a Float64 given to the host; inside a list or a
   record it isn't looked at yet), or given to an operation that
   would turn it back into a finite number (`1 / x`, `exp`, `atan2`,
-  `x ^ 0`), or rounded (`floor`, `round`, `ceiling`). Its `whole part` has
-  none (`Choice`), as for any number with no whole part.
+  `x ^ 0`), or rounded (`floor`, `round`, `ceiling`, `whole part`; `first`
+  around one doesn't hide it).
   + − · and the other operations that
   keep it too big carry it to its use. An overflow nothing uses never
   stops, on any engine: `let big = x · 1e300 in 5` is 5 (decided

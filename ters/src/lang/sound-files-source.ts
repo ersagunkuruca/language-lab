@@ -36,7 +36,7 @@ export function buildSoundFiles(pre: Module): Module {
     rem: (a: Id, b: Id) => k.call(S.first, k.thunk(() => k.call(INT_OPS.remainder, a, b)), k.thunk(() => k.int(0))),
   };
   const n = (x: number) => k.int(x);
-  // A Float64's whole part as an Int, 0 for one that has none.
+  // A Float64's whole part as an Int.
   const wholeOf = (x: Id) => k.call(S.first, k.thunk(() => k.call(INT_OPS.wholePart, k.call(S.floor, x))), k.thunk(() => k.int(0)));
   const listOf = (t: Id) => k.tref(LIST, t);
   const T = k.type("Sound", [], [["sound", [["rate", () => k.tref(NUMBER)], ["channels", () => listOf(listOf(k.tref(NUMBER)))]]]], "sounds");

@@ -18,7 +18,7 @@ import { Lang } from "../../ters/src/lang/dsl.ts";
 import { base, baseNames, checkOptions } from "../../ters/src/lang/load.ts";
 import { Aborted, makeRunner, runProgram } from "../../ters/src/lang/run.ts";
 import { nodeWorld } from "../../ters/src/lang/world.ts";
-import { ABORT_OP, COMPARE, ORDER_V, S } from "../../ters/src/lang/std.ts";
+import { ABORT_OP, COMPARE, INT_OPS, ORDER_V, S } from "../../ters/src/lang/std.ts";
 import { B } from "../../ters/src/prelude.ts";
 import type { Id } from "../../ters/src/model.ts";
 import { lowerScalar } from "../src/scalar.ts";
@@ -47,6 +47,9 @@ const CASES: [string, (k: Lang, a: Id, b: Id) => Id][] = [
   ["overMod", (k, a, b) => k.call(S.mod, k.call(B.mul, a, a), b)],
   ["overRoot", (k, a) => k.call(B.sqrt, k.call(B.neg, k.call(B.mul, a, a)))],
   ["overLog", (k, a) => k.call(B.log, k.call(B.neg, k.call(B.mul, a, a)))],
+  // Its whole part too (I2101), and `first` with an answer to fall back on
+  // doesn't hide it.
+  ["whole", (k, a, b) => k.call(INT_OPS.toNumber, k.call(S.first, k.thunk(() => k.call(INT_OPS.wholePart, k.call(B.mul, a, b))), k.thunk(() => k.int(7))))],
 ];
 // Overflow decides a comparison: the show is of a Bool, so only less sees it.
 const LESS = (k: Lang, a: Id, b: Id) => k.call(S.less, k.call(B.mul, a, b), k.lit(0));
