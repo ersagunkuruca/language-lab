@@ -51,6 +51,8 @@ const drawWithin = () => (globalThis as { tersDrawWithin?: number }).tersDrawWit
 const UPDATE_MS = 1000;
 
 export interface PageHost {
+  // The program isn't run by itself (lastOpen.ts).
+  notRun(): boolean;
   doc(): Doc;
   prog(): Code;
   pres(): Presentation;
@@ -88,7 +90,7 @@ export function pagePanels(host: PageHost) {
   const picBox = h("div", { class: "picture-box" }, picNote, pic.canvas, pic.status);
   function pictureSection(info: T.Info | null): HTMLElement | null {
     const entries = pictureEntries(ownDefs(), pres().names);
-    if (!entries || !info) { pic.now?.stop(); pic.now = null; pic.making?.stop(); pic.making = null; pic.for = null; return null; }
+    if (!entries || !info || host.notRun()) { pic.now?.stop(); pic.now = null; pic.making?.stop(); pic.making = null; pic.for = null; return null; }
     picNote.replaceChildren(noteView(noteOf(doc())) ?? "");
     if (pic.for !== prog()) {
       const code = pic.for = prog();
@@ -385,7 +387,7 @@ export function pagePanels(host: PageHost) {
   }
   function pageSection(info: T.Info | null): HTMLElement | null {
     const main = info && !errorsIn(info) && !holesIn(info) ? pageMain(ownDefs(), info, pres().names) : null;
-    if (!main || !info) { leavePage(); return null; }
+    if (!main || !info || host.notRun()) { leavePage(); return null; }
     if (page.for !== prog() && page.program === doc().program && !keptPages.has(doc().program)) {
       // An edit to the page's program: the edit draws first and the page runs
       // again just after, so the page's run (2 s in Spacetime) doesn't hold
