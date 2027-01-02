@@ -1653,7 +1653,8 @@ async function whereTold() {
 
 // A change that leaves holes in other definitions says where (I4062): a new
 // input of start crew leaves one in simulate, counted beside its name in the
-// program list and listed in Checks.
+// program list and listed in Checks, and the page says what it waits for
+// instead of printing its insides (I4063).
 async function holesElsewhere() {
   where = "holes in other definitions";
   const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -1673,6 +1674,16 @@ async function holesElsewhere() {
   await item.first().click();
   if ((await p.locator(".p-nav [data-def].on").innerText()).trim() !== "simulate") errors.push(`${where}: choosing the hole doesn't open simulate`);
   if (!(await p.locator(".blocks-wrap .hole.sel").count())) errors.push(`${where}: the hole isn't the selected part`);
+  // A page's main.
+  await p.locator('[data-set="program"]', { hasText: /^Board/ }).first().click();
+  await row(/^clock text$/).click();
+  await p.locator('[data-panel="node"]').click();
+  await p.locator("#f-new-input").fill("short");
+  await p.locator("#f-new-input").press("Enter");
+  await p.locator(".p-nav [data-holes]").first().waitFor({ timeout: 15000 }).catch(() => {});
+  await row(/^main$/).click();
+  await p.locator(".status-line", { hasText: /^Page waits on \d holes?$/ }).waitFor({ timeout: 15000 }).catch(() => errors.push(`${where}: Run on main doesn't say what the page waits for`));
+  if (await p.locator('[data-act="t-run"]').count()) errors.push(`${where}: Run is offered for a page with a hole`);
   await p.close();
 }
 

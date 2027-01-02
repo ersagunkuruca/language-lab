@@ -2380,8 +2380,16 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
   let panel: HTMLElement | null = null;
   // A page's main is the page: it is running above, and printing what it
   // gives back would only show the page's insides.
-  if (action && !errorsIn(info) && !holesIn(info) && pageMain(ownDefs(), info, pres().names) === ui.def) {
+  const aPage = action && pageMain(ownDefs(), info, pres().names) === ui.def;
+  const gaps = aPage ? [...info.holes.keys()].filter((id) => !inLoose(id)) : [];
+  if (aPage && !errorsIn(info) && !gaps.length) {
     box.append(h("p", { class: "hint", title: "It runs as the page above; Restart runs it again from the start" }, "Runs as the page"));
+  } else if (aPage && gaps.length) {
+    // One with a hole anywhere in the program isn't shown: say what it
+    // waits for and where, not the page's insides printed (I4063).
+    const first = gaps.find((id) => defOf(id) === ui.def) ?? gaps[0], d = defOf(first);
+    box.append(h("p", { class: "status-line warn", title: "A page runs when nothing in its program is open. Checks lists every hole" }, `Page waits on ${gaps.length} hole${gaps.length === 1 ? "" : "s"}`));
+    if (d) box.append(h("button", { class: "btn", type: "button", "data-act": "goto-stop", "data-def": d, "data-target": first }, d === ui.def ? "Show hole" : `Show hole in ${namer.name(d)}`));
   } else if (needs.length) {
     const effs = needs.map((e) => pres().names[e] ?? e).join(" and ");
     // The program's own effect is the host's to answer outside a handler
