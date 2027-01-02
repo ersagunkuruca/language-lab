@@ -151,7 +151,7 @@ static lab_int lab__int(int neg, const uint32_t *d, uint32_t n) {
 }
 // Each Int operation is a small inline part for two small Ints, which a
 // loop compiles to a few machine instructions, and a call for the rest.
-static lab_int lab__int64_big(int64_t v) {
+static inline lab_int lab__int64_big(int64_t v) {
   uint64_t u = v < 0 ? (uint64_t)0 - (uint64_t)v : (uint64_t)v;
   uint32_t d[2] = { (uint32_t)u, (uint32_t)(u >> 32) };
   return lab__int(v < 0, d, 2);
