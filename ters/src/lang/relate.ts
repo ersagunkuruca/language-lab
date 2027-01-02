@@ -1942,10 +1942,8 @@ export function interpreter(given: Code, opts: Options = {}) {
   // What reads a set or a map whole (L363): their lambdas, and how many
   // of their inputs are the sets.
   const wholeReaders: [unknown, number][] = [[bodyOf("set difference"), 2], [bodyOf("set intersection"), 2], [bodyOf("smallest item"), 1], [bodyOf("largest item"), 1], [bodyOf("smallest key"), 1], [bodyOf("largest key"), 1]];
-  // floor at a fraction and at an Algebraic, and round (L349): their
-  // lambdas.
-  const wholeDown = [bodyOf("floor of fraction"), bodyOf("floor of algebraic"), bodyOf("round")].filter((d) => d !== undefined);
-  const roundDef = bodyOf("round");
+  // floor at a fraction and at an Algebraic (L349): their lambdas.
+  const wholeDown = [bodyOf("floor of fraction"), bodyOf("floor of algebraic")].filter((d) => d !== undefined);
   // The span said of an unknown, and saying one: a known fraction is
   // checked to be in it.
   const spanOf = (t: Term, s: State): Span | undefined => {
@@ -3491,11 +3489,11 @@ export function interpreter(given: Code, opts: Options = {}) {
       };
       return go;
     }
-    // floor at a fraction and at an Algebraic, and round, run backwards
-    // (L349, Ersagun's card 2026-12-02): every number from the answer up
-    // to the next whole one rounds down to it, and the whole one is
-    // listed, the answer itself, checked by running it (so an answer that
-    // isn't whole has none). ceiling is made of floor, and follows. Run as
+    // floor at a fraction and at an Algebraic run backwards (L349,
+    // Ersagun's card 2026-12-02): every number from the answer up to the
+    // next whole one rounds down to it, and the whole one is listed, the
+    // answer itself, checked by running it (so an answer that isn't whole
+    // has none). ceiling and round are made of floor, and follow. Run as
     // their own code they listed nothing. (A Float64's floor stays as it
     // was: see S.floor below.)
     if (f.k === "closure" && wholeDown.includes(f.lambda) && args.length === 1) {
@@ -3503,16 +3501,13 @@ export function interpreter(given: Code, opts: Options = {}) {
       // At a fraction, the whole one first, then every other fraction
       // that rounds to it, as an Int inside it can say which (Ersagun's
       // card 2026-12-07: floor(as fraction(x) / 3) = 2 lists 6, 7, 8).
-      const isFloor = f.lambda === wholeDown[0], isRound = f.lambda === roundDef;
       return wait({
         k: "later", text: "round down", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
         then: (s) => {
           if (known(args[0], s)) return usual(s);
           const whole = conj(eq(args[0], out), usual), n = ground(out, s);
-          if (!(isFloor || isRound) || !isData(n) || n.tag !== ratioTag || BigInt(n.fields[1] as Int) !== 1n) return whole(s);
-          const w = BigInt(n.fields[0] as Int), half: QB = [1n, 2n];
-          const sp: SpanQ = isFloor ? { lo: [w, 1n], hi: [w + 1n, 1n], loIn: true, hiIn: false }
-            : { lo: bAdd([w, 1n], bNeg(half)), hi: bAdd([w, 1n], half), loIn: w > 0n, hiIn: w < 0n };
+          if (f.lambda !== wholeDown[0] || !isData(n) || n.tag !== ratioTag || BigInt(n.fields[1] as Int) !== 1n) return whole(s);
+          const w = BigInt(n.fields[0] as Int), sp: SpanQ = { lo: [w, 1n], hi: [w + 1n, 1n], loIn: true, hiIn: false };
           const other = wait({ k: "test", args: [args[0], out], f: (a, b) => !valueEqual(a, b), text: "not the whole one", asked: { is: "≠", args: [args[0], out] } });
           return disj(whole, conj(spanned(args[0], sp), other, usual))(s);
         },
