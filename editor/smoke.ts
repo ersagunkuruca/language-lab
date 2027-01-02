@@ -250,6 +250,8 @@ async function visit(saved: string | null, only?: string) {
     await w.send("Performance.enable");
     const used = (await w.send("Performance.getMetrics")).metrics.find((m) => m.name === "JSHeapUsedSize")?.value ?? 0;
     if (used > HEAP_MOST) errors.push(`every program opened: the tab holds ${Math.round(used / 1e6)} MB, more than ${HEAP_MOST / 1e6}`);
+    // Nor does a worker keep the library's text once it has parsed it (I4074).
+    for (const k of p.workers()) if (await k.evaluate(() => "labLibraryText" in self).catch(() => false)) { errors.push("a worker keeps the library's text, 18 MB"); break; }
   }
   await context.close();
 }
