@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4057 | The list of what fits a hole waited between the small steps that find it: some 75 of them, 4 ms or more apart. Steps run for 12 ms at a time, which still gives the page back for a key | (this PR) |
+| I9105 | Enter on a selected number or text put the cursor in front of its value: 7 typed over 0.5 gave 70.5. The value is selected, so what is typed takes its place | (this PR) |
+| I4057 | The list of what fits a hole waited between the small steps that find it: some 75 of them, 4 ms or more apart. Steps run for 12 ms at a time, which still gives the page back for a key | #4904 |
 | I4060 | After an edit, ↑ Outer and Alt+↑ did nothing: the part a selected one is in was looked for among the library's nodes only, as an edited program is read as the one before it. Found by random edits on two builds that stopped agreeing. Now what a part is in is found after any edit. | #4903 |
 | I4056 | `words(show(read(count)))` in a page is read once and never changes, and only `words` said so. `text`'s comment in the library says it is the one that changes, and shows how | #4894 |
 | I4055 | + New definition remembered the last kind made, so after a data type the next function typed in became a type. It starts as a function each time | #4893 |
