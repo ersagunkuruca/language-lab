@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4065 | After Wrap in… and Insert after…, the wrapper stayed selected and the keyboard was nowhere, so the value typed next was lost (job.minutes wrapped in +). The next empty input is selected with the keyboard in the palette, as after any other call picked. | (this PR) |
+| I4066 | Pick finds what a canvas shows. On a page with none (Crew, Board) it turned on, and pressing anything did nothing. It says No canvas to pick from, and points to the state's lists where there are any. | (this PR) |
+| I4065 | After Wrap in… and Insert after…, the wrapper stayed selected and the keyboard was nowhere, so the value typed next was lost (job.minutes wrapped in +). The next empty input is selected with the keyboard in the palette, as after any other call picked. | #4924 |
 | I4064 | On one line, a click on a call's name picks the call. A call over several lines picked only the name, so its panel and menu had no Swap function and no inputs, and Delete left the inputs loose. Its name picks the call there too. | #4923 |
 | I4063 | A page with a hole anywhere in its program isn't shown, and Run on its main then printed the page's insides, element("main", …), with no reason. It says Page waits on 2 holes, with a button that goes to the first. | #4922 |
 | I4062 | A new input or a new case leaves a hole in every definition that needs one, and nothing said where: Checks listed only the open definition's, the program list showed none, and they had to be looked for one definition at a time (Crew: four, Sheet: four). The program list counts each definition's holes beside its name, and Checks lists the whole program's, the open definition's first; choosing one opens its definition with the hole selected and on screen. Show where it stopped, for a stop in another definition, opened it and didn't select the part: the program list's own click came first. | #4921 |

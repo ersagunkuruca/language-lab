@@ -1676,6 +1676,9 @@ async function holesElsewhere() {
   if (!(await p.locator(".blocks-wrap .hole.sel").count())) errors.push(`${where}: the hole isn't the selected part`);
   // A page's main.
   await p.locator('[data-set="program"]', { hasText: /^Board/ }).first().click();
+  await p.locator('[data-act="page-pick"]').click();
+  if (!(await p.locator(".page-pick", { hasText: "No canvas to pick from." }).count())) errors.push(`${where}: Pick says nothing on a page with no canvas`);
+  await p.locator('[data-act="page-pick"]').click();
   await row(/^clock text$/).click();
   await p.locator('[data-panel="node"]').click();
   await p.locator("#f-new-input").fill("short");
