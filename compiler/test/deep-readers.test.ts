@@ -67,3 +67,24 @@ test("short odd JSON is read as the evaluator reads it on every target (GR5)", (
   assert.equal(made.status, 0, made.stderr);
   assert.deepEqual(lines(spawnSync(exe, [], { encoding: "utf8" })), want);
 });
+
+// A map offered to the workers took the runtime's path at every level, which
+// keeps its calls on the stack: past some levels inside one it isn't offered,
+// and the compiled map goes on, on the heap (I3038, SPEC 5.7).
+test("JSON nested tens of thousands deep is read, printed and shown in JavaScript and natively (I3038)", () => {
+  const D = 20000, around = (open: string, close: string) => `(joined(copies(${D}, ${t(open)}), "") ++ "1" ++ joined(copies(${D}, ${t(close)}), ""))`;
+  const deep: [string, string][] = [
+    [`length(json printed(json read(${around("[", "]")})))`, String(2 * D + 1)],
+    [`length(json printed(json read(${around("{\"a\":", "}")})))`, String(6 * D + 1)],
+    [`json printed(json read(${around("[[],", ",2]")})) = ${around("[[],", ",2]")}`, "true"],
+    [`json read(${around("[", "]")}) = json read(${around("[", "]")})`, "true"],
+  ];
+  const dir = built(`{ ${deep.map(([e]) => `print(show(${e}))`).join("; ")} }`), want = deep.map(([, w]) => w);
+  for (const TERS_WORKERS of ["3", "0"]) assert.deepEqual(lines(spawnSync(process.execPath, [lab, "run", dir], { encoding: "utf8", env: { ...env, TERS_WORKERS } })), want);
+  const exe = join(dir, "..", "p.exe"), made = spawnSync(process.execPath, [lab, "native", dir, "-o", exe], { encoding: "utf8", env });
+  assert.equal(made.status, 0, made.stderr);
+  assert.deepEqual(lines(spawnSync(exe, [], { encoding: "utf8" })), want);
+  // The evaluator can't yet, and says so.
+  const r = spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env });
+  assert.match(r.stderr, /^ters: out of stack: [^\n]*\n$/);
+});
