@@ -118,6 +118,16 @@ test("json printed indented is JSON.stringify(value, null, step) (L190f)", async
   assert.equal(JSON.parse((await both((k) => k.call(lib("json printed indented"), k.call(lib("json read"), k.lit("[]")), k.int(2)))) as string), "[]");
 });
 
+// A row of one empty field was written as an empty line, which at the end
+// reads as no row: records of one column lost their last ones.
+test("csv rows reads back a row of one empty field, the last one too (I2077)", async () => {
+  const rows = [["a"], [""], [""]], lit = (k: Lang) => k.listOf(...rows.map((r) => k.listOf(...r.map((f) => k.lit(f)))));
+  assert.equal(await both((k) => k.call(lib("csv printed"), lit(k))), JSON.stringify('a\n""\n""'));
+  assert.equal(await both((k) => k.call(lib("csv rows"), k.call(lib("csv printed"), lit(k)))), '[["a"], [""], [""]]');
+  assert.equal(await both((k) => k.call(lib("csv rows"), k.lit('"a"'))), '[["a"]]');
+  assert.equal(await both((k) => k.call(lib("csv rows"), k.lit('""\n'))), '[[""]]');
+});
+
 test("csv records reads a CSV with a header line as maps from the header's names (L190g)", async () => {
   const text = 'name,age\nAda,36\n"Lovelace, A",\nBob';
   const got = await both((k) => k.call(lib("csv records"), k.lit(text)));
@@ -146,6 +156,7 @@ test("csv rows run backwards is the text csv printed prints (L380)", () => {
   const text = (rows: string[][]) => ran(program((k) => k.call(S.all, k.thunk(() => k.call(lib("inverse"), k.fn(["t"], (t) => k.call(lib("csv rows"), t)), k.listOf(...rows.map((r) => k.listOf(...r.map((x) => k.lit(x))))))))));
   assert.equal(text([["a", "b"]]), '["a,b"]');
   assert.equal(text([["a", "b"], ["c,d", "e"]]), JSON.stringify(['a,b\n"c,d",e']));
-  // No text printed reads as a last row of one empty field.
-  assert.equal(text([["a", "b"], [""]]), "[]");
+  assert.equal(text([["a", "b"], [""]]), JSON.stringify(['a,b\n""']));
+  // No text printed reads as a last row with no fields.
+  assert.equal(text([["a", "b"], []]), "[]");
 });
