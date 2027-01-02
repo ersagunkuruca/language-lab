@@ -50,6 +50,10 @@ const programs: Program[] = [
   // Performed by what a backwards run is given (I2097), in port order;
   // JavaScript said nothing handles it.
   { want: "(-4, [1, 3, 2])\n", effects: [["Note", "note(n: Int) returns Int, later"]], defs: [["less both", ["a", "b", "c"], "a - b - c"], ["noted", ["act"], "handle act()\n  note(n) with rest →\n    r = rest(n)\n    (r.first, cons(n, r.second))\n  done(v) → (v, [])"]], main: "print(show(noted(() => less both(result = note(2), c = note(3), a = note(1)))))", passed: true },
+  // Performed at each call of a function whose input it doesn't use, and
+  // never where the function isn't called (I2100): done once, before.
+  { want: "(6, [7, 7, 7])\n(0, [])\n", effects: [["Note", "note(n: Int) returns Int, later"]], defs: [["each of", ["xs"], "sum(map(xs, (x) => length([note(7), 3])))"], ["noted", ["act"], "handle act()\n  note(n) with rest →\n    r = rest(n)\n    (r.first, cons(n, r.second))\n  done(v) → (v, [])"]], main: "{ print(show(noted(() => each of([1, 2, 3])))); print(show(noted(() => each of([])))) }", passed: true },
+  { want: "asked\nasked\n4\n0\n", effects: [["Ask", "ask() returns Int"]], defs: [["each of", ["xs"], "sum(map(xs, (x) => length([ask(), 3])))"]], main: "{ print(show(handle each of([1, 2]); ask() → { print(\"asked\"); 5 })); print(show(handle each of([]); ask() → { print(\"asked\"); 5 })) }", passed: false },
 ];
 
 const runWasi = (dir: string, wasm: string) => {

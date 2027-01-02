@@ -23,7 +23,7 @@
 
 import type { Code, Id, NodeOf } from "../../ters/src/model.ts";
 import { fieldWayOf, isUse, isCall, type Call, copyNodes } from "../../ters/src/model.ts";
-import { freshId, parentLookup, subtree } from "../../ters/src/model.ts";
+import { freshId, nodesOfKindIn, parentLookup, subtree } from "../../ters/src/model.ts";
 import type { Names } from "../../ters/src/presentation.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { OverMap, OverSet, Subst, type Row, type Type } from "../../ters/src/lang/types.ts";
@@ -38,6 +38,9 @@ import { stops } from "./can-stop.ts";
 export function hoistInvariants(code: Code, info: Info, names: Names, within?: ReadonlySet<Id>): { code: Code; info: Info; names: Names; hoisted: number } {
   const nodes = copyNodes(code.nodes);
   const ty = (id: Id): Type => info.subst.zonk(info.typeOf.get(id) ?? { t: "var", v: -1 });
+  // An effect's operations are variants as a type's cases are, but
+  // performing one isn't building a value: it is done at each call (I2100).
+  const operations = new Set(nodesOfKindIn(nodes, "typedef").flatMap((n) => (n.kind === "typedef" && n.effect ? n.variants : [])));
   // Can only give its value: a call of a definition or builtin whose own
   // type has no effect, not even Diverge, and which takes no function (so
   // nothing it is given can bring one in). The type at the call itself
@@ -48,7 +51,7 @@ export function hoistInvariants(code: Code, info: Info, names: Names, within?: R
     if (f?.kind !== "ref") return false;
     const target = nodes[f.target];
     if (ownFlag(f.target)) return false;
-    if (target?.kind === "variant" || target?.kind === "field") return !defsOnly;
+    if (target?.kind === "variant" || target?.kind === "field") return !defsOnly && !operations.has(f.target);
     let own: Type | undefined;
     if (target?.kind === "builtin" && !defsOnly) own = SIGS[f.target]?.(new Subst());
     else if (target?.kind === "def") {
