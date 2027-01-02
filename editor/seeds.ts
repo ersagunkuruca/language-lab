@@ -22,6 +22,8 @@ import { pictureEntries } from "./pictureDraw.ts";
 import type { Doc, UI } from "./main.ts";
 
 export interface SeedHost {
+  // The program isn't run by itself (lastOpen.ts).
+  notRun(): boolean;
   doc(): Doc;
   ui: UI;
   pres(): Presentation;
@@ -59,6 +61,7 @@ export function seeds(host: SeedHost) {
   // A rename keeps the code but changes how the values read.
   const seeds = new WeakMap<Code, { names: Names; m: Map<Id, string[] | null> }>();
   function seeded(info: T.Info, def: Id): string[] | null {
+    if (host.notRun()) return null;
     let m = seeds.get(doc().code)?.names === pres().names ? seeds.get(doc().code)!.m : undefined;
     if (!m) seeds.set(doc().code, { names: pres().names, m: (m = new Map()) });
     if (!m.has(def)) m.set(def, seedOf(info, def));
@@ -261,6 +264,7 @@ export function seeds(host: SeedHost) {
   }
   const libSeeded = new WeakSet<T.Info>();
   function warmCalls(info: T.Info): void {
+    if (host.notRun()) return;
     const code = doc().code, main = defNamed("main"), body = main ? defBody(main) : undefined;
     // Without main's run, the code's arithmetic resolved (run.ts
     // resolvedFor), which the first trace or search would do (I189:

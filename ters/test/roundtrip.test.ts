@@ -16,7 +16,7 @@ import { infer } from "../src/lang/infer.ts";
 import { base, checkOptions, loadProgram } from "../src/lang/load.ts";
 import { pointsAt } from "../src/lang/modules.ts";
 import { showType } from "../src/lang/types.ts";
-import { fromFile, toFile } from "../src/files.ts";
+import { fromFile, toFile, type ProgramFile } from "../src/files.ts";
 
 const examples = readdirSync(join(root, "examples")).filter((d) => existsSync(join(root, "examples", d, "code.json")));
 const library = base({ nodes: {}, defs: [] });
@@ -66,4 +66,24 @@ test("every example saves and opens as the same program", () => {
       assert.equal(u && showType(u, opened.file.names), t && showType(t, p.pres.names), `${ex}: the type of ${p.pres.names[d] ?? d}`);
     }
   }
+});
+
+// What is beside the code came back short (I4078): what main should print,
+// how the text is laid out, the effects' order and what Decisions holds were
+// dropped when a file was opened.
+test("everything beside the code comes back from a file", () => {
+  const { code } = loadProgram(join(root, "examples", "sort")), [d, e] = code.defs.filter((x) => !library.nodes[x]);
+  const beside = {
+    names: { [d]: "a" }, descriptive: { [d]: "a long one" }, comments: { [d]: "why", program: "what" },
+    layout: {
+      at: { [`${d}/x`]: { x: 1, y: 2 } }, named: [d], wired: [d], inline: [d], folded: [d], unfolded: [e], tree: [d], order: [e], known: { [d]: [e] },
+      shape: { [d]: "hidden" }, size: { [`${d}/x`]: { w: 10, h: 20 } }, groups: { g: [d, e] },
+    } satisfies Required<ProgramFile["layout"]>,
+    examples: { [d]: ["1"], [e]: [{ inputs: ["1"], answer: "2" }, { inputs: [], main: { arguments: [], input: "", files: {}, printed: ["hello"], errors: [], exit: 0 } }] },
+    signatures: {}, hints: { [d]: { form: "infix" } }, held: { [d]: "tree" },
+  };
+  const r = fromFile(toFile({ title: "t", typed: true, code, ...beside }, library), () => library);
+  assert.ok(!("error" in r), "error" in r ? r.error : "");
+  if ("error" in r) return;
+  for (const k of Object.keys(beside) as (keyof typeof beside)[]) assert.deepEqual(r.file[k], beside[k], k);
 });

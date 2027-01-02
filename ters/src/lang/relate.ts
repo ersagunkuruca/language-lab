@@ -1808,7 +1808,6 @@ export function interpreter(given: Code, opts: Options = {}) {
   const fractionLess = lessNode?.kind === "def" ? lessNode.body : undefined;
   // mod at a fraction and at an Int (L326): their lambdas.
   const bodyOf = (name: string) => { const d = preludeDef(name), n = d ? nodes[d] : undefined; return n?.kind === "def" ? n.body : undefined; };
-  const fractionMod = bodyOf("mod of fractions"), intMod = bodyOf("mod of ints");
   // Whether a function is a comparison of its two inputs: a number's <, or
   // that with its inputs turned round or under not, as >, <= and >= are.
   // Each type's copy of those is its own, so it is known by what it does.
@@ -1827,21 +1826,10 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
     return is;
   };
-  // reverse (L333): its lambda.
   const reverseDef = bodyOf("reverse");
-  // reverse onto (L413): its lambda.
-  const reverseOntoDef = bodyOf("reverse onto");
   // sort (L334): its lambda.
   const sortDef = bodyOf("sort");
   const sortByDef = bodyOf("sort by");
-  // repeated (L335): its lambda.
-  const repeatedDef = bodyOf("repeated");
-  // after prefix (L341): its lambda.
-  const afterPrefixDef = bodyOf("after prefix");
-  // keep (L359d): its lambda.
-  const keepDef = bodyOf("keep");
-  // flat map (L359b): its lambda.
-  const flatMapDef = bodyOf("flat map");
   // flatten (L391): its lambda.
   const flattenDef = bodyOf("flatten");
   // length (L359a): its lambda.
@@ -1866,8 +1854,6 @@ export function interpreter(given: Code, opts: Options = {}) {
   const hasItemDef = bodyOf("has item");
   // is digit and is letter (L355), with the characters each holds of.
   const kinds: [unknown, string][] = [[bodyOf("is digit"), "0123456789"], [bodyOf("is letter"), "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]];
-  // starts with and ends with (L347): their lambdas.
-  const startsWithDef = bodyOf("starts with"), endsWithDef = bodyOf("ends with");
   // A text of a library type and its reader (L371): their lambdas, and
   // which texts the reader takes (it stops the program on any other).
   // The same for a number of one (L373): a time's seconds from midnight
@@ -1929,8 +1915,6 @@ export function interpreter(given: Code, opts: Options = {}) {
   }];
   // padded start and padded end (L369): their lambdas.
   const paddedDefs = [bodyOf("padded start"), bodyOf("padded end")];
-  // contains text (L366): its lambda.
-  const containsTextDef = bodyOf("contains text");
   // map size and set size (L362): their lambdas.
   const mapSizeDef = bodyOf("map size"), setSizeDef = bodyOf("set size");
   const asSetDef = bodyOf("as set");
@@ -1968,15 +1952,6 @@ export function interpreter(given: Code, opts: Options = {}) {
   // so none here).
   const decimalsDefs: [Id | null | undefined, Id | null | undefined][] = [[bodyOf("show decimals of fraction"), bodyOf("read fraction")],
     [bodyOf("show decimals of algebraic"), bodyOf("read algebraic")], [bodyOf("show decimals"), null]];
-  // whole part at an exact fraction and at an Algebraic (L351): their
-  // lambdas, and the fraction a whole number is.
-  const dividedOr = bodyOf("divided or");
-  // merge maps (L387): its lambda.
-  const mergeMapsDef = bodyOf("merge maps");
-  // transposed (L390): its lambda.
-  const transposedDef = bodyOf("transposed");
-  // add item (L388): its lambda.
-  const addItemDef = bodyOf("add item");
   // instant at (L386): its lambda, and the makers of its date and time.
   const dateYearDef = bodyOf("date year");
   // json printed and json read (L381): their lambdas.
@@ -1985,8 +1960,6 @@ export function interpreter(given: Code, opts: Options = {}) {
   const wholeOfFraction = bodyOf("whole part of fraction"), wholeOfAlgebraic = bodyOf("whole part of algebraic");
   // copies (L340): its lambda.
   const copiesDef = bodyOf("copies");
-  // copies onto (L412): its lambda.
-  const copiesOntoDef = bodyOf("copies onto");
   // Rational's case (L207f2), so this file names no number type of the
   // library's.
   const ratio = fractionCase(code)?.variant;
@@ -1997,6 +1970,12 @@ export function interpreter(given: Code, opts: Options = {}) {
     const d = preludeDef(name), n = d ? nodes[d] : undefined;
     if (n?.kind === "def" && n.body) grammarOps.set(n.body, name);
   }
+  // The library functions with a rule here, by their lambdas.
+  const ruled = new Map([
+    "mod of fractions", "mod of ints", "reverse", "reverse onto", "repeated", "after prefix", "keep", "flat map", "flatten", "length", "zipped",
+    "as map", "contains text", "as set", "divided or", "merge maps", "transposed", "add item", "copies", "copies onto", "item at", "replace at",
+    "take", "drop", "starts with", "ends with", "map size", "set size"
+  ].flatMap((n): [Id, string][] => { const b = bodyOf(n); return b ? [[b, n]] : []; }));
   const isRecursive = (lambda: Id) => {
     if (!recursive.has(lambda)) {
       const def = code.defs.find((d) => (nodes[d] as NodeOf<"def">).body === lambda);
@@ -2770,6 +2749,8 @@ export function interpreter(given: Code, opts: Options = {}) {
     }
     if (typeof f !== "object" || isData(f)) throw new NotInvertible("calling something that isn't a function");
     if (f.k === "outside") throw new OutsideFunction("this function came from outside the program, so it can't be looked inside");
+    const rule = f.k === "closure" && !f.gradient ? ruled.get(f.lambda) : undefined;
+    const own = f as Closure, usual: Goal = rule === undefined ? succeed : called(own);
     if (f.k === "closure" && f.gradient) {
       const g = f;
       return wait({
@@ -2848,8 +2829,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // known and the list's not, the list is the answer turned round. Run
     // as its own code the search found that and then tried every longer
     // list, with no end: all(inverse(reverse, [1, 2, 3])) never came back.
-    if (f.k === "closure" && f.lambda === reverseDef && reverseDef !== undefined && args.length === 1) {
-      const usual = called(f);
+    if (rule === "reverse") {
       return (s) => {
         const answer = spine(args[0], s) ? null : spine(out, s);
         return answer ? eq(args[0], list(answer.reverse()))(s) : usual(s);
@@ -2860,8 +2840,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // answer is tried, the shortest list first. Run as its own code with
     // the list not known it tried every longer list without end
     // (reverse onto(x, [9]) = [5, 1, 9]).
-    if (f.k === "closure" && f.lambda === reverseOntoDef && reverseOntoDef !== undefined && args.length === 2) {
-      const usual = called(f);
+    if (rule === "reverse onto") {
       return (s) => {
         const answer = spine(args[0], s) ? null : spine(out, s);
         if (!answer) return usual(s);
@@ -2874,8 +2853,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // answer's next item, or dropped, where the test gives false. As its
     // own code it listed nothing: keep([x], (y) => y) = [true] waited
     // for the list.
-    if (f.k === "closure" && f.lambda === keepDef && keepDef !== undefined && args.length === 2) {
-      const usual = called(f);
+    if (rule === "keep") {
       return (s) => {
         const xs = spine(args[0], s);
         if (!xs) return usual(s);
@@ -2904,8 +2882,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // is made then, as length is from a shape (L359a). As its own code
     // it waited for every item, and what read the answer was searched
     // with no end: `sum(flatten([[1, x], [3, 4]])) = 10`.
-    if (f.k === "closure" && f.lambda === flattenDef && !!flattenDef && args.length === 1) {
-      const usual = called(f);
+    if (rule === "flatten") {
       const items = (s: State): Term[] | null => {
         const lists = spine(args[0], s)?.map((l) => spine(l, s));
         return lists?.every((l) => l !== null) ? lists.flat() : null;
@@ -2920,8 +2897,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // each run what the function gives for its item, the shorter first
     // runs first. As its own code it never ended: flatten was searched
     // for a list of lists before map had given that list its length.
-    if (f.k === "closure" && f.lambda === flatMapDef && flatMapDef !== undefined && args.length === 2) {
-      const usual = called(f);
+    if (rule === "flat map") {
       return (s) => {
         const xs = known(args[0], s) ? null : spine(args[0], s), ys = xs && spine(out, s), fn = walk(args[1], s);
         if (!xs || !ys || fn instanceof LVar) return usual(s);
@@ -2940,8 +2916,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // is known. `sum([x, 2]) + length([x, 2]) = 7` listed nothing: length
     // waited for x. With the answer known and the list not, the list is
     // that many unknown items (L389).
-    if (f.k === "closure" && f.lambda === lengthDef && lengthDef !== undefined && args.length === 1) {
-      const usual = called(f);
+    if (rule === "length") {
       const count = (s: State) => spine(args[0], s)?.length ?? null;
       return wait({
         k: "later", text: "length", on: [args[0], out], ready: (s) => count(s) !== null || known(out, s),
@@ -3010,8 +2985,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // (repeated(x, 2) = "abab" is "ab"); and how many times a known text
     // makes the answer is their lengths' quotient, when it does. Run as
     // its own code it listed nothing: the parts join only once known.
-    if (f.k === "closure" && f.lambda === repeatedDef && repeatedDef !== undefined && args.length === 2) {
-      const usual = called(f);
+    if (rule === "repeated") {
       return (s) => {
         const t = walk(args[0], s), n = walk(args[1], s), o = walk(out, s);
         const whole = (v: unknown): v is Int => typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint";
@@ -3036,8 +3010,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // each item the one copied (checked by running it). No items is 0 and
     // every negative, the nearer to 0 first, as a range's are (L336). Run
     // as its own code the search counted down from an unknown with no end.
-    if (f.k === "closure" && f.lambda === copiesDef && copiesDef !== undefined && args.length === 2) {
-      const usual = called(f);
+    if (rule === "copies") {
       const go: Goal = (s) => {
         if (!(walk(args[0], s) instanceof LVar)) return usual(s);
         // Neither the count nor the list there (L395b): it waits for one.
@@ -3057,8 +3030,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // list it went onto), then the negatives, which put nothing on, the
     // nearer to 0 first. Run as its own code it counted down from the
     // unknown without end (copies onto(x, 7, [1]) = [7, 7, 1]).
-    if (f.k === "closure" && f.lambda === copiesOntoDef && copiesOntoDef !== undefined && args.length === 3) {
-      const usual = called(f);
+    if (rule === "copies onto") {
       const go: Goal = (s) => {
         if (!(walk(args[0], s) instanceof LVar)) return usual(s);
         if (walk(out, s) instanceof LVar) return wait({ k: "later", text: "copies onto", on: [args[0], out], ready: (st) => !(walk(args[0], st) instanceof LVar) || !(walk(out, st) instanceof LVar), then: go })(s);
@@ -3073,8 +3045,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // the answer; and the prefix of a known text is what stands before the
     // answer at its end, none when it doesn't end so. Run as its own code
     // it listed nothing: starts with waited for the text.
-    if (f.k === "closure" && f.lambda === afterPrefixDef && afterPrefixDef !== undefined && args.length === 2) {
-      const usual = called(f);
+    if (rule === "after prefix") {
       return (s) => {
         const t = walk(args[0], s), p = walk(args[1], s), o = walk(out, s);
         if (typeof o !== "string") return usual(s);
@@ -3092,8 +3063,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // replace at the same (L356): each place of the list in turn, kept
     // where putting the item there gives the answer; then the places
     // outside it, which leave the list as it was.
-    if (f.k === "closure" && (f.lambda === itemAtDef || f.lambda === replaceAtDef) && f.lambda !== undefined && args.length === 3) {
-      const usual = called(f);
+    if (rule === "item at" || rule === "replace at") {
       return (s) => {
         if (!(walk(args[1], s) instanceof LVar)) return usual(s);
         const length = spine(args[0], s)?.length;
@@ -3110,8 +3080,8 @@ export function interpreter(given: Code, opts: Options = {}) {
     // the nearer first and PERIODS of them, as a periodic family's are.
     // Each is checked by running it. Run as their own code they listed
     // nothing: the comparison waited for the count.
-    if (f.k === "closure" && (f.lambda === takeDef || f.lambda === dropDef) && f.lambda !== undefined && args.length === 2) {
-      const usual = called(f), taking = f.lambda === takeDef;
+    if (rule === "take" || rule === "drop") {
+      const taking = rule === "take";
       return (s) => {
         if (!(walk(args[1], s) instanceof LVar)) return usual(s);
         const all = spine(args[0], s)?.length ?? null, left = spine(out, s)?.length ?? null;
@@ -3142,8 +3112,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // is listed). Checked by running it. Run as its own code the second
     // list, unknown, was left open past the first one's end, and nothing
     // was listed, where the first list unknown gave its answer.
-    if (f.k === "closure" && f.lambda === zippedDef && zippedDef !== undefined && args.length === 2) {
-      const usual = called(f);
+    if (rule === "zipped") {
       return (s) => {
         const side = walk(args[0], s) instanceof LVar ? 0 : walk(args[1], s) instanceof LVar ? 1 : -1;
         if (side < 0) return usual(s);
@@ -3157,8 +3126,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // then under each later key, and the list checked by making its map.
     // As its own code it never ended. (A list not known at all has no
     // end of answers, a key any number of times, and is left to it.)
-    if (f.k === "closure" && f.lambda === asMapDef && asMapDef !== undefined && args.length === 1) {
-      const usual = called(f);
+    if (rule === "as map") {
       const go: Goal = (s) => {
         const m = walk(out, s);
         // Neither the list nor the map known yet: it waits for one (the
@@ -3171,7 +3139,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           const pairs = given.map((t) => walk(t, s));
           if (given.length && pairs.every((p) => isData(p) && p.tag === PAIR_V && known(p.fields[0] as Term, s))) {
             const placed = list(pairs.map((p, i) => dataT(PAIR_V, [(p as DataT).fields[0] as Term, norm(BigInt(i)) as Term])));
-            const made = forward(f, [placed], s);
+            const made = forward(own, [placed], s);
             if (made?.length === 1) {
               const put = (t: Term): Term => {
                 const w = walk(t, s);
@@ -3192,7 +3160,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           if (given.length && open.length > 0 && open.length <= 3 && pairs.every((p) => isData(p) && p.tag === PAIR_V && (known(p.fields[0] as Term, s) || walk(p.fields[0] as Term, s) instanceof LVar))) {
             const at = pairs.map((p, i) => [p as DataT, i] as const);
             const placed = list(at.filter(([p]) => known(p.fields[0] as Term, s)).map(([p, i]) => dataT(PAIR_V, [p.fields[0] as Term, norm(BigInt(i)) as Term])));
-            const made = forward(f, [placed], s), base = made?.length === 1 ? fromValue(made[0]) : undefined;
+            const made = forward(own, [placed], s), base = made?.length === 1 ? fromValue(made[0]) : undefined;
             if (base && isData(base) && base.tag === MAP_V) {
               // Each entry: its key, and which tuple's value it holds.
               const first: [Term, number][] = [];
@@ -3261,8 +3229,8 @@ export function interpreter(given: Code, opts: Options = {}) {
     // code they listed nothing: the part's length waited for the part.
     // (What a text doesn't start with is everything else, and stays
     // unlisted.)
-    if (f.k === "closure" && (f.lambda === startsWithDef || f.lambda === endsWithDef) && f.lambda !== undefined && args.length === 2) {
-      const usual = called(f), starts = f.lambda === startsWithDef;
+    if (rule === "starts with" || rule === "ends with") {
+      const starts = rule === "starts with";
       return (s) => {
         const t = walk(args[0], s), o = walk(out, s), part = walk(args[1], s);
         // The text not known and the part known: the text is the part and
@@ -3354,8 +3322,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // all of it, and those as long in the order they start. Run as its own
     // code it listed nothing: find waited for the part. (What a text
     // doesn't contain is everything else, and stays unlisted.)
-    if (f.k === "closure" && f.lambda === containsTextDef && containsTextDef !== undefined && args.length === 2) {
-      const usual = called(f);
+    if (rule === "contains text") {
       return (s) => {
         const t = walk(args[0], s), o = walk(out, s);
         if (typeof t !== "string" || !(walk(args[1], s) instanceof LVar) || !isData(o) || o.tag !== TRUE) return usual(s);
@@ -3407,8 +3374,8 @@ export function interpreter(given: Code, opts: Options = {}) {
     // map of any keys has it, and they stay unlisted). Run as their own
     // code the search made longer and longer maps of unknowns, with no
     // end.
-    if (f.k === "closure" && (f.lambda === mapSizeDef || f.lambda === setSizeDef) && f.lambda !== undefined && args.length === 1) {
-      const usual = called(f), tag = f.lambda === mapSizeDef ? MAP_V : SET_V;
+    if (rule === "map size" || rule === "set size") {
+      const tag = rule === "map size" ? MAP_V : SET_V;
       const go: Goal = (s) => {
         const held = walk(args[0], s);
         if (!(held instanceof LVar)) {
@@ -3427,8 +3394,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // as set of a list not all known, its set not known either, waits
     // for one of them (L363), as as map does: the search for both has no
     // end.
-    if (f.k === "closure" && f.lambda === asSetDef && asSetDef !== undefined && args.length === 1) {
-      const usual = called(f);
+    if (rule === "as set") {
       // Its list there in shape, with up to three items not known
       // (L364): the set is made once for each place an unknown item can
       // fall among the others (the same as one of them, or in a gap), each
@@ -3444,7 +3410,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           else return undefined;
         }
         if (!open.length || open.length > 3) return undefined;
-        const made = forward(f, [list(have)], s);
+        const made = forward(own, [list(have)], s);
         const base = made?.length === 1 ? fromValue(made[0]) : undefined;
         if (!base || !isData(base) || base.tag !== SET_V) return undefined;
         const sorted: Term[] = [];
@@ -3480,8 +3446,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // it gives the answer. So the set as it was lists every item of it,
     // where as its own code it listed nothing (the comparisons waited for
     // the item), and a set one larger lists the new one, as before.
-    if (f.k === "closure" && f.lambda === addItemDef && !!addItemDef && args.length === 2) {
-      const usual = called(f);
+    if (rule === "add item") {
       const go: Goal = (s) => {
         const o = walk(out, s);
         // The item not known, nor all of the answer: it waits for one. As
@@ -3512,13 +3477,12 @@ export function interpreter(given: Code, opts: Options = {}) {
     // forwards, and until the matrix or the answer is there it waits. As
     // its own code it never ended: the items were taken and dropped from a
     // list of every length.
-    if (f.k === "closure" && f.lambda === transposedDef && !!transposedDef && args.length === 1) {
-      const usual = called(f);
+    if (rule === "transposed") {
       return wait({
         k: "later", text: "transposed", on: [args[0], out], ready: (s) => !(walk(args[0], s) instanceof LVar) || known(out, s),
         then: (s) => {
           if (known(args[0], s) || !known(out, s)) return usual(s);
-          const made = forward(f, [deep(out, s)], s);
+          const made = forward(own, [deep(out, s)], s);
           return made?.length === 1 ? eq(args[0], fromValue(made[0]))(s) : null;
         },
       });
@@ -3529,8 +3493,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // first and the answer; from those the second map is the answer's
     // entries the first hasn't got, with or without each entry they share,
     // the fewest first, each checked by merging.
-    if (f.k === "closure" && f.lambda === mergeMapsDef && !!mergeMapsDef && args.length === 2) {
-      const usual = called(f);
+    if (rule === "merge maps") {
       const go: Goal = (s) => {
         if (!(walk(args[1], s) instanceof LVar)) return usual(s);
         if (!known(args[0], s) || !known(out, s)) return wait({ k: "later", text: "merge maps", on: [args[0], args[1], out], ready: (st) => !(walk(args[1], st) instanceof LVar) || (known(args[0], st) && known(out, st)), then: go })(s);
@@ -3720,15 +3683,15 @@ export function interpreter(given: Code, opts: Options = {}) {
     // a / b the answer, or b 0 where the answer is the otherwise, each
     // checked by running it. Its body is a first over the division, which waits
     // for b, so `divided or(6, x, 0) = 2` listed nothing.
-    if (f.k === "closure" && f.lambda === dividedOr && dividedOr !== undefined && args.length === 3) {
-      const usual = called(f), found = conj(disj(builtin(B.div, [args[0], args[1]], out), eq(args[1], 0)), usual);
+    if (rule === "divided or") {
+      const found = conj(disj(builtin(B.div, [args[0], args[1]], out), eq(args[1], 0)), usual);
       return wait({
         k: "later", text: "divided or", on: [args[1], args[0], out], ready: (s) => (known(args[0], s) ? known(args[1], s) || known(out, s) : known(args[1], s) && known(out, s)),
         then: (s) => (known(args[0], s) && known(args[1], s) ? usual(s) : found(s)),
       });
     }
-    if (f.k === "closure" && f.lambda === intMod && intMod !== undefined && args.length === 2) {
-      const usual = called(f), nearest = builtin(INT_OPS.remainder, args, out, false);
+    if (rule === "mod of ints") {
+      const nearest = builtin(INT_OPS.remainder, args, out, false);
       return (s) => {
         const int = (t: Term) => { const v = walk(t, s); return typeof v === "number" ? Number.isInteger(v) : typeof v === "bigint"; };
         // The answer unknown too is remainder's (I421): bounded to the
@@ -3737,8 +3700,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         return walk(args[0], s) instanceof LVar && int(args[1]) && BigInt(by as Int) !== 0n ? nearest(s) : usual(s);
       };
     }
-    if (f.k === "closure" && f.lambda === fractionMod && fractionMod !== undefined && args.length === 2) {
-      const usual = called(f);
+    if (rule === "mod of fractions") {
       return (s) => {
         const value = (t: Term): [bigint, bigint] | undefined => { const g = ground(t, s); return isData(g) && g.tag === ratio ? [BigInt(g.fields[0] as Int), BigInt(g.fields[1] as Int)] : undefined; };
         const by = value(args[1]), o = value(out);

@@ -18,7 +18,7 @@ export function windowsAppFolder(title: string, c: string, sound?: AppSound, bak
   const exe = `${title.replace(/["$`\\/:*?<>|%]/g, "").trim() || "page"}.exe`;
   // Built as the command line's native programs are (main.ts "native"),
   // with Windows' own drawing and text; -mwindows, a window and no console.
-  const flags = `-std=c99 -O2 -ffp-contract=off -fwrapv -w -pthread -static -Wl,--stack,0x40000000 -mwindows`;
+  const flags = `-std=c99 -O2 -ffp-contract=off -fwrapv -fno-math-errno --param max-inline-insns-auto=30 -w -pthread -static -Wl,--stack,0x40000000 -mwindows`;
   // A canvas's frames on the GPU (G29f4, GPU-DESKTOP.md): gpu.c (c-gpu.ts)
   // on wgpu-native's DLL, which the build fetches, over Direct3D 12.
   // The DLL names itself wgpu_native.dll, so it is kept by that name.

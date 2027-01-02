@@ -115,6 +115,7 @@ const exampleStart = `<script type="application/json" id="lab-example-files">${J
   const files = ${JSON.stringify(files)}, folders = ${JSON.stringify(folders)}, checks = ${JSON.stringify(exampleChecks)};
   const want = [${JSON.stringify(first)}, "numbers"];
   try { const m = /^\\{"current":("(?:[^"\\\\]|\\\\.)*")/.exec((localStorage.getItem("projectional-editor-v5") ?? "").slice(0, 400)); if (m) want.push(JSON.parse(m[1])); } catch {}
+  try { const at = JSON.parse(localStorage.getItem("projectional-editor-v5-open") ?? "null"); if (at) want.push(at.program); } catch {}
   const asked = new URLSearchParams(location.search).get("program"); if (asked) want.push(asked);
   self.labExamples = {}; self.labExample = (f, t) => { self.labExamples[f] = t; };
   self.labExampleKept = {}; self.labExampleKeptBy = {}; self.labExampleChecks = (b, p, k) => { self.labExampleKeptBy[p] = k; Object.assign(self.labExampleKept, k); };

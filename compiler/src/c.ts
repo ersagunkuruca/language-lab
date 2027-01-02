@@ -83,12 +83,18 @@ import { notesC, WHY_C, type Notes } from "./allocations.ts";
 import { gpuDraws, type DrawSite, type Leaf } from "./gpu-draws.ts";
 import { found } from "./sexpr.ts";
 
-// What a C compiler needs to keep the evaluator's numbers. -fwrapv: fdlibm
-// shifts signed ints past their top bit (pow's test for an odd exponent).
 // The most nodes a lending function calling nothing of the program's has
 // to be marked inline (C317).
 const SMALL_LEAF = 40;
-export const CFLAGS = ["-std=c99", "-O2", "-ffp-contract=off", "-fwrapv"];
+// What a C compiler needs to keep the evaluator's numbers. -fwrapv: fdlibm
+// shifts signed ints past their top bit (pow's test for an odd exponent).
+// Two that change no answer (I3044): nothing reads the errno a math
+// function sets, and told so, cc calls exp once where a gradient has it
+// three times; and GCC puts a function of 30 steps where it is called, as
+// at -O3, and not only one of 15. Glider's motes passed a record through
+// memory twice each, which stalled on reading back what it had just
+// written: 5 times as slow. Clang takes --param and does nothing with it.
+export const CFLAGS = ["-std=c99", "-O2", "-ffp-contract=off", "-fwrapv", "-fno-math-errno", "--param", "max-inline-insns-auto=30"];
 
 // and, or: both sides, as WebAssembly's i32.and (a side may hold cells
 // its call owns, which skipping it would leak), on Bools that are 0 or 1.

@@ -438,7 +438,7 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     // A big frame counts for more (C339): housefit's pass back, 88 locals
     // 1008 calls deep, ran out of Node's stack under DEPTH plain calls.
     const w = 1 + (f.locals.length >> 5), up = w === 1 ? "depth++" : `depth += ${w}`, down = w === 1 ? "depth--" : `depth -= ${w}`;
-    return [`function ${names[i]}(${ps}) {\n  ${calm.has(i) ? `if (depth > ${DEPTH}) {\n    if (lifts >= ${LIFTS}) return R.drive(${gens[i]}(${ps}));\n    const d = depth;\n    depth = ${DEPTH - SLACK};\n    lifts++;\n    try { return ${names[i]}$b(${ps}); } finally { depth = d; lifts--; }\n  }` : `if (depth > ${DEPTH}) return R.drive(${gens[i]}(${ps}));`}\n  ${up};\n  const r = ${names[i]}$b(${ps});\n  ${down};\n  return r;\n}`, plain, ...plainCopy(), func(f, i, deep.get(i)!)];
+    return [`function ${names[i]}(${ps}) {\n  ${calm.has(i) ? `if (depth > most) {\n    if (lifts >= ${LIFTS}) return drive$(${gens[i]}(${ps}));\n    const d = depth;\n    depth = most - ${SLACK};\n    lifts++;\n    try { return ${names[i]}$b(${ps}); } finally { depth = d; lifts--; }\n  }` : `if (depth > most) return drive$(${gens[i]}(${ps}));`}\n  ${up};\n  const r = ${names[i]}$b(${ps});\n  ${down};\n  return r;\n}`, plain, ...plainCopy(), func(f, i, deep.get(i)!)];
   });
   const text = parts.flat();
   const printed = (i: number) => !only || only.has(i);
@@ -468,7 +468,9 @@ export function emitCoreJs(ir: CoreIR, only?: Set<number>): { js: string; names:
     ...(ir.funcs.some((f) => stateUsed(f.body)) ? ["let state$ = null;"] : []),
     // Plain calls of functions with a heap copy on JavaScript's stack now,
     // and the heap runs (R.drive) that gave them room again (LIFTS).
+    // How deep they may go: further in a heap run than before one (ROOM).
     "let depth = 0, lifts = 0;",
+    ...(deep.size ? [`let most = ${DEPTH};`, `const drive$ = (g) => { const m = most; most = ${DEPTH + ROOM}; try { return R.drive(g); } finally { most = m; } };`] : []),
     // What an array read asks its array to be, and the buffer it reads
     // (`ver.cur`, or `buf` when another version has it): by the names
     // here, as asking R and a getter at each read was a fifth of Typeset.
@@ -1528,7 +1530,12 @@ function zero(t: LType, made: (variant: Id, xs: string[]) => string): string {
   return "null";
 }
 
-const DEPTH = 1000;
+// How many plain calls deep before a call is a heap run, and how many more
+// inside one (I3045): what the run calls has that room, so it runs plainly,
+// while the run's own frames are off the stack. Without it, every function
+// marks' line loop called once it was a thousand deep, each parser and each
+// rest, was a heap run of its own, for the rest of the document.
+const DEPTH = 1000, ROOM = 250;
 // A function that reaches no handling, perform or world operation
 // (deepFuncs' `quiet`), called past DEPTH, runs plainly with SLACK more
 // calls of room (I752b), as long as no more than LIFTS such runs are
