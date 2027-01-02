@@ -44,7 +44,9 @@ interface Closed {
   answered: Id[];
   spread: Id[];
   reshape: [Id, { size: number; tupled: boolean }][];
-  wanted: { t: Type; iface: Id; at: Id }[];
+  // `literal`: only a number written there asks it (Nat, L249b), lost here
+  // until I2096: `match 3; zero → …` was refused at the second edit after it.
+  wanted: { t: Type; iface: Id; at: Id; literal?: boolean }[];
   // What the checker knows of each variable.
   plain: number[];
   numbers: number[];
@@ -52,6 +54,7 @@ interface Closed {
   fractional: number[];
   whole: number[];
   decimal: number[];
+  literal?: number[];
   noWorld: number[];
   needs: [number, Id, Id][];
   subs: { from: Row; to: Row; at?: Id }[];
@@ -336,10 +339,11 @@ export class CheckCache {
         for (const v of c.fractional) s.fractional.add(o.v(v));
         for (const v of c.whole) s.whole.add(o.v(v));
         for (const v of c.decimal ?? []) s.decimal.add(o.v(v));
+        for (const v of c.literal ?? []) s.literal.add(o.v(v));
         for (const v of c.noWorld) s.noWorld.add(o.v(v));
         for (const [v, i, at] of c.needs) { const m = s.needs.get(o.v(v)) ?? new Map<Id, Id>(); m.set(i, at); s.needs.set(o.v(v), m); }
         for (const x of c.subs) s.subs.push({ from: o.row(x.from), to: o.row(x.to), ...(x.at !== undefined ? { at: x.at } : {}) });
-        for (const w of c.wanted) s.wanted.push({ t: o.type(w.t), iface: w.iface, at: w.at });
+        for (const w of c.wanted) s.wanted.push({ ...w, t: o.type(w.t) });
         for (const e of c.effectsAt ?? []) s.effectsAt.push({ t: o.type(e.t), iface: e.iface, field: e.field, row: o.row(e.row), at: e.at });
         for (const [d, sc] of c.schemes) info.schemes.set(d, o.scheme(sc));
         for (const d of c.divergent) info.divergent.add(d);
@@ -442,8 +446,8 @@ export class CheckCache {
             answered: ids.filter((id) => (info.answered as Set<Id> | undefined)?.has(id) && !named?.answered?.has(id)),
             spread: ids.filter((id) => (info.spread as Set<Id> | undefined)?.has(id) && !named?.spread?.has(id)),
             reshape: mine(own(info.reshape)),
-            wanted: s.wanted.slice(m.from, m.to).map((w) => ({ t: cl.type(w.t), iface: w.iface, at: w.at })),
-            plain: [], numbers: [], arith: [], fractional: [], whole: [], decimal: [], noWorld: [], needs: [], subs: [],
+            wanted: s.wanted.slice(m.from, m.to).map((w) => ({ ...w, t: cl.type(w.t) })),
+            plain: [], numbers: [], arith: [], fractional: [], whole: [], decimal: [], literal: [], noWorld: [], needs: [], subs: [],
           };
           const bodies = read.get(i);
           if (bodies?.size) c.bodies = [...bodies].sort().map((d) => [d, spelled(defText(code, d))]);
@@ -463,6 +467,7 @@ export class CheckCache {
             if (s.fractional.has(old)) c.fractional.push(k);
             if (s.whole.has(old)) c.whole.push(k);
             if (s.decimal.has(old)) c.decimal.push(k);
+            if (s.literal.has(old)) c.literal!.push(k);
             if (s.noWorld.has(old)) c.noWorld.push(k);
             for (const [iface, at] of s.needs.get(old) ?? []) c.needs.push([k, iface, at]);
           }
