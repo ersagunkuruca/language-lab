@@ -4529,6 +4529,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     return false;
   }
 
+  // A Float64 compared: named and finite, or the program stops. A shader's
+  // is the GPU's own (SPEC §10.3).
+  const used = (f: SFunc, x: SExpr, body: (l: SExpr) => SExpr): SExpr => (opts.shader ? body(x) : held(f, fin(f, x), body));
   // equal on values of type t, by the evaluator's rule (run.ts equal).
   function same(x: SExpr, y: SExpr, t: LType, f: SFunc, tail: boolean): SExpr {
     if (t === "i32") return { k: "op", op: "beq", args: [x, y] };
@@ -4541,8 +4544,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     if (t === "host") throw new Refused("compares a cell, which isn't lowered");
     if (t === "i64") throw new Error("a machine word is made after lowering (machine-words.ts)");
     if (t !== "f64") return { k: "call", fn: equality(t), args: [x, y], tail };
-    // Two Float64s exactly (run.ts sameNumber, L197).
-    return { k: "op", op: "equal", args: [x, y] };
+    // Two Float64s exactly (run.ts sameNumber, L197), each used here, so an
+    // overflow stops inside a list, a tuple or a record as alone (I2095).
+    // Equal ones are one number, checked once.
+    if (opts.shader) return { k: "op", op: "equal", args: [x, y] };
+    const bool = (v: boolean): SExpr => ({ k: "bool", v });
+    return held(f, x, (lx) => held(f, y, (ly) => ({ k: "if", cond: op("equal", lx, ly), then: used(f, lx, () => bool(true)), else: used(f, lx, () => used(f, ly, () => bool(false))), t: "i32" })));
   }
   // compare's order (run.ts compareValues) as −1, 0 or 1: numbers by
   // value (exactly), Bools and cases in the order their type declares them, text by
@@ -4552,10 +4559,12 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const pick = (eq: SExpr, lt: SExpr): SExpr => ({ k: "if", cond: eq, then: num(0), else: { k: "if", cond: lt, then: num(-1), else: num(1), t: "f64" }, t: "f64" });
     if (isFn(t)) throw new Refused("compares functions");
     if (t === "f64") {
-      // Exactly, with NaN after every other Float64 (run.ts numberOrder).
+      // Exactly, and an overflow stops (I2095); in a shader NaN is after
+      // every other Float64 (run.ts numberOrder).
       const op = (o: Op, ...args: SExpr[]): SExpr => ({ k: "op", op: o, args });
       const nan = (e: SExpr) => op("not", op("equal", e, e));
-      return pick(op("or", op("equal", x, y), op("and", nan(x), nan(y))), op("or", op("less", x, y), op("and", nan(y), op("not", nan(x)))));
+      if (opts.shader) return pick(op("or", op("equal", x, y), op("and", nan(x), nan(y))), op("or", op("less", x, y), op("and", nan(y), op("not", nan(x)))));
+      return used(f, x, (lx) => used(f, y, (ly) => pick(op("equal", lx, ly), op("less", lx, ly))));
     }
     if (t === "i32") return pick({ k: "op", op: "beq", args: [x, y] }, { k: "op", op: "not", args: [x] });
     if (t === "int") return pick({ k: "rt", fn: "int.equal", args: [x, y] }, { k: "rt", fn: "int.less", args: [x, y] });

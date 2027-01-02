@@ -97,8 +97,9 @@ export function equal(a: Value, b: Value, same = sameNumber): boolean {
     if (typeof x === "number" && typeof y === "number") { if (!same(x, y)) return false; continue; }
     if (typeof x !== "object" || typeof y !== "object") { if (x !== y) return false; continue; }
     // The same value on both sides is equal to itself, whatever is inside
-    // (a cell written back with what it holds, C85).
-    if (x === y) continue;
+    // (a cell written back with what it holds, C85). Not where the program
+    // compares: an overflow inside stops, held once or twice (I2095).
+    if (x === y && same !== usedSameNumber) continue;
     // A list kept on the GPU (gpu-device.ts GpuItems, G13b): each tick's is
     // a new one, equal only to itself.
     if ((x as { onGpu?: boolean }).onGpu || (y as { onGpu?: boolean }).onGpu) return false;

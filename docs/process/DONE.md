@@ -3975,3 +3975,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2089 | `date text` writes a year past 9999 with a +, and `date read` takes it (dates.test.ts). | #4899 |
 | I2090 | LIBRARY.md says what modulus, magnitude, digits, queues, days in month, offset text and duration text do at their edges. | #4900 |
 | I2094 | Compiled `and` and `or` perform an effect answered later in their second side only when it is asked for (rests-pass.test.ts). | #4911 |
+| I2095 | Comparing lists, tuples, records or arrays that hold a Float64 overflow stops on every engine, as comparing the numbers does (finite.test.ts). | #4912 |
