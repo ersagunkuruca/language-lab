@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4056 | `words(show(read(count)))` in a page is read once and never changes, and only `words` said so. `text`'s comment in the library says it is the one that changes, and shows how | (this PR) |
+| I4060 | After an edit, ↑ Outer and Alt+↑ did nothing: the part a selected one is in was looked for among the library's nodes only, as an edited program is read as the one before it. Found by random edits on two builds that stopped agreeing. Now what a part is in is found after any edit. | (this PR) |
+| I4056 | `words(show(read(count)))` in a page is read once and never changes, and only `words` said so. `text`'s comment in the library says it is the one that changes, and shows how | #4894 |
 | I4055 | + New definition remembered the last kind made, so after a data type the next function typed in became a type. It starts as a function each time | #4893 |
 | I4054 | The Selected panel, and wherever a node is named, called an if a Match. It is an If | #4892 |
 | I4053 | `>`, `≥`, `≤`, greater and not equal found nothing in the list, though `x > 3` could be typed. They find `more than`, `at least`, `at most` and `□ ≠ □` | #4891 |

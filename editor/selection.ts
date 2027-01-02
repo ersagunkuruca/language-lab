@@ -3,7 +3,7 @@
 // click in the Blocks pane is on, and the menu for the selected part from
 // the keyboard. What it reads of the editor comes through
 // `SelectionHost`.
-import { isCall, isUse, layerOf, offLayer, scanningOnLayer, SCHEMA, type Code, type Id, type Node, nodeValues } from "../ters/src/model.ts";
+import { changedFromLayer, isCall, isUse, layerOf, SCHEMA, type Code, type Id, type Node, nodeValues } from "../ters/src/model.ts";
 import type { Presentation } from "../ters/src/presentation.ts";
 import * as T from "./typed.ts";
 import type { MenuTarget } from "./typedGraph.ts";
@@ -23,7 +23,9 @@ export function parentsOf(code: Code): { get(id: Id): Parent | undefined } {
   if (!lib) return parentsIn(code);
   let l = layered.get(code);
   if (l) return l;
-  const changed = scanningOnLayer(code, () => offLayer(code)) ?? new Set<Id>();
+  // An edit's program is read as the one before it changed, and still
+  // differs from the library by every node of its own (I4060).
+  const changed = changedFromLayer(code) ?? new Set<Id>();
   const under = parentsIn(lib), mine = parentsIn({ nodes: code.nodes, defs: [] }, changed);
   l = { get: (id) => mine.get(id) ?? (changed.has(under.get(id)?.parent ?? "") ? undefined : under.get(id)) };
   layered.set(code, l);
