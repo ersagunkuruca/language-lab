@@ -47,6 +47,9 @@ const programs: Program[] = [
   // it (I2094): it was performed always.
   { want: "(false, true) [1, 3]\n", effects: [["Note", "note(n: Int) returns Int, later"]], defs: [["noted", ["act"], "handle act()\n  note(n) with rest →\n    r = rest(n)\n    (r.first, cons(n, r.second))\n  done(v) → (v, [])"]], main: "{ r = noted(() => (note(1) = 2 and note(2) = 2, note(3) = 3 or note(4) = 4)); print(show(r.first) ++ \" \" ++ show(r.second)) }", passed: true },
   { want: "(true, false) [1, 2, 3, 4]\n", effects: [["Note", "note(n: Int) returns Int, later"]], defs: [["noted", ["act"], "handle act()\n  note(n) with rest →\n    r = rest(n)\n    (r.first, cons(n, r.second))\n  done(v) → (v, [])"]], main: "{ r = noted(() => (note(1) = 1 and note(2) = 2, note(3) = 1 or note(4) = 1)); print(show(r.first) ++ \" \" ++ show(r.second)) }", passed: true },
+  // Performed by what a backwards run is given (I2097), in port order;
+  // JavaScript said nothing handles it.
+  { want: "(-4, [1, 3, 2])\n", effects: [["Note", "note(n: Int) returns Int, later"]], defs: [["less both", ["a", "b", "c"], "a - b - c"], ["noted", ["act"], "handle act()\n  note(n) with rest →\n    r = rest(n)\n    (r.first, cons(n, r.second))\n  done(v) → (v, [])"]], main: "print(show(noted(() => less both(result = note(2), c = note(3), a = note(1)))))", passed: true },
 ];
 
 const runWasi = (dir: string, wasm: string) => {
