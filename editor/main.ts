@@ -818,7 +818,7 @@ function download(text: string, title: string): string {
 }
 
 function saveFile() {
-  const text = toFile({ title: titleOf(doc), typed: true, code: prog(), drafts: draftsOf(doc), names: doc.names.short, descriptive: doc.names.descriptive, comments: doc.comments, layout: doc.layout, examples: doc.examples ?? {}, signatures: doc.signatures ?? {}, ...(doc.modules ? { modules: doc.modules } : {}), ...(doc.store ? { store: doc.store } : {}) }, baseFor(doc.typed));
+  const text = toFile({ title: titleOf(doc), typed: true, code: prog(), drafts: draftsOf(doc), names: doc.names.short, descriptive: doc.names.descriptive, comments: doc.comments, layout: doc.layout, examples: doc.examples ?? {}, signatures: doc.signatures ?? {}, ...(Object.keys(doc.hints).length ? { hints: doc.hints } : {}), ...(doc.heldReps ? { held: doc.heldReps } : {}), ...(doc.modules ? { modules: doc.modules } : {}), ...(doc.store ? { store: doc.store } : {}) }, baseFor(doc.typed));
   ui.note = `Saved ${download(text, titleOf(doc))}`;
   ui.touched = [];
   render();
@@ -835,7 +835,7 @@ function openFile() {
     if ("error" in r) { ui.note = `Can't open ${f.name}: ${r.error}. Nothing changed.`; ui.refused = true; ui.touched = []; return render(); }
     const x = r.file;
     if (!x.typed) { ui.note = `Can't open ${f.name}: it's from before every program was typed, and its networks are gone. Nothing changed.`; ui.refused = true; ui.touched = []; return render(); }
-    addProgram({ opened: true, title: x.title, typed: x.typed, code: x.drafts ? join(r.code, x.drafts) : r.code, names: { short: x.names, descriptive: x.descriptive }, comments: x.comments, hints: {}, layout: x.layout, examples: x.examples, signatures: x.signatures, loose: x.drafts?.of, home: x.drafts?.home, ...(x.modules ? { modules: x.modules } : {}), ...(x.store ? { store: x.store } : {}) },
+    addProgram({ opened: true, title: x.title, typed: x.typed, code: x.drafts ? join(r.code, x.drafts) : r.code, names: { short: x.names, descriptive: x.descriptive }, comments: x.comments, hints: x.hints ?? {}, ...(x.held ? { heldReps: x.held } : {}), layout: x.layout as Layout, examples: x.examples, signatures: x.signatures, loose: x.drafts?.of, home: x.drafts?.home, ...(x.modules ? { modules: x.modules } : {}), ...(x.store ? { store: x.store } : {}) },
       `Opened ${f.name} as a program of your own. Edits are kept in this browser; Save file writes them out.`);
     // Newer versions of what it uses (E254): said, and moved on a click.
     const newer = upgrades();
