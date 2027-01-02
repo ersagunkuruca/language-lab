@@ -1110,15 +1110,15 @@ export function buildPrelude(): Module {
   k.define(floorOfAlgebraic, k.fn(["x"], (x) => algebraicWhole(k.call(wholeOfAlgebraic, x))));
   const decimalsOfAlgebraic = k.def("show decimals of algebraic");
   k.define(decimalsOfAlgebraic, k.fn(["x", "places"], (x, places) =>
-    k.let("scale", k.if(k.call(INT_OPS.less, k.int(0), places), k.call(S.first, k.thunk(() => k.call(INT_OPS.power, k.int(10), places)), k.thunk(() => k.int(1))), k.int(1)), (scale) =>
+    k.let("scale", k.if(k.call(INT_OPS.less, k.int(0), places), k.call(S.first, k.thunk(() => k.call(INT_OPS.power, k.int(10), places)), k.thunk(() => k.int(1))), k.int(1)), (scale) => k.let("unit", k.if(k.call(INT_OPS.less, places, k.int(0)), iPow(10, k.call(INT_OPS.neg, places)), k.int(1)), (unit) =>
       k.let("negative", k.call(ALGEBRAIC_OPS.less, x, algebraicWhole(k.int(0))), (negative) =>
-        k.let("steps", k.call(sizeWhole, k.call(ALGEBRAIC_OPS.add, k.call(ALGEBRAIC_OPS.mul, k.if(negative, k.call(ALGEBRAIC_OPS.neg, x), x), algebraicWhole(scale)), k.call(ALGEBRAIC_OPS.fraction, k.int(1), k.int(2)))), (m) =>
-          k.let("whole", k.call(S.first, k.thunk(() => k.call(INT_OPS.quotient, m, scale)), k.thunk(() => k.int(0))), (w) =>
+        k.let("steps", k.call(sizeWhole, k.call(ALGEBRAIC_OPS.add, k.call(ALGEBRAIC_OPS.mul, k.if(negative, k.call(ALGEBRAIC_OPS.neg, x), x), k.call(ALGEBRAIC_OPS.fraction, scale, unit)), k.call(ALGEBRAIC_OPS.fraction, k.int(1), k.int(2)))), (m) =>
+          k.let("whole", iTimes(k.call(S.first, k.thunk(() => k.call(INT_OPS.quotient, m, scale)), k.thunk(() => k.int(0))), unit), (w) =>
             k.let("text", k.if(k.call(INT_OPS.less, k.int(0), places),
               k.let("under one", k.call(INT_OPS.show, k.call(INT_OPS.add, scale, k.call(INT_OPS.sub, m, k.call(INT_OPS.mul, w, scale)))), (u) =>
                 k.call(S.concat, k.call(INT_OPS.show, w), k.call(S.concat, k.lit("."), k.call(TEXT_OPS.slice, u, k.int(1), k.call(TEXT_OPS.length, u))))),
               k.call(INT_OPS.show, w)), (text) =>
-              k.if(k.call(S.and, negative, k.call(INT_OPS.less, k.int(0), m)), k.call(S.concat, k.lit("-"), text), text))))))));
+              k.if(k.call(S.and, negative, k.call(INT_OPS.less, k.int(0), m)), k.call(S.concat, k.lit("-"), text), text)))))))));
   const modOfAlgebraic = k.def("mod of algebraics");
   k.define(modOfAlgebraic, k.fn(["a", "b"], (a, b) => k.call(ALGEBRAIC_OPS.sub, a, k.call(ALGEBRAIC_OPS.mul, b, k.call(floorOfAlgebraic, k.call(ALGEBRAIC_OPS.divide, a, b))))));
   divisions.push(sizeWhole, wholeOfAlgebraic, floorOfAlgebraic, decimalsOfAlgebraic, modOfAlgebraic, impl("rounding at algebraic", ROUNDING_V, [floorOfAlgebraic, wholeOfAlgebraic, decimalsOfAlgebraic, modOfAlgebraic]));

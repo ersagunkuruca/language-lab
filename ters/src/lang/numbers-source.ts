@@ -643,17 +643,19 @@ export function buildNumbers(pre: Module): Module {
   // from 0, exactly: |top| · 10^places over the bottom, plus a half,
   // rounded down, is every digit; the ones after the point are padded by
   // showing them under a 1 and dropping it. As Float64's show decimals
-  // writes: trailing zeros kept, and no −0.00.
+  // writes: trailing zeros kept, and no −0.00. Places below 0 round to
+  // tens, hundreds and so on, as Float64's do (I2088).
+  const roundedTo = (places: Id) => k.if(k.call(INT_OPS.less, places, k.int(0)), k.call(S.first, k.thunk(() => k.call(INT_OPS.power, k.int(10), k.call(INT_OPS.neg, places))), k.thunk(() => k.int(1))), k.int(1));
   const decimalsF = k.def("show decimals of fraction");
   k.define(decimalsF, k.fn(["a", "places"], (a, places) => ratio(a, (p, q) =>
-    k.let("scale", k.if(k.call(INT_OPS.less, k.int(0), places), k.call(S.first, k.thunk(() => k.call(INT_OPS.power, k.int(10), places)), k.thunk(() => k.int(1))), k.int(1)), (scale) =>
-      k.let("steps", wholeOf(i.add(i.mul(i.mul(k.int(2), k.call(INT_OPS.abs, p)), scale), q), i.mul(k.int(2), q)), (m) =>
-        k.let("whole", wholeOf(m, scale), (w) =>
+    k.let("scale", k.if(k.call(INT_OPS.less, k.int(0), places), k.call(S.first, k.thunk(() => k.call(INT_OPS.power, k.int(10), places)), k.thunk(() => k.int(1))), k.int(1)), (scale) => k.let("unit", roundedTo(places), (unit) =>
+      k.let("steps", wholeOf(i.add(i.mul(i.mul(k.int(2), k.call(INT_OPS.abs, p)), scale), i.mul(q, unit)), i.mul(i.mul(k.int(2), q), unit)), (m) =>
+        k.let("whole", i.mul(wholeOf(m, scale), unit), (w) =>
           k.let("text", k.if(k.call(INT_OPS.less, k.int(0), places),
             k.let("under one", k.call(INT_OPS.show, i.add(scale, i.sub(m, i.mul(w, scale)))), (u) =>
               k.call(S.concat, k.call(INT_OPS.show, w), k.call(S.concat, k.lit("."), k.call(TEXT_OPS.slice, u, k.int(1), k.call(TEXT_OPS.length, u))))),
             k.call(INT_OPS.show, w)), (text) =>
-            k.if(k.call(S.and, k.call(INT_OPS.less, p, k.int(0)), k.call(INT_OPS.less, k.int(0), m)), k.call(S.concat, k.lit("-"), text), text))))))));
+            k.if(k.call(S.and, k.call(INT_OPS.less, p, k.int(0)), k.call(INT_OPS.less, k.int(0), m)), k.call(S.concat, k.lit("-"), text), text)))))))));
   // What is left of a fraction after whole steps of another, exactly
   // (L299q): a − b · floor(a ÷ b). None by 0, as the division has none.
   const modF = k.def("mod of fractions");
