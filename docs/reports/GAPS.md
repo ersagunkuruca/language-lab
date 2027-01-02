@@ -8624,14 +8624,40 @@ above 4,000 characters. All five now run at 50,000 on WebAssembly
 CSV read and printed, `split`, `graphemes`, `show` and `as map` already did,
 on every target.
 
-What is left is input that is **nested** deeply, where the functions of the
-reader and the printer call each other in turn. Lists or objects nested
-400 deep work on every target. At 1,000 deep JavaScript overflows, printing
-them (its map's callback calls the printer), and WebAssembly overflows
-somewhere between 1,000 and 1,200 for lists, and at 1,000 for objects.
-Natively 50,000 work. Not
-built: JSON that deep is rare, and it needs functions calling each other in
-a ring of four turned into one loop.
+What was left is input that is **nested** deeply. JavaScript overflowed
+printing JSON near 1,000 deep, and now goes to 50,000 as native does (I3038):
+its map was offered to the workers at every level, and that path keeps its
+calls on the stack.
+
+Two places still stop, which SPEC 5.7 says they shouldn't:
+
+- **WebAssembly**, between 1,000 and 1,200 deep for JSON's lists and at 1,000
+  for its objects. Reader and printer are each functions calling each other
+  in a ring (four for the reader), and deep-loops.ts takes one function, or
+  two. Taking any ring needs a pass of its own: a second copy of each
+  function in it, which keeps what its caller has left to do in a frame on
+  the heap and goes on by a tail call, and a count of how deep the plain
+  calls are, to change to that copy. JavaScript has both (core-js.ts
+  deepFuncs). The count costs every recursive function a few instructions a
+  call. The host's message ("Maximum call stack size exceeded" in Node) can't
+  be bettered without that count either, since a module can't see its stack.
+- **The evaluator**, near 150 deep, only reading text by a printer run
+  backwards: descent.ts walks the grammar by its own calls. It now says that
+  it ran out of stack, in one line.
+
+Not built: no program here has JSON nested past ten or so.
+
+**Measured again with the five in** (1 January, main d051b806). None of them
+shows any more: Mandelbrot and Larder in JavaScript grow as the work does or
+nearly (powers 0.97 and 1.25, from 1.67 and 1.96), Quorum's memory stays at
+81 MB, and nothing overflows. Two lines were new, as runs now go on to sizes
+not reached before:
+
+- GR6, fixed (I3037): Binary trees natively, 1.9 s at depth 21 and 7.9 s at
+  22. Lists of freed cells are put aside for other threads, with room for 64
+  of a size, and past that every cell freed took a lock. Now 5.0 s.
+- Not a find: Quorum with 5,120 clients, 8.0 s natively. `client ops` goes
+  over every op for each client, which is as it is written.
 
 What GR3 leaves: in a program with a `with state` around a `together`, every
 `together` still asks the world for its next action by a list of them all, as

@@ -865,12 +865,22 @@ const quickHere = (items: unknown[], f: Fn, site: number): void => {
   refusedHere.set(site, { n: items.length, why });
   throw why;
 };
+// How many maps and folds offered to the workers this one runs inside of, on
+// this thread. Far inside it isn't offered (I3038): a map whose function maps
+// what it is given (JSON printed, a list in a list) took the runtime's path
+// at every level, which has no copy that keeps its calls on the heap
+// (core-js.ts gens), and lists nested 1,500 deep overflowed the stack. What
+// is there to share is shared at the first levels.
+let inside = 0;
+const INSIDE = 8;
+const within = <T>(go: () => T): T => { inside++; try { return go(); } finally { inside--; } };
 // Whether a map is worth sharing: never met, or as many items as would
 // take a millisecond by the last measure, counted no further than that.
 export function mapWorth(xs: unknown, site: number, always?: boolean): boolean {
   // A list the runtime reads (an array, or cons cells): anything else stays compiled.
   // A list kept on the GPU goes to its kernel (G13b).
   if (isGpuItems(xs)) return true;
+  if (inside > INSIDE) return false;
   if (!(canShare() || web || (always && (gpuHere(site) || closeSites.has(site)))) || !(xs instanceof ArrayView || (xs as { tag?: unknown })?.tag === CONS || (xs as { tag?: unknown })?.tag === NIL)) return false;
   const est = perItem[site];
   if (est === undefined || always) return true;
@@ -888,10 +898,10 @@ const run = (items: unknown[], f: Fn, keep?: boolean): unknown[] => (keep ? item
 export function mapPure(xs: unknown, f: Fn, site: number, keep?: boolean, always?: boolean, cut = RUNS): unknown {
   if (!canShare()) return mapInOrder(xs, f, keep);
   const items = itemsOf(xs), size = Math.max(1, Math.ceil(items.length / cut)), n = Math.ceil(items.length / size), t0 = performance.now();
-  const runs = shared(n, (i) => run(items.slice(i * size, (i + 1) * size), f, keep), () => {
+  const runs = within(() => shared(n, (i) => run(items.slice(i * size, (i + 1) * size), f, keep), () => {
     const g = encode(f, names!), es = g === NO ? NO : encodeItems(items);
     return es === NO ? NO : { f: g, items: es, size, keep };
-  }, (f as Closure).code, always);
+  }, (f as Closure).code, always));
   perItem[site] = (performance.now() - t0) / Math.max(1, items.length);
   return sameKind(xs, (runs as unknown[][]).flat());
 }
@@ -914,10 +924,10 @@ export function foldPure(xs: unknown, f: Fn, z: Int, how: FoldHow, site: number,
   const items = itemsOf(xs).reverse();
   if (!items.length) return z;
   const size = Math.max(1, Math.ceil(items.length / cut)), n = Math.ceil(items.length / size), t0 = performance.now();
-  const runs = shared(n, (i) => together(items.slice(i * size, (i + 1) * size), f, how, join), () => {
+  const runs = within(() => shared(n, (i) => together(items.slice(i * size, (i + 1) * size), f, how, join), () => {
     const g = encode(f, names!), j = join ? encode(join, names!) : undefined, es = g === NO || j === NO ? NO : encodeItems(items);
     return es === NO ? NO : { f: g, items: es, size, fold: how, ...(j ? { join: j } : {}) };
-  }, (f as Closure).code, always);
+  }, (f as Closure).code, always));
   perItem[site] = (performance.now() - t0) / Math.max(1, items.length);
   return (runs as Int[]).reduce(both(how, join), z);
 }

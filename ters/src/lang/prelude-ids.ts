@@ -37,7 +37,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "show decimals of fraction": "@h1nqedmj39sgc212sedtf058a0",
  "show decimals of int": "@sl2ll0kn1hqo9mirno42oghpno",
  "show decimals of algebraic": "@1nrqsrpjm7p78fcd3o7cqihljs",
- "show decimals": "@7jo18nb68cfe3ph2kh7eegemop",
+ "show decimals": "@n8k2p29uuh2482t3t1tcqddoj0",
  "read fraction": "@bs7f05il5gq3u72pdj8roeub6u",
  "read int": "@7t6115qjeno6auoqakiebg8s60",
  "read float32": "@o7ibquru9rtcpkq2roq8ukfebn",
