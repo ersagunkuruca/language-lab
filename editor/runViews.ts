@@ -31,7 +31,8 @@ declare const RUN_WORKER: string; // editor/runWorker.ts bundled, put in by edit
 // (build.ts, E281): its script reads `self.labLibrary`. Over http the
 // worker reads the library's file itself, from the browser's cache; from
 // file://, where it can't, it's given the page's text, which costs the
-// editor's thread about 0.1 s to put in (E281b).
+// editor's thread about 0.1 s to put in (E281b). That file also leaves the
+// text it parsed, which only the page hands on: 18 MB in every worker (I4074).
 export function newWorker(): Worker {
   const f = newWorker as { url?: string };
   if (!f.url) {
@@ -41,9 +42,22 @@ export function newWorker(): Worker {
   }
   return new Worker(f.url);
 }
+// A worker kept for what is asked of it next, and ended once nothing has been
+// for a while: each holds the library and what it worked out before, 80 MB at
+// least. Made anew after `most` asks, as what it keeps grows with each.
+export function keptWorker(start: () => Worker, idleMs = 60_000, most = Infinity) {
+  let w: Worker | null = null, asks = 0, resting: ReturnType<typeof setTimeout> | undefined;
+  const end = () => { clearTimeout(resting); w?.terminate(); w = null; asks = 0; };
+  return {
+    // For one ask; call `rest` once it has answered and nothing waits.
+    take(): Worker { clearTimeout(resting); if (asks >= most) end(); asks++; return (w ??= start()); },
+    rest() { clearTimeout(resting); if (w) resting = setTimeout(end, idleMs); },
+    end,
+  };
+}
 function libraryFor(): string[] {
   const src = typeof document === "object" ? document.querySelector<HTMLScriptElement>('script[src^="library."]')?.src : undefined;
-  if (src && /^https?:/.test(src)) return [`importScripts(${JSON.stringify(src)});\n`];
+  if (src && /^https?:/.test(src)) return [`importScripts(${JSON.stringify(src)});delete self.labLibraryText;\n`];
   const lib = (globalThis as { labLibraryText?: string }).labLibraryText;
   return lib ? ["self.labLibrary=JSON.parse(", JSON.stringify(lib), ");\n"] : [];
 }

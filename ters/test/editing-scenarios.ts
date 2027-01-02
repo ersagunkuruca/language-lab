@@ -1164,6 +1164,26 @@ async function redoOpens() {
     const said = (await p.locator(".status[role=status]").innerText()).trim();
     if (!/: the code changed/.test(said)) errors.push(`${where}: ${act} of a number says ${said}`);
   }
+  // Further back than the versions whose checks are kept, both ways (I4073).
+  const two = [/^fall$/, /^discriminant$/], name = ["fall", "discriminant"];
+  const texts = async () => { const out: string[] = []; for (const d of two) { await open(d); out.push(await p.locator(".blocks-wrap").innerText()); } return out.join("\n"); };
+  const first = await texts();
+  for (let i = 0; i < 7; i++) {
+    await open(two[i % 2]);
+    await p.locator(".blocks-wrap .lit").first().click();
+    await p.locator("#f-lit").fill(String(11 + i));
+    await p.locator("#f-lit").press("Enter");
+  }
+  const last = await texts();
+  if (first === last) errors.push(`${where}: seven numbers typed change nothing`);
+  for (const round of [1, 2]) for (const [act, want] of [["undo", first], ["redo", last]]) {
+    for (let i = 0; i < 7; i++) {
+      await open(two[(i + 1) % 2]);
+      await p.locator(`button[data-act="${act}"]`).first().click();
+      if ((await shown()) !== name[i % 2]) errors.push(`${where}: ${act} ${i + 1} of 7 (${round}) opens ${await shown()}`);
+    }
+    if ((await texts()) !== want) errors.push(`${where}: seven times ${act} (${round}) doesn't give back what was there`);
+  }
   await p.close();
 }
 

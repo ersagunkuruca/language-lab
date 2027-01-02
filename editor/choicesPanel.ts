@@ -12,7 +12,7 @@ import { parentLookup } from "../ters/src/model.ts";
 import type { Names } from "../ters/src/presentation.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
 import { h } from "./dom.ts";
-import { newWorker } from "./runViews.ts";
+import { keptWorker, newWorker } from "./runViews.ts";
 import { sendCode } from "./runCode.ts";
 import type { ChoicesAsk, ChoicesSays } from "./runWorker.ts";
 
@@ -80,7 +80,8 @@ export function choicesOf(host: ChoicesHost) {
   // By version of the code, then by what is held.
   const answers = new WeakMap<Code, Map<string, Got | "failed">>();
   let last: Got | null = null;
-  let worker: Worker | null = null, working: { code: Code; held: string } | null = null, next = false;
+  const worker = keptWorker(newWorker);
+  let working: { code: Code; held: string } | null = null, next = false;
   const heldKey = () => JSON.stringify(Object.entries(host.held()).sort());
   const ask = (code: Code, main: Id) => {
     if (working) { next = true; return; }
@@ -93,11 +94,12 @@ export function choicesOf(host: ChoicesHost) {
       if (got !== "failed") last = got;
       working = null;
       if (next) { next = false; const m = host.main(), c = host.code(); if (m && !answers.get(c)?.has(heldKey())) ask(c, m); }
+      if (!working) worker.rest();
       host.render();
     };
-    const w = (worker ??= newWorker());
+    const w = worker.take();
     w.onmessage = (e: MessageEvent<ChoicesSays>) => settle("error" in e.data ? "failed" : { main, entries: e.data.choices.map(parseChoice).filter((c): c is Choice => !!c), would: new Map(e.data.would), ...(e.data.refused ? { refused: e.data.refused } : {}) });
-    w.onerror = (e) => { e.preventDefault(); w.terminate(); worker = null; settle("failed"); };
+    w.onerror = (e) => { e.preventDefault(); worker.end(); settle("failed"); };
     w.postMessage(a);
   };
   // Asked once edits settle (QA 11-22c M2: each one cost a page program 3

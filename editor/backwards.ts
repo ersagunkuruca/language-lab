@@ -243,7 +243,7 @@ export function backwards(host: BackHost) {
   // Its worker is kept for the next search (I9004): a new one takes about
   // 2.5 s to read the library, whatever it then searches. One still
   // searching can't be asked anything else, so Stop or a new search ends it.
-  let searching: Worker | null = null, searchingKey = "", idle: Worker | null = null;
+  let searching: Worker | null = null, searchingKey = "", idle: Worker | null = null, resting: ReturnType<typeof setTimeout> | undefined;
   // Values that can't cross (a function inside one, I319) keep the short
   // look's answers, stopped there, instead of failing the whole draw.
   function searchOn(key: string, values: Record<string, unknown>, plan: Backwards["plan"]): boolean {
@@ -253,6 +253,7 @@ export function backwards(host: BackHost) {
     searchingKey = key;
     const w = (searching = idle ?? newWorker());
     idle = null;
+    clearTimeout(resting);
     // The graph shows the inputs the first answer solved for on its wires
     // (traceInputs): while they're the same, only the side column is drawn
     // again (E319k).
@@ -261,7 +262,7 @@ export function backwards(host: BackHost) {
       if (broke) w.terminate();
       if (searching !== w) return;
       searching = null;
-      if (!broke) idle = w;
+      if (!broke) { idle = w; resting = setTimeout(() => { idle?.terminate(); idle = null; }, 60_000); }
       searchingKey = "";
       const same = first(backwardsCache.get(key)) === first(r);
       backwardsCache.set(key, { ...r, cut: false, stopped: r.cut, plan });
