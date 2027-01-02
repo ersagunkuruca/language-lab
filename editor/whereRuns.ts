@@ -19,7 +19,7 @@ import type { Names } from "../ters/src/presentation.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
 import { LIBRARY } from "../ters/src/lang/library.ts";
 import { digest, hashes } from "../ters/src/hash.ts";
-import { newWorker } from "./runViews.ts";
+import { keptWorker, newWorker } from "./runViews.ts";
 import { sendCode } from "./runCode.ts";
 import { prebuilt, wherePrebuiltKey } from "./prebuilt.ts";
 import type { WhereAsk, WhereSays } from "./runWorker.ts";
@@ -56,11 +56,12 @@ export function whereRuns(host: WhereHost) {
   };
   const missing = (code: Code) => [...versionOf(code).keys].filter(([, k]) => !kept.has(k)).map(([d]) => d);
 
-  let worker: Worker | null = null, working: Code | null = null;
+  let working: Code | null = null;
   // The latest version asked while the worker was busy: asked next.
   let next: Code | null = null;
-  const settle = (code: Code) => { working = null; if (host.code() === code) host.render(); const n = next; next = null; if (n) ask(n); };
-  const start = () => {
+  const settle = (code: Code) => { working = null; if (host.code() === code) host.render(); const n = next; next = null; if (n) ask(n); if (!working) worker.rest(); };
+  // 40 asks: in Crew each leaves about 2 MB (I4075).
+  const worker = keptWorker(() => {
     const w = newWorker();
     w.onmessage = (e: MessageEvent<WhereSays>) => {
       const was = working!, v = versionOf(was);
@@ -70,19 +71,18 @@ export function whereRuns(host: WhereHost) {
     };
     w.onerror = (e) => {
       e.preventDefault();
-      w.terminate();
-      worker = null;
+      worker.end();
       if (working) { versionOf(working).failed = true; settle(working); }
     };
     return w;
-  };
+  }, 60_000, 40);
   const ask = (code: Code) => {
     const only = missing(code);
     if (!only.length) { if (host.code() === code) host.render(); return; }
     if (working) { next = code; return; }
     working = code;
     const a: WhereAsk = { whereRuns: true, code: sendCode(code), names: host.names(), pins: host.pins(), only };
-    (worker ??= start()).postMessage(a);
+    worker.take().postMessage(a);
   };
 
   // undefined while the worker works it out; "failed" when it couldn't.
