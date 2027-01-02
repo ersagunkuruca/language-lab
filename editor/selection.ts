@@ -104,7 +104,8 @@ export function selection(host: SelectionHost) {
     ui.query = "";
     render();
     const items = [...document.querySelectorAll<HTMLElement>(".ctx-menu .ctx-item:not([aria-disabled])")];
-    (items.find((b) => b.dataset.menu === focus) ?? items[0])?.focus();
+    // A hole's menu is the list of what fits: its box takes the letters.
+    (items.find((b) => b.dataset.menu === focus) ?? items[0] ?? document.getElementById("m-query"))?.focus();
   }
 
   // What a part of the Blocks pane is, for its menu.

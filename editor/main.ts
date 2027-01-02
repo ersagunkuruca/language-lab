@@ -47,6 +47,7 @@ import { selectedParts } from "./selectedParts.ts";
 import { palette, typeName } from "./palette.ts";
 import { structure } from "./structure.ts";
 import { parentsOf, selection, warmParents } from "./selection.ts";
+import { typeahead } from "./typeahead.ts";
 import { filesPanels, fnv, userCode } from "./filesPanel.ts";
 import { changesPanels } from "./changesPanel.ts";
 import { graphMenu as graphMenuOf } from "./graphMenu.ts";
@@ -3033,6 +3034,9 @@ function keepPlaces(): () => void {
   // A button that had the keyboard keeps it across the redraw, or hands it
   // to the one standing in for it: Run becomes Stop and back (E231c).
   const act = (document.activeElement as HTMLElement | null)?.dataset?.act;
+  // So does an item of an open menu: the page's own work finishing drew
+  // everything again, and Enter no longer took the item (I4068).
+  const item = (document.activeElement as HTMLElement | null)?.dataset?.menu;
   return () => {
     for (const [id, value, was, of] of typed) {
       const e = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
@@ -3050,6 +3054,7 @@ function keepPlaces(): () => void {
       const q = (a: string) => document.querySelector<HTMLElement>(`[data-act="${a}"]`);
       (q(act) ?? q(FOCUS_NEXT[act] ?? ""))?.focus({ preventScroll: true });
     }
+    else if (item) document.querySelector<HTMLElement>(`.ctx-menu [data-menu="${item}"]`)?.focus({ preventScroll: true });
   };
 }
 
@@ -3264,6 +3269,7 @@ document.addEventListener("dblclick", (e) => {
   if (d) openDef(d);
 });
 
+const menuTyped = typeahead();
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && cancelPick()) return toProgram();
   if (e.key === "Escape" && ui.menu) { ui.menu = null; render(); return toProgram(); }
@@ -3278,6 +3284,13 @@ document.addEventListener("keydown", (e) => {
   }
   const field = (e.target as HTMLElement).closest<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
   const typing = !!field;
+  if (!ui.menu) menuTyped.forget();
+  else if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && menuTyped.takes(e.key)) {
+    const items = [...document.querySelectorAll<HTMLElement>(".ctx-menu .ctx-item:not([aria-disabled])")];
+    e.preventDefault();
+    items[menuTyped.to(items.map((b) => b.textContent ?? ""), e.key, items.indexOf(document.activeElement as HTMLElement))]?.focus();
+    return;
+  }
   if (e.key === "Escape" && !typing && ui.selected) return select(null);
   // In a field whose text is still what it was drawn with (a rename just
   // saved, the palette's empty search box on a hole just added: I127), the
