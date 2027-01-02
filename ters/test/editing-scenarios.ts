@@ -1221,6 +1221,14 @@ async function listStarted() {
     const first = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
     if (first !== "[□]") errors.push(`${where}: ${q} finds ${first} first`);
   }
+  for (const q of ["empty", "empty list"]) { // I9107
+    await box.fill(q); await listed(p);
+    const first = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
+    if (first !== "[]") errors.push(`${where}: ${q} finds ${first} first`);
+  }
+  await box.fill("empty map"); await listed(p);
+  const map = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
+  if (map !== "empty map") errors.push(`${where}: empty map finds ${map} first`);
   await box.fill("list of"); await listed(p);
   const named = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
   if (named !== "list of(□)") errors.push(`${where}: list of finds ${named} first`);
