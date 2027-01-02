@@ -1680,10 +1680,12 @@ export function buildPrelude(): Module {
   // The items are one array (C302), read by position.
   const T = (shape: Id, xs: Id) => k.call(TENSOR_V, shape, xs);
   const tenOf = (t: Id, f: (shape: Id, xs: Id) => Id) => k.match(t, [{ variant: TENSOR_V, names: ["shape", "items"], body: ([sh, xs]) => f(sh, xs) }]);
+  // A length below 0 makes the whole size -1, which no items fill: −1 × −1
+  // took one item (I2083).
   const shapeSize = k.def("shape size");
   k.define(shapeSize, k.fn(["shape"], (sh) => k.match(sh, [
     { variant: NIL, names: [], body: () => k.int(1) },
-    { variant: CONS, names: ["length", "rest"], body: ([n, rest]) => iMul(n, k.call(shapeSize, rest)) },
+    { variant: CONS, names: ["length", "rest"], body: ([n, rest]) => k.let("size of rest", k.call(shapeSize, rest), (r) => k.if(k.call(S.or, iLess(n, k.int(0)), iLess(r, k.int(0))), k.int(-1), iMul(n, r))) },
   ])));
   const shapeText = k.def("shape text");
   k.define(shapeText, k.fn(["shape"], (sh) => k.match(sh, [
@@ -1694,11 +1696,14 @@ export function buildPrelude(): Module {
   ])));
   const alen = (xs: Id) => k.call(ARRAY_OPS.length, xs);
   const arrayItems = (xs: Id) => k.call(ARRAY_OPS.items, xs);
+  const shapeUnfilled = def("shape unfilled", ["shape", "count"], (sh, count) => k.let("size", k.call(shapeSize, sh), (size) => k.if(iLess(size, k.int(0)),
+    texts(k.lit("a "), k.call(shapeText, sh), k.lit(" shape has a length below 0")),
+    texts(k.lit("a "), k.call(shapeText, sh), k.lit(" shape holds "), k.call(INT_OPS.show, size), k.lit(" items, not "), k.call(INT_OPS.show, count)))));
   const tensorOf = def("tensor of", ["shape", "items"], (sh, ls) => k.let("array", k.call(ARRAY_OPS.of, ls), (xs) => k.if(iSame(alen(xs), k.call(shapeSize, sh)), T(sh, xs),
-    k.call(ABORT_OP, texts(k.lit("tensor of: a "), k.call(shapeText, sh), k.lit(" shape holds "), k.call(INT_OPS.show, k.call(shapeSize, sh)), k.lit(" items, not "), k.call(INT_OPS.show, alen(xs)))))));
+    k.call(ABORT_OP, texts(k.lit("tensor of: "), k.call(shapeUnfilled, sh, alen(xs)))))));
   // The items already in an array (C302): kept as they are, no list made.
   const tensorOfArray = def("tensor of array", ["shape", "items"], (sh, xs) => k.if(iSame(alen(xs), k.call(shapeSize, sh)), T(sh, xs),
-    k.call(ABORT_OP, texts(k.lit("tensor of array: a "), k.call(shapeText, sh), k.lit(" shape holds "), k.call(INT_OPS.show, k.call(shapeSize, sh)), k.lit(" items, not "), k.call(INT_OPS.show, alen(xs))))));
+    k.call(ABORT_OP, texts(k.lit("tensor of array: "), k.call(shapeUnfilled, sh, alen(xs))))));
   const tensorShape = def("tensor shape", ["tensor"], (t) => tenOf(t, (sh) => sh));
   const tensorItems = def("tensor items", ["tensor"], (t) => tenOf(t, (_sh, xs) => arrayItems(xs)));
   const tensorItemsArray = def("tensor items array", ["tensor"], (t) => tenOf(t, (_sh, xs) => xs));
