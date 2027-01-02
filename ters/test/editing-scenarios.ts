@@ -1140,6 +1140,11 @@ async function ifOffered() {
   await p.locator("#f-query").press("Enter");
   const text = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
   if (!/if □(?: ?Bool)? then □\S* else □/.test(text)) errors.push(`${where}: if and Enter gave ${text}`);
+  // Selected, it is called what it is written as (I4054).
+  await p.locator(".p-text .kw", { hasText: /^if $/ }).first().click();
+  const kind = (await p.locator(".insp-head .kind").first().innerText()).trim();
+  if (kind !== "If") errors.push(`${where}: selected, it is called ${kind}`);
+  await p.locator(".p-text .hole").first().click(); await listed(p);
   // A name that doesn't fit isn't told it is listed (I4046).
   await p.locator("#f-query").fill("sum"); await listed(p);
   const why = await p.locator(".palette").innerText();
