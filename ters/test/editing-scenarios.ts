@@ -1155,6 +1155,16 @@ async function ifOffered() {
   }
   const done = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
   if (!done.includes("if 1 = 2 then 3 else 4")) errors.push(`${where}: filled in order it reads ${done}`);
+  // After an edit too, what a part is in is one step out (I4060).
+  await p.locator(".p-text .lit", { hasText: /^4$/ }).first().click();
+  await p.keyboard.press("Delete");
+  const out = p.locator(".insp button", { hasText: "↑ Outer" });
+  if (!await out.count()) errors.push(`${where}: with the 4 deleted, its hole has no ↑ Outer`);
+  else {
+    await out.click();
+    const at = (await p.locator(".insp-head .kind").first().innerText()).trim();
+    if (at !== "If") errors.push(`${where}: ↑ Outer from the hole selected ${at}`);
+  }
   await p.close();
 }
 
