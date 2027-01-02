@@ -18,6 +18,7 @@ import { typeName } from "./palette.ts";
 import type { Doc, UI } from "./main.ts";
 import type { Where } from "./whereRuns.ts";
 import { gpuRefusals } from "../ters/src/lang/profiles.ts";
+import { usedBy } from "./usedBy.ts";
 
 export interface StructureHost {
   doc(): Doc;
@@ -473,6 +474,10 @@ export function structure(host: StructureHost) {
     // let's Make it a definition brings it out again.
     const inside = once(`inside ${ui.def}`, () => T.insideOf(code, ui.def));
     const putIn = () => { const r = T.putInside(code, sh, info, ui.def); if (r.ok) { ui.def = r.select!; ui.selected = null; ui.back = []; } applyT(r); };
+    // Who uses it, each opening at the use (I4070).
+    const uses = once(`uses ${ui.def}`, () => usedBy(code, own, ui.def));
+    if (uses.length) out.append(h("details", { class: "alts" }, h("summary", {}, `Used by ${uses.length}`),
+      ...uses.map((u) => { const k = uses.filter((x) => x.def === u.def); return h("button", { class: "slink", type: "button", "data-act": "goto-stop", "data-def": u.def, "data-target": u.at }, names[u.def] ?? "a definition", k.length > 1 ? h("span", { class: "opt-d" }, ` ${k.indexOf(u) + 1} of ${k.length}`) : null); })));
     out.append(h("div", { class: "acts" },
       "host" in inside ? edit(`Put inside ${names[inside.host] ?? "its one use"}`, `${dname} as a let in ${names[inside.host] ?? "the definition using it"}, the one place it's used: the same meaning, one definition fewer. Undo puts it back`, { ok: true }, putIn) : null,
       edit(`Duplicate ${dname}`, "A copy to change, next to it; the original stays as it is", typeDef ? { ok: false, reason: "the copy's cases would share the original's names: make a new type with + New definition" } : { ok: true }, dup),
