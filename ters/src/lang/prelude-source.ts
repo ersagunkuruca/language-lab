@@ -2680,9 +2680,9 @@ export function buildPrelude(): Module {
   const addedDays = def("added days", ["date", "days"], (d, n) => k.call(dateOfDay, iAdd(k.call(dayNumber, d), n)));
   const daysBetween = def("days between", ["from", "to"], (a, b) => iSub(k.call(dayNumber, b), k.call(dayNumber, a)));
   const twoDigits = (n: Id) => k.call(padStart, k.call(INT_OPS.show, n), k.int(2), k.lit("0"));
-  // A year before 0 has its sign before its four digits, as ISO 8601
-  // writes one (I2080).
-  const dateText = def("date text", ["date"], (d) => dateIn(d, (y, m, dd) => texts(k.if(iLess(y, k.int(0)), k.lit("-"), k.lit("")), k.call(padStart, k.call(INT_OPS.show, k.call(INT_OPS.abs, y)), k.int(4), k.lit("0")), k.lit("-"), twoDigits(m), k.lit("-"), twoDigits(dd))));
+  // A year before 0 has its sign before its four digits, and one past 9999
+  // a + before all its digits, as ISO 8601 writes them (I2080, I2089).
+  const dateText = def("date text", ["date"], (d) => dateIn(d, (y, m, dd) => texts(k.if(iLess(y, k.int(0)), k.lit("-"), k.if(iLess(k.int(9999), y), k.lit("+"), k.lit(""))), k.call(padStart, k.call(INT_OPS.show, k.call(INT_OPS.abs, y)), k.int(4), k.lit("0")), k.lit("-"), twoDigits(m), k.lit("-"), twoDigits(dd))));
   // Reading a date (L188e): ISO 8601's year-month-day, digits only, the
   // year four digits or more; checked as date of checks.
   const dBad = () => k.call(ABORT_OP, k.lit("date read: a date is written year-month-day in digits, as 2026-11-03"));
@@ -2693,12 +2693,14 @@ export function buildPrelude(): Module {
       k.call(digitsValue, r, iAdd(iMul(acc, k.int(10)), iSub(k.call(S.first, k.thunk(() => k.call(TEXT_OPS.code, c)), k.thunk(() => k.int(48))), k.int(48)))), dBad()) },
   ])));
   const dPart = (part: Id, least: number) => k.let("part", part, (t) => k.if(iLess(k.call(TEXT_OPS.length, t), k.int(least)), dBad(), k.call(digitsValue, k.call(TEXT_OPS.characters, t), k.int(0))));
-  // A sign before the year makes the parts four, the first one empty.
+  // A - before the year makes the parts four, the first one empty. A year
+  // past 9999 reads with its + or without.
   const dateRead = def("date read", ["text"], (t) => k.let("parts", k.call(TEXT_OPS.split, t, k.lit("-")), (ps) => {
     const at = (i: number) => k.call(itemAt, ps, k.int(i), k.lit(""));
-    const from = (i: number, year: (y: Id) => Id) => k.call(dateOf, year(dPart(at(i), 4)), dPart(at(i + 1), 2), dPart(at(i + 2), 2));
-    return k.if(iSame(k.call(length, ps), k.int(3)), from(0, (y) => y),
-      k.if(k.call(S.and, iSame(k.call(length, ps), k.int(4)), k.equal(at(0), k.lit(""))), from(1, (y) => k.let("year", y, (n) => k.if(iSame(n, k.int(0)), dBad(), k.call(INT_OPS.neg, n)))), dBad()));
+    const from = (digits: Id, i: number, year: (y: Id) => Id) => k.call(dateOf, year(dPart(digits, 4)), dPart(at(i + 1), 2), dPart(at(i + 2), 2));
+    return k.if(iSame(k.call(length, ps), k.int(3)), k.if(k.equal(k.call(TEXT_OPS.slice, at(0), k.int(0), k.int(1)), k.lit("+")),
+      from(k.call(TEXT_OPS.slice, at(0), k.int(1), k.call(TEXT_OPS.length, at(0))), 0, (y) => k.let("year", y, (n) => k.if(iLess(k.int(9999), n), n, dBad()))), from(at(0), 0, (y) => y)),
+      k.if(k.call(S.and, iSame(k.call(length, ps), k.int(4)), k.equal(at(0), k.lit(""))), from(at(1), 1, (y) => k.let("year", y, (n) => k.if(iSame(n, k.int(0)), dBad(), k.call(INT_OPS.neg, n)))), dBad()));
   }));
   // CSV (L190e, RFC 4180): rows of text fields. A field with a comma, a
   // quote or a line break is quoted, its quotes doubled; reading takes LF
@@ -3136,7 +3138,7 @@ export function buildPrelude(): Module {
     [weekday]: "The date's day of the week, 1 for Monday to 7 for Sunday (ISO 8601): weekday(date of(1970, 1, 1)) is 4, a Thursday.",
     [addedDays]: "The date this many days later, or earlier for a negative count: added days(date of(2024, 2, 28), 1) is 2024-02-29.",
     [daysBetween]: "How many days from the first date to the second, negative when the second is earlier.",
-    [dateRead]: "The date an ISO 8601 text writes, year-month-day: date read(\"2026-11-03\") is date of(2026, 11, 3), the other way from date text. Stops on any other text, or a day the calendar hasn't.",
+    [dateRead]: "The date an ISO 8601 text writes, year-month-day: date read(\"2026-11-03\") is date of(2026, 11, 3), the other way from date text. A year past 9999 reads without its + too. Stops on any other text, or a day the calendar hasn't.",
     [timeOf]: "The time of day of an hour (0 to 23), a minute and a second (0 to 59): time of(9, 5, 0). Stops on any other.",
     [timeHour]: "The time's hour, 0 to 23.",
     [timeMinute]: "The time's minute, 0 to 59.",
@@ -3166,7 +3168,7 @@ export function buildPrelude(): Module {
     [currentInstant]: "The instant now, from the program's clock (Time): instant text(current instant()) is the time in UTC. In a test, simulated runs it on a clock that starts at instant of(0).",
     [waitFor]: "Waits for a duration (Wait): wait for(seconds(2)). The same as wait with the duration in milliseconds.",
     [timeRead]: "The time an ISO 8601 text writes, hour:minute:second in two digits each, the other way from time text. Stops on any other text.",
-    [dateText]: "The date as ISO 8601 writes it, year-month-day: date text(date of(2026, 11, 3)) is \"2026-11-03\". A year before 0 has a - in front, and one past 9999 all its digits.",
+    [dateText]: "The date as ISO 8601 writes it, year-month-day: date text(date of(2026, 11, 3)) is \"2026-11-03\". A year before 0 has a - in front, and one past 9999 a + and all its digits: +12345-01-02.",
     [embeddings[0]]: "Int in Float64: n as the Float64 nearest it, exact up to 2⁵³; + − · agree as closely as Float64 rounds.",
     [jsonIndented]: "The Json value as text over lines, each item and field on a line of its own and indented step spaces a level: the same text as JavaScript's JSON.stringify(value, null, step). A step below 1 prints it on one line, as json printed.",
     [jsonField]: "The value of an object's field with this name, the first if there are several. No answer for a missing field or a value that isn't an object.",

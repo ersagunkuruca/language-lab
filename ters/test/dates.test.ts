@@ -66,10 +66,15 @@ test("date read reads what date text writes, and stops on anything else", async 
 test("a date before year 0 is written with its sign first, and reads back (I2080)", async () => {
   const date = (k: Lang, y: number) => k.call(lib("date of"), k.int(y), k.int(1), k.int(2));
   const years = [-12345, -5, 0, 5, 12345];
-  assert.equal(await both((k) => k.listOf(...years.map((y) => k.call(lib("date text"), date(k, y))))), '["-12345-01-02", "-0005-01-02", "0000-01-02", "0005-01-02", "12345-01-02"]');
+  assert.equal(await both((k) => k.listOf(...years.map((y) => k.call(lib("date text"), date(k, y))))), '["-12345-01-02", "-0005-01-02", "0000-01-02", "0005-01-02", "+12345-01-02"]');
   assert.equal(await both((k) => k.listOf(...years.map((y) => k.call(lib("date year"), k.call(lib("date read"), k.call(lib("date text"), date(k, y))))))), `[${years.join(", ")}]`);
   assert.equal(await both((k) => k.call(lib("instant text"), k.call(lib("instant read"), k.lit("-0005-01-02T03:04:05Z")))), '"-0005-01-02T03:04:05Z"');
-  for (const bad of ["--0005-01-02", "-005-01-02", "-0000-01-02", "2024-01-02-03", "-2024-01"]) {
+  // A year past 9999 has a + (I2089), and reads without it too.
+  assert.equal(await both((k) => k.listOf(...["+12345-01-02", "12345-01-02", "+012345-01-02"].map((t) => k.call(lib("date year"), k.call(lib("date read"), k.lit(t)))))), "[12345, 12345, 12345]");
+  assert.equal(await both((k) => k.call(lib("instant text"), k.call(lib("instant read"), k.lit("+12345-01-02T03:04:05+01:00")))), '"+12345-01-02T02:04:05Z"');
+  assert.equal(await both((k) => k.call(S.all, k.thunk(() => k.call(lib("inverse"), k.fn(["d"], (d) => k.call(lib("date text"), d)), k.lit("+12345-01-02"))))), "[date(12345, 1, 2)]");
+  assert.equal(await both((k) => k.call(S.all, k.thunk(() => k.call(lib("inverse"), k.fn(["d"], (d) => k.call(lib("date text"), d)), k.lit("12345-01-02"))))), "[]");
+  for (const bad of ["+2026-01-02", "+02026-01-02", "++12345-01-02", "--0005-01-02", "-005-01-02", "-0000-01-02", "2024-01-02-03", "-2024-01"]) {
     const p = program((k) => k.call(lib("date read"), k.lit(bad)));
     assert.throws(() => runMain(p.code, p.info, p.main, { print: () => {}, names: p.names }), /date read:/, bad);
   }
