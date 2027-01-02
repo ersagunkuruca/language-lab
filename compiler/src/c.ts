@@ -432,16 +432,27 @@ ${threads ? `// Cells one thread frees that another made (G25b): the greenhouse'
 // list takes one put aside before it cuts a block: 17 MB. Put aside in
 // smaller lists (4,096), the cells are still in the freeing thread's
 // cache and the night ran 15% slower; at 65,536 as fast as before.
+// As many lists are put aside as there are (I3037): with room for 64, a
+// list that found none took the lock again at every cell freed after, and
+// Binary trees at depth 22 took 7.9 s for 5.0.
+#ifndef LAB_SPARE
 #define LAB_SPARE 65536
-#define LAB_SPARES 64
+#endif
 static int64_t lab__blocks = 0; // blocks cut, for TERS_BRANCHES=say
 static ${TL}uint32_t lab__unused_n[LAB_SIZES + 1];
-static void *lab__spare[LAB_SIZES + 1][LAB_SPARES];
-static int lab__spare_n[LAB_SIZES + 1];
+static void **lab__spare[LAB_SIZES + 1];
+static int lab__spare_n[LAB_SIZES + 1], lab__spare_room[LAB_SIZES + 1];
 static pthread_mutex_t lab__spare_m = PTHREAD_MUTEX_INITIALIZER;
 static void lab__give(uint8_t k) {
   pthread_mutex_lock(&lab__spare_m);
-  if (lab__spare_n[k] < LAB_SPARES) { lab__spare[k][lab__spare_n[k]] = lab_unused[k]; __atomic_store_n(&lab__spare_n[k], lab__spare_n[k] + 1, __ATOMIC_RELEASE); lab_unused[k] = 0; lab__unused_n[k] = 0; }
+  int n = lab__spare_n[k];
+  if (n == lab__spare_room[k]) {
+    lab__spare_room[k] = n ? 2 * n : 64;
+    lab__spare[k] = realloc(lab__spare[k], (size_t)lab__spare_room[k] * sizeof(void *));
+    if (!lab__spare[k]) lab_oom();
+  }
+  lab__spare[k][n] = lab_unused[k]; lab_unused[k] = 0; lab__unused_n[k] = 0;
+  __atomic_store_n(&lab__spare_n[k], n + 1, __ATOMIC_RELEASE);
   pthread_mutex_unlock(&lab__spare_m);
 }
 static int lab__take(size_t k) {
