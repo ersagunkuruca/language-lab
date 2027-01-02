@@ -373,6 +373,12 @@ const walk = (t: Term, s: State): Term => {
   }
   return t;
 };
+// A count as each of these in turn.
+const countsInTurn = (n: Term, counts: number[], then: Goal = succeed): Goal => inTurn(counts, (k) => conj(eq(n, norm(BigInt(k)) as Term), then));
+// Where x, a key or an item not known, can be among those of a map or a set:
+// the same as one of them, the j-th, or in a gap between two.
+const amongst = <T>(xs: T[], x: T, goal: (next: T[], j?: number) => Goal): Goal =>
+  inTurn(upTo(2 * xs.length), (_, k) => (k < xs.length ? goal(xs, k) : goal([...xs.slice(0, k - xs.length), x, ...xs.slice(k - xs.length)])));
 // A list's items once its shape is known, whatever is known of them; null
 // while its end isn't, or where it is no list.
 const spine = (t: Term, s: State): Term[] | null => {
@@ -667,6 +673,14 @@ const split = (a: () => Stream, b: () => Stream): Stream => { splits++; return m
 const tried = (a: () => Stream): Stream => { try { return a(); } catch (e) { return stopped(e); } };
 // A stop (`stop with`, an overflow used: SPEC 7.4), where it was met.
 const stopped = (e: unknown, s?: State): null => { if (!(e instanceof Aborted) || (s && s.began === splits)) throw e; return null; };
+// Each of xs as a guess, one after another: a stop met in one ends only it.
+const inTurn = <T>(xs: readonly T[], goal: (x: T, i: number) => Goal): Goal => (s) => {
+  const from = (i: number): Stream => (i >= xs.length ? null : split(() => goal(xs[i], i)(s), () => from(i + 1)));
+  return from(0);
+};
+// 0, 1, … up to n, and 0, −1, … down to −n.
+const upTo = (n: number) => Array.from({ length: n + 1 }, (_, i) => i);
+const downTo = (n: number) => upTo(n).map((i) => -i);
 const disj = (...gs: Goal[]): Goal => (s) => (gs.length > 1 && splits++, gs).reduceRight<() => Stream>((rest, g) => () => mplus(gs.length > 1 ? tried(() => g(s)) : g(s), rest), () => null)();
 const eq = (a: Term, b: Term): Goal => (s) => { const t = unify(a, b, s); return t ? settle(t) : null; };
 
@@ -2844,8 +2858,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       return (s) => {
         const answer = spine(args[0], s) ? null : spine(out, s);
         if (!answer) return usual(s);
-        const from = (k: number): Stream => (k > answer.length ? null : split(() => conj(eq(args[0], list(answer.slice(0, k).reverse())), eq(args[1], list(answer.slice(k))))(s), () => from(k + 1)));
-        return from(0);
+        return inTurn(upTo(answer.length), (k) => conj(eq(args[0], list(answer.slice(0, k).reverse())), eq(args[1], list(answer.slice(k)))))(s);
       };
     }
     // keep over a list with an item not yet known (L359d): each item in
@@ -3020,8 +3033,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         const length = spine(out, s)?.length;
         if (length === undefined) return usual(s);
         if (length > 0) return conj(eq(args[0], norm(BigInt(length)) as Term), usual)(s);
-        const from = (k: number): Stream => (k > PERIODS ? null : split(() => eq(args[0], norm(BigInt(-k)) as Term)(s), () => from(k + 1)));
-        return from(0);
+        return countsInTurn(args[0], downTo(PERIODS))(s);
       };
       return go;
     }
@@ -3036,8 +3048,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (walk(out, s) instanceof LVar) return wait({ k: "later", text: "copies onto", on: [args[0], out], ready: (st) => !(walk(args[0], st) instanceof LVar) || !(walk(out, st) instanceof LVar), then: go })(s);
         const length = spine(out, s)?.length;
         if (length === undefined) return usual(s);
-        const from = (k: number): Stream => (k > length + PERIODS ? null : split(() => conj(eq(args[0], norm(BigInt(k <= length ? k : length - k)) as Term), usual)(s), () => from(k + 1)));
-        return from(0);
+        return countsInTurn(args[0], [...upTo(length), ...downTo(PERIODS).slice(1)], usual)(s);
       };
       return go;
     }
@@ -3070,8 +3081,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (length === undefined) return usual(s);
         const places = Array.from({ length }, (_, i) => i);
         for (let k = 1; k <= PERIODS; k++) places.push(-k, length + k - 1);
-        const from = (i: number): Stream => (i >= places.length ? null : split(() => conj(eq(args[1], norm(BigInt(places[i])) as Term), usual)(s), () => from(i + 1)));
-        return from(0);
+        return countsInTurn(args[1], places, usual)(s);
       };
     }
     // take and drop run backwards for how many (L343): by the lengths of
@@ -3090,8 +3100,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (all !== null && left === null && walk(out, s) instanceof LVar) {
           const rounds = Array.from({ length: PERIODS }, (_, k) => k + 1);
           const counts = [...Array.from({ length: all + 1 }, (_, k) => k), ...rounds.flatMap((k) => [-k, all + k])];
-          const from = (i: number): Stream => (i >= counts.length ? null : split(() => conj(eq(args[1], norm(BigInt(counts[i])) as Term), usual)(s), () => from(i + 1)));
-          return from(0);
+          return countsInTurn(args[1], counts, usual)(s);
         }
         if (all === null || left === null) return usual(s);
         if (left > all) return null;
@@ -3102,8 +3111,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         else if (kept === 0) counts.push(0, ...rounds.map((k) => -k));
         else if (kept === all) counts.push(all, ...rounds.map((k) => all + k));
         else counts.push(kept);
-        const from = (i: number): Stream => (i >= counts.length ? null : split(() => conj(eq(args[1], norm(BigInt(counts[i])) as Term), usual)(s), () => from(i + 1)));
-        return from(0);
+        return countsInTurn(args[1], counts, usual)(s);
       };
     }
     // zipped run backwards for one of its lists (L344): the answer's
@@ -3169,9 +3177,8 @@ export function interpreter(given: Code, opts: Options = {}) {
               const place = (n: number, entries: [Term, number][], same: Goal[]): Stream => {
                 if (n === mine.length) return conj(...same, eq(out, dataT(MAP_V, [list(entries.map(([key, i]) => dataT(PAIR_V, [key, pairs[i] === undefined ? key : (pairs[i] as DataT).fields[1] as Term])))])), usual)(s);
                 const [p, i] = mine[n], u = p.fields[0] as Term;
-                const gap = (j: number): Stream => (j > entries.length ? null : split(() => place(n + 1, [...entries.slice(0, j), [u, i], ...entries.slice(j)], same), () => gap(j + 1)));
-                const one = (j: number): Stream => (j >= entries.length ? gap(0) : split(() => place(n + 1, entries.map((e, x): [Term, number] => (x === j ? [e[0], Math.max(e[1], i)] : e)), [...same, eq(u, entries[j][0])]), () => one(j + 1)));
-                return one(0);
+                return amongst(entries, [u, i] as [Term, number], (next, j) => () => (j === undefined ? place(n + 1, next, same)
+                  : place(n + 1, entries.map((e, x): [Term, number] => (x === j ? [e[0], Math.max(e[1], i)] : e)), [...same, eq(u, entries[j][0])])))(s);
               };
               return place(0, first, []);
             }
@@ -3203,8 +3210,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (!(walk(args[1], s) instanceof LVar) || !isData(m) || m.tag !== MAP_V) return usual(s);
         const entries = pairsOf(m.fields[0], s);
         if (!entries) return usual(s);
-        const from = (i: number): Stream => (i >= entries.length ? null : split(() => conj(eq(args[1], entries[i].fields[0]), eq(out, entries[i].fields[1]))(s), () => from(i + 1)));
-        return from(0);
+        return inTurn(entries, (e) => conj(eq(args[1], e.fields[0]), eq(out, e.fields[1])))(s);
       });
     }
     // has item run backwards for the item (L346): where the answer is
@@ -3219,8 +3225,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (!(walk(args[1], s) instanceof LVar) || !isData(set) || set.tag !== SET_V || !isData(o) || o.tag !== TRUE) return usual(s);
         const items = spine(set.fields[0], s);
         if (!items) return usual(s);
-        const from = (i: number): Stream => (i >= items.length ? null : split(() => eq(args[1], items[i])(s), () => from(i + 1)));
-        return from(0);
+        return inTurn(items, (x) => eq(args[1], x))(s);
       });
     }
     // starts with and ends with run backwards for the part (L347): where
@@ -3242,9 +3247,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         }
         if (typeof t !== "string" || !(part instanceof LVar) || !isData(o) || o.tag !== TRUE) return usual(s);
         const cs = Array.from(t);
-        const from = (n: number): Stream => (n > cs.length ? null
-          : split(() => eq(args[1], (starts ? cs.slice(0, n) : cs.slice(cs.length - n)).join(""))(s), () => from(n + 1)));
-        return from(0);
+        return inTurn(upTo(cs.length), (n) => eq(args[1], (starts ? cs.slice(0, n) : cs.slice(cs.length - n)).join("")))(s);
       };
     }
     // time text and time read the same (L372): run as their own code
@@ -3365,8 +3368,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (!(walk(args[1], s) instanceof LVar) || !isData(m) || m.tag !== MAP_V || !isData(o) || o.tag !== TRUE) return usual(s);
         const keys = pairsOf(m.fields[0], s)?.map((p) => p.fields[0]);
         if (!keys) return usual(s);
-        const from = (i: number): Stream => (i >= keys.length ? null : split(() => eq(args[1], keys[i])(s), () => from(i + 1)));
-        return from(0);
+        return inTurn(keys, (x) => eq(args[1], x))(s);
       });
     }
     // map size and set size run backwards (L362): the one map with no
@@ -3419,9 +3421,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         const place = (i: number, items: Term[], same: Goal[]): Stream => {
           if (i === open.length) return conj(...same, eq(out, dataT(SET_V, [list(items)])), usual)(s);
           const u = open[i];
-          const gap = (j: number): Stream => (j > items.length ? null : split(() => place(i + 1, [...items.slice(0, j), u, ...items.slice(j)], same), () => gap(j + 1)));
-          const one = (j: number): Stream => (j >= items.length ? gap(0) : split(() => place(i + 1, items, [...same, eq(u, items[j])]), () => one(j + 1)));
-          return one(0);
+          return amongst(items, u, (next, j) => () => place(i + 1, next, j === undefined ? same : [...same, eq(u, items[j])]))(s);
         };
         return place(0, sorted, []);
       };
@@ -3459,16 +3459,13 @@ export function interpreter(given: Code, opts: Options = {}) {
         if (walk(args[1], s) instanceof LVar && walk(out, s) instanceof LVar && known(args[0], s) && isData(had) && had.tag === SET_V) {
           const items: Term[] = [], u = args[1];
           for (let d = deep(had.fields[0], s); isData(d) && d.tag === CONS; d = d.fields[1] as Term) items.push(d.fields[0] as Term);
-          const gap = (j: number): Stream => (j > items.length ? null : split(() => conj(eq(out, dataT(SET_V, [list([...items.slice(0, j), u, ...items.slice(j)])])), usual)(s), () => gap(j + 1)));
-          const one = (j: number): Stream => (j >= items.length ? gap(0) : split(() => conj(eq(u, items[j]), usual)(s), () => one(j + 1)));
-          return one(0);
+          return amongst(items, u, (next, j) => conj(j === undefined ? eq(out, dataT(SET_V, [list(next)])) : eq(u, items[j]), usual))(s);
         }
         if (walk(args[1], s) instanceof LVar && !known(out, s)) return wait({ k: "later", text: "add item", on: [args[1], out], ready: (st) => !(walk(args[1], st) instanceof LVar) || known(out, st), then: go })(s);
         if (!(walk(args[1], s) instanceof LVar) || !known(args[0], s) || !known(out, s) || !isData(o) || o.tag !== SET_V) return usual(s);
         const held = spine(o.fields[0], s);
         if (!held) return usual(s);
-        const from = (i: number): Stream => (i >= held.length ? null : split(() => conj(eq(args[1], held[i]), usual)(s), () => from(i + 1)));
-        return from(0);
+        return inTurn(held, (x) => conj(eq(args[1], x), usual))(s);
       };
       return go;
     }
@@ -4031,8 +4028,7 @@ export function interpreter(given: Code, opts: Options = {}) {
         const length = spine(out, s)?.length;
         if (length === undefined) return usual(s);
         if (length > 0) return conj(eq(args[0], norm(BigInt(length)) as Term), usual)(s);
-        const from = (k: number): Stream => (k > PERIODS ? null : split(() => eq(args[0], norm(BigInt(-k)) as Term)(s), () => from(k + 1)));
-        return from(0);
+        return countsInTurn(args[0], downTo(PERIODS))(s);
       };
     }
     // An Int's remainder run backwards (L310): remainder(x, 3) = 1 is 1,
@@ -4070,8 +4066,7 @@ export function interpreter(given: Code, opts: Options = {}) {
           };
           const from = (k: number): Stream => (k < 0 ? null : both(big[k], () => from(k - 1)));
           const both = (v: bigint, rest: () => Stream): Stream => {
-            const tries = [v, -v].filter(fits);
-            const go = (j: number): Stream => (j >= tries.length ? rest() : split(() => conj(eq(args[1], norm(tries[j]) as Term), usual)(s), () => go(j + 1)));
+            const tries = [v, -v].filter(fits), go = (j: number): Stream => (j >= tries.length ? rest() : split(() => conj(eq(args[1], norm(tries[j]) as Term), usual)(s), () => go(j + 1)));
             return go(0);
           };
           return sizes(1n);
