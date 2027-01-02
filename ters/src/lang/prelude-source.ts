@@ -1035,23 +1035,33 @@ export function buildPrelude(): Module {
   ])));
   // A Float64 shown to a fixed number of decimals (BACKLOG I93): the
   // Spacetime demo wrote its own `rounded`. Rounds half away from 0 at
-  // the last place and keeps trailing zeros, as JavaScript's toFixed and
-  // C's printf("%.*f") do, and never shows -0. "padded digits" is n, a
-  // whole number ≥ 0, in exactly `count` digits with zeros in front,
-  // digit by digit so it is a fold and not a loop on a number.
-  const paddedDigits = k.def("padded digits");
-  k.define(paddedDigits, k.fn(["n", "count"], (m, c) => k.fold(k.call(S.range, c), [
-    { variant: NIL, names: [], body: () => k.lit("") },
-    { variant: CONS, names: ["place", "places"], results: [null, "after"], body: ([i], [, after]) => k.call(S.concat,
-      k.call(S.show, k.call(S.mod, k.call(S.floor, n.div(m, k.call(B.pow, k.lit(10), n.sub(n.sub(c, k.lit(1)), i)))), k.lit(10))), after!) },
-  ])));
+  // the last place, by the number the Float64 exactly is, and keeps
+  // trailing zeros, as JavaScript's toFixed does, and never shows -0.
+  // Worked out in Ints (I2076): a scale that is a Float64 rounds the
+  // product, which gave 1e21 as 999999999999999900000.00 and 0.1 to 30
+  // places with 13 digits that aren't its own. What is after the point is
+  // steps of 2^-64, or of 2^-1074 where those don't hold it (every Float64
+  // is whole in them). Places below 0 round to tens, hundreds and so on.
   const showDecimals = k.def("show decimals");
-  k.define(showDecimals, k.fn(["x", "places"], (x, wholePlaces) => k.let("places as float64", k.call(INT_OPS.toNumber, wholePlaces), (places) => k.let("scale", k.call(B.pow, k.lit(10), places), (scale) =>
-    k.let("steps", k.call(S.floor, n.add(n.mul(k.call(S.abs, x), scale), k.lit(0.5))), (m) =>
-      k.let("whole", k.call(S.floor, n.div(m, scale)), (w) =>
-        k.let("text", k.if(k.call(S.less, places, k.lit(0.5)), k.call(S.show, w),
-          k.call(S.concat, k.call(S.show, w), k.call(S.concat, k.lit("."), k.call(paddedDigits, n.sub(m, n.mul(w, scale)), places)))), (text) =>
-          k.if(k.call(S.and, k.call(S.less, x, k.lit(0)), k.call(S.less, k.lit(0), m)), k.call(S.concat, k.lit("-"), text), text))))))));
+  const iPow = (base: number, e: Id) => k.call(S.first, k.thunk(() => k.call(INT_OPS.power, k.int(base), e)), k.thunk(() => k.int(1)));
+  const ofFloat = (x: Id) => k.call(S.first, k.thunk(() => k.call(INT_OPS.wholePart, x)), k.thunk(() => k.int(0)));
+  const pow2 = (e: number) => k.call(B.pow, k.lit(2), k.lit(e));
+  const iPlus = (a: Id, b: Id) => k.call(INT_OPS.add, a, b), iTimes = (a: Id, b: Id) => k.call(INT_OPS.mul, a, b);
+  const decimalSteps = k.def("decimal steps");
+  // |x| in steps of one over the scale, a half going up.
+  k.define(decimalSteps, k.fn(["size", "scale"], (size, scale) => k.let("after the point", n.sub(size, k.call(S.floor, size)), (f) => k.let("in steps", n.mul(f, pow2(64)), (near) =>
+    iPlus(iTimes(ofFloat(size), scale), k.if(k.call(S.equal, near, k.call(S.floor, near)),
+      k.call(INT_OPS.shiftDown, iPlus(iTimes(ofFloat(near), scale), iPow(2, k.int(63))), k.int(64)),
+      k.call(INT_OPS.shiftDown, iPlus(iTimes(iPlus(iTimes(ofFloat(near), iPow(2, k.int(1010))), ofFloat(n.mul(n.sub(near, k.call(S.floor, near)), pow2(1010)))), scale), iPow(2, k.int(1073))), k.int(1074))))))));
+  k.define(showDecimals, k.fn(["x", "places"], (x, places) => k.let("size", k.call(S.abs, x), (size) =>
+    k.let("steps", k.if(k.call(INT_OPS.less, places, k.int(0)),
+      k.let("unit", iPow(10, k.call(INT_OPS.neg, places)), (unit) => iTimes(k.call(S.first, k.thunk(() => k.call(INT_OPS.quotient, iPlus(iTimes(k.int(2), ofFloat(size)), unit), iTimes(k.int(2), unit))), k.thunk(() => k.int(0))), unit)),
+      k.call(decimalSteps, size, iPow(10, places))), (m) =>
+      k.let("text", k.if(k.call(INT_OPS.less, k.int(0), places),
+        k.let("digits", k.call(padStart, k.call(INT_OPS.show, m), iPlus(places, k.int(1)), k.lit("0")), (d) => k.let("point", k.call(INT_OPS.sub, k.call(TEXT_OPS.length, d), places), (at) =>
+          k.call(S.concat, k.call(TEXT_OPS.slice, d, k.int(0), at), k.call(S.concat, k.lit("."), k.call(TEXT_OPS.slice, d, at, k.call(TEXT_OPS.length, d)))))),
+        k.call(INT_OPS.show, m)), (text) =>
+        k.if(k.call(S.and, k.call(S.less, x, k.lit(0)), k.call(INT_OPS.less, k.int(0), m)), k.call(S.concat, k.lit("-"), text), text))))));
   // Rounding (L299h): Float64's own floor, whole part and show decimals.
   divisions.push(impl("rounding at float64", ROUNDING_V, [S.floor, INT_OPS.wholePart, showDecimals, S.mod]));
   // Power (L299l): an Int's own, exact however large, and Float64's pow.

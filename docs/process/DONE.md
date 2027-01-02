@@ -3961,3 +3961,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2086 | Text of calls inside each other is written once an input: it took twice as long with each level, 73 s at 22 (text-nested.test.ts). | #4885 |
 | I2091 | I2076 taken back: bazaar.test.ts failed on main, as its hand-written reference rounds the old way. It comes back as I2092. | #4886 |
 | I2093 | Shares of a test run use one test map, so no file falls between them (test-map.ts `shareMap`, `TEST_MAP_AT` on GitHub; test-map.test.ts). | #4887 |
+| I2092 | `show decimals` at a Float64's exact digits again (I2076), with bazaar's hand-written reference rounding the exact number too (show-decimals.test.ts, bazaar.test.ts). | #4895 |

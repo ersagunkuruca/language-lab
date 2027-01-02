@@ -14,8 +14,10 @@ const mul = (a, b) => (a.k === 0 && b.k === 0 ? whole(a.n * b.n) : amount(num(a)
 const truth = (b) => whole(b ? 1 : 0);
 const isTrue = (v) => v.k === 0 && v.n === 1;
 const same = (a, b) => a.k === b.k && (a.k === 0 ? a.n === b.n : a.k === 1 ? a.t === b.t : a.k === 2 ? a.x === b.x : true);
-// show decimals(x, 2) as the prelude has it: floor(|x| × 100 + 0.5) hundredths.
-const decimals = (x) => { const m = Math.floor(Math.abs(x) * 100 + 0.5), w = Math.floor(m / 100), t = `${w}.${String(m - w * 100).padStart(2, "0")}`; return x < 0 && m > 0 ? `-${t}` : t; };
+// show decimals(x, 2) as the prelude has it: the number the Float64 exactly
+// is, a half going away from 0. toFixed works from the exact number too
+// (ECMA-262 21.1.3.3); |x| × 100 + 0.5 rounded 14.16499… up to 14.17 (I2076).
+const decimals = (x) => { const t = Math.abs(x).toFixed(2); return x < 0 && t !== "0.00" ? `-${t}` : t; };
 const text = (v) => (v.k === 0 ? String(v.n) : v.k === 1 ? v.t : v.k === 2 ? decimals(v.x) : "");
 const keyText = (v) => (v.k === 0 ? `w${v.n}` : v.k === 1 ? `t${v.t}` : v.k === 2 ? `a${v.x}` : "n");
 const cmp = (a, b) => {
