@@ -27,6 +27,7 @@ export interface StructureHost {
   render(): void;
   // The cursor in the Fill box, where a hole is selected.
   toFill(): boolean;
+  onePane(): boolean;
   topT(info: T.Info, r: Top.Top): T.TEdit;
   defBody(d: Id): Node | null;
   defNamed(name: string): Id | undefined;
@@ -40,7 +41,7 @@ export interface StructureHost {
 }
 
 export function structure(host: StructureHost) {
-  const { doc, ui, applyT, render, toFill, topT, defBody, defNamed, ownDefs, typeText, pinRow, textField, seg, whereRuns } = host;
+  const { doc, ui, applyT, render, toFill, onePane, topT, defBody, defNamed, ownDefs, typeText, pinRow, textField, seg, whereRuns } = host;
   const node = (id: Id) => doc().code.nodes[id];
   // What a button would do, worked out once a version of the program: the
   // side column is drawn again on each of the worker's answers, and a large
@@ -550,7 +551,9 @@ export function structure(host: StructureHost) {
         ui.selected = kind === "type" || kind === "effect" || kind === "interface" ? null : r.select;
         ui.mode = null;
       });
-      toFill();
+      // A type's next case, or an effect's or interface's next operation, is
+      // typed straight after (I9106).
+      if (!toFill() && !onePane()) (document.getElementById("f-new-case") ?? document.getElementById("f-new-op"))?.focus();
     });
     for (const f of [name, extra]) f?.input.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); });
     return h("div", { class: "insp" },

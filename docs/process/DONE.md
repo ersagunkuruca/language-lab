@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I9104 | Redo opened the definition that was open when Undo was pressed, so a change could come back out of sight. It opens the one the change was made in, as Undo does, and the status says the names changed only when one did | (this PR) |
+| I9106 | After Create, a data type, an effect or an interface left the cursor nowhere, and what was typed next was lost. It is in New case, or New operation | (this PR) |
+| I9104 | Redo opened the definition that was open when Undo was pressed, so a change could come back out of sight. It opens the one the change was made in, as Undo does, and the status says the names changed only when one did | #4907 |
 | I9105 | Enter on a selected number or text put the cursor in front of its value: 7 typed over 0.5 gave 70.5. The value is selected, so what is typed takes its place | #4906 |
 | I4057 | The list of what fits a hole waited between the small steps that find it: some 75 of them, 4 ms or more apart. Steps run for 12 ms at a time, which still gives the page back for a key | #4904 |
 | I4060 | After an edit, ↑ Outer and Alt+↑ did nothing: the part a selected one is in was looked for among the library's nodes only, as an edited program is read as the one before it. Found by random edits on two builds that stopped agreeing. Now what a part is in is found after any edit. | #4903 |

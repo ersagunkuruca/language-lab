@@ -1100,6 +1100,9 @@ async function fieldsTyped() {
   await p.locator("#f-def-name").fill("Shape");
   await p.locator("#f-def-case").fill("rect");
   await p.locator("#f-def-case").press("Enter");
+  // The next case is typed straight after Create (I9106).
+  const first = await p.evaluate(() => document.activeElement?.id);
+  if (first !== "f-new-case") errors.push(`${where}: Create leaves the cursor at ${JSON.stringify(first)}`);
   await p.locator("#f-new-case").fill("dot");
   await p.locator("#f-new-case").press("Enter");
   await p.locator(".structure .slink", { hasText: /^rect/ }).first().click();
@@ -1116,6 +1119,15 @@ async function fieldsTyped() {
   await p.locator(".p-text .blocks-wrap", { hasText: "dot" }).locator("span", { hasText: /^dot$/ }).first().click();
   const left = await p.locator("#f-new-field").inputValue();
   if (left) errors.push(`${where}: dot's New field starts with ${left}`);
+  for (const [kind, name, box] of [["effect", "Asks", "f-new-case"], ["interface", "Sized", "f-new-op"]]) {
+    await p.locator('[data-act="new-def"]').first().click();
+    await p.locator(`[data-set="new-kind"][data-value="${kind}"]`).click();
+    await p.locator("#f-def-name").fill(name);
+    await p.locator("#f-def-case").fill("one");
+    await p.locator("#f-def-case").press("Enter");
+    const at = await p.evaluate(() => document.activeElement?.id);
+    if (at !== box) errors.push(`${where}: after an ${kind}, Create leaves the cursor at ${JSON.stringify(at)}`);
+  }
   await p.close();
 }
 
