@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4063 | A page with a hole anywhere in its program isn't shown, and Run on its main then printed the page's insides, element("main", …), with no reason. It says Page waits on 2 holes, with a button that goes to the first. | (this PR) |
+| I4064 | On one line, a click on a call's name picks the call. A call over several lines picked only the name, so its panel and menu had no Swap function and no inputs, and Delete left the inputs loose. Its name picks the call there too. | (this PR) |
+| I4063 | A page with a hole anywhere in its program isn't shown, and Run on its main then printed the page's insides, element("main", …), with no reason. It says Page waits on 2 holes, with a button that goes to the first. | #4922 |
 | I4062 | A new input or a new case leaves a hole in every definition that needs one, and nothing said where: Checks listed only the open definition's, the program list showed none, and they had to be looked for one definition at a time (Crew: four, Sheet: four). The program list counts each definition's holes beside its name, and Checks lists the whole program's, the open definition's first; choosing one opens its definition with the hole selected and on screen. Show where it stopped, for a stop in another definition, opened it and didn't select the part: the program list's own click came first. | #4921 |
 | I4061 | Make definition gives a clean definition. A variable read both outside and inside a function in the part came in twice: Crew's page, with the branch that shows a run made a definition, called `part(pl, workers, pl, workers, critical)`, and now `part 2(pl, workers, critical)`. Its name was also that of the library's `part`, which the page reads too. Found by splitting a long definition in two. | #4920 |
 | I4059 | Finding what fits a hole noted where each of thousands of type errors was thrown, which nothing reads. They are made without it | #4913 |

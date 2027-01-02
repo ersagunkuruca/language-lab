@@ -1687,13 +1687,29 @@ async function holesElsewhere() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, holesElsewhere, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+// A long call's name picks the call, as on one line (I4064).
+async function tallCallWrapped() {
+  where = "a long call picked by its name";
+  const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator('[data-set="program"]', { hasText: /^Crew/ }).first().click();
+  await p.locator(".p-nav [data-def]", { hasText: /^starts$/ }).click();
+  await p.locator(".blocks-wrap .fn", { hasText: /^larger$/ }).click();
+  const head = (await p.locator(".insp-head").first().innerText()).trim();
+  if (head !== "Step (call)") errors.push(`${where}: larger picks ${JSON.stringify(head)}`);
+  await p.locator(".blocks-wrap .fn", { hasText: /^larger$/ }).click({ button: "right" });
+  if (!(await p.locator('.ctx-menu [data-menu="swap"]').count())) errors.push(`${where}: its menu has no Swap function`);
+  await p.close();
+}
+
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
   ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "redoOpens", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
-  ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn", "holesElsewhere"],
+  ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn", "holesElsewhere", "tallCallWrapped"],
 ];
 const grouped = GROUPS.flat();
 if (grouped.length !== Object.keys(scenarios).length || Object.keys(scenarios).some((n) => !grouped.includes(n))) throw new Error("editing-scenarios.ts: every scenario goes in exactly one group");
