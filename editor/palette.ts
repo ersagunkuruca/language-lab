@@ -340,7 +340,7 @@ export function palette(host: PaletteHost) {
     const reading = cell ? readTyped(info, hole, `read(${names[cell]})`) : null;
     // A list, found by its name or its [ (I4052), unless the program has
     // something of that very name.
-    const bySign = typed?.ok || cell || pending || later || all.some(({ l }) => l[0].toLowerCase().replace(/\(.*$/, "") === q) ? undefined : spelled(q);
+    const bySign = !q || typed?.ok || cell || pending || later || !spelled(q) || all.some(({ l }) => l[0].toLowerCase().replace(/\(.*$/, "") === q) ? undefined : spelled(q);
     const signed = bySign ? readTyped(info, hole, bySign) : null;
     const value = typed?.ok ? typed : reading?.ok ? reading : signed?.ok ? signed : null;
     const written = typed?.ok ? ui.query.trim() : reading?.ok ? `read(${names[cell!]})` : bySign;
