@@ -3689,6 +3689,13 @@ export function interpreter(given: Code, opts: Options = {}) {
     return builtin(f.id, args, out);
     function called(c: Extract<typeof f, { k: "closure" }>): Goal {
       const searched = (): Goal => {
+        // Five cases, and not one rule, `what is there now in shape`
+        // (tried 2027-01-02, I2111). That needs two exceptions: a value
+        // there that the plan didn't count on is left out but where it
+        // fixes its list's length (L409), or searches don't end; and a value
+        // not there, where an input it was to give isn't either, stays in
+        // the mode, or answers are lost (modes.test.ts). With both it is no
+        // plainer than the cases.
         // A mode the plan chose with the value known, where the value
         // isn't there yet (L392: what reads it waited for this call to
         // make it), is not the mode it is in.

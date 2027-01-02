@@ -16,7 +16,7 @@ import { base, loadProgram } from "../src/lang/load.ts";
 import { askAll } from "./backwards-questions.ts";
 import { session } from "./text-session.ts";
 import { analyzer, describeVerdict, type Fn, type Verdict } from "../src/lang/modes.ts";
-import { relate } from "../src/lang/relate.ts";
+import { relate, showTerm, type Term } from "../src/lang/relate.ts";
 import { makeRunner, toList, bool } from "../src/lang/run.ts";
 import { planSolve } from "../src/lang/solve.ts";
 import { directionFor } from "../src/lang/directions.ts";
@@ -360,4 +360,17 @@ test("what reads a call that waits for an input may not end", () => {
   assert.equal(describeVerdict(a.ofMode(def("stuck in"), ["0", "out"])!), "ends, any number of answers");
   assert.equal(a.ofMode(def("stuck in"), ["0", "1"])!.ends, true);
   assert.equal(a.ofMode(def("f"), ["0", "out"])!.ends, false);
+});
+
+// I2111: a call planned to run from its value, which isn't there yet, and
+// not every other input there either. Run as if the value were left out,
+// these had no answer.
+test("a call waiting for its value and for an input still finds them", () => {
+  const { s, fill } = session();
+  fill("flip onto", ["xs", "acc"], "match xs\n  [] → acc\n  [h, ..t] → flip onto(t, [h, ..acc])");
+  assert.doesNotMatch(fill("f", ["y", "l"], "take(flip onto([0, 0, y], l), 3)") ?? "", /^refused/);
+  const names = { ...LIBRARY.names, ...s.names }, def = (n: string) => s.code.defs.find((d) => names[d] === n)!, [y, l] = get(s.code, get(s.code, def("f"), "def").body!, "lambda").params;
+  const list = (...xs: number[]): Term => xs.reduceRight<Term>((t, h) => ({ tag: CONS, fields: [h, t] }), { tag: NIL, fields: [] }), out = list(4, 0, 0);
+  const found = [...relate(s.code, def("f"), { out }, { names, info: infer(s.code, names) })].map((a) => `${showTerm(a.values[y], names)}, ${showTerm(a.values[l], names)}`);
+  assert.ok(found.includes("4, []"), found.join("; "));
 });
