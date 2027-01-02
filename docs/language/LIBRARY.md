@@ -79,7 +79,7 @@ There are six kinds of number. Int is a whole number of any size. Float64 is a f
 - **as complex** : `(Float64) -> Complex` (numbers module). The Float64 x as a complex number, x + 0i.
 - **i** : `Complex` (numbers module). i, the square root of −1: i · i is −1.
 - **complex conjugate** : `(Complex) -> Complex` (numbers module). a − bi for a + bi: the same point mirrored across the real line. z · conjugate(z) is |z|².
-- **modulus** : `(Complex) -> Float64` (numbers module). |z|, how far z is from 0 (the vectors module's magnitude says the same).
+- **modulus** : `(Complex) -> Float64` (numbers module). |z|, how far z is from 0 (the vectors module's magnitude says the same). Its square has to fit a Float64: with a part past about 1e154 it overflows, and with every part below about 1e-154 it loses digits, down to 0 under 1e-162.
 - **angle of** : `(Complex) -> Float64` (numbers module). The angle from the positive real line to z, in radians, between −π and π (atan2).
 - **from polar** : `(Float64, Float64) -> Complex` (numbers module). The complex number size away from 0 at this angle: size·(cos angle + i sin angle).
 - **complex exp** : `(Complex) -> Complex` (numbers module). e to the z: eᵃ(cos b + i sin b) for a + bi, Euler's formula (textbook). complex exp(i · π) is −1.
@@ -158,7 +158,7 @@ There are six kinds of number. Int is a whole number of any size. Float64 is a f
 - **algebraic as fraction** : `(Algebraic) -[Choice]-> Rational` (numbers module). The fraction an Algebraic number is, when it is one: algebraic as fraction(√2 · √2) is 2. No answer (Choice) for √2.
 - **approximate** : `(Real, Int) -> Int`. approximate(x, p) is an Int m with x within 1/2ᵖ of m/2ᵖ: x lies between (m − 1)/2ᵖ and (m + 1)/2ᵖ. Asking a larger p narrows it; what it works out is kept with the value.
 - **real pi** : `() -> Real`. π as a Real, exactly: real digits(real pi(), 50) gives fifty of its decimals (Machin's formula).
-- **real digits** : `(Real, Int) -> Text`. real digits(x, n) is x rounded to n decimals, as text: right to within one in the last place, since whether a Real is just below or just above a decimal can't always be told.
+- **real digits** : `(Real, Int) -> Text`. real digits(x, n) is x rounded to n decimals, as text: right to within one in the last place, since whether a Real is just below or just above a decimal can't always be told. A negative one starts with −, the minus sign, where show writes the hyphen - that read number reads.
 - **real less than** : `(Real, Real, Int) -[Choice]-> Bool`. real less than(a, b, fuel) is a < b, worked out by narrowing both until they come apart, to at most 1/2^fuel. Two equal Reals never come apart, so when they are still that close it has no answer (Choice): real less than(real pi(), 22/7, 64) is true.
 - **less than at real** : `(Real, Real) -[Diverge]-> Bool`. a < b at Real, which is what < means there: both are narrowed until they come apart. Two equal Reals never do, so it may not finish (Diverge); real less than takes a fuel instead, and has no answer when that runs out.
 - **real exp** : `(Real) -> Real`. real exp(x) is eˣ as a Real, exactly: real digits(real exp(1), 50) gives fifty decimals of e. It asks x for just the precision its answer needs.
@@ -169,7 +169,7 @@ There are six kinds of number. Int is a whole number of any size. Float64 is a f
 - **root** : `(Algebraic, Int) -[Choice]-> Algebraic`. The real k-th root: root(8, 3) is 2, root(2, 2) is √2. For an even k the positive one, and no answer (Choice) for a negative number.
 - **divide** : `(Algebraic, Algebraic) -[Choice]-> Algebraic`. a ÷ b exactly. No answer (Choice) when b is 0.
 - **algebraic fraction parts** : `(Algebraic) -[Choice]-> (Int, Int)`. An Algebraic number's top and bottom in lowest terms, when it is a fraction; no answer (Choice) for √2. algebraic as fraction gives the Rational.
-- **digits** : `(Algebraic, Int) -> Text`. The first n digits after the point, cut off, worked out exactly: digits(√2, 5) is "1.41421". As many as asked for.
+- **digits** : `(Algebraic, Int) -> Text`. The first n digits after the point, cut off, worked out exactly: digits(√2, 5) is "1.41421". As many as asked for. A negative one starts with −, the minus sign, where show writes the hyphen - that read number reads.
 - **as float64** : `(Algebraic) -> Float64`. The nearest Float64.
 - **show** : `(Algebraic) -> Text`. An Algebraic number as text: 2 or 1/3 when it is a fraction, √2 or −√2 for those, else its first ten digits and an ellipsis.
 - **sin** : `(Float64) -> Float64`. Sine of a Float64 angle in radians: what Trig's sin is at Float64. Not offered on its own: sin is.
@@ -390,7 +390,7 @@ A map is kept sorted by key in compare's order, so two maps with the same entrie
 
 A Queue gives its items back first in, first out; a Priority queue gives back the item with the lowest priority, and of two with one priority the one added first. Both keep their size, and neither walks itself to add or take.
 
-- **Queue** (type). Items in the order they came: queued adds at the back, front of and dequeued take from the front. Its size is kept, so counting doesn't walk it.
+- **Queue** (type). Items in the order they came: queued adds at the back, front of and dequeued take from the front. Its size is kept, so counting doesn't walk it. It is held as two lists, so = and compare say how it was made as well as what it holds: a queue of([1, 2]) and the same items queued one at a time may differ. Compare their queue items.
 - **empty queue** : `Queue a`. A queue with nothing in it. queued adds at the back, front of and dequeued take from the front: first in, first out.
 - **queue of** : `(List a) -> Queue a`. A queue of the items, the first item at the front.
 - **queued** : `(Queue a, a) -> Queue a`. The queue with the item added at the back. Doesn't walk the queue.
@@ -398,7 +398,7 @@ A Queue gives its items back first in, first out; a Priority queue gives back th
 - **dequeued** : `(Queue a) -[Choice]-> Queue a`. The queue without its front item; no answer when it's empty. Taking every item in turn walks each once.
 - **queue size** : `(Queue a) -> Int`. How many items the queue holds. Kept, not counted.
 - **queue items** : `(Queue a) -> List a`. The queue's items, front first.
-- **Priority queue** (type). Items by priority, lowest first: prioritized adds one, soonest and without soonest take it. Two with one priority leave in the order they were added. A simulation's event list.
+- **Priority queue** (type). Items by priority, lowest first: prioritized adds one, soonest and without soonest take it. Two with one priority leave in the order they were added. A simulation's event list. It is held as a tree whose shape depends on what was added and taken, so = and compare may tell apart two that hold the same. Compare their priority queue items.
 - **empty priority queue** : `Priority queue a b`. A priority queue with nothing in it: prioritized adds an item with a priority, and soonest is the one with the lowest priority (in compare's order), of those the one added first.
 - **priority queue of** : `(List (a, b)) -> Priority queue a b`. A priority queue of (priority, item) pairs, added in the list's order: priority queue of([(2.5, "b"), (1.0, "a")]).
 - **prioritized** : `(Priority queue a b, a, b) -> Priority queue a b`. The queue with the item added at that priority. Two items may share a priority; they leave in the order they were added. A simulation's events: prioritized(events, now + delay, arrival(p)).
@@ -523,7 +523,7 @@ A Date is a day in the calendar: its year, month and day. Dates count as days fr
 - **date month** : `(Date) -> Int`. The date's month, 1 to 12.
 - **date day** : `(Date) -> Int`. The date's day of its month.
 - **leap year** : `(Int) -> Bool`. Whether the year has 29 February: every fourth year, but not a century unless it is a fourth century (2000 is, 1900 isn't).
-- **days in month** : `(Int, Int) -> Int`. How many days a month (1 to 12) of a year has: days in month(2024, 2) is 29.
+- **days in month** : `(Int, Int) -> Int`. How many days a month (1 to 12) of a year has: days in month(2024, 2) is 29. A month outside 1 to 12 gives 31; date of checks its parts.
 - **day number** : `(Date) -> Int`. The date counted in days from 1970-01-01, which is 0; a date before it is negative. Howard Hinnant's days_from_civil.
 - **date of day number** : `(Int) -> Date`. The date a day number names, the other way from day number: date of day number(0) is 1970-01-01. Howard Hinnant's civil_from_days.
 - **weekday** : `(Date) -> Int`. The date's day of the week, 1 for Monday to 7 for Sunday (ISO 8601): weekday(date of(1970, 1, 1)) is 4, a Thursday.
@@ -575,11 +575,11 @@ An Instant is a moment, as seconds since 1970-01-01 00:00:00 UTC; a duration is 
 - **time at** : `(Instant) -> Time of day`. The time of day in UTC at an instant, in whole seconds (a fraction of a second is dropped).
 - **instant text** : `(Instant) -> Text`. The instant as ISO 8601 writes it in UTC, whole seconds: instant text(instant of(0)) is "1970-01-01T00:00:00Z".
 - **instant read** : `(Text) -[Abort]-> Instant`. The instant an ISO 8601 text writes, year-month-dayThour:minute:second then Z for UTC or an offset ±hh:mm: instant read("2026-11-04T12:30:00+03:00") is the same instant as instant read("2026-11-04T09:30:00Z"). The other way from instant text and instant text in. Stops on any other text.
-- **offset text** : `(Float64) -> Text`. An offset from UTC as ISO 8601 writes it, in whole minutes: offset text(hours(3)) is "+03:00", offset text(seconds(0)) is "Z".
+- **offset text** : `(Float64) -> Text`. An offset from UTC as ISO 8601 writes it, in whole minutes: offset text(hours(3)) is "+03:00", offset text(seconds(0)) is "Z". Part of a minute is rounded down: 30 seconds is "Z", 30 seconds below 0 "-00:01".
 - **instant text in** : `(Instant, Float64) -> Text`. The instant as ISO 8601 writes it where clocks are this far ahead of UTC: instant text in(instant read("2026-11-04T09:30:00Z"), hours(3)) is "2026-11-04T12:30:00+03:00". A fixed offset, not a time zone's rules.
 - **instant text in zone** : `(Instant, Text) -[Choice]-> Text`. The instant as ISO 8601 writes it in a time zone by its IANA name, with that zone's offset at that instant (summer time included): instant text in zone(instant read("2026-07-01T09:30:00Z"), "Europe/London") is "2026-07-01T10:30:00+01:00". No answer for a zone the computer doesn't know. instant text in zone(i, my time zone()) is the user's own.
 - **instant in zone** : `(Date, Time of day, Text) -[Choice]-> Instant`. The instant at a date and time on the clocks of a time zone by its IANA name: instant in zone(date of(2026, 7, 1), time of(10, 30, 0), "Europe/London") is the instant 09:30 UTC. Where clocks jump ahead, a time they skip lands as far after the jump (01:30 on the day London goes to summer time is 02:30 summer time); where they go back, a time shown twice is the earlier one. No answer for a zone the computer doesn't know.
-- **duration text** : `(Float64) -> Text`. The duration as ISO 8601 writes it, in hours, minutes and whole seconds: duration text(minutes(90)) is "PT1H30M", a negative one "-PT45S", none "PT0S" (java.time's Duration, Temporal's sign).
+- **duration text** : `(Float64) -> Text`. The duration as ISO 8601 writes it, in hours, minutes and whole seconds: duration text(minutes(90)) is "PT1H30M", a negative one "-PT45S", none "PT0S" (java.time's Duration, Temporal's sign). A part of a second is rounded down, before the sign: half a second is "PT0S", and half a second below 0 is "-PT1S".
 - **duration read** : `(Text) -[Abort]-> Float64`. The duration an ISO 8601 text writes, PT then hours H, minutes M and seconds S in that order, any of them left out: duration read("PT1H30M") is minutes(90). The other way from duration text. Stops on any other text.
 - **current instant** : `() -[Time]-> Instant`. The instant now, from the program's clock (Time): instant text(current instant()) is the time in UTC. In a test, simulated runs it on a clock that starts at instant of(0).
 - **wait for** : `(Float64) -[Wait]-> Unit`. Waits for a duration (Wait): wait for(seconds(2)). The same as wait with the duration in milliseconds.
@@ -880,7 +880,7 @@ A record whose fields are all Float64s (a point, a direction, a colour) can be w
 - **times** : `(a, a) -> a where a is a Number` (vectors module). a · b: the old name of ·, kept for a release. A colour tinted by another.
 - **scale** : `(Float64, a) -> a` (vectors module). Every part of v times by: a direction made longer, a colour made brighter.
 - **dot** : `(a, a) -> Float64` (vectors module). The parts' products added up: how much a and b point the same way.
-- **magnitude** : `(a) -> Float64` (vectors module). How long v is: √(v · v).
+- **magnitude** : `(a) -> Float64` (vectors module). How long v is: √(v · v). Its square has to fit a Float64: with a part past about 1e154 it overflows, and with every part below about 1e-154 it loses digits, down to 0 under 1e-162. Checking would take twice as long.
 - **distance** : `(a, a) -> Float64 where a is a Number` (vectors module). How far a is from b.
 - **unit** : `(a) -[Choice]-> a` (vectors module). v scaled to length 1 (normalize on a GPU).
 - **mix** : `(a, a, Float64) -> a` (vectors module). a when amount is 0, b when it is 1, and in between, part by part.

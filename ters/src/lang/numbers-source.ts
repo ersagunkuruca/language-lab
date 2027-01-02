@@ -1022,7 +1022,7 @@ export function buildNumbers(pre: Module): Module {
     [asC]: "The Float64 x as a complex number, x + 0i.",
     [unitI]: "i, the square root of −1: i · i is −1.",
     [conjC]: "a − bi for a + bi: the same point mirrored across the real line. z · conjugate(z) is |z|².",
-    [modulus]: "|z|, how far z is from 0 (the vectors module's magnitude says the same).",
+    [modulus]: "|z|, how far z is from 0 (the vectors module's magnitude says the same). Its square has to fit a Float64: with a part past about 1e154 it overflows, and with every part below about 1e-154 it loses digits, down to 0 under 1e-162.",
     [angle]: "The angle from the positive real line to z, in radians, between −π and π (atan2).",
     [polar]: "The complex number size away from 0 at this angle: size·(cos angle + i sin angle).",
     [divC]: "z ÷ w for complex numbers; no answer when w is 0. Not offered: the one divide works on every number but Int; kept so programs saved before still open.",

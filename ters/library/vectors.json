@@ -176,7 +176,7 @@
 }},
 "comments": {
 "@0l0fl1nj40vcvh8bp2u5sb51cr": "a − b: the old name of −, kept for a release. The direction from b to a.",
-"@398l7be8o1ao8vljcpllcum7qf": "How long v is: √(v · v).",
+"@398l7be8o1ao8vljcpllcum7qf": "How long v is: √(v · v). Its square has to fit a Float64: with a part past about 1e154 it overflows, and with every part below about 1e-154 it loses digits, down to 0 under 1e-162. Checking would take twice as long.",
 "@8krpouj1med1u8g6r19150u502": "How far a is from b.",
 "@bdqjtggr1grfn66h946dhjh0ft": "a + b: the one + works part by part on points, directions, colours, or any record whose fields are all Float64s; plus is its old name, kept for a release. This module's operations and their names follow the built-in functions of GLSL and WGSL (influence), which a shader compiles them to.",
 "@bsh2hsvcrpov7nqglt3ehur72p": "The parts' products added up: how much a and b point the same way.",

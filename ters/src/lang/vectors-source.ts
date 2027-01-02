@@ -58,7 +58,7 @@ export function buildVectors(): Module {
     [times]: "a · b: the old name of ·, kept for a release. A colour tinted by another.",
     [scale]: "Every part of v times by: a direction made longer, a colour made brighter.",
     [dot]: "The parts' products added up: how much a and b point the same way.",
-    [magnitude]: "How long v is: √(v · v).",
+    [magnitude]: "How long v is: √(v · v). Its square has to fit a Float64: with a part past about 1e154 it overflows, and with every part below about 1e-154 it loses digits, down to 0 under 1e-162. Checking would take twice as long.",
     [distance]: "How far a is from b.",
     [unit]: "v scaled to length 1 (normalize on a GPU).",
     [mix]: "a when amount is 0, b when it is 1, and in between, part by part.",
