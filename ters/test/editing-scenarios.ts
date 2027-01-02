@@ -12,7 +12,7 @@ import { Lang } from "../src/lang/dsl.ts";
 import { base, baseNames } from "../src/lang/load.ts";
 import { B } from "../src/prelude.ts";
 import { toFile } from "../src/files.ts";
-import { openEditor } from "./editor-page.ts";
+import { everyKept, keptDocs, openEditor } from "./editor-page.ts";
 
 const page = "index.html";
 const errors: string[] = [];
@@ -897,19 +897,55 @@ async function keptOnReload() {
   await p.locator("#f-def-name").fill("kept");
   await p.locator("#f-def-inputs").fill("x");
   await p.locator("button", { hasText: "Create" }).click();
-  const saved = open.at(-1)!.window.localStorage.getItem("projectional-editor-v5") ?? "";
-  const mine = Object.keys(JSON.parse(saved || "{}").docs ?? {}).filter((k) => k.startsWith("mine")).length;
+  const saved = everyKept(open.at(-1)!.window);
+  const mine = Object.keys(keptDocs(open.at(-1)!.window)).filter((k) => k.startsWith("mine")).length;
   if (mine !== 3) errors.push(`${where}: ${mine} programs of your own saved, not 3`);
-  if (saved.length > 300_000) errors.push(`${where}: the store holds ${saved.length} characters`);
-  // The definition open, kept apart, so the page opens on it again (QA 11-15 Q5).
-  const at = open.at(-1)!.window.localStorage.getItem("projectional-editor-v5-open") ?? "";
-  const again = openEditor(saved, at ? { "projectional-editor-v5-open": at } : {});
+  const long = Object.values(saved).join("").length;
+  if (long > 300_000) errors.push(`${where}: the store holds ${long} characters`);
+  // With the definition open, kept apart, so the page opens on it again (QA 11-15 Q5).
+  const again = openEditor(undefined, saved);
   open.push(again);
   // The page draws once the checks it kept are read (checkStore.ts).
   for (let t = 0; t < 100 && !again.texts("[data-def]").some((t) => t.trim() === "kept"); t++) await new Promise((r) => setTimeout(r, 50));
   if (!again.texts("[data-def]").some((t) => t.trim() === "kept")) errors.push(`${where}: kept isn't there when the page is opened again`);
   const shown = again.texts(".blocks-wrap .x.def")[0]?.trim();
   if (shown !== "kept") errors.push(`${where}: the page opened again on ${shown}, not on kept, the definition that was open`);
+}
+
+// Another tab's programs stay when this one writes, and are listed here
+// (I4076): each tab wrote every program it knew at each edit, and one made in
+// another tab since was gone.
+async function otherTabsPrograms() {
+  where = "programs another tab made";
+  const p = await browser.newPage();
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  const w = open.at(-1)!.window, store = w.localStorage, [mine] = Object.keys(keptDocs(w));
+  const key = (k: string) => `projectional-editor-v5:${k}`;
+  // The other tab, by what it does to the store.
+  const other = (k: string, text: string | null) => {
+    if (text === null) store.removeItem(key(k)); else store.setItem(key(k), text);
+    w.dispatchEvent(new w.StorageEvent("storage", { key: key(k) }));
+  };
+  const made = JSON.parse(store.getItem(key(mine))!);
+  other("mine.other", JSON.stringify({ ...made, doc: { ...made.doc, program: "mine.other", title: "Theirs" }, made: made.made + 1 }));
+  if (!await p.locator("[data-set=program]", { hasText: "Theirs" }).count()) errors.push(`${where}: it isn't listed`);
+  const define = async (name: string) => {
+    await p.locator(".nav-row", { hasText: "+ New definition" }).click();
+    await p.locator('[data-panel="node"]').click();
+    await p.locator("#f-def-name").fill(name);
+    await p.locator("button", { hasText: "Create" }).click();
+  };
+  await define("here");
+  if (Object.keys(keptDocs(w)).sort().join() !== [mine, "mine.other"].sort().join()) errors.push(`${where}: after an edit here ${Object.keys(keptDocs(w))} are kept`);
+  await p.locator("[data-set=program]", { hasText: "Theirs" }).click(); await p.waitForTimeout(300);
+  await define("there");
+  if (!Object.values(keptDocs(w)["mine.other"].names.short).includes("there")) errors.push(`${where}: an edit to it isn't kept`);
+  await p.locator("[data-set=program]", { hasText: "Untitled 1" }).click(); await p.waitForTimeout(300);
+  if (!Object.values(keptDocs(w)[mine].names.short).includes("here")) errors.push(`${where}: this tab's own lost its edit`);
+  other("mine.other", null);
+  await define("later");
+  if (Object.keys(keptDocs(w)).join() !== mine) errors.push(`${where}: one deleted there came back: ${Object.keys(keptDocs(w))}`);
+  await p.close();
 }
 
 // An edit to an example is there when the page is opened again (I1154):
@@ -928,16 +964,16 @@ async function keptExampleEdit() {
   await p.locator(".hole").first().click();
   await p.locator("#f-query").fill("x · x + 1"); await p.waitForTimeout(400);
   await p.keyboard.press("Enter"); await p.waitForTimeout(400);
-  const saved = open.at(-1)!.window.localStorage.getItem("projectional-editor-v5") ?? "";
-  const stored = JSON.parse(saved || "{}").docs?.numbers?.code?.nodes ?? {};
+  const docs = keptDocs(open.at(-1)!.window), stored = docs.numbers?.code?.nodes ?? {};
   if (!Object.keys(stored).some((id) => id.includes("."))) errors.push(`${where}: no dotted part of the program's own nodes was kept`);
   // And with a case nothing reaches, whose body is gone: a Delete before
   // I4041 left one, and every edit to the example went at the next reload.
-  const left = JSON.parse(saved);
+  // Both as versions before I4076 kept them, all programs under one key.
+  const left = structuredClone(docs);
   const arm = "0000000000000000000000000a";
-  left.docs.numbers.code.nodes[arm] = { id: arm, kind: "arm", variant: "std.list.nil", binds: [], results: [], body: "0000000000000000000000000b" };
-  for (const [s, how] of [[saved, ""], [JSON.stringify(left), ", with a left-over case"]]) {
-    const again = openEditor(s);
+  left.numbers.code.nodes[arm] = { id: arm, kind: "arm", variant: "std.list.nil", binds: [], results: [], body: "0000000000000000000000000b" };
+  for (const [s, how] of [[docs, ""], [left, ", with a left-over case"]] as const) {
+    const again = openEditor(JSON.stringify({ current: "numbers", docs: s, held: {} }));
     open.push(again);
     for (let t = 0; t < 100 && !again.texts("[data-def]").some((t) => t.trim() === "grows"); t++) await new Promise((r) => setTimeout(r, 50));
     if (!again.texts("[data-def]").some((t) => t.trim() === "grows")) errors.push(`${where}: grows isn't there when the page is opened again${how}`);
@@ -955,7 +991,7 @@ async function editedExampleSleeps() {
   await p.locator(".blocks-wrap .head", { hasText: /^h1$/ }).first().click();
   await p.locator("button", { hasText: /^Add after$/ }).click(); await p.waitForTimeout(400);
   const text = async () => (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
-  const kept = () => JSON.stringify(JSON.parse(open.at(-1)!.window.localStorage.getItem("projectional-editor-v5") ?? "{}").docs?.dice?.code ?? null);
+  const kept = () => JSON.stringify(keptDocs(open.at(-1)!.window).dice?.code ?? null);
   const before = await text(), stored = kept();
   if (!before.includes("□")) errors.push(`${where}: no hole was added`);
   for (const t of ["Numbers & physics", "Run backwards", /conjugation/i, /^Effects/, "Eight queens"]) await open1(t);
@@ -1836,11 +1872,11 @@ async function passedDown() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, usedByListed, passedDown, abortRuns, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, usedByListed, passedDown, abortRuns, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, otherTabsPrograms, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "redoOpens", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "otherTabsPrograms", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "redoOpens", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn", "holesElsewhere", "tallCallWrapped", "abortRuns", "usedByListed", "passedDown"],
 ];

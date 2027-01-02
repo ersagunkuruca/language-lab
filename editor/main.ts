@@ -80,6 +80,8 @@ import { isHeld, traceHeld } from "./firstAsk.ts";
 import { flatten } from "./flatValues.ts";
 import { testInWorker, type Testing } from "./testAsk.ts";
 import { exampleHere, forgetExample, readExamples } from "./exampleFiles.ts";
+import { digest } from "../ters/src/hash.ts";
+import { isOld, keyOf, oldCurrent, programOf, readKept, takeOld, type Kept } from "./keptPrograms.ts";
 import { join, looseOf, newLoose, split, type Drafts } from "./drafts.ts";
 // One window per graph: the program and the definition shown.
 const viewKey = () => `${doc.program}/${ui.def}`;
@@ -301,22 +303,28 @@ let embedTab: "code" | "run" = "code";
 
 // One document per example program; switching keeps each one's edits.
 let docs: Record<Program, Doc> = {};
+// What is kept of them in this browser (keptPrograms.ts), as this tab last
+// read or wrote it.
+const written = new Map<Program, { doc: Doc; text: string; made?: number }>();
+const heldAtLoad: [Id, Pins[Id]][] = [];
 let doc: Doc = EMBED ? initialFor(ASKED.get("program") ?? "numbers") : initial();
 // What was open when the page was left: a reload opens it again (QA 11-15 Q5).
 let reopen: { def: Id; tabs: Id[] } | null = null;
 if (!EMBED) try {
-  const saved = JSON.parse(localStorage.getItem(STORE) ?? "null");
+  takeOld<Doc>(localStorage, keepable, copyOf);
   // Programs that have left the picker (the old data-type algebra) are
   // dropped, and so are untyped ones saved before one world.
-  if (saved?.docs && saved.current) {
-    docs = Object.fromEntries(Object.entries(saved.docs as Record<Program, Doc>)
-      .filter(([k, d]) => (isExample(k) || k.startsWith(MINE)) && d.typed)
-      .map(([k, d]) => [k, isExample(k) && !d.edited ? null : onToday(d)] as const)
-      .map(([k, d]) => [k, d && isExample(k) ? whole(d) : d] as const)
-      .filter(([, d]) => d)) as Record<Program, Doc>;
-    doc = docs[saved.current] ?? (isExample(saved.current) ? initialFor(saved.current) : doc);
+  for (const [k, { text, kept }] of readKept<Doc>(localStorage)) {
+    if (!kept || !keepable(k, kept.doc)) continue;
+    const today = onToday(kept.doc), d = isExample(k) ? whole(today) : today;
+    if (!d) continue;
+    docs[k] = d;
+    written.set(k, { doc: d, text, made: kept.made });
+    heldAtLoad.push(...Object.entries(kept.held ?? {}));
   }
   const open = JSON.parse(localStorage.getItem(OPEN) ?? "null");
+  const current = open?.program ?? oldCurrent(localStorage);
+  if (current) doc = docs[current] ?? (isExample(current) ? initialFor(current) : doc);
   if (open?.program === doc.program && typeof open.def === "string") reopen = { def: open.def, tabs: Array.isArray(open.tabs) ? open.tabs : [] };
 } catch {}
 // `&code=…`: an embed of a program carried in the link itself (Copy embed
@@ -332,6 +340,13 @@ if (unpacking) void unpackSnippet(ASKED.get("code")!).then((p) => {
 // `?program=sort&def=insert` (an embed's Open in the editor) opens that
 // example, with your edits to it if you made any.
 if (!EMBED && isExample(ASKED.get("program") ?? "")) doc = docs[ASKED.get("program")!] ?? initialFor(ASKED.get("program")!);
+
+// An example as shipped isn't kept: it opens from the page again (I160:
+// opening every example one after another filled the store, 5 MB).
+function keepable(k: Program, d: Doc | undefined): boolean { return !!d?.typed && (k.startsWith(MINE) || (isExample(k) && !!d.edited)); }
+// The same program changed on both sides: kept as another of your own, the
+// same one whichever tab keeps it.
+function copyOf(d: Doc, from: string): Doc { return { ...d, program: `${MINE}${digest([d.program, from]).slice(0, 26)}`, title: `${titleOf(d)} (2)` }; }
 
 // A saved program holds the library it was saved with, and the library
 // moves on: builtins are renamed and removed (sum-and-difference became an
@@ -420,7 +435,7 @@ const isOpenable = (d: Id) => doc.code.defs.includes(d) && doc.code.nodes[d]?.ki
 const reopenedDef = () => (reopen && isOpenable(reopen.def) ? reopen.def : null);
 const startTabs = () => [...new Set([startDef(), showcase()])];
 const noteOf = (d: Doc) => d.comments[PROGRAM] ?? "";
-const titleOf = (d: Doc) => d.title ?? EXAMPLES.find(([k]) => k === d.program)?.[1] ?? "Program";
+function titleOf(d: Doc): string { return d.title ?? EXAMPLES.find(([k]) => k === d.program)?.[1] ?? "Program"; }
 
 // A touch screen is told about taps, long presses and pinches, not hover,
 // right-click and shift.
@@ -608,13 +623,44 @@ function save() {
   docs[doc.program] = doc;
   if (scrubbing) return;
   if (EMBED) return;
-  // An example as shipped isn't kept: it opens from the page again (I160:
-  // opening every example one after another filled the store, 5 MB).
-  const all = Object.fromEntries(Object.entries(docs).filter(([k, d]) => k.startsWith(MINE) || d.edited).map(([k, d]) => [k, kept(d)]));
-  // The types held in the programs kept: a deleted or reset one's go with it.
-  const types = Object.fromEntries(Object.entries(held).filter(([d]) => Object.values(all).some((x) => x.code.nodes[d])));
-  try { localStorage.setItem(STORE, JSON.stringify({ current: doc.program, docs: all, held: types })); }
+  try {
+    for (const k of [...written.keys()]) if (!docs[k] || !keepable(k, docs[k])) { localStorage.removeItem(keyOf(k)); written.delete(k); }
+    for (const k in docs) if (docs[k] === doc || written.get(k)?.doc !== docs[k]) keep(k);
+  }
   catch { ui.note = ui.note ? `${ui.note} ${UNSAVED}` : UNSAVED; }
+}
+
+// One program, with the types held in it: a deleted or reset one's go with it.
+function keep(k: Program) {
+  const d = docs[k], was = written.get(k);
+  if (!keepable(k, d)) return;
+  const made = was?.made ?? Date.now();
+  const text = JSON.stringify({ doc: kept(d), held: Object.fromEntries(Object.entries(held).filter(([x]) => d.code.nodes[x])), made });
+  if (text !== was?.text) localStorage.setItem(keyOf(k), text);
+  written.set(k, { doc: d, text, made });
+}
+
+// What another tab made, edited or deleted (I4076); the program open here
+// stays as it is here. True when something changed.
+function takeOther(key: string | null): boolean {
+  if (isOld(key)) return (takeOld<Doc>(localStorage, keepable, copyOf) ?? []).map((k) => takeOther(keyOf(k))).some(Boolean);
+  const k = programOf(key);
+  if (!k || k === doc.program) return false;
+  const text = localStorage.getItem(key!), was = written.get(k);
+  if (text === (was?.text ?? null)) return false;
+  // Changed here and not kept (the store was full): this one stays.
+  if (was ? docs[k] !== was.doc : docs[k] && keepable(k, docs[k])) return false;
+  if (text === null) { delete docs[k]; written.delete(k); asleep.delete(k); changes.forget(k); return true; }
+  let r: Kept<Doc> | null = null;
+  try { r = JSON.parse(text); } catch { /* not one of ours */ }
+  if (!r || !keepable(k, r.doc)) return false;
+  // As read, without the library: put on it when opened, as one left is.
+  docs[k] = r.doc;
+  written.set(k, { doc: r.doc, text, made: r.made });
+  asleep.add(k);
+  changes.sleep(k);
+  held = { ...Object.fromEntries(Object.entries(held).filter(([d]) => !r.doc.code.nodes[d])), ...r.held };
+  return true;
 }
 
 function switchProgram(p: Program) {
@@ -652,14 +698,16 @@ function leave(d: Doc, next: Program) {
     const old = docs[p];
     if (!old) continue;
     if (isExample(p) && !old.edited) { delete docs[p]; changes.forget(p); forgetExample(p, Object.keys(docs)); }
-    else if (!asleep.has(p)) { docs[p] = kept(old); asleep.add(p); changes.sleep(p); }
+    else if (!asleep.has(p)) { became(p, kept(old)); asleep.add(p); changes.sleep(p); }
   }
 }
 const asleep = new Set<Program>();
 const woken = (p: Program): Doc | undefined => {
-  if (asleep.delete(p) && docs[p]) docs[p] = onToday(docs[p]);
+  if (asleep.delete(p) && docs[p]) became(p, onToday(docs[p]));
   return docs[p];
 };
+// The same program in another form: not an edit.
+function became(p: Program, d: Doc) { const was = written.get(p); if (was?.doc === docs[p]) written.set(p, { ...was, doc: d }); docs[p] = d; }
 
 function showProgram() {
   changes.opened(doc);
@@ -1046,7 +1094,8 @@ const node = (id: Id) => doc.code.nodes[id];
 // pin the editor holds (not signatures.json), kept with the saved programs
 // so a reload doesn't drop it unsaid (E179); "Let it loosen" in its Type
 // section, or beside a fill it refuses, drops it.
-let held: Pins = (() => { if (EMBED) return {}; try { const h: Pins = JSON.parse(localStorage.getItem(STORE) ?? "null")?.held ?? {}; return Object.fromEntries(Object.entries(h).map(([d, { units: _, ...type }]) => [d, type])); } catch { return {}; } })();
+// Without the units a hold once kept too (I296).
+let held: Pins = Object.fromEntries(heldAtLoad.map(([d, { units: _, ...type }]) => [d, type]));
 const hasHole = (code: Code, d: Id) => !!code.nodes[d] && subtree(code, d).some((x) => code.nodes[x].kind === "hole");
 function holdType(next: Code): string {
   const d = ui.def, info = typesOf();
@@ -3426,6 +3475,17 @@ if (!EMBED && ASKED.has("code")) void unpackSnippet(ASKED.get("code")!).then((p)
   missingAsked();
   render();
 }, () => { ui.note = UNREADABLE; ui.refused = true; render(); });
+
+if (!EMBED && typeof window === "object") window.addEventListener("storage", (e) => {
+  if (!takeOther(e.key)) return;
+  // The list of programs alone: what is being typed or dragged stays. With
+  // the cursor in the list, it shows at the next drawing.
+  const nav = document.querySelector(".p-nav"), list = nav?.querySelector(".nav-list");
+  if (!nav || nav.contains(document.activeElement)) return;
+  const top = list?.scrollTop ?? 0;
+  nav.replaceWith(navigator(pres()));
+  document.querySelector(".p-nav .nav-list")!.scrollTop = top;
+});
 
 function started() {
   // The definition open when the page was left, if large, drawn as one
