@@ -3104,7 +3104,10 @@ export function wrapInto(code: Code, names: Names, before: Info, at: Id, kept: C
       if (!thunk) dropNode(next.nodes, part);
       const r = guardTyped(before, next, names, at, wrapper.kind === "lambda" ? (inserted ? "Inserted a function after it: it is the body." : "Wrapped it in a function: it is the body.")
         : `${inserted ? "Inserted the call after it: it feeds one of its inputs" : "Wrapped it in the call: it is one of its inputs"}${thunk ? ", as () => it, since a function of nothing goes there" : ""}.`);
-      if (r.ok) return r;
+      // On to its next empty input, as a call picked from the palette goes
+      // (I4065); with none left, the wrapper.
+      const rest = open.find((x) => x !== slot);
+      if (r.ok) return rest ? { ...r, select: rest } : r;
       last ??= r;
     }
   }

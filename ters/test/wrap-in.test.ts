@@ -29,6 +29,7 @@ test("wrap in puts the part inside the call picked, as a thunk where one goes", 
   const r = wrapInto(filled.code, filled.names, before, count.id, code);
   assert.ok(r.ok, !r.ok ? r.reason : "");
   if (!r.ok) return;
+  assert.equal(r.code.nodes[r.select!]?.kind, "hole", "on to the input still empty (I4065)");
   assert.match(renderLet(r.code, { ...p.pres, names: r.names }, main), /first\(\(\) => count\(\(\) => queens\(8\)\), □/);
   // Nothing to put it in: refused.
   const lit = nodeValues(code.nodes).find((n) => n.kind === "lit" && n.value === "all solutions for 6:")!;
