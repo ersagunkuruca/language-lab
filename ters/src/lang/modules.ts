@@ -30,6 +30,7 @@ import { atLeastAsGeneral, pinKey, pinsOf, type Pin, type Pins } from "./signatu
 import { schemeArith, showType, type Type } from "./types.ts";
 import { unitsAtLeastAsGeneral } from "../units.ts";
 import { showWithPinUnits } from "./unit-types.ts";
+import { NOT_OFFERED } from "./std-ids.ts";
 
 export const MODULE_FORMAT = "projectional-module";
 
@@ -412,7 +413,7 @@ export function library(base: Code, baseNames: Names, modules: Module[]): Librar
     names: layer<Names>(baseNames, ...modules.map((m) => m.names)),
     comments: Object.assign({}, ...modules.map((m) => m.comments ?? {})),
     pins: Object.assign({}, ...modules.map((m) => m.pins)),
-    hidden: new Set(modules.flatMap((m) => m.code.defs).filter((d) => !exported.has(d))),
+    hidden: new Set(modules.flatMap((m) => m.code.defs).filter((d) => !exported.has(d)).concat(NOT_OFFERED)),
     modules,
     reps: modules.flatMap((m) => m.representations ?? []),
   };

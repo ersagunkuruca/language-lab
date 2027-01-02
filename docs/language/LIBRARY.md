@@ -51,7 +51,6 @@ There are six kinds of number. Int is a whole number of any size. Float64 is a f
 - **mod** : `(Float64, Float64) -[Choice]-> Float64`. The remainder of a ÷ b, never negative when b is positive: mod(−1, 3) is 2.
 - **round to Float32** : `(Float64) -> Float64`. The nearest Float64 a GPU can hold (32-bit floating point).
 - **show** : `(Float64) -> Text`. A Float64 as text: show(2.5) is "2.5". Up to nine decimals, so 0.1 + 0.2 shows 0.3; a nonzero number smaller than 0.000001 shows exactly, as 1e-12, never as 0.
-- **show exactly** : `(Float64) -> Text`. A Float64 as the shortest text that reads back as it: show exactly(0.1 + 0.2) is "0.30000000000000004". What json printed writes a number with.
 - **range** : `(Float64) -> List Float64`. The Float64s 0, 1, … up to n − 1, as a list.
 - **show decimals** : `(Float64, Int) -> Text`. x as text with `places` digits after the point, rounded half away from 0 and keeping trailing zeros: show decimals(2.5, 3) is "2.500", show decimals(-0.0004, 3) is "0.000". Rounded as the number the Float64 exactly is. For when show's up to nine places would jump about.
 - **near** : `(Float64, Float64) -> Bool`. Whether two Float64s agree to the precision floats carry: within 1e-9 of each other, relative to their size. equal is exact, so √2 · √2 isn't equal to 2, but it is near it.

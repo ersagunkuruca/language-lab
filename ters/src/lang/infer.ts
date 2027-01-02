@@ -4209,7 +4209,7 @@ function* fillingSteps(code: Code, info: Info, hole: Id): Generator<void, Fillin
     const v = call && code.nodes[call.fn]?.kind === "ref" ? code.nodes[(code.nodes[call.fn] as NodeOf<"ref">).target] : null;
     return v?.kind === "variant" && waysIn(code).has(v.fields[call!.args.indexOf(hole)]);
   };
-  for (const [id, sig] of Object.entries(SIGS)) if (!PER_TYPE.has(id) && (id !== S.byItsWays || wayField())) { consider(id, sig(subst)); if (++tried % PIECE === 0) yield; }
+  for (const [id, sig] of Object.entries(SIGS)) if (!PER_TYPE.has(id) && !info.hidden.has(id) && (id !== S.byItsWays || wayField())) { consider(id, sig(subst)); if (++tried % PIECE === 0) yield; }
   // A private constructor only where the checker would take it.
   const insiders = info.options?.insiders ? new Set(info.options.insiders) : null;
   const outside = !!insiders && !h.group.every((d) => insiders.has(d));

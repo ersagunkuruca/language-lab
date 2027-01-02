@@ -700,6 +700,9 @@ export const NEXT_BYTES_OP: typeof Std.NEXT_BYTES_OP = "std.open file.next bytes
 export const NEXT_LINE_OP: typeof Std.NEXT_LINE_OP = "std.open file.next line";
 export const NIL: typeof Std.NIL = "std.list.nil";
 export const NONE: typeof Std.NONE = "std.optional.none";
+export const NOT_OFFERED: typeof Std.NOT_OFFERED = [
+  "builtin.showExact"
+];
 export const NOW_OP: typeof Std.NOW_OP = "std.time.now";
 export const OPEN_FILE: typeof Std.OPEN_FILE = "std.open file";
 export const OPTIONAL: typeof Std.OPTIONAL = "std.optional";
