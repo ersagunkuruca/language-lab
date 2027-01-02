@@ -494,6 +494,18 @@ async function partToFunction() {
   await p.locator('.ctx-menu [data-menu="part-fn"]').click({ timeout: 15000 });
   const text = (await p.locator(".p-text .body").innerText()).replace(/\s+/g, " ");
   if (!/= \(speed, time\) => speed · time/.test(text) || !/drift = part\(speed, time\)/.test(text)) errors.push(`${where}: no function part made and called: ${text.slice(200, 600)}`);
+  // Made a definition, its name is ready to be typed over (I4069).
+  await p.locator('button[data-act="undo"]').first().click();
+  await p.locator(".blocks-wrap .op", { hasText: "·" }).first().click({ button: "right" });
+  await p.locator('.ctx-menu [data-menu="part-def"]').click({ timeout: 15000 });
+  const at = await p.evaluate(() => { const a = document.activeElement as HTMLInputElement; return `${a.id} ${a.value} ${a.selectionStart}-${a.selectionEnd}`; });
+  if (!/^f-name(-short)? part 0-4$/.test(at)) errors.push(`${where}: after Make definition the keyboard is at ${at}`);
+  const field = p.locator(`#${at.split(" ")[0]}`);
+  await field.fill("travel");
+  await field.press("Enter");
+  const named = (await p.locator(".p-text .body").innerText()).replace(/\s+/g, " ");
+  if (!/drift = travel\(speed, time\)/.test(named)) errors.push(`${where}: typing a name gives ${named.slice(200, 600)}`);
+  if (!(await p.locator(".p-nav [data-def]", { hasText: /^travel$/ }).count())) errors.push(`${where}: travel isn't in the program list`);
   await p.close();
 }
 
