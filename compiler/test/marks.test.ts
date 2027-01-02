@@ -5,7 +5,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -66,6 +66,25 @@ test("marks: the heading ids given so far kept a set (I1405)", () => {
 
 test("marks: made-up documents", () => {
   for (const seed of [1, 2, 3, 4]) all(["d.md"], { "d.md": document(1 + seed, seed, seed % 2 === 0) });
+});
+
+// The line loop goes past a thousand calls deep near line 500 and stays
+// there. What it calls after has room on JavaScript's stack (core-js.ts
+// ROOM): each parser and rest was a heap run of its own, 34,716 of them on
+// 1,000 sections, and 120 now.
+test("marks: a long document starts few heap runs (I3045)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "marks-runs-")), js = join(dir, "marks.mjs"), doc = join(dir, "d.md");
+  const made = spawnSync(process.execPath, [join(import.meta.dirname, "../../ters/cli/ters.ts"), "compile", folder, "-o", js], { encoding: "utf8" });
+  assert.equal(made.status, 0, made.stderr);
+  const code = readFileSync(js, "utf8"), drive = /^( *drive: \(g\) => \{)$/m;
+  assert.match(code, drive);
+  writeFileSync(js, `${code.replace(drive, "$1 globalThis.heapRuns = (globalThis.heapRuns ?? 0) + 1;")}\nprocess.stderr.write("\\nheap runs " + (globalThis.heapRuns ?? 0) + "\\n");\n`);
+  const text = document(500);
+  writeFileSync(doc, text);
+  const r = spawnSync(process.execPath, [js, doc], { encoding: "utf8", maxBuffer: 1 << 26 });
+  assert.equal(r.stdout, w.ideal(["d.md"], { "d.md": text }).out.join("\n") + "\n");
+  const runs = Number(/\nheap runs (\d+)\n/.exec(r.stderr)![1]);
+  assert.ok(runs > 0 && runs < 1000, `${runs} heap runs`);
 });
 
 test("marks: blocks, inlines and footnotes cited from footnotes", () => {
