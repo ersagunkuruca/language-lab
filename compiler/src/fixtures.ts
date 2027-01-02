@@ -270,6 +270,7 @@ export function choices() {
     code: d("code of", ["t"], (t) => opt(() => k.call(TEXT_OPS.code, t))),
     character: d("character of", ["n"], (n) => k.call(S.first, k.thunk(() => k.call(TEXT_OPS.fromCode, n)), k.thunk(() => k.lit("?")))),
     readNumber: d("read as number", ["t"], (t) => opt(() => k.call(TEXT_OPS.readNumber, t))),
+    exactly: d("shown exactly", ["t"], (t) => opt(() => k.call(S.showExact, k.call(TEXT_OPS.readNumber, t)))),
     position: d("position", ["key", "xs"], (key, xs) => opt(() => k.call(index, key, xs, k.int(0)))),
     sums: d("sums", ["xs"], (xs) => k.call(S.all, k.thunk(() => k.call(sum, xs)))),
     readable: d("readable", ["t"], (t) => k.call(S.count, k.thunk(() => k.call(INT_OPS.read, t)))),

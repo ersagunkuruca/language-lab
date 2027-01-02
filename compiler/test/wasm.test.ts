@@ -450,6 +450,7 @@ test("one answer or none in WebAssembly: a status after the answer, handlers as 
     code: texts.map((t) => [t]),
     character: codes.map((n) => [n]),
     readNumber: numberTexts.map((t) => [t]),
+    exactly: numberTexts.map((t) => [t]),
     position: ["1", "3", "x", "9999", "nope"].flatMap((key) => lists.map((xs) => [key, xs])),
     sums: lists.map((xs) => [xs]),
     readable: texts.map((t) => [t]),

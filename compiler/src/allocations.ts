@@ -201,7 +201,7 @@ const RT_SAID: [RegExp, string][] = [
 const SAID: Record<string, string> = {
   "text.concat": "joins two texts", "text.joinAll": "joins a list of texts", "text.slice": "takes a part of a text", "text.split": "splits a text",
   "text.characters": "makes a list of a text's characters", "text.fromCode": "makes a text of a character",
-  "int.show": "writes an Int as text", "number.show": "writes a number as text", "int.range": "makes a list of Ints", "number.range": "makes a list of numbers",
+  "int.show": "writes an Int as text", "number.show": "writes a number as text", "number.exact": "writes a number as text", "int.range": "makes a list of Ints", "number.range": "makes a list of numbers",
 };
 export function doing(e: SExpr, arrays: readonly { index: number; item: LType }[]): string {
   if (e.k === "closure") return `makes a function value (${typeSaid(e.t)})`;

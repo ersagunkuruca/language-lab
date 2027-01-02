@@ -585,6 +585,7 @@ export function makeRunner(code: Code, info: Info, rt: Runtime) {
   Object.assign(builtins, {
     [S.less]: (a, b) => one(ones[S.less](a, b)),
     // Showing an overflow uses it (L218).
+    [S.showExact]: (x) => ((x as number) - (x as number) === 0 ? one(String(x)) : overflowed()),
     [S.show]: (x) => ((x as number) - (x as number) === 0 ? one(floatText(x as number)) : overflowed()),
     [S.stop]: (why) => { throw new Aborted(why as string); },
     [S.equal]: (a, b) => one(ones[S.equal](a, b)),

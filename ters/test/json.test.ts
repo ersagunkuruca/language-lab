@@ -51,6 +51,17 @@ test("json printed writes null, Bools, numbers, quoted text, lists and objects, 
   assert.equal(printed, JSON.stringify(value));
 });
 
+// A number is written with the fewest digits that read back as it, as
+// JSON.stringify does: show's nine decimals lost the rest (I2087).
+test("json printed's numbers read back as the same Float64s (I2087)", async () => {
+  let seed = 11;
+  const random = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+  const xs = [0.1 + 0.2, Math.PI, 1 / 3, 1e21, 123456789.123456789, 5e-324, Number.MAX_VALUE, 2 ** -24, -(2 ** -44), 2 ** 53 + 2, 1e-7, -1.5,
+    ...Array.from({ length: 200 }, () => (random() - 0.5) * 2 ** (random() * 200 - 100))];
+  const text = JSON.stringify(xs);
+  assert.equal(await both((k) => k.call(lib("json printed"), k.call(lib("json read"), k.lit(text)))), JSON.stringify(text));
+});
+
 test("json read reads what JSON.stringify writes, and json printed gives it back", async () => {
   const value = { name: "a \"b\"\\\n\u0001éé", n: -2.5, big: 1e21, small: 1e-7, ok: true, no: false, none: null, items: [1, [], {}, [2, { x: "y" }]] };
   const spaced = JSON.stringify(value, null, 2).replace("é", "\\u00e9");

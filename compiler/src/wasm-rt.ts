@@ -3514,6 +3514,8 @@ ${drop}
   // rounded to 9 places, written as JavaScript writes it: plain decimals
   // of at most 15 digits directly (which is then exactly what JavaScript
   // writes), otherwise by number.js.
+  // The shortest digits that read back as it (show exactly).
+  "number.exact": { params: [["x", "f64"]], result: "text", locals: [], uses: ["number.js"], body: "local.get $x\ncall $number.js" },
   "number.show": {
     params: [["x", "f64"]], result: "text", locals: [["y", "f64"], ["r", "f64"], ["n", "i64"], ["m", "i64"], ["f", "i64"], ["buf", "text"], ["i", "i32"], ["out", "text"], ["y_text", "text"]],
     uses: ["int64.show", "text.concat", "number.js", "number.tiny"],

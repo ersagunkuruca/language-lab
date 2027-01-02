@@ -588,6 +588,8 @@ static lab_int lab__int_remainder(lab_int x, lab_int y) { lab_int r; if (y == LA
   lab_drop(t);
   return r;
 }` },
+  // The shortest digits that read back as it (show exactly).
+  "number.exact": { uses: [], c: `static lab_cell *lab_number_exact(double x) { return lab__js_string(x); }` },
   "number.show": {
     uses: [],
     // A whole Float64 as it is, a nonzero one below 1e-6 in size by its

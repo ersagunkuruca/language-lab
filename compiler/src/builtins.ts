@@ -85,6 +85,7 @@ export const TARGETS: Record<Id, Target> = {
   [S.total]: { js: op(([r]) => `$total(${r})`), scalar: written("parts(): the fields added") },
   [S.unitParts]: { js: op(([r]) => `$unitParts(${r})`), scalar: DATA },
   [S.concat]: { js: op(([a, b]) => `(${a} + ${b})`), scalar: DATA },
+  [S.showExact]: { js: op(([a]) => `String(${a})`), scalar: DATA },
   [S.show]: { js: op(([a]) => `$show(${a})`), scalar: DATA },
   [S.range]: { js: op(([a]) => `$range(${a})`), scalar: DATA },
   [S.print]: { js: op(([a]) => `$print(${a})`), scalar: WORLD },

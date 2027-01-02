@@ -205,7 +205,7 @@ interface Eq { lhs: Expr; rhs: Expr; whole?: boolean; exact?: boolean; ratio?: b
 // `asked`: the call or comparison it is, to say it as (left-over.ts).
 type Wait = { asked?: Asked } & (
   | { k: "concat"; a: Term; b: Term; c: Term }
-  | { k: "show"; n: Term; s: Term }
+  | { k: "show"; n: Term; s: Term; as: (x: number) => string }
   | { k: "test"; args: Term[]; f: (...xs: Value[]) => boolean; text: string }
   | { k: "compute"; args: Term[]; out: Term; f: (...xs: Value[]) => Value; text: string }
   | { k: "range"; n: Term; out: Term }
@@ -1505,7 +1505,7 @@ function eliminated(eqs: Eq[]): { x: string; roots: Algebraic[] } | null {
 }
 const gcdBig = (a: bigint, b: bigint): bigint => (b === 0n ? (a < 0n ? -a : a) : gcdBig(b, a % b));
 
-const showNumber = STD_IMPL[S.show] as (x: number) => string;
+const showNumber = STD_IMPL[S.show] as (x: number) => string, showExactly = STD_IMPL[S.showExact] as (x: number) => string;
 
 function wake(w: Wait, s: State): Goal | null {
   switch (w.k) {
@@ -1547,11 +1547,11 @@ function wake(w: Wait, s: State): Goal | null {
     }
     case "show": {
       const n = walk(w.n, s), t = walk(w.s, s);
-      if (typeof n === "number") return eq(w.s, showNumber(n));
+      if (typeof n === "number") return eq(w.s, w.as(n));
       if (typeof t !== "string") return null;
       // Read it back, and accept only the spelling show would produce.
       const x = Number(t);
-      const ok = t.trim() === t && t !== "" && Number.isFinite(x) && showNumber(x) === t;
+      const ok = t.trim() === t && t !== "" && Number.isFinite(x) && w.as(x) === t;
       const p = s.read && placeOf(s.read, t);
       if (p !== undefined) { if (ok) reached(s.read!, p + t.length); else expect(s.read!, p, "a number"); }
       return ok ? eq(w.n, x) : failG;
@@ -1596,7 +1596,7 @@ function fits(t: Term, s: State, depth: number): Fits | null {
   if (typeof t === "string") { const k = t; return Object.assign((x: string) => x === k, { past: (x: string) => !k.startsWith(x) }); }
   if (!(t instanceof LVar) || depth === 0) return null;
   for (const w of everyWait(s)) {
-    if (w.k === "show" && walk(w.s, s) === t) return Object.assign((x: string) => x.trim() === x && x !== "" && showNumber(Number(x)) === x, { past: (x: string) => /\s/.test(x) });
+    if (w.k === "show" && walk(w.s, s) === t) return Object.assign((x: string) => x.trim() === x && x !== "" && w.as(Number(x)) === x, { past: (x: string) => /\s/.test(x) });
     if (w.k !== "concat" || walk(w.c, s) !== t) continue;
     const a = walk(w.a, s), b = walk(w.b, s);
     if (typeof b === "string") {
@@ -4364,7 +4364,8 @@ export function interpreter(given: Code, opts: Options = {}) {
       // A written list (L181d) is its conses: either way round.
       case S.listOf: return eq(out, list(args));
       case S.concat: return wait({ k: "concat", a, b, c: out });
-      case S.show: return wait({ k: "show", n: a, s: out });
+      case S.show: return wait({ k: "show", n: a, s: out, as: showNumber });
+      case S.showExact: return wait({ k: "show", n: a, s: out, as: showExactly });
       case S.floor: case S.mod: case S.float32:
         // Many inputs give the same output (a whole interval, every multiple
         // of b, every number rounding to one f32): there's nothing to
@@ -4694,10 +4695,11 @@ export function interpreter(given: Code, opts: Options = {}) {
         },
       });
     }
-    // A Float64's read number, backwards (L350): the text show writes,
+    // A Float64's read number, backwards (L350): the text show writes, or
+    // where its nine decimals aren't the number, the digits that are (I2087),
     // as the other number types' readers list theirs.
     if (id === TEXT_OPS.readNumber) {
-      const [t] = args, read = STD_MANY[id] as (t: string) => Value[], show = STD_IMPL[S.show] as (x: number) => string;
+      const [t] = args, read = STD_MANY[id] as (t: string) => Value[], show = (x: number) => { const t = showNumber(x); return read(t)[0] === x ? t : showExactly(x); };
       return wait({
         k: "later", text: "read number", on: [t, out], ready: (s) => known(t, s) || known(out, s), then: (s) => {
           if (known(t, s)) return disj(...read(walk(t, s) as string).map((v) => eq(out, fromValue(v))))(s);
