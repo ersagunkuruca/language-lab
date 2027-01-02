@@ -1361,8 +1361,22 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // since the search's next choice isn't in the rest it keeps.
   const keepsRest = (e: Id): boolean => (nodesOfKindIn(code.nodes, "arm") as NodeOf<"arm">[]).some((a) => {
     if (info.owner.get(a.variant) !== e || a.binds.length <= (code.nodes[a.variant] as NodeOf<"variant">).fields.length) return false;
-    const rest = a.binds[a.binds.length - 1], inPlace = new Set(subtree(code, a.body).flatMap((x) => { const c = code.nodes[x]; return c && isCall(c) && code.nodes[c.fn]?.kind === "lambda" ? [c.fn] : []; }));
-    return subtree(code, a.body).some((x) => { const l = code.nodes[x]; return l?.kind === "lambda" && !inPlace.has(l.id) && subtree(code, l.body).some((y) => { const r = code.nodes[y]; return r?.kind === "ref" && r.target === rest; }); });
+    // Unless every way through the case ends by calling it. Kept in a
+    // function or in data, called with more to do after it, or dropped, the
+    // search around it isn't in it (I2098: a case that drops its rest inside
+    // `all` gave a wrong answer, and one that adds to what it gives crashed).
+    const rest = a.binds[a.binds.length - 1];
+    const named = (x: Id) => subtree(code, x).some((y) => { const r = code.nodes[y]; return r?.kind === "ref" && r.target === rest; });
+    const last = (x: Id): boolean => {
+      const n = code.nodes[x];
+      if (isCall(n)) {
+        const fn = code.nodes[n.fn];
+        if (n.args.some(named)) return false;
+        return fn?.kind === "lambda" ? last(fn.body) : fn?.kind === "ref" && fn.target === rest;
+      }
+      return n?.kind === "match" && !named(n.scrutinee) && n.otherwise === null && n.arms.every((y) => last((code.nodes[y] as NodeOf<"arm">).body));
+    };
+    return !last(a.body);
   });
   // The world's waits on JavaScript go on by a resumed run there (C181,
   // handledThen), not by a rest a case keeps (I587).
