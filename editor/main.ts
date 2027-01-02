@@ -390,6 +390,18 @@ const inLoose = (id: Id): boolean => {
 // Loose parts are called _1, _2, … in the order their definition got them.
 const looseNames = (d: Doc = doc): Names => Object.fromEntries([...new Set(Object.values(d.loose ?? {}))].flatMap((o) => looseOf(d.code, d.loose ?? {}, o).map((x, i) => [x, `_${i + 1}`])));
 const holesIn = (info: T.Info) => [...info.holes.keys()].filter((h) => !inLoose(h)).length;
+// The definition a part is in.
+function defOf(id: Id): Id | null {
+  const ps = parentsOf(doc.code);
+  for (let at: Id | undefined = id, n = 0; at && n < 10000; at = ps.get(at)?.parent, n++) if (node(at)?.kind === "def") return at;
+  return null;
+}
+// How many holes each definition has, for the program list (I4062).
+const holesBy = (info: T.Info): Map<Id, number> => {
+  const by = new Map<Id, number>();
+  for (const id of info.holes.keys()) { const d = inLoose(id) ? null : defOf(id); if (d) by.set(d, (by.get(d) ?? 0) + 1); }
+  return by;
+};
 const errorsIn = (info: T.Info) => info.errors.filter((e) => !inLoose(e.id)).length;
 const defNamed = (name: string) => ownDefs().find((d) => (doc.names.short[d] ?? "") === name);
 // A program opens on `main`, with the definition that shows it off in the
@@ -2632,11 +2644,18 @@ const TYPED_CLASSES: { key: string; title: string; how: string }[] = [
   { key: "runtime", title: "Domain errors", how: "at run time: ÷ 0 fails in evaluate, √ of a negative is NaN" },
 ];
 
+// How many of a kind Checks lists before it says how many more.
+const CHECKS_LISTED = 8;
 function typedChecks(namer: Namer, info: T.Info): HTMLElement {
-  const def = node(ui.def) as NodeOf<"def">;
-  const mine = new Set(def.body ? subtree(doc.code, def.body) : []);
-  const errs = info.errors.filter((e) => mine.has(e.id) || e.id === ui.def);
-  const holes = [...info.holes.keys()].filter((k) => mine.has(k));
+  // The whole program's, the open definition's first: a new input or case
+  // leaves holes in others, and a page with one anywhere doesn't run (I4062).
+  const at = new Map<Id, Id>(), first = <X,>(xs: X[], id: (x: X) => Id): X[] => {
+    for (const x of xs) { const d = defOf(id(x)); if (d) at.set(id(x), d); }
+    const here = (x: X) => at.get(id(x)) === ui.def;
+    return [...xs.filter(here), ...xs.filter((x) => !here(x) && at.has(id(x)) && !inLoose(id(x)))];
+  };
+  const errs = first(info.errors, (e) => e.id);
+  const holes = first([...info.holes.keys()], (k) => k);
   const box = h("div", { class: "checks" });
   for (const c of TYPED_CLASSES) {
     const items = c.key === "type" ? errs.filter((e) => !/performs/.test(e.message)) : c.key === "effect" ? errs.filter((e) => /performs/.test(e.message))
@@ -2647,7 +2666,11 @@ function typedChecks(namer: Namer, info: T.Info): HTMLElement {
     box.append(h("div", { class: `chk ${state}` },
       h("span", { class: "chk-n" }, div ? "∞" : items.length ? String(items.length) : state === "later" ? "…" : "0"),
       h("span", { class: "chk-t", title: div ? "This definition carries Diverge: run it under with fuel" : c.how }, c.title, h("small", {}, div ? "carries Diverge" : c.how.split(":")[0]))));
-    for (const x of items.slice(0, 4)) box.append(h("button", { class: "chk-item", type: "button", "data-act": "goto-node", "data-target": x.id }, `${node(x.id)?.kind === "hole" ? "□" : namer.name(x.id)}: ${x.message}`));
+    for (const x of items.slice(0, CHECKS_LISTED)) {
+      const d = at.get(x.id), other = d && d !== ui.def ? d : null, what = node(x.id)?.kind === "hole" ? "□" : namer.name(x.id);
+      box.append(h("button", { class: "chk-item", type: "button", "data-act": "goto-stop", "data-def": d ?? ui.def, "data-target": x.id }, `${what}${other ? ` in ${namer.name(other)}` : ""}: ${x.message}`));
+    }
+    if (items.length > CHECKS_LISTED) box.append(h("p", { class: "hint" }, `${items.length - CHECKS_LISTED} more`));
   }
   return box;
 }
@@ -2707,7 +2730,7 @@ function definitionPanel(p: Presentation): HTMLElement | null {
 
 const { navigator } = navigatorPanel({
   doc: () => doc, docs: () => docs, ui, ownDefs: () => ownDefs(), defBody: (d) => defBody(d), titleOf, initialFor: (k) => initialFor(k), isExample: (k) => isExample(k), exampleHere, readExamples,
-  examples: () => EXAMPLES, mine: MINE, isLibrary: (id) => !!BASE.nodes[id],
+  examples: () => EXAMPLES, mine: MINE, isLibrary: (id) => !!BASE.nodes[id], holesBy: () => { const info = typesOf(); return info ? holesBy(info) : new Map(); },
 });
 
 // The dock's sizes: the outline's and the side's widths and the text pane's
@@ -3052,7 +3075,9 @@ document.addEventListener("click", (e) => {
     if (node(found.dataset.goto!)) { ui.find = ""; openDef(found.dataset.goto!); ui.back = []; }
     return;
   }
-  const def = t.closest<HTMLElement>("[data-def]");
+  // Not a button that names a definition for its own act: Show where it
+  // stopped in another one only opened it (I4062).
+  const def = t.closest<HTMLElement>("[data-def]:not([data-act])");
   // Drawn once, with the pane picked (the open drew it twice, I192). The
   // definition picked is selected, its panel on the right, as a click on
   // its name in the blocks does (I9019: the panel showed its first hole).
@@ -3095,7 +3120,17 @@ document.addEventListener("click", (e) => {
       forgetCompiled();
       return commit({ heldReps }, ["decisions"], a === "choice-hold" ? `Held ${what} ${act.dataset.prep ?? "as"} ${act.dataset.rep}` : `${what} is the compiler's to pick again`);
     }
-    if (a === "goto-stop") { const d = act.dataset.def!, n = act.dataset.target!; if (d !== ui.def) openDef(d); return select(doc.code.nodes[n] ? n : null); }
+    if (a === "goto-stop") { const d = act.dataset.def!, n = act.dataset.target!; const on = doc.code.nodes[n] ? n : null;
+      // Brought on screen in the graph and the text (I4062).
+      const show = () => { if (on) revealNext = (x) => x === on; };
+      show();
+      if (d !== ui.def) openDef(d);
+      show();
+      select(on);
+      revealDrawn();
+      document.querySelector(".blocks-wrap .sel")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     // The form is in the side panel's first tab: show it, whichever tab
     // (the Guide, on a first visit) was open.
     if (a === "new-def") { ui.mode = ui.mode === "new-def" ? null : "new-def"; if (ui.mode) { ui.newKind = "function"; ui.panel = "node"; if (onePane()) ui.pane = "side"; } render(); document.getElementById("f-def-name")?.focus(); return; }
