@@ -187,13 +187,15 @@ so `sin` at a Steady is `steady sin`.
   leave `Choice` out of a type where it can see the input is fine; that
   changes the type, never the answer.
 - **Overflow.** An answer too big to hold (past about 1.8e308) is a
-  **stop** (§8.3) when its value is **used**, and not before: shown,
-  compared, branched on, divided by, shown as text, handed out of the
+  **stop** (§8.4) when its value is **used**, and not before: shown,
+  compared (by itself, or inside a list, a tuple, a record or an array
+  that is), branched on, divided by, shown as text, handed out of the
   program as an answer (a Float64 given to the host; inside a list or a
   record it isn't looked at yet), or given to an operation that
   would turn it back into a finite number (`1 / x`, `exp`, `atan2`,
-  `x ^ 0`). Its whole part has none (`Choice`), as for any number with no
-  whole part. + − · and the other operations that
+  `x ^ 0`), or rounded (`floor`, `round`, `ceiling`). Its `whole part` has
+  none (`Choice`), as for any number with no whole part.
+  + − · and the other operations that
   keep it too big carry it to its use. An overflow nothing uses never
   stops, on any engine: `let big = x · 1e300 in 5` is 5 (decided
   2026-11-03, S2, L218). No handler in the program catches the stop.
@@ -213,9 +215,12 @@ the match is a test `x < 0` is representation.
 3.5. **Literals.** A plain literal is some number: `3` is an Int where an
 Int is needed, a Float64 where a Float64 is, and so on. A whole literal
 nothing fixes is an Int; one with a point or a fraction nothing fixes is
-a Float64 or a Rational as LANGUAGE.md "Numbers" says. Numbers of
-different kinds never mix by themselves; conversions are named
-functions.
+a Float64 or a Rational as LANGUAGE.md "Numbers" says. A number
+given where a larger kind is needed goes into it by the kind's embedding
+(an Int into Rational or Float64, a Rational into Float64, a Float64 into
+Complex or Dual; L208, EMBEDDINGS.md): with `n` an Int, `n · sin(1.0)` is a
+Float64. Nothing goes the other way by itself: that is a named function
+(`whole part`, `as fraction`).
 
 3.6. **Grouping is meaning.** On Float64, `+` and `·` round at each step,
 so `(a + b) + c` and `a + (b + c)` may differ. A program keeps the nesting
@@ -334,7 +339,7 @@ instead would make a refactoring (a helper split in two) change fuel
 answers just the same, and would cost a count in every compiled call.
 
 5.7. **No stack limit.** Recursion depth is limited by memory, not by an
-engine's stack. An engine that runs out of memory stops (§8.3).
+engine's stack. An engine that runs out of memory stops (§8.4).
 
 ## 6. Effects and handlers
 
@@ -362,7 +367,7 @@ the case itself performs goes to the next handler out.
 - **Answered later** (`later`): the case is also given the rest of the
   computation as a function. It may resume it at most once, now or later,
   or drop it. The checker refuses two resumes on one path; a second
-  resume that gets past the checker stops the run (§8.3).
+  resume that gets past the checker stops the run (§8.4).
 
 6.5. **Normal finish.** When the computation finishes without performing
 anything, the match's value is its value, or, if the match has an
@@ -458,9 +463,9 @@ positive square root, the principal angle). The rest come in the
 relation's alternatives fairly (miniKanren's interleaving, `solveAnswers`
 in run.ts), so `all` of a use is a list in that order, the same on every
 engine. Every engine runs a use's search in that order, not only to the
-same answers: an effect handled inside the program (`Log`, `State`) that a
-path performs happens once per path the evaluator tries, in that order, and
-`first` stops after the paths its first answer needed. Today every engine
+same answers: `first` stops after the paths its first answer needed. (A
+function that performs an effect can't be run backwards, §7.5, so a path
+performs none that it doesn't handle itself.) Today every engine
 runs a use through the same solver, which is how they agree; an engine with
 a search of its own must keep the order. The order is the reference
 implementation's rather than written out here, and may be stated as a rule
@@ -484,8 +489,9 @@ first, since two runs could then differ (§10.1).
 
 7.5. **What can't run backwards** is refused by the checker (printing,
 the world's operations, cells, solving for a function) or waits until
-its inputs are known and then runs forward (`floor`, `mod`, comparisons,
-`first`/`all`/`count` over unknowns, calling an unknown function).
+its inputs are known and then runs forward (a Float64's `floor` and `mod`,
+comparisons, `first`/`all`/`count` over unknowns, calling an unknown
+function). An exact number's `floor` has one answer backwards, the whole one.
 BACKWARDS.md "What can't run backwards" is the list.
 
 7.6. A direction answered by a definition marked as computing it (POLAR
@@ -515,7 +521,7 @@ the cases it is given (S14, L201, L426).
 
 ## 8. Errors and stops
 
-There are four ways a program doesn't give an ordinary answer, and they
+There are five ways a program doesn't give an ordinary answer, and they
 are kept apart on purpose.
 
 8.1. **Type errors** are found before the program runs, and it doesn't
@@ -538,7 +544,7 @@ program catches them**:
 - running into a hole;
 - running out of memory;
 - a page's update running past its budget;
-- a later operation's rest resumed twice (§6.4).
+- a later operation's rest resumed twice (§6.4);
 - `stop with(reason)`: a pure operation given parts that don't fit,
   where no answer or Choice would do, as `+` on tensors of different
   shapes (L51c, like Haskell's `error`).
@@ -572,8 +578,10 @@ same order, and stops where the evaluator stops (an overflow where its value is 
 
 10.2. An engine may **refuse** a definition it can't run, with a
 reason, before running anything. A refusal is not a wrong answer. Today
-WebAssembly and C refuse handlers of operations that return, and
-compiled JavaScript doesn't run operations answered later yet (C40).
+JavaScript, WebAssembly and C refuse some effects inside or around a
+search: an operation answered later performed inside a `first` or an `all`
+whose handler is outside, and a handler around code that gives several
+answers where each would need its own state (I583).
 
 10.3. **Profiles.** A target may run a declared subset of the language:
 
@@ -614,7 +622,7 @@ hasn't been chosen. None is answered here. Rows are in BACKLOG.md.
 | S2 | **An overflow nothing uses.** Decided 2026-11-03 (Ersagun): it never stops; an overflow stops where its value is used, on every engine (§3.3). | done: the evaluator carries it to its use as compiled code did; finite.test.ts checks the evaluator, compiled JS, the core IR's JS, WebAssembly and C agree, a Float64 answer handed to the host included (C156) | L218 |
 | S3 | **The order of a use's answers after the first.** Decided (L198, 2026-11-03): the evaluator's search order, on every engine (§7.4). | written; every engine runs the same solver | L198 |
 | S4 | **Fuel counts depend on the checker.** Decided (L199, 2026-11-03): kept, and written down: what counts is the checker's, and a checker change that stops counting a definition is a change of meaning (§5.6). | written; evaluator and the core IR count the same way | L199 |
-| S5 | **When a stopped search had effects.** Decided (L198): an engine runs the paths in the evaluator's order, so handled effects on a search's paths happen as the evaluator's do (§7.4). | written; the fuzz test checks it | L198 |
+| S5 | **When a stopped search had effects.** Decided (L198): an engine runs the paths in the evaluator's order (§7.4). | written; the fuzz test checks it | L198 |
 | S6 | **Shaders.** Decided 2026-11-03 (Ersagun): a declared approximation with its own meaning, written in §10.3 | written | C141 |
 | S7 | **Text.** Decided (L185, TEXT-2026-11-03.md): code-point equality with NFC where text enters from the world; case mapping by a locale argument (the user's locale a world effect); graphemes beside characters; collation a separate order; the Unicode version is std's. | decided and built: NFC at the border (L214a), the rest on every target (L214) | L214 |
 | S8 | **The merged use's shape** (tuple or body). Decided (L179, 2026-11-03): a use gives its produced ports as a tuple, like any function with several results (PORTS-2026-11-01.md §3). | done (L211) | L179 |

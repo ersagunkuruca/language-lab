@@ -81,9 +81,11 @@ the checker picks the kind; a type says so as `(a, a) -> a, where a is a
 Number`. A plain literal is some Number too: `3` is an Int where an Int is
 needed, a Float64 where a Float64 is, and so on, while `0.5` can be
 anything but an Int. One that nothing fixes is exact where it can be: `2 +
-3` alone is the Int 5, `0.5` alone a Float64. Values don't mix
-by themselves: `as float64`, `whole part`, `as fraction` and `as complex`
-convert. (WHAT-NUMBER-MEANS.md.) A `Float64` is always finite, with one
+3` alone is the Int 5, `0.1 + 0.2 = 0.3` alone is true. A value given where a
+larger kind is needed goes into it by itself (an Int into Rational or
+Float64, a Rational into Float64, a Float64 into Complex; EMBEDDINGS.md),
+and never the other way: `whole part` and `as fraction` do that.
+(WHAT-NUMBER-MEANS.md.) A `Float64` is always finite, with one
 zero: NaN and ±∞ are not values. An answer outside the finite floats
 is either no answer or overflow. No answer (`x / 0`, `x mod 0`, the square
 root of a negative, the log of 0 or less, 0 to a negative power) is a
@@ -404,8 +406,9 @@ They're drawn as written (`1/2`), and before anything runs they become
 their constructor's call (`ratio(1, 2)`, `complex(2.5, 0)`; arith.ts), so
 `ratio(1, 2) + 1` needs no `as fraction` once the 1 is at Rational. Its operations
 have Float64's names (`add`, `multiply`, `less than`, `show`, `range`),
-because names are presentation; the types tell them apart, and Int and
-Float64 never mix without `as float64` or `whole part`. Where there is no
+because names are presentation; the types tell them apart. An Int given
+where a Float64 is needed goes into it, and a Float64 becomes an Int only
+by `whole part`. Where there is no
 whole answer there is no answer: `quotient` and `remainder` by zero, a
 negative `power`, `whole part` of infinity and `read whole number` of
 "007" are `Choice`, not a crash or a NaN. Where the checker sees the
@@ -1089,8 +1092,7 @@ match half(n)
 | done(x)    → some(x)                                       -- Optional Float64
 ```
 
-The compiled JavaScript runs it, except beside an operation answered
-later; WASM and C refuse it with a reason for now.
+Compiled JavaScript, WebAssembly and C run it too.
 
 And it may have a **release**, a last case run once when the handler ends,
 however it ends (L213a, RESOURCES-2026-11-03.md): after the normal
@@ -1110,7 +1112,7 @@ A release may only log, since it runs on every exit and can't itself fail
 or wait; and a handler with one can't let a `Choice` through, since a
 search could leave its body and come back after the release. The
 evaluator runs releases, a `with fuel` outside the handler running out
-included; compiled code refuses a handler with one for now.
+included, and so do compiled JavaScript, WebAssembly and C.
 
 The first resource is a file kept open (L213c): `with open file(path,
 body)` runs `body` with `next line()` (the file's next line, none at the
@@ -1166,8 +1168,8 @@ effects]-> the match's value`, and resumes under the same match. The
 checker refuses resuming it twice on one path; once it has been passed on,
 a second resume stops the run with that reason. A generator, a page that
 waits for a fetch, and a round-robin scheduler of two fibers are each a few
-lines in the language (`test/later.test.ts`). The evaluator runs it;
-compiled JavaScript does not yet (C40). This is Koka's `ctl` with OCaml 5's
+lines in the language (`test/later.test.ts`). The evaluator runs it,
+and so do compiled JavaScript, WebAssembly and C. This is Koka's `ctl` with OCaml 5's
 one-shot continuations. A case may also leave the rest out and answer at
 once, as any operation's case does: resuming at once is answering.
 

@@ -3973,7 +3973,7 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2091 | I2076 taken back: bazaar.test.ts failed on main, as its hand-written reference rounds the old way. It comes back as I2092. | #4886 |
 | I2093 | Shares of a test run use one test map, so no file falls between them (test-map.ts `shareMap`, `TEST_MAP_AT` on GitHub; test-map.test.ts). | #4887 |
 | I2092 | `show decimals` at a Float64's exact digits again (I2076), with bazaar's hand-written reference rounding the exact number too (show-decimals.test.ts, bazaar.test.ts). | #4895 |
-| I2087 | `json printed` writes the fewest digits that read back as the same Float64, where it kept nine decimals; a law checks it (prelude-laws, c.test.ts, wasm.test.ts). | #4896 |
+| I2087 | `json printed` writes the fewest digits that read back as the same Float64, where it kept nine decimals; a law checks it (prelude-laws, c.test.ts, wasm.test.ts). | #4897 |
 | I2088 | `show decimals` with places below 0 rounds exact numbers to tens and hundreds, as it does Float64s (show-decimals.test.ts). | #4898 |
 | I2089 | `date text` writes a year past 9999 with a +, and `date read` takes it (dates.test.ts). | #4899 |
 | I2090 | LIBRARY.md says what modulus, magnitude, digits, queues, days in month, offset text and duration text do at their edges. | #4900 |
@@ -3983,3 +3983,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2097 | What a backwards run is given may perform an effect answered later in compiled code too, in port order (rests-pass.test.ts). | #4916 |
 | I2098 | Compiled JavaScript refuses, as C does, a handler outside a search that may drop the rest from inside it, where it gave a wrong answer (with-state-compiled-2.test.ts). | #4917 |
 | I2100 | An effect performed inside a function is performed at each call in compiled code, where the value around it uses nothing of the function: hoist.ts took an operation for a data case and moved it out (rests-pass.test.ts). | #4918 |
+| I2099 | SPEC.md, LANGUAGE.md and LIBRARY.md corrected where they no longer said what happens: numbers of two kinds, overflow, which targets run effects answered later. | #4919 |
