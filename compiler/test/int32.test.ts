@@ -90,7 +90,9 @@ test("first with a fallback and count in a shader: a flag, the evaluator's answe
     if (d === p.pow && a === 2 && b === 31) continue; // 2³¹ is past 32 bits: fuel, outside any budget
     assert.equal(js.get(d)!(a, b), ev(d, a, b), `${p.names[d]} ${a} ${b}`);
   }
-  for (const x of [2.5, -2.5, 0, -0.5, 1e6, NaN, Infinity, -Infinity]) assert.equal(js.get(p.whole)!(x), ev(p.whole, x), `whole ${x}`);
+  for (const x of [2.5, -2.5, 0, -0.5, 1e6]) assert.equal(js.get(p.whole)!(x), ev(p.whole, x), `whole ${x}`);
+  // An overflow stops everywhere else (I2101); a shader can't, and has no answer.
+  for (const x of [NaN, Infinity, -Infinity]) assert.equal(js.get(p.whole)!(x), -7, `whole ${x}`);
 });
 
 // C66e: the same lowering in WebAssembly, the faster way to draw a

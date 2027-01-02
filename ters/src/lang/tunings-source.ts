@@ -45,7 +45,7 @@ export function buildTunings(pre: Module, nums: Module): Module {
   const pairOf = (p: Id, names: [string, string], body: (a: Id, b: Id) => Id) => k.match(p, [{ variant: PAIR_V, names, body: ([a, b]) => body(a, b) }]);
   // a / b, 0 where b is 0, so the checker reads the guard (L125b).
   const over = (a: Id, b: Id, name: string) => k.let(name, b, (d) => k.if(k.call(S.equal, d, k.lit(0)), k.lit(0), f.div(a, d)));
-  // A Float64's whole part as an Int, 0 for one that has none (infinity).
+  // A Float64's whole part as an Int.
   const wholeOf = (x: Id) => k.call(S.first, k.thunk(() => k.call(INT_OPS.wholePart, k.call(S.floor, x))), k.thunk(() => k.int(0)));
 
   const listOf = (t: Id) => k.tref(LIST, t);
