@@ -2656,7 +2656,9 @@ export function buildPrelude(): Module {
   const addedDays = def("added days", ["date", "days"], (d, n) => k.call(dateOfDay, iAdd(k.call(dayNumber, d), n)));
   const daysBetween = def("days between", ["from", "to"], (a, b) => iSub(k.call(dayNumber, b), k.call(dayNumber, a)));
   const twoDigits = (n: Id) => k.call(padStart, k.call(INT_OPS.show, n), k.int(2), k.lit("0"));
-  const dateText = def("date text", ["date"], (d) => dateIn(d, (y, m, dd) => texts(k.call(padStart, k.call(INT_OPS.show, y), k.int(4), k.lit("0")), k.lit("-"), twoDigits(m), k.lit("-"), twoDigits(dd))));
+  // A year before 0 has its sign before its four digits, as ISO 8601
+  // writes one (I2080).
+  const dateText = def("date text", ["date"], (d) => dateIn(d, (y, m, dd) => texts(k.if(iLess(y, k.int(0)), k.lit("-"), k.lit("")), k.call(padStart, k.call(INT_OPS.show, k.call(INT_OPS.abs, y)), k.int(4), k.lit("0")), k.lit("-"), twoDigits(m), k.lit("-"), twoDigits(dd))));
   // Reading a date (L188e): ISO 8601's year-month-day, digits only, the
   // year four digits or more; checked as date of checks.
   const dBad = () => k.call(ABORT_OP, k.lit("date read: a date is written year-month-day in digits, as 2026-11-03"));
@@ -2667,8 +2669,13 @@ export function buildPrelude(): Module {
       k.call(digitsValue, r, iAdd(iMul(acc, k.int(10)), iSub(k.call(S.first, k.thunk(() => k.call(TEXT_OPS.code, c)), k.thunk(() => k.int(48))), k.int(48)))), dBad()) },
   ])));
   const dPart = (part: Id, least: number) => k.let("part", part, (t) => k.if(iLess(k.call(TEXT_OPS.length, t), k.int(least)), dBad(), k.call(digitsValue, k.call(TEXT_OPS.characters, t), k.int(0))));
-  const dateRead = def("date read", ["text"], (t) => k.let("parts", k.call(TEXT_OPS.split, t, k.lit("-")), (ps) => k.if(iSame(k.call(length, ps), k.int(3)),
-    k.call(dateOf, dPart(k.call(itemAt, ps, k.int(0), k.lit("")), 4), dPart(k.call(itemAt, ps, k.int(1), k.lit("")), 2), dPart(k.call(itemAt, ps, k.int(2), k.lit("")), 2)), dBad())));
+  // A sign before the year makes the parts four, the first one empty.
+  const dateRead = def("date read", ["text"], (t) => k.let("parts", k.call(TEXT_OPS.split, t, k.lit("-")), (ps) => {
+    const at = (i: number) => k.call(itemAt, ps, k.int(i), k.lit(""));
+    const from = (i: number, year: (y: Id) => Id) => k.call(dateOf, year(dPart(at(i), 4)), dPart(at(i + 1), 2), dPart(at(i + 2), 2));
+    return k.if(iSame(k.call(length, ps), k.int(3)), from(0, (y) => y),
+      k.if(k.call(S.and, iSame(k.call(length, ps), k.int(4)), k.equal(at(0), k.lit(""))), from(1, (y) => k.let("year", y, (n) => k.if(iSame(n, k.int(0)), dBad(), k.call(INT_OPS.neg, n)))), dBad()));
+  }));
   // CSV (L190e, RFC 4180): rows of text fields. A field with a comma, a
   // quote or a line break is quoted, its quotes doubled; reading takes LF
   // or CRLF line ends, and a last line end makes no empty row. So a row of
