@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4054 | The Selected panel, and wherever a node is named, called an if a Match. It is an If | (this PR) |
+| I4055 | + New definition remembered the last kind made, so after a data type the next function typed in became a type. It starts as a function each time | (this PR) |
+| I4054 | The Selected panel, and wherever a node is named, called an if a Match. It is an If | #4892 |
 | I4053 | `>`, `≥`, `≤`, greater and not equal found nothing in the list, though `x > 3` could be typed. They find `more than`, `at least`, `at most` and `□ ≠ □` | #4891 |
 | I4052 | Nothing in the list started a list: `[`, list and array found everything else. Each finds `[□]`, where a list fits | #4889 |
 | I4051 | Seven rows for a tuple's `first`, `first(□: (a, b))` and on, stood near the top of almost every list, as starters for their name. Reading a field of a library type comes last, and first where a value of that type is in scope | #4888 |
