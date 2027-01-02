@@ -227,7 +227,12 @@ export function palette(host: PaletteHost) {
         if (finding !== at) return;
         if (doc() !== was || (ui.selected !== hole && !document.getElementById(field))) { finding = null; return; }
         next ??= T.fillingsInPieces(doc().code, info, hole);
-        const done = next();
+        // Several pieces a task, for 12 ms: a page waits 4 ms or more between
+        // timers set one from the other, and with some 75 pieces that was a
+        // sixth of the wait for the list (I4057).
+        const from = performance.now();
+        let done = next();
+        while (!done && performance.now() - from < 12) done = next();
         if (!done) { setTimeout(go, 0); return; }
         finding = null;
         let m = fitting.get(info);
