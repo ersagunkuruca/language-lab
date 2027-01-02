@@ -1687,7 +1687,8 @@ async function holesElsewhere() {
   await p.close();
 }
 
-// A long call's name picks the call, as on one line (I4064).
+// A long call's name picks the call, as on one line (I4064), and wrapped in
+// +, the keyboard goes on to the input still empty (I4065).
 async function tallCallWrapped() {
   where = "a long call picked by its name";
   const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -1700,6 +1701,17 @@ async function tallCallWrapped() {
   if (head !== "Step (call)") errors.push(`${where}: larger picks ${JSON.stringify(head)}`);
   await p.locator(".blocks-wrap .fn", { hasText: /^larger$/ }).click({ button: "right" });
   if (!(await p.locator('.ctx-menu [data-menu="swap"]').count())) errors.push(`${where}: its menu has no Swap function`);
+  await p.locator('.ctx-menu [data-menu="wrap"]').click();
+  await p.keyboard.type("+");
+  await listed(p);
+  await p.keyboard.press("Enter");
+  await p.locator(".blocks-wrap .hole").first().waitFor({ timeout: 15000 }).catch(() => errors.push(`${where}: + has no empty input`));
+  await p.waitForTimeout(200);
+  if ((await p.evaluate(() => document.activeElement?.id)) !== "f-query") errors.push(`${where}: after Wrap the keyboard isn't in the palette`);
+  await p.keyboard.type("1");
+  await listed(p);
+  await p.keyboard.press("Enter");
+  await p.locator(".blocks-wrap .hole").first().waitFor({ state: "detached", timeout: 15000 }).catch(() => errors.push(`${where}: 1 doesn't fill the other input`));
   await p.close();
 }
 
