@@ -4,6 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { session } from "./text-session.ts";
 import { Lang } from "../src/lang/dsl.ts";
 import { infer } from "../src/lang/infer.ts";
 import { makeRunner, type Value } from "../src/lang/run.ts";
@@ -57,4 +58,16 @@ test("show decimals: every digit is the Float64's own, however large, small or c
     assert.equal(evaluator(x, BigInt(places) as unknown as Value), want, `${x} to ${places} places`);
     assert.equal(core(x, places), want, `${x} to ${places} places, compiled`);
   }
+});
+
+// Places below 0 round to tens, hundreds and so on, at each number type
+// (I2088): an exact number kept every digit.
+test("show decimals: places below 0 at a Float64, a fraction and an Algebraic (I2088)", () => {
+  const { s } = session();
+  for (const type of ["as float64", "as fraction", "as algebraic"]) {
+    const all = (x: string) => s.eval(`map([0, -1, -2, -3, -9], (p) => show decimals(${type}(${x}), p))`).replace(/ : .*$/, "");
+    assert.equal(all("1250"), '= ["1250", "1250", "1300", "1000", "0"]', type);
+    assert.equal(all("-1245"), '= ["-1245", "-1250", "-1200", "-1000", "0"]', type);
+  }
+  assert.equal(s.eval("show decimals(as fraction(2999) / 2, -1)").replace(/ : .*$/, ""), '= "1500"');
 });
