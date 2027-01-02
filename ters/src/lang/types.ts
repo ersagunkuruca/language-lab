@@ -101,7 +101,17 @@ export const PATH = "type.path";
 // on t done at r.
 export const JOB = "type.job";
 
-export class TypeError extends Error {}
+// Made for every type that doesn't fit, thousands for one hole's list, and
+// caught: where it was thrown is never read, and noting it was a seventh of
+// that list's time (I4059).
+export class TypeError extends Error {
+  constructor(message?: string) {
+    const was = Error.stackTraceLimit;
+    Error.stackTraceLimit = 0;
+    super(message);
+    Error.stackTraceLimit = was;
+  }
+}
 
 // A type that must be plain data: no functions anywhere inside it. Only
 // plain data can be compared, shown, saved or sent, and only plain data can

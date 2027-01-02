@@ -18,7 +18,7 @@ import { B } from "../prelude.ts";
 import type { Bound, Code, Id, Kind, Node, NodeOf, Use } from "../model.ts";
 import { nodesOfKindIn, directionOf, isUse, useTarget, isCall, fieldPorts, portNames, type Call, bindsOf, bodyOf, copyNodes, nodeIds, nodeValues, changedOver, holdsAll } from "../model.ts";
 import { deep } from "../deep.ts";
-import { isPublished, conditionResults, dependencies, derived, layerOf, nodesWhere, nodesOfKind, forgetKinds, parentLookup, offLayer, ownerOfTypeParts, portsOf, scanOnce, scanningOnLayer, subtree, children } from "../model.ts";
+import { isPublished, changedFromLayer, conditionResults, dependencies, derived, layerOf, nodesWhere, nodesOfKind, forgetKinds, parentLookup, offLayer, ownerOfTypeParts, portsOf, scanOnce, scanningOnLayer, subtree, children } from "../model.ts";
 import { liftRelations } from "./results-fn.ts";
 import type { Names } from "../presentation.ts";
 import { constraints as unitConstraints, declaresUnit, pinUnitsBroken, unitProblems, UnitsBefore } from "../units.ts";
@@ -4354,7 +4354,7 @@ function dependents(code: Code, group: Id[]): Set<Id> {
   const owner = ownerOfTypeParts(code);
   const usedBy = new Map<Id, Id[]>();
   const lib = layerOf(code);
-  const libAsIs = !!lib && !group.some((d) => lib.nodes[d] !== undefined) && nodeIds(code.nodes).every((id) => code.nodes[id] === lib.nodes[id] || lib.nodes[id] === undefined);
+  const libAsIs = !!lib && !group.some((d) => lib.nodes[d] !== undefined) && ![...changedFromLayer(code)!].some((id) => lib.nodes[id] !== undefined);
   for (const d of code.defs) {
     if (libAsIs && d in lib!.nodes) continue;
     for (const id of subtree(code, d)) {

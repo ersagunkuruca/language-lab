@@ -112,6 +112,35 @@ test("a search that awaits beside other branches is refused on JavaScript; simul
   }
 });
 
+// A search performing an effect whose case keeps, drops or adds to its
+// rest, handled outside the search (I2098): JavaScript answered (0, []) for
+// the one dropped, and crashed at the one added to. Refused, as on C and
+// WebAssembly; one whose case ends by calling the rest runs.
+test("an effect performed inside a search, its case not ending by calling the rest, is refused on JavaScript, not answered wrongly (I2098)", () => {
+  const cases: [string, string, boolean][] = [
+    ["(1, [1])\n", "ask(n) with rest → (n, [n])", false],
+    ["(5, [1])\n", "ask(n) with rest →\n    r = rest(n)\n    (r.first, cons(n, r.second))", false],
+    ["(5, [])\n", "ask(n) with rest → rest(n)", true],
+  ];
+  for (const [want, kase, runs] of cases) {
+    const dir = join(mkdtempSync(join(tmpdir(), "with-state-")), "p");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
+    writeFileSync(join(dir, "names.default.json"), "{}\n");
+    const ask = (name: string, args: Record<string, unknown>) => { const r = call(name, args); assert.ok(!r.error, r.text); };
+    ask("open", { path: dir });
+    ask("define", { name: "Ask", kind: "effect", first: "ask(n: Int) returns Int, later" });
+    ask("define", { name: "asked", kind: "function", params: [] });
+    ask("replace", { at: "asked", find: "□", text: `handle sum(all(() => ask(1) + one of([1, 2])))\n  ${kase}\n  done(v) → (v, [])` });
+    ask("define", { name: "main", kind: "function", params: [] });
+    ask("replace", { at: "main", find: "□", text: "print(show(asked()))" });
+    assert.equal(spawnSync(process.execPath, [lab, "run", dir, "--evaluator"], { encoding: "utf8", env }).stdout, want);
+    const js = join(dir, "..", "p.mjs"), r = spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env });
+    if (runs) { assert.equal(r.status, 0, r.stderr); assert.equal(spawnSync(process.execPath, [js], { encoding: "utf8" }).stdout, want); }
+    else { assert.notEqual(r.status, 0); assert.match(r.stderr, /performs Ask inside all, its handler outside/); }
+  }
+});
+
 // An effect's operation called inside first's else, in a map's function,
 // handled by a case that changes with state's state: the function given
 // the operation (handlers passing) didn't take the rest though the
