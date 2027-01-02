@@ -102,8 +102,8 @@ test("past the thousand, a heap run gives shallow calls inside it room again (I7
   const p = program();
   const core = lowerCore(p.code, p.info, p.names, Object.values(p.defs));
   const js = emitCoreJs(core).js;
-  assert.match(js, /if \(lifts >= 8\) return R\.drive\(/);
-  assert.match(js, /depth = 968;\n\s*lifts\+\+;/);
+  assert.match(js, /if \(lifts >= 8\) return drive\$\(/);
+  assert.match(js, /depth = most - 32;\n\s*lifts\+\+;/);
   const fs = loadCoreJs(core);
   const at = (d: string) => fs[core.funcs.findIndex((f) => f.def === d && !f.inner)];
   for (const n of [0, 31, 33, 2500, 100_000]) assert.equal(at(p.defs.down)(n), n * (n + 1) / 2, `down ${n}`);
