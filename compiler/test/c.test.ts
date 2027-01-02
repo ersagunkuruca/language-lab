@@ -659,11 +659,11 @@ test("Random under seeded in C: the evaluator's numbers, and every cell freed (C
   sameAndFreed(build(lowered), calls, (i, xs) => first(r.call(r.value(lowered.funcs[i].def), ...xs))!, (i) => lowered.funcs[i].name);
 });
 
-test("read number in C: the evaluator's Float64 or no answer for every text, and every cell freed (C108)", { skip }, () => {
+for (const name of ["readNumber", "exactly"] as const) test(`${name === "exactly" ? "show exactly (I2087)" : "read number (C108)"} in C: the evaluator's answer or none for every text, and every cell freed`, { skip }, () => {
   const p = choices();
-  const lowered = lowerScalar(p.code, p.info, p.names, [p.defs.readNumber], { data: true });
+  const lowered = lowerScalar(p.code, p.info, p.names, [p.defs[name]], { data: true });
   const r = makeRunner(p.code, p.info, { print: () => {}, names: p.names });
-  const i = lowered.funcs.findIndex((g) => g.def === p.defs.readNumber && !g.inner);
+  const i = lowered.funcs.findIndex((g) => g.def === p.defs[name] && !g.inner);
   assert.ok(i >= 0 && !emitC(lowered).refused.has(i));
   sameAndFreed(build(lowered), numberTexts.map((t): [number, Value[]] => [i, [t]]), (j, xs) => first(r.call(r.value(lowered.funcs[j].def), ...xs))!, (j) => lowered.funcs[j].name);
 });

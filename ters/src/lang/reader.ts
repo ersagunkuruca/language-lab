@@ -210,11 +210,11 @@ export function writeReader(code: Code, printer: Id, names: Record<Id, string>):
     // show of a Float64 (L72c2): the longest spelling there that show
     // writes, as descent.ts reads it: a number's text (read number) that
     // show of it gives back exactly.
-    if (f === S.show) {
+    if (f === S.show || f === S.showExact) {
       const b = target(n.args[0]), s = b ? env.get(b) : undefined;
       if (!b || !s || "b" in s) throw new Unsupported("reads show of something other than an input");
       return k.let("end", k.call(run, text, at, floatChar()), (end) =>
-        then(k.call(floatOf(), text, at, end), (a, v) => next(a, new Map(env).set(b, { b: v }))));
+        then(k.call(floatOf(f), text, at, end), (a, v) => next(a, new Map(env).set(b, { b: v }))));
     }
     // one of(texts) (L72e2b): the longest of them there first.
     if (f === S.oneOf) {
@@ -366,15 +366,17 @@ export function writeReader(code: Code, printer: Id, names: Record<Id, string>):
   const floatChar = () => k.fn(["c"], (c) => k.byValue(k.x(c), ["-", "+", ".", "e", "E"].map((x) => [k.lit(x), k.x(TRUE)] as [Id, Id]), isDigit ? k.call(isDigit, c) : k.x(FALSE)));
   // read float(text, at, end): the longest text from at, ending by end,
   // that is a number show gives back exactly, with where it ends.
-  let float: Id | null = null;
-  function floatOf(): Id {
-    if (float) return float;
-    float = k.def("read float");
+  const floats = new Map<Id, Id>();
+  function floatOf(show: Id): Id {
+    const made = floats.get(show);
+    if (made) return made;
+    const float = k.def("read float");
+    floats.set(show, float);
     k.define(float, k.fn(["text", "at", "end"], (text, at, end) => {
-      const shorter = () => k.call(float!, text, at, k.call(INT_OPS.sub, end, k.int(1)));
+      const shorter = () => k.call(float, text, at, k.call(INT_OPS.sub, end, k.int(1)));
       return k.if(k.call(INT_OPS.less, at, end), k.let("spelling", k.call(TEXT_OPS.slice, text, at, end), (t) =>
         k.match(k.call(S.optional, k.thunk(() => k.call(TEXT_OPS.readNumber, t))), [
-          { variant: SOME, names: ["x"], body: ([x]) => k.if(k.call(S.equal, k.call(S.show, x), k.x(t)), some(end, k.x(x)), shorter()) },
+          { variant: SOME, names: ["x"], body: ([x]) => k.if(k.call(S.equal, k.call(show, x), k.x(t)), some(end, k.x(x)), shorter()) },
           { variant: NONE, names: [], body: () => shorter() },
         ])), none());
     }));

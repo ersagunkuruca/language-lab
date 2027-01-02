@@ -422,7 +422,7 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
     if (!isCall(n)) return false;
     const f = nodes[n.fn];
     if (f?.kind !== "ref") return false;
-    return f.target === S.show || (f.target === S.concat && n.args.some(nonEmptyText));
+    return f.target === S.show || f.target === S.showExact || (f.target === S.concat && n.args.some(nonEmptyText));
   };
 
   // Call graphs between modes, for the size-change check: an arc i -> j
@@ -1043,6 +1043,7 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
           { needs: [2], gives: [0, 1], answers: MANY, sizes: within(2, [0, 1], () => [lit(1), lit(0)]) },
         ], { posts: true });
       }
+      case S.showExact:
       case S.show: return sided(text, sides, call, [forward, { needs: [1], gives: [0], answers: CHECK }], { posts: true });
       // An Int's show read back: only show's own spelling (relate.ts).
       case INT_OPS.show: return sided(text, sides, call, [forward, { needs: [1], gives: [0], answers: CHECK }], { posts: true });

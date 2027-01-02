@@ -34,6 +34,7 @@ export const float32 = Math.fround;
 export const mod = (a: number, b: number) => ((a % b) + b) % b;
 export const concat = (a: string, b: string) => a + b;
 export const show = (x: number) => floatText(x);
+export const showExact = (x: number) => String(x);
 export const whileWaiting = (body: () => unknown, shown: unknown) => { try { return body(); } catch (e) { if (e instanceof Pending) return shown; throw e; } };
 export const representation$storeBy = /* @__PURE__ */ made("representation.storeBy");
 export const int$add = I.add;

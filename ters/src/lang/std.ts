@@ -415,6 +415,9 @@ export const S = {
   mod: builtin("mod", "mod", (s) => fn([num, num], num, s.freshRow([CHOICE]))),
   concat: builtin("concat", "join text", pure([str, str], str)),
   show: builtin("show", "show", pure([num], str)),
+  // The fewest digits that read back as the same number, where show keeps
+  // nine decimals at most: what json printed writes (I2087).
+  showExact: builtin("showExact", "show exactly", pure([num], str)),
   range: builtin("range", "range", pure([num], list(num))),
   // Choice: a computation that may have no answer, one, or many (Verse-ish).
   oneOf: builtin("oneOf", "one of", (s) => { const a = s.fresh(); return fn([list(a)], a, s.freshRow([CHOICE])); }),

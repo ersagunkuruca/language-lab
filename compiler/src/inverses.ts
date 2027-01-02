@@ -282,9 +282,9 @@ export function expandInverses(code: Code, names: Names, info?: Info, left?: Set
     // inverse(show, t): the number read from t, when t is show's own
     // spelling of it (relate.ts's show run backwards: no spaces, "1e3" or
     // "-0" isn't one), on every target.
-    if (f0?.kind === "ref" && f0.target === S.show) {
+    if (f0?.kind === "ref" && (f0.target === S.show || f0.target === S.showExact)) {
       const k = new Lang(out);
-      const read = k.let("text", c.args[1], (t) => k.let("x", k.call(TEXT_OPS.readNumber, k.x(t)), (x) => k.if(k.call(S.equal, k.call(S.show, k.x(x)), k.x(t)), k.x(x), k.call(S.fail))));
+      const read = k.let("text", c.args[1], (t) => k.let("x", k.call(TEXT_OPS.readNumber, k.x(t)), (x) => k.if(k.call(S.equal, k.call(f0.target, k.x(x)), k.x(t)), k.x(x), k.call(S.fail))));
       Object.assign(out.nodes, k.code.nodes);
       out.nodes[id] = { ...out.nodes[read], id } as Node;
       dropNode(out.nodes, read);

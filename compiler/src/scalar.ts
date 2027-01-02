@@ -206,7 +206,7 @@ const INT32_BITS: Record<Id, Op> = { [INT_OPS.bitAnd]: "iand", [INT_OPS.bitOr]: 
 export const RT: Record<Id, string> = {
   [INT_OPS.add]: "int.add", [INT_OPS.sub]: "int.sub", [INT_OPS.mul]: "int.mul", [INT_OPS.neg]: "int.neg", [INT_OPS.abs]: "int.abs",
   [INT_OPS.less]: "int.less", [INT_OPS.show]: "int.show", [INT_OPS.toNumber]: "int.toNumber",
-  [S.concat]: "text.concat", [S.show]: "number.show", [S.range]: "number.range", [INT_OPS.range]: "int.range",
+  [S.concat]: "text.concat", [S.show]: "number.show", [S.showExact]: "number.exact", [S.range]: "number.range", [INT_OPS.range]: "int.range",
   [TEXT_OPS.length]: "text.length", [TEXT_OPS.slice]: "text.slice", [TEXT_OPS.characters]: "text.characters",
   [TEXT_OPS.split]: "text.split", [TEXT_OPS.joinAll]: "text.joinAll", [TEXT_OPS.less]: "text.less",
   // No answer or one (Choice): runtime functions that give a status too.
@@ -4092,9 +4092,9 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
             }
             // A number shown, read back: the number whose show is the text
             // (relate.ts wake "show": only show's own spelling).
-            if (head.target === S.show && a === undefined && typeOf(n.id) === "text") {
+            if ((head.target === S.show || head.target === S.showExact) && a === undefined && typeOf(n.id) === "text") {
               const x = g.locals.push("f64") - 1;
-              return { k: "let", i: x, value: { k: "rt", fn: "text.readNumber", args: [R] }, body: test({ k: "rt", fn: "text.equal", args: [{ k: "rt", fn: "number.show", args: [local(x)] }, R] }, bind(env, n.args[0], local(x), next)) };
+              return { k: "let", i: x, value: { k: "rt", fn: "text.readNumber", args: [R] }, body: test({ k: "rt", fn: "text.equal", args: [{ k: "rt", fn: head.target === S.show ? "number.show" : "number.exact", args: [local(x)] }, R] }, bind(env, n.args[0], local(x), next)) };
             }
             // An Int's the same way (relate.ts's INT_OPS.show: only the
             // spelling show writes, so "007" and "-0" read back as nothing).
@@ -4120,7 +4120,7 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
                   if (w?.k !== "call") continue;
                   const m = code.nodes[w.node] as Call, hd = code.nodes[m.fn];
                   if (hd?.kind !== "ref" || an.slot(m.id) !== sl) continue;
-                  if (hd.target === S.show || hd.target === INT_OPS.show) {
+                  if (hd.target === S.show || hd.target === S.showExact || hd.target === INT_OPS.show) {
                     const r = g.locals.push("int") - 1;
                     return { k: "attempt", body: { k: "rt", fn: "text.find", args: [R, { k: "text", v: " " }] }, res: r, ok: local(r), otherwise: len(R), t: "int" };
                   }
@@ -4450,10 +4450,10 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
   // A join of texts or a show that can't run yet with what's known.
   function waitsHere(node: Id, get: (x: Id) => number | undefined): boolean {
     const n = code.nodes[node] as Call, h = code.nodes[n.fn];
-    if (h?.kind !== "ref" || (h.target !== S.concat && h.target !== S.show && h.target !== INT_OPS.show)) return false;
+    if (h?.kind !== "ref" || (h.target !== S.concat && h.target !== S.show && h.target !== S.showExact && h.target !== INT_OPS.show)) return false;
     const args = n.args.map(get), res = get(n.id);
     if (args.every((x) => x !== undefined)) return false;
-    if (h.target === S.show || h.target === INT_OPS.show) return res === undefined;
+    if (h.target === S.show || h.target === S.showExact || h.target === INT_OPS.show) return res === undefined;
     return res === undefined;
   }
   function cleanFn(exact: boolean): number {
@@ -8618,7 +8618,7 @@ export const fin = (f: SFunc, x: SExpr): SExpr => (lit(x) !== null ? x : held(f,
 const divisor = (f: SFunc, la: SExpr, lb: SExpr): SExpr =>
   lit(lb) !== null || lit(la) !== null ? fin(f, lb) : guard(op("not", isFinite(lb)), iff(isFinite(la), stop(OVERFLOW), lb), lb);
 const LATE: Partial<Record<Op, true>> = { less: true, equal: true, exp: true };
-export const RT_LATE = new Set(["number.show", "number.range", "int.wholePart"]);
+export const RT_LATE = new Set(["number.show", "number.exact", "number.range", "int.wholePart"]);
 // `none`: no answer is a Choice the function gives (a fail) instead of a
 // stop; "flag": inside a search's body in the plain profile (C166), it
 // raises the flag and goes on with a zero, as a shader's search does. It

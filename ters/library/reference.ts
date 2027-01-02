@@ -41,7 +41,7 @@ export const SECTIONS: Section[] = [
       ...t("rounding"), ROUNDING_OPS.floor, ROUNDING_OPS.wholePart, ROUNDING_OPS.showDecimals, ROUNDING_OPS.mod, ...prelude("ceiling", "round"),
       ...t("power"), WHOLE_POWER,
       ...t("reading"), READ_NUMBER,
-      ...b("div", "sqrt", "pow", "atan2", "abs", "floor", "mod", "float32", "show", "range"), ...prelude("show decimals", "near"), numberAsFloat,
+      ...b("div", "sqrt", "pow", "atan2", "abs", "floor", "mod", "float32", "show", "showExact", "range"), ...prelude("show decimals", "near"), numberAsFloat,
       ...b("int.quotient", "int.remainder", "int.power", "int.lowestTerms", "int.read", "int.toNumber", "int.wholePart", "int.abs", "int.shiftDown", "int.show", "int.range"), ...prelude("whole of", "divided or", "as int"), ...prelude("range from"),
       ...prelude("Rational", "fraction", "as fraction"), ratioAsFloat,
       ...prelude("Complex", "as complex", "i", "complex conjugate", "modulus", "angle of", "from polar", "complex exp", "complex sqrt", "complex log", "complex power", "complex asin", "complex acos", "table product", "complex table", "clifford table", "clifford algebra", "clifford product", "clifford reverse", "clifford versor inverse", "clifford sandwich", "clifford reflect", "clifford project", "clifford exp", "clifford outer", "clifford inner", "clifford grade", "clifford dual", "clifford undual", "clifford regressive", "clifford part", "clifford with part"), ...t("tableEntry"), ...t("algebra"),

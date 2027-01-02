@@ -2537,7 +2537,8 @@ export function buildPrelude(): Module {
     k.let("code", k.call(S.first, k.thunk(() => k.call(TEXT_OPS.code, ch)), k.thunk(() => k.int(0))), (c) => k.if(iLess(c, k.int(65536)),
       orElse(uEscape("0123456789abcdef", c), () => orElse(uEscape("0123456789ABCDEF", c), () => shortEscapes.reduceRight((acc, [code, esc]) => k.if(iSame(c, k.int(code)), k.lit(esc), acc), k.call(jsonChar, ch)))),
       k.call(jsonChar, ch)))));
-  // A number any way json read reads it (L72e1b): show's spelling first,
+  // A number any way json read reads it (L72e1b): its shortest digits first
+  // (I2087; show keeps nine decimals, so pi didn't read back),
   // then any run of digits, signs, ".", e and E that read number reads as it.
   // A character among some, as an if per character: a match on values
   // (k.byValue) in the library is rewritten by literal-match.ts when the
@@ -2561,7 +2562,7 @@ export function buildPrelude(): Module {
       k.if(digit(at(start)), k.if(k.call(S.and, k.equal(at(start), k.lit("0")), digit(at(second))), k.false, k.call(jsonPoint, k.call(TEXT_OPS.characters, t))), k.false)));
   });
   const jsonNumberRead = def("json number read", ["text"], (t) => k.if(k.call(allPass, k.call(TEXT_OPS.characters, t), k.x(jsonNumberChar)), k.if(k.call(jsonNumberText, t), k.call(TEXT_OPS.readNumber, t), k.call(S.fail)), k.call(S.fail)));
-  const jsonNumberSpelled = def("json number spelled", ["number"], (x) => k.if(k.call(S.oneOf, k.list(k.false, k.true)), k.call(inverse, k.x(jsonNumberRead), x), k.call(S.show, x)));
+  const jsonNumberSpelled = def("json number spelled", ["number"], (x) => k.if(k.call(S.oneOf, k.list(k.false, k.true)), k.call(inverse, k.x(jsonNumberRead), x), k.call(S.showExact, x)));
   // Any character as \uXXXX (L72e1c): the four hex digits read back by
   // `json escape read`, a character's spelling read by its inverse.
   const hexDigitValue = def("hex digit value", ["character"], (c) => amongChars(c, [..."0123456789abcdefABCDEF"], (_, i) => k.int(i < 16 ? i : i - 6), k.call(S.fail)));
@@ -2732,7 +2733,7 @@ export function buildPrelude(): Module {
   // break and a control character in it; CSV rows of fields with a comma,
   // a quote and a line break, and each field on a row of its own.
   const jsonUndoes = k.def("json read undoes json printed");
-  k.define(jsonUndoes, k.fn(["json", "a", "b"], (j, a, b) => k.let("value", k.call(JSON_V.list, k.list(j,
+  k.define(jsonUndoes, k.fn(["json", "a", "b", "x"], (j, a, b, x) => k.let("value", k.call(JSON_V.list, k.list(j, k.call(JSON_V.number, k.call(B.mul, x, k.lit(0.1))),
     k.call(JSON_V.text, k.call(TEXT_OPS.joinAll, k.list(a, k.lit("\"\\\n\u0001é"), b), k.lit(""))))), (v) =>
     expect(k.call(S.and, k.equal(k.call(jsonRead, k.call(jsonPrinted, v)), v), k.equal(k.call(jsonRead, k.call(jsonIndented, v, k.int(2))), v)),
       "json read(json printed(value)) and json read(json printed indented(value, 2)) are value"))));
@@ -3180,7 +3181,7 @@ export function buildPrelude(): Module {
     [jsonSpelled]: "Every JSON text that spells a Json value (RFC 8259), the one json printed writes first: blanks between the tokens, and each character as itself or escaped. Run backwards it reads JSON. A number is spelled as show writes it first, then any way json read reads it (1.0, 1e3).",
     [blank]: "Spaces, tabs, line ends and carriage returns between a text's tokens: \"\" first, then any run of them. A printer that writes it prints none, and reads any.",
     [jsonCharSpelled]: "Every way a JSON string spells a character: as json character writes it first, then \\uXXXX in lower and upper case, then its short escape (\\t, \\/ and the others).",
-    [jsonPrinted]: "The JSON text of a Json value (RFC 8259): json printed(json object([(\"a\", json list([json number(1), json null]))])) is {\"a\":[1,null]}. Text is quoted with \", \\ and control characters escaped.",
+    [jsonPrinted]: "The JSON text of a Json value (RFC 8259): json printed(json object([(\"a\", json list([json number(1), json null]))])) is {\"a\":[1,null]}. Text is quoted with \", \\ and control characters escaped. A number has the fewest digits that read back as the same Float64: 0.1 + 0.2 is 0.30000000000000004, where show writes 0.3.",
     [base64Of]: "The bytes as Base64 text (RFC 4648): every three bytes as four characters from A to Z, a to z, 0 to 9, + and /, with = filling the last group: base64 of(utf8 of(\"hi\")) is \"aGk=\".",
     [bytesOfBase64]: "The bytes a Base64 text holds, the other way from base64 of. The = at the end may be left out. Stops on a character Base64 hasn't, an = anywhere else, or a text cut short.",
     [hexOf]: "The bytes as hex text, two digits a byte: hex of(bytes of([0, 255])) is \"00ff\".",

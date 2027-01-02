@@ -39,7 +39,7 @@ export class Unsupported extends Error {}
 // A piece worked out forward that has no answer (fail, a character code
 // of something not one character).
 class NoAnswer extends Error {}
-const SHOW_FLOAT = (x: number) => (STD_IMPL[S.show] as (x: number) => string)(x);
+const SHOW_FLOAT = (f: Id, x: number) => (STD_IMPL[f] as (x: number) => string)(x);
 
 export type Any = { id: Id; kind: string; target: Id; value: unknown; fn: Id; args: Id[]; params: Id[]; body: Id; scrutinee: Id; arms: Id[]; variant: Id; binds: (Id | null)[] };
 // A Text binder still to be read: a run of letters, digits, or characters
@@ -380,14 +380,14 @@ export function descentReader(code: Code, printer: Id, names: Record<Id, string>
     // show of a Float64 (L72c): the longest spelling there that show
     // writes, as relate.ts accepts it (a number's text, which show of it
     // gives back exactly).
-    if (f === S.show) {
+    if (f === S.show || f === S.showExact) {
       const b = target(n.args[0]);
       if (!b || !isUnknown(env.get(b))) throw new Unsupported("reads show of something other than an input");
       let end = at;
       while (end < text.length && /[-+0-9.eE]/.test(text[end])) end++;
       for (; end > at; end--) {
         const t = text.slice(at, end), x = Number(t);
-        if (Number.isFinite(x) && SHOW_FLOAT(x) === t) return [end, new Map(env).set(b, x)];
+        if (Number.isFinite(x) && SHOW_FLOAT(f, x) === t) return [end, new Map(env).set(b, x)];
       }
       expect(at, "a number");
       return null;
