@@ -197,3 +197,20 @@ test("a part with a function inside it makes one function", () => {
   const both = makeFunction(code, names, info, d, [outer, inner]);
   assert.ok(!both.ok && /pick what's between/.test(both.reason), both.ok ? "made" : both.reason);
 });
+
+// A variable read both outside and inside a function in the part is one
+// input (I4061): crew's page main, with its done branch made a definition,
+// called part(pl, workers, pl, workers, critical). The page reads the
+// library's own part, so the new one has another name.
+test("a part made a definition takes each variable once", () => {
+  const p = loadProgram(join(root, "examples", "crew-page"));
+  const { code } = p, names = p.pres.names, main = p.named("main"), info = infer(code, names);
+  // The branch run = simulate(…); path = …; div(…), a let.
+  const part = subtree(code, main).find((x) => { const n = code.nodes[x], f = isCall(n) && code.nodes[n.fn]; return !!f && f.kind === "lambda" && f.params.some((b) => names[b] === "run"); })!;
+  const r = definitionFrom(code, names, info, main, wholePart(code, part));
+  assert.ok(r.ok, !r.ok ? r.reason : "");
+  if (!r.ok) return;
+  assert.match(renderLet(r.code, { ...p.pres, names: r.names }, main), /‹part 2›\(pl, workers, critical\)/);
+  assert.match(renderLet(r.code, { ...p.pres, names: r.names }, r.def!), /^‹part 2›\(pl, workers, critical\):/m);
+  assert.deepEqual(infer(r.code, r.names).errors, []);
+});

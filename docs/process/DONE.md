@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4059 | Finding what fits a hole noted where each of thousands of type errors was thrown, which nothing reads. They are made without it | (this PR) |
+| I4061 | Make definition gives a clean definition. A variable read both outside and inside a function in the part came in twice: Crew's page, with the branch that shows a run made a definition, called `part(pl, workers, pl, workers, critical)`, and now `part 2(pl, workers, critical)`. Its name was also that of the library's `part`, which the page reads too. Found by splitting a long definition in two. | (this PR) |
+| I4059 | Finding what fits a hole noted where each of thousands of type errors was thrown, which nothing reads. They are made without it | #4913 |
 | I4058 | Each edit walked every node of the library again, for its panels, its blocks and its save: the edited program was read as the last one with some nodes changed. Once it is the document's it is read on the library's layer, as one just opened is | #4910 |
 | I9107 | Searching a hole's list for `empty` or `empty list` didn't find `[]`. It is the first row where a list fits | #4909 |
 | I9106 | After Create, a data type, an effect or an interface left the cursor nowhere, and what was typed next was lost. It is in New case, or New operation | #4908 |
