@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4066 | Pick finds what a canvas shows. On a page with none (Crew, Board) it turned on, and pressing anything did nothing. It says No canvas to pick from, and points to the state's lists where there are any. | (this PR) |
+| I4067 | A definition that may abort runs forwards in Run: to its result, or to the reason it gave (Aborts · b waits for a task that isn't there). It said Uses Abort · not solved here and showed no values, because every effect was kept from running on its own, for the sake of those that print, write or fetch. An abort reaches nothing outside. Crew's `plan of` shows the whole plan now, which is where a wrong answer planted in Crew began. | (this PR) |
+| I4066 | Pick finds what a canvas shows. On a page with none (Crew, Board) it turned on, and pressing anything did nothing. It says No canvas to pick from, and points to the state's lists where there are any. | #4925 |
 | I4065 | After Wrap in… and Insert after…, the wrapper stayed selected and the keyboard was nowhere, so the value typed next was lost (job.minutes wrapped in +). The next empty input is selected with the keyboard in the palette, as after any other call picked. | #4924 |
 | I4064 | On one line, a click on a call's name picks the call. A call over several lines picked only the name, so its panel and menu had no Swap function and no inputs, and Delete left the inputs loose. Its name picks the call there too. | #4923 |
 | I4063 | A page with a hole anywhere in its program isn't shown, and Run on its main then printed the page's insides, element("main", …), with no reason. It says Page waits on 2 holes, with a button that goes to the first. | #4922 |

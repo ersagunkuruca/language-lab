@@ -23,7 +23,7 @@ import { renderLet } from "../ters/src/render/letseq.ts";
 import { renderNested } from "../ters/src/render/nested.ts";
 import { renderSexpr } from "../ters/src/render/sexpr.ts";
 import { Namer } from "../ters/src/render/namer.ts";
-import { BOOL, CHECK, CONS, FALSE, SOME, TRUE } from "../ters/src/lang/std.ts";
+import { ABORT, BOOL, CHECK, CONS, FALSE, SOME, TRUE } from "../ters/src/lang/std.ts";
 import { readSaved } from "../ters/src/saved.ts";
 import { CHOICE, DIVERGE, WORLD, showIn, type Type } from "../ters/src/lang/types.ts";
 import { renderBlocks, type Blk, type Shape } from "../ters/src/lang/render.ts";
@@ -2450,7 +2450,8 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
   // Nor the graph's own time limit (E207): Run main runs it in full. Nor
   // standard input, which a page hasn't (calc's main reads it, E211).
   // Nor is one that Run has just said, by the input's name (I9101).
-  if (tr?.error && !(tr.error.message === UNREAD && panel?.querySelector("[data-unread]"))) box.append(tr.error.message === "reached a hole"
+  // Nor one that aborted, whose reason is under its result (I4067).
+  if (tr?.error && !(tr.error.aborted && panel?.querySelector("[data-aborts]")) && !(tr.error.message === UNREAD && panel?.querySelector("[data-unread]"))) box.append(tr.error.message === "reached a hole"
     ? h("p", { class: "hint", title: "Values show once the holes on their way are filled" }, "No values · holes on the way")
     : tr.error.message === WORKING ? h("p", { class: "hint", title: "It runs longer than the graph's first look, so it's run off the editor's thread" }, "Values · working them out…")
     : !givenOf(ui.def) || LIMIT.test(tr.error.message) || /the graph waits|has no standard input/.test(tr.error.message) ? h("p", { class: "hint" }, `No values · ${tr.error.message}`)
@@ -2574,8 +2575,9 @@ function traced(info: T.Info): Trace | null {
   if (z?.t === "fn" && needsHandling(z).some((e) => e !== CHOICE)) return null;
   if (handledForArgs(z).length) return null;
   // One that reaches the world (prints, writes a file, fetches) runs only
-  // when asked (Show values), never just because it's finished being written.
-  if (z?.t === "fn" && z.eff.effs.some((e) => e !== CHOICE && e !== DIVERGE) && !givenOf(ui.def)) return null;
+  // when asked (Show values), never just because it's finished being
+  // written. An Abort reaches nothing: it only ends the run (I4067).
+  if (z?.t === "fn" && z.eff.effs.some((e) => e !== CHOICE && e !== DIVERGE && e !== ABORT) && !givenOf(ui.def)) return null;
   const key = `${ui.def}\u0000${texts.join("\u0000")}`;
   let m = traces.get(doc.code);
   if (!m) traces.set(doc.code, (m = new Map()));
