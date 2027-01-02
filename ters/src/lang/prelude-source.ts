@@ -2540,7 +2540,22 @@ export function buildPrelude(): Module {
   // resolving for every program (L217b), which cost each run 1.5 s.
   const amongChars = (c: Id, chars: string[], yes: (x: string, i: number) => Id, no: Id) => chars.reduceRight((acc, x, i) => k.if(k.equal(c, k.lit(x)), yes(x, i), acc), no);
   const jsonNumberChar = def("json number character", ["character"], (c) => amongChars(c, [..."0123456789+-.eE"], () => k.true, k.false));
-  const jsonNumberRead = def("json number read", ["text"], (t) => k.if(k.call(allPass, k.call(TEXT_OPS.characters, t), k.x(jsonNumberChar)), k.call(TEXT_OPS.readNumber, t), k.call(S.fail)));
+  // read number takes more than JSON does (RFC 8259 §6): 01, +1, .5 and 1.
+  // are no JSON (I2082). So a digit comes first, after - if there is one, no
+  // digit follows a 0 there, and one follows the point.
+  // In words descent.ts reads by: with others, reading would be a search.
+  const jsonPoint = k.def("json point has digits");
+  k.define(jsonPoint, k.fn(["characters"], (cs) => k.match(cs, [
+    { variant: NIL, names: [], body: () => k.true },
+    { variant: CONS, names: ["character", "rest"], body: ([c, rest]) => k.if(k.equal(c, k.lit(".")),
+      k.match(rest, [{ variant: NIL, names: [], body: () => k.false }, { variant: CONS, names: ["next", "after"], body: ([n]) => k.call(isDigit, n) }]), k.call(jsonPoint, rest)) },
+  ])));
+  const jsonNumberText = def("json number text", ["text"], (t) => {
+    const at = (from: Id) => k.call(TEXT_OPS.slice, t, from, iAdd(from, k.int(1))), digit = (c: Id) => k.call(isDigit, c);
+    return k.let("start", k.if(k.equal(k.call(TEXT_OPS.slice, t, k.int(0), k.int(1)), k.lit("-")), k.int(1), k.int(0)), (start) => k.let("second", iAdd(start, k.int(1)), (second) =>
+      k.if(digit(at(start)), k.if(k.call(S.and, k.equal(at(start), k.lit("0")), digit(at(second))), k.false, k.call(jsonPoint, k.call(TEXT_OPS.characters, t))), k.false)));
+  });
+  const jsonNumberRead = def("json number read", ["text"], (t) => k.if(k.call(allPass, k.call(TEXT_OPS.characters, t), k.x(jsonNumberChar)), k.if(k.call(jsonNumberText, t), k.call(TEXT_OPS.readNumber, t), k.call(S.fail)), k.call(S.fail)));
   const jsonNumberSpelled = def("json number spelled", ["number"], (x) => k.if(k.call(S.oneOf, k.list(k.false, k.true)), k.call(inverse, k.x(jsonNumberRead), x), k.call(S.show, x)));
   // Any character as \uXXXX (L72e1c): the four hex digits read back by
   // `json escape read`, a character's spelling read by its inverse.
