@@ -948,6 +948,38 @@ async function otherTabsPrograms() {
   await p.close();
 }
 
+// A damaged program takes no other with it (I4077): one unreadable program
+// dropped them all at the next edit, and one without a node left the page
+// blank at every opening.
+async function damagedKept() {
+  where = "a damaged program";
+  const p = await browser.newPage();
+  for (const _ of [1, 2, 3]) await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  const good = everyKept(open.at(-1)!.window), docs = keptDocs(open.at(-1)!.window);
+  const key = (n: number) => `projectional-editor-v5:${Object.keys(docs).find((k) => docs[k].title === `Untitled ${n}`)}`;
+  const kept = JSON.parse(good[key(2)]), { nodes, defs } = kept.doc.code;
+  delete nodes[nodes[nodes[defs[0]].body].body];
+  const bad = { ...good, [key(1)]: good[key(1)].slice(0, -20), [key(2)]: JSON.stringify(kept), "projectional-editor-v5-open": JSON.stringify({ program: key(2).split(":")[1] }) };
+  const again = openEditor(undefined, bad), w = again.window;
+  open.push(again);
+  for (let t = 0; t < 100 && !again.texts("[data-def]").length; t++) await new Promise((r) => setTimeout(r, 50));
+  const q = again;
+  const says = async () => (await q.locator(".status[role=status]").first().innerText()).trim();
+  if (await says() !== "Can't read Untitled 1, Untitled 2: kept, and listed in the Program tab.") errors.push(`${where}: opening said ${await says()}`);
+  await q.locator("[data-set=program]", { hasText: "Untitled 3" }).click(); await new Promise((r) => setTimeout(r, 300));
+  await q.locator(".nav-row", { hasText: "+ New definition" }).click();
+  await q.locator('[data-panel="node"]').click();
+  await q.locator("#f-def-name").fill("more");
+  await q.locator("button", { hasText: "Create" }).click();
+  for (const n of [1, 2]) if (w.localStorage.getItem(key(n)) !== bad[key(n)]) errors.push(`${where}: Untitled ${n} isn't as it was after an edit to another`);
+  await q.locator('[data-panel="program"]').click();
+  await q.locator("[data-act=delete-unread]").first().click();
+  if (w.localStorage.getItem(key(1)) !== null) errors.push(`${where}: Delete left it`);
+  await q.locator('button[data-act="undo"]').first().click();
+  if (w.localStorage.getItem(key(1)) !== bad[key(1)]) errors.push(`${where}: Undo after Delete didn't bring it back`);
+  await p.close();
+}
+
 // An edit to an example is there when the page is opened again (I1154):
 // the program's own nodes are kept with their dotted parts (`….part`,
 // `….of`, ports.ts), which the reload once dropped, so the example
@@ -1872,11 +1904,11 @@ async function passedDown() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, usedByListed, passedDown, abortRuns, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, otherTabsPrograms, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, usedByListed, passedDown, abortRuns, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, otherTabsPrograms, damagedKept, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "otherTabsPrograms", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "redoOpens", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "otherTabsPrograms", "damagedKept", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "redoOpens", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn", "holesElsewhere", "tallCallWrapped", "abortRuns", "usedByListed", "passedDown"],
 ];
