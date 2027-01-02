@@ -170,3 +170,10 @@ test("one wrong use in a function given to map is said once, in the function", (
   }, new Lang(LIBRARY.code));
   assert.deepEqual(got, ["of bird needs Bird here, and s is Sky in its 2 other uses"]);
 });
+
+// I2103: it was called "this function" in the message that says it is none.
+test("something called that has no name is said to be no function", () => {
+  const called = (f: (k: Lang) => Id) => said((k) => k.define(k.def("f"), k.fn(["x"], (x) => k.call(f(k), x))));
+  assert.deepEqual(called((k) => k.int(3)), ["this is Int, not a function"]);
+  assert.deepEqual(called((k) => k.if(k.true, k.lit("a"), k.lit("b"))), ["this is Text, not a function"]);
+});

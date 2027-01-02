@@ -2405,7 +2405,7 @@ export function infer(code: Code, names: Names = {}, reuse?: { from: Info; only:
             // type, which holds itself (I922: said "f is a, not a function").
             const fr = code.nodes[n.fn], self = fr?.kind === "ref" && n.args.some((a) => { const r = code.nodes[a]; return r?.kind === "ref" && r.target === fr.target; });
             if (ft.t !== "fn" && /infinite type/.test(e.message)) err(id, self ? `${callee(n)} is given itself here, so its input would have its own type, a type that holds itself` : `${callee(n)} would need a type that holds itself here`);
-            else if (ft.t !== "fn") err(id, `${callee(n)} is ${show(f)}, not a function`);
+            else if (ft.t !== "fn") err(id, `${code.nodes[n.fn].kind === "ref" ? callee(n) : "this"} is ${show(f)}, not a function`);
             else {
               const bad = ft.params.flatMap((p, i) => { try { s.trial().unify(p, args[i]); return []; } catch { return [i]; } });
               const found = bad.length > 0, conOf = (i: number) => { const r = s.resolve(args[i]); return r.t === "con" ? r.id : null; };
