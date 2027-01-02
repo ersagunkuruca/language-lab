@@ -240,6 +240,13 @@ let lastOptions: { pins: Pins; own: [Id, unknown][]; options: Options } | null =
 // program's own. Each edit makes a new code, so each is put on it here.
 const LIBRARY_DEFS = LIBRARY.code.defs.map((d) => [d, LIBRARY.code.nodes[d]] as const);
 const onLibrary = (code: Code) => LIBRARY_DEFS.every(([d, n]) => code.nodes[d] === n);
+// An edit's program, once it is the document's, is read as any program on the
+// library's layer is, and no longer as the one before it with some nodes
+// changed: that one is a step of a chain which every scan of the page went
+// down, or walked the library's nodes again for (I4058).
+export function settle(code: Code): void {
+  if (derived.has(code) && onLibrary(code)) { derived.delete(code); onLayer(code, LIBRARY.code); }
+}
 export const infer = (code: Code, names: Names = {}): Info => {
   const near = inferNear(code, names);
   if (near) return near;
