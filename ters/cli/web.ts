@@ -43,7 +43,7 @@ export async function webCorePage(title: string, code: Code, info: Info, names: 
   // Only what main reaches (C168).
   const lowered = lowerCore(code, info, names, [main]);
   const why = lowered.refused.get(main);
-  if (why) throw new Error(`${names[main] ?? "main"} isn't compiled through the core IR: it ${why}`);
+  if (why) throw new Error(`${names[main] ?? "main"} doesn't compile to JavaScript: it ${why}`);
   const { build } = await esbuild();
   const asked = hosts ? { file: hosts, ops: hostOpsOf(code, names) } : undefined;
   const worklet = hasSound(code) ? await coreSoundWorklet(lowered, names[main] ?? "main", asked) : undefined;

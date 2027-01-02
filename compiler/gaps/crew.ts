@@ -1,6 +1,6 @@
 // crew (GAPS.md round 11), a crew of workers scheduling a plan of tasks,
 // in three ways, in one process: the evaluator, the module printed from the
-// core IR (`ters compile --core`) and the hand-written ideal (crew.ideal.js).
+// core IR (`ters compile`) and the hand-written ideal (crew.ideal.js).
 // Each gets the same arguments and a world whose files are kept in memory,
 // and the comparison is what it printed and how it exited. Used by
 // bench-crew.ts and test/crew.test.ts.

@@ -1790,8 +1790,8 @@ export function coreMain(ir: CoreIR, name: string, rt: Runtime): (args: string[]
   return (args) => runCoreFn(f, m, args, rt);
 }
 
-// The program as a module that runs main in Node (C137c5, `ters compile
-// --core`): the printed functions, with the runtime imported from
+// The program as a module that runs main in Node (C137c5, `ters
+// compile`): the printed functions, with the runtime imported from
 // `runtime` (this file, which a bundler takes in) and Node's world.
 // `hosts`: the program's hosts/js.js, imported, and its operations
 // (hostOpsOf), which it answers where nothing in the program handles them.
@@ -2134,7 +2134,7 @@ const branchesFor = (js: string, worlds: string[], beside: string): string[] => 
 const using = (names: string, from: string) => (from.startsWith("$") ? `const { ${names} } = ${from};` : `import { ${names} } from ${JSON.stringify(from)};`);
 const wrapped = (from: string, lines: string[]) => (from.startsWith("$") ? ["(() => {", ...lines, "})();"] : lines).join("\n");
 
-// A page's script (C137c9, `ters build-web --core`): the printed functions,
+// A page's script (C137c9, `ters build-web`): the printed functions,
 // with core-page.ts (`page`, which a bundler takes in, or the global of
 // a prebuilt core-page-runtime.ts) drawing main.
 // `worklet`: a page with sound, its audio thread's script (coreSoundScript

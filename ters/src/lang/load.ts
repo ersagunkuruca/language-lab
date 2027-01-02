@@ -10,7 +10,7 @@ import { STYLES } from "../styles.ts";
 import type { Options } from "./infer.ts";
 import type { Pins } from "./signatures.ts";
 import { LIBRARY, NUMBERS, PRELUDE, TREES } from "./library.ts";
-import { parseSaved, readJsonFile, readSaved } from "../saved.ts";
+import { ProgramFileError, readJsonFile, readSaved } from "../saved.ts";
 import { verify, type Module } from "./modules.ts";
 // The library's check kept on disk between processes (I193).
 import "./library-store.ts";
@@ -36,9 +36,9 @@ export function programModules(dir: string): Module[] {
   return readdirSync(at).filter((f) => f.endsWith(".json") && !f.endsWith(".log.json")).sort().map((f) => readModule(join(at, f), `modules/${f}`));
 }
 const readModule = (path: string, shown: string): Module => {
-  const m = parseSaved<Module>(readFileSync(path, "utf8"));
+  const m = readSaved(readJsonFile<Module>(path, readFileSync(path, "utf8")));
   const wrong = verify(m, LIBRARY.code);
-  if (wrong) throw new Error(`${shown}: ${wrong}`);
+  if (wrong) throw new ProgramFileError(`${shown}: ${wrong}`);
   return m;
 };
 // The program's store (SHARING.md §4b, L115): every version it has used,
@@ -48,11 +48,18 @@ export function programStore(dir: string): Module | null {
   return existsSync(at) ? readModule(at, "store.json") : null;
 }
 
+// A program folder's own definitions: none where it has no code.json yet.
+export function ownCode(dir: string): Code {
+  const at = join(dir, "code.json"), own = read<Code>(at, { nodes: {}, defs: [] });
+  if (!own || typeof own.nodes !== "object" || !own.nodes || !Array.isArray(own.defs)) throw new ProgramFileError(`${at} isn't a program: it has no nodes and defs`);
+  return own;
+}
+
 export function loadProgram(dir: string, style = "blocks") {
   // A folder that isn't there is a mistake, not an empty program: read
   // relative to another working directory, a test found no laws (I297).
-  if (!existsSync(dir)) throw new Error(`no such program folder: ${dir}`);
-  const own = read<Code>(join(dir, "code.json"), { nodes: {}, defs: [] });
+  if (!existsSync(dir)) throw new ProgramFileError(`no such program folder: ${dir}`);
+  const own = ownCode(dir);
   const store = programStore(dir);
   const modules = [...programModules(dir), ...(store ? [store] : [])];
   // Its own pins, beside code.json as the editor's file keeps them (L173c),

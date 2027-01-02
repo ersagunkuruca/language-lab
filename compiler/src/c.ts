@@ -2032,7 +2032,7 @@ static lab_cell *lab__draw_${k}(${[`${ty(MT)} m`, `${ty(IT)} xs`, ...CT.map((t, 
     const i = kept.find((j) => funcs[j].def === def && !funcs[j].inner);
     if (i === undefined) {
       const j = funcs.findIndex((g) => g.def === def && !g.inner);
-      throw new Error(`main isn't in C: ${j < 0 ? lowered.refused.get(def as never) ?? "it isn't lowered" : refused.get(j)}`);
+      throw new Error(`main isn't in C: it ${(j < 0 ? lowered.refused.get(def as never) ?? "isn't lowered" : refused.get(j)!).replace(/^it /, "")}`);
     }
     const H = funcs[i].result as DType;
     const ci = (t: DType, v: string) => t.cases.findIndex((c) => c.variant === v);
@@ -2914,7 +2914,7 @@ ${mode === "headless" ? HEADLESS_C : mode === "ui" ? LAYOUT_C : mode === "ui-hea
     const i = kept.find((j) => funcs[j].def === def && !funcs[j].inner);
     if (i === undefined) {
       const j = funcs.findIndex((g) => g.def === def && !g.inner);
-      throw new Error(`main isn't in C: ${j < 0 ? lowered.refused.get(def as never) ?? "it isn't lowered" : refused.get(j)}`);
+      throw new Error(`main isn't in C: it ${(j < 0 ? lowered.refused.get(def as never) ?? "isn't lowered" : refused.get(j)!).replace(/^it /, "")}`);
     }
     const f = funcs[i];
     const list = f.params.length ? (f.params[0] as DType) : null;
