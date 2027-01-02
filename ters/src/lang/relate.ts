@@ -2752,6 +2752,11 @@ export function interpreter(given: Code, opts: Options = {}) {
 
   function apply(f: Term, args: Term[], out: Term, mode?: Mode): Goal {
     const wait = waits(f, args, out), whenHeld = heldBy(wait);
+    // A call run as usual once its input is known, and where its answer is
+    // known first, by what gives that, `back`.
+    const either = (text: string, usual: Goal, back: Goal): Goal => wait({
+      k: "later", text, on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s), then: (s) => (known(args[0], s) ? usual : back)(s),
+    });
     // Functions can't be guessed: wait until it's known which one this is.
     if (f instanceof LVar) return wait({ k: "later", ready: (s) => !(walk(f, s) instanceof LVar), then: (s) => apply(walk(f, s), args, out, mode)(s), text: "call", on: [f] });
     if (isData(f) && f.tag === RANDOM_OP && !args.length) {
@@ -3261,19 +3266,15 @@ export function interpreter(given: Code, opts: Options = {}) {
     const pair = f.k === "closure" ? written.find((w) => !!w.text && !!w.read && ((w.text === f.lambda && !w.readerOnly) || w.read === f.lambda)) : undefined;
     if (f.k === "closure" && pair && args.length === 1) {
       const usual = called(f), writes = f.lambda === pair.text;
-      return wait({
-        k: "later", text: pair.names[writes ? 0 : 1], on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
-        then: (s) => {
-          if (known(args[0], s)) return usual(s);
-          if (writes && !pair.reads(deep(out, s))) return null;
-          // Read, and checked by writing it: capitals read as hex, and
-          // no bytes' hex has them.
-          // A value its text doesn't hold all of is no text's: an instant
-          // of half a second.
-          if (!writes && pair.whole && !pair.whole(deep(out, s))) return null;
-          const other = apply({ k: "closure", lambda: (writes ? pair.read : pair.text)!, env: new Map() }, [out], args[0]);
-          return (writes || pair.readerOnly ? conj(other, usual) : other)(s);
-        },
+      return either(pair.names[writes ? 0 : 1], usual, (s) => {
+        if (writes && !pair.reads(deep(out, s))) return null;
+        // Read, and checked by writing it: capitals read as hex, and
+        // no bytes' hex has them.
+        // A value its text doesn't hold all of is no text's: an instant
+        // of half a second.
+        if (!writes && pair.whole && !pair.whole(deep(out, s))) return null;
+        const other = apply({ k: "closure", lambda: (writes ? pair.read : pair.text)!, env: new Map() }, [out], args[0]);
+        return (writes || pair.readerOnly ? conj(other, usual) : other)(s);
       });
     }
     // padded start and padded end run backwards for the width (L369),
@@ -3501,16 +3502,12 @@ export function interpreter(given: Code, opts: Options = {}) {
       // At a fraction, the whole one first, then every other fraction
       // that rounds to it, as an Int inside it can say which (Ersagun's
       // card 2026-12-07: floor(as fraction(x) / 3) = 2 lists 6, 7, 8).
-      return wait({
-        k: "later", text: "round down", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
-        then: (s) => {
-          if (known(args[0], s)) return usual(s);
-          const whole = conj(eq(args[0], out), usual), n = ground(out, s);
-          if (f.lambda !== wholeDown[0] || !isData(n) || n.tag !== ratioTag || BigInt(n.fields[1] as Int) !== 1n) return whole(s);
-          const w = BigInt(n.fields[0] as Int), sp: SpanQ = { lo: [w, 1n], hi: [w + 1n, 1n], loIn: true, hiIn: false };
-          const other = wait({ k: "test", args: [args[0], out], f: (a, b) => !valueEqual(a, b), text: "not the whole one", asked: { is: "≠", args: [args[0], out] } });
-          return disj(whole, conj(spanned(args[0], sp), other, usual))(s);
-        },
+      return either("round down", usual, (s) => {
+        const whole = conj(eq(args[0], out), usual), n = ground(out, s);
+        if (f.lambda !== wholeDown[0] || !isData(n) || n.tag !== ratioTag || BigInt(n.fields[1] as Int) !== 1n) return whole(s);
+        const w = BigInt(n.fields[0] as Int), sp: SpanQ = { lo: [w, 1n], hi: [w + 1n, 1n], loIn: true, hiIn: false };
+        const other = wait({ k: "test", args: [args[0], out], f: (a, b) => !valueEqual(a, b), text: "not the whole one", asked: { is: "≠", args: [args[0], out] } });
+        return disj(whole, conj(spanned(args[0], sp), other, usual))(s);
       });
     }
     // read number run backwards (L350): many texts spell one number
@@ -3519,10 +3516,7 @@ export function interpreter(given: Code, opts: Options = {}) {
     // the readers listed nothing: the text's pieces waited for the text.
     if (f.k === "closure" && readers.includes(f.lambda) && args.length === 1) {
       const usual = called(f);
-      return wait({
-        k: "later", text: "read number", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
-        then: (s) => (known(args[0], s) ? usual(s) : conj(eq(args[0], showValue(toValue(deep(out, s))!, code, opts.names ?? stdNames, true, shownBy())), usual)(s)),
-      });
+      return either("read number", usual, (s) => conj(eq(args[0], showValue(toValue(deep(out, s))!, code, opts.names ?? stdNames, true, shownBy())), usual)(s));
     }
     // ascii lowercase and ascii uppercase, backwards (L354): each letter
     // of the answer was itself or the same letter in the other case, so
@@ -3533,20 +3527,17 @@ export function interpreter(given: Code, opts: Options = {}) {
     const cased = f.k === "closure" ? asciiCase.find(([d]) => !!d && d === f.lambda) : undefined;
     if (f.k === "closure" && cased && args.length === 1) {
       const usual = called(f), [, lo, hi, by] = cased;
-      return wait({
-        k: "later", text: "ascii case", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
-        then: (s) => {
-          const text = walk(out, s);
-          if (known(args[0], s) || typeof text !== "string") return usual(s);
-          const letters = [...text];
-          const from = (i: number, made: string): Goal => (st) => {
-            if (i === letters.length) return eq(args[0], made)(st);
-            const c = letters[i], other = String.fromCodePoint(c.codePointAt(0)! - by);
-            if (c >= lo && c <= hi) return null;
-            return disj(...(other >= lo && other <= hi ? [c, other] : [c]).map((x) => from(i + 1, made + x)))(st);
-          };
-          return from(0, "")(s);
-        },
+      return either("ascii case", usual, (s) => {
+        const text = walk(out, s);
+        if (typeof text !== "string") return usual(s);
+        const letters = [...text];
+        const from = (i: number, made: string): Goal => (st) => {
+          if (i === letters.length) return eq(args[0], made)(st);
+          const c = letters[i], other = String.fromCodePoint(c.codePointAt(0)! - by);
+          if (c >= lo && c <= hi) return null;
+          return disj(...(other >= lo && other <= hi ? [c, other] : [c]).map((x) => from(i + 1, made + x)))(st);
+        };
+        return from(0, "")(s);
       });
     }
     // show decimals run backwards for the number (L350): every number
@@ -3581,10 +3572,7 @@ export function interpreter(given: Code, opts: Options = {}) {
       const usual = called(f);
       const same: Goal = f.lambda === wholeOfFraction ? (s) => eq(args[0], dataT(ratioTag!, [walk(out, s), 1]))(s)
         : builtin(ALGEBRAIC_OPS.fraction, [out, 1], args[0], true);
-      return wait({
-        k: "later", text: "whole part", on: [args[0], out], ready: (s) => known(args[0], s) || known(out, s),
-        then: (s) => (known(args[0], s) ? usual(s) : conj(same, usual)(s)),
-      });
+      return either("whole part", usual, conj(same, usual));
     }
     // instant at run backwards (L386): an instant of whole seconds is
     // one date and one time of day, its seconds split at 86400, checked by
