@@ -347,3 +347,17 @@ test("a sum goes after what makes its list and ends, and before what would make 
     if (ended) assert.ok(r.asked[0].ended, `${text} ends`);
   }
 });
+
+// I2110: where a call has an arm that waits for an input nothing gives, what
+// it gives was taken as known all the same, and a sum over a
+// list still waiting for x was said to end.
+test("what reads a call that waits for an input may not end", () => {
+  const { s, fill } = session();
+  fill("stuck in", ["xs", "x"], "match xs\n  [] → [x]\n  [h, ..t] → if x ≤ h then [x, h, ..t] else [h, ..stuck in(t, x)]");
+  assert.doesNotMatch(fill("f", ["xs", "x"], "sum(stuck in(xs, x))") ?? "", /^refused/);
+  const names = { ...LIBRARY.names, ...s.names }, a = analyzer(s.code, names), def = (n: string) => s.code.defs.find((d) => names[d] === n)!;
+  assert.equal(describeVerdict(a.ofMode(def("stuck in"), ["0"])!), "may not end (stuck in waits: nothing gives x), any number of answers");
+  assert.equal(describeVerdict(a.ofMode(def("stuck in"), ["0", "out"])!), "ends, any number of answers");
+  assert.equal(a.ofMode(def("stuck in"), ["0", "1"])!.ends, true);
+  assert.equal(a.ofMode(def("f"), ["0", "out"])!.ends, false);
+});
