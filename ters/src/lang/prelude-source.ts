@@ -2673,7 +2673,8 @@ export function buildPrelude(): Module {
   // quote or a line break is quoted, its quotes doubled; reading takes LF
   // or CRLF line ends, and a last line end makes no empty row. So a row of
   // one empty field is written "" (as Python's csv does): an empty line at
-  // the end would read as no row (I2077).
+  // the end would read as no row (I2077). A carriage return with no line
+  // feed after it is a character of its field (I2078).
   const cQuoted = def("csv field", ["text"], (t) => k.if(k.call(anyPass, k.call(TEXT_OPS.characters, t), k.fn(["character"], (c) => k.call(contains, jChars(",\"\n\r"), c))),
     texts(k.lit("\""), k.call(TEXT_OPS.joinAll, k.call(map, k.call(TEXT_OPS.characters, t), k.fn(["character"], (c) => k.if(jIs(c, "\""), k.lit("\"\""), c))), k.lit("")), k.lit("\"")), t));
   const csvPrinted = def("csv printed", ["rows"], (rows) => k.call(TEXT_OPS.joinAll, k.call(map, rows, k.fn(["row"], (row) =>
@@ -2685,7 +2686,7 @@ export function buildPrelude(): Module {
     { variant: CONS, names: ["character", "rest"], body: ([c, r]) =>
       k.if(jIs(c, ","), k.call(cRows, r, k.lit(""), k.call(CONS, f, row), rows),
       k.if(jIs(c, "\n"), k.call(cRows, r, k.lit(""), k.x(NIL), k.call(CONS, done(f, row), rows)),
-      k.if(jIs(c, "\r"), k.call(cRows, r, f, row, rows),
+      k.if(k.call(S.and, jIs(c, "\r"), k.match(r, [{ variant: CONS, names: ["next", "after"], body: ([n]) => jIs(n, "\n") }], k.false)), k.call(cRows, r, f, row, rows),
       k.if(k.call(S.and, jIs(c, "\""), k.equal(f, k.lit(""))), k.call(cQuote, r, k.lit(""), row, rows),
       k.call(cRows, r, k.call(S.concat, f, c), row, rows))))) },
   ])));

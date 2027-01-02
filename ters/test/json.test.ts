@@ -118,6 +118,12 @@ test("json printed indented is JSON.stringify(value, null, step) (L190f)", async
   assert.equal(JSON.parse((await both((k) => k.call(lib("json printed indented"), k.call(lib("json read"), k.lit("[]")), k.int(2)))) as string), "[]");
 });
 
+// It was dropped wherever it stood: "a\rb" read as "ab".
+test("csv rows keeps a carriage return that ends no line (I2078)", async () => {
+  assert.equal(await both((k) => k.call(lib("csv rows"), k.lit("a\rb,c\r\n\rd"))), JSON.stringify([["a\rb", "c"], ["\rd"]]).replaceAll(",", ", "));
+  assert.equal(await both((k) => k.call(lib("csv rows"), k.lit("a,b\r\n"))), '[["a", "b"]]');
+});
+
 // A row of one empty field was written as an empty line, which at the end
 // reads as no row: records of one column lost their last ones.
 test("csv rows reads back a row of one empty field, the last one too (I2077)", async () => {

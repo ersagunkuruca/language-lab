@@ -72,7 +72,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "duration text": "@23fc6i3gcf7dh6jl19j6sq9pbt",
  "duration read": "@b7dd4p4vfsc630jqmd32fpum4d",
  "csv printed": "@ehvvqlhlfutlhm78phmduccif0",
- "csv rows": "@c7v11h3borh1dcf8p87b1vrjs1",
+ "csv rows": "@6eij0tvuu90j3km498u475q88j",
  "divided or": "@no6atci7fqgfpmm1c8bj00gvg3",
  "instant at": "@t1ou64cl7avac07nm62aru3tjc",
  "merge maps": "@fib8ofgd99nagdvl5avsbqnibn",
