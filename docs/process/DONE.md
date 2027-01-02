@@ -3941,3 +3941,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2073 | Ordinary mistakes made one at a time in the example programs, from a seed, and what the checker says of each: a script and a half-minute test (mistakes-made.ts). | #4864 |
 | I2074 | The test that a program's names can't break `together` no longer depends on which of two timers is ready first, and the tests that do ask about that order have timers 200 ms apart or more (names.test.ts, branches-programs.ts). | #4866 |
 | I2075 | One wrong field in a function given to `map` or `keep` is said once, at the field: what runs the function counts as a use of its input (mistakes.test.ts). | #4871 |
+| I2076 | `show decimals` of a Float64 gives the digits of the number it exactly is, in whole numbers: 1e21 to 2 places was "999999999999999900000.00" (show-decimals.test.ts). | #4875 |
