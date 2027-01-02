@@ -167,7 +167,11 @@ export function pagePanels(host: PageHost) {
     pick.btn.setAttribute("aria-pressed", String(on));
     pick.btn.classList.toggle("on", on);
     if (!on) { pick.box.replaceChildren(); pick.lists.replaceChildren(); unfollow(); picked = null; }
-    else renderLists();
+    else {
+      renderLists();
+      // A page of plain parts has no picture to press (I4066).
+      if (!page.frame.contentDocument?.querySelector("canvas")) pick.box.replaceChildren(h("p", { class: "hint", title: "Pick finds what a canvas shows" }, pick.lists.firstChild ? "No canvas to pick from: choose from the lists in the state." : "No canvas to pick from."));
+    }
   };
   // The picked instance outlined on its canvas from each new frame (G21d2):
   // same pass, draw and place in the list, its corners placed again. The
