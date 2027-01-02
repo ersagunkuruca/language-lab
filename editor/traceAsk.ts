@@ -7,7 +7,7 @@ import type { Code, Id } from "../ters/src/model.ts";
 import type { Names } from "../ters/src/presentation.ts";
 import type { Pins } from "../ters/src/lang/signatures.ts";
 import type { Value } from "../ters/src/lang/run.ts";
-import type { Trace } from "../ters/src/lang/trace.ts";
+import type { Trace, TraceError } from "../ters/src/lang/trace.ts";
 import { newWorker } from "./runViews.ts";
 import { sendCode, type SentCode } from "./runCode.ts";
 import { ShownText } from "./shown.ts";
@@ -18,7 +18,7 @@ export type TraceAsk = { traceValues: true; code: SentCode; names: Names; pins: 
 // each input its place in main's call of `want`, or null for the next of `args`.
 export type MainsArgs = { main: Id; want: Id; at: (number | null)[] };
 type Shown = [string, string, string | null];
-export type TraceSays = { values: [Id, Shown][]; result?: Shown; exact?: string | null; error?: { id: Id; message: string } } | { error: string };
+export type TraceSays = { values: [Id, Shown][]; result?: Shown; exact?: string | null; error?: TraceError } | { error: string };
 
 // What the worker answered, as a trace of `def`.
 export function traceOf(def: Id, s: TraceSays): Trace {

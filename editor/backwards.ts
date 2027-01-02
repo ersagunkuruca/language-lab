@@ -10,7 +10,7 @@ import { relationFor } from "../ters/src/lang/equations.ts";
 import { bodiesTyped } from "../ters/src/lang/infer.ts";
 import { analyze } from "../invertible/src/index.js";
 import { Namer } from "../ters/src/render/namer.ts";
-import { TRUE } from "../ters/src/lang/std.ts";
+import { ABORT, TRUE } from "../ters/src/lang/std.ts";
 import { CHOICE, DIVERGE, NUMBER, type Type } from "../ters/src/lang/types.ts";
 import type { Value } from "../ters/src/lang/run.ts";
 import type { Trace } from "../ters/src/lang/trace.ts";
@@ -332,7 +332,10 @@ export function backwards(host: BackHost) {
     // either: the search can't run them, and failing it read as a fault (I102).
     const acts = forwards && dz?.t === "fn" ? dz.eff.effs.filter((e) => e !== CHOICE && e !== DIVERGE) : [];
     const handles = handledForArgs(dz);
-    let r: Backwards = (!chooses && forward()) || (missing.length || acts.length || handles.length ? { answers: [], more: false } : runBackwards(info, known, !forwards));
+    // One that may abort runs forwards, to its result or its reason; a
+    // search can't go through the abort (I4067).
+    const aborts = acts.includes(ABORT) && acts.splice(acts.indexOf(ABORT), 1).length > 0;
+    let r: Backwards = (!chooses && forward()) || (missing.length || acts.length || handles.length || aborts ? { answers: [], more: false, ...(aborts ? { unsearched: [] } : {}) } : runBackwards(info, known, !forwards));
     // The search's own trouble (more steps than it takes, an array it can't
     // give back) isn't the run's: the result it gave is shown, or the line
     // under the panel says why there is none (I4023).
@@ -393,6 +396,7 @@ export function backwards(host: BackHost) {
     else if (r.spent) box.append(h("p", { class: "status-line", title: r.outside || r.deep ? "The search can't look further here" : "It took as many steps as a search may: this direction may go on forever" }, "Stopped looking for more"));
     else if (r.stopped) box.append(h("p", { class: "status-line", title: r.answers.length ? "Run again to look further" : ports.length - known.length > 1 ? "Give it more known ports" : "This direction may go on forever" }, r.answers.length ? "Stopped looking for more" : "Stopped looking · no answer yet"));
     else if (r.plan && r.plan.status !== "solved") box.append(h("p", { class: "status-line warn", title: "Or it is a whole family of answers" }, `Not enough known · give ${r.plan.needMore} more port${r.plan.needMore === 1 ? "" : "s"}`));
+    else if (!r.answers.length && aborts && traced(info)?.error?.aborted) box.append(h("p", { class: "status-line", "data-aborts": "", title: "It gives no result here: what calls it ends too, or handles the abort" }, `Aborts · ${traced(info)!.error!.message}`));
     // Every input given and none found: the search missed the one answer a
     // run forwards gives (relate's limits, I39), not a contradiction.
     else if (!r.answers.length && handles.length) box.append(h("p", { class: "hint", title: "It has values only where something calls it with a function: Run main to see it at work" }, `Handler of ${handles.map((e) => pres().names[e] ?? e).join(", ")} · no values alone`));
