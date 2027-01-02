@@ -8668,7 +8668,7 @@
 "@cc10d9qfc36un33r5fd8pk3lps": "How many rows the matrix has.",
 "@ciaa3785m1rn8jj24iueuro42g": "A Fixed rounded down to a whole one, still a Fixed, exactly. Not offered: the one floor works on it.",
 "@dh7t9g7637bbfbie5qalcaf6b1": "A helper of the matrix operations. Not offered.",
-"@dhp838kpkoji1ddpgf63e6i0nt": "The Float32 nearest a Float64 (ties to even). Past 3.4 · 10³⁸ it overflows, an Abort.",
+"@dhp838kpkoji1ddpgf63e6i0nt": "The Float32 nearest a Float64 (ties to even). Past 3.4 · 10³⁸ it overflows, which stops the program as any overflow does.",
 "@dsa7m71t4obqt57e44cqp1vqar": "The Float64 x as a dual number whose derivative part is 0: a constant.",
 "@e2cbj5c7ivoin3tsqier4g26f7": "The nearest Float64.",
 "@eppaub2taguojmq48plarj5fov": "What −x is at Rational. Not offered on its own: − is.",

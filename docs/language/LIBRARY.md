@@ -34,7 +34,7 @@ There are six kinds of number. Int is a whole number of any size. Float64 is a f
 - **Rounding** (type). An interface: rounding, floor, whole part and show decimals, for any number that implements it. Float64 does, and so do an exact fraction (Rational), a Fixed and an Algebraic, exactly: floor((0.7 + 0.1) · 10) is 8 on the decimals as written, and floor(square root(2)) is 1.
 - **floor** : `(a) -> a where a has Rounding`. x rounded down to a whole number of its own type: floor(2.7) is 2, floor(−0.5) is −1. Exact on an exact fraction. whole part gives an Int.
 - **whole part** : `(a) -[Choice]-> Int where a has Rounding`. x rounded down, as an Int: whole part(2.7) is 2. Exact on an exact fraction. No answer for a Float64 that is infinity or not-a-number, so it has Choice.
-- **show decimals** : `(a, Int) -> Text where a has Rounding`. x as text with `places` digits after the point, rounded half away from 0 and keeping trailing zeros: show decimals(2.5, 3) is "2.500", show decimals(−0.0004, 3) is "0.000". Exact on an exact fraction: show decimals(1.005, 2) is "1.01".
+- **show decimals** : `(a, Int) -> Text where a has Rounding`. x as text with `places` digits after the point, rounded half away from 0 and keeping trailing zeros: show decimals(2.5, 3) is "2.500", show decimals(−0.0004, 3) is "0.000". Exact on an exact fraction: show decimals(1.005, 2) is "1.01". A Float64 is rounded as the number it exactly is, which for 1.005 is just under: "1.00".
 - **mod** : `(a, a) -[Choice]-> a where a has Rounding`. What is left of a after whole steps of b, with b's sign: mod(7.5, 2) is 1.5 and mod(−7.5, 2) is 0.5. Exact on an exact fraction: mod(0.3, 0.1) is 0. No answer by 0, so Choice; none is needed when b is known not to be 0.
 - **ceiling** : `(a) -> a where a is a Number, and a has Rounding`. x rounded up to a whole number of its own type: ceiling(2.1) is 3, ceiling(−2.5) is −2. Exact on an exact number. whole part(ceiling(x)) is the Int.
 - **round** : `(a) -> a where a is a Number with <, and a has Rounding`. x rounded to the nearest whole number of its own type, a half going away from 0: round(2.5) is 3, round(−2.5) is −3, round(2.4) is 2. Exact on an exact number, so round(0.5) is 1 where a Float64 sum just under a half would go down. show decimals rounds to digits after the point.
@@ -52,14 +52,14 @@ There are six kinds of number. Int is a whole number of any size. Float64 is a f
 - **round to Float32** : `(Float64) -> Float64`. The nearest Float64 a GPU can hold (32-bit floating point).
 - **show** : `(Float64) -> Text`. A Float64 as text: show(2.5) is "2.5". Up to nine decimals, so 0.1 + 0.2 shows 0.3; a nonzero number smaller than 0.000001 shows exactly, as 1e-12, never as 0.
 - **range** : `(Float64) -> List Float64`. The Float64s 0, 1, … up to n − 1, as a list.
-- **show decimals** : `(Float64, Int) -> Text`. x as text with `places` digits after the point, rounded half away from 0 and keeping trailing zeros: show decimals(2.5, 3) is "2.500", show decimals(-0.0004, 3) is "0.000". For when show's up to nine places would jump about.
+- **show decimals** : `(Float64, Int) -> Text`. x as text with `places` digits after the point, rounded half away from 0 and keeping trailing zeros: show decimals(2.5, 3) is "2.500", show decimals(-0.0004, 3) is "0.000". Rounded as the number the Float64 exactly is. For when show's up to nine places would jump about.
 - **near** : `(Float64, Float64) -> Bool`. Whether two Float64s agree to the precision floats carry: within 1e-9 of each other, relative to their size. equal is exact, so √2 · √2 isn't equal to 2, but it is near it.
 - **as float64** : `(Float64) -> Float64` (numbers module). A number as a Float64 (a 64-bit float, what most machines compute in): as float64 of 0.1 is the Float64 nearest 0.1, settled before the program runs, so the sum of 0.1 and 0.2 at it is 0.30000000000000004 as on any machine. It gives a Float64 back as it is. An Int, a fraction, a Fixed and a Float32 each have an as float64 of their own.
 - **quotient** : `(Int, Int) -[Choice]-> Int`. a ÷ b rounded down to a whole number. No answer (Choice) when b is 0; none where b is known not to be, as in quotient(n, 2).
 - **remainder** : `(Int, Int) -[Choice]-> Int`. What's left of a after quotient(a, b) times b; it has b's sign. No answer when b is 0, so Choice, except where b is known not to be: remainder(n, 3) has none.
 - **power** : `(Int, Int) -[Choice]-> Int`. a to the power b for Ints. No answer when b is negative, so Choice, except where b is known not to be: power(n, 2) has none.
 - **lowest terms** : `(Int, Int) -> (Int, Int)`. Both divided by their greatest common divisor, the second made positive: how a fraction is kept.
-- **read whole number** : `(Text) -[Choice]-> Int`. The Int a text spells, like "42". No answer when it isn't one.
+- **read whole number** : `(Text) -[Choice]-> Int`. The Int a text spells, as show writes it: "42" or "-42". No answer for anything else, "+42", "042" and " 42" among them; read number takes the first two.
 - **as float64** : `(Int) -> Float64`. The Int as a Float64.
 - **whole part** : `(Float64) -[Choice]-> Int`. The Float64 rounded down, as an Int: whole part(2.7) is 2. No answer for infinity or not-a-number.
 - **abs** : `(Int) -> Int`. The size of an Int without its sign.
@@ -118,7 +118,7 @@ There are six kinds of number. Int is a whole number of any size. Float64 is a f
 - **square root fixed** : `(Fixed) -[Choice]-> Fixed` (numbers module). √x for Fixed, rounded down to a step, the same bits on every machine; no answer below 0.
 - **multiply divide fixed** : `(Fixed, Fixed, Fixed) -[Choice]-> Fixed` (numbers module). a · b ÷ c for Fixed with nothing rounded but the end: the product is kept whole and the quotient rounded down to a step, where a · b ÷ c rounds a · b first and loses a product under one step. No answer when c is 0.
 - **Float32** (type) (numbers module). A 32-bit float (IEEE 754 binary32), what a GPU computes in. The same + − · ÷ < work on it, each step rounded to the nearest Float32, so a Float32 program gives the same answer on the CPU, compiled and on a GPU. A literal is rounded once from its digits. Make one from a Float64 with as float32; its case is private, which keeps every value a Float32.
-- **as float32** : `(Float64) -> Float32` (numbers module). The Float32 nearest a Float64 (ties to even). Past 3.4 · 10³⁸ it overflows, an Abort.
+- **as float32** : `(Float64) -> Float32` (numbers module). The Float32 nearest a Float64 (ties to even). Past 3.4 · 10³⁸ it overflows, which stops the program as any overflow does.
 - **as float64** : `(Float32) -> Float64` (numbers module). A Float32 as the Float64 it is, exactly.
 - **square root float32** : `(Float32) -[Choice]-> Float32` (numbers module). √x for Float32, rounded once, as a GPU's correctly rounded square root gives; no answer below 0.
 - **Word8** (type). Whole numbers from 0 to 255 that wrap around: + − · keep the low 8 bits, so 255 + 1 is 0. Made by as word8. For bytes and binary formats.
@@ -216,7 +216,7 @@ Nat is the natural numbers as data: zero, or succ(n), one more than n. A program
 - **or** : `(Bool, Bool) -> Bool`. Either true.
 - **not** : `(Bool) -> Bool`. true becomes false and false true.
 - **equal** : `(a, a) -> Bool`. Whether two values are the same: numbers, text, and data made of them. Functions can't be compared.
-- **compare** : `(a, a) -> Order`. How two values are ordered: before, same or after. Float64s by value, exactly (as equal compares them); text alphabetically; cases in the order their type lists them; then field by field. sort, maps and sets use it.
+- **compare** : `(a, a) -> Order`. How two values are ordered: before, same or after. Float64s by value, exactly (as equal compares them); text alphabetically; cases in the order their type lists them; then field by field, so a list goes item by item; a shorter array before a longer one. sort, maps and sets use it.
 - **Order** (type). What compare answers: before, same or after.
 - **show** : `(a) -> Text`. Any plain value as text, the way it would be written: show([1, 2]) is "[1, 2]". Every number type shows as its number: a fraction 1/3, a Fixed by show fixed's digits, an Extended as its number or +∞ and −∞.
 - **case name** : `(a) -> Text`. The name of the case the value was made by, as text: case name(some(3)) is "some", case name([]) is "nil". A number or a text was made by no case and gives "".
@@ -228,11 +228,11 @@ Text is a string of characters (Unicode code points). Positions count from 0. Te
 
 - **join text** : `(Text, Text) -> Text`. Two texts one after the other.
 - **length** : `(Text) -> Int`. How many characters a text has.
-- **slice** : `(Text, Int, Int) -> Text`. The characters from position from up to (not including) to, counting from 0.
+- **slice** : `(Text, Int, Int) -> Text`. The characters from position from up to (not including) to, counting from 0. A position before the text is its start and one past it its end; none when to isn't after from.
 - **characters** : `(Text) -> List Text`. The text as a list of its characters.
-- **split** : `(Text, Text) -> List Text`. The pieces of a text between each occurrence of a separator.
+- **split** : `(Text, Text) -> List Text`. The pieces of a text between each occurrence of a separator, one more than there are occurrences: split("", ",") is [""]. By "" it is the text's characters.
 - **join all** : `(List Text, Text) -> Text`. The texts with a separator between each two.
-- **find** : `(Text, Text) -[Choice]-> Int`. Each position where part occurs in the text: several answers, or none (Choice).
+- **find** : `(Text, Text) -[Choice]-> Int`. Each position where part occurs in the text: several answers, or none (Choice). "" occurs before each character and at the end.
 - **comes before** : `(Text, Text) -> Bool`. Whether one text comes before another alphabetically (by character code).
 - **character code** : `(Text) -[Choice]-> Int`. The character's number (its Unicode code point). No answer unless the text is one character.
 - **character** : `(Int) -[Choice]-> Text`. The character with this number. No answer when there's none.
@@ -253,7 +253,7 @@ Text is a string of characters (Unicode code points). Positions count from 0. Te
 - **ascii lowercase** : `(Text) -> Text`. The text with A to Z made a to z, everything else as it was (for identifiers, hex and protocols; people's text goes through lowercase(text, locale)): ascii lowercase("Hello, World") is "hello, world".
 - **ascii uppercase** : `(Text) -> Text`. The text with a to z made A to Z, everything else as it was (for identifiers, hex and protocols; people's text goes through uppercase(text, locale)): ascii uppercase("Hello") is "HELLO".
 - **repeated** : `(Text, Int) -> Text`. The text written this many times over: repeated("ab", 3) is "ababab". 0 times, or fewer, is "".
-- **padded start** : `(Text, Int, Text) -> Text`. The text with fill put in front until it is this wide: padded start("7", 3, "0") is "007". A text already as wide is as it was; a fill of several characters is cut where the width ends.
+- **padded start** : `(Text, Int, Text) -> Text`. The text with fill put in front until it is this wide: padded start("7", 3, "0") is "007". A text already as wide is as it was; a fill of several characters is cut where the width ends, and a fill of "" adds nothing.
 - **padded end** : `(Text, Int, Text) -> Text`. The text with fill put after it until it is this wide: padded end("ab", 4, ".") is "ab..". For columns of text.
 - **spaced** : `(Text) -> Text`. The text with a space either side: spaced("+") is " + ". Run backwards (inverse) it reads the text with any spaces around it, or none.
 - **optional parens** : `(Bool, Text) -> Text`. The text in parentheses when needed, else as it is. Run backwards it reads the text bare (when not needed) or in parentheses, any number of matched pairs, so a printer that leaves out the ones it needn't print still reads them.
@@ -289,13 +289,13 @@ A list is written [1, 2, 3]. There are no loops: map, keep and for each go throu
 - **sort with** : `(List a, (a, a) -[e]-> Order) -[e]-> List a`. The list in the order order(a, b) gives, an Order: sort with(names, collated(locale("tr"))) sorts names as Turkish does. Items the order calls the same keep their order (stable). n log n steps.
 - **item at** : `(List a, Int, a) -> a`. The item at a position, counting from 0, or `otherwise` when the list has none there: item at([a, b, c], 1, z) is b, item at([a], 5, z) is z. n steps.
 - **replace at** : `(List a, Int, a) -> List a`. The list with the item at a position, counting from 0, replaced by `by`; the list as it was when it has no item there. n steps.
-- **take** : `(List a, Int) -> List a`. The first count items: take([a, b, c], 2) is [a, b]; a list with fewer gives them all. count steps.
-- **drop** : `(List a, Int) -> List a`. The items after the first count: drop([a, b, c], 2) is [c]; a list with fewer gives []. count steps.
+- **take** : `(List a, Int) -> List a`. The first count items: take([a, b, c], 2) is [a, b]; a list with fewer gives them all, and a count of 0 or less none. count steps.
+- **drop** : `(List a, Int) -> List a`. The items after the first count: drop([a, b, c], 2) is [c]; a list with fewer gives [], and a count of 0 or less the whole list. count steps.
 - **zipped** : `(List a, List b) -> List (a, b)`. The two lists' items side by side, as tuples, as long as the shorter: zipped([1, 2, 3], ["a", "b"]) is [(1, "a"), (2, "b")].
 - **numbered** : `(List a) -> List (Int, a)`. Each item with its position, counting from 0: numbered(["a", "b"]) is [(0, "a"), (1, "b")].
 - **neighbours** : `(List a, (a) -[e]-> b, Float64) -[e]-> List (List Int)`. Each item's neighbours: the positions of the other items whose places are within reach of its own, smallest first. Places are points (any record of Float64s). Every pair is compared as written; the compiler may find them by a grid or a tree instead, which give the same lists.
 - **within reach** : `(List a, (a) -[e]-> b, (a) -[e]-> Float64, b) -[e]-> List a`. The items that reach here: those whose place is within their own reach of it, in the list's order. Places are points (any record of Float64s). Every item is compared as written; the compiler may find them by a grid over the places instead, which gives the same list.
-- **copies** : `(Int, a) -> List a`. A list of count copies of the item: copies(3, 0) is [0, 0, 0]. (repeated is Text's.)
+- **copies** : `(Int, a) -> List a`. A list of count copies of the item: copies(3, 0) is [0, 0, 0], and [] for 0 or fewer. (repeated is Text's.)
 - **all pass** : `(List a, (a) -[e]-> Bool) -[e]-> Bool`. Whether every item passes the test; true for an empty list. Stops at the first that doesn't.
 - **any pass** : `(List a, (a) -[e]-> Bool) -[e]-> Bool`. Whether some item passes the test; false for an empty list. Stops at the first that does.
 - **first where** : `(List a, (a) -[e]-> Bool) -[e]-> Optional a`. The first item that passes the test, or none: first where([3, 8, 9], (x) ↦ x > 5) is some(8).
@@ -303,7 +303,7 @@ A list is written [1, 2, 3]. There are no loops: map, keep and for each go throu
 - **contains** : `(List a, a) -> Bool`. Whether the item is in the list: contains([1, 2], 2) is true. (has is a Set's.)
 - **largest of** : `(List a) -> Optional a where a has <`. The largest item by <, or none for an empty list: largest of([3, 9, 4]) is some(9).
 - **smallest of** : `(List a) -> Optional a where a has <`. The smallest item by <, or none for an empty list: smallest of([3, 9, 4]) is some(3).
-- **inserted at** : `(List a, Int, a) -> List a`. The list with the item put in at the position, the items from there on moved one later: inserted at([1, 3], 1, 2) is [1, 2, 3].
+- **inserted at** : `(List a, Int, a) -> List a`. The list with the item put in at the position, the items from there on moved one later: inserted at([1, 3], 1, 2) is [1, 2, 3]. Before the list it goes first, past it last.
 - **case of** : `(a, List (a, () -[e]-> b), () -[e]-> b) -[e]-> b`. The first case whose key equals key, run, or otherwise when none does: case of(name, [("add", () ↦ 1), ("jump", () ↦ 2)], () ↦ 0). Any plain data is a key.
 - **position where** : `(List a, (a) -[e]-> Bool) -[e]-> Optional Int`. The position of the first item that passes the test, counting from 0, as some(position): position where([3, 8, 5], (x) ↦ 4 < x) is some(1); none when no item passes.
 - **show numbers** : `(List Float64) -> Text`. A fold that prints. Run backwards it unfolds, so it parses.
@@ -319,7 +319,7 @@ A list is written [1, 2, 3]. There are no loops: map, keep and for each go throu
 - **slice of array** : `(Array a, Int, Int) -> Array a`. Some of the array's items: from a position, so many of them, each clamped to the array. It shares the items rather than copying them, unless a few are taken from a big array.
 - **push front** : `(Array a, a) -> Array a`. The array with one more item at the front. Compiled JS writes into free room before the items when nothing else has taken it.
 - **first of array if any** : `(Array a) -> Optional a`. The array's first item as an Option: some(item), or none of an empty array. No Choice, so nothing searches around it.
-- **replace in array** : `(Array a, Int, a) -> Array a`. The array with the item at this position replaced. A copy: the compiler may write in place when nothing else holds the array.
+- **replace in array** : `(Array a, Int, a) -> Array a`. The array with the item at this position replaced; as it was when it has no item there. A copy: the compiler may write in place when nothing else holds the array.
 - **sorted array** : `(Array a) -> Array a`. The array's items in compare's order, equal ones in the order they were.
 
 ## Maps and sets
@@ -481,7 +481,7 @@ Bytes are a sequence of whole numbers from 0 to 255, for binary formats, files, 
 - **utf8 of** : `(Text) -> Bytes`. The text's UTF-8 bytes (RFC 3629): each character's code point in one to four bytes. utf8 of("é") is [195, 169].
 - **text of utf8** : `(Bytes) -[Abort]-> Text`. The text UTF-8 bytes spell, the other way from utf8 of. Stops on bytes that aren't UTF-8: a following byte where a character starts, a character spelled in more bytes than it needs, or the bytes ending inside a character.
 - **base64 of** : `(Bytes) -> Text`. The bytes as Base64 text (RFC 4648): every three bytes as four characters from A to Z, a to z, 0 to 9, + and /, with = filling the last group: base64 of(utf8 of("hi")) is "aGk=".
-- **bytes of base64** : `(Text) -[Abort]-> Bytes`. The bytes a Base64 text holds, the other way from base64 of. Stops on a character Base64 hasn't.
+- **bytes of base64** : `(Text) -[Abort]-> Bytes`. The bytes a Base64 text holds, the other way from base64 of. The = at the end may be left out. Stops on a character Base64 hasn't, an = anywhere else, or a text cut short.
 - **hex of** : `(Bytes) -> Text`. The bytes as hex text, two digits a byte: hex of(bytes of([0, 255])) is "00ff".
 - **bytes of hex** : `(Text) -[Abort]-> Bytes`. The bytes a hex text holds, two digits a byte in either case. Stops on anything else.
 
@@ -507,7 +507,7 @@ Json is JSON's values as data: null, a Bool, a Float64, a Text, a list, or an ob
 
 CSV text as rows of text fields (RFC 4180): csv printed writes rows, quoting a field only when it must, and csv rows reads them back.
 
-- **csv printed** : `(List (List Text)) -> Text`. Rows of fields as CSV text (RFC 4180), a line each: a field with a comma, a quote or a line break is quoted, its quotes doubled.
+- **csv printed** : `(List (List Text)) -> Text`. Rows of fields as CSV text (RFC 4180), a line each: a field with a comma, a quote or a line break is quoted, its quotes doubled, and a row of one empty field is "" in quotes. A row with no fields is an empty line, which reads back as one empty field, or at the end as no row.
 - **csv rows** : `(Text) -[Abort]-> List (List Text)`. The rows of fields a CSV text holds (RFC 4180), the other way from csv printed: quoted fields may hold commas, doubled quotes and line breaks; lines end in LF or CRLF. Stops when the text ends inside a quoted field.
 - **csv records** : `(Text) -[Abort]-> List (Map Text Text)`. The records of a CSV text whose first line names its columns, each a map from those names to the row's fields: csv records("name,age\nAda,36") is one map, name to Ada and age to 36 (Python's csv.DictReader). A short row leaves the last names out.
 - **csv of records** : `(List Text, List (Map Text Text)) -> Text`. A CSV text of records, the other way from csv records: the column names as its first line, then each record's value at each name, empty where it has none (Python's csv.DictWriter).
@@ -522,13 +522,13 @@ A Date is a day in the calendar: its year, month and day. Dates count as days fr
 - **date month** : `(Date) -> Int`. The date's month, 1 to 12.
 - **date day** : `(Date) -> Int`. The date's day of its month.
 - **leap year** : `(Int) -> Bool`. Whether the year has 29 February: every fourth year, but not a century unless it is a fourth century (2000 is, 1900 isn't).
-- **days in month** : `(Int, Int) -> Int`. How many days a month of a year has: days in month(2024, 2) is 29.
+- **days in month** : `(Int, Int) -> Int`. How many days a month (1 to 12) of a year has: days in month(2024, 2) is 29.
 - **day number** : `(Date) -> Int`. The date counted in days from 1970-01-01, which is 0; a date before it is negative. Howard Hinnant's days_from_civil.
 - **date of day number** : `(Int) -> Date`. The date a day number names, the other way from day number: date of day number(0) is 1970-01-01. Howard Hinnant's civil_from_days.
 - **weekday** : `(Date) -> Int`. The date's day of the week, 1 for Monday to 7 for Sunday (ISO 8601): weekday(date of(1970, 1, 1)) is 4, a Thursday.
 - **added days** : `(Date, Int) -> Date`. The date this many days later, or earlier for a negative count: added days(date of(2024, 2, 28), 1) is 2024-02-29.
 - **days between** : `(Date, Date) -> Int`. How many days from the first date to the second, negative when the second is earlier.
-- **date text** : `(Date) -> Text`. The date as ISO 8601 writes it, year-month-day: date text(date of(2026, 11, 3)) is "2026-11-03".
+- **date text** : `(Date) -> Text`. The date as ISO 8601 writes it, year-month-day: date text(date of(2026, 11, 3)) is "2026-11-03". A year before 0 has a - in front, and one past 9999 all its digits.
 - **date read** : `(Text) -[Abort]-> Date`. The date an ISO 8601 text writes, year-month-day: date read("2026-11-03") is date of(2026, 11, 3), the other way from date text. Stops on any other text, or a day the calendar hasn't.
 
 ## Times of day
