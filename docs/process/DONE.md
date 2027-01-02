@@ -4002,3 +4002,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2101 | `whole part` of an overflowed Float64 stops in the evaluator, as it does in compiled code and as every other use of an overflow does; it had no answer, so `whole of` gave 0 (SPEC §3.3; finite.test.ts). | #4933 |
 | I2102 | `show exactly`, which `json printed` writes a number with (I2087), is a helper of the library and no longer offered to programs (std.ts NOT_OFFERED; reference.test.ts). | #4934 |
 | I2103 | Something called that is no function and has no name is told "this is Int, not a function", not "this function is Int, not a function" (mistakes.test.ts). | #4935 |
+| I2104 | A test that `read float32` run backwards gives the text `show` writes: its rule in relate.ts was needed and no test held it (rounding.test.ts). | #4939 |
