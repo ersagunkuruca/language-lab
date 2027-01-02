@@ -1569,7 +1569,7 @@ function typedInspector(namer: Namer, p: Presentation, info: T.Info): HTMLElemen
       const input = h("input", { id: fid, type: "text", value: doc.names[l][id] ?? "", placeholder: l === "descriptive" ? doc.names.short[id] ?? "" : "", autocomplete: "off", spellcheck: "false", "data-commit": true }) as HTMLInputElement;
       input.addEventListener("change", () => rename(id, input.value, l));
       // Enter saves (the change) and goes back to the program.
-      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); input.blur(); toProgram(); } });
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); input.blur(); toProgram(); } else if (e.key === "Escape") { input.value = input.defaultValue; toProgram(); } });
       return h("label", { class: "field", for: fid }, h("span", { class: "field-head" }, l === "short" ? "Short name" : "Descriptive name", fileTag(`names.${l}`)), input);
     };
     out.append(...(ui.layer === "short" ? ["short", "descriptive"] as const : ["descriptive", "short"] as const).map(field));
@@ -2077,7 +2077,19 @@ function groupToFunction(info: T.Info, g: Id, definition = false) {
   const { [g]: _, ...groups } = doc.layout.groups ?? {};
   const was = doc.layout.folded ?? [];
   const folded = was.filter((x) => x !== g);
-  applyT(r, undefined, undefined, undefined, { ...doc.layout, groups, folded });
+  if (applyT(r, undefined, undefined, undefined, { ...doc.layout, groups, folded }) && definition) nameMade();
+}
+
+// What was just made, selected, has a name the editor gave it (part): it
+// is ready to be typed over in its field, and Enter or Escape leaves it
+// (I4069). Not with one pane at a time, where it would leave the program.
+function nameMade() {
+  if (onePane()) return;
+  const id = ui.layer === "short" ? "f-name" : "f-name-short", field = () => document.getElementById(id) as HTMLInputElement | null;
+  if (!field()) toSide(id);
+  const f = field();
+  f?.focus({ preventScroll: false });
+  f?.select();
 }
 
 // A framed part (a function, an action, a case of a match or a fold)
@@ -2158,7 +2170,7 @@ function toggleFolded(f: Id) {
 // Right-click in the graph or the Blocks pane (editor/graphMenu.ts, E228n).
 const { graphMenu, menuAction } = graphMenuOf({
   doc: () => doc, ui, graph: () => graph, view: () => view, undo, applyT: (e) => applyT(e), commit, render, select, openDef, calleeDef, typesOf, typedPres, defBody, stepAt, lkey, isNamed,
-  bindersOf, fnSet, groupHolds, groupable, groupPicked, groupToFunction, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, toSide, paletteFor, runTop, fillPalette, setShape,
+  bindersOf, fnSet, groupHolds, groupable, groupPicked, groupToFunction, nameMade, ungroup, partCalls, wrappable, graphFolded, toggleFolded, toggleInline, toggleNamed, allNamed, toSide, paletteFor, runTop, fillPalette, setShape,
   setReveal: (f) => { revealNext = f; }, setSwapped: (s) => { swapped = s; }, setWrapping: (w) => { wrapping = w; },
 });
 
