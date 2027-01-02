@@ -5755,10 +5755,24 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const cons = lt.cases.findIndex((c) => c.variant === CONS), head = lt.cases[cons].fields.findIndex((x) => !isData(x.t) || x.t.key !== lt.key);
     const at = lt.cases[cons].fields[head].t as FType, A = at.several ? at.answer! : at.result, ak = keyOf(A);
     const sk = `sim.slot<${ak}>`;
-    if (!records.has(sk)) records.set(sk, { key: sk, name: "SimSlot", def: sk as Id, variant: sk as Id, fields: [{ name: "state", t: "f64" }, { name: "ticket", t: T }, { name: "rest", t: kt }, { name: "value", t: A }, { name: "at", t: "f64" }], mutable: true });
+    if (!records.has(sk)) records.set(sk, { key: sk, name: "SimSlot", def: sk as Id, variant: sk as Id, fields: [{ name: "state", t: "f64" }, { name: "ticket", t: T }, { name: "rest", t: kt }, { name: "value", t: A }, { name: "at", t: "f64" }, { name: "place", t: "f64" }], mutable: true });
     const slot = records.get(sk)!;
     if (!datas.has(`sim.slots<${ak}>`)) { const d = dataOf(`sim.slots<${ak}>`, "SimSlots"); d.cases.push({ variant: "\u0000slots.none" as Id, name: "none", fields: [] }, { variant: "\u0000slots.one" as Id, name: "one", fields: [{ name: "slot", t: slot }, { name: "rest", t: d }] }); }
-    const sl = datas.get(`sim.slots<${ak}>`)!, sb = boxOf(sl), cb = boxOf(slot), kr = kOf(t);
+    const sl = datas.get(`sim.slots<${ak}>`)!, cb = boxOf(slot), kr = kOf(t);
+    // The slots again as a tree in their order, each node with the soonest
+    // moment under it and how many wait on that one (GR3: the slots were
+    // gone over at every step, twice, 91% of quorum's time with 1,280
+    // clients). Its nodes are written in place, on the way down to the slot
+    // that changed: when an action starts, waits or ends. One resumed is
+    // told of when it waits again or ends, before the next step.
+    const tk1 = `sim.tree<${ak}>`, nk = `sim.node<${ak}>`, bk = `sim.slots box<${ak}>`;
+    if (!datas.has(tk1)) {
+      const d = dataOf(tk1, "SimTree");
+      records.set(nk, { key: nk, name: "SimNode", def: nk as Id, variant: nk as Id, fields: [{ name: "soonest", t: "f64" }, { name: "many", t: "f64" }, { name: "before", t: d }, { name: "after", t: d }], mutable: true });
+      d.cases.push({ variant: "\u0000tree.none" as Id, name: "none", fields: [] }, { variant: "\u0000tree.leaf" as Id, name: "leaf", fields: [{ name: "slot", t: slot }] }, { variant: "\u0000tree.node" as Id, name: "node", fields: [{ name: "node", t: records.get(nk)! }] });
+      records.set(bk, { key: bk, name: "SimSlotsBox", def: bk as Id, variant: bk as Id, fields: [{ name: "slots", t: sl }, { name: "tree", t: d }, { name: "room", t: "f64" }, { name: "many", t: "f64" }], mutable: true });
+    }
+    const tree = datas.get(tk1)!, node = records.get(nk)!, sb = records.get(bk)!;
     // An operation of a handler outside the together that answers later
     // (with state's) goes out through it, and the branch's rest goes on by
     // that handler alone (I819, as branches' I576): the actions not
@@ -5768,10 +5782,61 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const kept = (): SExpr => sRt(`hcaught:${KEPT}`);
     const fn = (name: string, params: LType[], result: LType) => simFn(`${name}.${lt.key}.${keyOf(t)}${race ? ".race" : ""}`, g.def, params, result);
     const one = (s: number, i: number): SExpr => sField(sL(s), sl, 1, i);
-    const blank = (): SExpr => ({ k: "make", t: slot, args: [sNum(0), { k: "new", t: T, c: 0, args: [sNum(0)] }, { k: "zero", t: kt }, { k: "zero", t: A }, sNum(0)] });
+    const blank = (): SExpr => ({ k: "make", t: slot, args: [sNum(0), { k: "new", t: T, c: 0, args: [sNum(0)] }, { k: "zero", t: kt }, { k: "zero", t: A }, sNum(0), sNum(0)] });
     // The slots with one more at the end.
     const append = simFn(`sim append.${ak}`, g.def, [sl, slot], sl);
     if (append.body.k === "num") { const s = append.locals.push(sl) - 1; append.body = { k: "case", scrut: sL(0), s, t: sl, result: sl, arms: [{ k: "new", t: sl, c: 1, args: [sL(1), sL(0)] }, { k: "new", t: sl, c: 1, args: [one(s, 0), sCall(append, [one(s, 1), sL(1)])] }] }; }
+    const noTree: SExpr = { k: "new", t: tree, c: 0, args: [] };
+    const half = (x: SExpr): SExpr => sOp("mul", x, sNum(0.5));
+    // A tree's soonest moment, infinity where none waits, and how many wait
+    // on it.
+    const perTree = (name: string, none: SExpr, leaf: (slotE: SExpr) => SExpr, f: number): { i: number } => {
+      const h = simFn(`sim ${name}.${ak}`, g.def, [tree], "f64");
+      if (h.body.k === "num") { const s = h.locals.push(tree) - 1; h.body = { k: "case", scrut: sL(0), s, t: tree, result: "f64", arms: [none, leaf(sField(sL(s), tree, 1, 0)), sGet(sField(sL(s), tree, 2, 0), node, f)] }; }
+      return h;
+    };
+    const soonest = perTree("soonest", sNum(Infinity), (x) => sIf(sOp("equal", sGet(x, slot, 0), sNum(1)), sGet(x, slot, 4), sNum(Infinity), "f64"), 0), many = perTree("many", sNum(0), () => sNum(1), 1);
+    // A node's moment and count from its two parts': no number where one
+    // waits on no known moment (the world's answer then).
+    const sum = simFn(`sim sum.${ak}`, g.def, [node], "i32");
+    if (sum.body.k === "num") {
+      const a = sum.locals.push("f64") - 1, b = sum.locals.push("f64") - 1, x = (f: number) => sGet(sL(0), node, f), put = (m: SExpr, n: SExpr): SExpr => sSet(sL(0), node, 0, m, sSet(sL(0), node, 1, n, sYes));
+      sum.body = { k: "let", i: a, value: sCall(soonest, [x(2)]), body: { k: "let", i: b, value: sCall(soonest, [x(3)]),
+        body: sIf(sOp("less", sL(a), sL(b)), put(sL(a), sCall(many, [x(2)])), sIf(sOp("less", sL(b), sL(a)), put(sL(b), sCall(many, [x(3)])),
+          sIf(sOp("equal", sL(a), sL(b)), put(sL(a), sOp("add", sCall(many, [x(2)]), sCall(many, [x(3)]))), put(sNum(NaN), sNum(0)), "i32"), "i32"), "i32") } };
+    }
+    // told(tree, its room, a slot's place in it): that slot changed.
+    const told = simFn(`sim told.${ak}`, g.def, [tree, "f64", "f64"], "i32");
+    if (told.body.k === "num") {
+      const s = told.locals.push(tree) - 1, n = told.locals.push(node) - 1, h = told.locals.push("f64") - 1, d = told.locals.push("i32") - 1;
+      told.body = { k: "case", scrut: sL(0), s, t: tree, result: "i32", arms: [sYes, sYes, { k: "let", i: n, value: sField(sL(s), tree, 2, 0), body: { k: "let", i: h, value: half(sL(1)),
+        body: { k: "let", i: d, value: sIf(sOp("less", sL(2), sL(h)), sCall(told, [sGet(sL(n), node, 2), sL(h), sL(2)]), sCall(told, [sGet(sL(n), node, 3), sL(h), sOp("sub", sL(2), sL(h))]), "i32"), body: sCall(sum, [sL(n)]) } } }] };
+    }
+    const tell = (sbE: () => SExpr, slotE: SExpr, h: SFunc, then: SExpr): SExpr => ({ k: "let", i: h.locals.push("i32") - 1, value: sCall(told, [sGet(sbE(), sb, 1), sGet(sbE(), sb, 2), sGet(slotE, slot, 5)]), body: then });
+    // grown(tree, its room, a place not filled yet, a slot): with it there.
+    const grown = simFn(`sim grown.${ak}`, g.def, [tree, "f64", "f64", slot], tree);
+    if (grown.body.k === "num") {
+      const s = grown.locals.push(tree) - 1, n = grown.locals.push(node) - 1, h = grown.locals.push("f64") - 1, leaf: SExpr = { k: "new", t: tree, c: 1, args: [sL(3)] }, d = grown.locals.push("i32") - 1;
+      const into = (then: SExpr): SExpr => ({ k: "let", i: h, value: half(sL(1)), body: sIf(sOp("less", sL(2), sL(h)),
+        sSet(sL(n), node, 2, sCall(grown, [sGet(sL(n), node, 2), sL(h), sL(2), sL(3)]), { k: "let", i: d, value: sCall(sum, [sL(n)]), body: then }),
+        sSet(sL(n), node, 3, sCall(grown, [sGet(sL(n), node, 3), sL(h), sOp("sub", sL(2), sL(h)), sL(3)]), { k: "let", i: d, value: sCall(sum, [sL(n)]), body: then }), tree) });
+      const whole: SExpr = { k: "new", t: tree, c: 2, args: [sL(n)] };
+      grown.body = { k: "case", scrut: sL(0), s, t: tree, result: tree, arms: [
+        sIf(sOp("less", sL(1), sNum(2)), leaf, { k: "let", i: n, value: { k: "make", t: node, args: [sNum(Infinity), sNum(0), noTree, noTree] }, body: into(whole) }, tree), leaf,
+        { k: "let", i: n, value: sField(sL(s), tree, 2, 0), body: into(whole) }] };
+    }
+    // joined(the slots' box, a slot): the slot at the end of the list. From
+    // FEW of them on in the tree too, its room doubled where it is full:
+    // fewer are as quick to go over, and most togethers have a few.
+    const FEW = 16, filled = simFn(`sim filled.${ak}`, g.def, [sb, sl, "f64"], "i32"), joined = simFn(`sim joined.${ak}`, g.def, [sb, slot], "i32");
+    const planted = (at: SExpr, x: SExpr, then: SExpr): SExpr => sSet(sL(0), sb, 1, sCall(grown, [sGet(sL(0), sb, 1), sGet(sL(0), sb, 2), at, x]), then);
+    if (filled.body.k === "num") { const s = filled.locals.push(sl) - 1; filled.body = { k: "case", scrut: sL(1), s, t: sl, result: "i32", arms: [sYes, planted(sL(2), one(s, 0), sCall(filled, [sL(0), one(s, 1), sOp("add", sL(2), sNum(1))], true))] }; }
+    if (joined.body.k === "num") {
+      const at0 = joined.locals.push("f64") - 1, n = joined.locals.push(node) - 1, x = (f: number) => sGet(sL(0), sb, f), put = planted(sL(at0), sL(1), sYes);
+      joined.body = { k: "let", i: at0, value: x(3), body: sSet(sL(1), slot, 5, sL(at0), sSet(sL(0), sb, 0, sCall(append, [x(0), sL(1)]), sSet(sL(0), sb, 3, sOp("add", sL(at0), sNum(1)),
+        sIf(sOp("less", sL(at0), sNum(FEW - 1)), sYes, sIf(sOp("equal", sL(at0), sNum(FEW - 1)), sCall(filled, [sL(0), x(0), sNum(0)], true), sIf(sOp("less", sL(at0), x(2)), put,
+          { k: "let", i: n, value: { k: "make", t: node, args: [sNum(Infinity), sNum(0), x(1), noTree] }, body: sSet(sL(0), sb, 1, { k: "new", t: tree, c: 2, args: [sL(n)] }, sSet(sL(0), sb, 2, sOp("mul", x(2), sNum(2)), put)) }, "i32"), "i32"), "i32")))) };
+    }
     // start(actions, slots' box, running's box): each in its slot, run
     // till it waits or ends.
     const start = fn("sim start", [lt, sb, cb, det, pb, kr], "i32");
@@ -5790,13 +5855,13 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     const goOn = (sbE: SExpr, cbE: SExpr, krE: SExpr, detE: SExpr, pbE: SExpr): SExpr => sIf(sGet(detE, det, 0), sSet(detE, det, 0, { k: "bool", v: false }, sCall(drive, [sbE, cbE, krE, detE, pbE])), sYes, "i32");
     if (start.body.k === "num") {
       const s = start.locals.push(lt) - 1, b = start.locals.push(slot) - 1, x = start.locals.push(at) - 1;
-      const done = madeClosure(kOf(A), [sL(b), sL(1), sL(2), sL(5), sL(3), sL(4)], [slot, sb, cb, kr, det, pb], `${start.name}.done`, g.def, [A], "i32", true, (cap) => sSet(cap(0), slot, 3, sL(1), sSet(cap(0), slot, 0, sNum(2), goOn(cap(1), cap(2), cap(3), cap(4), cap(5)))));
+      const done = madeClosure(kOf(A), [sL(b), sL(1), sL(2), sL(5), sL(3), sL(4)], [slot, sb, cb, kr, det, pb], `${start.name}.done`, g.def, [A], "i32", true, (cap, h) => sSet(cap(0), slot, 3, sL(1), sSet(cap(0), slot, 0, sNum(2), tell(() => cap(1), cap(0), h, goOn(cap(1), cap(2), cap(3), cap(4), cap(5))))));
       const run: SExpr = at.several ? { k: "apply", fn: sL(x), t: at, args: [done], tail: false, tmp: start.locals.push(at) - 1, cps: true }
         : { k: "apply", fn: done, t: kOf(A), args: [{ k: "apply", fn: sL(x), t: at, args: [], tail: false, tmp: start.locals.push(at) - 1 }], tail: false, tmp: start.locals.push(kOf(A)) - 1 };
       start.body = { k: "case", scrut: sL(0), s, t: lt, result: "i32", arms: lt.cases.map((_, c): SExpr => c !== cons ? sYes : {
         k: "let", i: x, value: sField(sL(s), lt, c, head), body: { k: "let", i: b, value: blank(),
-          body: sSet(sL(1), sb, 0, sCall(append, [sGet(sL(1), sb, 0), sL(b)]), sSet(sL(2), cb, 0, sL(b), { k: "let", i: start.locals.push("i32") - 1, value: run,
-            body: sIf(kept(), sSet(sL(4), pb, 0, sField(sL(s), lt, c, 1 - head), sSet(sL(3), det, 0, sYes, sYes)), sCall(start, [sField(sL(s), lt, c, 1 - head), sL(1), sL(2), sL(3), sL(4), sL(5)], true), "i32") })) },
+          body: { k: "let", i: start.locals.push("i32") - 1, value: sCall(joined, [sL(1), sL(b)]), body: sSet(sL(2), cb, 0, sL(b), { k: "let", i: start.locals.push("i32") - 1, value: run,
+            body: sIf(kept(), sSet(sL(4), pb, 0, sField(sL(s), lt, c, 1 - head), sSet(sL(3), det, 0, sYes, sYes)), sCall(start, [sField(sL(s), lt, c, 1 - head), sL(1), sL(2), sL(3), sL(4), sL(5)], true), "i32") }) } },
       }) };
     }
     const state = (s: number, v: number): SExpr => sOp("equal", sGet(one(s, 0), slot, 0), sNum(v));
@@ -5806,13 +5871,20 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
     // The j-th waiting one.
     const nth = simFn(`sim nth waiting.${ak}`, g.def, [sl, "int"], slot);
     if (nth.body.k === "num") { const s = nth.locals.push(sl) - 1; nth.body = { k: "case", scrut: sL(0), s, t: sl, result: slot, arms: [{ k: "abort", reason: { k: "text", v: "no such branch waiting" } }, sIf(state(s, 1), sIf(sRt("int.equal", [sL(1), sInt(0)]), one(s, 0), sCall(nth, [one(s, 1), sRt("int.sub", [sL(1), sInt(1)], "int")], true), slot), sCall(nth, [one(s, 1), sL(1)], true), slot)] }; }
+    // A slot's rest, run with v: taken out of the slot first, since it
+    // runs once. Left there it held the closures of the action, which hold
+    // the slots, and counts never free a ring (GR4).
+    const restRun = (sv: SExpr, v: SExpr, h: SFunc): SExpr => {
+      const r = h.locals.push(kt) - 1;
+      return { k: "let", i: r, value: sGet(sv, slot, 2), body: sSet(sv, slot, 2, { k: "zero", t: kt }, { k: "apply", fn: sL(r), t: kt, args: [v], tail: false, tmp: h.locals.push(kt) - 1 }) };
+    };
     // settle(slots' box, running's box, where the answer goes, det, pb).
     if (settle.body.k === "num") {
       const W = settle.locals.push(TL) - 1;
       // The branch of slot sv, given its ticket's answer, then the rest of
       // the together's steps.
       const resumedOf = (sv: SExpr, caps: SExpr[], name: string): SExpr => madeClosure(kt, [sv, ...caps], [slot, sb, cb, kr, det, pb], `${settle.name}.${name}`, g.def, ["int"], "i32", true, (c2, h2) => sSet(c2(2), cb, 0, c2(0), sSet(c2(0), slot, 0, sNum(0),
-          { k: "let", i: h2.locals.push("i32") - 1, value: { k: "apply", fn: sGet(c2(0), slot, 2), t: kt, args: [sL(1)], tail: false, tmp: h2.locals.push(kt) - 1 },
+          { k: "let", i: h2.locals.push("i32") - 1, value: restRun(c2(0), sL(1), h2),
             body: sIf(kept(), sSet(c2(4), det, 0, sYes, sYes), sCall(settle, [c2(1), c2(2), c2(3), c2(4), c2(5)], true), "i32") })));
       const picked = madeClosure(kt, [sL(0), sL(1), sL(2), sL(3), sL(4)], [sb, cb, kr, det, pb], `${settle.name}.picked`, g.def, ["int"], "i32", true, (cap, h) => {
         const sv = h.locals.push(slot) - 1;
@@ -5853,34 +5925,51 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
         const listed: SExpr = sIf(sOp("equal", sL(r), sL(r)), met, sNum(NaN), "f64");
         scan.body = { k: "case", scrut: sL(0), s: s2, t: sl, result: "f64", arms: [sL(1), { k: "let", i: nx, value: one(s2, 1), body: sIf(waits(s2), { k: "let", i: r, value: ticketAt(one(s2, 0)), body: listed }, on(sL(1)), "f64") }] };
       }
-      const pickAt = simFn(`sim pick at.${ak}`, g.def, [sl, "f64", "f64", "f64"], slot);
-      if (pickAt.body.k === "num") {
-        const s2 = pickAt.locals.push(sl) - 1, nx = pickAt.locals.push(sl) - 1, on = (x: SExpr, left: SExpr): SExpr => sCall(pickAt, [sL(nx), sL(1), x, left], true);
-        pickAt.body = { k: "case", scrut: sL(0), s: s2, t: sl, result: slot, arms: [{ k: "abort", reason: { k: "text", v: "no such branch waiting" } }, { k: "let", i: nx, value: one(s2, 1), body: sIf(waits(s2), sIf(sOp("equal", ticketAt(one(s2, 0)), sL(1)),
+      const pickFew = simFn(`sim pick of few.${ak}`, g.def, [sl, "f64", "f64", "f64"], slot);
+      if (pickFew.body.k === "num") {
+        const s2 = pickFew.locals.push(sl) - 1, nx = pickFew.locals.push(sl) - 1, on = (x: SExpr, left: SExpr): SExpr => sCall(pickFew, [sL(nx), sL(1), x, left], true);
+        pickFew.body = { k: "case", scrut: sL(0), s: s2, t: sl, result: slot, arms: [{ k: "abort", reason: { k: "text", v: "no such branch waiting" } }, { k: "let", i: nx, value: one(s2, 1), body: sIf(waits(s2), sIf(sOp("equal", ticketAt(one(s2, 0)), sL(1)),
           sIf(sOp("or", sOp("less", sL(2), sNum(1)), sOp("equal", sL(3), sNum(1))), one(s2, 0), on(sOp("sub", sL(2), sNum(1)), sOp("sub", sL(3), sNum(1))), slot), on(sL(2), sL(3)), slot), on(sL(2), sL(3)), slot) }] };
       }
-      const { w } = simTypes(), wl = settle.locals.push(w) - 1, m = settle.locals.push("f64") - 1, nl = settle.locals.push(nb) - 1, sch = settle.locals.push("f64") - 1, sv = settle.locals.push(slot) - 1, slots = (): SExpr => sGet(sL(0), sb, 0);
+      // pick at(tree, the moment, which of the slots waiting on it, in
+      // their order, of how many).
+      const pickAt = simFn(`sim pick at.${ak}`, g.def, [tree, "f64", "f64"], slot);
+      if (pickAt.body.k === "num") {
+        const s2 = pickAt.locals.push(tree) - 1, n = pickAt.locals.push(node) - 1, c = pickAt.locals.push("f64") - 1, part = (f: number): SExpr => sGet(sL(n), node, f);
+        pickAt.body = { k: "case", scrut: sL(0), s: s2, t: tree, result: slot, arms: [{ k: "abort", reason: { k: "text", v: "no such branch waiting" } }, sField(sL(s2), tree, 1, 0), { k: "let", i: n, value: sField(sL(s2), tree, 2, 0),
+          body: { k: "let", i: c, value: sIf(sOp("equal", sCall(soonest, [part(2)]), sL(1)), sCall(many, [part(2)]), sNum(0), "f64"),
+            body: sIf(sOp("less", sL(2), sL(c)), sCall(pickAt, [part(2), sL(1), sL(2)], true),
+              sIf(sOp("equal", sCall(soonest, [part(3)]), sL(1)), sCall(pickAt, [part(3), sL(1), sOp("sub", sL(2), sL(c))], true), sCall(pickAt, [part(2), sL(1), sL(2)], true), slot), slot) } }] };
+      }
+      const { w } = simTypes(), wl = settle.locals.push(w) - 1, m = settle.locals.push("f64") - 1, nl = settle.locals.push(nb) - 1, sch = settle.locals.push("f64") - 1, sv = settle.locals.push(slot) - 1;
       // One that waits on a list of tickets awaits it now, as one picked
       // by the world does (picked above): a second draw picks inside it.
       const again = resumedOf(sL(sv), [0, 1, 2, 3, 4].map(sL), "now"), tk = settle.locals.push(T) - 1;
-      const alone: SExpr = sSet(sL(1), cb, 0, sL(sv), sSet(sL(sv), slot, 0, sNum(0), { k: "let", i: settle.locals.push("i32") - 1, value: { k: "apply", fn: sGet(sL(sv), slot, 2), t: kt, args: [sInt(0)], tail: false, tmp: settle.locals.push(kt) - 1 },
+      const alone: SExpr = sSet(sL(1), cb, 0, sL(sv), sSet(sL(sv), slot, 0, sNum(0), { k: "let", i: settle.locals.push("i32") - 1, value: restRun(sL(sv), sInt(0), settle),
         body: sIf(kept(), sSet(sL(3), det, 0, sYes, sYes), sCall(settle, [sL(0), sL(1), sL(2), sL(3), sL(4)], true), "i32") }));
       const resume = (): SExpr => ({ k: "case", scrut: sGet(sL(sv), slot, 1), s: tk, t: T, result: "i32", arms: [alone, simAwait(sL(tk), again, settle, true)] });
-      const nt = (): SExpr => sGet(sL(nl), nb, 0);
+      const few = (then: SExpr, els: SExpr, ft: LType): SExpr => sIf(sOp("less", sGet(sL(0), sb, 3), sNum(FEW)), then, els, ft), theTree = (): SExpr => sGet(sL(0), sb, 1), nt = (): SExpr => sGet(sL(nl), nb, 0);
+      const draw = (): SExpr => sOp("mul", sOp("mul", sL(sch), sNum(1 / M31)), nt());
       const inPlace: SExpr = { k: "let", i: sch, value: sGet(sL(wl), w, 1),
-        body: { k: "let", i: sv, value: sCall(pickAt, [slots(), sL(m), sOp("mul", sOp("mul", sL(sch), sNum(1 / M31)), nt()), nt()]),
+        body: { k: "let", i: sv, value: few(sCall(pickFew, [sGet(sL(0), sb, 0), sL(m), draw(), nt()]), sCall(pickAt, [theTree(), sL(m), draw()]), slot),
           body: sIf(sOp("less", sL(m), sGet(sL(wl), w, 0)), sSet(sL(wl), w, 1, simNext(sL(sch), settle), resume()), sSet(sL(wl), w, 0, sL(m), sSet(sL(wl), w, 1, simNext(sL(sch), settle), resume())), "i32") } };
       // In place when the scan finds a moment (none waiting gives
       // infinity, none known NaN: the world's answer then, as listed).
       const step: SExpr = { k: "let", i: wl, value: simWorld(), body: { k: "let", i: nl, value: { k: "make", t: nb, args: [sNum(0)] },
-        body: { k: "let", i: m, value: sIf(sRt(`hat:${SIMBR}`, [sGet(sL(wl), w, 5)]), sNum(NaN), sCall(scan, [slots(), sNum(Infinity), sL(nl)]), "f64"), body: sIf(sOp("less", sL(m), sNum(Infinity)), inPlace, listed, "i32") } } };
+        body: { k: "let", i: m, value: sIf(sRt(`hat:${SIMBR}`, [sGet(sL(wl), w, 5)]), sNum(NaN), few(sCall(scan, [sGet(sL(0), sb, 0), sNum(Infinity), sL(nl)]), sCall(soonest, [theTree()]), "f64"), "f64"),
+          body: sIf(sOp("less", sL(m), sNum(Infinity)), { k: "let", i: settle.locals.push("i32") - 1, value: few(sYes, sSet(sL(nl), nb, 0, sCall(many, [theTree()]), sYes), "i32"), body: inPlace }, listed, "i32") } } };
       if (!race) settle.body = step;
       else {
-        // race: the first done, in order, wins, before each step.
+        // race: the first done, in order, wins, before each step. Each
+        // that lost still holds its rest, which holds it: let go of, all
+        // of them, before the answer goes on (GR4).
+        const won = settle.locals.push(A) - 1, lose = simFn(`sim let go.${ak}`, g.def, [sl], "i32");
+        if (lose.body.k === "num") { const s = lose.locals.push(sl) - 1; lose.body = { k: "case", scrut: sL(0), s, t: sl, result: "i32", arms: [sYes, sSet(one(s, 0), slot, 2, { k: "zero", t: kt }, sCall(lose, [one(s, 1)], true))] }; }
+        const raced = (v: SExpr): SExpr => ({ k: "let", i: won, value: v, body: { k: "let", i: settle.locals.push("i32") - 1, value: sCall(lose, [sGet(sL(0), sb, 0)]), body: answer(sL(won)) } });
         const ended = simFn(`sim ended.${ak}`, g.def, [sl], "i32"), first = simFn(`sim first done.${ak}`, g.def, [sl], A);
         if (ended.body.k === "num") { const s = ended.locals.push(sl) - 1; ended.body = { k: "case", scrut: sL(0), s, t: sl, result: "i32", arms: [{ k: "bool", v: false }, sIf(state(s, 2), sYes, sCall(ended, [one(s, 1)], true), "i32")] }; }
         if (first.body.k === "num") { const s = first.locals.push(sl) - 1; first.body = { k: "case", scrut: sL(0), s, t: sl, result: A, arms: [{ k: "abort", reason: { k: "text", v: "no branch done" } }, sIf(state(s, 2), sGet(one(s, 0), slot, 3), sCall(first, [one(s, 1)], true), A)] }; }
-        settle.body = sIf(sCall(ended, [sGet(sL(0), sb, 0)]), answer(sCall(first, [sGet(sL(0), sb, 0)])), step, "i32");
+        settle.body = sIf(sCall(ended, [sGet(sL(0), sb, 0)]), raced(sCall(first, [sGet(sL(0), sb, 0)])), step, "i32");
       }
     }
     // This together's frame's case: the branch running waits on the
@@ -5896,11 +5985,11 @@ function lowerOnceIn(code: Code, info: Info, names: Names, roots: Id[], opts: { 
           body: { k: "released", body: catching(h2, sL(d), { k: "apply", fn: c2(0), t: kt, args: [sL(1)], tail: false, tmp: h2.locals.push(kt) - 1 }), release: sRt(`hcut:${SIMBR}`, [sL(d)]), t: "i32", st: h2.locals.push("i32") - 1 } } };
       });
       return { k: "let", i: seg, value: sRt(`hfrom:${SIMBR}`, [cap(1)], "host"), body: { k: "let", i: sv, value: sGet(cap(0), cb, 0),
-        body: sSet(sL(sv), slot, 1, sL(1), sSet(sL(sv), slot, 4, { k: "case", scrut: sL(1), s: h.locals.push(T) - 1, t: T, result: "f64", arms: [sField(sL(h.locals.length - 1), T, 0, 0), sCall({ i: simMomentFn(g.def) }, [sL(1)])] }, sSet(sL(sv), slot, 2, rest, sSet(sL(sv), slot, 0, sNum(1), goOn(cap(2), cap(0), cap(3), cap(4), cap(5)))))) } };
+        body: sSet(sL(sv), slot, 1, sL(1), sSet(sL(sv), slot, 4, { k: "case", scrut: sL(1), s: h.locals.push(T) - 1, t: T, result: "f64", arms: [sField(sL(h.locals.length - 1), T, 0, 0), sCall({ i: simMomentFn(g.def) }, [sL(1)])] }, sSet(sL(sv), slot, 2, rest, sSet(sL(sv), slot, 0, sNum(1), tell(() => cap(2), sL(sv), h, goOn(cap(2), cap(0), cap(3), cap(4), cap(5))))))) } };
     });
     const begun: SExpr = { k: "let", i: g.locals.push("i32") - 1, value: sRt(`hpush:${SIMBR}`, [parks]),
       body: { k: "released", body: sCall(start, [sL(li), sL(sbi), sL(cbi), sL(deti), sL(pbi), sL(kri)]), release: sRt(`hpop:${SIMBR}`), t: "i32", st: g.locals.push("i32") - 1 } };
-    return { k: "let", i: li, value: list, body: { k: "let", i: sbi, value: { k: "make", t: sb, args: [{ k: "new", t: sl, c: 0, args: [] }] }, body: { k: "let", i: cbi, value: { k: "make", t: cb, args: [blank()] },
+    return { k: "let", i: li, value: list, body: { k: "let", i: sbi, value: { k: "make", t: sb, args: [{ k: "new", t: sl, c: 0, args: [] }, noTree, sNum(FEW), sNum(0)] }, body: { k: "let", i: cbi, value: { k: "make", t: cb, args: [blank()] },
       body: { k: "let", i: deti, value: { k: "make", t: det, args: [{ k: "bool", v: false }] }, body: { k: "let", i: pbi, value: { k: "make", t: pb, args: [nil] }, body: { k: "let", i: kri, value: restOf(t, k, g),
       body: { k: "let", i: di, value: sRt(`hdepth:${SIMBR}`), body: { k: "let", i: g.locals.push("i32") - 1, value: begun, body: sIf(kept(), sYes, sCall(settle, [sL(sbi), sL(cbi), sL(kri), sL(deti), sL(pbi)], tail), "i32") } } } } } } } };
   }

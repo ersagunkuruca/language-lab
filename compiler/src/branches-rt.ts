@@ -50,7 +50,7 @@ function encode(x: unknown, names: Map<Fn, string>): unknown {
   if (x instanceof ArrayView) {
     const ns = numbers(x.buf.items, x.start, x.n);
     if (ns) return { ...ns, view: true };
-    const k = byShape(x.buf.items, x.start, x.n);
+    const k = arraysAsOne(x.buf.items, x.start, x.n) ?? byShape(x.buf.items, x.start, x.n);
     if (k) return { ...k, view: true };
     const items: unknown[] = [];
     for (let i = 0; i < x.n; i++) { const e = encode(x.buf.items[x.start + i], names); if (e === NO) return NO; items.push(e); }
@@ -64,7 +64,7 @@ function encode(x: unknown, names: Map<Fn, string>): unknown {
   }
   if (x instanceof Uint8Array || x instanceof Float64Array || x instanceof Int32Array) return x;
   if (x instanceof Table) return encodeTable(x, names);
-  if (Array.isArray(x)) { const r = recordsAsColumns(x) ?? byShape(x, 0, x.length); if (r) return r; }
+  if (Array.isArray(x)) { const r = arraysAsOne(x, 0, x.length) ?? recordsAsColumns(x) ?? byShape(x, 0, x.length); if (r) return r; }
   if (Array.isArray(x)) { const ns = numbers(x, 0, x.length); if (ns) return ns; }
   if (Array.isArray(x)) { const xs = x.map((v) => encode(v, names)); return xs.includes(NO) ? NO : xs; }
   const t = x as { tag?: unknown; fields?: unknown[]; f0?: unknown; f1?: unknown };
@@ -129,7 +129,7 @@ function encodeTable(t: Table, names: Map<Fn, string>): unknown {
   let tag: unknown, w = -1;
   for (const [k, v] of m) {
     const r = v as { tag?: unknown; fields?: unknown[] };
-    if (typeof k !== "number" || typeof r !== "object" || r === null || r.tag === undefined || !Array.isArray(r.fields) || (w >= 0 && (r.tag !== tag || r.fields.length !== w)) || !r.fields.every((f) => typeof f === "number")) { w = -2; break; }
+    if (typeof k !== "number" || typeof r !== "object" || r === null || r instanceof ArrayView || r.tag === undefined || !Array.isArray(r.fields) || (w >= 0 && (r.tag !== tag || r.fields.length !== w)) || !r.fields.every((f) => typeof f === "number")) { w = -2; break; }
     tag = r.tag; w = r.fields.length;
   }
   if (w >= 0 && n) {
@@ -143,13 +143,37 @@ function encodeTable(t: Table, names: Map<Fn, string>): unknown {
   // A pair table (table.ts PairMap) is made one again where it's read.
   return m instanceof PairMap ? { $m: es, pair: true } : { $m: es };
 }
+// Items that are each an Array of numbers (mandelbrot's rows): every one's
+// numbers in one Float64Array and how many each has, made Arrays again
+// where they are read. An Array's `fields` are its length and then its
+// items, so Arrays of one length passed for records of one case; they came
+// back as plain records, and each read of one of their items copied the
+// whole of it (GR1: mandelbrot at 3,200 2.67 s, 0.43 s without).
+function arraysAsOne(xs: unknown[], start: number, n: number): unknown {
+  if (n < 4 || !(xs[start] instanceof ArrayView)) return undefined;
+  const lens = new Int32Array(n);
+  let all = 0;
+  for (let i = 0; i < n; i++) { const x = xs[start + i]; if (!(x instanceof ArrayView)) return undefined; all += lens[i] = x.n; }
+  const out = new Float64Array(all);
+  for (let i = 0, k = 0; i < n; i++) {
+    if (over()) return undefined;
+    const x = xs[start + i] as ArrayView, its = x.buf.items;
+    for (let j = 0; j < x.n; j++) { const v = its[x.start + j]; if (typeof v !== "number") return undefined; out[k++] = v; }
+  }
+  return { $as: out, lens };
+}
+function arraysFromOne(ns: Float64Array, lens: Int32Array): unknown[] {
+  const xs = new Array<unknown>(lens.length);
+  for (let i = 0, k = 0; i < lens.length; i++) { xs[i] = arrayOf(fromNumbers(ns, k, k + lens[i])); k += lens[i]; }
+  return xs;
+}
 // A run's answers that are records of one case whose fields are numbers
 // (herd's animals moved): their fields, record by record, in one
 // Float64Array, which crosses as bytes rather than as objects.
 function recordsAsColumns(xs: unknown[]): unknown {
   if (xs.length < 4) return undefined;
   const r0 = xs[0] as { tag?: unknown; fields?: unknown[] };
-  if (typeof r0 !== "object" || r0 === null || r0.tag === undefined || !Array.isArray(r0.fields)) return undefined;
+  if (typeof r0 !== "object" || r0 === null || r0 instanceof ArrayView || r0.tag === undefined || !Array.isArray(r0.fields)) return undefined;
   const tag = r0.tag, w = r0.fields.length, out = new Float64Array(xs.length * w);
   for (let i = 0; i < xs.length; i++) {
     const r = xs[i] as { tag?: unknown; fields?: unknown[] };
@@ -168,14 +192,18 @@ function recordsAsColumns(xs: unknown[]): unknown {
 // each record, which every worker would be sent a copy of.
 type Shape = "n" | "b" | { c: unknown } | { t: unknown; f: Shape[] };
 const SHAPES = 16;
-function shapeOf(x: unknown): Shape | undefined {
+// None for a list or anything else as deep: a list of 60,000 would take a
+// frame for each of its cells, and lists of one length are rare.
+const DEEPEST = 24;
+function shapeOf(x: unknown, deep = 0): Shape | undefined {
+  if (deep > DEEPEST) return undefined;
   if (typeof x === "number") return "n";
   if (typeof x === "bigint") return "b";
   if (x === null || x === undefined || typeof x === "boolean" || typeof x === "string") return { c: x };
   const r = x as { tag?: unknown; fields?: unknown[] };
   if (typeof r !== "object" || r.tag === undefined || x instanceof ArrayView || !Array.isArray(r.fields)) return undefined;
   const f: Shape[] = [];
-  for (const v of r.fields) { const s = shapeOf(v); if (!s) return undefined; f.push(s); }
+  for (const v of r.fields) { const s = shapeOf(v, deep + 1); if (!s) return undefined; f.push(s); }
   return { t: r.tag, f };
 }
 function fits(x: unknown, s: Shape, nums: number[], bigs: bigint[]): boolean {
@@ -249,6 +277,7 @@ function decode(x: unknown, fns: Record<string, Fn>, closure: (code: Fn, caps: u
   const o = x as { $k?: Shape[]; $a?: unknown[]; $r?: Float64Array; $s?: SharedArrayBuffer; $m?: unknown[]; pair?: true; n?: number; w?: number; tag?: unknown; $f?: string; caps?: unknown[]; $t?: unknown; fields?: unknown[] };
   if (o.$k) { const xs = unshaped(o as never); return (o as { view?: true }).view ? arrayOf(xs) : xs; }
   if ((o as { $n?: Float64Array }).$n) { const xs = fromNumbers((o as { $n: Float64Array }).$n); return (o as { view?: true }).view ? arrayOf(xs) : xs; }
+  if ((o as { $as?: Float64Array }).$as) { const xs = arraysFromOne((o as { $as: Float64Array }).$as, (o as { lens: Int32Array }).lens); return (o as { view?: true }).view ? arrayOf(xs) : xs; }
   if (o.$a) return arrayOf(o.$a.map((v) => decode(v, fns, closure)));
   if (o.$r) { const xs: unknown[] = [], c = o.$r, w = o.w!; for (let i = 0; i < c.length; i += w) { const fields = new Array<number>(w); for (let f = 0; f < w; f++) fields[f] = c[i + f]; xs.push({ tag: o.tag, fields }); } return xs; }
   if (o.$s) return new Table(new SharedEntries(o.$s, o.n!, o.w!, o.tag) as unknown as Map<unknown, unknown>, true);
@@ -387,11 +416,18 @@ const itemsOf = (l: unknown): unknown[] => {
 };
 // A cons list of the module's own classes is rebuilt of them, which
 // compiled code reads by their fields (f0, f1, $c).
+const endsOf = new WeakMap<object, [unknown, unknown]>();
 function sameKind(l: unknown, xs: unknown[]): unknown {
   if (l instanceof ArrayView) return arrayOf(xs);
   type Cell = { tag: unknown; fields: unknown[]; f1?: unknown; constructor: new (x: unknown, rest: unknown) => Cell };
-  let end = l as Cell, cell: Cell | undefined;
+  // The list's last cell, for its class, and the empty list at its end: as
+  // the last list that began with a cell of this class had them, the
+  // module's empty lists being all alike (GR2: a first found at the head
+  // of a long list went to its end for them, at every call).
+  const head = l as Cell, seen = head.tag === CONS && Object.hasOwn(head, "f0") ? endsOf.get(head.constructor) : undefined;
+  let end = seen ? seen[1] as Cell : head, cell: Cell | undefined = seen ? seen[0] as Cell : undefined;
   while (end.tag === CONS) { cell = end; end = (end.f1 ?? end.fields[1]) as Cell; }
+  if (!seen && cell && Object.hasOwn(head, "f0")) endsOf.set(head.constructor, [new cell.constructor(0, end), end]);
   // Not one of the module's classes (a list over an array of the
   // runtime's, ItemsList): the evaluator's list.
   if (!cell || !Object.hasOwn(cell, "f0")) return xs.length ? toList(xs as never[]) : { tag: NIL, fields: [] };
@@ -577,28 +613,77 @@ function decided(claims: Int32Array, i: number): void {
 // A unit that decides: a run's index of its deciding item, or a search's
 // answer found (an array of it).
 const decides = (v: unknown): boolean => (v instanceof ArrayView ? v.n > 0 : (v as number) >= 0);
+// How much of a site's job ran before one of its units decided: of its
+// calls so far, the later the more (1 where none did).
+const ranOf = new WeakMap<Fn, number>();
 function sharedUntil(n: number, here: (i: number, stop?: () => boolean) => unknown, send: () => Payload | typeof NO, site: Fn | undefined, always = false): unknown[] {
   const values: unknown[] = new Array(n), ends = (v: unknown) => v instanceof Thrown || decides(v);
   const main = !!wt()?.isMainThread && !inJob;
   if (always && main && mod) pool ??= startPool();
-  let next = 0;
+  let next = 0, took = 0;
+  const stays = !!site && quick.has(site) && !always;
+  // The next unit here; whether it decides.
+  const decidesHere = (): boolean => { const t0 = performance.now(), e = ends(values[next] = attempt(() => here(next))); next++; took = performance.now() - t0; return e; };
   // In turn from the front, till one decides or it is worth sharing.
-  const inTurn = (): unknown[] | null => { for (; next < n; next++) if (ends(values[next] = attempt(() => here(next)))) return values.slice(0, next + 1); return values; };
-  if (!pool || !main || (site && quick.has(site) && !always)) {
-    const t0 = performance.now();
-    for (; next < n; ) {
-      if (ends(values[next] = attempt(() => here(next)))) return values.slice(0, next + 1);
-      next++;
-      if (next < n && main && mod && (pool || ran + performance.now() - t0 > WORTH)) { pool ??= startPool(); break; }
+  const inTurn = (): unknown[] => { while (next < n) if (decidesHere()) return ended(); return ended(); };
+  // The values, and how much of the job the one that decided left undone,
+  // kept for the site: a search that finds its answer early has little to
+  // share, however long its list.
+  // And one over in no time, the workers there to take it, counts toward
+  // running here from now on, its list not taken apart (firstAlong).
+  const began = performance.now();
+  const ended = (): unknown[] => {
+    if (main && site) {
+      ranOf.set(site, ((ranOf.get(site) ?? 1) + next / n) / 2);
+      if (pool?.length && !always && !stays && !KNOBS.has("send") && performance.now() - began < 0.1) { const m = (unpaid.get(site) ?? 0) + UNPAID / 8; unpaid.set(site, m); if (m >= UNPAID) quick.add(site); }
+    }
+    return values.slice(0, next);
+  };
+  if (!pool || !main || stays) {
+    const t0 = performance.now(), idle = !!pool;
+    let first = 0;
+    while (next < n) {
+      const e = decidesHere();
+      if (next === 1) first = took;
+      if (e) break;
+      // Not one marked quick, as in shared: its units went to the workers
+      // from the second on once any had started (GR2).
+      if (next < n && main && mod && !stays && (pool || ran + performance.now() - t0 > WORTH)) { pool ??= startPool(); break; }
     }
     if (main) ran += performance.now() - t0;
-    if (next >= n) return values;
+    if (main && site && !idle && !alone.has(site)) alone.set(site, next > 1 ? (performance.now() - t0 - first) / (next - 1) : first);
+    if (next >= n || (next && ends(values[next - 1]))) return ended();
   }
-  const helpers = pool ?? [], payload = helpers.length ? send() : NO;
-  if (payload === NO) return inTurn()!;
+  // Met first with the workers started: a unit or two here first, for the
+  // time, as in shared.
+  if (pool?.length && site && !alone.has(site)) {
+    for (let k = 0; k < 2 && next < n; k++) if (decidesHere()) { alone.set(site, took); return ended(); }
+    alone.set(site, took);
+    if (next >= n) return ended();
+  }
+  // What sending costs, weighed against what sharing saves as in shared
+  // (GR2: larder's search of a list of recipes, sent whole at every call,
+  // 11.3 s with the workers and 0.29 s without), for the units this site's
+  // searches run before one decides.
+  const helpers = pool ?? [], sent = performance.now(), unit = site && !always && !KNOBS.has("send") ? alone.get(site) : undefined;
+  const ahead = unit === undefined ? Infinity : unit * Math.max(0, Math.min(n, Math.ceil((ranOf.get(site!) ?? 1) * n)) - next), share = 1 / (helpers.length + 1);
+  late = sent + (ahead * (1 - share)) / 3;
+  let payload: Payload | typeof NO = NO;
+  try { payload = n - next > 1 && helpers.length && ahead > 0 ? send() : NO; } finally { late = Infinity; if (gaveUp) { gaveUp = false; payload = NO; } }
+  const wrote = performance.now() - sent;
+  // No gain from sharing, UNPAID times in a row: here from now on.
+  const paid = (did: boolean) => { const misses = did ? 0 : (unpaid.get(site!) ?? 0) + 1; unpaid.set(site!, misses); if (misses >= UNPAID) quick.add(site!); };
+  if (payload === NO || (unit !== undefined && 3 * wrote + ahead * share >= ahead)) {
+    if (unit !== undefined && n - next > 1 && helpers.length) paid(false);
+    return inTurn();
+  }
   const base = next, left = n - base, id = ++job, mine = new Set<number>();
   const claims = new Int32Array(new SharedArrayBuffer(4 * (2 + left))), t0 = performance.now();
-  for (const h of helpers) h.port.postMessage({ ...(payload as object), job: id, units: left, base, claims });
+  for (let k = 0; k < helpers.length; k++) {
+    const p0 = performance.now();
+    helpers[k].port.postMessage({ ...(payload as object), job: id, units: left, base, claims });
+    if (k === 0 && unit !== undefined && 3 * wrote + (performance.now() - p0) * helpers.length + ahead * share >= ahead) break;
+  }
   inJob = true;
   try {
     for (let i = 0; i < left; i++) {
@@ -625,12 +710,15 @@ function sharedUntil(n: number, here: (i: number, stop?: () => boolean) => unkno
     }
   }
   // In order: the first that decides, aborts or fails is the job's end.
-  for (let i = base; i < n; i++) {
+  for (next = base; next < n;) {
+    const i = next++;
     if (values[i] === AGAIN) values[i] = here(i);
-    if (values[i] instanceof Thrown) throw (values[i] as Thrown).e;
-    if (decides(values[i])) return values.slice(0, i + 1);
+    if (ends(values[i])) break;
   }
-  return values;
+  if (theirs && unit !== undefined) paid(performance.now() - sent < unit * (next - base));
+  const end = values[next - 1];
+  if (end instanceof Thrown) throw end.e;
+  return ended();
 }
 
 export function togetherPure(actions: unknown): unknown {
@@ -786,6 +874,7 @@ export function mapWorth(xs: unknown, site: number, always?: boolean): boolean {
   if (!(canShare() || web || (always && (gpuHere(site) || closeSites.has(site)))) || !(xs instanceof ArrayView || (xs as { tag?: unknown })?.tag === CONS || (xs as { tag?: unknown })?.tag === NIL)) return false;
   const est = perItem[site];
   if (est === undefined || always) return true;
+  if (est === 0) return false;
   const enough = 1 / est;
   if (xs instanceof ArrayView) return xs.n >= enough;
   let n = 0;
@@ -839,6 +928,18 @@ export const foldInOrder = (xs: unknown, f: Fn, z: Int, how: FoldHow, join?: Fn)
 // A run past one that decided stops between items (stop), its value then
 // never read.
 const deciding = (items: unknown[], f: Fn, any: boolean, stop?: () => boolean): number => { for (let i = 0; i < items.length; i++) { if (!f(items[i]) === !any) return i; if (stop?.()) return -1; } return -1; };
+// The index of the first item that decides, or -1, and the item: in turn,
+// no further along the list than that (GR2: the whole of it was made an
+// array first, at every call).
+function firstAlong(xs: unknown, f: Fn, any: boolean): [number, unknown] {
+  if (xs instanceof ArrayView) { for (let i = 0; i < xs.n; i++) { const x = xs.buf.items[xs.start + i]; if (!f(x) === !any) return [i, x]; } return [-1, undefined]; }
+  let i = 0;
+  for (let c = xs as { tag: unknown; fields: unknown[]; f0?: unknown; f1?: unknown }; c.tag === CONS; c = (c.f1 ?? c.fields[1]) as typeof c, i++) { const x = c.f0 ?? c.fields[0]; if (!f(x) === !any) return [i, x]; }
+  return [-1, undefined];
+}
+// Whether a site's searches run here in turn, its items worth no sharing.
+// As far as mapWorth goes too, from then on: the compiled loop.
+const inTurnHere = (f: Fn, site: number, always?: boolean): boolean => { const q = !always && quick.has((f as Closure).code); if (q) perItem[site] = 0; return q; };
 // The index of the first item that decides, or -1.
 function firstDeciding(xs: unknown, f: Fn, site: number, any: boolean, always?: boolean, cut = RUNS): number {
   const items = itemsOf(xs), size = Math.max(1, Math.ceil(items.length / cut)), n = Math.ceil(items.length / size), t0 = performance.now();
@@ -853,21 +954,21 @@ function firstDeciding(xs: unknown, f: Fn, site: number, any: boolean, always?: 
   return (runs.length - 1) * size + (last as number);
 }
 export function testPure(xs: unknown, f: Fn, site: number, any: boolean, always?: boolean, runs?: number): boolean {
-  if (!canShare()) return testInOrder(xs, f, any);
+  if (!canShare() || inTurnHere(f, site, always)) return testInOrder(xs, f, any);
   const found = firstDeciding(xs, f, site, any, always, runs) >= 0;
   return any ? found : !found;
 }
-export const testInOrder = (xs: unknown, f: Fn, any: boolean): boolean => (any ? itemsOf(xs).some((x) => f(x)) : itemsOf(xs).every((x) => f(x)));
+export const testInOrder = (xs: unknown, f: Fn, any: boolean): boolean => firstAlong(xs, f, any)[0] >= 0 === any;
 
 // first where of a test that only computes and ends (C43): the first item
 // that passes, as a list of it or of none in the input's kind, which the
 // compiled first where then takes its answer from.
 export function firstPure(xs: unknown, f: Fn, site: number, always?: boolean, runs?: number): unknown {
-  if (!canShare()) return firstInOrder(xs, f);
+  if (!canShare() || inTurnHere(f, site, always)) return firstInOrder(xs, f);
   const i = firstDeciding(xs, f, site, true, always, runs);
   return sameKind(xs, i < 0 ? [] : [itemsOf(xs)[i]]);
 }
-export const firstInOrder = (xs: unknown, f: Fn): unknown => { const items = itemsOf(xs), i = items.findIndex((x) => f(x)); return sameKind(xs, i < 0 ? [] : [items[i]]); };
+export const firstInOrder = (xs: unknown, f: Fn): unknown => { const [i, x] = firstAlong(xs, f, true); return sameKind(xs, i < 0 ? [] : [x]); };
 
 // A count of a search that only computes (C43): the search run in
 // pieces, each keeping some items of its first two choices
