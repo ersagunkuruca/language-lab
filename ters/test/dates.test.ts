@@ -62,6 +62,19 @@ test("date read reads what date text writes, and stops on anything else", async 
   }
 });
 
+// The year -5 was written "00-5-01-02", which reads as no date.
+test("a date before year 0 is written with its sign first, and reads back (I2080)", async () => {
+  const date = (k: Lang, y: number) => k.call(lib("date of"), k.int(y), k.int(1), k.int(2));
+  const years = [-12345, -5, 0, 5, 12345];
+  assert.equal(await both((k) => k.listOf(...years.map((y) => k.call(lib("date text"), date(k, y))))), '["-12345-01-02", "-0005-01-02", "0000-01-02", "0005-01-02", "12345-01-02"]');
+  assert.equal(await both((k) => k.listOf(...years.map((y) => k.call(lib("date year"), k.call(lib("date read"), k.call(lib("date text"), date(k, y))))))), `[${years.join(", ")}]`);
+  assert.equal(await both((k) => k.call(lib("instant text"), k.call(lib("instant read"), k.lit("-0005-01-02T03:04:05Z")))), '"-0005-01-02T03:04:05Z"');
+  for (const bad of ["--0005-01-02", "-005-01-02", "-0000-01-02", "2024-01-02-03", "-2024-01"]) {
+    const p = program((k) => k.call(lib("date read"), k.lit(bad)));
+    assert.throws(() => runMain(p.code, p.info, p.main, { print: () => {}, names: p.names }), /date read:/, bad);
+  }
+});
+
 test("times of day: seconds from midnight both ways, text, and reading it back (L188c)", async () => {
   const t = (k: Lang, h: number, m: number, s: number) => k.call(lib("time of"), k.int(h), k.int(m), k.int(s));
   assert.equal(await both((k) => k.call(lib("time text"), t(k, 9, 5, 0))), '"09:05:00"');
@@ -139,7 +152,8 @@ test("date text and date read run backwards as each other, and keep a date's rul
   const dates = (text: string) => ran(program((k) => k.call(lib("map"), k.call(S.all, k.thunk(() => k.call(lib("inverse"), k.fn(["x"], (x) => k.call(lib("date text"), x)), k.lit(text)))), k.fn(["d"], (d) => k.call(lib("day number"), d)))));
   assert.equal(dates("2026-03-04"), `[${Date.UTC(2026, 2, 4) / day}]`);
   assert.equal(dates("2024-02-29"), `[${Date.UTC(2024, 1, 29) / day}]`);
-  for (const bad of ["2026-13-40", "2026-02-29", "2026-3-4", "2026-00-10", "soon"]) assert.equal(dates(bad), "[]", bad);
+  assert.equal(dates("-0004-02-29"), `[${new Date(0).setUTCFullYear(-4, 1, 29) / day}]`);
+  for (const bad of ["2026-13-40", "2026-02-29", "2026-3-4", "2026-00-10", "-0000-01-01", "-0005-02-29", "soon"]) assert.equal(dates(bad), "[]", bad);
   assert.equal(all("date read", (k) => k.call(lib("date of"), k.int(2026), k.int(3), k.int(4))), '["2026-03-04"]');
 });
 

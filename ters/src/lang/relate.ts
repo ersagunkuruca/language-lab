@@ -1877,7 +1877,7 @@ export function interpreter(given: Code, opts: Options = {}) {
   const written: { names: [string, string]; text: Id | null | undefined; read: Id | null | undefined; reads: (t: unknown) => boolean; whole?: (v: unknown) => boolean; readerOnly?: boolean }[] = [{
     names: ["date text", "date read"], text: bodyOf("date text"), read: bodyOf("date read"),
     reads: (t) => {
-      const m = typeof t === "string" && /^(\d{4,})-(\d\d)-(\d\d)$/.exec(t);
+      const m = typeof t === "string" && /^((?!-0+-)-?\d{4,})-(\d\d)-(\d\d)$/.exec(t);
       if (!m) return false;
       const month = Number(m[2]), day = Number(m[3]);
       return month >= 1 && month <= 12 && day >= 1 && day <= daysIn(BigInt(m[1]), month);
