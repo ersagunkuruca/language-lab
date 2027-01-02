@@ -819,6 +819,36 @@ test("a program that changes a list by position in a loop gets trees, and prints
   assert.deepEqual(printed(split.code, split.names, main, split.insiders), before);
 });
 
+// I3040: at one order, a step on a tree counts as ten on an array, as
+// measured, so lists that are walked and joined in a loop aren't trees for
+// their `append`s alone (satchel, 4 times slower so). A piece cut from a
+// list and joined again, named first or not, keeps the tree: the list may be
+// long, and an array would copy it each turn.
+test("lists walked and joined in a loop are arrays, and trees where a piece cut from one is joined again (I3040)", () => {
+  const picked = (edit: (k: Lang, l: Id, i: Id, xs: Id) => Id) => {
+    const k = new Lang(LIBRARY.code), xs = k.def("xs"), out = k.def("out"), main = k.def("main");
+    k.define(xs, k.call(L("map"), k.call(S.range, k.lit(40)), k.fn(["i"], (i) => k.call(B.mul, i, k.lit(2)))));
+    k.define(out, k.fold(k.call(INT_OPS.range, k.int(9)), [
+      { variant: NIL, names: [], body: () => k.x(xs) },
+      { variant: CONS, names: ["i", "rest"], results: [null, "so far"], body: ([i], [, l]) => edit(k, l!, i, xs) },
+    ]));
+    k.define(main, k.thunk(() => k.call(S.print, k.call(SHOW_ANY, k.call(L("sum"), k.x(out))))));
+    const code = base(k.code), names = baseNames(k.names), info = infer(code, names, undefined, checkOptions);
+    assert.deepEqual(info.errors.map((e) => e.message), []);
+    const c = withLibraryRepresentations(code, info, names, main, [xs, out, main], [], { split: false });
+    assert.deepEqual(printed(c.code, c.names, main, c.insiders), printed(code, names, main));
+    return c.chosen;
+  };
+  const doubled = (k: Lang, l: Id) => k.call(L("map"), l, k.fn(["x"], (x) => k.call(B.add, x, k.lit(1))));
+  const at = (k: Lang, l: Id) => k.call(L("item at"), l, k.int(3), k.lit(0));
+  const arrays = picked((k, l, _, xs) => k.call(L("append"), doubled(k, l), k.call(L("append"), k.x(xs), k.list(at(k, l)))));
+  assert.deepEqual(arrays, ["List as array of List"]);
+  const cut = picked((k, l, i) => k.call(L("append"), k.call(L("take"), l, i), k.call(L("append"), doubled(k, l), k.call(L("drop"), l, i))));
+  assert.deepEqual(cut, ["List as tree of List"]);
+  const named = picked((k, l, i) => k.let("front", k.call(L("take"), l, i), (front) => k.call(L("append"), front, k.call(L("append"), doubled(k, l), k.list(at(k, l))))));
+  assert.deepEqual(named, ["List as tree of List"]);
+});
+
 // A tree's jobs are definitions of its own, and a search run backwards
 // through them never finishes (I292: conjugate's page hung, its bands
 // under inverse); an array's are the trees module's, which the search's

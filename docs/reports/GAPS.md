@@ -7710,6 +7710,37 @@ settles Satchel, and a `held` line settles all four. It isn't safe as a new
 default: with plain lists Pack is over 60 times slower in JavaScript, Moths
 60, Flock 38 and Greenhouse 15, and Hail was stopped at 60 s against 1.5 s.
 
+*Looked at again (2 January, I3040).* What the estimate lacked was that a step
+on a tree of List takes about ten times one on an array (C414's microbenchmark:
+a match 26 times at 100 items, an `append` 8). Trees and arrays come out at the
+same order for Satchel, Sheet, Calculus page and Frets, each job counted as
+one, so one or two `append`s decided for trees. A tree's step counts as ten now.
+
+| program | | before | now | and a hash table, by hand |
+|---|---|---|---|---|
+| satchel, mixed files | native | 6.92 s | 1.58 s | 0.64 s |
+| | JS | 10.5 s | 3.73 s | 1.82 s |
+| satchel, text | native | 1.15 s | 0.46 s | 0.30 s |
+| | JS | 2.22 s | 1.13 s | 0.85 s |
+| sheet, 3,000 rows | native | 0.34 s | 0.19 s | |
+| | JS | 0.66 s | 0.46 s | |
+
+(Least of 4, one worker.) Two wider versions were tried and dropped:
+
+- Ten everywhere. A list of a million items with 2,000 put in at its middle
+  went from 0.7 to 32 s in JavaScript, and from 0.1 to 2.6 natively, once the
+  same loop also walked a small list. So where a piece cut from a list is
+  joined again, a tree's step counts as an array's, as before.
+- Two for a Map's or Set's tree. Routes' Set is asked for its smallest item
+  each turn, and became a hash table: its benchmark didn't end in 200 s.
+
+*What is left of Satchel's (2.5x natively, 2.0x in JavaScript, mixed files).*
+Its Maps are trees for one `smallest key(tally)`, which runs only where
+`map size(tally) < 2`. A hash table sorts its keys to answer, which the
+estimate weighs as if the tally were full. The fact it lacks is that a job
+under a test that its value is smaller than a written number takes a step
+or so. No other program here has that shape, so it isn't built.
+
 **Two larger losses turned up that aren't about the choice.**
 
 **DS1. An array shared once keeps a record of every later change

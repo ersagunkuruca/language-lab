@@ -39,7 +39,7 @@ import { Lang } from "./dsl.ts";
 import { digest, hashes } from "../hash.ts";
 import { LIBRARY, TREES } from "./library.ts";
 import { intCases, usesIntCases } from "./int-cases.ts";
-import { CARRIED, choose, represent, uses, type Measured, type Representation } from "./represent.ts";
+import { CARRIED, choose, stepOf, represent, uses, type Measured, type Representation } from "./represent.ts";
 import { LADDER } from "./cost.ts";
 import { listGroups } from "./rep-groups.ts";
 import { consOnto, type ConsOnto } from "./cons-onto.ts";
@@ -706,7 +706,8 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
       // shaped job walks there, so its costs tie with the slots'.
       const opaque = [...asked.flatMap((r) => Object.keys(r.impl)), ...replaced(), ...edges];
       const shapedPool = ty === POOL && uses(code, main, [spec, ...left], true, opaque).some((j) => SHAPED_JOBS.has(j));
-      const tree = choose(code, main, [spec, ...left], options.sound && ty === LIST ? (r) => r.name === "array of List" : shapedPool ? (r) => r.name === "tables" : undefined, opaque, options.measured?.get(ty)).rep;
+      const pickBy = (steps?: (r: Representation) => number) => choose(code, main, [spec, ...left], options.sound && ty === LIST ? (r) => r.name === "array of List" : shapedPool ? (r) => r.name === "tables" : undefined, opaque, options.measured?.get(ty), undefined, undefined, steps).rep;
+      let tree = pickBy(ty === LIST ? undefined : stepOf);
       if (tree === spec || keyed(info, defs, code, ty) || generic(info, defs, code, tree)) continue types;
       // Lists as trees for the whole, where parts of it would have arrays
       // (machine's step loop): those parts as arrays, the rest as written,
@@ -719,6 +720,13 @@ function choiceOf(code: Code, info: Info, names: Names, main: Id, defs: Id[], as
       if (tree.of === LIST && tree.name === "tree of List" && options.split !== false && !chosen.length) {
         const s = splitByGroups(code, info, names, main, defs);
         if (s) { keep({ split: "groups", made: s.made }); return s; }
+      }
+      // Trees for the whole only where they are worth what a step on one
+      // takes (I3040). Asked after the split: trees are also how a program
+      // whose parts want different ways shows.
+      if (ty === LIST && tree.name === "tree of List") {
+        tree = pickBy(stepOf);
+        if (tree === spec || generic(info, defs, code, tree)) continue types;
       }
       // Lists as arrays (C30d3b): alone, and only where every list the
       // program reaches can be one (listBoundary); otherwise each of the
