@@ -645,11 +645,47 @@ const stepsAt = (order: string, n: number): number => {
 // can outweigh them (flock's lists of birds are a column a field as arrays;
 // as written, its benchmark doesn't end in 200 s in place of a few).
 const FEWER = 4;
+// What a step takes where a row's are dearer, measured (C414's note: a match
+// and an append of 100 items took 26 and 8 times as long on a tree as on an
+// array). Without it satchel's Lists were trees for its `append`s alone, one
+// job in four at n², and packing took two to four times as long (I3040). Not
+// said of a Map's tree: counted twice as dear, routes' Set, asked for its
+// smallest item each turn, became a hash table, far slower.
+const STEP: Record<string, number> = { "tree of List": 10 };
+export const stepOf = (r: Representation): number => STEP[r.name] ?? 1;
+// Whether the entry reaches an `append` of a piece cut from a list (by
+// `take` or `drop`, there or named by a let just before): a list edited
+// inside, which may be long. An array's copy of it each turn then costs more
+// than any step on a tree (2,000 items put in the middle of a million:
+// 32 s against 0.7 in JavaScript), so there a
+// tree's steps count as an array's.
+function joinsCut(code: Code, entry: Id): boolean {
+  const { take, drop, append } = PRELUDE_DEFS;
+  const calls = (x: Id, ...defs: Id[]): boolean => {
+    const n = code.nodes[x], f = n && isCall(n) ? code.nodes[n.fn] : undefined;
+    return f?.kind === "ref" && defs.includes(f.target);
+  };
+  const seen = new Set<Id>([entry]);
+  for (const d of seen) {
+    for (const x of directRefs(code, d)) if (code.nodes[x]?.kind === "def") seen.add(x);
+    const ids = subtree(code, d), named = new Set<Id>();
+    for (const x of ids) {
+      const n = code.nodes[x], f = isCall(n) ? code.nodes[n.fn] : undefined;
+      if (isCall(n) && f?.kind === "lambda") f.params.forEach((p, i) => { if (n.args[i] && calls(n.args[i], take, drop)) named.add(p); });
+    }
+    const piece = (a: Id) => { const r = code.nodes[a]; return calls(a, take, drop) || (r?.kind === "ref" && named.has(r.target)); };
+    if (ids.some((x) => { const n = code.nodes[x]; return isCall(n) && calls(x, append) && n.args.some(piece); })) return true;
+  }
+  return false;
+}
+// `stepsEach`: how long a step of a row takes, one of an array's or a hash
+// table's as 1, where the row isn't as quick (STEP below). Two rows of the
+// same order are told apart by it, and one of a lower order is still taken.
 // `only`: one group of the type's uses (map-groups.ts, C358): the jobs
 // referred to at its sites, and the rest that aren't references (a match).
 // `found`: the jobs to choose by, each with whether it is in a loop, where
 // they were found another way (flow-groups.ts).
-export function choose(code: Code, entry: Id, reps: Representation[], prefer?: (r: Representation) => boolean, opaque: Iterable<Id> = [], measured?: Measured, only?: { jobs: ReadonlySet<string>; referred: ReadonlySet<string> }, found?: ReadonlyMap<string, boolean>): Choice {
+export function choose(code: Code, entry: Id, reps: Representation[], prefer?: (r: Representation) => boolean, opaque: Iterable<Id> = [], measured?: Measured, only?: { jobs: ReadonlySet<string>; referred: ReadonlySet<string> }, found?: ReadonlyMap<string, boolean>, stepsEach?: (r: Representation) => number): Choice {
   const jobs = found ? [...found.keys()] : uses(code, entry, reps, true, opaque).filter((j) => !only || only.jobs.has(j) || !only.referred.has(j));
   const spec = reps.find((r) => r.type === r.of && !Object.keys(r.impl).length)!;
   // Building a v onto a field taken out of another value costs v's
@@ -675,9 +711,11 @@ export function choose(code: Code, entry: Id, reps: Representation[], prefer?: (
   // filled, so on no more items than the loop put in it, and mostly far
   // fewer (a tally has a key for many updates). So at one order, what is
   // done in loops is compared before what is done once (I3017).
+  const stepOfRow = stepsEach && !joinsCut(code, entry) ? stepsEach : () => 1;
   const score = (r: Representation) => {
     const c = costs(r), looping = add(...jobs.filter((j) => inLoop.has(j)).map((j) => step(times(c[j]))));
-    return { jobs: add(looping, ...jobs.filter((j) => !inLoop.has(j)).map((j) => step(c[j]))), loop: looping, space: step(c.space) };
+    const k = stepOfRow(r), each = (x: Cost): Cost => (k === 1 ? x : x.map((n) => n * k));
+    return { jobs: each(add(looping, ...jobs.filter((j) => !inLoop.has(j)).map((j) => step(c[j])))), loop: each(looping), space: step(c.space) };
   };
   const took = new Map<Representation, number>();
   const costed = (r: Representation, j: string) => own(r, j) ?? onto(r, j) ?? own(spec, j);
