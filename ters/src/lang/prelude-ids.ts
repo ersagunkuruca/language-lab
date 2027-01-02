@@ -64,7 +64,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "hex of": "@eql9sok9cm4dmm6a541e48vb9d",
  "bytes of hex": "@367qg7p3tegl027lc95l3l9k18",
  "base64 of": "@ms9r2jm9h6hhtivmdh08e2npvj",
- "bytes of base64": "@1phh30fpc3tcip4tt8j9b9336p",
+ "bytes of base64": "@ndkj01n4uq0putq23ri9807v2m",
  "utf8 of": "@atapm06lljumhq92fumkvge5ps",
  "text of utf8": "@t9ggs0n7osdpnbqtgps9952ptl",
  "instant text": "@92cuhi7kh7uikbftkv4eamup0u",

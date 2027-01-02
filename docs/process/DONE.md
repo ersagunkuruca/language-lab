@@ -3944,3 +3944,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2076 | `show decimals` of a Float64 gives the digits of the number it exactly is, in whole numbers: 1e21 to 2 places was "999999999999999900000.00" (show-decimals.test.ts). | #4875 |
 | I2077 | A CSV row of one empty field is written `""`, so a last one reads back: it read as no row (json.test.ts, and the law of `csv printed`). | #4876 |
 | I2078 | `csv rows` keeps a carriage return that no line feed follows: `a\rb` read as `ab` (json.test.ts). | #4877 |
+| I2079 | `bytes of base64` takes `=` only as the last group's filling: `Zg==Zg==` read as 102, 6, 96 (bytes.test.ts). | #4878 |
