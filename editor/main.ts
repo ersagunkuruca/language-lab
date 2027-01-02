@@ -3282,7 +3282,9 @@ document.addEventListener("keydown", (e) => {
     // A hole or a literal is edited in place; anything else offers what
     // can be done to it: Change the function first for a call, Replace
     // with first for anything else.
-    if (edit) edit.focus();
+    // A value is selected whole, so what is typed next takes its place
+    // (I9105: 7 over 0.5 gave 70.5).
+    if (edit) { edit.focus(); if (edit.id === "f-lit") (edit as HTMLInputElement | HTMLTextAreaElement).select(); }
     else menuForSelected(isCall(doc.code.nodes[ui.selected]) ? "swap" : "replace");
     return;
   }

@@ -1054,6 +1054,9 @@ async function renameWithProgramOpen() {
   await p.locator(".blocks-wrap").focus();
   await p.keyboard.press("Enter");
   if ((await at()) !== "f-lit") errors.push(`${where}: Enter on a number leaves the cursor at ${JSON.stringify(await at())}`);
+  // Typed over, not in front of: 7 over 0.5 gave 70.5 (I9105).
+  const picked = await p.evaluate(() => { const e = document.activeElement as HTMLInputElement; return `${e.value.slice(e.selectionStart ?? 0, e.selectionEnd ?? 0)} of ${e.value}`; });
+  if (!/^(.+) of \1$/.test(picked)) errors.push(`${where}: Enter on a number selects ${picked}`);
   await p.close();
 }
 
