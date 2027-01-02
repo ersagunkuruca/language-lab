@@ -86,6 +86,8 @@ export interface Verdict {
   // Of an analyzer of plans, which doesn't check what ends: it calls itself
   // on nothing smaller, or calls one that does (see the cost of a call).
   grows?: true;
+  // What its arms that can't be followed to the end wait for (I2110).
+  waiting?: string[];
 }
 
 // A mode, as relate.ts asks for one: the ports known, and the functions
@@ -534,6 +536,13 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
     const t = plansOnly ? { ok: true } : terminates(key);
     if (!t.ok) v = { ...v, ends: false, loops: [...v.loops, `${def ? nm(def) : "a function"} calls itself on something that isn't smaller`] };
     if (growing.has(key)) v = { ...v, grows: true };
+    // An arm that waits doesn't give the value, so what reads it may search
+    // it without end (I2110): stuck in(xs, x), which puts x in its place in
+    // a list, was said to give the list for an x not known, and
+    // sum(stuck in([], x)) = 4 to end.
+    const { waiting, ...rest } = v;
+    v = rest;
+    if (!plansOnly && v.ends && waiting && !known.has("out")) v = { ...v, ends: false, loops: [`${def ? nm(def) : "a function"} waits: ${waiting.find((w) => w.startsWith("nothing")) ?? waiting[0]}`] };
     memo.set(key, v);
     if (low < depth) memoLow.set(key, low);
     else if (fixed) kept.m.set(kept.prefix + key, { v, graphs: reachable(key) });
@@ -710,7 +719,10 @@ export function analyzer(program: Code, names: Record<Id, string> = {}, { plansO
         if (!f.exclusive && out.some((v, i) => v.stuck.length > 0 && !f.branches![i].goals.some((g) => g.never))) answers.many = true;
         if (f.disjoint) answers.fail = true;
         if (f.exclusive) answers.fail = live.some((v) => v.answers.fail) || live.length < out.length;
+        // What an arm waits for; one that is fail() gives nothing to read.
+        const waiting = [...new Set(out.flatMap((v, i) => (!v.stuck.length ? v.waiting ?? [] : f.branches![i].goals.some((g) => g.never) ? [] : v.stuck)))];
         return forked({
+          ...(waiting.length ? { waiting } : {}),
           answers: live.length ? answers : CHECK,
           ends: out.every((v) => v.ends),
           loops: [...new Set(out.flatMap((v) => v.loops))],
