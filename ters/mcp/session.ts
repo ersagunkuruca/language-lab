@@ -22,7 +22,7 @@ import { root } from "../src/io.ts";
 import { infer, type Info } from "../src/lang/infer.ts";
 import { LIBRARY } from "../src/lang/library.ts";
 import { sameLines, storeTaken } from "../src/lang/modules.ts";
-import { base, baseNames, optionsWith, programModules, programStore } from "../src/lang/load.ts";
+import { base, baseNames, optionsWith, ownCode, programModules, programStore } from "../src/lang/load.ts";
 import type { Module } from "../src/lang/modules.ts";
 import { pinsOf, type Pins } from "../src/lang/signatures.ts";
 import { blocksOf, pieceText, type Blk, type Piece } from "../src/lang/render.ts";
@@ -35,7 +35,7 @@ import { nodeWorld } from "../src/lang/world.ts";
 import { runTests, savedFrom } from "../src/lang/tests.ts";
 import * as T from "../../editor/typed.ts";
 import { FALSE, RELEASE_V, S, SIGS, TRUE } from "../src/lang/std.ts";
-import { printSaved, readJsonFile, readSaved } from "../src/saved.ts";
+import { printSaved, ProgramFileError, readJsonFile, readSaved } from "../src/saved.ts";
 import { setDisplayNames } from "../../editor/typed.ts";
 import { addField, addParameter, addWay, deleteDefinition, nameClash, newDefinition, setLater, setWay, type Shape } from "../src/lang/toplevel.ts";
 import { readCase, readType, typeNames, type Build } from "./type-text.ts";
@@ -95,12 +95,12 @@ export class Session {
 
   constructor(path: string) {
     this.path = resolve(path);
-    if (!existsSync(this.path)) throw new Error(`no such program: ${path}`);
+    if (!existsSync(this.path)) throw new ProgramFileError(`no such program: ${path}`);
     if (statSync(this.path).isDirectory()) {
       this.title = basename(this.path);
       this.modules = programModules(this.path);
       this.store = programStore(this.path);
-      const mine = read<Code>(join(this.path, "code.json"), { nodes: {}, defs: [] });
+      const mine = ownCode(this.path);
       if (this.modules.length) this.under = base(merge(...this.modules.map((m) => m.code)));
       this.code = base(this.modules.length ? merge(...this.modules.map((m) => m.code), mine) : mine);
       this.names = read<Names>(join(this.path, "names.default.json"), {});
@@ -108,7 +108,7 @@ export class Session {
       this.pins = read<Pins>(join(this.path, "signatures.json"), {});
     } else {
       const r = fromFile(readFileSync(this.path, "utf8"), () => LIBRARY.code);
-      if ("error" in r) throw new Error(`can't open ${path}: ${r.error}`);
+      if ("error" in r) throw new ProgramFileError(`can't open ${path}: ${r.error}`);
       this.file = r.file;
       this.title = r.file.title;
       this.code = r.code;

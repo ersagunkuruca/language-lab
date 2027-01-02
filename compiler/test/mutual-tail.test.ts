@@ -76,7 +76,7 @@ test("functions calling each other last, one from two places, are one loop nativ
   ask("replace", { at: "pong", find: "□", text: "ping(n - 1, count + c - d, right, left, a, b)" });
   ask("define", { name: "main", kind: "function", params: ["arguments"] });
   ask("replace", { at: "main", find: "□", text: 'print(ping(first(read whole number(item at(arguments, 0, "10")), else 10), 0, "x", "y" ++ "z", 1, 2))' });
-  const exe = join(to, "native"), n = spawnSync(process.execPath, [lab, "native", dir, "-o", exe, "--keep"], { encoding: "utf8" });
+  const exe = join(to, "native"), n = spawnSync(process.execPath, [lab, "native", dir, "-o", exe], { encoding: "utf8" });
   assert.equal(n.status, 0, n.stderr);
   assert.match(readFileSync(`${exe}.c`, "utf8"), /goto lab_again;/);
   for (const rounds of ["0", "9", "1000"]) {

@@ -1,5 +1,5 @@
 // JavaScript printed from the core IR (C137c4, docs/design/targets/CORE-IR.md)
-// against the evaluator: ters compile --core and build-web --core, the pages
+// against the evaluator: ters compile and build-web, the pages
 // whose main lowers, for some, remainders and Int-keyed maps. The examples'
 // mains, a sweep, are core-js-examples.test.ts's; the pages are a sweep
 // here (T14): a slice per change, all of them with SWEEP=all.
@@ -58,10 +58,10 @@ function countsWaiting(): string {
 const spawn = (args: string[], cwd?: string): Promise<[string, string, number]> =>
   new Promise((done) => { execFile(process.execPath, args, { cwd, encoding: "utf8" }, (e, out, err) => done([out, err, e ? Number(e.code ?? 1) : 0])).stdin?.end(); });
 
-// ters compile --core (C137c5): a module that runs main in Node, printed
+// ters compile (C137c5): a module that runs main in Node, printed
 // from the core IR, says what ters run says, standard error and exit
 // code too.
-test("ters compile --core writes a module that runs main as ters run does", async () => {
+test("ters compile writes a module that runs main as ters run does", async () => {
   const lab = join(import.meta.dirname, "../../ters/cli/ters.ts"), wc = join(examples, "wc"), relations = join(examples, "relations");
   const dir = mkdtempSync(join(tmpdir(), "core-"));
   writeFileSync(join(dir, "a.txt"), "two words\nand three more\n");
@@ -72,9 +72,9 @@ test("ters compile --core writes a module that runs main as ters run does", asyn
   const args = ["-l", "a.txt", "nope"];
   const counts = countsWaiting();
   const [madeWc, madeRelations, page, wantWc, wantRelations, madeCounts, wantCounts] = await Promise.all([
-    run([lab, "compile", wc, "--core", "-o", "wc.mjs"]), run([lab, "compile", relations, "--core", "-o", "relations.mjs"]),
-    run([lab, "compile", unlowered(), "--core", "-o", "hole.mjs"]), run([lab, "run", wc, ...args]), run([lab, "run", relations]),
-    run([lab, "compile", counts, "--core", "-o", "counts.mjs"]), run([lab, "run", counts]),
+    run([lab, "compile", wc, "-o", "wc.mjs"]), run([lab, "compile", relations, "-o", "relations.mjs"]),
+    run([lab, "compile", unlowered(), "-o", "hole.mjs"]), run([lab, "run", wc, ...args]), run([lab, "run", relations]),
+    run([lab, "compile", counts, "-o", "counts.mjs"]), run([lab, "run", counts]),
   ]);
   // C181: waiting inside count, as ters run has it.
   assert.equal(madeCounts[2], 0, madeCounts[1]);
@@ -85,7 +85,7 @@ test("ters compile --core writes a module that runs main as ters run does", asyn
   assert.deepEqual(await run(["wc.mjs", ...args]), wantWc);
   assert.deepEqual(await run(["relations.mjs"]), wantRelations);
   assert.notEqual(page[2], 0);
-  assert.match(page[1], /isn't compiled through the core IR: .*has a hole/);
+  assert.match(page[1], /main doesn't compile to JavaScript: it has a hole/);
 });
 
 // Pages through the core IR (C137c8): the cells are the evaluator's
@@ -153,31 +153,27 @@ function handlersOf(v: Value, call: (f: Value, ...xs: Value[]) => Value): Value[
   return [...own, ...fromList(d.fields[2]).flatMap((c) => handlersOf(c, call))];
 }
 
-// ters build-web --core (C137c9): the page's script, printed from the core
-// IR, draws what compile.ts's page draws, in a fake document, and again
+// ters build-web (C137c9): the page's script, printed from the core IR,
+// draws in a fake document what the page opened with, and draws again
 // after each element with a click handler is clicked, in order.
-test("ters build-web --core writes a page that draws and reacts as ters build-web's", async () => {
+test("ters build-web writes a page that draws, and draws again after each click", async () => {
   const lab = join(import.meta.dirname, "../../ters/cli/ters.ts"), compass = join(examples, "compass");
   const dir = mkdtempSync(join(tmpdir(), "core-page-"));
-  const build = (flags: string[]) => spawn([lab, "build-web", compass, ...flags, "-o", join(dir, `${flags.length}.html`)]);
-  const page = ([, err, status]: [string, string, number], flags: string[]) => {
+  const page = ([, err, status]: [string, string, number]) => {
     assert.equal(status, 0, err);
-    const out = join(dir, `${flags.length}.html`);
     const body = new FakeEl("body");
-    runInNewContext(/<script>([\s\S]*)<\/script>/.exec(readFileSync(out, "utf8"))![1], { document: { ...fakeDoc(), body }, localStorage: undefined, console, requestAnimationFrame: () => 0, TextEncoder, TextDecoder });
+    runInNewContext(/<script>([\s\S]*)<\/script>/.exec(readFileSync(join(dir, "compass.html"), "utf8"))![1], { document: { ...fakeDoc(), body }, localStorage: undefined, console, requestAnimationFrame: () => 0, TextEncoder, TextDecoder });
     return body;
   };
   const clickable = (e: FakeEl): FakeEl[] => [...(e.listeners.has("click") ? [e] : []), ...e.kids.flatMap((k) => (k instanceof FakeEl ? clickable(k) : []))];
-  const [plain, core, waits] = await Promise.all([build([]), build(["--core"]), spawn([lab, "build-web", unlowered(), "--core", "-o", join(dir, "waits.html")])]);
-  const want = page(plain, []), got = page(core, ["--core"]);
-  assert.equal(got.html(), want.html());
-  const a = clickable(want), b = clickable(got);
-  assert.equal(b.length, a.length);
-  assert.ok(a.length >= 4, `${a.length} clickable`);
-  for (let i = 0; i < a.length; i++) { a[i].fire("click"); b[i].fire("click"); assert.equal(got.html(), want.html(), `after click ${i}`); }
+  const [built, waits] = await Promise.all([spawn([lab, "build-web", compass, "-o", join(dir, "compass.html")]), spawn([lab, "build-web", unlowered(), "-o", join(dir, "waits.html")])]);
+  const shown = page(built), seen = [shown.html()], buttons = clickable(shown);
+  assert.ok(buttons.length >= 4, `${buttons.length} clickable`);
+  for (const b of buttons) { b.fire("click"); seen.push(shown.html()); }
+  assert.ok(new Set(seen).size >= 4, seen.join("\n"));
   // One that doesn't lower says why.
   assert.equal(waits[2], 2);
-  assert.match(waits[1], /isn't compiled through the core IR: .*has a hole/);
+  assert.match(waits[1], /main doesn't compile to JavaScript: it has a hole/);
 });
 
 // for some(x => …) (C137c16): the evaluator's relational interpreter on a

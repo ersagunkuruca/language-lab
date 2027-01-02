@@ -85,7 +85,7 @@ test("ters run prints a main that is a value: lockstep-text's text", () => {
 test("ters refuses a program it can't run, and says why", () => {
   const r = node([lab, "run", join(import.meta.dirname, "../examples/queens"), "--main", "queens"]);
   assert.equal(r.code, 2);
-  assert.match(r.err, /queens can't be run from the command line: main takes the arguments|unhandled effect: Choice/);
+  assert.match(r.err, /queens can't be run from the command line: it gets the arguments as a List of Texts|unhandled effect: Choice/);
   assert.equal(node([lab, "run", join(dir, "nothing.json")]).code, 2);
 });
 
