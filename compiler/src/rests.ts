@@ -36,12 +36,13 @@
 // rest that runs once is as OCaml 5's continuations have it, which raise
 // Continuation_already_resumed (Sivaramakrishnan et al., PLDI 2021).
 
-import { children, freshId, isCall, copyNodes, dependenciesOfAll, subtree, type Code, type Id, type Node, type NodeOf } from "../../ters/src/model.ts";
+import { children, freshId, isBound, isCall, isUse, useKids, copyNodes, dependenciesOfAll, subtree, type Code, type Id, type Node, type NodeOf } from "../../ters/src/model.ts";
 import { infer, type Info } from "../../ters/src/lang/infer.ts";
 import { laterOps } from "../../ters/src/lang/later-ops.ts";
 import { BOOL, FALSE, RELEASE_V, S, SIGS, TRUE } from "../../ters/src/lang/std.ts";
 import { BUILTIN_EFFECTS, Subst, type Type } from "../../ters/src/lang/types.ts";
 import { makeNodes } from "../../ters/src/lang/make-nodes.ts";
+import { givenInOrder } from "../../ters/src/lang/ports.ts";
 import { caseGiver, copier, namesEffect, typesOf } from "./effect-code.ts";
 import { envSet } from "./zero-parts.ts";
 
@@ -258,7 +259,7 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
     const n = nodes[id];
     if (!n) return false;
     if (n.kind === "lambda") return false;
-    if (n.kind === "call" && !isCall(n)) return rowHasE(typeOf(orig.get(n.fn) ?? n.fn));
+    if (isUse(n)) return rowHasE(typeOf(orig.get(n.fn) ?? n.fn)) || useKids(n).some((x) => performs(x, orig));
     if (isCall(n)) {
       const f = nodes[n.fn];
       if (f?.kind === "lambda") return performs(f.body, orig) || n.args.some((a) => performs(a, orig));
@@ -303,7 +304,19 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
         });
       }, orig);
     }
-    if (!isCall(n)) throw new Left(`a relation that performs it (in ${curDef})`);
+    // A use's given ports are worked out first, in port order (SPEC §7.2b),
+    // so they may perform it, and so may the body of one that binds its
+    // found ports; what is solved can't (I2097).
+    if (isUse(n)) {
+      if (rowHasE(typeOf(orig.get(n.fn) ?? n.fn))) throw new Left(`a relation that performs it (in ${curDef})`);
+      const ports = givenInOrder({ nodes, defs }, n);
+      return args(ports.map((p) => n.given[p]), (vs) => {
+        const given = Object.fromEntries(ports.map((p, i) => [p, vs[i]]));
+        nodes[id] = (isBound(n) ? { ...n, given, body: cps(n.body, k, orig) } : { ...n, given }) as Node;
+        return isBound(n) ? id : k(id);
+      }, orig);
+    }
+    if (!isCall(n)) throw new Left(`a ${n.kind} that performs it (in ${curDef})`);
     const f = nodes[n.fn];
     // A let: its value, then its body.
     if (f?.kind === "lambda") return args(n.args, (vs) => call(lambda(f.params, cps(f.body, k, orig)), vs), orig);
@@ -452,7 +465,11 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
       nodes[id] = (n.kind === "match" ? { ...n, scrutinee: sc, otherwise } : { ...n, scrutinee: sc }) as Node;
       return id;
     }
-    if (n.kind === "call" && rowHasE(typeOf(orig.get(n.fn) ?? n.fn))) throw new Left("a relation that performs it");
+    if (isUse(n)) {
+      if (rowHasE(typeOf(orig.get(n.fn) ?? n.fn))) throw new Left("a relation that performs it");
+      const given = Object.fromEntries(Object.entries(n.given).map(([p, x]) => [p, plain(x, orig)]));
+      nodes[id] = (isBound(n) ? { ...n, given, body: plain(n.body, orig) } : { ...n, given }) as Node;
+    }
     return id;
   }
 

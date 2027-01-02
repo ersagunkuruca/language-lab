@@ -67,8 +67,8 @@ export async function compare(p: Program, SEED: number, only?: number[], holds =
   type Built = { code: typeof p.code; info: typeof p.info; names: typeof p.names };
   const engines = async (q: Built, tag: string, js = true, native = true, entry = false) => {
     const roots = pick.map((i) => (entry ? p.entries[i] : p.defs[i].def));
-    // JavaScript printed from the core IR (C137c), lowered as `ters compile
-    // --core` lowers it (`host`: the evaluator's builtins where the core IR
+    // JavaScript printed from the core IR (C137c), lowered as `ters
+    // compile` lowers it (`host`: the evaluator's builtins where the core IR
     // has none). What it can't run yet throws Unsupported, and isn't compared.
     if (js) {
     const hosted = lowerScalar(q.code, q.info, q.names, roots, { data: true, host: true });

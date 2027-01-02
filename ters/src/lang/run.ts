@@ -40,7 +40,7 @@ import { discharge } from "./ledger.ts";
 import * as Alg from "./algebraic.ts";
 import { hostLocale, hostZone } from "./text.ts";
 import { ARRAY_OPS, ASK_PERMISSION_OP, PERMISSIONS, ENV_OP, ENVIRONMENT, PAIR_V, TENSOR, TENSOR_V } from "./std-ids.ts";
-import { COMPUTE_ONLY, FILE_OPS, KEPT_FILES, LOCALE_V, MY_LOCALE_OP, MY_LATENCY_OP, MY_ZONE_OP, RELEASE_V, SETTINGS, WORLD_OPS, EXTENDED_V, ALGEBRAIC_V, ARRAY_TAG, ABORT, ABORT_OP, CELL_OPS, COMPARE, CONS, FALSE, HTML, IO, LOG, LOG_OP, CHECK_OP, NIL, NONE, NOW_OP, ORDER_V, RANDOM, RANDOM_OP, S, SET, SHOW_ANY, ORDERED, CASE_NAME, SOME, stdNames, TIME, TRUE, UNIT_V, VERDICT_V, WAIT, WAIT_OP, AWAIT, AWAIT_OP, START_TIMER_OP, TICKET_V } from "./std-ids.ts";
+import { COMPUTE_ONLY, FILE_OPS, KEPT_FILES, LOCALE_V, MY_LOCALE_OP, MY_LATENCY_OP, MY_ZONE_OP, RELEASE_V, SETTINGS, WORLD_OPS, EXTENDED_V, ALGEBRAIC_V, ARRAY_TAG, ABORT, ABORT_OP, CELL_OPS, COMPARE, CONS, FALSE, HTML, IO, LIST, LOG, LOG_OP, CHECK_OP, NIL, NONE, NOW_OP, ORDER_V, RANDOM, RANDOM_OP, S, SET, SHOW_ANY, ORDERED, CASE_NAME, SOME, stdNames, TIME, TRUE, UNIT_V, VERDICT_V, WAIT, WAIT_OP, AWAIT, AWAIT_OP, START_TIMER_OP, TICKET_V } from "./std-ids.ts";
 import { tupleVariant } from "./std-values.ts";
 import { ArrayView, sortedBy, type ArrayValue } from "./array-view.ts";
 import { floatText, shownImplementations, implementationsOf } from "./std-values.ts";
@@ -53,7 +53,7 @@ import * as T from "./text.ts";
 import { Cells, NoValue, Pending, nodeOf, pathValue } from "./cells.ts";
 import { seededGenerator, worldRandom, type Generator as RandomGenerator } from "./random.ts";
 import { fieldIndex, fieldPath, placePath, setPath } from "./records.ts";
-import { ARRAY, CELLS, CHOICE, DIVERGE, INT, NETWORK, NUMBER, Subst, WORLD, type Type } from "./types.ts";
+import { ARRAY, CELLS, CHOICE, DIVERGE, INT, NETWORK, NUMBER, showType, STRING, Subst, WORLD, type Type } from "./types.ts";
 import { reachedImplementing } from "./reached.ts";
 
 // A program's values and a page's budget (run-values.ts), as every runner's.
@@ -2144,6 +2144,15 @@ function leftover(t: Type, names: Names, hosted: Set<Id> = new Set()): string | 
 export function mainProblem(info: Info, def: Id, names: Names = {}, hosted: Set<Id> = new Set()): string | null {
   const t = info.typeOf.get(def);
   if (!t || t.t !== "fn" || t.params.length > 1) return "main takes the arguments (a list of texts), or nothing";
+  if (t.params.length) {
+    // Texts is what it gets: one that takes an Int was given the list and
+    // stopped inside the runtime (I3043).
+    const s = info.subst, z = s.zonk(t.params[0]), any = (x: Type): boolean => x.t === "var" && (s.arith.get(x.v) ?? "less") === "less" && !s.numbers.has(x.v);
+    if (!any(z) && !(z.t === "con" && z.id === LIST && (any(z.args[0]) || (z.args[0].t === "con" && z.args[0].id === STRING)))) {
+      const number = (x: Type) => x.t === "var" && !any(x), shown = number(z) ? "a number" : z.t === "con" && z.id === LIST && number(z.args[0]) ? "a list of numbers" : showType(z, names);
+      return `it gets the arguments as a List of Texts, and this one takes ${shown}. Take the list and read what you need from it, as in first(read whole number(item at(arguments, 0, "0")), else 0)`;
+    }
+  }
   return leftover(t, names, hosted);
 }
 

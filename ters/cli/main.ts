@@ -9,11 +9,19 @@ import { pathToFileURL } from "node:url";
 import { idsSeeded, nodesOfKindIn, merge, nodeEntries, nodeIds, nodeValues, parentLookup, withNodes, type Code, type Id } from "../src/model.ts";
 import type { Names } from "../src/presentation.ts";
 import { fromFile } from "../src/files.ts";
-import { conflictMarkersAt, markersMessage, parseSaved, printSaved, ProgramFileError } from "../src/saved.ts";
+import { conflictMarkersAt, markersMessage, parseSaved, printSaved, ProgramFileError, readJsonFile, readSaved } from "../src/saved.ts";
 // A program file that can't be read (git's conflict markers in it, I270)
-// is said as the reason, wherever it is read, not as a stack.
+// is said as the reason, wherever it is read, not as a stack. So is any
+// file or address a command was given and can't use (I3043).
+const unusable = (e: unknown): string | null => {
+  const x = e as { code?: string; path?: string; message?: string; cause?: { message?: string; code?: string } } | null;
+  const why = ({ ENOENT: "there's no such file or folder", EISDIR: "it is a folder, and a file is needed", ENOTDIR: "a part of the path is a file, not a folder", EACCES: "it isn't allowed", EPERM: "it isn't allowed", EROFS: "the disk is read-only", ENOSPC: "the disk is full" } as Record<string, string>)[x?.code ?? ""];
+  return why && x?.path ? `can't use ${x.path}: ${why}` : null;
+};
 for (const ev of ["uncaughtException", "unhandledRejection"] as const) process.on(ev, (e: unknown) => {
   if (e instanceof ProgramFileError) { process.stderr.write(`ters: ${e.message}\n`); process.exit(2); }
+  const why = unusable(e);
+  if (why) { process.stderr.write(`ters: ${why}\n`); process.exit(2); }
   console.error(e);
   process.exit(1);
 });
@@ -45,6 +53,7 @@ import { evaluatorCall, htmlText } from "../src/lang/html.ts";
 import { showType, STRING, type Type } from "../src/lang/types.ts";
 import { Lang } from "../src/lang/dsl.ts";
 import { HTML_V, S, SHOW_ANY } from "../src/lang/std.ts";
+import { FALSE } from "../src/lang/std-ids.ts";
 import { PRELUDE_DEFS } from "../src/lang/prelude-ids.ts";
 import { choose, representationsIn as declaredIn, type Representation } from "../src/lang/represent.ts";
 import { raisedText, withWorkedOutCosts } from "../src/lang/job-cost.ts";
@@ -242,6 +251,16 @@ if (!process.env.LAB_NO_LIBRARY_STORE && !process.env.TERS_KEEP_NOTHING) keepDec
 // definition where that is more than it declares (L247).
 function representationsIn(code: Code, info: Info, names: Names, defs: Id[]): Representation[] {
   return withWorkedOutCosts(code, info, declaredIn(code, info, names, defs), LIBRARY.reps);
+}
+
+// A program's type errors, each by the definition it is in.
+function errorLines(p: Program): string[] {
+  const up = parentLookup(p.code), defs = new Set(p.code.defs);
+  return p.info.errors.map((e) => {
+    let d: Id | undefined = e.id;
+    while (d !== undefined && !defs.has(d)) d = up(d);
+    return `${p.names[e.id] ?? (d && p.names[d]) ?? e.id}: ${e.message}`;
+  });
 }
 
 function load(path: string): Program {
@@ -528,13 +547,17 @@ function printingMain(q: { code: Code; info: Info; names: Names }, main: Id): { 
 // A program whose main takes the arguments and leaves open what they are,
 // `main(arguments) = print("a")`, with a main that gives it texts: nothing
 // compiled could tell what its list is of, and the build failed (I2039).
+// And one that never answers, `main() = abort("no")`, leaves open what it
+// gives: as an exit code, which it never comes to (I3043).
 function startOf(q: { code: Code; info: Info; names: Names }, main: Id): { q: { code: Code; info: Info; names: Names }; root: Id } {
   if (valueMain(q.info, main)) return printingMain(q, main);
   const open = (x: Type): boolean => x.t === "var" || (x.t === "con" && x.args.some(open));
   const t = q.info.typeOf.get(main), z = t && q.info.subst.zonk(t);
-  if (z?.t !== "fn" || z.params.length !== 1 || !open(z.params[0])) return { q, root: main };
-  const k = new Lang(q.code), root = k.def(`${q.names[main] ?? "main"} given texts`);
-  k.define(root, k.fn(["arguments"], (xs) => k.call(main, k.call(PRELUDE_DEFS.map, xs, k.fn(["t"], (x) => k.call(S.concat, x, k.lit("")))))));
+  if (z?.t !== "fn" || z.params.length > 1) return { q, root: main };
+  const takes = z.params.length === 1 && open(z.params[0]), never = z.ret.t === "var";
+  if (!takes && !never) return { q, root: main };
+  const k = new Lang(q.code), root = k.def(`${q.names[main] ?? "main"} given texts`), given = (...xs: Id[]) => (never ? k.if(k.x(FALSE), k.int(0), k.call(main, ...xs)) : k.call(main, ...xs));
+  k.define(root, !z.params.length ? k.thunk(() => given()) : k.fn(["arguments"], (xs) => given(takes ? k.call(PRELUDE_DEFS.map, xs, k.fn(["t"], (x) => k.call(S.concat, x, k.lit("")))) : xs)));
   const code = { nodes: withNodes(q.code.nodes, k.code.nodes), defs: [...q.code.defs, ...k.code.defs] }, names = { ...q.names, ...k.names };
   return { q: { code, info: infer(code, names, undefined, q.info.options), names }, root };
 }
@@ -543,7 +566,7 @@ function startOf(q: { code: Code; info: Info; names: Names }, main: Id): { q: { 
 let staticPage = false;
 function entry(p: Program, name: string, web = false): Id {
   const errors = p.info.errors;
-  if (errors.length) fail(`${p.title} has ${errors.length} error${errors.length === 1 ? "" : "s"}:\n${errors.map((e) => `  ${p.names[e.id] ?? e.id}: ${e.message}`).join("\n")}`);
+  if (errors.length) fail(`${p.title} has ${errors.length} error${errors.length === 1 ? "" : "s"}:\n${errorLines(p).map((l) => `  ${l}`).join("\n")}`);
   const def = p.own.find((d) => p.names[d] === name);
   if (!def) fail(`${p.title} has no definition named ${name}`);
   if (!web && !pageProblem(p.info, def, p.names)) { staticPage = true; return def; }
@@ -598,7 +621,7 @@ if (allowAt >= 0) { allow = (argv[allowAt + 1] ?? fail("--allow needs a list, su
 // (L186), such as a compiled program writes with TERS_LOG set (C172a).
 const replayAt = argv.indexOf("--replay");
 let replay: LogEntry[] | null = null;
-if (replayAt >= 0) { replay = readLog(readFileSync(argv[replayAt + 1] ?? fail("--replay needs a log file"), "utf8")); argv.splice(replayAt, 2); }
+if (replayAt >= 0) { const log = readFileSync(argv[replayAt + 1] ?? fail("--replay needs a log file"), "utf8"); try { replay = readLog(log); } catch { fail(`${argv[replayAt + 1]} isn't a log of a run, as TERS_LOG=log.json writes one`); } argv.splice(replayAt, 2); }
 // A replay checks each write against the log and does none, but the
 // lines a run prints to stderr are still printed, as the run printed them.
 const replayed = (log: LogEntry[]): World => {
@@ -633,6 +656,7 @@ if (command === "conflicts") {
 }
 if (command === "git-diff" || command === "git-setup") {
   const { gitDiff, gitSetup } = await import("./git-diff.ts");
+  if (command === "git-diff" && path === undefined) fail("git-diff takes what git gives its diff driver: a path, then each version's file, hash and mode (ters git-setup sets it up)");
   process.stdout.write(command === "git-diff" ? await gitDiff([path, ...rest].filter((x): x is string => x !== undefined)) : gitSetup() + "\n");
   process.exit(0);
 }
@@ -645,6 +669,8 @@ if (command === "diff" || command === "merge") {
     if (marked !== null) fail(markersMessage(f, marked));
     try { return parseSaved(text); } catch { fail(`${f} isn't JSON`); }
   };
+  // A side that isn't there is nothing to git; a path that isn't is a slip.
+  for (const f of command === "merge" ? rest.slice(0, 2) : rest[0] && !path.startsWith("-") && !rest.some((a) => a === "--from" || a === "--to") ? [path, rest[0]] : []) if (!existsSync(f)) fail(`no such ${command === "merge" ? "file" : "program"}: ${f}`);
   if (command === "diff") {
     // A program against a git revision (E255b, DIFF.md): `--from REV`, and
     // `--to REV` (else the working tree). With no program, every program
@@ -742,7 +768,7 @@ if (command === "fetch") {
   const url = rest[0];
   if (!path || !url) fail("fetch needs a program folder and a module's URL or path");
   const get = async (u: string): Promise<string | null> => {
-    if (/^https?:\/\//.test(u)) { const r = await fetch(u); return r.ok ? await r.text() : null; }
+    if (/^https?:\/\//.test(u)) { const r = await fetch(u).catch((e: Error & { cause?: Error }) => fail(`can't fetch ${u}: ${e.cause?.message ?? e.message}`)); return r.ok ? await r.text() : null; }
     return existsSync(u) ? readFileSync(u, "utf8") : null;
   };
   const text = (await get(url)) ?? fail(`nothing at ${url}`);
@@ -771,7 +797,9 @@ if (command === "broken") {
   const [name, n, ...why] = rest.filter((a, i, xs) => a !== "--key" && xs[i - 1] !== "--key");
   const ki = rest.indexOf("--key");
   if (!path || !name || !n || !why.length) fail("broken needs a module file, a name, a version number and a reason");
-  const m = parseSaved<Module>(readFileSync(path, "utf8"));
+  if (existsSync(path) && statSync(path).isDirectory()) fail(`${path} is a folder; broken takes a module file, as ters publish writes one`);
+  const m = readSaved(readJsonFile<Module>(path, readFileSync(path, "utf8")));
+  if (!m?.code || !m.names) fail(`${path} isn't a module`);
   const lineages = m.lineages ?? {};
   const l = Object.keys(lineages).find((x) => lineages[x].some((v) => m.names[v] === name)) ?? fail(`${path} has no lineage named ${name}`);
   const v = lineages[l][Number(n) - 1] ?? fail(`${name} has ${lineages[l].length} version${lineages[l].length === 1 ? "" : "s"}`);
@@ -787,10 +815,16 @@ if (!command || command === "help" || command === "--help" || !path) {
   process.exit(command && command !== "help" && command !== "--help" ? 2 : 0);
 }
 
+// A flag these commands don't know is a slip, not something to leave out:
+// `--Main f` compiled main (I3043).
+const FLAGS: Record<string, string[]> = { compile: [], native: [], wasi: [], check: [], "build-web": [], "build-app": [], "build-native-app": ["--ios", "--macos", "--windows"], hosts: ["--c", "--android"], test: ["--fresh", "--compiled"], qasm: ["--bits", "--unroll"] };
+const strange = FLAGS[command] && rest.find((a, i) => a.startsWith("-") && a !== "-o" && rest[i - 1] !== "-o" && rest[i - 1] !== "--bits" && rest[i - 1] !== "--unroll" && !FLAGS[command].includes(a));
+if (strange) fail(`${command} has no ${strange}${FLAGS[command].length ? `; it has ${FLAGS[command].join(", ")}` : ""}. ters help lists every command's`);
+
 // The host's answers to the program's own effects (FOREIGN.md, L69a):
 // hosts/js.js beside the program, if it has one.
 const hostFile = existsSync(path) && statSync(path).isDirectory() ? join(path, "hosts", "js.js") : "";
-const hosts: Hosts | undefined = hostFile && existsSync(hostFile) ? (await import(pathToFileURL(resolve(hostFile)).href)).default : undefined;
+const hosts: Hosts | undefined = hostFile && existsSync(hostFile) ? (await import(pathToFileURL(resolve(hostFile)).href).catch((e: Error) => fail(`${hostFile} doesn't load: ${e.message}`))).default : undefined;
 // Each `supports(f)` answered for this command's platform and folded
 // (supports.ts, L234): hosts/c.c for ters native, it or hosts/android.java
 // (its methods named as c.c's functions) for the native app, nothing
@@ -990,7 +1024,7 @@ switch (command) {
       const { q, root } = staticPage ? { q: p, root: main } : startOf(p, main);
       const lowered = lowerCore(q.code, q.info, q.names, [root]);
       const why = lowered.refused.get(root);
-      if (why) fail(`${p.names[main] ?? "main"} isn't compiled through the core IR: it ${why}`);
+      if (why) fail(`${p.names[main] ?? "main"} doesn't compile to JavaScript: it ${why}`);
       const here = (f: string) => resolve(import.meta.dirname, f).replaceAll("\\", "/");
       // Its hosts/js.js, bundled in or imported from beside the program (C137d5).
       const host = pageHost ? { file: inCheckout ? pathToFileURL(pageHost).href : pageHost, ops: hostOpsOf(p.code, p.names) } : undefined;
@@ -1031,6 +1065,7 @@ switch (command) {
       try { c = emitC(lowered, { main: root, hosts }).c; } catch (e) { fail((e as Error).message); }
       if (outputKeyed) keepOutput(outputKeyed, { text: c });
     }
+    mkdirSync(dirname(out), { recursive: true });
     writeFileSync(`${out}.c`, c);
     // On Windows (C296) MinGW-w64's gcc or llvm-mingw's: one .exe with
     // nothing beside it (-static), threads that reserve a large stack as
@@ -1078,7 +1113,7 @@ switch (command) {
     if (keptOut?.bytes) bytes = keptOut.bytes;
     else {
       const { lowered, root } = nativeLowered(main, true, false, from);
-      if (!lowered.funcs.some((f) => f.def === root && !f.inner)) fail(`main isn't in WebAssembly: ${lowered.refused.get(root as never) ?? "it isn't lowered"}`);
+      if (!lowered.funcs.some((f) => f.def === root && !f.inner)) fail(`main isn't in WebAssembly: it ${lowered.refused.get(root as never) ?? "isn't lowered"}`);
       let m: ReturnType<typeof emitWasm>;
       try { m = emitWasm(lowered, { wasi: true, main: root }); } catch (e) { fail((e as Error).message); }
       bytes = m.bytes;
@@ -1171,6 +1206,7 @@ switch (command) {
     // s1), compiled or not, so the evaluator plays what is compiled (C197).
     const p = defined < 0 ? represented(loaded, named, true, false, true) : loaded, def = named;
     // Checked as written: stored, its blocks may be arrays (C196).
+    if (loaded.info.errors.length) fail(`${loaded.title} has errors; ters check lists them`);
     const problem = audioProblem(loaded.info, def, loaded.names);
     if (problem) fail(`${mainName} can't be a sound: ${problem}`);
     const option = (flag: string) => { const at = rest.indexOf(flag); if (at < 0) return undefined; const v = rest[at + 1] ?? fail(`${flag} needs a value`); rest.splice(at, 2); return v; };
@@ -1267,7 +1303,7 @@ switch (command) {
     break;
   }
   case "check": {
-    for (const e of p.info.errors) console.log(`error  ${p.names[e.id] ?? e.id}: ${e.message}`);
+    for (const l of errorLines(p)) console.log(`error  ${l}`);
     // A part read that is always 0, a wrong grade (GRADES.md, L43e).
     const wrongGrades = p.info.errors.length ? [] : gradeMistakes(p.code, p.info, p.own);
     for (const g of wrongGrades) console.log(`error  ${p.names[g.def] ?? g.def}: ${g.message}`);
@@ -1350,6 +1386,7 @@ switch (command) {
     if (!statSync(path).isDirectory()) fail(`${command} takes a program folder, whose modules folder holds what it uses`);
     const store0 = programStore(path);
     const modules = [...programModules(path), ...(store0 ? [store0] : [])];
+    if (!existsSync(join(path, "code.json"))) fail(`${path} has no program in it (no code.json)`);
     const own = parseSaved<Code>(readFileSync(join(path, "code.json"), "utf8"));
     let r: ReturnType<typeof upgradeOwn>;
     // What the modules' authors say in their logs (L114a): a used version
@@ -1395,7 +1432,7 @@ switch (command) {
     }
     const code = base(merge(...modules.map((m) => m.code), r.own));
     const info = infer(code, p.names, undefined, p.options as Options);
-    if (info.errors.length) fail(`after the ${command}, ${info.errors.length} error${info.errors.length === 1 ? "" : "s"}:\n${info.errors.map((e) => `  ${p.names[e.id] ?? e.id}: ${e.message}`).join("\n")}\nnothing written`);
+    if (info.errors.length) fail(`after the ${command}, ${info.errors.length} error${info.errors.length === 1 ? "" : "s"}:\n${info.errorLines(p).map((l) => `  ${l}`).join("\n")}\nnothing written`);
     const file = join(path, "examples.json");
     const saved = existsSync(file) ? savedFrom(JSON.parse(readFileSync(file, "utf8"))) : {};
     const failed = runTests(code, info, p.names, own.defs, saved, { world: nodeWorld(), hosts }).filter((t) => t.error || t.failures.length);
@@ -1432,7 +1469,7 @@ switch (command) {
     // Accepted answers first, then saved inputs (examples.json, the editor's Run), then small values.
     const file = join(path, "examples.json");
     const saved = existsSync(file) && statSync(path).isDirectory() ? savedFrom(JSON.parse(readFileSync(file, "utf8"))) : {};
-    for (const e of p.info.errors) console.log(`error  ${p.names[e.id] ?? e.id}: ${e.message}`);
+    for (const l of errorLines(p)) console.log(`error  ${l}`);
     // A test whose key is kept isn't run again (T7c).
     const keys = p.info.errors.length ? new Map<Id, string>() : resultKeys(p.code, p.info, p.own, saved, evaluatorHash());
     const kept = rest.includes("--fresh") ? {} : readKept();
