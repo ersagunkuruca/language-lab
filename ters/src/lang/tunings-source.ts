@@ -136,31 +136,34 @@ export function buildTunings(pre: Module, nums: Module): Module {
     { variant: CONS, names: ["word", "rest"], body: ([w]) => w },
   ]);
   // A pitch line's value in cents: cents when it has a point, else a ratio
-  // a/b, or a whole number a (a/1).
+  // a/b, or a whole number a (a/1). A ratio with a part that isn't above 0
+  // is no pitch (I2084): it read as 0 cents.
+  const above0 = (word: Id) => k.let("part", k.call(TEXT_OPS.readNumber, word), (v) => k.if(k.call(S.less, k.lit(0), v), v, k.call(S.fail)));
   const sclValue = k.def("scala value");
   k.define(sclValue, k.fn(["word"], (w) => k.if(k.call(lib("contains text"), w, k.lit(".")), k.call(TEXT_OPS.readNumber, w),
     k.match(k.call(TEXT_OPS.split, w, k.lit("/")), [
       { variant: CONS, names: ["top", "rest"], body: ([top, rest]) => k.match(rest, [
-        { variant: NIL, names: [], body: () => k.call(cents, k.lit(1), k.call(TEXT_OPS.readNumber, top)) },
-        { variant: CONS, names: ["bottom", "more"], body: ([bot]) => k.call(cents, k.call(TEXT_OPS.readNumber, bot), k.call(TEXT_OPS.readNumber, top)) },
+        { variant: NIL, names: [], body: () => k.call(cents, k.lit(1), above0(top)) },
+        { variant: CONS, names: ["bottom", "more"], body: ([bot]) => k.call(cents, above0(bot), above0(top)) },
       ]) },
     ], k.call(S.fail)))));
 
   // A Scala .scl file: lines starting with ! are comments, then a
   // description, the number of pitches, and the pitches, the last of them
-  // the period. No answer for a file that isn't one.
+  // the period. No answer for a file that isn't one, or has fewer pitches
+  // than it says (I2084).
   const scala = k.def("scala tuning");
   k.define(scala, k.fn(["file", "tonic"], (file, tonic) =>
     k.let("lines", k.call(keep, k.call(TEXT_OPS.split, file, k.lit("\n")), k.fn(["line"], (l) => k.call(S.not, k.call(startsWith, l, k.lit("!"))))), (ls) =>
       k.match(ls, [
         { variant: CONS, names: ["description", "rest"], body: ([desc, rest]) => k.match(rest, [
           { variant: CONS, names: ["count line", "pitch lines"], body: ([cl, pls]) =>
-            k.let("values", k.call(map, k.call(lib("take"), pls, wholeOf(k.call(TEXT_OPS.readNumber, firstWord(cl)))), k.fn(["line"], (l) => k.call(sclValue, firstWord(l)))), (vs) =>
-              k.let("count", k.call(length, vs), (n) => k.if(i.less(n, k.int(1)), k.call(S.fail),
+            k.let("pitches", wholeOf(k.call(TEXT_OPS.readNumber, firstWord(cl))), (said) => k.let("values", k.call(map, k.call(lib("take"), pls, said), k.fn(["line"], (l) => k.call(sclValue, firstWord(l)))), (vs) =>
+              k.let("count", k.call(length, vs), (n) => k.if(k.call(S.or, i.less(n, k.int(1)), i.less(n, said)), k.call(S.fail),
                 k.call(TV, k.call(TEXT_OPS.joinAll, k.call(words, desc), k.lit(" ")), tonic,
                   k.call(CONS, k.lit(0), k.call(lib("take"), vs, k.call(INT_OPS.sub, n, k.int(1)))),
                   k.call(itemAt, vs, k.call(INT_OPS.sub, n, k.int(1)), k.lit(1200)),
-                  NIL)))) },
+                  NIL))))) },
         ], k.call(S.fail)) },
       ], k.call(S.fail)))));
 

@@ -84,4 +84,11 @@ for (const way of ["evaluator", "core"] as const) {
     // No names: a step is named by its place.
     assert.equal(reading(nearest(t, 261.6 * 1.5)).name, "4");
   });
+
+  // Both read as tunings: a file cut short, and a ratio over 0 as 0 cents.
+  test(`a file with fewer pitches than it says, or an impossible ratio, is no Scala file (I2084, ${way})`, () => {
+    const answered = (file: string): boolean => { try { both("scala tuning")[way](file, 440); return true; } catch { return false; } };
+    assert.ok(answered("d\n2\n3/2\n2/1") && answered("d\n1\n3/2 a fifth\nmore"));
+    for (const bad of ["d\n3\n3/2\n2/1", "d\n2\n3/2", "d\n1\n2/0", "d\n2\n-3/2\n2/1", "d\n1\n0", "d\n0\n", "d\nx\n2/1", ""]) assert.ok(!answered(bad), JSON.stringify(bad));
+  });
 }

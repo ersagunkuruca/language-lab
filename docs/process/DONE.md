@@ -3949,3 +3949,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2081 | `round` of a Float64 just above −½ is 0: it was −1 (rounding.test.ts). | #4880 |
 | I2082 | `json read` stops on `01`, `+1`, `.5` and `1.`, which JSON doesn't have (json-spelled.test.ts). | #4881 |
 | I2083 | `tensor of` and `reshaped` stop on a length below 0: −1 × −1 took one item (tensors.test.ts). | #4882 |
+| I2084 | `scala tuning` has no answer for a file with fewer pitches than it says, or a ratio with a part that isn't above 0 (tunings.test.ts). | #4883 |
