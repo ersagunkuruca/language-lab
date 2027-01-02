@@ -1104,7 +1104,7 @@ export function buildNumbers(pre: Module): Module {
     [intRow]: "Nat stored as an Int: its meaning is natural, and each job is Int's own. One of the ways the compiler may store Nat, and the one it picks unless a program's own is cheaper.",
     [trigX]: "How Fixed does Trig: CORDIC and series, all in Ints, so the same bits on every machine. Found by its type, so not offered: sin is.",
     [F32.def]: "A 32-bit float (IEEE 754 binary32), what a GPU computes in. The same + − · ÷ < work on it, each step rounded to the nearest Float32, so a Float32 program gives the same answer on the CPU, compiled and on a GPU. A literal is rounded once from its digits. Make one from a Float64 with as float32; its case is private, which keeps every value a Float32.",
-    [asG]: "The Float32 nearest a Float64 (ties to even). Past 3.4 · 10³⁸ it overflows, an Abort.",
+    [asG]: "The Float32 nearest a Float64 (ties to even). Past 3.4 · 10³⁸ it overflows, which stops the program as any overflow does.",
     [gF]: "A Float32 as the Float64 it is, exactly.",
     [asF64]: "A number as a Float64 (a 64-bit float, what most machines compute in): as float64 of 0.1 is the Float64 nearest 0.1, settled before the program runs, so the sum of 0.1 and 0.2 at it is 0.30000000000000004 as on any machine. It gives a Float64 back as it is. An Int, a fraction, a Fixed and a Float32 each have an as float64 of their own.",
     [sqrtG]: "√x for Float32, rounded once, as a GPU's correctly rounded square root gives; no answer below 0.",
