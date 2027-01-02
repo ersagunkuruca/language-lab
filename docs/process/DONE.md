@@ -4010,3 +4010,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2102 | `show exactly`, which `json printed` writes a number with (I2087), is a helper of the library and no longer offered to programs (std.ts NOT_OFFERED; reference.test.ts). | #4934 |
 | I2103 | Something called that is no function and has no name is told "this is Int, not a function", not "this function is Int, not a function" (mistakes.test.ts). | #4935 |
 | I2104 | A test that `read float32` run backwards gives the text `show` writes: its rule in relate.ts was needed and no test held it (rounding.test.ts). | #4939 |
+| I2105 | The search has one table of the 28 library functions it has its own rule for, in place of a test at the head of each that looked its function up by hand (relate.ts, 38 lines less). Same answers, order and endings on 1,396 random questions. | #4947 |
