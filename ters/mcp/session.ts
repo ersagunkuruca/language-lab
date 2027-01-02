@@ -250,7 +250,7 @@ export class Session {
     if (!library) return mine.join("\n") || "(none)";
     const lib = pick(LIBRARY.code.defs.filter((d) => !LIBRARY.hidden?.has(d) && this.allNames[d]));
     // The builtins too (range, floor, …): typed by their signatures.
-    const builtins = pick(Object.keys(SIGS).filter((b) => this.code.nodes[b] && this.allNames[b] && !/^builtin\.(int\.|arith\.)/.test(b)));
+    const builtins = pick(Object.keys(SIGS).filter((b) => this.code.nodes[b] && !LIBRARY.hidden.has(b) && this.allNames[b] && !/^builtin\.(int\.|arith\.)/.test(b)));
     const sig = (b: Id) => `${this.name(b)} : ${showType(this.info.subst.zonk(SIGS[b](this.info.subst)), this.allNames)}`;
     // A name several library definitions share (for each on a List and on
     // a Cell) lists each with its id, so one can be named (I230).

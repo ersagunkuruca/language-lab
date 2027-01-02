@@ -6,6 +6,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { offered, reference, SECTIONS } from "../library/reference.ts";
 import { LIBRARY } from "../src/lang/library.ts";
+import { Lang } from "../src/lang/dsl.ts";
+import { fillings, infer } from "../src/lang/infer.ts";
+import { base, baseNames, checkOptions } from "../src/lang/load.ts";
+import { S } from "../src/lang/std.ts";
 
 test("everything offered has a plain note and one place in LIBRARY.md", () => {
   const placed = SECTIONS.flatMap((s) => s.ids);
@@ -17,4 +21,14 @@ test("everything offered has a plain note and one place in LIBRARY.md", () => {
 
 test("LIBRARY.md is up to date (node library/reference.ts)", () => {
   assert.equal(readFileSync(new URL("../../docs/language/LIBRARY.md", import.meta.url), "utf8"), reference());
+});
+
+test("a builtin only the library uses isn't offered to a program (I2102)", () => {
+  const k = new Lang(LIBRARY.code), f = k.def("f"), body = k.hole();
+  k.define(f, k.fn(["x"], () => k.call(S.concat, body, k.call(S.show, k.lit(1)))));
+  const code = base(k.code), info = infer(code, baseNames(k.names), undefined, checkOptions);
+  const offers = fillings(code, info, body).flatMap((o) => ("target" in o ? [o.target] : []));
+  assert.ok(offers.includes(S.show));
+  assert.ok(!offers.includes(S.showExact));
+  assert.ok(!offered().includes(S.showExact));
 });
