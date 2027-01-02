@@ -82,6 +82,7 @@ import { testInWorker, type Testing } from "./testAsk.ts";
 import { exampleHere, forgetExample, readExamples } from "./exampleFiles.ts";
 import { digest } from "../ters/src/hash.ts";
 import { isOld, keyOf, oldCurrent, programOf, readKept, takeOld, type Kept } from "./keptPrograms.ts";
+import { unsound } from "../ters/src/sound.ts";
 import { join, looseOf, newLoose, split, type Drafts } from "./drafts.ts";
 // One window per graph: the program and the definition shown.
 const viewKey = () => `${doc.program}/${ui.def}`;
@@ -307,21 +308,40 @@ let docs: Record<Program, Doc> = {};
 // read or wrote it.
 const written = new Map<Program, { doc: Doc; text: string; made?: number }>();
 const heldAtLoad: [Id, Pins[Id]][] = [];
+// Programs kept here that can't be opened, and what opening said of any.
+const unread = new Map<Program, { title: string; why: string; text: string }>(), said: string[] = [];
 let doc: Doc = EMBED ? initialFor(ASKED.get("program") ?? "numbers") : initial();
 // What was open when the page was left: a reload opens it again (QA 11-15 Q5).
 let reopen: { def: Id; tabs: Id[] } | null = null;
 if (!EMBED) try {
   takeOld<Doc>(localStorage, keepable, copyOf);
-  // Programs that have left the picker (the old data-type algebra) are
-  // dropped, and so are untyped ones saved before one world.
+  // Each on its own (I4077): one that can't be read is left as it is, and
+  // listed in the Program tab.
   for (const [k, { text, kept }] of readKept<Doc>(localStorage)) {
-    if (!kept || !keepable(k, kept.doc)) continue;
-    const today = onToday(kept.doc), d = isExample(k) ? whole(today) : today;
-    if (!d) continue;
-    docs[k] = d;
-    written.set(k, { doc: d, text, made: kept.made });
-    heldAtLoad.push(...Object.entries(kept.held ?? {}));
+    if (kept?.doc && !worth(kept.doc)) continue;
+    const d = readProgram(kept), mine = k.startsWith(MINE);
+    const ready = typeof d === "string" ? null : mine ? d : isExample(k) ? whole(d) : null;
+    if (ready) {
+      docs[k] = ready;
+      written.set(k, { doc: ready, text, made: kept!.made });
+      heldAtLoad.push(...Object.entries(kept!.held ?? {}));
+      continue;
+    }
+    // Your edits to an example that has gone, or that now lacks what they
+    // name, are a program of your own, kept at the first save.
+    const at = mine ? k : `${MINE}${digest([k, text]).slice(0, 26)}`;
+    if (typeof d === "string") {
+      if (!mine) moveKept(k, at, text);
+      const named = /"title":("(?:[^"\\]|\\.)*")/.exec(text);
+      unread.set(at, { title: titleOf({ program: k, ...kept?.doc, ...(named ? { title: JSON.parse(named[1]) } : {}) } as Doc), why: d, text });
+    } else {
+      docs[at] = { ...d, program: at, title: `${titleOf(d)} (2)` };
+      written.set(k, { doc: d, text });
+      heldAtLoad.push(...Object.entries(kept!.held ?? {}));
+      said.push(`${titleOf(d)} changed since your edits: they are kept in ${titleOf(docs[at])}.`);
+    }
   }
+  if (unread.size) said.push(`Can't read ${[...unread.values()].map((u) => u.title).join(", ")}: kept, and listed in the Program tab.`);
   const open = JSON.parse(localStorage.getItem(OPEN) ?? "null");
   const current = open?.program ?? oldCurrent(localStorage);
   if (current) doc = docs[current] ?? (isExample(current) ? initialFor(current) : doc);
@@ -344,6 +364,20 @@ if (!EMBED && isExample(ASKED.get("program") ?? "")) doc = docs[ASKED.get("progr
 // An example as shipped isn't kept: it opens from the page again (I160:
 // opening every example one after another filled the store, 5 MB).
 function keepable(k: Program, d: Doc | undefined): boolean { return !!d?.typed && (k.startsWith(MINE) || (isExample(k) && !!d.edited)); }
+function worth(d: Doc): boolean { return !!d.typed && (d.program?.startsWith(MINE) || !!d.edited); }
+// One as it was kept, on today's library; or why it can't be opened.
+function readProgram(r: Kept<Doc> | null): Doc | string {
+  try {
+    if (!r?.doc) return "it isn't whole";
+    const obj = <T extends object>(x: T | undefined): T => (x && typeof x === "object" && !Array.isArray(x) ? x : ({} as T));
+    const d = r.doc, code = readSaved(d.code), wrong = unsound(code, baseOf(d));
+    return wrong ?? onToday({ ...d, code, names: { short: obj(d.names?.short), descriptive: obj(d.names?.descriptive) }, comments: obj(d.comments), hints: obj(d.hints), layout: { ...obj(d.layout), known: obj(d.layout?.known) } });
+  } catch (e) { return e instanceof Error ? e.message : String(e); }
+}
+function moveKept(from: Program, to: Program, text: string) {
+  localStorage.removeItem(keyOf(from));
+  try { localStorage.setItem(keyOf(to), text); } catch { localStorage.setItem(keyOf(from), text); }
+}
 // The same program changed on both sides: kept as another of your own, the
 // same one whichever tab keeps it.
 function copyOf(d: Doc, from: string): Doc { return { ...d, program: `${MINE}${digest([d.program, from]).slice(0, 26)}`, title: `${titleOf(d)} (2)` }; }
@@ -462,7 +496,7 @@ const ui: UI = {
   text: "blocks",
   fit: "fit",
   touched: [],
-  note: READONLY ? "Read-only: Run's inputs change, the code doesn't. Open in the editor to change it." : EMBED ? OPENING : `${OPENING} Run lets you run any function backwards.`,
+  note: READONLY ? "Read-only: Run's inputs change, the code doesn't. Open in the editor to change it." : EMBED ? OPENING : said.length ? said.join(" ") : `${OPENING} Run lets you run any function backwards.`,
   mode: null,
   query: "",
   refused: false,
@@ -517,7 +551,7 @@ function keepUndo(list = undo) {
 const cold = new WeakSet<Doc>();
 // The program just deleted, until the next edit or switch: Undo brings it
 // back, so a delete needs no "are you sure".
-let deleted: Doc | null = null;
+let deleted: (() => void) | null = null;
 // Change the function (or Replace with) makes the function (or the part) a
 // hole, then the palette fills it: one change, so one Undo. The fill that comes right after takes the
 // place of the hole's step in the undo list.
@@ -653,9 +687,10 @@ function takeOther(key: string | null): boolean {
   if (text === null) { delete docs[k]; written.delete(k); asleep.delete(k); changes.forget(k); return true; }
   let r: Kept<Doc> | null = null;
   try { r = JSON.parse(text); } catch { /* not one of ours */ }
-  if (!r || !keepable(k, r.doc)) return false;
-  // As read, without the library: put on it when opened, as one left is.
-  docs[k] = r.doc;
+  const d = r && keepable(k, r.doc) ? readProgram(r) : null;
+  if (!r || !d || typeof d === "string") return false;
+  // Without the library: put on it when opened, as one left is.
+  r.doc = docs[k] = kept(d);
   written.set(k, { doc: r.doc, text, made: r.made });
   asleep.add(k);
   changes.sleep(k);
@@ -773,15 +808,19 @@ function newProgram() {
 
 const slug = (s: string) => s.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "program";
 
-function saveFile() {
-  const text = toFile({ title: titleOf(doc), typed: true, code: prog(), drafts: draftsOf(doc), names: doc.names.short, descriptive: doc.names.descriptive, comments: doc.comments, layout: doc.layout, examples: doc.examples ?? {}, signatures: doc.signatures ?? {}, ...(doc.modules ? { modules: doc.modules } : {}), ...(doc.store ? { store: doc.store } : {}) }, baseFor(doc.typed));
+function download(text: string, title: string): string {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  a.download = `${slug(titleOf(doc))}.json`;
+  a.download = `${slug(title)}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return a.download;
+}
+
+function saveFile() {
+  const text = toFile({ title: titleOf(doc), typed: true, code: prog(), drafts: draftsOf(doc), names: doc.names.short, descriptive: doc.names.descriptive, comments: doc.comments, layout: doc.layout, examples: doc.examples ?? {}, signatures: doc.signatures ?? {}, ...(doc.modules ? { modules: doc.modules } : {}), ...(doc.store ? { store: doc.store } : {}) }, baseFor(doc.typed));
+  ui.note = `Saved ${download(text, titleOf(doc))}`;
   ui.touched = [];
-  ui.note = `Saved ${a.download}`;
   render();
 }
 
@@ -853,17 +892,15 @@ function deleteProgram() {
   delete docs[doc.program];
   doc = woken(EXAMPLES[0][0]) ?? initialFor(EXAMPLES[0][0]);
   showProgram();
-  deleted = was;
+  deleted = () => { docs[was.program] = was; switchProgram(was.program); ui.note = `Restored ${gone}`; };
   ui.note = `Deleted ${gone} · Undo brings it back`;
   render();
 }
 
 function undeleteProgram() {
-  const d = deleted;
-  if (!d) return;
-  docs[d.program] = d;
-  switchProgram(d.program);
-  ui.note = `Restored ${titleOf(d)}`;
+  const back = deleted;
+  deleted = null;
+  back?.();
   render();
 }
 
@@ -1043,7 +1080,7 @@ const FILE_WORDS: Record<string, string> = {
   "comments.json": "the comments", "layout.json": "the layout", "examples.json": "the example values",
 };
 function travel(from: Doc[], to: Doc[], label: string) {
-  if (from === undo && !from.length && deleted) return undeleteProgram();
+  if (from === undo && deleted) return undeleteProgram();
   const d = from.pop();
   if (!d) return;
   // Redo opens what the change now undone was made in, wherever Undo was
@@ -1956,6 +1993,10 @@ function programPanel(): HTMLElement {
     h("button", { class: "btn", type: "button", "data-act": "save-file", title: "One file with the code, names, comments and layout. Every edit is also kept in this browser as you go." }, "Save file"),
     h("button", { class: "btn", type: "button", "data-act": "embed-link", title: "A link for an iframe on another page: the open definition's blocks and Run" }, "Copy embed link"),
     mine ? h("button", { class: "btn danger", type: "button", "data-act": "delete-program" }, "Delete") : null));
+  if (unread.size) out.append(head("Can't be read", { tip: "Kept in this browser as they are. Save data writes one to a file." }),
+    ...[...unread].map(([k, u]) => h("div", { class: "acts" }, h("p", { class: "hint", title: u.why }, u.title),
+      h("button", { class: "btn", type: "button", "data-act": "save-unread", "data-program": k }, "Save data"),
+      h("button", { class: "btn danger", type: "button", "data-act": "delete-unread", "data-program": k }, "Delete"))));
   // The program's comment, as a definition has one: what it is, and whose
   // code or ideas it uses, links as links.
   // The modules it brought from its file, and their newer versions (E254).
@@ -2906,14 +2947,19 @@ function render() {
       ui.refused = true;
       return render();
     }
-    document.getElementById("app")!.replaceChildren(
-      h("header", { class: "bar" }, h("div", { class: "controls" },
-        seg("program", doc.program, [...EXAMPLES, ...Object.values({ ...docs, [doc.program]: doc }).filter((d) => d.program.startsWith(MINE)).map((d): [string, string] => [d.program, titleOf(d)])]),
-        h("div", { class: "seg history" },
-          h("button", { type: "button", "data-act": "undo", disabled: !undo.length && !deleted }, "Undo"),
-          h("button", { type: "button", "data-act": "reset", disabled: !isExample(doc.program) }, "Reset")))),
-      h("p", { class: "status refused", role: "status" }, `The editor failed to draw this program (${e instanceof Error ? e.message : String(e)}). It's a bug in the editor, not your program: Undo, Reset to the example, or open another program.`));
+    undrawn(`The editor failed to draw this program (${e instanceof Error ? e.message : String(e)}). It's a bug in the editor, not your program: Undo, Reset to the example, or open another program.`);
   }
+}
+
+// A program that can't be shown: what to do, and the way to the others.
+function undrawn(why: string) {
+  document.getElementById("app")!.replaceChildren(
+    h("header", { class: "bar" }, h("div", { class: "controls" },
+      seg("program", doc.program, [...EXAMPLES, ...Object.values({ ...docs, [doc.program]: doc }).filter((d) => d.program.startsWith(MINE)).map((d): [string, string] => [d.program, titleOf(d)])]),
+      h("div", { class: "seg history" },
+        h("button", { type: "button", "data-act": "undo", disabled: !undo.length && !deleted }, "Undo"),
+        h("button", { type: "button", "data-act": "reset", disabled: !isExample(doc.program) }, "Reset")))),
+    h("p", { class: "status refused", role: "status" }, why));
 }
 
 const SCROLLERS = [".graph-wrap", ".p-text .body", ".blocks-wrap", ".side", ".nav-list"];
@@ -2929,7 +2975,7 @@ function draw() {
   const info = typesOf();
   // Its whole check under way in the worker (E319g): drawn when it's back.
   if (!info && checkingWhole === doc.code) { app.replaceChildren(h("p", { class: "status" }, `Checking ${titleOf(doc)}…`)); return; }
-  if (!info) { app.replaceChildren(h("p", { class: "status refused" }, "This program can't be type-checked. Undo, or Reset to the example.")); return; }
+  if (!info) return undrawn("This program can't be type-checked. Undo, Reset to the example, or open another program.");
   T.setDisplayNames(p.names);
   drawnMarks = choiceMarks(choicesNow());
   const later = graphLater && !EMBED;
@@ -3250,6 +3296,17 @@ document.addEventListener("click", (e) => {
     if (a === "paste") return pasteIntoSelected();
     if (a === "open-file") return openFile();
     if (a === "stop-search") return stopSearch();
+    if (a === "save-unread" || a === "delete-unread") {
+      const k = act.dataset.program!, u = unread.get(k)!;
+      if (a === "save-unread") ui.note = `Saved ${download(u.text, u.title)}`;
+      else {
+        localStorage.removeItem(keyOf(k));
+        unread.delete(k);
+        deleted = () => { localStorage.setItem(keyOf(k), u.text); unread.set(k, u); ui.note = `Restored ${u.title}`; };
+        ui.note = `Deleted ${u.title} · Undo brings it back`;
+      }
+      return render();
+    }
     if (a === "save-file") {
       // A program still called Untitled n is asked for a title first, once:
       // its title names the file (I235: untitled-1.json, without asking).
