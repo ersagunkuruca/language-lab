@@ -3982,3 +3982,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2096 | A number written where a Nat goes no longer makes later edits refused: the kept check holds on to which numbers are literals (check-cache.test.ts). | #4914 |
 | I2097 | What a backwards run is given may perform an effect answered later in compiled code too, in port order (rests-pass.test.ts). | #4916 |
 | I2098 | Compiled JavaScript refuses, as C does, a handler outside a search that may drop the rest from inside it, where it gave a wrong answer (with-state-compiled-2.test.ts). | #4917 |
+| I2100 | An effect performed inside a function is performed at each call in compiled code, where the value around it uses nothing of the function: hoist.ts took an operation for a data case and moved it out (rests-pass.test.ts). | #4918 |
