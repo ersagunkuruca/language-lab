@@ -7,8 +7,9 @@ import { join } from "node:path";
 import { root } from "../src/io.ts";
 import { infer, type Info } from "../src/lang/infer.ts";
 import { CheckCache } from "../src/lang/check-cache.ts";
-import { LIBRARY } from "../src/lang/library.ts";
-import { base, checkOptions, loadProgram } from "../src/lang/load.ts";
+import { LIBRARY, NAT_V } from "../src/lang/library.ts";
+import { Lang } from "../src/lang/dsl.ts";
+import { base, baseNames, checkOptions, loadProgram } from "../src/lang/load.ts";
 import { OverMap, showIn } from "../src/lang/types.ts";
 import { subtree, type Code, type Id, type Node, copyNodes, nodeEntries, withNodes } from "../src/model.ts";
 import type { Names } from "../src/presentation.ts";
@@ -265,4 +266,19 @@ test("a call's check is kept only while what its callee calls always has an answ
     says.push(!!kept.answered?.has(call));
   }
   assert.deepEqual(says, [true, false, true]);
+});
+
+// I2096: a number written where a Nat goes is one only a literal asks for
+// (L249b), and a group kept forgot that: right when written, the
+// definition was refused two checks later, as was every edit after it.
+test("a number written for a Nat is still one when its group is kept twice", () => {
+  const k = new Lang();
+  const a = k.def("a"), b = k.def("b");
+  k.define(a, k.fn(["z"], (z) => k.match(k.lit(3), [{ variant: NAT_V.zero, names: [], body: () => k.lit(0) }, { variant: NAT_V.succ, names: ["pred"], body: () => k.x(z) }])));
+  k.define(b, k.lit(1));
+  const code = base(k.code), names = baseNames(k.names), cache = new CheckCache(), opts = { ...checkOptions, cache };
+  for (let i = 0; i < 4; i++) {
+    const edited = { ...code, nodes: withNodes(code.nodes, Object.fromEntries(Object.values(k.code.nodes).filter((n) => n.kind === "lit" && n.value === 1).map((n) => [n.id, { ...n, value: i + 5 } as Node]))) };
+    assert.deepEqual(infer(edited, names, undefined, opts).errors.map((e) => e.message), [], `check ${i}`);
+  }
 });

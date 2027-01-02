@@ -556,6 +556,7 @@ function commit(next: Partial<Doc>, touched: string[], note: string) {
   // or more) is told when an edit changes the choice.
   const stored = next.code && next.code !== doc.code ? storedNow(true) : null;
   const before = doc.code, ms = fileModules(doc);
+  if (next.code) T.settle(next.code);
   doc = { ...doc, ...next, edited: true };
   // Which of its modules' lineages each new use follows (I9049).
   if (ms.length && next.code && !next.store) {
