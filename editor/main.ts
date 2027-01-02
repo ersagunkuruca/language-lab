@@ -23,7 +23,7 @@ import { renderLet } from "../ters/src/render/letseq.ts";
 import { renderNested } from "../ters/src/render/nested.ts";
 import { renderSexpr } from "../ters/src/render/sexpr.ts";
 import { Namer } from "../ters/src/render/namer.ts";
-import { BOOL, CHECK, CONS, SOME, TRUE } from "../ters/src/lang/std.ts";
+import { BOOL, CHECK, CONS, FALSE, SOME, TRUE } from "../ters/src/lang/std.ts";
 import { readSaved } from "../ters/src/saved.ts";
 import { CHOICE, DIVERGE, WORLD, showIn, type Type } from "../ters/src/lang/types.ts";
 import { renderBlocks, type Blk, type Shape } from "../ters/src/lang/render.ts";
@@ -1289,6 +1289,8 @@ function kindLabel(id: Id): string {
   if (n.kind === "def") return "Definition";
   if (isCall(n)) return node(n.fn)?.kind === "lambda" ? "Let" : implementationOps(doc.code, n.fn) ? "Implementation" : "Step (call)";
   if (n.kind === "field" && isOperation(doc.code, id)) return "Operation";
+  // A match on a Bool is written as an if, and called one (I4054).
+  if (n.kind === "match" && n.arms.length === 2 && n.arms.every((a) => [TRUE, FALSE].includes((node(a) as NodeOf<"arm">).variant))) return "If";
   return ({ lit: "Literal", ref: "Reference", lambda: "Function", hole: "Hole", builtin: "Builtin", match: "Match", fold: "Fold", arm: "Arm", variant: "Case", field: "Field", solve: "Solve" } as Record<string, string>)[n.kind] ?? n.kind;
 }
 
