@@ -18,7 +18,7 @@ import { Lang } from "../../ters/src/lang/dsl.ts";
 import { base, baseNames, checkOptions } from "../../ters/src/lang/load.ts";
 import { Aborted, makeRunner, runProgram } from "../../ters/src/lang/run.ts";
 import { nodeWorld } from "../../ters/src/lang/world.ts";
-import { ABORT_OP, S } from "../../ters/src/lang/std.ts";
+import { ABORT_OP, COMPARE, ORDER_V, S } from "../../ters/src/lang/std.ts";
 import { B } from "../../ters/src/prelude.ts";
 import type { Id } from "../../ters/src/model.ts";
 import { lowerScalar } from "../src/scalar.ts";
@@ -166,6 +166,12 @@ for (const [what, tooBig] of BIG) test(`an overflow nothing uses never stops: ev
     ["carried then shown", (big) => k.call(S.show, k.call(B.mul, k.call(B.add, big, big), k.lit(2)))],
     // Handed to the host as the answer: a use there too (C156).
     ["returned", (big) => big],
+    // Compared inside a list (I2095): compiled code said two too big are
+    // equal. A list apart before it never reads it.
+    ["compared in a list", (big) => k.if(k.equal(k.list(k.lit(1), big), k.list(k.lit(1), k.call(B.mul, big, k.lit(2)))), k.lit(1), k.lit(2))],
+    ["a list compared with itself", (big) => k.let("xs", k.list(big), (xs) => k.if(k.equal(xs, xs), k.lit(1), k.lit(2)))],
+    ["ordered in a list", (big) => k.match(k.call(COMPARE, k.list(big), k.list(k.lit(1))), [{ variant: ORDER_V.before, names: [], body: () => k.lit(1) }, { variant: ORDER_V.same, names: [], body: () => k.lit(2) }, { variant: ORDER_V.after, names: [], body: () => k.lit(3) }])],
+    ["in a list apart before it", (big) => k.if(k.equal(k.list(k.lit(1), big), k.list(k.lit(2), big)), k.lit(1), k.lit(2))],
   ];
   const defs = cases.map(([name, f]): [string, Id] => {
     const d = k.def(name);
@@ -177,7 +183,7 @@ for (const [what, tooBig] of BIG) test(`an overflow nothing uses never stops: ev
   const r = makeRunner(code, info, { print: () => {}, names });
   const evaluated = defs.map(([, d]) => said(() => { for (const v of r.call(r.value(d), 1e10)) return v; }));
   const OVER = "stops: the answer is too big for a Float64 (overflow)";
-  assert.deepEqual(evaluated, ["5", OVER, OVER, OVER, OVER, OVER]);
+  assert.deepEqual(evaluated, ["5", OVER, OVER, OVER, OVER, OVER, OVER, OVER, OVER, "2"]);
   const lowered = lowerScalar(code, info, names, defs.map(([, d]) => d), { data: true });
   const w = (await instantiate(emitWasm(lowered))) as unknown as Record<string, (x: number) => unknown>;
   const wasm = defs.map(([, d]) => { const f = lowered.funcs.find((g) => g.def === d)!; return said(() => { let v = w[f.name](1e10); if (f.partial) { const [x, st] = v as [unknown, number]; if (st !== 0) return undefined; v = x; } return f.result === "text" ? fromText(w as never, v) : v; }); });
