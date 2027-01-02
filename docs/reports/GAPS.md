@@ -7741,6 +7741,51 @@ estimate weighs as if the tally were full. The fact it lacks is that a job
 under a test that its value is smaller than a written number takes a step
 or so. No other program here has that shape, so it isn't built.
 
+*Mini, Sheet and Distances against plain lists, after I3040* (2 January; least
+of 5, one worker, plain lists held):
+
+| program | | arrays | plain | loss |
+|---|---|---|---|---|
+| mini 8,000 | native | 0.38 s | 0.22 s | 1.7x |
+| | JS | 0.62 s | 0.41 s | 1.5x |
+| distances | native | 1.78 s | 1.63 s | 1.1x |
+| | JS | 2.93 s | 1.75 s | 1.7x |
+| sheet, 3,000 rows | native | 0.18 s | 0.16 s | 1.1x |
+| | JS | 0.43 s | 0.35 s | 1.2x |
+
+*Why measuring misses them.* Plain lists are weighed, but each job counts as
+its order and not as what it takes. With C414's nanoseconds for each job times
+the measured counts, the estimate does put plain lists first for these three,
+by 1.6 to 3.3 times. But it also does for Pond (2.3), Related posts (1.7) and
+Flock (1.4), which are 6, 6 and 38 times slower with plain lists in
+JavaScript, and by 2.6 for Fit, 2 times slower. What later passes make of an array (positions in place of
+rests, a column a field, writing in place) isn't in any job's cost. So no
+correction to the estimate, and no count, tells these apart: only timing both
+ways would.
+
+*What the arrays spend*, by hand, in JavaScript, each alone (noisy, tests ran
+beside it):
+
+- A new array has room before and behind its items, three times their number.
+  Made just as long as they are: Mini about 10%.
+- An array grown at its end is copied into one of twice the length, filled
+  with zeros first. Grown by the engine's own `push`: Distances about 7%.
+- A counted loop asks at each item whether the list is an array and where its
+  items are. Asked once before the loop: Distances about 10%. Writing an array
+  another shares can move its items, so this needs a proof that the loop
+  doesn't.
+- `tokens from` in Mini walks the characters by taking the rest, a new view
+  for each. Walked by position: about 7%. Natively the views are 2.4 of the
+  12.6 million cells it makes.
+
+No one of them closes either gap. The first two were built and dropped the same
+day. Least of 14 runs in turn, by processor time: arrays made as long as their
+items took 5% off Mini and nothing off Distances; with room kept in front, and
+the end left to `push`, 2% and 5%. And each costs somewhere else. Without room
+in front, one item put before a short array took about a third longer, and
+300,000 before one of 100,000 up to twice as long. Grown by the engine, a short
+array with an item put behind it held a third more memory. So the room stays.
+
 **Two larger losses turned up that aren't about the choice.**
 
 **DS1. An array shared once keeps a record of every later change

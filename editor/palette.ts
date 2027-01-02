@@ -119,9 +119,10 @@ export function palette(host: PaletteHost) {
   // (I4053). Found by what it is called, it is read as if typed.
   const SPELLED: Record<string, string[]> = {
     "[□]": ["[", "list", "array", "new list"],
+    "[]": ["empty", "empty list"],
     "□ ≠ □": ["≠", "!=", "not equal", "different"],
   };
-  const SPELLED_AS: Record<string, string> = { "[□]": "a list, its items between the brackets", "□ ≠ □": "not equal" };
+  const SPELLED_AS: Record<string, string> = { "[□]": "a list, its items between the brackets", "[]": "a list of nothing", "□ ≠ □": "not equal" };
   const spelled = (q: string) => Object.keys(SPELLED).find((t) => SPELLED[t].some((w) => w === q || (q.length > 3 && w.startsWith(q))));
 
   // What fits a hole, once per check of the code: the right-click menu and
@@ -227,7 +228,12 @@ export function palette(host: PaletteHost) {
         if (finding !== at) return;
         if (doc() !== was || (ui.selected !== hole && !document.getElementById(field))) { finding = null; return; }
         next ??= T.fillingsInPieces(doc().code, info, hole);
-        const done = next();
+        // Several pieces a task, for 12 ms: a page waits 4 ms or more between
+        // timers set one from the other, and with some 75 pieces that was a
+        // sixth of the wait for the list (I4057).
+        const from = performance.now();
+        let done = next();
+        while (!done && performance.now() - from < 12) done = next();
         if (!done) { setTimeout(go, 0); return; }
         finding = null;
         let m = fitting.get(info);
@@ -385,7 +391,7 @@ export function palette(host: PaletteHost) {
     } else if (value) {
       const b = h("button", { class: "opt", type: "button" }, h("span", { class: "opt-l" }, written!), h("span", { class: "opt-d" }, typed?.ok ? "this, written out" : reading?.ok ? `what ${names[cell!]} holds` : SPELLED_AS[bySign!]));
       b.addEventListener("click", runValue);
-      list.append(h("div", { class: "pal-g" }, typed?.ok ? "the value typed" : reading?.ok ? "in scope" : bySign === "[□]" ? "literals" : "calls"), b);
+      list.append(h("div", { class: "pal-g" }, typed?.ok ? "the value typed" : reading?.ok ? "in scope" : bySign!.startsWith("[") ? "literals" : "calls"), b);
     }
     let group = "";
     for (const x of shown.slice(0, cap)) {

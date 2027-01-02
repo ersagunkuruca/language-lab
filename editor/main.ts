@@ -477,6 +477,8 @@ function keepUndo() {
   const c: Doc = { ...d, code: { nodes: d.code.nodes, defs: d.code.defs } };
   const at = openWith.get(d);
   if (at) openWith.set(c, at);
+  const made = madeIn.get(d);
+  if (made) madeIn.set(c, made);
   const types = heldWith.get(d);
   if (types) heldWith.set(c, types);
   cold.add(c);
@@ -496,8 +498,9 @@ let wrapping: { hole: Id; kept: Code; info: T.Info; graph: boolean } | null = nu
 
 // The definition open at each version, so Undo and Redo go back to it
 // (E193): Undo of + New definition to the one open before, Redo to the
-// new one.
-const openWith = new WeakMap<Doc, Id>();
+// new one. By the version before a change, the one open before it; by the
+// version after, the one it was made in.
+const openWith = new WeakMap<Doc, Id>(), madeIn = new WeakMap<Doc, Id>();
 // And the types held at each (holdType), so they come back with it (I4034).
 const heldWith = new WeakMap<Doc, Pins>();
 // The one open before an edit's own step changed it (applyT's `then`).
@@ -559,6 +562,7 @@ function commit(next: Partial<Doc>, touched: string[], note: string) {
     const store = storeTaken(doc.store ?? null, ms, doc.code, before, () => ownOf(doc.code, baseOf(doc)));
     if (store && store !== doc.store) doc = { ...doc, store };
   }
+  madeIn.set(doc, ui.def);
   ui.touched = touched;
   ui.note = note;
   if (stored && (stored.stored.size || stored.ways.size)) { const changed = storageChanges(stored); if (changed) ui.note = `${note} ${changed}`; }
@@ -950,10 +954,18 @@ function travel(from: Doc[], to: Doc[], label: string) {
   if (from === undo && !from.length && deleted) return undeleteProgram();
   const d = from.pop();
   if (!d) return;
-  openWith.set(doc, ui.def);
+  // Redo opens what the change now undone was made in, wherever Undo was
+  // pressed (I9104). A version replaced without an edit has lost it: what
+  // Undo opens is where that change was made, but for a new definition.
+  if (from === undo && !madeIn.has(doc)) madeIn.set(doc, openWith.get(d) ?? ui.def);
+  if (from === redo && !openWith.has(doc)) openWith.set(doc, madeIn.get(d) ?? ui.def);
   heldWith.set(doc, held);
   to.push(doc);
-  const changed = files().filter((f) => !(f.same ? f.same(d, doc) : f.get(d) === f.get(doc))).map((f) => f.name);
+  // A first edit drops names no node has any more (applyT): no name changed.
+  const a = doc, named = (id: Id) => a.code.nodes[id] || d.code.nodes[id];
+  const sameNames = (x: Names, y: Names) => [...Object.keys(x), ...Object.keys(y)].every((id) => x[id] === y[id] || !named(id));
+  const same = (f: ReturnType<typeof files>[number]) => f.name === "names.short.json" ? sameNames(a.names.short, d.names.short) : f.name === "names.descriptive.json" ? sameNames(a.names.descriptive, d.names.descriptive) : f.same ? f.same(d, a) : f.get(d) === f.get(a);
+  const changed = files().filter((f) => !same(f)).map((f) => f.name);
   doc = d;
   held = heldWith.get(d) ?? held;
   // A filling undone leaves its hole selected, to fill again (I4042).
@@ -963,7 +975,7 @@ function travel(from: Doc[], to: Doc[], label: string) {
     while (up && !doc.code.nodes[up]) up = parentAt(left, up)?.parent;
     ui.selected = up && doc.code.nodes[up].kind === "hole" ? up : null;
   }
-  const was = openWith.get(d);
+  const was = (from === undo ? openWith : madeIn).get(d);
   if (was && doc.code.nodes[was] && was !== ui.def) { ui.def = was; ui.selected = null; }
   if (!doc.code.nodes[ui.def] || doc.loose?.[ui.def]) ui.def = doc.loose?.[ui.def] ?? startDef();
   ui.touched = changed;
@@ -1317,7 +1329,7 @@ const openChoice = (id: Id) => {
 // drawn again when it answers (E319k).
 const whereRunsOf = whereRuns({ code: () => doc.code, names: () => pres().names, pins: () => heldPins?.all ?? doc.signatures ?? NO_PINS, render: () => renderSide() });
 const { implementButton, makeNamed, newDefinitionForm, pick, row, runTop, structurePanel, words } = structure({
-  doc: () => doc, ui, applyT: (e, then, place, pins) => applyT(e, then, place, pins), render: () => render(), toFill: () => toFill(), topT: (i, r) => topT(i, r), defBody: (d) => defBody(d), defNamed: (n) => defNamed(n),
+  doc: () => doc, ui, applyT: (e, then, place, pins) => applyT(e, then, place, pins), render: () => render(), toFill: () => toFill(), onePane: () => onePane(), topT: (i, r) => topT(i, r), defBody: (d) => defBody(d), defNamed: (n) => defNamed(n),
   ownDefs: () => ownDefs(), typeText: (t, n) => typeText(t, n), pinRow, textField, seg,
   whereRuns: (d) => whereRunsOf(d),
 });
@@ -3282,7 +3294,9 @@ document.addEventListener("keydown", (e) => {
     // A hole or a literal is edited in place; anything else offers what
     // can be done to it: Change the function first for a call, Replace
     // with first for anything else.
-    if (edit) edit.focus();
+    // A value is selected whole, so what is typed next takes its place
+    // (I9105: 7 over 0.5 gave 70.5).
+    if (edit) { edit.focus(); if (edit.id === "f-lit") (edit as HTMLInputElement | HTMLTextAreaElement).select(); }
     else menuForSelected(isCall(doc.code.nodes[ui.selected]) ? "swap" : "replace");
     return;
   }

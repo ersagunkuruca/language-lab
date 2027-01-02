@@ -43,6 +43,10 @@ const programs: Program[] = [
   { want: "", stops: true, effects: Y, defs: [["again", ["f"], "f(unit) + f(unit)"], gen], main: "print(show(handle gen(1); yield(item) with rest → item + again(rest)))", passed: true },
   // Called in a function made in the case, which map runs twice.
   { want: "", stops: true, effects: Y, defs: [gen], main: "print(show(handle gen(1); yield(item) with rest → sum(map([1, 2], (x) => x + rest(unit)))))", passed: true },
+  // `and` and `or` perform their second side only when the first asks for
+  // it (I2094): it was performed always.
+  { want: "(false, true) [1, 3]\n", effects: [["Note", "note(n: Int) returns Int, later"]], defs: [["noted", ["act"], "handle act()\n  note(n) with rest →\n    r = rest(n)\n    (r.first, cons(n, r.second))\n  done(v) → (v, [])"]], main: "{ r = noted(() => (note(1) = 2 and note(2) = 2, note(3) = 3 or note(4) = 4)); print(show(r.first) ++ \" \" ++ show(r.second)) }", passed: true },
+  { want: "(true, false) [1, 2, 3, 4]\n", effects: [["Note", "note(n: Int) returns Int, later"]], defs: [["noted", ["act"], "handle act()\n  note(n) with rest →\n    r = rest(n)\n    (r.first, cons(n, r.second))\n  done(v) → (v, [])"]], main: "{ r = noted(() => (note(1) = 1 and note(2) = 2, note(3) = 1 or note(4) = 1)); print(show(r.first) ++ \" \" ++ show(r.second)) }", passed: true },
 ];
 
 const runWasi = (dir: string, wasm: string) => {
@@ -73,7 +77,7 @@ test("effects whose cases keep the rest run as plain code, each rest a closure, 
     const js = join(dir, "..", "p.mjs");
     const cj = spawnSync(process.execPath, [lab, "compile", dir, "-o", js], { encoding: "utf8", env });
     assert.equal(cj.status, 0, cj.stderr);
-    assert.equal(/rests: (Yield|Ask) passed/.test(cj.stderr), p.passed, `${p.main}\n${cj.stderr}`);
+    assert.equal(/rests: (Yield|Ask|Note) passed/.test(cj.stderr), p.passed, `${p.main}\n${cj.stderr}`);
     const jr = spawnSync(process.execPath, [js], { encoding: "utf8" });
     assert.equal(jr.stdout, p.want, `${p.main}\n${jr.stderr}`);
     twice(jr.stderr, "JavaScript");

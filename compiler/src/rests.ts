@@ -310,6 +310,20 @@ function passed(code: Code, info: Info, names: Names, roots: Id[], e: Id): { cod
     const i = isOp(n.fn);
     if (i >= 0) return args(n.args, (vs) => { const cs = casesRefs(); return call(cs[i], [...vs, asFn(k)]); }, orig);
     if (f?.kind !== "ref") throw new Left(`a function computed where it is performed (in ${curDef})`);
+    // `and` and `or` run their second side only when the first asks for it
+    // (SPEC §5.1): an if, so what the second performs isn't performed
+    // otherwise (I2094).
+    if ((f.target === S.and || f.target === S.or) && performs(n.args[1], orig)) {
+      const or = f.target === S.or;
+      return cps(n.args[0], (v) => let_("rest", asFn(k), (j) => {
+        const end = (v2: Id) => call(ref(j), [v2]);
+        const yes = freshId(), no = freshId(), out = freshId();
+        nodes[yes] = { id: yes, kind: "arm", variant: TRUE, binds: [], results: [], body: or ? end(ref(TRUE)) : cps(n.args[1], end, orig) } as Node;
+        nodes[no] = { id: no, kind: "arm", variant: FALSE, binds: [], results: [], body: or ? cps(n.args[1], end, orig) : end(ref(FALSE)) } as Node;
+        nodes[out] = { id: out, kind: "match", scrutinee: v, arms: [yes, no], otherwise: null } as Node;
+        return out;
+      }), orig);
+    }
     if (!callPerforms(n.fn, orig)) return args(n.args, (vs) => k(call(ref(f.target), vs)), orig);
     const t = nodes[f.target];
     if (t?.kind === "binder") return args(n.args, (vs) => call(ref(f.target), [...vs, ...casesRefs(), asFn(k)]), orig);

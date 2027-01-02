@@ -1054,6 +1054,9 @@ async function renameWithProgramOpen() {
   await p.locator(".blocks-wrap").focus();
   await p.keyboard.press("Enter");
   if ((await at()) !== "f-lit") errors.push(`${where}: Enter on a number leaves the cursor at ${JSON.stringify(await at())}`);
+  // Typed over, not in front of: 7 over 0.5 gave 70.5 (I9105).
+  const picked = await p.evaluate(() => { const e = document.activeElement as HTMLInputElement; return `${e.value.slice(e.selectionStart ?? 0, e.selectionEnd ?? 0)} of ${e.value}`; });
+  if (!/^(.+) of \1$/.test(picked)) errors.push(`${where}: Enter on a number selects ${picked}`);
   await p.close();
 }
 
@@ -1097,6 +1100,9 @@ async function fieldsTyped() {
   await p.locator("#f-def-name").fill("Shape");
   await p.locator("#f-def-case").fill("rect");
   await p.locator("#f-def-case").press("Enter");
+  // The next case is typed straight after Create (I9106).
+  const first = await p.evaluate(() => document.activeElement?.id);
+  if (first !== "f-new-case") errors.push(`${where}: Create leaves the cursor at ${JSON.stringify(first)}`);
   await p.locator("#f-new-case").fill("dot");
   await p.locator("#f-new-case").press("Enter");
   await p.locator(".structure .slink", { hasText: /^rect/ }).first().click();
@@ -1113,6 +1119,39 @@ async function fieldsTyped() {
   await p.locator(".p-text .blocks-wrap", { hasText: "dot" }).locator("span", { hasText: /^dot$/ }).first().click();
   const left = await p.locator("#f-new-field").inputValue();
   if (left) errors.push(`${where}: dot's New field starts with ${left}`);
+  for (const [kind, name, box] of [["effect", "Asks", "f-new-case"], ["interface", "Sized", "f-new-op"]]) {
+    await p.locator('[data-act="new-def"]').first().click();
+    await p.locator(`[data-set="new-kind"][data-value="${kind}"]`).click();
+    await p.locator("#f-def-name").fill(name);
+    await p.locator("#f-def-case").fill("one");
+    await p.locator("#f-def-case").press("Enter");
+    const at = await p.evaluate(() => document.activeElement?.id);
+    if (at !== box) errors.push(`${where}: after an ${kind}, Create leaves the cursor at ${JSON.stringify(at)}`);
+  }
+  await p.close();
+}
+
+// Undo and Redo open the definition the change was made in, wherever they
+// are pressed, and say what changed (I9104).
+async function redoOpens() {
+  where = "undo and redo from another definition";
+  const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator('[data-set="program"]', { hasText: "Numbers & physics" }).click();
+  const open = async (d: RegExp) => { await p.locator(".p-nav .nav-row[data-def]", { hasText: d }).first().click(); };
+  const shown = async () => (await p.locator(".p-nav .nav-row[data-def].on").innerText()).trim();
+  await open(/^fall$/);
+  await p.locator(".blocks-wrap .lit").first().click();
+  await p.locator("#f-lit").fill("7");
+  await p.locator("#f-lit").press("Enter");
+  for (const round of [1, 2]) for (const act of ["undo", "redo"]) {
+    await open(/^discriminant$/);
+    await p.locator(`button[data-act="${act}"]`).first().click();
+    if ((await shown()) !== "fall") errors.push(`${where}: ${act} ${round} from discriminant opens ${await shown()}`);
+    const said = (await p.locator(".status[role=status]").innerText()).trim();
+    if (!/: the code changed/.test(said)) errors.push(`${where}: ${act} of a number says ${said}`);
+  }
   await p.close();
 }
 
@@ -1155,6 +1194,16 @@ async function ifOffered() {
   }
   const done = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
   if (!done.includes("if 1 = 2 then 3 else 4")) errors.push(`${where}: filled in order it reads ${done}`);
+  // After an edit too, what a part is in is one step out (I4060).
+  await p.locator(".p-text .lit", { hasText: /^4$/ }).first().click();
+  await p.keyboard.press("Delete");
+  const out = p.locator(".insp button", { hasText: "↑ Outer" });
+  if (!await out.count()) errors.push(`${where}: with the 4 deleted, its hole has no ↑ Outer`);
+  else {
+    await out.click();
+    const at = (await p.locator(".insp-head .kind").first().innerText()).trim();
+    if (at !== "If") errors.push(`${where}: ↑ Outer from the hole selected ${at}`);
+  }
   await p.close();
 }
 
@@ -1172,6 +1221,14 @@ async function listStarted() {
     const first = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
     if (first !== "[□]") errors.push(`${where}: ${q} finds ${first} first`);
   }
+  for (const q of ["empty", "empty list"]) { // I9107
+    await box.fill(q); await listed(p);
+    const first = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
+    if (first !== "[]") errors.push(`${where}: ${q} finds ${first} first`);
+  }
+  await box.fill("empty map"); await listed(p);
+  const map = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
+  if (map !== "empty map") errors.push(`${where}: empty map finds ${map} first`);
   await box.fill("list of"); await listed(p);
   const named = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
   if (named !== "list of(□)") errors.push(`${where}: list of finds ${named} first`);
@@ -1594,11 +1651,11 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "redoOpens", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];

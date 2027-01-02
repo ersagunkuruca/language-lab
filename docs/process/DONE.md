@@ -40,7 +40,13 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4056 | `words(show(read(count)))` in a page is read once and never changes, and only `words` said so. `text`'s comment in the library says it is the one that changes, and shows how | (this PR) |
+| I9107 | Searching a hole's list for `empty` or `empty list` didn't find `[]`. It is the first row where a list fits | (this PR) |
+| I9106 | After Create, a data type, an effect or an interface left the cursor nowhere, and what was typed next was lost. It is in New case, or New operation | #4908 |
+| I9104 | Redo opened the definition that was open when Undo was pressed, so a change could come back out of sight. It opens the one the change was made in, as Undo does, and the status says the names changed only when one did | #4907 |
+| I9105 | Enter on a selected number or text put the cursor in front of its value: 7 typed over 0.5 gave 70.5. The value is selected, so what is typed takes its place | #4906 |
+| I4057 | The list of what fits a hole waited between the small steps that find it: some 75 of them, 4 ms or more apart. Steps run for 12 ms at a time, which still gives the page back for a key | #4904 |
+| I4060 | After an edit, ↑ Outer and Alt+↑ did nothing: the part a selected one is in was looked for among the library's nodes only, as an edited program is read as the one before it. Found by random edits on two builds that stopped agreeing. Now what a part is in is found after any edit. | #4903 |
+| I4056 | `words(show(read(count)))` in a page is read once and never changes, and only `words` said so. `text`'s comment in the library says it is the one that changes, and shows how | #4894 |
 | I4055 | + New definition remembered the last kind made, so after a data type the next function typed in became a type. It starts as a function each time | #4893 |
 | I4054 | The Selected panel, and wherever a node is named, called an if a Match. It is an If | #4892 |
 | I4053 | `>`, `≥`, `≤`, greater and not equal found nothing in the list, though `x > 3` could be typed. They find `more than`, `at least`, `at most` and `□ ≠ □` | #4891 |
@@ -1222,7 +1228,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I3041 | In compiled JavaScript a List built on workers could come back short: where every item in one run of answers was `none`, or another case with no fields, the run was sent as columns of numbers, had none, and was read as no items (branches-rt.ts `recordsAsColumns`). Such a run keeps its count now. Found by random programs whose maps really go to workers. Tested in crossing.test.ts | (this PR) |
+| I3042 | Random programs for what changed from 27 December to 2 January: lists cut and joined, maps and searches sent to workers and threads, and actions in simulated time (fuzz-sent-programs.ts). 160 programs on the four targets and 50 natively under the race checker, 30 under the memory checker, found one fault, I3041. Six faults planted one at a time are each noticed by one or more of them. Five programs are kept as tests, and each Nightly runs a new one | #4901 |
+| I3041 | In compiled JavaScript a List built on workers could come back short: where every item in one run of answers was `none`, or another case with no fields, the run was sent as columns of numbers, had none, and was read as no items (branches-rt.ts `recordsAsColumns`). Such a run keeps its count now. Found by random programs whose maps really go to workers. Tested in crossing.test.ts | #4896 |
 | I3040 | The estimate that picks how Lists are stored counted a step on a tree as one on an array, though it takes about ten, so an `append` or two made Satchel's, Sheet's, Calculus page's and Frets' Lists trees. It counts ten now, except where a piece cut from a list is joined again, as a long list edited in its middle needs its tree. Satchel packs mixed files in 1.6 s natively, from 6.9, and in 3.7 s in JavaScript, from 10.5; Sheet with 3,000 rows is 1.8 and 1.4 times as fast. Each cause by hand, and what was tried and dropped, in GAPS.md | #4890 |
 | I3039 | `lowest terms(0, 0)` stopped with "Division by zero" in compiled JavaScript, where the evaluator, C and WebAssembly give (0, 0): core-rt.ts `int.exact` divided by their gcd, 0. It gives 0 there now. Found by the Language lane, checking the library against its documentation | #4874 |
 | I3038 | JSON nested deeply overflowed in JavaScript when printed, near 1,000 deep (400 where a list held objects), though SPEC 5.7 promises no stack limit: a map whose function maps again was offered to the workers at every level, by a path that keeps its calls on the stack. Past eight levels inside one it isn't offered, and the compiled map goes on, on the heap: 50,000 deep reads, prints, compares and shows. The evaluator, which stops near 150, says so in one line and not by its stack. WebAssembly still stops near 1,000 (GAPS.md, GR5's rest) | #4873 |
@@ -3967,3 +3974,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2088 | `show decimals` with places below 0 rounds exact numbers to tens and hundreds, as it does Float64s (show-decimals.test.ts). | #4898 |
 | I2089 | `date text` writes a year past 9999 with a +, and `date read` takes it (dates.test.ts). | #4899 |
 | I2090 | LIBRARY.md says what modulus, magnitude, digits, queues, days in month, offset text and duration text do at their edges. | #4900 |
+| I2094 | Compiled `and` and `or` perform an effect answered later in their second side only when it is asked for (rests-pass.test.ts). | #4911 |

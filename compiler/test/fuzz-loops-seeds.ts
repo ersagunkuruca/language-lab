@@ -29,12 +29,15 @@
 //      a living slice, or make records anew. In every other seed large
 //      functions are split small (I3009 to I3015 with each other, I2043);
 //   n  counts and sums of counts near the overflow limits;
-//   f  Float64s going to infinity or NaN, sums of squares against a bound.
+//   f  Float64s going to infinity or NaN, sums of squares against a bound;
+//   l, w, t  lists cut and joined, work sent to workers and threads, and
+//      simulated time (fuzz-sent-programs.ts, I3042).
 // The evaluator's text is the meaning; compiled JavaScript, C and
 // WebAssembly must give the same. A program is 8 loops and some 70 calls,
-// about a minute. SEED=n runs another one, KINDS=a (or k, r, c, m, x, n, f) only that shape,
+// about a minute. SEED=n runs another one, KINDS=a (or k, r, c, m, x, n, f, l, w, t) only that shape,
 // LOOPS=n so many loops,
-// TARGETS=compile (or native, wasi) only that target.
+// TARGETS=compile (or native, wasi) only that target. SANITIZE=thread with
+// TARGETS=native and an odd seed of KINDS=w watches for races.
 //
 // Not a difference: a call the evaluator stops at and compiled code answers,
 // or one all three stop at and the evaluator answers. Which numbers nobody
@@ -53,6 +56,7 @@ import { loadProgram } from "../../ters/src/lang/load.ts";
 import { infer } from "../../ters/src/lang/infer.ts";
 import { makeRunner } from "../../ters/src/lang/run.ts";
 import { skip } from "./c-harness.ts";
+import { SENT, sent } from "./fuzz-sent-programs.ts";
 
 const ters = join(import.meta.dirname, "../../ters/cli/ters.ts");
 const KINDS = process.env.KINDS ?? "aaannff";
@@ -337,7 +341,7 @@ export function loops(file: string, seeds: [number, string][]): void {
 }
 
 const check = (seed: number, shapes: string) => test(`generated loops, built by the command line: the evaluator, JavaScript, C and WebAssembly give the same text (I2011, seed ${seed})`, { skip }, () => {
-  const { defs, cases } = program(seed, shapes), top = mkdtempSync(join(tmpdir(), "fuzz-loops-")), dir = join(top, "p");
+  const { defs, cases } = SENT.includes(shapes[0]) ? sent(seed, shapes.split("")) : program(seed, shapes), top = mkdtempSync(join(tmpdir(), "fuzz-loops-")), dir = join(top, "p");
   mkdirSync(dir);
   writeFileSync(join(dir, "code.json"), JSON.stringify({ nodes: {}, defs: [] }) + "\n");
   writeFileSync(join(dir, "names.default.json"), "{}\n");
@@ -351,27 +355,41 @@ const check = (seed: number, shapes: string) => test(`generated loops, built by 
   const define = (name: string, params: string[], text: string) => { ask("define", { name, kind: "function", params }); ask("replace", { at: name, find: "□", text }); };
   for (const [name, params, body] of defs) define(name, params, body);
   cases.forEach((c, i) => define(word(i), ["o"], c));
-  define("main", ["arguments"], `k = first(read whole number(item at(arguments, 0, "0")), else 0); ${cases.map((_, i) => `if k = ${i} then print(${word(i)}(k)) else `).join("")}print("none")`);
+  // Workers start once something took long enough: a map that does, first.
+  const warm = shapes.includes("w") ? "sum(map(range(8), (k) => walk(1500000, k))) < 0" : "";
+  define("main", ["arguments"], `${warm && `if ${warm} then print("none") else { `}k = first(read whole number(item at(arguments, 0, "0")), else 0); ${cases.map((_, i) => `if k = ${i} then print(${word(i)}(k)) else `).join("")}print("none")${warm && " }"}`);
 
   const p = loadProgram(dir), info = infer(p.code, p.pres.names, undefined, p.options);
   assert.deepEqual(info.errors.map((e) => e.message), [], `seed ${seed}`);
-  const r = makeRunner(p.code, info, { print: () => {}, names: p.pres.names });
+  const out: string[] = [], r = makeRunner(p.code, info, { print: (x: string) => void out.push(x), names: p.pres.names });
   const wanted = cases.map((_, i) => {
-    try { for (const v of r.call(r.value(p.named(word(i))!), 0)) return String(v); return "no answer"; }
+    out.length = 0;
+    try { for (const v of r.call(r.value(p.named(word(i))!), 0)) return [...out, String(v)].join("\n"); return "no answer"; }
     catch { return "stop"; }
   });
 
-  const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", ...(shapes === "x" && seed % 2 ? { TERS_SPLIT_LARGE: "40" } : {}) }, js = join(top, "o.mjs"), exe = join(top, "exe"), wasm = join(top, "o.wasm"), host = join(top, "run.mjs");
+  const env = { ...process.env, TERS_NO_KEPT_OUTPUT: "1", ...(shapes === "x" && seed % 2 ? { TERS_SPLIT_LARGE: "40" } : {}) } as NodeJS.ProcessEnv, js = join(top, "o.mjs"), exe = join(top, "exe"), wasm = join(top, "o.wasm"), host = join(top, "run.mjs");
   writeFileSync(host, `import { WASI } from "node:wasi"; import { readFileSync } from "node:fs";
 const w = new WASI({ version: "preview1", args: ["p", ...process.argv.slice(3)], returnOnExit: true });
 const { instance } = await WebAssembly.instantiate(readFileSync(process.argv[2]), w.getImportObject());
 process.exitCode = w.start(instance);
 `);
+  // Of the kind w, odd seeds share every job they can, and hand freed cells
+  // on in lists of 16: as written, such small programs hardly would. The C
+  // is changed on its way to the compiler.
+  const sharing = shapes.includes("w") && seed % 2 === 1;
+  if (sharing) {
+    env.REAL_CC = process.env.CC ?? "cc";
+    writeFileSync(env.CC = join(top, "cc"), `#!/bin/sh
+for f in "$@"; do case "$f" in *.c) sed 's/^static int lab_par_ahead(.*{$/&\\n  return 1;/' "$f" > "$f.new" && mv "$f.new" "$f"; ! grep -q lab_par_ahead "$f" || grep -q '^  return 1;$' "$f" || { echo "lab_par_ahead has moved" >&2; exit 1; };; esac; done
+exec $REAL_CC -DLAB_SPARE=16 ${process.env.SANITIZE ? `-g -fsanitize=${process.env.SANITIZE}` : ""} "$@"
+`, { mode: 0o755 });
+  }
   const said = ([["compile", js, [process.execPath, js]], ["native", exe, [exe]], ["wasi", wasm, [process.execPath, "--no-warnings", host, wasm]]] as const).filter(([how]) => !TARGETS || TARGETS.includes(how)).map(([how, out, run]) => {
     const b = spawnSync(process.execPath, [ters, how, dir, "-o", out], { env, encoding: "utf8" });
     assert.equal(b.status, 0, `seed ${seed}, ${how}: ${b.stderr}`);
     return cases.map((_, i) => {
-      const o = spawnSync(run[0], [...run.slice(1), String(i)], { encoding: "utf8", timeout: 60_000 });
+      const o = spawnSync(run[0], [...run.slice(1), String(i)], { encoding: "utf8", timeout: 60_000, env: sharing ? { ...process.env, TERS_WORKERS: "3", TERS_BRANCHES: "wait,send" } : process.env });
       // A crash is not a stop with a reason.
       if (o.signal || /unreachable|RangeError|TypeError|CompileError|illegal cast|out of bounds/.test(o.stderr)) return `crashed: ${o.signal ?? o.stderr.slice(0, 300)}`;
       return o.status === 0 ? o.stdout.replace(/\n$/, "") : "stop";
