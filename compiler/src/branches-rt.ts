@@ -175,6 +175,8 @@ function recordsAsColumns(xs: unknown[]): unknown {
   const r0 = xs[0] as { tag?: unknown; fields?: unknown[] };
   if (typeof r0 !== "object" || r0 === null || r0 instanceof ArrayView || r0.tag === undefined || !Array.isArray(r0.fields)) return undefined;
   const tag = r0.tag, w = r0.fields.length, out = new Float64Array(xs.length * w);
+  // No numbers would tell how many there are: by their shape.
+  if (w === 0) return undefined;
   for (let i = 0; i < xs.length; i++) {
     const r = xs[i] as { tag?: unknown; fields?: unknown[] };
     if (typeof r !== "object" || r === null || r.tag !== tag) return undefined;

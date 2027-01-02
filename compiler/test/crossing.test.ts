@@ -67,6 +67,12 @@ const kinds: [string, unknown[]][] = [
   ["first a record, then Arrays", [{ tag: "point", fields: [1, 2] }, row(1, (i) => i), row(1, (i) => i), row(1, (i) => i)]],
   ["a part of a longer one", Array.from({ length: 6 }, (_, i) => { const a = row(40, (j) => i * 100 + j) as ArrayView; return new ArrayView(a.ver, a.start + 5, 20); })],
 ];
+// Records of a case with no fields hold no numbers to count them by: a run
+// of answers that were all `none` came back empty, and the list short (I3041).
+test("records with no fields cross, as many as they were", () => {
+  const none = { tag: "none", fields: [] }, some = { tag: "some", fields: [1] };
+  for (const xs of [[none, none, none, none], Array<unknown>(50).fill(none), [none, none, none, some], [some, none, none, none, none]]) assert.deepEqual(crossed(xs), xs);
+});
 for (const [what, xs] of kinds)
   test(`Arrays come back Arrays: ${what}`, () => {
     for (const v of [xs, arrayOf(xs), { tag: "held", fields: [arrayOf(xs), 1] }, { tag: "held", fields: [xs[0], xs[1]] }]) assert.deepStrictEqual(asRead(crossed(v)), asRead(v));
