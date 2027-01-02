@@ -87,6 +87,12 @@ PageInput.prototype.setAttribute = function (name, value) {
   if (name === "value" && this.selectionStart !== null) this.setSelectionRange(0, 0);
 };
 
+// What is kept of each program (editor/keptPrograms.ts), and the whole of it
+// as another visit finds it.
+export const keptDocs = (window: Window) => Object.fromEntries(Object.entries(everyKept(window)).filter(([k]) => k.startsWith(`${KEPT}:`)).map(([k, t]) => [k.slice(KEPT.length + 1), JSON.parse(t).doc]));
+export const everyKept = (window: Window): Record<string, string> => Object.fromEntries(Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i)!).filter((k) => k.startsWith(KEPT)).map((k) => [k, window.localStorage.getItem(k)!]));
+const KEPT = "projectional-editor-v5";
+
 // A fresh editor. `saved` is what an earlier visit left in localStorage.
 export function openEditor(saved?: string, kept: Record<string, string> = {}) {
   const window = new Window({ url: "http://localhost/index.html", width: 1400, height: 1000, settings: { disableJavaScriptFileLoading: true, disableCSSFileLoading: true } });
