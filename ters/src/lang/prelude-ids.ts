@@ -45,7 +45,7 @@ export const PRELUDE_DEFS: Readonly<Record<string, string>> = {
  "read algebraic": "@nsutgbortsmj6stutkt9tmpc6o",
  "floor of fraction": "@64vce7bonag3kbvnatsnftjci3",
  "floor of algebraic": "@oqf7og65od2jllc6c01p9ssci2",
- "round": "@9lh3ekoipmgeh52ud4kbsimfc6",
+ "round": "@lu1mq7f9tdi819edcc4uc6damg",
  "has key": "@lc9gr1r4jre13s5m1pu4gashgj",
  "starts with": "@31u9lao3nsinfas8l79mbl5i5j",
  "ends with": "@5spbl9n0242le2go76pak262k3",
