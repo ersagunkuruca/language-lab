@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I9107 | Searching a hole's list for `empty` or `empty list` didn't find `[]`. It is the first row where a list fits | (this PR) |
+| I4058 | Each edit walked every node of the library again, for its panels, its blocks and its save: the edited program was read as the last one with some nodes changed. Once it is the document's it is read on the library's layer, as one just opened is | (this PR) |
+| I9107 | Searching a hole's list for `empty` or `empty list` didn't find `[]`. It is the first row where a list fits | #4909 |
 | I9106 | After Create, a data type, an effect or an interface left the cursor nowhere, and what was typed next was lost. It is in New case, or New operation | #4908 |
 | I9104 | Redo opened the definition that was open when Undo was pressed, so a change could come back out of sight. It opens the one the change was made in, as Undo does, and the status says the names changed only when one did | #4907 |
 | I9105 | Enter on a selected number or text put the cursor in front of its value: 7 typed over 0.5 gave 70.5. The value is selected, so what is typed takes its place | #4906 |
