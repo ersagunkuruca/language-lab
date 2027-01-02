@@ -85,6 +85,8 @@ const pn = (s: string) => part("pn", [s]);
 const ln = (...line: Piece[]): Blk => ({ line });
 const grp = (kids: Blk[], pad = 2, id?: Id, cls?: string): Blk => ({ kids, pad, ...(id ? { id } : {}), ...(cls ? { cls } : {}) });
 const commas = (ps: Piece[][]): Piece[] => ps.flatMap((p, i) => (i ? [pn(", "), ...p] : p));
+// Worked out when it is first asked for.
+const once = <T>(f: () => T): (() => T) => { let v: T | undefined; return () => (v ??= f()); };
 const trimEnd = (ps: Piece[]): Piece[] => {
   if (!ps.length) return ps;
   const last = ps[ps.length - 1];
@@ -424,16 +426,19 @@ function blocksBare(code: Code, pres: Presentation, info: Info | null, defId: Id
         }
         const nota = f.kind === "ref" ? pres.style.notation[f.target] : undefined;
         const ops = chainOperands(code, id);
-        const args = (ops ?? n.args).map(inline);
+        // Each input is written once: twice at every call would double the
+        // time with each call inside another (I2086).
+        const inputs = ops ?? n.args;
+        const args = once(() => inputs.map(inline));
         const op = (s: string) => part("op", [s], n.fn);
         if (nota?.fixity === "infix" && ops) {
           // a ++ b ++ c: one chain, whichever way the pairs nest.
           const p = nota.prec ?? 5;
-          return { p: [part("call", args.flatMap((a, i) => [...(i ? [op(` ${nota.glyph} `)] : []), ...paren(a, a.prec > p)]), id)], prec: p, glyph: nota.glyph };
+          return { p: [part("call", args().flatMap((a, i) => [...(i ? [op(` ${nota.glyph} `)] : []), ...paren(a, a.prec > p)]), id)], prec: p, glyph: nota.glyph };
         }
-        if (nota?.fixity === "infix" && args.length === 2) {
+        if (nota?.fixity === "infix" && inputs.length === 2) {
           const p = nota.prec ?? 5;
-          const [l, r] = args;
+          const [l, r] = args();
           // I1118: (-2) ^ 2 and (−x) ^ 2 aren't -2 ^ 2 and −x ^ 2, which
           // read as −(2 ^ 2).
           const first = (ps: Piece[]): string => { const x = ps[0]; return x === undefined ? "" : typeof x === "string" ? x : first(x.kids); };
@@ -444,27 +449,27 @@ function blocksBare(code: Code, pres: Presentation, info: Info | null, defId: Id
           const rok = r.prec > p || (r.prec === p && nota.assoc !== "left" && nota.assoc !== undefined && r.glyph === nota.glyph);
           return { p: [part("call", [...paren(l, lok), op(` ${nota.glyph} `), ...paren(r, rok)], id)], prec: p, glyph: nota.glyph };
         }
-        if (nota?.fixity === "prefix" && args.length === 1) {
+        if (nota?.fixity === "prefix" && inputs.length === 1) {
           const p = nota.prec ?? 9;
-          return { p: [part("call", [op(nota.glyph), ...paren(args[0], args[0].prec > p)], id)], prec: p };
+          return { p: [part("call", [op(nota.glyph), ...paren(args()[0], args()[0].prec > p)], id)], prec: p };
         }
         // A field read is drawn as p.x: it is still the field's projection
         // called on p, the way it runs backwards.
         // A tuple's part reads by the result port it came out of,
         // results.drift, where the function names its results (I131).
-        if (f.kind === "ref" && node(f.target)?.kind === "field" && !isOperation(code, f.target) && args.length === 1) {
+        if (f.kind === "ref" && node(f.target)?.kind === "field" && !isOperation(code, f.target) && inputs.length === 1) {
           const port = partPort(code, f.target, n.args[0]);
-          return atom(part("call", [...paren(args[0], args[0].prec >= ATOM), pn("."), part("ref fn", [nameOf(port && names[port] ? port : f.target)], n.fn)], id));
+          return atom(part("call", [...paren(args()[0], args()[0].prec >= ATOM), pn("."), part("ref fn", [nameOf(port && names[port] ? port : f.target)], n.fn)], id));
         }
         // A tuple is written as its type is, (1, "a") (L143); a click on
         // its parentheses or commas picks the tuple.
-        if (f.kind === "ref" && /^std\.tuple\d\.tuple$/.test(f.target) && args.length >= 2) return atom(part("call", [pn("("), ...commas(args.map((a) => a.p)), pn(")")], id));
+        if (f.kind === "ref" && /^std\.tuple\d\.tuple$/.test(f.target) && inputs.length >= 2) return atom(part("call", [pn("("), ...commas(args().map((a) => a.p)), pn(")")], id));
         // A named function's name stands for its call, as an operator's
         // glyph does: clicking it picks the whole call (the editor's
         // Change the function is how the name itself is replaced).
         const named = inline(n.fn);
         const head = f.kind === "ref" ? { ...named, p: named.p.map((x) => (typeof x === "string" ? x : { ...x, cls: `${x.cls} head` })) } : named;
-        const shownArgs = ops ? args.map((a) => a.p) : n.args.map((a, i) => {
+        const shownArgs = ops ? args().map((a) => a.p) : n.args.map((a, i) => {
           const b = byName(a, n, i), kids = [...word(nota, i), ...inline(b).p];
           return b === a ? kids : [part("lam byname", kids, a)];
         });
