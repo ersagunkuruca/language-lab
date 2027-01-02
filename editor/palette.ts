@@ -3,9 +3,10 @@
 // by name, symbol, other names and comments, and what's typed read as a
 // value once typing pauses. What it reads of the editor comes through
 // `PaletteHost`.
-import { isCall, ownNodes, portsOf, subtree, type Code, type Id, type NodeOf } from "../ters/src/model.ts";
+import { isCall, ownerOfTypeParts, ownNodes, portsOf, subtree, type Code, type Id, type NodeOf } from "../ters/src/model.ts";
 import type { Names } from "../ters/src/presentation.ts";
 import { CELL, showIn, type Type } from "../ters/src/lang/types.ts";
+import { isOperation } from "../ters/src/lang/records.ts";
 import { BOOL } from "../ters/src/lang/std.ts";
 import { LIBRARY } from "../ters/src/lang/library.ts";
 import * as T from "./typed.ts";
@@ -188,7 +189,17 @@ export function palette(host: PaletteHost) {
     // own definitions, then what a program first reaches for, then the rest
     // (E224: a new main listed extended less, extended add and extended
     // negate first of 935 calls).
-    const reach = (f: T.Filling) => (f.kind !== "call" && f.kind !== "ref" ? STARTERS.length : !LIBRARY.code.nodes[f.target] && !f.target.startsWith("builtin.") ? -1 : starter(names[f.target] ?? LIBRARY.names[f.target] ?? ""));
+    // Reading a field of a library type is wanted where a value of that type
+    // is in scope, and comes last elsewhere: seven rows of a tuple's first
+    // (□: (a, b), □: (a, b, c)…) stood among the starters, for first's name
+    // (I4051).
+    const near = new Set(T.scopeAt(doc().code, ui.def, hole).flatMap((b) => { const t = info.typeOf.get(b), r = t && info.subst.resolve(t); return r?.t === "con" ? [r.id] : []; }));
+    const ownerOf = (id: Id) => ownerOfTypeParts(doc().code).get(id) ?? "";
+    const reads = (id: Id) => LIBRARY.code.nodes[id]?.kind === "field" && !isOperation(doc().code, id) && !words(ownerOf(id)).effect;
+    const reach = (f: T.Filling) => (f.kind !== "call" && f.kind !== "ref" ? STARTERS.length
+      : !LIBRARY.code.nodes[f.target] && !f.target.startsWith("builtin.") ? -1
+      : reads(f.target) ? (near.has(ownerOf(f.target)) ? -0.5 : STARTERS.length + 1)
+      : starter(names[f.target] ?? LIBRARY.names[f.target] ?? ""));
     // A hole draws first and lists what fits a moment later, once the frame
     // that shows it is painted: finding it tries every candidate there (a
     // new definition's in physics about 0.8 s, I136; the hole a Delete

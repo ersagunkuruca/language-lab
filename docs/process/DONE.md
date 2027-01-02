@@ -40,7 +40,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4050 | Where a function goes, 6 and Enter took as word16, for the 6 in its name. Enter takes a row at once only where a word of its name starts with what was typed | (this PR) |
+| I4051 | Seven rows for a tuple's `first`, `first(□: (a, b))` and on, stood near the top of almost every list, as starters for their name. Reading a field of a library type comes last, and first where a value of that type is in scope | (this PR) |
+| I4050 | Where a function goes, 6 and Enter took as word16, for the 6 in its name. Enter takes a row at once only where a word of its name starts with what was typed | #4857 |
 | I4049 | In fact(n), n not typed yet, if and Enter took `if n then □ else □`, which makes n a Bool. `if □ then □ else □` comes first there; where n is a Bool already, `if n` still does | #4856 |
 | I4047 | With count a cell in scope, typing count where a number goes found only the library's `count(□)`, and Enter took it. Reading the cell is offered, `read(count)`, and Enter takes that | #4855 |
 | I4048 | Typing ahead of the list: Enter pressed while it said Checking… did nothing, and what was typed for one hole was still in the box for the next program's, in front of what was typed there. Enter works out what fits at once, and each hole's box starts empty | #4854 |
