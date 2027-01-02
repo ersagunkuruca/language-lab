@@ -1704,6 +1704,12 @@ async function tallCallWrapped() {
   if (head !== "Step (call)") errors.push(`${where}: larger picks ${JSON.stringify(head)}`);
   await p.locator(".blocks-wrap .fn", { hasText: /^larger$/ }).click({ button: "right" });
   if (!(await p.locator('.ctx-menu [data-menu="swap"]').count())) errors.push(`${where}: its menu has no Swap function`);
+  // Letters go to the item they start (I4068).
+  for (const k of "wrap") await p.keyboard.press(k);
+  if ((await p.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.menu)) !== "wrap") errors.push(`${where}: typing wrap in its menu is on ${await p.evaluate(() => document.activeElement?.textContent)}`);
+  // A redraw that comes on its own leaves the keyboard on the item.
+  for (const v of ["plain", "math"]) await p.evaluate((v) => document.querySelector<HTMLElement>(`[data-set="style"][data-value="${v}"]`)!.click(), v);
+  if ((await p.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.menu)) !== "wrap") errors.push(`${where}: after a redraw the keyboard has left the menu`);
   await p.locator('.ctx-menu [data-menu="wrap"]').click();
   await p.keyboard.type("+");
   await listed(p);
@@ -1711,6 +1717,13 @@ async function tallCallWrapped() {
   await p.locator(".blocks-wrap .hole").first().waitFor({ timeout: 15000 }).catch(() => errors.push(`${where}: + has no empty input`));
   await p.waitForTimeout(200);
   if ((await p.evaluate(() => document.activeElement?.id)) !== "f-query") errors.push(`${where}: after Wrap the keyboard isn't in the palette`);
+  // A hole's menu is its list, ready to type in.
+  await p.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await p.keyboard.press("Shift+F10");
+  if ((await p.evaluate(() => document.activeElement?.id)) !== "m-query") errors.push(`${where}: a hole's menu isn't ready to type in`);
+  await p.keyboard.press("Escape");
+  await p.locator(".blocks-wrap .hole").first().click();
+  await p.locator("#f-query").click();
   await p.keyboard.type("1");
   await listed(p);
   await p.keyboard.press("Enter");
