@@ -8763,7 +8763,7 @@
 "@r9dj6i0hoik8u191v7lmgbq2k6": "What −x is at Dual. Not offered on its own: − is.",
 "@rflaeal0v9ea0stenmq41jn44t": "The x making matrix times vector(m, x) nearest the vector, by least squares, for a Float64 matrix with at least as many rows as columns: a line through points. No answer when the columns aren't independent.",
 "@rkjsk6u7051cfggek6hshj7c3j": "integer, for Nat stored as an Int: the Int itself. A helper of that representation. Not offered.",
-"@rpenils25ddnm9dn9phd52g1em": "|z|, how far z is from 0 (the vectors module's magnitude says the same).",
+"@rpenils25ddnm9dn9phd52g1em": "|z|, how far z is from 0 (the vectors module's magnitude says the same). Its square has to fit a Float64: with a part past about 1e154 it overflows, and with every part below about 1e-154 it loses digits, down to 0 under 1e-162.",
 "@rtrjti8un0sg0cir8eu5uok2ji": "What · is at Rational. Not offered on its own: · is.",
 "@s87tpqudidinh13f0blnceilg4": "A whole number as a Fixed, exactly.",
 "@sdv400kkulnsfkv4q4tsp0fvht": "log at Dual: log a + a′/a · ε. Not offered on its own: log is.",

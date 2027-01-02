@@ -3966,3 +3966,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2087 | `json printed` writes the fewest digits that read back as the same Float64, where it kept nine decimals; a law checks it (prelude-laws, c.test.ts, wasm.test.ts). | #4896 |
 | I2088 | `show decimals` with places below 0 rounds exact numbers to tens and hundreds, as it does Float64s (show-decimals.test.ts). | #4898 |
 | I2089 | `date text` writes a year past 9999 with a +, and `date read` takes it (dates.test.ts). | #4899 |
+| I2090 | LIBRARY.md says what modulus, magnitude, digits, queues, days in month, offset text and duration text do at their edges. | #4900 |
