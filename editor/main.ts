@@ -481,12 +481,13 @@ const redo: Doc[] = [];
 // caches (inference, traces, runs, layouts) are WeakMaps keyed by a
 // version's Code, so a version further back than WARM gets a Code of its
 // own, the same nodes under a new key: its caches go, and an Undo that far
-// back works them out again. The last few steps stay as quick as ever.
+// back works them out again. The last few steps stay as quick as ever. The
+// same for Redo's (I4073: 32 edits undone kept 150 MB in Crew).
 const UNDO_MAX = 200, WARM = 4;
-function keepUndo() {
-  if (undo.length > UNDO_MAX) undo.splice(0, undo.length - UNDO_MAX);
-  const i = undo.length - 1 - WARM;
-  const d = i >= 0 ? undo[i] : null;
+function keepUndo(list = undo) {
+  if (list.length > UNDO_MAX) list.splice(0, list.length - UNDO_MAX);
+  const i = list.length - 1 - WARM;
+  const d = i >= 0 ? list[i] : null;
   if (!d || cold.has(d)) return;
   const c: Doc = { ...d, code: { nodes: d.code.nodes, defs: d.code.defs } };
   const at = openWith.get(d);
@@ -496,7 +497,7 @@ function keepUndo() {
   const types = heldWith.get(d);
   if (types) heldWith.set(c, types);
   cold.add(c);
-  undo[i] = c;
+  list[i] = c;
 }
 const cold = new WeakSet<Doc>();
 // The program just deleted, until the next edit or switch: Undo brings it
@@ -1003,7 +1004,9 @@ function travel(from: Doc[], to: Doc[], label: string) {
   if (from === undo && !madeIn.has(doc)) madeIn.set(doc, openWith.get(d) ?? ui.def);
   if (from === redo && !openWith.has(doc)) openWith.set(doc, madeIn.get(d) ?? ui.def);
   heldWith.set(doc, held);
+  cold.delete(doc);
   to.push(doc);
+  keepUndo(to);
   // A first edit drops names no node has any more (applyT): no name changed.
   const a = doc, named = (id: Id) => a.code.nodes[id] || d.code.nodes[id];
   const sameNames = (x: Names, y: Names) => [...Object.keys(x), ...Object.keys(y)].every((id) => x[id] === y[id] || !named(id));
