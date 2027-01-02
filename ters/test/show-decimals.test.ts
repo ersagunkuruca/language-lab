@@ -12,7 +12,6 @@ import { LIBRARY } from "../src/lang/library.ts";
 import { showType } from "../src/lang/types.ts";
 import type { Id } from "../src/model.ts";
 import { compiledDefs } from "../../compiler/src/core-js.ts";
-import { both } from "./library-call.ts";
 
 const lib = (name: string) => LIBRARY.modules.flatMap((m) => m.exports).find((d) => LIBRARY.names[d] === name)!;
 
@@ -31,30 +30,4 @@ test("show decimals: fixed places, trailing zeros kept, no -0", async () => {
   assert.deepEqual(names.map((n) => r.value(defOf(n)) as Value), cases.map(([, , want]) => want));
   const defs = compiledDefs(code, info, nm, names) as unknown as Record<string, unknown>;
   assert.deepEqual(names.map((n) => (typeof defs[n] === "function" ? (defs[n] as () => Value)() : defs[n])), cases.map(([, , want]) => want));
-});
-
-// The digits of the number the Float64 exactly is, worked out in whole
-// numbers: x is top over a power of two.
-function exact(x: number, places: number): string {
-  let top = Math.abs(x), bottom = 1n;
-  while (!Number.isInteger(top)) { top *= 2; bottom *= 2n; }
-  const scale = 10n ** BigInt(places), steps = (2n * BigInt(top) * scale + bottom) / (2n * bottom);
-  return (x < 0 && steps > 0n ? "-" : "") + steps / scale + (places > 0 ? "." + String(steps % scale).padStart(places, "0") : "");
-}
-
-test("show decimals: every digit is the Float64's own, however large, small or close to a half (I2076)", () => {
-  const { evaluator, core } = both("show decimals");
-  let seed = 7;
-  const random = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
-  const cases: [number, number][] = [
-    [1e21, 2], [1e300, 1], [1.7976931348623157e308, 0], [0.1, 30], [5e-324, 5], [5e-324, 330], [-1e-20, 25], [1.115, 2], [-1.115, 2], [1.005, 2], [2 ** 53 + 2, 3], [4503599627370495.5, 0], [0.49999999999999994, 0], [-0, 2],
-    ...Array.from({ length: 300 }, (): [number, number] => {
-      const [kind, places] = [Math.floor(random() * 4), Math.floor(random() * 8)];
-      return [(random() < 0.5 ? -1 : 1) * (kind === 0 ? Math.floor(random() * 1e6) / 10 ** (places + 1) : kind === 1 ? random() * 2 ** (random() * 120 - 60) : kind === 2 ? Math.floor(random() * 4000) / 8 : random() * 1e4), places];
-    })];
-  for (const [x, places] of cases) {
-    const want = exact(x, places);
-    assert.equal(evaluator(x, BigInt(places) as unknown as Value), want, `${x} to ${places} places`);
-    assert.equal(core(x, places), want, `${x} to ${places} places, compiled`);
-  }
 });

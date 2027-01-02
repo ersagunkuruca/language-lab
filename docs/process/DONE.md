@@ -3952,3 +3952,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2084 | `scala tuning` has no answer for a file with fewer pitches than it says, or a ratio with a part that isn't above 0 (tunings.test.ts). | #4883 |
 | I2085 | The library's documentation says what each definition does at its edges (outside positions, counts of 0 or less, empty separators, years before 0); `as float32`'s overflow is no Abort. | #4884 |
 | I2086 | Text of calls inside each other is written once an input: it took twice as long with each level, 73 s at 22 (text-nested.test.ts). | #4885 |
+| I2091 | I2076 taken back: bazaar.test.ts failed on main, as its hand-written reference rounds the old way. It comes back as I2092. | #4886 |
