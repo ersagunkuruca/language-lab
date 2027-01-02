@@ -3,9 +3,10 @@
 // by name, symbol, other names and comments, and what's typed read as a
 // value once typing pauses. What it reads of the editor comes through
 // `PaletteHost`.
-import { isCall, ownNodes, portsOf, subtree, type Code, type Id, type NodeOf } from "../ters/src/model.ts";
+import { isCall, ownerOfTypeParts, ownNodes, portsOf, subtree, type Code, type Id, type NodeOf } from "../ters/src/model.ts";
 import type { Names } from "../ters/src/presentation.ts";
 import { CELL, showIn, type Type } from "../ters/src/lang/types.ts";
+import { isOperation } from "../ters/src/lang/records.ts";
 import { BOOL } from "../ters/src/lang/std.ts";
 import { LIBRARY } from "../ters/src/lang/library.ts";
 import * as T from "./typed.ts";
@@ -94,7 +95,7 @@ export function palette(host: PaletteHost) {
   // The symbols people type for the builtins with word names.
   const SYMBOLS: Record<string, string[]> = {
     add: ["+"], subtract: ["-", "−"], negate: ["-", "−"], multiply: ["*", "·", "×"], divide: ["/", "÷"], power: ["^", "**"],
-    "square root": ["√"], sqrt: ["√"], "less than": ["<"], equal: ["=", "=="], and: ["&&"], or: ["||"], not: ["!"], mod: ["%"], "join text": ["++"],
+    "square root": ["√"], sqrt: ["√"], "less than": ["<"], "more than": [">"], "at least": ["≥", ">="], "at most": ["≤", "<="], equal: ["=", "=="], and: ["&&"], or: ["||"], not: ["!"], mod: ["%"], "join text": ["++"],
   };
 
   // Names other languages use, so a search by what something does finds it:
@@ -110,8 +111,18 @@ export function palette(host: PaletteHost) {
     sqrt: ["square root", "root"], "square root": ["sqrt", "root"], abs: ["absolute value", "magnitude", "modulus"], floor: ["round down"],
     log: ["ln", "natural log", "logarithm"], exp: ["exponential", "e to the"], sin: ["sine"], cos: ["cosine"], tan: ["tangent"],
     if: ["condition", "conditional", "ternary", "choose", "when"], match: ["case", "switch", "when", "pattern"],
+    "more than": ["greater than", "larger than", "above"], "at least": ["greater or equal", "not less"], "at most": ["less or equal", "not more"],
     power: ["pow", "exponent", "raise to"], mod: ["remainder", "modulo"], negate: ["minus", "opposite"],
   };
+
+  // What is written with signs has no name to search: a list (I4052), and ≠
+  // (I4053). Found by what it is called, it is read as if typed.
+  const SPELLED: Record<string, string[]> = {
+    "[□]": ["[", "list", "array", "new list"],
+    "□ ≠ □": ["≠", "!=", "not equal", "different"],
+  };
+  const SPELLED_AS: Record<string, string> = { "[□]": "a list, its items between the brackets", "□ ≠ □": "not equal" };
+  const spelled = (q: string) => Object.keys(SPELLED).find((t) => SPELLED[t].some((w) => w === q || (q.length > 3 && w.startsWith(q))));
 
   // What fits a hole, once per check of the code: the right-click menu and
   // the side panel show the same palette, and typing in either redraws both.
@@ -188,7 +199,17 @@ export function palette(host: PaletteHost) {
     // own definitions, then what a program first reaches for, then the rest
     // (E224: a new main listed extended less, extended add and extended
     // negate first of 935 calls).
-    const reach = (f: T.Filling) => (f.kind !== "call" && f.kind !== "ref" ? STARTERS.length : !LIBRARY.code.nodes[f.target] && !f.target.startsWith("builtin.") ? -1 : starter(names[f.target] ?? LIBRARY.names[f.target] ?? ""));
+    // Reading a field of a library type is wanted where a value of that type
+    // is in scope, and comes last elsewhere: seven rows of a tuple's first
+    // (□: (a, b), □: (a, b, c)…) stood among the starters, for first's name
+    // (I4051).
+    const near = new Set(T.scopeAt(doc().code, ui.def, hole).flatMap((b) => { const t = info.typeOf.get(b), r = t && info.subst.resolve(t); return r?.t === "con" ? [r.id] : []; }));
+    const ownerOf = (id: Id) => ownerOfTypeParts(doc().code).get(id) ?? "";
+    const reads = (id: Id) => LIBRARY.code.nodes[id]?.kind === "field" && !isOperation(doc().code, id) && !words(ownerOf(id)).effect;
+    const reach = (f: T.Filling) => (f.kind !== "call" && f.kind !== "ref" ? STARTERS.length
+      : !LIBRARY.code.nodes[f.target] && !f.target.startsWith("builtin.") ? -1
+      : reads(f.target) ? (near.has(ownerOf(f.target)) ? -0.5 : STARTERS.length + 1)
+      : starter(names[f.target] ?? LIBRARY.names[f.target] ?? ""));
     // A hole draws first and lists what fits a moment later, once the frame
     // that shows it is painted: finding it tries every candidate there (a
     // new definition's in physics about 0.8 s, I136; the hole a Delete
@@ -319,7 +340,12 @@ export function palette(host: PaletteHost) {
     // fits (I4047: count, a Cell, and Enter took the library's count(□)).
     const cell = typed && !typed.ok && !pending ? T.scopeAt(doc().code, ui.def, hole).find((b) => { const t = info.typeOf.get(b), r = t && info.subst.resolve(t); return names[b]?.toLowerCase() === q && r?.t === "con" && r.id === CELL; }) : undefined;
     const reading = cell ? readTyped(info, hole, `read(${names[cell]})`) : null;
-    const value = typed?.ok ? typed : reading?.ok ? reading : null;
+    // A list, found by its name or its [ (I4052), or a ≠, unless the program has
+    // something of that very name.
+    const bySign = !q || typed?.ok || cell || pending || later || !spelled(q) || all.some(({ l }) => l[0].toLowerCase().replace(/\(.*$/, "") === q) ? undefined : spelled(q);
+    const signed = bySign ? readTyped(info, hole, bySign) : null;
+    const value = typed?.ok ? typed : reading?.ok ? reading : signed?.ok ? signed : null;
+    const written = typed?.ok ? ui.query.trim() : reading?.ok ? `read(${names[cell!]})` : bySign;
     // Enter takes the first row, where a word of its name starts with what
     // was typed. Found only inside a word, or by its type or comment, it is
     // gone to, and a second Enter takes it: show and Enter filled while
@@ -357,9 +383,9 @@ export function palette(host: PaletteHost) {
         list.append(b);
       }
     } else if (value) {
-      const b = h("button", { class: "opt", type: "button" }, h("span", { class: "opt-l" }, typed?.ok ? ui.query.trim() : `read(${names[cell!]})`), h("span", { class: "opt-d" }, typed?.ok ? "this, written out" : `what ${names[cell!]} holds`));
+      const b = h("button", { class: "opt", type: "button" }, h("span", { class: "opt-l" }, written!), h("span", { class: "opt-d" }, typed?.ok ? "this, written out" : reading?.ok ? `what ${names[cell!]} holds` : SPELLED_AS[bySign!]));
       b.addEventListener("click", runValue);
-      list.append(h("div", { class: "pal-g" }, typed?.ok ? "the value typed" : "in scope"), b);
+      list.append(h("div", { class: "pal-g" }, typed?.ok ? "the value typed" : reading?.ok ? "in scope" : bySign === "[□]" ? "literals" : "calls"), b);
     }
     let group = "";
     for (const x of shown.slice(0, cap)) {

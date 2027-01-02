@@ -1140,6 +1140,11 @@ async function ifOffered() {
   await p.locator("#f-query").press("Enter");
   const text = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
   if (!/if □(?: ?Bool)? then □\S* else □/.test(text)) errors.push(`${where}: if and Enter gave ${text}`);
+  // Selected, it is called what it is written as (I4054).
+  await p.locator(".p-text .kw", { hasText: /^if $/ }).first().click();
+  const kind = (await p.locator(".insp-head .kind").first().innerText()).trim();
+  if (kind !== "If") errors.push(`${where}: selected, it is called ${kind}`);
+  await p.locator(".p-text .hole").first().click(); await listed(p);
   // A name that doesn't fit isn't told it is listed (I4046).
   await p.locator("#f-query").fill("sum"); await listed(p);
   const why = await p.locator(".palette").innerText();
@@ -1150,6 +1155,91 @@ async function ifOffered() {
   }
   const done = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
   if (!done.includes("if 1 = 2 then 3 else 4")) errors.push(`${where}: filled in order it reads ${done}`);
+  await p.close();
+}
+
+// A list is started from a row, found by its name and its [ (I4052). A
+// program's own function of that name still comes first.
+async function listStarted() {
+  where = "a list from the list of what fits";
+  const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  const box = p.locator("#f-query");
+  for (const q of ["[", "list", "array"]) {
+    await box.fill(q); await listed(p);
+    const first = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
+    if (first !== "[□]") errors.push(`${where}: ${q} finds ${first} first`);
+  }
+  await box.fill("list of"); await listed(p);
+  const named = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
+  if (named !== "list of(□)") errors.push(`${where}: list of finds ${named} first`);
+  await box.fill("["); await listed(p); await box.press("Enter");
+  await box.fill("1"); await listed(p); await box.press("Enter");
+  const text = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
+  if (!text.includes("main() = [1]")) errors.push(`${where}: [ and 1 gave ${text}`);
+  // Where no list goes, it isn't offered.
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  await box.fill("if"); await listed(p); await box.press("Enter");
+  await box.fill("list"); await listed(p);
+  if ((await p.locator("#f-query-list .opt .opt-l").allInnerTexts()).includes("[□]")) errors.push(`${where}: a list is offered where a Bool goes`);
+  await p.close();
+}
+
+// A comparison is found by its sign and by what it is called elsewhere (I4053).
+async function greaterFound() {
+  where = "greater than in the list";
+  const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  const box = p.locator("#f-query");
+  for (const [q, row] of [[">", "more than(□, □)"], ["greater", "more than(□, □)"], ["more than", "more than(□, □)"], [">=", "at least(□, □)"], ["≤", "at most(□, □)"], ["not equal", "□ ≠ □"], ["<", "less than(□: a where a has <, □: a where a has <)"]]) {
+    await box.fill(q); await listed(p);
+    const first = (await p.locator("#f-query-list .opt .opt-l").allInnerTexts())[0];
+    if (first !== row) errors.push(`${where}: ${q} finds ${first} first`);
+  }
+  for (const t of ["greater", "3", "2"]) { await box.fill(t); await listed(p); await box.press("Enter"); }
+  const text = (await p.locator(".p-text").innerText()).replace(/\s+/g, " ");
+  if (!text.includes("main() = 3 > 2")) errors.push(`${where}: greater, 3 and 2 gave ${text}`);
+  await p.close();
+}
+
+// + New definition starts as a function each time: after a data type it was
+// one again, and a function typed in became a type (I4055).
+async function newKindEachTime() {
+  where = "+ New definition after a data type";
+  const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  await p.locator('[data-act="new-def"]').first().click();
+  await p.locator('[data-set="new-kind"][data-value="type"]').click();
+  await p.locator("#f-def-name").fill("Shape"); await p.locator("#f-def-case").fill("circle");
+  await p.locator("button", { hasText: /^Create$/ }).click();
+  await p.locator('[data-act="new-def"]').first().click();
+  if (!(await p.locator("#f-def-inputs").count())) errors.push(`${where}: it has no Inputs`);
+  await p.close();
+}
+
+// Reading a tuple's parts is offered among the first rows where a tuple is in
+// scope, and not in a new main, where its seven rows stood (I4051).
+async function tupleReads() {
+  where = "a tuple's first in the list";
+  const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  p.on("pageerror", (e) => errors.push(`${where}: ${e.stack ?? e.message}`));
+  await p.goto(page);
+  await p.locator(".nav-row", { hasText: "+ New program" }).click();
+  const reads = async () => { await listed(p); return (await p.locator("#f-query-list .opt .opt-l").allInnerTexts()).filter((t) => /^(first|second)\(□: \(/.test(t)); };
+  const none = await reads();
+  if (none.length) errors.push(`${where}: a new main lists ${none.join(", ")}`);
+  await p.locator("#f-query").fill("first");
+  if (!(await reads()).length) errors.push(`${where}: first no longer finds a tuple's`);
+  await p.locator("#f-query").fill("p = (1, 2); □"); await listed(p);
+  await p.locator("#f-query").press("Enter");
+  const near = await reads();
+  if (near.join() !== "first(□: (a, b)),second(□: (a, b))") errors.push(`${where}: with a pair in scope it lists ${near.join(", ") || "none"}`);
   await p.close();
 }
 
@@ -1171,7 +1261,7 @@ async function enterByName() {
   if (!row || at !== row) errors.push(`${where}: Enter went to ${JSON.stringify(at)}, not ${row}`);
   await p.locator("#f-query").fill(">"); await listed(p);
   const rows = await p.locator("#f-query-list .opt .opt-l").allInnerTexts();
-  if (rows.some((r) => !r.includes(">"))) errors.push(`${where}: > finds ${rows.length} rows, ${rows[0]} first`);
+  if (rows.some((r) => !r.includes(">") && !r.startsWith("more than"))) errors.push(`${where}: > finds ${rows.length} rows, ${rows[0]} first`);
   await p.locator("#f-query").fill("engt"); await listed(p);
   await p.locator("#f-query").press("Enter");
   if ((await text()) !== empty) errors.push(`${where}: engt and Enter filled ${await text()}`);
@@ -1504,11 +1594,11 @@ async function whereTold() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, ifOffered, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "ifOffered", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn"],
 ];

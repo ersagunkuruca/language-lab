@@ -40,7 +40,13 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I4050 | Where a function goes, 6 and Enter took as word16, for the 6 in its name. Enter takes a row at once only where a word of its name starts with what was typed | (this PR) |
+| I4056 | `words(show(read(count)))` in a page is read once and never changes, and only `words` said so. `text`'s comment in the library says it is the one that changes, and shows how | (this PR) |
+| I4055 | + New definition remembered the last kind made, so after a data type the next function typed in became a type. It starts as a function each time | #4893 |
+| I4054 | The Selected panel, and wherever a node is named, called an if a Match. It is an If | #4892 |
+| I4053 | `>`, `≥`, `≤`, greater and not equal found nothing in the list, though `x > 3` could be typed. They find `more than`, `at least`, `at most` and `□ ≠ □` | #4891 |
+| I4052 | Nothing in the list started a list: `[`, list and array found everything else. Each finds `[□]`, where a list fits | #4889 |
+| I4051 | Seven rows for a tuple's `first`, `first(□: (a, b))` and on, stood near the top of almost every list, as starters for their name. Reading a field of a library type comes last, and first where a value of that type is in scope | #4888 |
+| I4050 | Where a function goes, 6 and Enter took as word16, for the 6 in its name. Enter takes a row at once only where a word of its name starts with what was typed | #4857 |
 | I4049 | In fact(n), n not typed yet, if and Enter took `if n then □ else □`, which makes n a Bool. `if □ then □ else □` comes first there; where n is a Bool already, `if n` still does | #4856 |
 | I4047 | With count a cell in scope, typing count where a number goes found only the library's `count(□)`, and Enter took it. Reading the cell is offered, `read(count)`, and Enter takes that | #4855 |
 | I4048 | Typing ahead of the list: Enter pressed while it said Checking… did nothing, and what was typed for one hole was still in the box for the next program's, in front of what was typed there. Enter works out what fits at once, and each hole's box starts empty | #4854 |
@@ -1216,7 +1222,8 @@ superseded.
 
 | id | item | PR |
 |---|---|---|
-| I3039 | `lowest terms(0, 0)` stopped with "Division by zero" in compiled JavaScript, where the evaluator, C and WebAssembly give (0, 0): core-rt.ts `int.exact` divided by their gcd, 0. It gives 0 there now. Found by the Language lane, checking the library against its documentation | (this PR) |
+| I3040 | The estimate that picks how Lists are stored counted a step on a tree as one on an array, though it takes about ten, so an `append` or two made Satchel's, Sheet's, Calculus page's and Frets' Lists trees. It counts ten now, except where a piece cut from a list is joined again, as a long list edited in its middle needs its tree. Satchel packs mixed files in 1.6 s natively, from 6.9, and in 3.7 s in JavaScript, from 10.5; Sheet with 3,000 rows is 1.8 and 1.4 times as fast. Each cause by hand, and what was tried and dropped, in GAPS.md | (this PR) |
+| I3039 | `lowest terms(0, 0)` stopped with "Division by zero" in compiled JavaScript, where the evaluator, C and WebAssembly give (0, 0): core-rt.ts `int.exact` divided by their gcd, 0. It gives 0 there now. Found by the Language lane, checking the library against its documentation | #4874 |
 | I3038 | JSON nested deeply overflowed in JavaScript when printed, near 1,000 deep (400 where a list held objects), though SPEC 5.7 promises no stack limit: a map whose function maps again was offered to the workers at every level, by a path that keeps its calls on the stack. Past eight levels inside one it isn't offered, and the compiled map goes on, on the heap: 50,000 deep reads, prints, compares and shows. The evaluator, which stops near 150, says so in one line and not by its stack. WebAssembly still stops near 1,000 (GAPS.md, GR5's rest) | #4873 |
 | I3037 | Natively, lists of freed cells are put aside for other threads, and there was room for 64 of a size. Past about 4 million freed cells of one size a list found none, and took the lock again at every cell freed after. As many are put aside now as there are. Binary trees at depth 22, on four threads: 7.9 to 5.0 s (GR6 in GAPS.md, found by running growth.ts again once GR1 to GR5 were fixed) | #4872 |
 | I3036 | `simulated`'s clock went over every action of a `together` at each step, twice (GR3). From 16 actions on, compiled code keeps them in a tree in their order, each node with the soonest moment under it and how many wait on it, so a step goes down one path; the seed picks the same one of those tied. Quorum with 1,280 clients 5.4 to 0.82 s natively | #4870 |
@@ -3954,3 +3961,4 @@ The thread "Explore grammars and machines across the Chomsky hierarchy" (L293, E
 | I2086 | Text of calls inside each other is written once an input: it took twice as long with each level, 73 s at 22 (text-nested.test.ts). | #4885 |
 | I2091 | I2076 taken back: bazaar.test.ts failed on main, as its hand-written reference rounds the old way. It comes back as I2092. | #4886 |
 | I2093 | Shares of a test run use one test map, so no file falls between them (test-map.ts `shareMap`, `TEST_MAP_AT` on GitHub; test-map.test.ts). | #4887 |
+| I2092 | `show decimals` at a Float64's exact digits again (I2076), with bazaar's hand-written reference rounding the exact number too (show-decimals.test.ts, bazaar.test.ts). | #4895 |
