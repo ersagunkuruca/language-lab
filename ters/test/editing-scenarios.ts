@@ -1016,6 +1016,29 @@ async function storageFull() {
   await p.close();
 }
 
+// A program open when a tab ended without leaving the page isn't run by
+// itself (I4080): one that fills the memory took the tab at every opening.
+async function tabEnded() {
+  where = "a tab that ended";
+  const p = await browser.newPage();
+  await p.locator("[data-set=program]", { hasText: "Numbers & physics" }).first().click();
+  const at = { "projectional-editor-v5-open": JSON.stringify({ program: "numbers" }), "ters-open:gone": "numbers" };
+  const q = openEditor(undefined, at), w = q.window;
+  open.push(q);
+  for (let t = 0; t < 100 && !q.texts("[data-def]").length; t++) await new Promise((r) => setTimeout(r, 50));
+  const run = async () => (await q.locator(".run").first().innerText()).replace(/\s+/g, " ");
+  await q.locator("[data-def]", { hasText: /^fall$/ }).first().click();
+  if (!/Not run/.test(await run())) errors.push(`${where}: Run says ${(await run()).slice(0, 120)}`);
+  const inputs = () => [...w.document.querySelectorAll(".run input")].map((e) => (e as unknown as HTMLInputElement).value).filter(Boolean).length;
+  w.dispatchEvent(new w.Event("pagehide"));
+  if (w.localStorage.getItem("ters-ended") !== '["numbers"]') errors.push(`${where}: after leaving the page ${w.localStorage.getItem("ters-ended")} is noted`);
+  if (Object.keys(at).length && Array.from({ length: w.localStorage.length }, (_, i) => w.localStorage.key(i)!).some((k) => k.startsWith("ters-open:"))) errors.push(`${where}: a mark is left after leaving the page`);
+  await q.locator("[data-act=run-again]").first().click();
+  if (/Not run/.test(await run()) || w.localStorage.getItem("ters-ended") !== "[]") errors.push(`${where}: still not run after Run again`);
+  if (!inputs()) errors.push(`${where}: no inputs after Run again`);
+  await p.close();
+}
+
 // An edit to an example is there when the page is opened again (I1154):
 // the program's own nodes are kept with their dotted parts (`….part`,
 // `….of`, ports.ts), which the reload once dropped, so the example
@@ -1940,11 +1963,11 @@ async function passedDown() {
   await p.close();
 }
 
-const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, usedByListed, passedDown, abortRuns, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, otherTabsPrograms, damagedKept, storageFull, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
+const scenarios: Record<string, () => Promise<void>> = { renameWithProgramOpen, typingFills, fieldsTyped, usedByListed, passedDown, abortRuns, holesElsewhere, tallCallWrapped, redoOpens, ifOffered, listStarted, greaterFound, newKindEachTime, tupleReads, enterByName, typedAtOnce, cellRead, functionGivenFolded, groupedThenRemoved, stuckRead, pickedAfterOpening, searchKept, openInputs, pairGiven, resultGiven, rowDeleted, sharedField, matchByValue, deleteAndUndo, swapAndUndo, implementInterface, choiceAction, heldSeed, listItems, sharedRow, matchDeeper, foldFrom, answeredLater, helperAtValue, typedOn, unfinishedTyped, partToFunction, textPort, newAndDeleteDefinition, undoNewDefinition, keptOnReload, otherTabsPrograms, damagedKept, storageFull, tabEnded, keptExampleEdit, editedExampleSleeps, reorderInputs, looseParts, seededRun, shaderOpens, newtonOpens, letNodes, simplifyAppend, whereTold, runInputs };
 // Each file's scenarios, about a third of the time each (measured
 // 2026-11-12); every scenario in exactly one.
 const GROUPS = [
-  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "otherTabsPrograms", "damagedKept", "storageFull", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "redoOpens", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
+  ["shaderOpens", "listItems", "stuckRead", "heldSeed", "partToFunction", "letNodes", "keptOnReload", "otherTabsPrograms", "damagedKept", "storageFull", "tabEnded", "whereTold", "seededRun", "runInputs", "renameWithProgramOpen", "typingFills", "fieldsTyped", "redoOpens", "ifOffered", "listStarted", "greaterFound", "newKindEachTime", "tupleReads", "enterByName", "typedAtOnce", "cellRead", "functionGivenFolded", "groupedThenRemoved"],
   ["swapAndUndo", "looseParts", "sharedField", "helperAtValue", "sharedRow", "deleteAndUndo", "answeredLater", "textPort", "searchKept", "openInputs", "pairGiven", "resultGiven", "rowDeleted", "undoNewDefinition", "keptExampleEdit", "editedExampleSleeps"],
   ["simplifyAppend", "pickedAfterOpening", "matchDeeper", "implementInterface", "reorderInputs", "foldFrom", "newAndDeleteDefinition", "newtonOpens", "choiceAction", "matchByValue", "unfinishedTyped", "typedOn", "holesElsewhere", "tallCallWrapped", "abortRuns", "usedByListed", "passedDown"],
 ];

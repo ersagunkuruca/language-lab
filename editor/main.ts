@@ -82,6 +82,7 @@ import { testInWorker, type Testing } from "./testAsk.ts";
 import { exampleHere, forgetExample, readExamples } from "./exampleFiles.ts";
 import { digest } from "../ters/src/hash.ts";
 import { isOld, keyOf, oldCurrent, programOf, readKept, takeOld, type Kept } from "./keptPrograms.ts";
+import { lastOpen } from "./lastOpen.ts";
 import { unsound } from "../ters/src/sound.ts";
 import { join, looseOf, newLoose, split, type Drafts } from "./drafts.ts";
 // One window per graph: the program and the definition shown.
@@ -611,6 +612,7 @@ function commit(next: Partial<Doc>, touched: string[], note: string) {
     return render();
   }
   deleted = null;
+  openings?.lift(doc.program);
   const filled = swapped && undo.length === swapped.at && next.code && next.code.nodes[swapped.hole] && next.code.nodes[swapped.hole].kind !== "hole";
   swapped = null;
   if (!filled) { openWith.set(doc, openBefore ?? ui.def); heldWith.set(doc, held); undo.push(doc); keepUndo(); }
@@ -762,6 +764,7 @@ const woken = (p: Program): Doc | undefined => {
 function became(p: Program, d: Doc) { const was = written.get(p); if (was?.doc === docs[p]) written.set(p, { ...was, doc: d }); if (inFile.has(docs[p])) inFile.add(d); docs[p] = d; }
 
 function showProgram() {
+  openings?.mark();
   changes.opened(doc);
   undo.length = 0;
   redo.length = 0;
@@ -1425,7 +1428,7 @@ const returnsBool = (info: T.Info, d: Id) => {
 
 // The values a definition opens with (editor/seeds.ts, E228j).
 const { PASSED, mainCopies, pixelSeed, readPort, seeded, warmCalls } = seeds({
-  doc: () => doc, ui, pres: () => pres(), pins: () => heldPins?.all ?? doc.signatures ?? NO_PINS, ownDefs: () => ownDefs(), defBody: (d) => defBody(d), defNamed, render: () => renderWhenDrawn(),
+  notRun: () => notRun(), doc: () => doc, ui, pres: () => pres(), pins: () => heldPins?.all ?? doc.signatures ?? NO_PINS, ownDefs: () => ownDefs(), defBody: (d) => defBody(d), defNamed, render: () => renderWhenDrawn(),
 });
 
 // Run backwards (editor/backwards.ts, E228k).
@@ -1458,7 +1461,7 @@ function kindLabel(id: Id): string {
 
 // The program's decisions for main (E292), for the Decisions section and the
 // badges on the nodes they are about.
-const choicesNow = choicesOf({ code: () => prog(), names: () => pres().names, pins: () => heldPins?.all ?? doc.signatures ?? NO_PINS, held: () => doc.heldReps ?? {}, wanted: (last) => ui.panel === "checks" || (!!last.length && ((ids) => last.some((e) => ids.has(e.id)))(new Set(subtree(doc.code, ui.def)))), blocked: () => { const info = typesOf(); if (!info) return "the check"; const e = errorsIn(info), o = holesIn(info); return e ? `${e} type error${e === 1 ? "" : "s"}` : o ? `${o} hole${o === 1 ? "" : "s"}` : null; }, main: () => (EMBED ? undefined : defNamed("main") ?? undefined), render: () => renderChoices() });
+const choicesNow = choicesOf({ code: () => prog(), names: () => pres().names, pins: () => heldPins?.all ?? doc.signatures ?? NO_PINS, held: () => doc.heldReps ?? {}, wanted: (last) => ui.panel === "checks" || (!!last.length && ((ids) => last.some((e) => ids.has(e.id)))(new Set(subtree(doc.code, ui.def)))), blocked: () => { if (notRun()) return "Run again"; const info = typesOf(); if (!info) return "the check"; const e = errorsIn(info), o = holesIn(info); return e ? `${e} type error${e === 1 ? "" : "s"}` : o ? `${o} hole${o === 1 ? "" : "s"}` : null; }, main: () => (EMBED ? undefined : defNamed("main") ?? undefined), render: () => renderChoices() });
 // The choices' badges as the graph and the blocks were last drawn: new
 // choices whose badges change nothing drawn there redraw only the side
 // column, where the Checks tab lists them (E319k: 343 ms for Spacetime's
@@ -1481,7 +1484,7 @@ const whereRunsOf = whereRuns({ code: () => doc.code, names: () => pres().names,
 const { implementButton, makeNamed, newDefinitionForm, pick, row, runTop, structurePanel, words } = structure({
   doc: () => doc, ui, applyT: (e, then, place, pins) => applyT(e, then, place, pins), render: () => render(), toFill: () => toFill(), onePane: () => onePane(), topT: (i, r) => topT(i, r), defBody: (d) => defBody(d), defNamed: (n) => defNamed(n),
   ownDefs: () => ownDefs(), typeText: (t, n) => typeText(t, n), pinRow, textField, seg,
-  whereRuns: (d) => whereRunsOf(d),
+  whereRuns: (d) => (notRun() ? "failed" : whereRunsOf(d)),
 });
 const { fillPalette } = palette({
   doc: () => doc, ui, applyT: (e) => applyT(e), passDown: (hole, p) => passOn(hole, p), passes: (hole, p) => passesOn(hole, p), toFill: () => toFill(), render: () => render(), held: () => held, heldReason, loosenButton, makeNamed, implementButton,
@@ -2511,6 +2514,8 @@ function givenOf(d: Id): unknown[] | undefined {
 
 function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
   const box = h("div", { class: "run" });
+  if (notRun()) box.append(h("p", { class: "status-line warn", title: "The tab ended while this program was open, as when a run fills the memory. An edit lets it run by itself again" }, "Not run: the tab ended last time"),
+    h("button", { class: "btn", type: "button", "data-act": "run-again" }, "Run again"));
   const t = info.typeOf.get(ui.def);
   const z = t ? info.subst.zonk(t) : null;
   const action = z?.t === "fn" && z.params.length === 0;
@@ -2621,6 +2626,7 @@ function typedRunPanel(namer: Namer, info: T.Info): HTMLElement {
 const runHead = (): HTMLElement => h("h2", {}, "Run");
 
 const { page, pageSection, pictureSection, savePage, saveLog, forgetCompiled, parkPage, togglePick } = pagePanels({
+  notRun: () => notRun(),
   doc: () => doc, prog: () => prog(), pres: () => pres(), ownDefs: () => ownDefs(), typesOf, render, renderSide, ui,
   errorsIn, holesIn, noteOf, noteView, titleOf, slug, pins: () => heldPins?.all ?? doc.signatures ?? NO_PINS, files: () => exampleFiles(),
 });
@@ -2714,7 +2720,12 @@ function stepBar(info: T.Info, tr: Trace): HTMLElement | null {
     sel >= 0 && at !== sel + 1 ? b("Stop at the selected part", sel + 1, "Show the run up to where it worked out the selected part") : null);
 }
 
+// A program whose tab ended last time runs only when asked (lastOpen.ts).
+const openings = !EMBED && typeof window === "object" ? lastOpen(() => doc.program) : null;
+const notRun = () => !!openings?.ended(doc.program);
+
 function traced(info: T.Info): Trace | null {
+  if (notRun()) return null;
   // A body that is only a hole has no values to show: a new definition's
   // run would only find the hole, after making a runner for the whole
   // program (I167, about 0.15 s on Insertion sort).
@@ -3314,6 +3325,7 @@ document.addEventListener("click", (e) => {
     if (a === "paste") return pasteIntoSelected();
     if (a === "open-file") return openFile();
     if (a === "stop-search") return stopSearch();
+    if (a === "run-again") { openings?.lift(doc.program); return render(); }
     if (a === "save-unread" || a === "delete-unread") {
       const k = act.dataset.program!, u = unread.get(k)!;
       if (a === "save-unread") ui.note = `Saved ${download(u.text, u.title)}`;
@@ -3582,4 +3594,4 @@ function started() {
 // Run's worker writes the build's shipped checks to this browser (startRun).
 if (!EMBED) shippedKeptByWorker();
 const checksRead = loadChecks();
-if (checksRead) void checksRead.then(started); else started();
+if (checksRead || openings) void Promise.all([checksRead, openings?.ready]).then(started); else started();
