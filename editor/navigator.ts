@@ -26,10 +26,12 @@ export interface NavHost {
   mine: string;
   // A definition from the library, not the program's own.
   isLibrary(id: Id): boolean;
+  // How many holes each definition has (I4062).
+  holesBy(): Map<Id, number>;
 }
 
 export function navigatorPanel(host: NavHost) {
-  const { doc, docs, ui, ownDefs, defBody, titleOf, initialFor, isExample, exampleHere, readExamples, examples, mine, isLibrary } = host;
+  const { doc, docs, ui, ownDefs, defBody, titleOf, initialFor, isExample, exampleHere, readExamples, examples, mine, isLibrary, holesBy } = host;
   // Programs and their definitions are one outline, the same rows at two
   // depths: the open program lists its definitions under it. It scrolls on
   // its own and filters as you type, so it stays one column however many
@@ -55,7 +57,10 @@ export function navigatorPanel(host: NavHost) {
     const row = (attrs: Record<string, string>, on: boolean, ...kids: Kid[]) =>
       h("button", { type: "button", class: `nav-row${on ? " on" : ""}`, "aria-current": on ? "true" : "false", ...attrs }, ...kids);
     const defs = ownDefs().filter((d) => defBody(d));
-    const list = h("div", { class: "nav-list" });
+    const list = h("div", { class: "nav-list" }), holes = holesBy();
+    // Its holes, counted beside its name by page.html, so the row's text
+    // and the search stay the name's.
+    const mark = (d: Id): Record<string, string> => { const n = holes.get(d); return n ? { "data-holes": String(n), title: n === 1 ? "1 hole" : `${n} holes` } : {}; };
     const others: [Program, HTMLElement][] = [];
     for (const [k, label] of programList()) {
       list.append(row({ "data-set": "program", "data-value": k, "aria-expanded": k === doc().program ? "true" : "false" }, false, label));
@@ -68,7 +73,7 @@ export function navigatorPanel(host: NavHost) {
       }
       list.lastElementChild!.classList.add("open");
       list.append(h("div", { class: "nav-defs", role: "group", "aria-label": `Definitions in ${label}` },
-        ...defs.map((d) => row({ "data-def": d }, d === ui.def, defBody(d)?.kind === "typedef" ? ((defBody(d) as NodeOf<"typedef">).interface ? h("span", { class: "netmark", title: "interface" }, "◇ ") : h("span", { class: "netmark", title: "data type" }, "▤ ")) : null, p.names[d] ?? d)),
+        ...defs.map((d) => row({ "data-def": d, ...mark(d) }, d === ui.def, defBody(d)?.kind === "typedef" ? ((defBody(d) as NodeOf<"typedef">).interface ? h("span", { class: "netmark", title: "interface" }, "◇ ") : h("span", { class: "netmark", title: "data type" }, "▤ ")) : null, p.names[d] ?? d)),
         row({ "data-act": "new-def", title: "A new function, value or data type" }, ui.mode === "new-def", "+ New definition")));
     }
     list.append(row({ "data-act": "new-program" }, false, "+ New program"));

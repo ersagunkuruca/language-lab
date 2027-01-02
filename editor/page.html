@@ -181,6 +181,7 @@ body.resizing { user-select: none; }
 .nav-defs { flex: none; display: flex; flex-direction: column; gap: 1px; margin: 1px 0 6px 12px; }
 .nav-defs .nav-row { font-family: var(--font-code); font-size: 12.5px; }
 .nav-defs .nav-row[data-act] { font-family: var(--font-ui); }
+.nav-row[data-holes]::after { content: "□ " attr(data-holes); margin-left: 8px; color: var(--hot); font-weight: 400; }
 .panel { background: var(--panel); border-radius: 12px; padding: 10px 12px 12px; min-width: 0; }
 .panel h2 { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--fg); }
 .panel h2 small { font-weight: 400; color: var(--faint); margin-left: 6px; font-size: 12px; }
