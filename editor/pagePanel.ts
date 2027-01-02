@@ -690,20 +690,24 @@ export function pagePanels(host: PageHost) {
   let next: { code: Code; main: Id } | null = null;
   // What waits for each answer still to come; null to one that was stopped.
   let answers: ((m: CompileSays | null) => void)[] = [];
-  const LONG_MS = 20_000, COMPILES = 40, WARM_MS = 2000;
+  // Ended after five minutes of no compile (I4075): it holds 120 MB in Crew.
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  const LONG_MS = 20_000, COMPILES = 40, WARM_MS = 2000, REST_MS = 300_000;
   function askCompiler(ask: CompileAsk, ...then: ((m: CompileSays | null) => void)[]) {
     if (compiling && compiles >= COMPILES && !answers.length) { compiling.terminate(); compiling = null; }
     if (!compiling) {
       const w = (compiling = newWorker());
       compiles = 0;
-      w.onmessage = (e: MessageEvent<CompileSays>) => { if (compiling === w) answers.shift()?.(e.data); };
+      w.onmessage = (e: MessageEvent<CompileSays>) => { if (compiling === w) { answers.shift()?.(e.data); if (!answers.length) { clearTimeout(resting); resting = setTimeout(() => { if (!answers.length) dropCompiler(); }, REST_MS); } } };
       w.onerror = (e) => { e.preventDefault(); if (compiling === w) dropCompiler({ error: e.message || "the compiler failed" }); };
     }
+    clearTimeout(resting);
     compiles++;
     answers.push(...then);
     compiling.postMessage(ask);
   }
   function dropCompiler(say: CompileSays | null = null) {
+    clearTimeout(resting);
     compiling?.terminate();
     compiling = null;
     busySince = 0;

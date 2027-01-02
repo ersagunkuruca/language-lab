@@ -42,6 +42,19 @@ export function newWorker(): Worker {
   }
   return new Worker(f.url);
 }
+// A worker kept for what is asked of it next, and ended once nothing has been
+// for a while: each holds the library and what it worked out before, 80 MB at
+// least. Made anew after `most` asks, as what it keeps grows with each.
+export function keptWorker(start: () => Worker, idleMs = 60_000, most = Infinity) {
+  let w: Worker | null = null, asks = 0, resting: ReturnType<typeof setTimeout> | undefined;
+  const end = () => { clearTimeout(resting); w?.terminate(); w = null; asks = 0; };
+  return {
+    // For one ask; call `rest` once it has answered and nothing waits.
+    take(): Worker { clearTimeout(resting); if (asks >= most) end(); asks++; return (w ??= start()); },
+    rest() { clearTimeout(resting); if (w) resting = setTimeout(end, idleMs); },
+    end,
+  };
+}
 function libraryFor(): string[] {
   const src = typeof document === "object" ? document.querySelector<HTMLScriptElement>('script[src^="library."]')?.src : undefined;
   if (src && /^https?:/.test(src)) return [`importScripts(${JSON.stringify(src)});delete self.labLibraryText;\n`];
